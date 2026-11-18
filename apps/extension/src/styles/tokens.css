@@ -2772,11 +2772,39 @@
 .wa-queue-actions button:disabled {
   opacity: 0.28;
 }
-.wa-attachment-error {
+.wa-inline-notice {
   grid-column: 1 / -1;
-  margin: 0 0 var(--wa-sm);
-  color: var(--wa-error-ink);
-  font-size: var(--wa-font-2xs);
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  min-width: 0;
+  margin: 0 0 var(--wa-xs);
+  padding: 2px 4px 2px var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+}
+.wa-inline-notice > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.wa-inline-notice > button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.wa-inline-notice > button:hover {
+  background: var(--wa-accent-soft);
 }
 .wa-composer .wa-icon-button {
   position: relative;

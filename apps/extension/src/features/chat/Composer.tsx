@@ -29,6 +29,7 @@ import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import type { ConversationDraftController } from "./draft-controller";
+import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
@@ -138,7 +139,6 @@ function ComposerSession({
       setInternalMode(mode);
     },
   };
-  const [attachmentError, setAttachmentError] = useState<string>();
   const [contextTabs, setContextTabs] = useState<Array<{ id: number; title: string; url: string }>>(
     [],
   );
@@ -153,45 +153,60 @@ function ComposerSession({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const contextMenu = useRef<HTMLDivElement>(null);
   const contextTrigger = useRef<HTMLButtonElement>(null);
-  const contextEnabled = useRef(true);
+  const contextRequest = useRef(0);
+  const closeContextTabs = useCallback(() => {
+    contextRequest.current += 1;
+    setContextOpen(false);
+    setContextBusy(false);
+  }, []);
   const openContextTabs = () => {
-    if (!onListContextTabs || active || disabled) return;
+    if (!onListContextTabs || active || disabled || compacting) return;
+    const request = ++contextRequest.current;
+    setNotice();
+    setContextTabs([]);
     setContextBusy(true);
     setContextOpen(true);
     setContextIndex(0);
     composerInput.current?.focus();
     void onListContextTabs()
-      .then(setContextTabs)
-      .catch((error: unknown) =>
-        setAttachmentError(error instanceof Error ? error.message : "无法列出页面"),
-      )
-      .finally(() => setContextBusy(false));
+      .then((tabs) => {
+        if (contextRequest.current === request) setContextTabs(tabs);
+      })
+      .catch((error: unknown) => {
+        if (contextRequest.current !== request) return;
+        closeContextTabs();
+        setNotice(error instanceof Error ? error.message : "无法列出页面");
+      })
+      .finally(() => {
+        if (contextRequest.current === request) setContextBusy(false);
+      });
   };
   const selectContextTab = (tab: { id: number; title: string; url: string }) => {
-    if (!onReadContextTab || contextBusy || !contextEnabled.current) return;
+    if (!onReadContextTab || contextBusy) return;
+    const alreadyAttached = contextPages.some((page) => page.id === tab.id);
+    if (!alreadyAttached && contextPages.length >= MAX_RELATED_PAGES) {
+      closeContextTabs();
+      setNotice(`最多关联 ${MAX_RELATED_PAGES} 个页面`, "page-limit");
+      return;
+    }
+    const request = ++contextRequest.current;
     setContextBusy(true);
     void onReadContextTab(tab.id)
       .then((page) => {
-        if (!contextEnabled.current) return;
-        setContextPages((pages) => {
-          if (pages.some((item) => item.id === tab.id)) return pages;
-          if (pages.length >= MAX_RELATED_PAGES) {
-            setAttachmentError(`最多关联 ${MAX_RELATED_PAGES} 个页面`);
-            return pages;
-          }
-          setAttachmentError(undefined);
-          return [...pages, { id: tab.id, ...page }];
-        });
-        setContextOpen(false);
+        if (contextRequest.current !== request) return;
+        if (!alreadyAttached) setContextPages((pages) => [...pages, { id: tab.id, ...page }]);
+        closeContextTabs();
+        setNotice();
         const current = composerInput.current?.value ?? draft.text;
         if (current.endsWith("@"))
           void draftController.setText(conversationId, current.slice(0, -1));
         composerInput.current?.focus();
       })
-      .catch((error: unknown) =>
-        setAttachmentError(error instanceof Error ? error.message : "无法读取关联页面"),
-      )
-      .finally(() => setContextBusy(false));
+      .catch((error: unknown) => {
+        if (contextRequest.current !== request) return;
+        closeContextTabs();
+        setNotice(error instanceof Error ? error.message : "无法读取关联页面");
+      });
   };
   const stop = useStopConfirmation({
     running: !disabled && (running || activityPhase === "steering" || activityPhase === "approval"),
@@ -228,10 +243,28 @@ function ComposerSession({
   // visible running controls stay inert instead of firing a second message or stopping a stale run.
   const locked = stopping || taskState === "approval" || stop.open || compacting || startingRun;
   const active = running || autoSteering || stopping || taskState === "approval" || startingRun;
+  const {
+    notice,
+    show: setNotice,
+    dismiss: dismissNotice,
+  } = useInlineNotice<
+    "task-active" | "task-idle" | "page-limit" | "attachments-pending" | "short-history"
+  >(conversationId, {
+    "task-active": active,
+    "task-idle": !running || !onStop,
+    "page-limit": contextPages.length >= MAX_RELATED_PAGES,
+    "attachments-pending": attachments.length > 0,
+    "short-history": historyMessageCount < 3,
+  });
   useLayoutEffect(() => {
-    contextEnabled.current = !active && !disabled;
-    if (active || disabled) setContextOpen(false);
-  }, [active, disabled]);
+    if (active || disabled || compacting) closeContextTabs();
+  }, [active, disabled, compacting, closeContextTabs]);
+  useLayoutEffect(
+    () => () => {
+      contextRequest.current += 1;
+    },
+    [],
+  );
   useEffect(() => {
     if (!contextOpen) return;
     const insideMenu = (event: Event) => {
@@ -241,10 +274,13 @@ function ComposerSession({
       );
     };
     const dismissOutside = (event: Event) => {
-      if (!insideMenu(event)) setContextOpen(false);
+      if (!insideMenu(event)) closeContextTabs();
     };
     const dismissEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setContextOpen(false);
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeContextTabs();
     };
     document.addEventListener("pointerdown", dismissOutside, true);
     document.addEventListener("focusin", dismissOutside, true);
@@ -254,7 +290,7 @@ function ComposerSession({
       document.removeEventListener("focusin", dismissOutside, true);
       document.removeEventListener("keydown", dismissEscape, true);
     };
-  }, [contextOpen]);
+  }, [contextOpen, closeContextTabs]);
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const steerMode = autoSteering || (running && runningSendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
@@ -371,7 +407,7 @@ function ComposerSession({
             .setText(conversationId, completed)
             .then(() => submit(completed))
             .catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+              setNotice(error instanceof Error ? error.message : "无法保存草稿"),
             );
           return;
         }
@@ -387,48 +423,52 @@ function ComposerSession({
     const message =
       (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || locked || pendingAttachments > 0 || permissionSaving) return;
+    setNotice();
     const parsed = parseComposerSlashCommand(message);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
-      setAttachmentError(`${parsed.command.name} 不接受参数`);
+      setNotice(`${parsed.command.name} 不接受参数`);
       return;
     }
     if (parsed?.command.action === "help") {
       onCommandHelp?.();
-      setAttachmentError(undefined);
       void draftController.setText(conversationId, "");
       return;
     }
     if (parsed?.command.action === "new") {
       if (attachments.length > 0) {
-        setAttachmentError("请先发送或移除待发送附件，再新建会话");
+        setNotice("请先发送或移除待发送附件，再新建会话", "attachments-pending");
         return;
       }
       void draftController.setText(conversationId, "");
-      if (!onNewConversation) setAttachmentError("当前无法新建会话");
+      if (!onNewConversation) setNotice("当前无法新建会话");
       else onNewConversation();
       return;
     }
     if (parsed?.command.action === "attach") {
       void draftController.setText(conversationId, "");
       if (fileInput.current) fileInput.current.click();
-      else setAttachmentError("当前无法选择附件");
+      else setNotice("当前无法选择附件");
       return;
     }
     if (parsed?.command.action === "stop") {
       if (!running || !onStop) {
-        setAttachmentError("当前没有正在运行的任务");
+        setNotice("当前没有正在运行的任务", "task-idle");
         return;
       }
       stop.request();
       return;
     }
     if (parsed?.command.action === "compact") {
-      if (historyMessageCount < 3 && !onCompact) {
-        setAttachmentError("当前历史无需压缩");
+      if (active) {
+        setNotice("请等待当前任务结束后再压缩会话", "task-active");
         return;
       }
-      if (running || !onCompact) {
-        setAttachmentError(running ? "请等待当前任务结束后再压缩会话" : "当前无法压缩会话");
+      if (historyMessageCount < 3) {
+        setNotice("当前历史无需压缩", "short-history");
+        return;
+      }
+      if (!onCompact) {
+        setNotice("当前无法压缩会话");
         return;
       }
       void draftController.setText(conversationId, "");
@@ -438,21 +478,20 @@ function ComposerSession({
     if (parsed?.command.action === "export") {
       const format = (parsed.args.toLowerCase() || "json") as string;
       if (!["json", "markdown", "md", "html"].includes(format)) {
-        setAttachmentError("格式无效。请使用 /export json、/export markdown 或 /export html");
+        setNotice("格式无效。请使用 /export json、/export markdown 或 /export html");
         return;
       }
       if (!onExport) {
-        setAttachmentError("当前无法导出会话");
+        setNotice("当前无法导出会话");
         return;
       }
       onExport(format === "md" ? "markdown" : (format as "json" | "markdown" | "html"));
       void draftController.setText(conversationId, "");
-      setAttachmentError(undefined);
       return;
     }
     if (parsed?.command.action === "model") {
       if (!onModel) {
-        setAttachmentError("请先打开一个 Agent 会话，再设置模型");
+        setNotice("请先打开一个 Agent 会话，再设置模型");
         return;
       }
       const command =
@@ -466,7 +505,7 @@ function ComposerSession({
           if (accepted !== false) void draftController.clearCommand(conversationId, message);
         })
         .catch((error: unknown) =>
-          setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
+          setNotice(error instanceof Error ? error.message : "无法更新会话模型"),
         );
       return;
     }
@@ -483,23 +522,21 @@ function ComposerSession({
           if (accepted !== false) void draftController.setText(conversationId, "");
         })
         .catch((error: unknown) =>
-          setAttachmentError(
-            error instanceof Error ? error.message : "无法更新 Auto Steering 规则",
-          ),
+          setNotice(error instanceof Error ? error.message : "无法更新 Auto Steering 规则"),
         );
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt") {
-      setAttachmentError("请先启动一个 Agent 会话，再设置 Auto Steering 规则");
+      setNotice("请先启动一个 Agent 会话，再设置 Auto Steering 规则");
       return;
     }
     if (parsed?.command.action === "research" && !parsed.args) {
-      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      setNotice("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
       return;
     }
     const prompt = expandComposerSlashPrompt(message);
     if (!prompt) {
-      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      setNotice("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
       return;
     }
     void (async () => {
@@ -531,27 +568,29 @@ function ComposerSession({
               await draftController.setText(conversationId, "").catch(() => undefined);
             });
       }
-      setAttachmentError(undefined);
       if (fileInput.current) fileInput.current.value = "";
     })().catch((error: unknown) =>
-      setAttachmentError(error instanceof Error ? error.message : "无法更新草稿"),
+      setNotice(error instanceof Error ? error.message : "无法更新草稿"),
     );
   };
   const addFiles = useCallback(
     (files: readonly File[]) => {
       // Attachments are staged in the draft and only leave it with an accepted message, so they are
       // safe to add while a run is active.
-      if (disabled) return;
+      if (disabled || files.length === 0) return;
+      setNotice();
       setPendingAttachments((count) => count + 1);
       void draftController
         .addFiles(conversationId, files)
-        .then((view) => setAttachmentError(view.attachmentWarnings?.join("；")))
+        .then((view) => {
+          if (view.attachmentWarnings?.length) setNotice(view.attachmentWarnings.join("；"));
+        })
         .catch((error: unknown) =>
-          setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+          setNotice(error instanceof Error ? error.message : "无法添加附件"),
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
-    [conversationId, draftController, disabled],
+    [conversationId, draftController, disabled, setNotice],
   );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
@@ -635,7 +674,7 @@ function ComposerSession({
     if (contextOpen) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setContextOpen(false);
+        closeContextTabs();
         return;
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -658,7 +697,10 @@ function ComposerSession({
     autocomplete.onKeyDown(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {
-      setAttachmentError(undefined);
+      if (notice) {
+        event.preventDefault();
+        dismissNotice();
+      }
       return;
     }
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -678,7 +720,13 @@ function ComposerSession({
       data-locked={stop.open || undefined}
       onSubmit={handleSubmit}
     >
-      {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
+      {notice ? (
+        <InlineNotice
+          notice={notice}
+          onDismiss={dismissNotice}
+          onClose={() => composerInput.current?.focus()}
+        />
+      ) : null}
       {!contextOpen ? autocomplete.menu : null}
       {stop.open ? (
         <StopConfirmBar
@@ -688,7 +736,7 @@ function ComposerSession({
             void stop
               .confirm()
               .catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法停止任务"),
+                setNotice(error instanceof Error ? error.message : "无法停止任务"),
               )
           }
         />
@@ -709,9 +757,6 @@ function ComposerSession({
                   aria-label={`移除关联页面：${page.title}`}
                   onClick={() => {
                     setContextPages((pages) => pages.filter((item) => item.id !== page.id));
-                    setAttachmentError((error) =>
-                      error === `最多关联 ${MAX_RELATED_PAGES} 个页面` ? undefined : error,
-                    );
                   }}
                 >
                   <X size={12} aria-hidden="true" />
@@ -729,10 +774,11 @@ function ComposerSession({
           artifacts={attachments}
           onRemove={(artifactId) => {
             if (disabled) return;
+            if (notice?.reason !== "attachments-pending") setNotice();
             void draftController
               .removeAttachment(conversationId, artifactId)
               .catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法移除附件"),
+                setNotice(error instanceof Error ? error.message : "无法移除附件"),
               );
           }}
         />
@@ -781,12 +827,13 @@ function ComposerSession({
             value={draft.text}
             onChange={(event) => {
               const value = event.currentTarget.value;
+              setNotice();
               if (value.endsWith("@") && !contextOpen) openContextTabs();
-              else if (!value.endsWith("@") && contextOpen) setContextOpen(false);
+              else if (!value.endsWith("@") && contextOpen) closeContextTabs();
               void draftController
                 .setText(conversationId, value)
                 .catch((error: unknown) =>
-                  setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+                  setNotice(error instanceof Error ? error.message : "无法保存草稿"),
                 );
             }}
             onKeyDown={handleKeyDown}
@@ -866,8 +913,8 @@ function ComposerSession({
               aria-description={active ? "运行中的排队和插话暂不支持关联页面" : undefined}
               aria-haspopup="listbox"
               aria-expanded={contextOpen}
-              disabled={active || disabled}
-              onClick={() => (contextOpen ? setContextOpen(false) : openContextTabs())}
+              disabled={active || disabled || compacting}
+              onClick={() => (contextOpen ? closeContextTabs() : openContextTabs())}
             >
               <Link2 size={15} aria-hidden="true" />
               <span>@关联页面</span>

@@ -49,6 +49,7 @@ import { displayConversationTitle } from "./display-title";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
+import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
@@ -540,7 +541,11 @@ export function ChatShell({
     observer.observe(header);
     return () => observer.disconnect();
   }, [sidepanel]);
-  const [shortcutError, setShortcutError] = useState<string>();
+  const {
+    notice: actionNotice,
+    show: showActionNotice,
+    dismiss: dismissActionNotice,
+  } = useInlineNotice(conversationId);
   const {
     view: draftView,
     error: draftLoadError,
@@ -564,6 +569,7 @@ export function ChatShell({
     else setStopRequest((request) => request + 1);
   };
   const attachmentDrop = useAttachmentDrop({
+    onFeedback: showActionNotice,
     onFiles: async (files) => {
       if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
       const view = await draftController.addFiles(conversationId, files);
@@ -595,11 +601,11 @@ export function ChatShell({
       onOpenSettings?.();
       return;
     }
-    setShortcutError(undefined);
+    showActionNotice(undefined);
     void draftController
       .setText(conversationId, prompt)
       .then(({ draft }) => handleSend(draft))
-      .catch(() => setShortcutError("无法发送快捷指令"));
+      .catch(() => showActionNotice("无法发送快捷指令"));
   };
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
@@ -1174,16 +1180,6 @@ export function ChatShell({
           onDismiss={() => setDismissedErrorKey(errorKey)}
         />
       ) : null}
-      {shortcutError ? (
-        <p className="wa-agent-error" role="alert">
-          {shortcutError}
-        </p>
-      ) : null}
-      {attachmentDrop.error ? (
-        <p className="wa-agent-error" role="alert">
-          {attachmentDrop.error}
-        </p>
-      ) : null}
 
       {usage && usageLimits ? (
         <div className="wa-usage-summary" role="status" aria-label="Agent 用量">
@@ -1267,6 +1263,9 @@ export function ChatShell({
           />
         ) : null}
         {sidebarChip}
+        {actionNotice ? (
+          <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />
+        ) : null}
         <div hidden={providerNotConfigured}>
           <div hidden={editorDisabled}>
             <MessageQueue

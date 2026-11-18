@@ -1689,6 +1689,27 @@ describe("translation and inline agent", () => {
     expect(copyBtn).toBeInTheDocument();
   });
 
+  it("removes Inline Agent compaction feedback when the active run ends", async () => {
+    const user = userEvent.setup();
+    const props = {
+      selectedText: "目标文本",
+      position: { x: 120, y: 100, placement: "top" as const },
+      onAsk: vi.fn(),
+      onPromote: vi.fn(),
+      onClose: vi.fn(),
+      onCompact: vi.fn(),
+    };
+    const { rerender } = render(<DraftInlineAgentCard mode="loading" {...props} />);
+    const input = screen.getByRole("combobox", { name: "围绕选区提问" });
+    await user.type(input, "/compact{Enter}");
+    const warning = "请在主会话空闲时压缩上下文";
+    expect(screen.getByText(warning)).toBeVisible();
+    expect(props.onCompact).not.toHaveBeenCalled();
+    rerender(<DraftInlineAgentCard mode="answer" {...props} />);
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    expect(input).toHaveValue("/compact");
+  });
+
   it("stops the active run from the loading Inline Agent", async () => {
     const onStop = vi.fn();
     render(
