@@ -43,6 +43,8 @@
 
 ## 本轮已实施
 
+- [x] 2026-11-18 基于小米笔记导出 trajectory 修复四处平台摩擦：manage_scripts/manage_tools update 支持免重发源码（省略 source、传 "__WA_KEEP__" 或误传历史脱敏占位符都表示保留现有源码，restoreExtensionSource 统一处理；工具描述同步声明，消掉同一源码重写 4 遍的浪费）；流中断残骸处理（catch 路径纯思考无正文的失败轮随轮次回滚不留悬挂 reasoning-only 历史；executeToolCallInner 对 schema 有 required 的空参数 "{}" 调用不再派发，返回 invalid_arguments 结构化错误）；manage_scripts update 缺 id 报 hook_id_missing 明确错误（原误导性 hook_not_found"请先 get 有效脚本"），manage_tools 缺 name 同理；Auto Steering envelope 的 stopReason 截断改为分隔符边界回退（不再切在 request_id 半截）。2330 项 userscript 测试通过。
+
 - [x] 2026-11-07 基于真实 Agent 对话日志（知乎长文中译中）定位四处平台摩擦并修复：file_system read 纯 nextCursor 续读被"path 与 fileRef 二选一"误拒，游标自含 fileRef，现已放行；落盘回执预览预算 256→1500 tokens（1KB→6KB），接近 2000 tokens 内联预算，中等长度结果免二次读回，持久 UI/历史缩略图保持 1024/256 不变；落盘回执新增 readHint，指引 file_system read 分段读取与 cursor 续读；run_js 工具描述声明 eval 语义（返回最后表达式值，不支持顶层 return/await），语法错报错附带自愈提示。2323 项 userscript 测试通过，fix 不递增版本。
 
 - [x] 2026-11-06逐区验收第一批与续批：固定完整源码逐行审查4区；magnet-search和verification-tools现已native-upgrade-verified，Server抓取取消独立审计通过。磁力Server全链、verification工具截图与取消均用受控fixture验证。53个区域的追踪表与状态见[验收记录](docs/validation/region-acceptance-20261106.md)。仍有51个Client区域未完成整区验收，按队列继续；Server Logo另有1区。
