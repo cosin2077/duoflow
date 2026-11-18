@@ -208,7 +208,9 @@ test("Quick Settings separates optional fields and keeps connection and output c
   const slider = output.getByRole("slider", { name: "调整最大输出上限" });
   await number.fill("48000");
   await number.press("Tab");
-  await expect(slider).toHaveValue("48000");
+  // The slider track is logarithmic over 1…1,000,000, so its own value is a 0…1000 ratio;
+  // the formatted number is what the user reads and what gets saved.
+  await expect(slider).toHaveAttribute("aria-valuetext", "48000 tokens");
   await expect
     .poll(async () => {
       const settings = (await trustedRpc(side, "settings.get", {})) as {

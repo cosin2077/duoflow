@@ -79,7 +79,7 @@
   }
 }
 
-/* 卡片标题行：标题 + 右侧说明性徽标。
+/* 卡片标题行：标题独占一行。
    选择器比 sidepanel/options 的 .wa-capability-group-title 规则更具体，
    以便在侧栏（font-weight 400 / padding 0）与宽屏都归一。 */
 .wa-capability-list.wa-safety-stack .wa-capability-subgroup > .wa-safety-card-head {
@@ -97,21 +97,6 @@
   font-weight: 650;
   letter-spacing: 0;
   line-height: 1.5;
-}
-
-.wa-capability-list.wa-safety-stack .wa-safety-card-badge {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--wa-settings-line);
-  border-radius: var(--wa-radius-xs);
-  color: var(--wa-settings-muted);
-  background: var(--wa-settings-surface-soft);
-  font-family: var(--wa-font-mono);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  line-height: 1.6;
-  white-space: nowrap;
 }
 
 /* 适用范围：纯说明列表，没有控件。 */

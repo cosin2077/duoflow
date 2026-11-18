@@ -935,6 +935,16 @@ export function ProviderForm({
       </div>
     </div>
   );
+  // The stored range is 1…1,000,000, but a linear track puts every realistic value
+  // (a few thousand to a few hundred thousand tokens) inside the first 10% — the
+  // default 60,000 sat at 6% and dragging right jumped straight to 500k. Map the
+  // track logarithmically over the same range so the pointer moves proportionally.
+  const outputLimitForSlider = Number.isFinite(maxOutputTokens)
+    ? maxOutputTokens
+    : DEFAULT_MAX_OUTPUT_TOKENS;
+  const sliderValue = Math.round(
+    (Math.log(Math.max(1, outputLimitForSlider)) / Math.log(MAX_OUTPUT_TOKENS)) * 1_000,
+  );
   const referenceOutput = (
     <section className="wa-ref-output" aria-label="推理参数">
       <h3>推理参数</h3>
@@ -952,11 +962,18 @@ export function ProviderForm({
       <input
         type="range"
         aria-label="调整最大输出上限"
-        min={1}
-        max={MAX_OUTPUT_TOKENS}
-        value={Number.isFinite(maxOutputTokens) ? maxOutputTokens : DEFAULT_MAX_OUTPUT_TOKENS}
+        min={0}
+        max={1_000}
+        step={1}
+        value={sliderValue}
+        aria-valuetext={`${outputLimitForSlider} tokens`}
         onChange={(event) => {
-          setValue("maxOutputTokens", event.currentTarget.valueAsNumber, {
+          const ratio = event.currentTarget.valueAsNumber / 1_000;
+          const tokens = Math.min(
+            MAX_OUTPUT_TOKENS,
+            Math.max(1, Math.round(MAX_OUTPUT_TOKENS ** ratio)),
+          );
+          setValue("maxOutputTokens", tokens, {
             shouldDirty: true,
             shouldValidate: true,
           });
