@@ -301,6 +301,8 @@ test("R11 expanding a long sidepanel reply preserves its horizontal position", a
   await input.fill("R11_LONG_EXPAND");
   await input.press("Enter");
 
+  await expect(panel.getByRole("button", { name: "收起", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "收起", exact: true }).click();
   const expand = panel.getByRole("button", { name: "展开全文", exact: true });
   await expect(expand).toBeVisible();
   const inner = panel.locator(".wa-message-assistant .wa-message-content-inner").last();

@@ -474,10 +474,15 @@ describe("runAgent", () => {
     // Both deltas arrive inside one coalesce window: one streaming checkpoint, the final
     // "assistant" checkpoint carries the complete content with the same message id.
     expect(
-      assistantCheckpoints.map(({ type, message }) => [type, message.content, message.status]),
+      assistantCheckpoints.map(({ type, message }) => [
+        type,
+        message.content,
+        message.status,
+        message.collapsed,
+      ]),
     ).toEqual([
-      ["assistant-stream", "第一段", "streaming"],
-      ["assistant", "第一段第二段", "complete"],
+      ["assistant-stream", "第一段", "streaming", false],
+      ["assistant", "第一段第二段", "complete", false],
     ]);
     expect(new Set(assistantCheckpoints.map(({ message }) => message.id)).size).toBe(1);
     expect(result.messages).toEqual([original, assistantCheckpoints.at(-1)?.message]);
@@ -513,12 +518,14 @@ describe("runAgent", () => {
     // final "assistant" checkpoint reuses the same message id with the complete content.
     expect(stream).toHaveLength(1);
     expect(stream[0]?.message.content).toBe("字0");
+    expect(stream[0]?.message.collapsed).toBe(false);
     const assistants = checkpoints.filter(
       (checkpoint): checkpoint is Extract<AgentCheckpoint, { type: "assistant" }> =>
         checkpoint.type === "assistant",
     );
     expect(assistants).toHaveLength(1);
     expect(assistants[0]?.message.content).toBe(deltas.map((d) => d.delta).join(""));
+    expect(assistants[0]?.message.collapsed).toBe(false);
     expect(new Set([...stream, ...assistants].map(({ message }) => message.id)).size).toBe(1);
     expect(result.messages.at(-1)?.content).toBe(deltas.map((d) => d.delta).join(""));
   });

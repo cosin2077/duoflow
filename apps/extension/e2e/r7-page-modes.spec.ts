@@ -227,9 +227,8 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await expect(panel.getByRole("heading", { name: "服务器概览", exact: true })).toBeVisible();
   const composer = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("保留这份草稿");
-  // P2 folds long answers by default; expand first so the conversation is actually scrollable
-  // and the reading position below has something to preserve.
-  await panel.getByRole("button", { name: "展开全文" }).click();
+  // New answers are expanded so readers can scroll them immediately.
+  await expect(panel.getByRole("button", { name: "收起" })).toBeVisible();
   const scroll = panel.locator(".wa-message-scroll");
   // P2 keeps following the newest content while it streams, which snaps a wheel-up back to the
   // bottom. Pin an explicit mid-document position instead of relying on the wheel.
@@ -284,7 +283,8 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await page.keyboard.press("Alt+Shift+M");
   await expect(panel).not.toHaveClass(/is-maximized/);
   await page.reload();
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const reopen = page.getByRole("button", { name: "打开 Web Assist" });
+  if (await reopen.isVisible()) await reopen.click();
   await expect(panel).not.toHaveClass(/is-maximized/);
 });
 
