@@ -1,5 +1,10 @@
 # 待办
 
+## 后续验收入口（0.87.8 checkpoint，2026-11-17 18:24 PST）
+
+产品提交 `d775bab49f481e3a91ca2979d42b2f4c33ef120d` 已在 `polish/t116-settings`。官方干净包 buildId `af4c78d532515f90`（sourceCommit=d775bab，sourceDirty=false，version 0.87.8）。单测 85/85。settings e2e 43/49 是**返回确认修复前**的结果；修复后 Playwright 仍待验。六项基线债、复跑命令、证据路径与未完成项见 [docs/t116-handoff/ACCEPTANCE.md](docs/t116-handoff/ACCEPTANCE.md)。交接辅助 capture 在 `apps/extension/e2e/handoff/`，已从默认 Playwright 门禁排除。不要合 main；由后续 agents 按该文档验收。本段只追加交接说明，不升版，构建仍对应产品 `d775bab`。
+
+
 ## 设置页 C5 当前状态（0.87.8，2026-11-18）
 
 - 候选全量 settings e2e：43/49；f85036a 基线此前同命令为 40/47。R11 暗色、Side 搜索和 320–600px 执行模式用例在本轮单独隔离复跑后均通过。暗色说明文字最低对比度 5.826:1（AA 4.5）。
