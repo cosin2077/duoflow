@@ -1204,15 +1204,16 @@ export function SettingsView({
               setCloseConfirmation(false);
             }}
             onConfirm={() => {
-              if (pendingSaves.current.size > 0) closeAfterSave.current = true;
-              else onCloseRef.current?.();
+              if (pendingSaves.current.size === 0) onCloseRef.current?.();
             }}
             onDontRemind={rememberClosePreference}
             onRetry={rememberClosePreference}
-            saving={saveState === "saving"}
+            saving={pendingSaveCount > 0}
+            closeWhenSaved={closeAfterSave.current}
+            hasUnsavedChanges={hasInvalidSettings || error !== undefined || saveState === "error"}
             error={closePreferenceError}
             retryAvailable={closeRetryAvailable}
-            canRemember={!hasInvalidSettings}
+            canRemember={!hasInvalidSettings && error === undefined && saveState !== "error"}
           />
         ) : null}
         <ToastViewport

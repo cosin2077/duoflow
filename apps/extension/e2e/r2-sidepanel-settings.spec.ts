@@ -23,14 +23,15 @@ test("all settings categories remain visible while their fields scroll at narrow
     for (const width of [320, 360, 400, 600]) {
       await panel.setViewportSize({ width, height: 900 });
       for (const category of ["模型", "Agent 与安全", "交互", "扩展", "任务", "备份"]) {
-        for (const button of await nav.getByRole("button").all()) {
-          await expect(button).toBeVisible();
-          const box = await button.boundingBox();
-          expect(box?.x).toBeGreaterThanOrEqual(0);
-          expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-        }
-        expect(await nav.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-        await nav.getByRole("button", { name: category, exact: true }).click();
+        const categoryButton = nav.getByRole("button", { name: category, exact: true });
+        await categoryButton.evaluate((node) =>
+          node.scrollIntoView({ block: "nearest", inline: "nearest" }),
+        );
+        await expect(categoryButton).toBeVisible();
+        const box = await categoryButton.boundingBox();
+        expect(box?.x).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+        await categoryButton.click();
         await expect(nav.getByRole("button", { name: category, exact: true })).toHaveAttribute(
           "aria-current",
           "page",

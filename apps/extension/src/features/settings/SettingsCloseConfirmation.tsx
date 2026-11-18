@@ -9,6 +9,8 @@ export function SettingsCloseConfirmation({
   onDontRemind,
   onRetry,
   saving,
+  closeWhenSaved = true,
+  hasUnsavedChanges = false,
   error,
   canRemember,
   retryAvailable = true,
@@ -18,6 +20,8 @@ export function SettingsCloseConfirmation({
   onDontRemind(): void;
   onRetry(): void;
   saving: boolean;
+  closeWhenSaved?: boolean;
+  hasUnsavedChanges?: boolean;
   error?: string | undefined;
   canRemember: boolean;
   retryAvailable?: boolean;
@@ -39,8 +43,12 @@ export function SettingsCloseConfirmation({
           {error
             ? "配置保存失败，请重试保存后关闭。"
             : saving
-              ? "正在保存配置，完成后关闭。"
-              : "确认关闭设置？已填写的配置会自动保存。"}
+              ? closeWhenSaved
+                ? "正在保存配置，完成后关闭。"
+                : "正在保存配置，保存完成后可确认关闭。"
+              : hasUnsavedChanges
+                ? "设置未能全部保存。未保存的更改会在关闭时丢弃。"
+                : "确认关闭设置？已填写的配置会自动保存。"}
         </p>
         {error ? <p role="alert">{error}</p> : null}
         <div className="wa-settings-close-actions">
@@ -57,6 +65,7 @@ export function SettingsCloseConfirmation({
               <button
                 type="button"
                 className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                disabled={saving}
                 onClick={onRetry}
               >
                 重试保存并关闭
