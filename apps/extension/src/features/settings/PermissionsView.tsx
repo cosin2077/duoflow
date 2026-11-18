@@ -206,7 +206,6 @@ export function PermissionsView({
         <section className="wa-capability-subgroup" aria-label="执行与权限">
           <div className="wa-capability-group-title wa-safety-card-head">
             <span>执行与权限</span>
-            <span className="wa-safety-card-badge">Execution</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             {sidepanel ? (
@@ -338,7 +337,6 @@ export function PermissionsView({
         <section className="wa-capability-subgroup" aria-label="工具权限矩阵">
           <div className="wa-capability-group-title wa-safety-card-head">
             <span>工具权限矩阵</span>
-            <span className="wa-safety-card-badge">Guardrails</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             <CapabilityRow
@@ -460,7 +458,6 @@ export function PermissionsView({
         <section className="wa-capability-subgroup" aria-label="适用范围">
           <div className="wa-capability-group-title wa-safety-card-head">
             <span>适用范围</span>
-            <span className="wa-safety-card-badge">Scope</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             <ul className="wa-safety-scope-list">

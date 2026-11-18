@@ -3645,10 +3645,8 @@ label.wa-attach-button:focus-within {
   height: 0;
   pointer-events: none;
 }
-.wa-toast-overlay-anchor > .wa-page-toasts:is(
-  .wa-toast-placement-sidepanel,
-  .wa-toast-placement-page-panel
-) {
+.wa-toast-overlay-anchor
+  > .wa-page-toasts:is(.wa-toast-placement-sidepanel, .wa-toast-placement-page-panel) {
   position: absolute;
   top: 0;
   right: 0;
@@ -4202,6 +4200,17 @@ label.wa-attach-button:focus-within {
   height: 32px;
   min-height: 32px;
   padding: 0;
+}
+/* Nine same-weight icons in one row read as a toolbar. Give the three window controls
+   (mini / maximize / close) a hairline so the title bar keeps a visible hierarchy. The line
+   is painted as a background image: a pseudo-element would become a second grid item and
+   push the 16px icon off the button's centre. */
+.wa-page-panel .wa-chat-header .wa-header-actions > .wa-header-button[aria-label="最小化为迷你条"] {
+  margin-left: 4px;
+  background-image: linear-gradient(var(--wa-line), var(--wa-line));
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 1px 16px;
 }
 .wa-page-panel-scrim {
   position: fixed;

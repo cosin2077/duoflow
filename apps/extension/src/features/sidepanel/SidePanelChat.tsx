@@ -12,7 +12,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@web-assist/contracts";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Globe } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -119,7 +119,8 @@ function pageLabel(tab: FollowedTab | undefined): string {
   return tab?.title?.trim() || tab?.url || "未命名页面";
 }
 
-/** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。 */
+/** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。
+ *  IP 字面量与 localhost 取首字符只会显示成一个无意义的数字，改用中性图标。 */
 function TargetFavicon({ tab }: { tab: FollowedTab }) {
   const [failed, setFailed] = useState(false);
   const host = (() => {
@@ -129,13 +130,24 @@ function TargetFavicon({ tab }: { tab: FollowedTab }) {
       return "";
     }
   })();
-  const letter = (host.replace(/^www\./u, "")[0] ?? "?").toUpperCase();
-  if (!tab.favIconUrl || failed)
+  // Only a real registrable-looking hostname reads as a letter; IPs, localhost and
+  // single-label hosts would render as "1", "L" or "?" — noise next to the page title.
+  const label = host.replace(/^www\./u, "");
+  const isWordHost = /[a-z]/iu.test(label) && label.includes(".");
+  const letter = isWordHost ? label[0]!.toUpperCase() : "";
+  if (!tab.favIconUrl || failed) {
+    if (!letter)
+      return (
+        <span aria-hidden="true" className="wa-target-favicon is-fallback">
+          <Globe size={12} strokeWidth={1.75} />
+        </span>
+      );
     return (
       <span aria-hidden="true" className="wa-target-favicon is-fallback">
         {letter}
       </span>
     );
+  }
   return (
     <span aria-hidden="true" className="wa-target-favicon">
       <img
