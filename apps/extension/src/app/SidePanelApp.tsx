@@ -6,12 +6,19 @@ import type {
   ToolCall,
 } from "@web-assist/contracts";
 import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
 import { displayConversationTitle } from "../features/chat/display-title";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
-import type { Toast } from "../features/notifications/page-toasts";
+import {
+  dismissToast,
+  SidePanelToastContext,
+  type Toast,
+  ToastViewport,
+  upsertToast,
+} from "../features/notifications/page-toasts";
+import { subscribeSidePanelNotifications } from "../features/notifications/sidepanel-notifications";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import "../styles/r11-data.css";
 import { PersistentTaskList } from "../features/runs/PersistentTaskList";
@@ -800,7 +807,15 @@ export function SidePanelApp({
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
-  const chatToastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const pushToast = useCallback((toast: Omit<Toast, "id"> & { id?: string }) => {
+    setToasts((current) =>
+      toast.id && current.some((item) => item.id === toast.id)
+        ? current
+        : upsertToast(current, toast),
+    );
+  }, []);
+  useEffect(() => subscribeSidePanelNotifications(pushToast), [pushToast]);
   const extensionChangeInProgress = useRef(false);
   const nextChatRequest = useRef(0);
 
@@ -857,7 +872,7 @@ export function SidePanelApp({
   }, [intentSource]);
 
   const pushExtensionToast = (toast: Omit<Toast, "id">) => {
-    chatToastPush.current?.({ ...toast, key: "extension-state" });
+    pushToast({ ...toast, key: "extension-state" });
   };
 
   const setExtensionEnabledFromHeader = async (enabled: boolean, showToast = true) => {
@@ -902,66 +917,73 @@ export function SidePanelApp({
   };
 
   return (
-    <ExtensionShell
-      defaultView="chat"
-      {...((requestedView ?? intent?.view) === undefined
-        ? {}
-        : { requestedView: (requestedView ?? intent?.view) as ExtensionView })}
-      onViewChange={(view) => {
-        setRequestedView(undefined);
-        if (view === "chat") setReadinessRevision((current) => current + 1);
-      }}
-      extensionPaused={!extensionEnabled}
-      onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
-      renderSettings={(close) => (
-        <OptionsApp surface="sidepanel" focus={settingsFocus} onClose={close} />
-      )}
-      chat={
-        typeof chrome === "undefined" && !chatProps ? undefined : (
-          <div className="wa-sidepanel-chat-container">
-            <SidePanelChat
-              {...chatProps}
-              {...(chatRequest ? { request: chatRequest } : {})}
-              readinessRevision={readinessRevision}
-              onActivateChat={() => setRequestedView("chat")}
-              onOpenSettings={() => {
-                setSettingsFocus("model");
-                setRequestedView("settings");
-              }}
-              onOpenTasks={() => setRequestedView("runs")}
-              onOpenPageSource={() => setRequestedView("source")}
-              extensionPaused={!extensionEnabled}
-              onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
-              onToastReady={(push) => {
-                chatToastPush.current = push;
-              }}
-            />
-          </div>
-        )
-      }
-      runs={
-        <RunsView
-          {...(intent?.runId === undefined ? {} : { requestedRunId: intent.runId })}
-          onNewTask={() => {
-            setChatRequest({ kind: "new", requestId: ++nextChatRequest.current });
-            setRequestedView("chat");
-          }}
-          onOpenConversation={(run) => {
-            setChatRequest({ kind: "open", requestId: ++nextChatRequest.current, run });
-            setRequestedView("chat");
-          }}
-          onFocusTarget={(run) => browserActions.focusRunTarget(run)}
-          onStop={(run) => createChromeAgentSource().stop(run.id)}
-        />
-      }
-      source={
-        <PageSourceView
-          onOpenSettings={() => {
-            setSettingsFocus("page-source");
-            setRequestedView("settings");
-          }}
-        />
-      }
-    />
+    <SidePanelToastContext.Provider value={pushToast}>
+      <ExtensionShell
+        defaultView="chat"
+        notificationSlot={
+          <ToastViewport
+            toasts={toasts}
+            onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
+            onClear={() => setToasts([])}
+            placement="sidepanel"
+          />
+        }
+        {...((requestedView ?? intent?.view) === undefined
+          ? {}
+          : { requestedView: (requestedView ?? intent?.view) as ExtensionView })}
+        onViewChange={(view) => {
+          setRequestedView(undefined);
+          if (view === "chat") setReadinessRevision((current) => current + 1);
+        }}
+        extensionPaused={!extensionEnabled}
+        onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
+        renderSettings={(close) => (
+          <OptionsApp surface="sidepanel" focus={settingsFocus} onClose={close} />
+        )}
+        chat={
+          typeof chrome === "undefined" && !chatProps ? undefined : (
+            <div className="wa-sidepanel-chat-container">
+              <SidePanelChat
+                {...chatProps}
+                {...(chatRequest ? { request: chatRequest } : {})}
+                readinessRevision={readinessRevision}
+                onActivateChat={() => setRequestedView("chat")}
+                onOpenSettings={() => {
+                  setSettingsFocus("model");
+                  setRequestedView("settings");
+                }}
+                onOpenTasks={() => setRequestedView("runs")}
+                onOpenPageSource={() => setRequestedView("source")}
+                extensionPaused={!extensionEnabled}
+                onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
+              />
+            </div>
+          )
+        }
+        runs={
+          <RunsView
+            {...(intent?.runId === undefined ? {} : { requestedRunId: intent.runId })}
+            onNewTask={() => {
+              setChatRequest({ kind: "new", requestId: ++nextChatRequest.current });
+              setRequestedView("chat");
+            }}
+            onOpenConversation={(run) => {
+              setChatRequest({ kind: "open", requestId: ++nextChatRequest.current, run });
+              setRequestedView("chat");
+            }}
+            onFocusTarget={(run) => browserActions.focusRunTarget(run)}
+            onStop={(run) => createChromeAgentSource().stop(run.id)}
+          />
+        }
+        source={
+          <PageSourceView
+            onOpenSettings={() => {
+              setSettingsFocus("page-source");
+              setRequestedView("settings");
+            }}
+          />
+        }
+      />
+    </SidePanelToastContext.Provider>
   );
 }

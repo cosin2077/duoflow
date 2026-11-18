@@ -2,6 +2,7 @@ import type { AgentRun, RunEventType } from "@web-assist/contracts";
 import { CircleCheck, CircleX, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import {
   type CSSProperties,
+  createContext,
   type ReactNode,
   useCallback,
   useEffect,
@@ -29,8 +30,17 @@ export interface PageToast {
 }
 
 export type Toast = PageToast;
+export const SidePanelToastContext = createContext<
+  ((toast: Omit<Toast, "id">) => void) | undefined
+>(undefined);
 export type ToastInput = Omit<PageToast, "id"> & { id?: string };
-export type ToastPlacement = "sidepanel" | "page" | "page-panel" | "page-mini" | "settings";
+export type ToastPlacement =
+  | "sidepanel"
+  | "page"
+  | "page-panel"
+  | "page-mini"
+  | "settings"
+  | "inline";
 /** P3 can share this routing without changing notification ownership/deduplication. */
 export function resolvePageToastPlacement(panelOpen: boolean, miniOpen: boolean): ToastPlacement {
   return panelOpen ? "page-panel" : miniOpen ? "page-mini" : "page";
@@ -332,15 +342,14 @@ export function ToastViewport({
   const [collapsed, setCollapsed] = useState(Math.max(0, toasts.length - toastLimit));
   const focusOrigin = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLElement>(null);
-  const [anchorStyle, setAnchorStyle] = useState<CSSProperties>();
   const mounted = rows.length > 0 || toasts.length > 0;
-  // D4's bottom-right stack shares the launcher's default corner. Keep the
-  // launcher reachable without changing its persisted drag position.
+  // Keep a launcher dragged into the notification corner reachable,
+  // without changing its persisted position.
   // Coupling note: ".wa-fab-anchor" and its "--wa-toast-fab-shift" variable are
   // the contract with the page launcher (PageAgentFab). Renaming either class
   // silently disables the avoidance, so both sides must move together.
   useLayoutEffect(() => {
-    if (placement !== "page" || !mounted) return;
+    if ((placement !== "page" && placement !== "page-mini") || !mounted) return;
     const viewport = viewportRef.current;
     const root = viewport?.getRootNode() as ParentNode | undefined;
     const launcher = root?.querySelector<HTMLElement>(".wa-fab-anchor");
@@ -357,7 +366,7 @@ export function ToastViewport({
         stack.right > fab.left &&
         stack.top < baseTop + fab.height &&
         stack.bottom > baseTop;
-      const shift = overlaps ? Math.min(0, Math.max(16, stack.top - 12 - fab.height) - baseTop) : 0;
+      const shift = overlaps ? Math.max(0, stack.bottom + 12 - baseTop) : 0;
       if (Math.abs(shift - previousShift) > 0.1)
         launcher.style.setProperty("--wa-toast-fab-shift", `${shift}px`);
     };
@@ -375,77 +384,47 @@ export function ToastViewport({
     };
   }, [placement, mounted]);
   useLayoutEffect(() => {
-    if ((placement !== "page-mini" && placement !== "page-panel") || !mounted) {
-      setAnchorStyle(undefined);
-      return;
-    }
+    if (placement !== "page-mini" || !mounted) return;
     const viewport = viewportRef.current;
     const root = viewport?.getRootNode() as ParentNode | undefined;
-    const anchor = viewport?.parentElement;
-    const scope =
-      placement === "page-mini"
-        ? root?.querySelector(".mini-composer")
-        : anchor?.closest(".wa-chat-composer-slot");
-    if (!scope || !anchor) return;
-    // R8 #1: the expanded answer card lives above the input bar, so the stack must clear the
-    // whole HUD footprint. Measure the card's real geometry here (ResizeObserver on both
-    // surfaces) instead of reading a CSS variable written by the HUD — a variable written
-    // after mount never re-triggers this measure and the first paint keeps the stale anchor.
-    const miniCard =
-      placement === "page-mini" ? (root?.querySelector(".mini-answer") ?? null) : null;
+    const hud = root?.querySelector("[data-mini-hud]");
+    if (!viewport || !hud) return;
+    const controls = hud.querySelectorAll(".mini-composer, .mini-answer");
     const measure = () => {
-      const target = placement === "page-mini" ? scope : scope.querySelector(".wa-composer-card");
-      const rect = target?.getBoundingClientRect();
-      if (!rect?.width || !rect.height) {
-        setAnchorStyle(undefined);
-        return;
-      }
-      if (placement === "page-mini") {
-        const cardRect = miniCard?.getBoundingClientRect();
-        const cardVisible =
-          cardRect !== undefined && cardRect !== null && cardRect.width > 0 && cardRect.height > 0;
-        const hudTop = cardVisible && cardRect ? Math.min(rect.top, cardRect.top) : rect.top;
-        return setAnchorStyle((current) => {
-          const next = { bottom: window.innerHeight - hudTop + 8 };
-          return current?.bottom === next.bottom ? current : next;
-        });
-      }
-      const next: CSSProperties = (() => {
-        const panel = scope.closest<HTMLElement>(".wa-page-panel");
-        const bounds = panel?.getBoundingClientRect();
-        const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
-        const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
-        return {
-          left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
-          width: rect.width / scaleX,
-          right: "auto",
-          bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
-        };
-      })();
-      setAnchorStyle((current) =>
-        current?.left === next.left &&
-        current?.width === next.width &&
-        current?.bottom === next.bottom
-          ? current
-          : next,
-      );
+      const stack = viewport.getBoundingClientRect();
+      const baseTop = Number.parseFloat(getComputedStyle(viewport).top) || 12;
+      const top =
+        baseTop - (Number.parseFloat(viewport.style.getPropertyValue("--wa-toast-shift")) || 0);
+      const bottom = top + stack.height;
+      const overlapping = [...controls]
+        .map((item) => item.getBoundingClientRect())
+        .filter(
+          (rect) =>
+            rect.height > 0 &&
+            rect.left < stack.right &&
+            rect.right > stack.left &&
+            rect.top < bottom &&
+            rect.bottom > top,
+        );
+      const shift = overlapping.length
+        ? Math.max(...overlapping.map((rect) => rect.bottom)) + 8 - top
+        : 0;
+      viewport.style.setProperty("--wa-toast-shift", `${shift}px`);
     };
     measure();
-    const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
-    size?.observe(scope);
-    if (miniCard) size?.observe(miniCard);
+    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     const position = new MutationObserver(measure);
-    position.observe(scope, {
-      attributes: true,
-      attributeFilter: ["style", "hidden"],
-      childList: true,
-      subtree: true,
-    });
+    resize?.observe(viewport);
+    for (const control of controls) {
+      resize?.observe(control);
+      position.observe(control, { attributes: true, attributeFilter: ["style", "hidden"] });
+    }
     window.addEventListener("resize", measure);
     return () => {
-      size?.disconnect();
+      resize?.disconnect();
       position.disconnect();
       window.removeEventListener("resize", measure);
+      viewport.style.removeProperty("--wa-toast-shift");
     };
   }, [placement, mounted]);
   const visible = toasts.filter((toast) => !dismissed.has(toast.id)).slice(-toastLimit);
@@ -572,7 +551,6 @@ export function ToastViewport({
     <section
       ref={viewportRef}
       className={`wa-page-toasts wa-toast-placement-${placement}`}
-      style={anchorStyle}
       aria-label="通知"
       aria-live="polite"
       onMouseEnter={() => setHovered(true)}

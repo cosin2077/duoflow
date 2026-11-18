@@ -4,7 +4,7 @@ import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
-const screenshots = resolve("../../docs/reviews/r7-p4");
+const screenshots = resolve(process.env.WA_TOAST_SCREENSHOTS ?? "../../docs/reviews/r7-p4");
 type Kind = "info" | "success" | "warning" | "error";
 
 async function notify(extension: ExtensionHarness, kind: Kind, messages: string[]) {
@@ -53,13 +53,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       const closed = await stack.boundingBox();
       expect(closed).not.toBeNull();
       expect(closed?.x).toBeCloseTo(width - Math.min(360, width - 32) - 16, 0);
-      expect((closed?.y ?? 0) + (closed?.height ?? 0)).toBeCloseTo(744, 0);
+      expect(closed?.y).toBeCloseTo(12, 0);
       await mkdir(screenshots, { recursive: true });
       await page.screenshot({
         path: resolve(screenshots, `page-closed-${width}-${colorScheme}.png`),
       });
       const fab = await launcher.boundingBox();
-      expect((fab?.y ?? 0) + (fab?.height ?? 0)).toBeLessThanOrEqual((closed?.y ?? 0) - 12 + 0.5);
+      expect(fab?.y).toBeGreaterThan((closed?.y ?? 0) + (closed?.height ?? 0));
       await launcher.click();
       const panel = page.locator(".wa-page-panel");
       const panelStack = panel.locator(".wa-toast-placement-page-panel");
@@ -74,6 +74,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       const layout = await panelStack.evaluate((element) => {
         const panel = element.closest(".wa-page-panel");
         const composer = panel?.querySelector(".wa-composer-card");
+        const header = panel?.querySelector(".wa-chat-header")?.getBoundingClientRect();
         if (!panel || !composer) throw new Error("Panel composer missing");
         const p = panel.getBoundingClientRect(),
           c = composer.getBoundingClientRect(),
@@ -85,9 +86,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         return {
           contained:
             t.left >= p.left && t.right <= p.right && t.top >= p.top && t.bottom <= p.bottom,
-          width: t.width,
-          composerWidth: c.width,
-          gap: c.top - t.bottom,
+          belowHeader: t.top >= (header?.bottom ?? p.top),
+          aboveComposer: t.bottom < c.top,
           documentWidth: document.documentElement.scrollWidth,
           viewport: innerWidth,
           radius: style.borderRadius,
@@ -101,8 +101,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         };
       });
       expect(layout.contained).toBe(true);
-      expect(layout.width).toBeCloseTo(layout.composerWidth, 0);
-      expect(layout.gap).toBeCloseTo(4, 0);
+      expect(layout.belowHeader).toBe(true);
+      expect(layout.aboveComposer).toBe(true);
       expect(layout.documentWidth).toBe(layout.viewport);
       expect(layout.radius).toBe("12px");
       expect(layout.padding).toBe("12px 8px 12px 12px");
@@ -137,7 +137,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   }
 }
 
-test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", async ({
+test("sidepanel keeps notifications clear of the composer at 320, 360 and 600 in both themes", async ({
   extension,
   providerServer,
 }) => {
@@ -171,15 +171,14 @@ test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", as
         const geometry = await toast.evaluate((element) => {
           const rect = element.getBoundingClientRect();
           const card = element
-            .closest(".wa-chat-composer-slot")
+            .closest(".wa-extension-shell")
             ?.querySelector(".wa-composer-card")
             ?.getBoundingClientRect();
           if (!card) throw new Error("Sidepanel composer missing");
           return {
             left: rect.left,
             right: rect.right,
-            width: rect.width,
-            composerWidth: card.width,
+            top: rect.top,
             bottom: rect.bottom,
             composerTop: card.top,
             viewport: innerWidth,
@@ -187,7 +186,7 @@ test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", as
         });
         expect(geometry.left).toBeGreaterThanOrEqual(0);
         expect(geometry.right).toBeLessThanOrEqual(geometry.viewport);
-        expect(geometry.width).toBeCloseTo(geometry.composerWidth, 0);
+        expect(geometry.top).toBeLessThan(32);
         expect(geometry.bottom).toBeLessThan(geometry.composerTop);
         await mkdir(screenshots, { recursive: true });
         await panel.screenshot({
@@ -200,7 +199,28 @@ test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", as
   }
 });
 
-test("five arrivals retain full overflow exits and move surviving rows monotonically", async ({
+test("timed notifications paint the whole card and close normally", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await notify(extension, "success", ["背景进度"]);
+  const toast = page.locator(".wa-page-toast").filter({ hasText: "背景进度" });
+  const fill = toast.locator(".wa-page-toast-progress");
+  await expect(fill).toBeVisible();
+  const [card, progress] = await Promise.all([toast.boundingBox(), fill.boundingBox()]);
+  expect(card && progress && progress.width >= card.width - 2).toBe(true);
+  expect(card && progress && progress.height >= card.height - 2).toBe(true);
+  await toast.hover();
+  await expect(fill.locator("i")).toHaveCSS("animation-play-state", "paused");
+  await page.screenshot({ path: testInfo.outputPath("notification-background.png") });
+  await toast.getByRole("button", { name: "关闭通知：背景进度" }).click();
+  await expect(toast).toHaveCount(0);
+});
+
+test("five arrivals retain full overflow exits and keep the stack anchored", async ({
   extension,
   providerServer,
 }) => {
@@ -228,9 +248,6 @@ test("five arrivals retain full overflow exits and move surviving rows monotonic
     }[] = [];
     const start = performance.now();
     while (performance.now() - start < 1000) {
-      const survivor = [...element.querySelectorAll(".wa-page-toast")].find((row) =>
-        row.textContent?.includes("第三条"),
-      );
       const rowHeight = (title: string) =>
         [...element.querySelectorAll(".wa-page-toast")]
           .find((row) => row.textContent?.includes(title))
@@ -239,7 +256,7 @@ test("five arrivals retain full overflow exits and move surviving rows monotonic
       frames.push({
         count: element.querySelectorAll(".wa-page-toast").length,
         leaving: element.querySelectorAll(".wa-page-toast.is-leaving").length,
-        y: survivor?.getBoundingClientRect().top ?? null,
+        y: element.getBoundingClientRect().top,
         heights: [...element.querySelectorAll(".wa-page-toast-row")].map(
           (row) => row.getBoundingClientRect().height,
         ),
@@ -263,14 +280,12 @@ test("five arrivals retain full overflow exits and move surviving rows monotonic
   const exits = frames.flatMap((frame) => (frame.exiting === null ? [] : [frame.exiting]));
   for (let index = 1; index < exits.length; index++)
     expect(exits[index]).toBeLessThanOrEqual((exits[index - 1] ?? 0) + 0.6);
-  const positions = frames.flatMap((frame) => (frame.y === null ? [] : [frame.y]));
-  for (let index = 1; index < positions.length; index++)
-    expect(positions[index]).toBeLessThanOrEqual((positions[index - 1] ?? 0) + 0.6);
+  expect(frames.every((frame) => frame.y === 12)).toBe(true);
   await expect(stack.locator(".wa-page-toast-more")).toContainText("还有 2 条通知");
   await expect(stack.locator(".wa-page-toast").first()).toContainText("第三条");
 });
 
-test("mini notifications remain 8px above the actual HUD after dragging", async ({
+test("mini notifications stay at the top and clear the HUD after dragging", async ({
   extension,
   providerServer,
 }) => {
@@ -285,19 +300,13 @@ test("mini notifications remain 8px above the actual HUD after dragging", async 
   await expect(mini).toBeVisible();
   await notify(extension, "error", ["通知放在迷你条上方"]);
   const stack = page.locator(".wa-toast-placement-page-mini");
-  // R8: with the onboarding answer card expanded, the stack clears the whole HUD footprint
-  // (card top), so the gap is measured against the card; the composer-only distance grows
-  // by the card height. The drag assertion below keeps the composer gap stable while the
-  // HUD moves.
-  const gap = async () => {
-    const hud = await mini.boundingBox(),
-      toast = await stack.boundingBox();
-    if (!hud || !toast) throw new Error("Mini/notification bounds missing");
-    const card = await page.locator(".mini-answer").boundingBox();
-    const reference = card && card.height > 0 ? card : hud;
-    return reference.y - toast.y - toast.height;
+  const checkPlacement = async () => {
+    await expect.poll(async () => (await stack.boundingBox())?.y).toBeCloseTo(12, 0);
+    const toast = await stack.boundingBox();
+    const hud = (await page.locator(".mini-answer").boundingBox()) ?? (await mini.boundingBox());
+    expect(toast && hud && toast.y + toast.height <= hud.y).toBe(true);
   };
-  await expect.poll(gap).toBeCloseTo(8, 0);
+  await checkPlacement();
   const drag = mini.getByRole("button", { name: "拖动迷你助手" });
   const grip = await drag.boundingBox();
   if (!grip) throw new Error("Mini drag handle missing");
@@ -305,7 +314,7 @@ test("mini notifications remain 8px above the actual HUD after dragging", async 
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 80, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(gap).toBeCloseTo(8, 0);
+  await checkPlacement();
   await page.screenshot({ path: resolve(screenshots, "page-mini-360-light.png") });
 });
 

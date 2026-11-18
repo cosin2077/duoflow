@@ -114,6 +114,7 @@ import {
   ToastViewport,
   upsertToast,
 } from "../features/notifications/page-toasts";
+import { forwardPageNotification } from "../features/notifications/sidepanel-notifications";
 import { needsUserInput, TabStatusController } from "../features/notifications/tab-status";
 import { AnnotationManager } from "../features/research/AnnotationManager";
 import { stopAnchoredConversation } from "../features/research/anchor-deletion";
@@ -1028,6 +1029,7 @@ export function PageAgentApp({
   );
   const readinessRequest = useRef(0);
   const pageLayout = useRef<PageLayoutSettings>({});
+  const notificationTab = useRef<number | undefined>(undefined);
   const knownRuns = useRef(new Map<string, AgentSessionSnapshot["run"]>());
   const translationTaskId = useRef(0);
   const readingAidTasks = useRef(new Map<string, number>());
@@ -1269,6 +1271,11 @@ export function PageAgentApp({
   const dismissPageToast = useCallback((id: string) => {
     setPageToasts((current) => dismissToast(current, id));
   }, []);
+  const deliverPageToast = useCallback((toast: PageToast, showInPage = true) => {
+    void forwardPageNotification(toast).then((delivered) => {
+      if (!delivered && showInPage) setPageToasts((current) => upsertToast(current, toast));
+    });
+  }, []);
   const pushPageToast = useCallback(
     (
       kind: PageToast["kind"],
@@ -1276,9 +1283,14 @@ export function PageAgentApp({
       options: Omit<PageToast, "id" | "kind" | "title"> = {},
     ) => {
       const toast: PageToast = { id: `local:${crypto.randomUUID()}`, kind, title, ...options };
-      setPageToasts((current) => upsertToast(current, toast));
+      deliverPageToast(toast);
     },
-    [],
+    [deliverPageToast],
+  );
+  const pushChatNotification = useCallback(
+    (toast: Omit<PageToast, "id">) =>
+      deliverPageToast({ ...toast, id: `local:${crypto.randomUUID()}` }),
+    [deliverPageToast],
   );
   const persistPanelMode = useCallback(
     (mode: "window" | "max") => {
@@ -1646,19 +1658,20 @@ export function PageAgentApp({
       const previous = knownRuns.current.get(run.id);
       knownRuns.current.set(run.id, run);
       if (!previous) return;
+      if (notificationTab.current !== undefined && run.target?.tabId !== notificationTab.current)
+        return;
       const toast = pageToastForTransition(previous, run, eventType);
       if (!toast) return;
-      // The open conversation already shows the outcome inline (single status/error surface, WA-014).
-      if (panelOpenRef.current && run.id === selectedRunId.current) return;
-      // R7/P3: the side panel is showing this conversation and renders the same outcome inline,
-      // so the page must not announce it a second time.
+      // A side panel already showing this conversation renders the outcome inline.
       if (peerShowsConversationRef.current?.(run.conversationId)) return;
-      // R8 #1: the expanded mini HUD already projects the outcome (完成/失败状态条),
-      // so the page toast would only cover the answer card it duplicates.
-      if (miniShowsOutcomeRef.current(toast, run)) return;
-      setPageToasts((current) => upsertToast(current, toast));
+      // Page Chat and the expanded HUD show their own outcome. A side panel pinned to a
+      // different conversation can still receive the notification.
+      const pageShowsOutcome =
+        (panelOpenRef.current && run.id === selectedRunId.current) ||
+        miniShowsOutcomeRef.current(toast, run);
+      deliverPageToast(toast, !pageShowsOutcome);
     },
-    [],
+    [deliverPageToast],
   );
   useEffect(() => {
     if (!session || !browserAgentSource) {
@@ -2125,6 +2138,7 @@ export function PageAgentApp({
     void Promise.all([
       (async () => {
         const tabId = await browserAgentSource.getTabId?.();
+        if (active) notificationTab.current = tabId;
         const runId = tabId === undefined ? undefined : await getActiveRun(tabId);
         return runId
           ? browserAgentSource.get(runId as AgentSessionSnapshot["run"]["id"])
@@ -4300,7 +4314,8 @@ export function PageAgentApp({
   });
   // R7/P3: the side panel reports it is showing this conversation, so completion toasts can be
   // deduplicated against it. Read through a ref because `observeLiveRun` is created earlier.
-  peerShowsConversationRef.current = (_conversationId) => editorHandoff.peerVisible;
+  peerShowsConversationRef.current = (conversationId) =>
+    editorHandoff.peerVisible && selectedSession.current?.conversation.id === conversationId;
   // R8 #1: expanded mini HUD shows the same completion/failure outcome inline; suppress the
   // duplicate toast then. Collapsed HUD, hidden page, or another surface still toast normally.
   const miniShowsOutcomeRef = useRef<
@@ -4482,6 +4497,7 @@ export function PageAgentApp({
         >
           <ChatShell
             runningSendMode={runningSendMode}
+            onNotification={pushChatNotification}
             notificationSlot={toastPlacement === "page-panel" ? toastViewport : undefined}
             starterTemplates={starterTemplates}
             onSaveStarterTemplates={
