@@ -5798,17 +5798,12 @@ body,
   color: var(--wa-ink);
   font: 500 var(--wa-font-md) / 20px var(--wa-font-body);
 }
-.wa-settings-sidepanel .wa-set-body :is(.wa-service-body, .wa-shortcut-main, .wa-settings-opacity) {
+.wa-settings-sidepanel .wa-set-body :is(.wa-service-body, .wa-shortcut-main) {
   min-width: 0;
   margin: 0;
   border: 0;
   padding: 12px 16px 14px;
   background: transparent;
-}
-.wa-settings-sidepanel .wa-set-body .wa-settings-opacity > span {
-  display: block;
-  margin-bottom: 8px;
-  font-weight: 500;
 }
 
 .wa-settings-view.wa-settings-sidepanel

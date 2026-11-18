@@ -121,6 +121,54 @@ function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[
   return projected;
 }
 
+/**
+ * One complete Agent reply spans several persisted assistant messages — one per model round
+ * (thinking/tool rounds plus the final text round). The reply presents as one unit: the
+ * "Agent" speaker marks the first step, and the persistent actions+time bar renders once,
+ * after the reply's last step (even when that step is trace/error-only), with copy reading
+ * the whole reply. Boundaries follow the real transcript data: a user message starts a new
+ * reply, an assistant message carrying a terminal `runOutcome` ends one (each run stamps its
+ * last step), and replies whose steps never produce text keep no action bar.
+ */
+interface ReplyPresentation {
+  speakerIds: ReadonlySet<string>;
+  stepsByBarId: ReadonlyMap<string, CanonicalMessage[]>;
+}
+
+function deriveReplyPresentation(messages: CanonicalMessage[]): ReplyPresentation {
+  const speakerIds = new Set<string>();
+  const stepsByBarId = new Map<string, CanonicalMessage[]>();
+  let steps: CanonicalMessage[] = [];
+  const settle = () => {
+    const last = steps.at(-1);
+    if (!last) return;
+    speakerIds.add(steps[0]!.id);
+    if (steps.some((step) => step.content.trim())) {
+      stepsByBarId.set(last.id, steps);
+    }
+    steps = [];
+  };
+  for (const message of messages) {
+    if (message.role === "user" && message.kind !== "background-tab-outcome") settle();
+    else if (message.role === "assistant") {
+      steps.push(message);
+      // runOutcome is the per-run terminal marker; never merge independent replies across it.
+      if (message.runOutcome !== undefined) settle();
+    }
+    // tool entries fold into their step; notices and background outcomes interleave without
+    // cutting the active reply.
+  }
+  settle();
+  return { speakerIds, stepsByBarId };
+}
+
+function replyCopyText(steps: readonly CanonicalMessage[]): string {
+  return steps
+    .map((step) => step.content.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 function MessageContentParagraph({ children }: { children?: ReactNode }) {
   return <p className="wa-message-content">{children}</p>;
 }
@@ -415,6 +463,7 @@ export function MessageList({
     () => [...messages].reverse().find((message) => message.role === "user" && message.content),
     [messages],
   );
+  const replyPresentation = useMemo(() => deriveReplyPresentation(messages), [messages]);
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
@@ -816,6 +865,8 @@ export function MessageList({
                   ...message.artifactIds,
                   ...toolResults.flatMap((result) => result.artifactIds),
                 ];
+                const replySteps = replyPresentation.stepsByBarId.get(message.id);
+                const replyBarText = replySteps ? replyCopyText(replySteps) : message.content;
                 // R3-A/Q4: editing or regenerating truncates everything after the message, so both
                 // need a finished run (userscript parity: "请先停止任务").
                 const editLocked = streaming || stopping;
@@ -875,7 +926,7 @@ export function MessageList({
                     key={message.id}
                   >
                     <div className="wa-message-bubble">
-                      {message.role === "assistant" ? (
+                      {replyPresentation.speakerIds.has(message.id) ? (
                         <span className="wa-message-speaker">Agent</span>
                       ) : null}
                       {message.kind === "background-tab-outcome" ? (
@@ -1012,7 +1063,7 @@ export function MessageList({
                         </div>
                       ) : null}
                     </div>
-                    {message.role === "assistant" && !message.content.trim() ? null : (
+                    {message.role === "assistant" && !replySteps ? null : (
                       <fieldset className="wa-message-actions" aria-label="消息操作">
                         {message.role === "user" &&
                         message.kind !== "background-tab-outcome" &&
@@ -1055,7 +1106,7 @@ export function MessageList({
                                 : undefined
                           }
                           onClick={() =>
-                            void copyText(message.content).then((ok) => {
+                            void copyText(replyBarText).then((ok) => {
                               if (ok) {
                                 setCopiedId(message.id);
                                 setCopyFailedId(undefined);
@@ -1085,7 +1136,9 @@ export function MessageList({
                             type="button"
                             aria-label="朗读这条消息"
                             data-tip="朗读"
-                            onClick={() => onSpeak(message)}
+                            onClick={() =>
+                              onSpeak(replySteps ? { ...message, content: replyBarText } : message)
+                            }
                           >
                             <Volume2 aria-hidden="true" size={14} />
                           </button>

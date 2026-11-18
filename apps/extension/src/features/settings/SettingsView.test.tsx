@@ -51,27 +51,13 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   );
 }, 15_000);
 
-it("saves panel appearance from the full settings page and rolls back a failed save", async () => {
+it("removes the retired panel opacity control from the full settings page", async () => {
   const initial = snapshot();
   const source = sourceFor(initial);
-  vi.mocked(source.saveAgent).mockRejectedValueOnce(new Error("storage unavailable"));
   render(<SettingsView settingsSource={source} />);
-  const slider = await screen.findByRole("slider", { name: "面板不透明度" });
-  fireEvent.change(slider, { target: { value: "60" } });
+  await screen.findByRole("radio", { name: "完整面板" });
+  expect(screen.queryByRole("slider", { name: "面板不透明度" })).toBeNull();
   expect(source.saveAgent).not.toHaveBeenCalled();
-  fireEvent.pointerUp(slider);
-  await waitFor(() =>
-    expect(source.saveAgent).toHaveBeenCalledWith(expect.objectContaining({ panelOpacity: 60 })),
-  );
-  await waitFor(() => expect(slider).toHaveValue("100"));
-  fireEvent.change(slider, { target: { value: "70" } });
-  fireEvent.pointerUp(slider);
-  await waitFor(() =>
-    expect(source.saveAgent).toHaveBeenLastCalledWith(
-      expect.objectContaining({ panelOpacity: 70 }),
-    ),
-  );
-  expect(slider).toHaveValue("70");
 });
 
 it("toggles the global Web Assist injection switch from settings", async () => {

@@ -1,4 +1,11 @@
-import { createContext, createElement, type ReactNode, useContext, useMemo } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+} from "react";
 
 export const UI_ROOT_SELECTOR = ".wa-root";
 export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-web-assist-overlay-root";
@@ -180,7 +187,9 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
           Math.min(rect.left + rect.width / 2 - width / 2, view.innerWidth - 8 - width),
         );
         target.style.setProperty("--wa-tip-left", `${left - rect.left}px`);
+        target.style.setProperty("--wa-tip-shift", "0px");
         target.style.setProperty("--wa-tip-viewport-left", `${left}px`);
+        target.dataset.tipViewportPositioned = "";
       }
     }
     // Instant tooltip line-height plus its 4px gap, and the space a downward tip needs below.
@@ -284,6 +293,7 @@ export function UiRootProvider({
   children?: ReactNode;
 }) {
   const controller = useMemo(() => createUiRootController(container), [container]);
+  useLayoutEffect(() => installTooltipPlacement(container), [container]);
   return createElement(UiRootContext.Provider, { value: controller }, children);
 }
 

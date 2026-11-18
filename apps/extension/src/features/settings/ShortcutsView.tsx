@@ -105,7 +105,7 @@ export function ShortcutsView({
               className="wa-input-f"
               type="text"
               aria-label="面板快捷键"
-              placeholder="a 或 ctrl+shift+a"
+              placeholder="x 或 ctrl+shift+x"
               spellCheck={false}
               aria-invalid={invalid("panel")}
               value={draft.panel}

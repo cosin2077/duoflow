@@ -157,6 +157,11 @@ export function PageAgentFab({
     ? Math.min(Math.max(20, current.x), Math.max(20, window.innerWidth - 64 - 20))
     : current.x;
 
+  const nearTop = displayY < 88;
+  const pillWidth = left
+    ? window.innerWidth - displayX - (nearTop ? 8 : 76)
+    : displayX + (nearTop ? 56 : -12);
+
   const fabStyle: React.CSSProperties = isMobile
     ? {
         left: `clamp(max(20px, env(safe-area-inset-left, 0px)), ${displayX}px, calc(100vw - 64px - max(20px, env(safe-area-inset-right, 0px))))`,
@@ -176,7 +181,7 @@ export function PageAgentFab({
       data-outcome={status.outcome ?? ""}
       data-tools=""
       data-side={left ? "left" : "right"}
-      data-near-top={displayY < 88 ? "" : undefined}
+      data-near-top={nearTop ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       data-dragging={preview ? "" : undefined}
       data-snapping={!preview && snapping ? "" : undefined}
@@ -189,12 +194,7 @@ export function PageAgentFab({
         hidden={expanded || !status.label}
         role="status"
         aria-live="polite"
-        style={{
-          maxWidth: Math.max(
-            0,
-            Math.min(260, left ? window.innerWidth - current.x - 76 : current.x - 12),
-          ),
-        }}
+        style={{ maxWidth: Math.max(0, Math.min(260, pillWidth)) }}
       >
         <span className="af-dot" />
         <span className="af-text">{status.label}</span>

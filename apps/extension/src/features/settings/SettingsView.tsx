@@ -874,7 +874,6 @@ export function SettingsView({
       ) : null}
       <PanelAppearanceView
         agent={settings.agent}
-        resetSignal={formResetRevision}
         onChange={(patch) => {
           const next = { ...settingsRef.current.agent, ...patch };
           save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));

@@ -124,15 +124,7 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
   await categoryNav.getByRole("button", { name: "交互" }).click();
   await expect(page.locator('[data-settings-section="appearance"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
-  const opacity = page.getByRole("slider", { name: "面板不透明度" });
-  await expect(opacity).toHaveCSS("appearance", "none");
-  expect(
-    Number.parseFloat(
-      await opacity.evaluate(
-        (element) => getComputedStyle(element, "::-webkit-slider-runnable-track").height,
-      ),
-    ),
-  ).toBeGreaterThan(0);
+  await expect(page.getByRole("slider", { name: "面板不透明度" })).toHaveCount(0);
   const shortcutSuffixes = page.locator(".wa-shortcut-suffix");
   const suffixWidths = await shortcutSuffixes.evaluateAll((elements) =>
     elements.map((element) => element.getBoundingClientRect().width),

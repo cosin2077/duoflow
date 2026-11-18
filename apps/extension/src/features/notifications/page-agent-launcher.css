@@ -62,7 +62,12 @@
    When the FAB sits near the top, drop the pill below the button instead of beside it. */
 .wa-fab-anchor[data-near-top] .af-pill {
   top: calc(100% + 8px);
+  right: 0;
   transform: none;
+}
+.wa-fab-anchor[data-near-top][data-side="left"] .af-pill {
+  right: auto;
+  left: 0;
 }
 .af-dot {
   width: 7px;
