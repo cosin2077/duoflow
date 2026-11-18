@@ -77,7 +77,7 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
 });
 
-it("places the global enable switch in the Agent and security category", async () => {
+it("places the global enable switch in general settings", async () => {
   const initial = snapshot();
   initial.agent.extensionEnabled = true;
   const { container } = render(
@@ -88,7 +88,7 @@ it("places the global enable switch in the Agent and security category", async (
   if (!top || !body) throw new Error("Settings layout missing");
   expect(top.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(body as HTMLElement).queryByRole("switch", { name: "启用 Web Assist" })).toBeNull();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Agent 与安全" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "自动化通用" }));
   expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeChecked();
   expect(container.querySelector(".wa-extension-master-card")).toBeNull();
 });
@@ -215,12 +215,10 @@ describe("SettingsView", () => {
     expect(await screen.findByLabelText("API Base")).toBeVisible();
     expect(screen.getByLabelText("API Key")).toBeVisible();
     expect(screen.getByLabelText("主模型")).toBeVisible();
-    expect(screen.getByRole("group", { name: "联网搜索" })).toBeVisible();
-    expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
-    expect(screen.getByRole("button", { name: "测试搜索" })).toBeVisible();
+    expect(screen.getByLabelText("单轮输出上限")).toHaveValue(8192);
+    expect(screen.queryByRole("group", { name: "联网搜索" })).not.toBeInTheDocument();
     for (const label of [
       "Context 窗口",
-      "单轮输出上限",
       "压缩超时（秒）",
       "最大会话数",
       "翻译模型（可选）",
@@ -236,6 +234,9 @@ describe("SettingsView", () => {
 
     await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(await screen.findByLabelText("Context 窗口")).toBeVisible();
+    expect(screen.getByRole("group", { name: "联网搜索" })).toBeVisible();
+    expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
+    expect(screen.getByRole("button", { name: "测试搜索" })).toBeVisible();
     expect(screen.getByLabelText("单轮输出上限")).toBeVisible();
     expect(screen.getByLabelText("LLM 自定义 Headers")).toBeVisible();
     expect(screen.getByText("Chrome Provider 高级设置")).toBeVisible();
@@ -342,17 +343,17 @@ describe("SettingsView", () => {
     const source = sourceFor(snapshot());
     const onClose = vi.fn();
     render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
-    await screen.findByRole("region", { name: "模型与 API" });
+    await screen.findByRole("region", { name: "推理服务商" });
     const nav = screen.getByRole("navigation", { name: "设置分类" });
-    await user.click(within(nav).getByRole("button", { name: "模型" }));
+    await user.click(within(nav).getByRole("button", { name: "模型与接口" }));
     await user.keyboard("{ArrowRight}");
     await waitFor(() =>
-      expect(within(nav).getByRole("button", { name: "Agent 与安全" })).toHaveAttribute(
+      expect(within(nav).getByRole("button", { name: "Agent 安全" })).toHaveAttribute(
         "aria-current",
         "page",
       ),
     );
-    expect(screen.getByRole("region", { name: "Agent 与安全" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "工具执行模式" })).toBeVisible();
     // Without search, Escape stays reserved for the editor blur / close confirmation flow.
     await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
@@ -512,7 +513,7 @@ describe("SettingsView", () => {
     );
   }, 15_000);
 
-  it("starts side-panel settings at model with persistent search and a full-settings action", async () => {
+  it("starts side-panel settings at model with a full-settings action and advanced tools", async () => {
     const user = userEvent.setup();
     const openFullSettings = vi.fn();
     render(
@@ -522,17 +523,17 @@ describe("SettingsView", () => {
         onOpenFullSettings={openFullSettings}
       />,
     );
-    expect(await screen.findByRole("region", { name: "模型与 API" })).toBeVisible();
+    expect(await screen.findByRole("region", { name: "推理服务商" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Web Assist" })).not.toBeInTheDocument();
     expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
     expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "扩展" }));
-    expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
-    expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "备份" }));
+    await user.click(screen.getByRole("button", { name: "快捷指令" }));
+    expect(screen.getByRole("region", { name: "内置斜杠指令" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "推理服务商" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "自动化通用" }));
     await user.click(screen.getByRole("button", { name: "在新标签页打开完整设置" }));
     expect(openFullSettings).toHaveBeenCalledOnce();
   });
@@ -649,7 +650,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(<SettingsView settingsSource={settingsSource} surface="sidepanel" />);
 
-    await user.click(await screen.findByRole("button", { name: "Agent 与安全" }));
+    await user.click(await screen.findByRole("button", { name: "Agent 安全" }));
     const modes = screen.getByRole("group", { name: "工具执行模式" });
     expect(within(modes).getAllByRole("button")).toHaveLength(3);
     expect(within(modes).getByRole("button", { name: "按需确认" })).toHaveAttribute(
@@ -769,23 +770,23 @@ describe("SettingsView", () => {
     expect(source.saveAgent).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps all six categories reachable in visual order with arrows, Home and End", async () => {
+  it("keeps all four categories reachable in visual order with arrows, Home and End", async () => {
     render(<SettingsView settingsSource={sourceFor(snapshot())} surface="sidepanel" />);
     const navigation = await screen.findByRole("navigation", { name: "设置分类" });
     const user = userEvent.setup();
-    expect(within(navigation).getAllByRole("button")).toHaveLength(6);
+    expect(within(navigation).getAllByRole("button")).toHaveLength(4);
     expect(screen.queryByRole("button", { name: "向后滚动设置分类" })).not.toBeInTheDocument();
-    await user.click(within(navigation).getByRole("button", { name: "模型" }));
+    await user.click(within(navigation).getByRole("button", { name: "模型与接口" }));
     await user.keyboard("{ArrowDown}");
-    expect(within(navigation).getByRole("button", { name: "Agent 与安全" })).toHaveFocus();
-    await user.keyboard("{ArrowRight}{ArrowRight}");
-    expect(within(navigation).getByRole("button", { name: "扩展" })).toHaveFocus();
-    expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
+    expect(within(navigation).getByRole("button", { name: "Agent 安全" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(navigation).getByRole("button", { name: "快捷指令" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "内置斜杠指令" })).toBeVisible();
     await user.keyboard("{End}");
-    expect(within(navigation).getByRole("button", { name: "备份" })).toHaveFocus();
+    expect(within(navigation).getByRole("button", { name: "自动化通用" })).toHaveFocus();
     await user.keyboard("{Home}");
-    expect(within(navigation).getByRole("button", { name: "模型" })).toHaveFocus();
-    expect(screen.getByRole("region", { name: "模型与 API" })).toBeVisible();
+    expect(within(navigation).getByRole("button", { name: "模型与接口" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "推理服务商" })).toBeVisible();
   });
 
   it("reveals every sensitive settings field on demand", async () => {
@@ -1436,7 +1437,11 @@ describe("SettingsView", () => {
   it("reports a successful API probe separately when saving the tested profile fails", async () => {
     const initial = snapshot();
     const source = sourceFor(initial);
-    source.saveProvider = vi.fn().mockRejectedValue(new Error("storage unavailable"));
+    const saveProvider = vi.mocked(source.saveProvider);
+    source.testProvider = vi.fn(async () => {
+      saveProvider.mockRejectedValueOnce(new Error("storage unavailable"));
+      return { latencyMs: 42 };
+    });
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
 

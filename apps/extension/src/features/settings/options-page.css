@@ -2273,14 +2273,14 @@
   .wa-settings-options .wa-settings-card .wa-provider-form .wa-secret-input > input,
   .wa-settings-options
     .wa-settings-card
-    .wa-settings-body
+    :is(.wa-settings-body, .wa-opt-content)
     .wa-service-stack
     .wa-field
     .wa-secret-input
     > input,
   .wa-settings-options
     .wa-settings-card
-    .wa-settings-body
+    :is(.wa-settings-body, .wa-opt-content)
     .wa-data-service
     .wa-set-field
     .wa-secret-input
@@ -3140,5 +3140,337 @@
   .wa-settings-options .wa-execution-preset-grid > button {
     padding: 10px 12px;
     gap: 3px;
+  }
+}
+
+/* Standalone reference layout. Keep the legacy layout for embedded settings. */
+.wa-settings-view.wa-settings-options[data-settings-reference] {
+  color-scheme: light dark;
+  --wa-options-canvas: light-dark(#fafafa, #09090b);
+  --wa-options-border: light-dark(#e4e4e7, #27272a);
+  --wa-settings-bg: var(--wa-options-canvas);
+  --wa-settings-surface: light-dark(#fff, #18181b);
+  --wa-settings-line: var(--wa-options-border);
+  --wa-settings-text: light-dark(#18181b, #fafafa);
+  --wa-settings-muted: light-dark(#71717a, #a1a1aa);
+  --wa-settings-accent: light-dark(#4338ca, #a5b4fc);
+  color: var(--wa-settings-text);
+  background: var(--wa-options-canvas);
+  padding: 0;
+}
+:host-context([data-wa-opt-theme="light"])
+  .wa-settings-view.wa-settings-options[data-settings-reference] {
+  color-scheme: light;
+}
+:host-context([data-wa-opt-theme="dark"])
+  .wa-settings-view.wa-settings-options[data-settings-reference] {
+  color-scheme: dark;
+}
+.wa-settings-options[data-settings-reference] > .wa-settings-card {
+  width: 100%;
+  max-width: none;
+  background: transparent;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+}
+.wa-settings-options[data-settings-reference] > .wa-settings-card > .wa-opt-header {
+  position: sticky;
+  top: 0;
+  display: block;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--wa-settings-line);
+  color: var(--wa-settings-text);
+  background: color-mix(in srgb, light-dark(#fff, #09090b) 85%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: none;
+}
+.wa-settings-options[data-settings-reference] :is(.wa-opt-header-inner, .wa-opt-body) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1024px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+.wa-opt-header-inner,
+.wa-opt-brand,
+.wa-opt-header-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.wa-opt-header-inner {
+  height: 100%;
+  justify-content: space-between;
+}
+.wa-opt-brand-mark {
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+}
+.wa-opt-brand-mark svg {
+  width: 16px;
+  height: 16px;
+}
+.wa-opt-title {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-opt-version-pill {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 6px;
+  color: var(--wa-settings-muted);
+  background: light-dark(#f4f4f5, #18181b);
+  font: 11px var(--wa-font-mono, monospace);
+}
+.wa-opt-header-actions {
+  flex: none;
+}
+.wa-settings-options .wa-opt-header-status .wa-save-footer {
+  position: static;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid light-dark(#a7e5ce, #245341);
+  border-radius: 99px;
+  background: light-dark(#ecfdf5, #10271f);
+  color: light-dark(#047857, #6ee7b7);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wa-settings-options .wa-opt-header-status .wa-save-footer:is(.is-error, .is-invalid) {
+  border-color: light-dark(#fecaca, #7f1d1d);
+  background: light-dark(#fef2f2, #361818);
+  color: light-dark(#b91c1c, #fca5a5);
+}
+.wa-opt-header-actions > button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 8px;
+  color: var(--wa-settings-muted);
+  background: var(--wa-settings-surface);
+  cursor: pointer;
+}
+.wa-opt-header-actions > button svg {
+  width: 16px;
+  height: 16px;
+}
+.wa-opt-header-actions > button:hover {
+  color: var(--wa-settings-text);
+  background: light-dark(#f4f4f5, #27272a);
+}
+.wa-opt-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+  padding-block: 32px 64px;
+}
+.wa-opt-aside {
+  width: 224px;
+  flex: none;
+  position: sticky;
+  top: 88px;
+  min-width: 0;
+}
+.wa-opt-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wa-opt-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--wa-settings-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-opt-nav-icon,
+.wa-opt-nav-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.wa-opt-nav-item:hover {
+  color: var(--wa-settings-text);
+  background: light-dark(#f0f0f1, #18181b);
+}
+.wa-opt-nav-item[aria-current="true"] {
+  color: var(--wa-settings-text);
+  background: var(--wa-settings-surface);
+  border-color: var(--wa-settings-line);
+  box-shadow: 0 1px 2px #0000000a;
+}
+.wa-opt-nav-item[aria-current="true"] .wa-opt-nav-icon {
+  color: light-dark(#6366f1, #818cf8);
+}
+.wa-settings-options :is(.wa-opt-nav-item, .wa-opt-header-actions > button):focus-visible {
+  outline: 2px solid var(--wa-settings-accent);
+  outline-offset: -2px;
+}
+.wa-opt-summary {
+  margin-top: 20px;
+  padding: 12px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 12px;
+  background: light-dark(#f4f4f5, #18181b);
+}
+.wa-opt-summary-title {
+  margin: 0 0 10px;
+  color: var(--wa-settings-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.wa-opt-summary-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.wa-opt-summary-row {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.wa-opt-summary-label {
+  flex: none;
+  color: var(--wa-settings-muted);
+}
+.wa-opt-summary-value {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.wa-opt-summary-value[data-tone="accent"] {
+  color: var(--wa-settings-accent);
+  font-weight: 600;
+}
+.wa-opt-summary-value[data-mono] {
+  font-family: var(--wa-font-mono, monospace);
+}
+.wa-opt-main {
+  flex: 1;
+  min-width: 0;
+}
+.wa-opt-page-head {
+  margin-bottom: 16px;
+}
+.wa-opt-page-head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.wa-opt-page-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wa-settings-muted);
+}
+.wa-opt-advanced {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+.wa-opt-advanced-control {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.wa-opt-advanced-control input {
+  margin: 0;
+  accent-color: #6366f1;
+}
+.wa-settings-options[data-settings-reference] .wa-opt-content .wa-settings-flow {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  overflow: visible;
+}
+@media (max-width: 767px) {
+  .wa-opt-body {
+    flex-direction: column;
+    gap: 24px;
+    padding-block: 24px 48px;
+  }
+  .wa-opt-aside,
+  .wa-opt-main {
+    width: 100%;
+  }
+  .wa-opt-aside {
+    position: static;
+  }
+  .wa-opt-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .wa-opt-summary {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .wa-settings-options[data-settings-reference] :is(.wa-opt-header-inner, .wa-opt-body) {
+    padding-inline: 16px;
+  }
+  .wa-opt-version-pill {
+    display: none;
+  }
+  .wa-opt-header-actions {
+    gap: 5px;
+  }
+  .wa-opt-header-inner,
+  .wa-opt-brand {
+    gap: 7px;
+  }
+}
+
+.wa-settings-options[data-settings-reference] .wa-opt-content :is([data-settings-section], [id]) {
+  scroll-margin-top: 72px;
+}
+.wa-settings-options .wa-opt-header-status .wa-save-dot {
+  background: currentColor;
+}
+.wa-settings-options .wa-opt-header-status .wa-save-footer:is(.is-pending, .is-saving) {
+  border-color: light-dark(#c7d2fe, #37336a);
+  background: light-dark(#eef2ff, #242044);
+  color: var(--wa-settings-accent);
+}
+
+@media (max-width: 400px) {
+  .wa-opt-title-suffix {
+    display: none;
   }
 }

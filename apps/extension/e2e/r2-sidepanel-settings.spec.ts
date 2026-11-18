@@ -22,7 +22,7 @@ test("all settings categories remain visible while their fields scroll at narrow
     await panel.emulateMedia({ colorScheme });
     for (const width of [320, 360, 400, 600]) {
       await panel.setViewportSize({ width, height: 900 });
-      for (const category of ["模型", "Agent 与安全", "交互", "扩展", "任务", "备份"]) {
+      for (const category of ["模型与接口", "Agent 安全", "快捷指令", "自动化通用"]) {
         const categoryButton = nav.getByRole("button", { name: category, exact: true });
         await categoryButton.evaluate((node) =>
           node.scrollIntoView({ block: "nearest", inline: "nearest" }),
@@ -39,13 +39,13 @@ test("all settings categories remain visible while their fields scroll at narrow
         expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
-        if (category === "模型") {
+        if (category === "模型与接口") {
           const base = panel.getByRole("textbox", { name: "API Base", exact: true });
           const bounds = await base.boundingBox();
           expect(bounds?.width).toBeGreaterThan(width - 72);
           expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width - 16);
         }
-        if (width === 360 || category === "模型" || category === "Agent 与安全") {
+        if (width === 360 || category === "模型与接口" || category === "Agent 安全") {
           await panel.mouse.move(1, 1);
           await panel.screenshot({
             path: testInfo.outputPath(`${category}-${colorScheme}-${width}.png`),
@@ -69,13 +69,13 @@ test("category tabs recover focus with keyboard navigation", async ({
   const panel = await openSettings(extension);
   await panel.setViewportSize({ width: 320, height: 760 });
   const nav = panel.getByRole("navigation", { name: "设置分类" });
-  const model = nav.getByRole("button", { name: "模型", exact: true });
-  await expect(panel.getByRole("region", { name: "模型与 API" })).toBeVisible();
+  const model = nav.getByRole("button", { name: "模型与接口", exact: true });
+  await expect(panel.getByRole("region", { name: "推理服务商" })).toBeVisible();
   await model.focus();
   await panel.keyboard.press("ArrowRight");
-  await expect(nav.getByRole("button", { name: "Agent 与安全", exact: true })).toBeFocused();
+  await expect(nav.getByRole("button", { name: "Agent 安全", exact: true })).toBeFocused();
   await panel.keyboard.press("End");
-  await expect(nav.getByRole("button", { name: "备份", exact: true })).toBeFocused();
+  await expect(nav.getByRole("button", { name: "自动化通用", exact: true })).toBeFocused();
   await panel.keyboard.press("Home");
   await expect(model).toBeFocused();
   await panel.screenshot({ path: testInfo.outputPath("settings-keyboard-recovered.png") });

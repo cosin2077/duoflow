@@ -4,7 +4,7 @@ test("restores saved agent numeric fields after loading settings", async ({ exte
   const options = await extension.openExtensionPage("options.html");
   await options
     .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   for (const [label, key, value] of [
@@ -23,7 +23,7 @@ test("restores saved agent numeric fields after loading settings", async ({ exte
     await options.reload();
     await options
       .getByRole("navigation", { name: "设置分类" })
-      .getByRole("button", { name: "模型", exact: true })
+      .getByRole("button", { name: "模型与 API 引擎", exact: true })
       .click();
     await expect(options.getByLabel(label, { exact: true })).toHaveValue(String(value));
   }
@@ -109,7 +109,7 @@ test("saves global settings from real controls and reveals AnySearch without a d
   const options = await extension.openExtensionPage("options.html");
   await options
     .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   await expect
@@ -147,7 +147,7 @@ test("saves global settings from real controls and reveals AnySearch without a d
   await options.reload();
   await options
     .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
   await expect(options.getByRole("combobox", { name: "压缩后的历史显示" })).toHaveText("完整历史");
   await expect(options.getByText("全局配置保存失败，请重试")).toHaveCount(0);
@@ -161,12 +161,17 @@ test("opens and dismisses every visible settings select without native menus or 
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   await expect(options.locator("select")).toHaveCount(0);
   const navigation = options.getByRole("navigation", { name: "设置分类" });
-  const categories = ["概览", "模型", "Agent 与安全", "交互", "自定义扩展", "任务", "服务与备份"];
+  const categories = ["Agent 安全护栏", "模型与 API 引擎", "斜杠指令与技能", "通用与数据管理"];
   let controlCount = 0;
   for (const width of [805, 400]) {
     await options.setViewportSize({ width, height: 900 });
     for (const category of categories) {
       await navigation.getByRole("button", { name: category, exact: true }).click();
+      if (category === "通用与数据管理") {
+        const shortcuts = options.locator(".wa-ref-general-shortcuts");
+        if ((await shortcuts.getAttribute("open")) === null)
+          await shortcuts.locator("summary").click();
+      }
       const controls = options.getByRole("combobox");
       const count = await controls.count();
       controlCount += count;
@@ -191,7 +196,7 @@ test("opens and dismisses every visible settings select without native menus or 
       }
     }
     expect(controlCount).toBeGreaterThan(8);
-    await navigation.getByRole("button", { name: "模型", exact: true }).click();
+    await navigation.getByRole("button", { name: "模型与 API 引擎", exact: true }).click();
     await options.getByRole("combobox", { name: "压缩后的历史显示" }).click();
     await options.screenshot({ path: testInfo.outputPath(`select-${width}.png`) });
     await options.keyboard.press("Escape");
@@ -214,8 +219,9 @@ test("retains the side-panel page composer when switching settings and chat", as
   await editor.fill("切换设置后保留的草稿");
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await expect(sidepanel.getByText("设置", { exact: true })).toBeVisible();
-  await sidepanel.getByRole("button", { name: "返回对话" }).click();
+  await expect(sidepanel.getByRole("heading", { name: "快捷配置" })).toBeVisible();
+  await sidepanel.getByRole("button", { name: "返回工作台" }).click();
+  await sidepanel.getByRole("button", { name: "确认关闭", exact: true }).click();
   await expect(editor).toHaveValue("切换设置后保留的草稿");
   await expect(editor).toBeInViewport();
   await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-composer.png") });

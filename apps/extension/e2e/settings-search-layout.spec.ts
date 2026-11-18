@@ -20,8 +20,9 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
   }
   await page
     .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
+  await page.getByRole("checkbox", { name: "显示高级选项" }).check();
   const group = page.getByRole("group", { name: "联网搜索" });
   await group
     .getByRole("radiogroup", { name: "搜索服务" })
@@ -59,11 +60,7 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
   expect(buttonBox.y).toBeGreaterThanOrEqual(feedbackBox.y + feedbackBox.height - 1);
   expect(Math.abs(buttonBox.x - actionsBox.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(buttonBox.x - secretBox.x)).toBeLessThanOrEqual(1);
-  if ((page.viewportSize()?.width ?? 0) >= 1200) {
-    expect(descriptionBox.x + descriptionBox.width).toBeLessThanOrEqual(choicesBox.x);
-  } else {
-    expect(descriptionBox.y + descriptionBox.height).toBeLessThanOrEqual(choicesBox.y);
-  }
+  expect(descriptionBox.y + descriptionBox.height).toBeLessThanOrEqual(choicesBox.y);
   expect(buttonBox.width).toBeGreaterThanOrEqual(60);
   expect(buttonBox.width).toBeLessThan(actionsBox.width);
   expect(buttonBox.height).toBeGreaterThanOrEqual(32);
@@ -112,9 +109,10 @@ test("keeps search provider controls readable in the narrow side panel", async (
     await sidepanel.bringToFront();
     await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
     await sidepanel.getByRole("menuitem", { name: "设置", exact: true }).click();
+    await sidepanel.getByRole("switch", { name: "显示高级选项" }).click();
     await sidepanel
       .getByRole("navigation", { name: "设置分类" })
-      .getByRole("button", { name: "模型", exact: true })
+      .getByRole("button", { name: "模型与接口", exact: true })
       .click();
     await exerciseSearchSettings(extension, sidepanel, testInfo);
   } finally {

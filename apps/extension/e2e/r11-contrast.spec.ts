@@ -1,12 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
-import { reviewRoot } from "./helpers/r11-visual";
 import { textContrast } from "./helpers/text-contrast";
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`R11 badge text AA contrast ${scheme}`, async ({ extension, providerServer }) => {
+  test(`R11 badge text AA contrast ${scheme}`, async ({ extension, providerServer }, testInfo) => {
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.bringToFront();
     const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
@@ -21,34 +18,37 @@ for (const scheme of ["light", "dark"] as const) {
     await panel.emulateMedia({ colorScheme: scheme });
     const results: Awaited<ReturnType<typeof textContrast>>[] = [];
     results.push(await textContrast(panel.locator(".wa-approval-badge")));
-    for (const [label, selectors] of [
-      ["任务", [".wa-r11-status.is-uncertain", ".wa-r11-status.is-completed"]],
-      ["设置", [".wa-section-heading .wa-status-pill.is-ready", ".wa-set-field-status"]],
-    ] as const) {
+    // Task statuses live in the task view; visit it first, then the settings view.
+    for (const selector of [".wa-r11-status.is-uncertain", ".wa-r11-status.is-completed"]) {
       await panel.getByRole("button", { name: "更多对话操作" }).click();
-      await panel.getByRole("menuitem", { name: label, exact: true }).click();
-      for (const selector of selectors)
-        results.push(await textContrast(panel.locator(selector).first()));
-      if (scheme === "dark" && label === "设置") {
-        await panel
-          .getByRole("navigation", { name: "设置分类" })
-          .getByRole("button", { name: "交互", exact: true })
-          .click();
-        results.push(await textContrast(panel.locator(".wa-set-row-desc:visible").first()));
-      }
+      await panel.getByRole("menuitem", { name: "任务", exact: true }).click();
+      results.push(await textContrast(panel.locator(selector).first()));
       await panel.getByRole("button", { name: "返回对话" }).click();
     }
+    await panel.getByRole("button", { name: "更多对话操作" }).click();
+    await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+    // The side panel redesign drops the old section-heading status pill and the
+    // field-status chip; the save footer badge is the status text that remains.
+    results.push(await textContrast(panel.locator(".wa-save-footer").first()));
+    if (scheme === "dark") {
+      await panel
+        .getByRole("navigation", { name: "设置分类" })
+        .getByRole("button", { name: "自动化通用", exact: true })
+        .click();
+      results.push(await textContrast(panel.locator(".wa-set-row-desc:visible").first()));
+    }
+    // "返回工作台" closes the side panel page now, so reopen it before the next step.
+    await panel.getByRole("button", { name: "返回工作台" }).click();
+    await panel.reload();
     if (scheme === "dark") {
       await panel.getByRole("button", { name: "更多对话操作" }).click();
       await panel.getByRole("menuitem", { name: "页面源码", exact: true }).click();
       results.push(await textContrast(panel.locator(".wa-r11-resource-title small")));
     }
-    const directory = resolve(reviewRoot, "validation");
-    await mkdir(directory, { recursive: true });
-    await writeFile(
-      resolve(directory, `contrast-${scheme}.json`),
-      JSON.stringify(results, null, 2),
-    );
+    await testInfo.attach(`contrast-${scheme}.json`, {
+      body: JSON.stringify(results, null, 2),
+      contentType: "application/json",
+    });
     for (const result of results)
       expect(result.ratio, `${scheme}: ${result.text} ${result.color}`).toBeGreaterThanOrEqual(4.5);
   });
