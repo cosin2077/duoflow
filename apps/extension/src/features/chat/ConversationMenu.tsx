@@ -40,6 +40,7 @@ export interface ConversationListItem {
   runId: AgentRun["id"];
   conversationId?: string;
   title: string;
+  sourceLabel?: string;
   status: RunStatus;
   updatedAt: number;
   activity?: ConversationActivityState;
@@ -59,6 +60,8 @@ export interface ConversationMenuProps {
   onNewConversation?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
+  onOpenHistory?: (() => void) | undefined;
+  historyStatus?: "loading" | "ready" | "error" | undefined;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
@@ -118,6 +121,8 @@ export function ConversationMenu({
   onNewConversation,
   onOpenSettings,
   onOpenTasks,
+  onOpenHistory,
+  historyStatus,
   conversations,
   activeRunId,
   onStartTrajectoryRecording,
@@ -194,6 +199,9 @@ export function ConversationMenu({
   useEffect(() => {
     if (openRequest > 0) setOpen(true);
   }, [openRequest]);
+  useEffect(() => {
+    if (open && view === "conversations") onOpenHistory?.();
+  }, [open, view, onOpenHistory]);
 
   useEffect(() => {
     if (!open) return;
@@ -273,7 +281,11 @@ export function ConversationMenu({
           if (cancelled) return;
           const conversation = candidates[index];
           if (!conversation) continue;
-          if (conversation.title.toLocaleLowerCase().includes(normalizedConversationQuery)) {
+          if (
+            [conversation.title, conversation.sourceLabel].some((label) =>
+              label?.toLocaleLowerCase().includes(normalizedConversationQuery),
+            )
+          ) {
             results.push({ conversation, snippet: "" });
           } else {
             for (const message of conversation.messages ?? []) {
@@ -723,18 +735,29 @@ export function ConversationMenu({
                 </p>
               ) : null}
             </div>
-            <div className="wa-conversation-list" aria-busy={Boolean(conversationSearchPending)}>
+            <div
+              className="wa-conversation-list"
+              aria-busy={Boolean(conversationSearchPending || historyStatus === "loading")}
+            >
               {visibleConversations.length === 0 ? (
                 <div
                   className={`wa-conversation-empty${!conversationSearchPending && !normalizedConversationQuery ? " is-tab-empty" : ""}`}
                 >
-                  {!conversationSearchPending && !normalizedConversationQuery && sidepanel ? (
+                  {historyStatus === "loading" ? (
+                    "正在读取历史会话…"
+                  ) : historyStatus === "error" ? (
+                    <>
+                      <span>读不到历史会话</span>
+                      <button type="button" onClick={onOpenHistory}>
+                        重试
+                      </button>
+                    </>
+                  ) : !conversationSearchPending && !normalizedConversationQuery && sidepanel ? (
                     <>
                       <span className="wa-history-empty-icon">
                         <Clock3 aria-hidden="true" size={24} />
                       </span>
-                      <strong>这个标签页还没有会话</strong>
-                      <span>历史按标签页保存，其他页面的会话请到对应标签页打开</span>
+                      <strong>还没有保存的会话</strong>
                     </>
                   ) : conversationSearchPending ? (
                     "正在搜索会话正文…"
@@ -799,6 +822,7 @@ export function ConversationMenu({
                                   conversation.runId === activeRunId ? "true" : undefined
                                 }
                                 aria-label={`切换到 ${conversation.title}`}
+                                aria-description={conversation.sourceLabel}
                                 onClick={() => {
                                   onSelect?.(conversation.runId, messageId);
                                   setOpen(false);
@@ -829,13 +853,21 @@ export function ConversationMenu({
                                       </span>
                                     ) : null}
                                   </span>
-                                  <small>
+                                  <small className="wa-conversation-metadata">
                                     {sidepanel && activeStatuses.includes(conversation.status) ? (
                                       <span
                                         className="wa-history-running-dot"
                                         role="img"
                                         aria-label="运行中"
                                       />
+                                    ) : null}
+                                    {conversation.sourceLabel ? (
+                                      <span
+                                        className="wa-conversation-domain"
+                                        title={conversation.sourceLabel}
+                                      >
+                                        {conversation.sourceLabel}
+                                      </span>
                                     ) : null}
                                     <time
                                       className="wa-conversation-time"

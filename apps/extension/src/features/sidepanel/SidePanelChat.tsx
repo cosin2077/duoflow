@@ -63,6 +63,24 @@ function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined): boolea
   return a?.id === b?.id && a?.url === b?.url;
 }
 
+function historySourceLabel(rawUrl: string | undefined): string {
+  const url = URL.parse(rawUrl ?? "");
+  return url?.hostname || (url?.protocol === "file:" ? "本地文件" : "未知来源");
+}
+
+async function isSavedPageAvailable(
+  target: FollowedTab | undefined,
+  browsed: FollowedTab | undefined,
+) {
+  const identity = pageIdentity(target?.url);
+  if (!target || !identity) return false;
+  if (typeof chrome !== "undefined" && chrome.tabs?.get) {
+    const live = await chrome.tabs.get(target.id).catch(() => undefined);
+    return !!live && pageIdentity(live.url) === identity;
+  }
+  return browsed?.id === target.id && pageIdentity(browsed.url) === identity;
+}
+
 /**
  * `chrome-extension://` pages have a 32-char hostname that is the extension ID — showing it as a
  * site name is noise. The PDF viewer is an extension page too, but it has its own, more useful
@@ -304,6 +322,10 @@ export function SidePanelChat({
     () => agentSource ?? (hasChrome ? createChromeAgentSource(tab?.id) : undefined),
     [agentSource, hasChrome, tab?.id],
   );
+  const historySource = useMemo(
+    () => agentSource ?? (hasChrome ? createChromeAgentSource() : undefined),
+    [agentSource, hasChrome],
+  );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
@@ -357,6 +379,9 @@ export function SidePanelChat({
     [session?.messages, historyDisplayMode],
   );
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const historyReadVersion = useRef(0);
+  const openedHistory = useRef<ConversationId | undefined>(undefined);
   // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
   // streaming path used to hand it a new identity four times per second.
   const conversationItems = useMemo(
@@ -365,6 +390,7 @@ export function SidePanelChat({
         runId: r.id,
         conversationId: conversation.id,
         title: conversation.title,
+        sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url),
         status: r.status,
         updatedAt: conversation.updatedAt,
         messages,
@@ -451,6 +477,7 @@ export function SidePanelChat({
       currentReadVersion.current += 1;
       const saved = next && visitedTabs.current.get(next.id);
       targetRef.current = next;
+      openedHistory.current = undefined;
       // Choosing a target (a tab switch, an opened task) is the user's confirmation of that page.
       acceptTarget(next);
       sessionRef.current = saved?.session;
@@ -503,18 +530,33 @@ export function SidePanelChat({
     return () => host.remove();
   }, []);
 
-  const refreshHistory = useCallback(
-    async (tabId: number) => {
-      if (!source) return;
-      const listed = await source.list().catch(() => []);
-      if (tabRef.current?.id !== tabId) return;
-      setHistory(
-        listed
-          .filter((snapshot) => snapshot.run.target?.tabId === tabId)
-          .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt),
-      );
+  const refreshHistory = useCallback(async () => {
+    if (!historySource) return;
+    const version = ++historyReadVersion.current;
+    setHistoryStatus("loading");
+    const listed = await (historySource.listHistory?.() ?? historySource.list()).catch(
+      () => undefined,
+    );
+    if (historyReadVersion.current !== version) return;
+    setHistoryStatus(listed ? "ready" : "error");
+    if (!listed) return;
+    setHistory((current) => {
+      const latest = new Map(current.map((entry) => [entry.conversation.id, entry]));
+      return listed
+        .map((entry) => {
+          const cached = latest.get(entry.conversation.id);
+          return cached?.run.id === entry.run.id && cached.run.revision > entry.run.revision
+            ? cached
+            : entry;
+        })
+        .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
+    });
+  }, [historySource]);
+  useEffect(
+    () => () => {
+      historyReadVersion.current++;
     },
-    [source],
+    [historySource],
   );
   /**
    * Streaming coalesces at 120ms; `source.list()` returns every snapshot with every message, so a
@@ -523,7 +565,9 @@ export function SidePanelChat({
    */
   const replaceHistoryEntry = useCallback((snapshot: AgentSessionSnapshot) => {
     setHistory((current) => {
-      const index = current.findIndex((entry) => entry.run.id === snapshot.run.id);
+      const index = current.findIndex(
+        (entry) => entry.conversation.id === snapshot.conversation.id,
+      );
       const next = index < 0 ? [...current, snapshot] : current.with(index, snapshot);
       return next.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
     });
@@ -542,10 +586,7 @@ export function SidePanelChat({
       return;
     }
     const tabId = tab.id;
-    if (loadRequest?.tabId === tabId && loadRequest.empty) {
-      if (sessionRef.current) void refreshHistory(tabId);
-      return;
-    }
+    if (loadRequest?.tabId === tabId && loadRequest.empty) return;
     // Extension pages and unsupported pages never register a content executor, so every read here would reject and
     // paint a red "读不到这个标签页的会话" banner for a page the Agent was never able to use.
     if (extensionPage !== undefined || unavailablePageHint(tab.url) !== undefined) {
@@ -586,11 +627,10 @@ export function SidePanelChat({
         )
           setLoadError("读不到这个标签页的会话");
       });
-    void refreshHistory(tabId);
     return () => {
       active = false;
     };
-  }, [extensionPage, loadRequest, loadRetry, refreshHistory, source, tab?.id, tab?.url]);
+  }, [extensionPage, loadRequest, loadRetry, source, tab?.id, tab?.url]);
 
   const retryLoad = useCallback(() => {
     setLoadError(undefined);
@@ -724,8 +764,7 @@ export function SidePanelChat({
    * Task creation stays awaited on both paths. It only runs for a non-empty draft with no
    * task yet, and skipping it would either drop that tab's history entry or — because the
    * target is resolved from the sending tab — risk binding the old conversation to a page
-   * the tab has since navigated to. What no longer gates a tab switch is the history
-   * refresh at the end, which is a menu cache and a full snapshot fan-out.
+   * the tab has since navigated to.
    */
   const preserveCurrentDraft = useCallback(async () => {
     const id = conversationRef.current;
@@ -753,13 +792,10 @@ export function SidePanelChat({
         sessionRef.current = created;
         setSession(created);
       }
+      replaceHistoryEntry(created);
     }
-    // The history list belongs to the tab we are leaving and is only a menu cache;
-    // waiting for it here delayed every tab switch behind a full snapshot fan-out.
-    // `refreshHistory` swallows its own errors and the load effect refreshes the new tab.
-    if (targetId !== undefined) void refreshHistory(targetId);
     return view;
-  }, [draftController, refreshHistory, source]);
+  }, [draftController, replaceHistoryEntry, source]);
   const selectBrowsedTab = useCallback(() => {
     const next = browsedTabRef.current;
     if (editorStatus.current.busy || switchingRef.current || startingRef.current || !next) return;
@@ -1038,7 +1074,7 @@ export function SidePanelChat({
           draft.conversationId,
           {
             url: destination.url,
-            ...(moving && current && boundTabId !== undefined ? { previousTabId: boundTabId } : {}),
+            ...(moving && current?.run.target ? { previousTabId: current.run.target.tabId } : {}),
           },
         );
         rememberRun(started.run.id, targetId);
@@ -1048,12 +1084,12 @@ export function SidePanelChat({
             acceptTarget(destination);
             setTab(destination);
             if (moving) {
-              setHistory([started]);
               setLoadRequest({ tabId: targetId, empty: true });
             }
           }
           sessionRef.current = started;
           setSession(started);
+          replaceHistoryEntry(started);
         } else {
           const previous = visitedTabs.current.get(targetId);
           if (previous) visitedTabs.current.set(targetId, { ...previous, session: started });
@@ -1074,7 +1110,7 @@ export function SidePanelChat({
         setStarting(false);
       }
     },
-    [acceptTarget, agentSource, draftController, source, rememberRun],
+    [acceptTarget, agentSource, draftController, source, rememberRun, replaceHistoryEntry],
   );
 
   const onSend = useCallback(
@@ -1089,6 +1125,31 @@ export function SidePanelChat({
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
+      }
+      if (openedHistory.current === draft.conversationId && !planned) {
+        const target = targetRef.current;
+        const available =
+          sessionRef.current?.run.target !== undefined &&
+          (await isSavedPageAvailable(target, browsedTabRef.current));
+        if (conversationRef.current !== draft.conversationId || !sameTab(target, targetRef.current))
+          return false;
+        if (!available) {
+          const browsed = browsedTabRef.current;
+          if (
+            browsed?.url &&
+            !unavailablePageHint(browsed.url) &&
+            !isTargetLocked(sessionRef.current)
+          ) {
+            setContinuation({
+              tab: browsed,
+              conversationId: draft.conversationId,
+              confirmed: false,
+            });
+          } else {
+            setError("原任务页面已关闭或变化，请打开可用网页后确认新的执行目标");
+          }
+          return false;
+        }
       }
       if (
         !planned &&
@@ -1556,18 +1617,40 @@ export function SidePanelChat({
         activeRunId={session?.run.id}
         activity={session?.run.activity}
         conversations={conversationItems}
+        onOpenConversationHistory={refreshHistory}
+        conversationHistoryStatus={historySource ? historyStatus : "ready"}
         onSelectConversation={(runId) => {
-          if (editorStatus.current.busy) return;
+          if (editorStatus.current.busy || !historySource) return;
           const version = ++currentReadVersion.current;
           setChangingTask(true);
           void preserveCurrentDraft()
             .then(async () => {
-              const snapshot = await source?.get(runId);
+              const snapshot = await (historySource.getHistory?.(runId) ??
+                historySource.get(runId));
               if (version !== currentReadVersion.current) return;
               if (!snapshot) throw new Error("找不到这个会话");
+              const savedTarget = snapshot.run.target;
+              const browsed = browsedTabRef.current;
+              const target = savedTarget
+                ? browsed &&
+                  browsed.id === savedTarget.tabId &&
+                  pageIdentity(browsed.url) === pageIdentity(savedTarget.url)
+                  ? browsed
+                  : {
+                      id: savedTarget.tabId,
+                      windowId: savedTarget.windowId,
+                      title: savedTarget.url,
+                      url: savedTarget.url,
+                    }
+                : browsed;
+              if (!sameTab(target, targetRef.current)) switchTarget(target);
+              openedHistory.current = snapshot.conversation.id;
+              if (target) setLoadRequest({ tabId: target.id, empty: true });
               sessionRef.current = snapshot;
               setSession(snapshot);
-              rememberRun(snapshot.run.id);
+              setDraftConversationId(snapshot.conversation.id);
+              if (target && target.id === browsed?.id && target.url === browsed.url)
+                rememberRun(snapshot.run.id, target.id);
             })
             .catch((cause: unknown) =>
               setError(errorText(cause, "无法打开会话，原目标和草稿仍保留")),
@@ -1580,17 +1663,28 @@ export function SidePanelChat({
           setChangingTask(true);
           void preserveCurrentDraft()
             .then(async () => {
-              const unsupported = unavailablePageHint(tabRef.current?.url) !== undefined;
+              const bound = tabRef.current;
+              const target =
+                openedHistory.current === conversationRef.current &&
+                !(await isSavedPageAvailable(bound, browsedTabRef.current))
+                  ? browsedTabRef.current
+                  : bound;
               let created: AgentSessionSnapshot | undefined;
-              if (!unsupported) {
+              if (target?.url && !unavailablePageHint(target.url)) {
+                const targetSource =
+                  target.id === bound?.id
+                    ? source
+                    : (agentSource ?? createChromeAgentSource(target.id));
                 try {
-                  created = await source?.create(undefined, { reuseEmpty: true });
+                  created = await targetSource?.create(undefined, { reuseEmpty: true });
                 } catch (cause) {
                   throw new DraftTaskCreationError(cause);
                 }
               }
               if (version !== currentReadVersion.current) return;
-              rememberRun(created?.run.id);
+              if (!sameTab(target, bound)) switchTarget(target);
+              if (target) rememberRun(created?.run.id, target.id);
+              openedHistory.current = undefined;
               sessionRef.current = created;
               setSession(created);
               setPendingApproval(undefined);
@@ -1604,39 +1698,62 @@ export function SidePanelChat({
         }}
         onRenameConversation={(runId, value) =>
           run(async () => {
-            await source?.rename(runId, value);
-            if (tab?.id !== undefined) await refreshHistory(tab.id);
+            if (!historySource) return;
+            const renamed = await (historySource.renameHistory?.(runId, value) ??
+              historySource.rename(runId, value));
+            replaceHistoryEntry(renamed);
+            if (sessionRef.current?.run.id === runId) {
+              sessionRef.current = renamed;
+              setSession(renamed);
+            }
           }, "无法重命名会话")
         }
         onDeleteConversation={(runId) =>
           run(async () => {
-            await source?.delete(runId);
-            if (sessionRef.current?.run.id === runId) setSession(undefined);
-            if (tab?.id !== undefined) await refreshHistory(tab.id);
+            if (!historySource) return;
+            await (historySource.deleteHistory?.(runId) ?? historySource.delete(runId));
+            setHistory((current) => current.filter((entry) => entry.run.id !== runId));
+            if (sessionRef.current?.run.id === runId) {
+              sessionRef.current = undefined;
+              openedHistory.current = undefined;
+              setSession(undefined);
+              setDraftConversationId(newConversationId());
+              const tabId = tabRef.current?.id;
+              if (
+                tabId !== undefined &&
+                typeof chrome !== "undefined" &&
+                chrome.storage?.session &&
+                (await getActiveRun(tabId)) === runId
+              )
+                rememberRun(undefined, tabId);
+            }
+            await refreshHistory();
           }, "无法删除会话")
         }
         // R3-A/Q4: the side panel never wired edit/regenerate/fork, so "保存并重新生成" closed
         // the editor without any new model request. Mirror the page-panel wiring: restart the
         // run from the edited message (backend truncates the messages after it).
-        onEdit={(message, prompt) => {
+        onEdit={async (message, prompt) => {
           const current = sessionRef.current;
           if (!current || !source) return false;
           const targetTabId = current.run.target?.tabId;
           if (
-            targetTabId !== undefined &&
-            tabRef.current?.id !== undefined &&
-            targetTabId !== tabRef.current.id
+            (targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
+            (openedHistory.current === current.conversation.id &&
+              (!current.run.target ||
+                !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current))))
           ) {
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          if (sessionRef.current?.run.id !== current.run.id) return false;
           return source
             .restart(current.run.id, message.id, { action: "edit", prompt })
             .then((snapshot) => {
               sessionRef.current = snapshot;
               setSession(snapshot);
               rememberRun(snapshot.run.id);
-              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+              replaceHistoryEntry(snapshot);
               return true;
             })
             .catch((cause: unknown) => {
@@ -1644,25 +1761,27 @@ export function SidePanelChat({
               return false;
             });
         }}
-        onRegenerate={(message) => {
+        onRegenerate={async (message) => {
           const cur = sessionRef.current;
           if (!cur || !source) return false;
           const targetTabId = cur.run.target?.tabId;
           if (
-            targetTabId !== undefined &&
-            tabRef.current?.id !== undefined &&
-            targetTabId !== tabRef.current.id
+            (targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
+            (openedHistory.current === cur.conversation.id &&
+              (!cur.run.target ||
+                !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current))))
           ) {
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          if (sessionRef.current?.run.id !== cur.run.id) return false;
           return source
             .restart(cur.run.id, message.id, { action: "regenerate" })
             .then((snapshot) => {
               sessionRef.current = snapshot;
               setSession(snapshot);
               rememberRun(snapshot.run.id);
-              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+              replaceHistoryEntry(snapshot);
               return true;
             })
             .catch((cause: unknown) => {
@@ -1679,7 +1798,7 @@ export function SidePanelChat({
               sessionRef.current = snapshot;
               setSession(snapshot);
               rememberRun(snapshot.run.id);
-              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+              replaceHistoryEntry(snapshot);
             })
             .catch((cause: unknown) => setError(errorText(cause, "无法分叉会话")));
         }}

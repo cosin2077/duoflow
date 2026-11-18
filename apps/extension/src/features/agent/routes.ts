@@ -59,6 +59,7 @@ interface AgentRouteWorkflow {
     environment?: StartAgentInput["environment"],
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
+  listConversationSnapshots?(): Promise<AgentSessionSnapshot[]>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
@@ -877,7 +878,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
             if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-            if (snapshot.run.target?.tabId !== (pageBinding?.previousTabId ?? target.tabId)) {
+            const savedTabId = snapshot.run.target?.tabId;
+            const unboundHistory =
+              savedTabId === undefined &&
+              pageBinding !== undefined &&
+              pageBinding.previousTabId === undefined &&
+              !snapshot.conversation.ephemeralTask;
+            if (!unboundHistory && savedTabId !== (pageBinding?.previousTabId ?? target.tabId)) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
             await workflow.resumeAutomation(snapshot.conversation.id);
@@ -990,6 +997,37 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               )
               .parse(await workflow.listTaskTitles()),
           );
+        }
+        case "agent.history.list":
+        case "agent.history.get":
+        case "agent.history.rename":
+        case "agent.history.delete": {
+          if (!trustedPage || new URL(rawSender.url ?? "").pathname !== "/sidepanel.html")
+            throw domainError("PERMISSION_DENIED", "Conversation history requires the Side Panel");
+          if (request.method === "agent.history.list") {
+            EmptySchema.parse(request.params);
+            if (!workflow.listConversationSnapshots)
+              throw domainError("NOT_FOUND", "Conversation history is unavailable");
+            return success(request, await workflow.listConversationSnapshots());
+          }
+          const { runId } =
+            request.method === "agent.history.rename"
+              ? RenameSchema.parse(request.params)
+              : RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (request.method === "agent.history.get")
+            return success(
+              request,
+              snapshot?.conversation.ephemeralTask ? null : (snapshot ?? null),
+            );
+          if (!snapshot || snapshot.conversation.ephemeralTask)
+            throw domainError("NOT_FOUND", "Conversation not found");
+          if (request.method === "agent.history.rename") {
+            const { title } = RenameSchema.parse(request.params);
+            return success(request, await workflow.renameConversation(runId, title));
+          }
+          await workflow.deleteConversation(runId);
+          return success(request, { deleted: true });
         }
         case "agent.list": {
           EmptySchema.parse(request.params);
@@ -1196,6 +1234,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               request,
               await workflow.forkConversation(parsedRun.runId, messageId, target),
             );
+          }
+          if (routed.sender !== rawSender) {
+            const savedPage = pageIdentity(snapshot.run.target?.url);
+            if (
+              savedPage !== undefined &&
+              (savedPage !== pageIdentity(target.url) ||
+                (liveTargetUrl !== undefined && savedPage !== pageIdentity(liveTargetUrl)))
+            )
+              throw domainError("STALE_TARGET", "执行页面已变化，请重新确认目标");
           }
           const restart = RestartSchema.parse(request.params);
           return success(

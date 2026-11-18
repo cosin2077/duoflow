@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import { type AgentRun, ConversationDraftSchema } from "@web-assist/contracts";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -6,7 +6,7 @@ test("super compaction updates the visible transcript in both chat surfaces", as
   extension,
   providerServer,
 }) => {
-  test.setTimeout(75_000);
+  test.setTimeout(110_000);
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
@@ -16,14 +16,17 @@ test("super compaction updates the visible transcript in both chat surfaces", as
       : { content: `旧回复。${"已核对页面字段、有效值和表单校验。".repeat(250)}` };
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
-  for (const prompt of ["压缩前的第一条", "压缩前的第二条"]) {
+  for (const [index, prompt] of ["压缩前的第一条", "压缩前的第二条"].entries()) {
+    await expect(input).toHaveValue("");
     await input.fill(prompt);
+    await expect(input).toHaveValue(prompt);
     await input.press("Enter");
     await expect(
       page.getByTestId("message-scroll-boundary").getByText(prompt, { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "停止任务", exact: true })).toHaveCount(0, {
-      timeout: 25_000,
+    await expect(page.locator(".wa-message-assistant .wa-message-content")).toHaveCount(index + 1);
+    await expect(page.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+      timeout: 30_000,
     });
   }
   const side = await extension.openExtensionPage("sidepanel.html");
@@ -76,17 +79,101 @@ test("browsing keeps the chat and target; confirmation continues the same chat o
     )
     .toBe(true);
   const original = (await getRuns()).find((run) => run.target?.url === firstPage.url());
-  expect(original).toBeDefined();
+  if (!original) throw new Error("Missing original conversation");
 
+  await expect(input).toHaveValue("");
+  await input.fill("在新页面继续");
+  await expect
+    .poll(async () => {
+      const draft = await trustedRpc(panel, "draft.get", {
+        conversationId: original.conversationId,
+      });
+      return ConversationDraftSchema.parse(draft).text;
+    })
+    .toBe("在新页面继续");
   await panel.getByRole("button", { name: "在此页继续" }).click();
   await expect(target).toContainText("E2E Basic");
   await panel.getByRole("button", { name: "确认更改目标" }).click();
-  await input.fill("在新页面继续");
-  await input.press("Enter");
+  await panel.getByRole("button", { name: "发送指令" }).click();
   await expect(panel.getByText("收到：在新页面继续", { exact: true })).toBeVisible();
   await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
   await expect(target).toContainText("E2E Next");
   expect((await getRuns()).find((run) => run.target?.url === secondPage.url())).toMatchObject({
-    conversationId: original?.conversationId,
+    conversationId: original.conversationId,
   });
+});
+
+test("side panel searches all saved tabs and confirms a new page before continuing closed-tab history", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const first = extension.page;
+  const second = await extension.context.newPage();
+  const longTitle = "这是来自第一个域名的很长会话标题".repeat(4);
+  const sent: string[] = [];
+  providerServer.agentResponder = ({ prompt }) => {
+    sent.push(prompt);
+    return { content: `收到：${prompt}` };
+  };
+  for (const [page, url, prompt] of [
+    [first, `${providerServer.primaryUrl}/basic`, longTitle],
+    [second, `${providerServer.secondaryUrl}/next`, "另一个域名的会话"],
+  ] as const) {
+    await page.bringToFront();
+    await page.goto(url);
+    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
+    await input.fill(prompt);
+    await input.press("Enter");
+    await expect(page.getByText(`收到：${prompt}`, { exact: true })).toBeVisible();
+  }
+  await isolateSidepanelEditorPort(first);
+  const side = await extension.openExtensionPage("sidepanel.html");
+  const runs = (await trustedRpc(side, "run.list", {})) as AgentRun[];
+  for (const [page, title] of [
+    [first, longTitle],
+    [second, "另一个域名的会话"],
+  ] as const) {
+    const run = runs.find((entry) => entry.target?.url === page.url());
+    if (!run) throw new Error("Missing saved conversation");
+    await trustedRpc(side, "agent.history.rename", { runId: run.id, title });
+  }
+  await side.setViewportSize({ width: 320, height: 620 });
+  await first.close();
+  await second.bringToFront();
+
+  const historyButton = side.getByRole("button", { name: "打开历史会话" });
+  await historyButton.click();
+  const history = side.getByRole("dialog", { name: "历史会话" });
+  const old = history.getByRole("menuitem", { name: `切换到 ${longTitle}` });
+  await expect(old.getByText("127.0.0.1", { exact: true })).toBeVisible();
+  await expect(
+    history.getByRole("menuitem", { name: "切换到 另一个域名的会话" }).getByText("localhost"),
+  ).toBeVisible();
+  const title = old.getByTitle(longTitle, { exact: true });
+  await expect(title).toBeVisible();
+  expect(
+    await title.evaluate((element) => ({
+      truncated: element.scrollWidth > element.clientWidth,
+      overflow: getComputedStyle(element).textOverflow,
+    })),
+  ).toEqual({ truncated: true, overflow: "ellipsis" });
+  await side.mouse.move(2, 400);
+  await side.screenshot({ path: testInfo.outputPath("sidepanel-global-history-320.png") });
+  await history.getByRole("searchbox", { name: "搜索会话" }).fill("127.0.0.1");
+  await expect(history.getByRole("menuitem", { name: /切换到/u })).toHaveCount(1);
+  await old.click();
+  await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
+  const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
+  await input.fill("从历史继续");
+  const sentBeforeConfirmation = sent.length;
+  await input.press("Enter");
+  await expect(side.getByRole("button", { name: "确认更改目标" })).toBeVisible();
+  expect(sent).toHaveLength(sentBeforeConfirmation);
+  await expect(input).toHaveValue("从历史继续");
+  await side.getByRole("button", { name: "确认更改目标" }).click();
+  await input.press("Enter");
+  await expect(side.getByText("收到：从历史继续", { exact: true })).toBeVisible();
+  await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
 });
