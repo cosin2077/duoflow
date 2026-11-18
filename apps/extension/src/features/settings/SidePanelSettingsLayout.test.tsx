@@ -140,17 +140,17 @@ describe("SidePanelSettingsLayout heading and footer", () => {
     }
   });
 
-  it("announces the real storage backend and the active model in the footer", () => {
+  it("announces where settings are stored and the active model in the footer", () => {
     renderLayout({ activeModel: "claude-sonnet-4-6" });
 
-    expect(screen.getByText("Sync: chrome.storage.local")).toBeTruthy();
+    expect(screen.getByText("设置保存在本机浏览器")).toBeTruthy();
     expect(screen.getByText("claude-sonnet-4-6")).toBeTruthy();
   });
 
   it("omits the footer model when no active model is known", () => {
     renderLayout();
 
-    expect(screen.getByText("Sync: chrome.storage.local")).toBeTruthy();
+    expect(screen.getByText("设置保存在本机浏览器")).toBeTruthy();
     expect(screen.queryByText("claude-sonnet-4-6")).toBeNull();
   });
 });

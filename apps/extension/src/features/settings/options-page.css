@@ -468,6 +468,13 @@
   overflow-wrap: anywhere;
 }
 
+.wa-settings-options .wa-capability-copy > span {
+  /* Keep a CJK description from ending on one- or two-character orphan lines
+     ("…仅隐藏视觉反 / 馈"). `pretty` does not apply to CJK line breaking in Chromium;
+     `balance` splits short two-line descriptions evenly instead. */
+  text-wrap: balance;
+}
+
 .wa-settings-options .wa-status-grid :is(strong, small) {
   overflow: visible;
   text-overflow: clip;
@@ -697,7 +704,9 @@
   width: 40px;
   height: 24px;
   border-radius: var(--wa-radius-pill);
-  background: var(--wa-line-strong);
+  /* Use the dedicated switch token: --wa-line-strong mirrors the card border, which in
+     dark mode sits ~1.05:1 against the card and made "off" switches invisible. */
+  background: var(--wa-settings-switch-off);
 }
 
 .wa-settings-options .wa-set-switch > span::after,
@@ -783,7 +792,7 @@
   height: 24px;
   border: 0;
   border-radius: var(--wa-radius-pill);
-  background: var(--wa-line-strong);
+  background: var(--wa-settings-switch-off);
   cursor: pointer;
 }
 
@@ -3434,8 +3443,11 @@
   }
   .wa-opt-nav {
     flex-direction: row;
-    overflow-x: auto;
-    padding-bottom: 4px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .wa-opt-nav-item {
+    flex: 0 1 auto;
   }
   .wa-opt-summary {
     display: none;

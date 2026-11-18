@@ -77,6 +77,7 @@ export function ModelSetupCard({
           模型已配置。需要调整时，打开
           <button
             type="button"
+            className="wa-welcome-inline-link"
             onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })}
           >
             完整设置
@@ -84,7 +85,10 @@ export function ModelSetupCard({
           。
         </p>
         {status ? (
-          <output className={status.ok ? "is-ok" : "is-error"} role={status.ok ? "status" : "alert"}>
+          <output
+            className={status.ok ? "is-ok" : "is-error"}
+            role={status.ok ? "status" : "alert"}
+          >
             {status.text}
           </output>
         ) : null}

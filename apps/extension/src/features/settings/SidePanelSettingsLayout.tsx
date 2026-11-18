@@ -174,7 +174,7 @@ export function SidePanelSettingsLayout(props: {
         <div className="wa-set-body">{children}</div>
       </div>
       <footer className="wa-set-footer">
-        <span className="wa-set-footer-sync">Sync: chrome.storage.local</span>
+        <span className="wa-set-footer-sync">设置保存在本机浏览器</span>
         {activeModel ? <span className="wa-set-footer-model">{activeModel}</span> : null}
       </footer>
     </div>
