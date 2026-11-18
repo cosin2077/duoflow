@@ -5,8 +5,11 @@ import { WEB_ASSIST_VERSION } from "./src/version";
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   hooks: {
-    "build:done": async () => {
-      await writeBuildInfo();
+    // `wxt` (dev/serve) writes to `.output/chrome-mv3-dev` and rebuilds on every
+    // change, so the hook must follow the resolved output directory instead of
+    // the production default; otherwise dev fails with ENOENT on manifest.json.
+    "build:done": async (wxt) => {
+      await writeBuildInfo({ output: wxt.config.outDir });
     },
   },
   manifest: {
