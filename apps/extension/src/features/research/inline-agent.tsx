@@ -53,7 +53,7 @@ import {
 import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
-import { type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
+import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import type { ResearchPopoverPosition } from "./floating-position";
 import { explanationHeading } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
@@ -179,11 +179,15 @@ export function InlineAgentCard({
     (toast: Omit<Toast, "id">) => setToasts((items) => upsertToast(items, toast)),
     [],
   );
+  const dismissInlineToast = useCallback((key: string) => {
+    setToasts((items) => dismissToast(items, key));
+  }, []);
   const { feedback: compactionFeedback, compact } = useCompactionFeedback({
     conversationId,
     count: messages?.length ?? 0,
     onCompact,
     onToast: pushToast,
+    onDismissToast: dismissInlineToast,
   });
   const compacting = compactionFeedback?.status === "pending";
   const [researchArmed, setResearchArmed] = useState(false);
@@ -647,7 +651,7 @@ export function InlineAgentCard({
         {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
         <ToastViewport
           toasts={toasts}
-          onDismiss={(id) => setToasts((items) => items.filter((item) => item.id !== id))}
+          onDismiss={dismissInlineToast}
           onClear={() => setToasts([])}
           placement="sidepanel"
         />

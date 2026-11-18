@@ -2614,6 +2614,36 @@ describe("ChatShell", () => {
     expect(onCompact).toHaveBeenCalledOnce();
   });
 
+  it("clears the previous compaction error when starting a retry", async () => {
+    const pending = Promise.withResolvers<void>();
+    const onCompact = vi.fn().mockRejectedValueOnce(new Error("压缩服务不可用"));
+    onCompact.mockReturnValueOnce(pending.promise);
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        variant="sidepanel"
+        messages={[
+          message("user", "检查页面"),
+          message("assistant", "已检查"),
+          message("user", "继续"),
+        ]}
+        status="completed"
+        onCompact={onCompact}
+        onSend={() => undefined}
+      />,
+    );
+
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "/compact{Enter}");
+    expect(await screen.findByText("压缩服务不可用")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: /^重试$/u }));
+
+    await waitFor(() => expect(screen.queryByText("压缩服务不可用")).not.toBeInTheDocument());
+    expect(screen.getByRole("status", { name: "Agent 活动" })).toHaveTextContent("正在压缩上下文");
+    await act(async () => pending.resolve());
+    expect(screen.queryByText("压缩服务不可用")).not.toBeInTheDocument();
+  });
+
   it("exposes queued instructions with explicit steering and removal", async () => {
     const instruction = QueuedInstructionSchema.parse({
       id: createId("queue"),

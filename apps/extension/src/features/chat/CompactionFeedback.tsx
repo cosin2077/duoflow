@@ -34,11 +34,13 @@ export function useCompactionFeedback({
   count,
   onCompact,
   onToast,
+  onDismissToast,
 }: {
   conversationId: string;
   count: number;
   onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onToast(toast: Omit<Toast, "id">): void;
+  onDismissToast?(key: string): void;
 }) {
   const [feedback, setFeedback] = useState<CompactionFeedbackState & { conversationId: string }>();
   const pending = useRef(false);
@@ -62,6 +64,7 @@ export function useCompactionFeedback({
         onToast({ key: "compaction", kind: "error", title: "当前无法压缩会话" });
         return;
       }
+      onDismissToast?.("compaction");
       pending.current = true;
       const state = {
         conversationId,
@@ -98,7 +101,7 @@ export function useCompactionFeedback({
         pending.current = false;
       }
     },
-    [conversationId, count, onCompact, onToast],
+    [conversationId, count, onCompact, onToast, onDismissToast],
   );
   return { feedback: feedback?.conversationId === conversationId ? feedback : undefined, compact };
 }
