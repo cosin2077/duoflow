@@ -1,10 +1,7 @@
 /*
  * 「能力开关」安全页的卡片层（参考稿 B02/B06 · C00/C01/C05）。
  *
- * 只负责三张卡的外层结构：卡片纵向节奏、卡片标题行、适用范围列表。
- * 不覆盖任何控件尺寸、行内边距、描边或外壳布局 —— 这些仍由
- * surfaces.css / sidepanel-settings-r11.css / options-page.css 决定，
- * 因此明暗主题与宽窄断点自动沿用既有行为。
+ * 定义三张安全卡的结构，以及独立 Options 中卡片的内容边距。
  *
  * 全部规则限定在 .wa-safety-* 命名下，不影响其它设置分区。
  */
@@ -41,6 +38,45 @@
   font-weight: 650;
   letter-spacing: 0.04em;
   line-height: 1.6;
+}
+
+/* Options 的通用设置行横向留白为 0，安全卡有自己的可见边框。 */
+.wa-settings-options .wa-safety-stack {
+  --wa-safety-card-inset: var(--wa-settings-space-3);
+}
+
+.wa-settings-options
+  .wa-capability-list.wa-safety-stack
+  .wa-capability-subgroup-card
+  > :is(
+    .wa-execution-presets,
+    .wa-capability-mode,
+    .wa-capability-row,
+    .wa-safety-subgroup-title,
+    .wa-safety-scope-list,
+    .wa-safety-scope-note
+  ) {
+  padding-inline: var(--wa-safety-card-inset);
+}
+
+.wa-settings-options .wa-safety-stack .wa-capability-subgroup-card > .wa-execution-presets {
+  box-sizing: border-box;
+  margin-block-start: var(--wa-safety-card-inset);
+}
+
+.wa-settings-options .wa-execution-presets > legend {
+  padding-inline: 0;
+}
+
+.wa-settings-options .wa-capability-list.wa-safety-stack .wa-capability-subgroup-card > .wa-risk {
+  margin-inline: var(--wa-safety-card-inset);
+  padding-inline: var(--wa-settings-space-2);
+}
+
+@media (max-width: 600px) {
+  .wa-settings-options .wa-safety-stack {
+    --wa-safety-card-inset: var(--wa-settings-space-2);
+  }
 }
 
 /* 卡片标题行：标题 + 右侧说明性徽标。
