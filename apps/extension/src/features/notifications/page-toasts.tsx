@@ -123,7 +123,8 @@ function ToastIcon({ kind }: { kind: Toast["kind"] }) {
   return <CircleX {...props} />;
 }
 
-function toastDuration(toast: Toast): number {
+function toastDuration(toast: Toast, placement?: ToastPlacement): number {
+  if (placement === "sidepanel") return 0;
   // A warning carrying an action is a decision request: it must survive until
   // the user acts, so it stays resident like errors and loading rows.
   if (
@@ -170,6 +171,7 @@ function ToastProgress({
 
 function ToastItem({
   toast,
+  placement,
   onDismiss,
   paused,
   leaving,
@@ -177,13 +179,14 @@ function ToastItem({
   clockRevision,
 }: {
   toast: Toast;
+  placement: ToastPlacement;
   onDismiss(id: string): void;
   paused: boolean;
   leaving: boolean;
   remaining: number;
   clockRevision: number;
 }) {
-  const duration = toastDuration(toast);
+  const duration = toastDuration(toast, placement);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const previous = useRef(toast);
@@ -452,9 +455,9 @@ export function ToastViewport({
     });
     // Fold the countdown restart key into this dispatch so a changed toast set
     // costs one commit instead of a second pass of its own.
-    if (desired.some((toast) => toastDuration(toast) > 0))
+    if (desired.some((toast) => toastDuration(toast, placement) > 0))
       setClockRevision((current) => current + 1);
-  }, [toasts, dismissed, rows]);
+  }, [toasts, dismissed, rows, placement]);
   useEffect(() => {
     if (!overflowing)
       setCollapsed(
@@ -483,16 +486,21 @@ export function ToastViewport({
   // Hidden overflow rows share the same lifetime as visible rows. The data is
   // removed immediately; row snapshots alone remain for the complete exit.
   useEffect(() => {
-    const entries = toasts.filter((toast) => !dismissed.has(toast.id) && toastDuration(toast) > 0);
+    const entries = toasts.filter(
+      (toast) => !dismissed.has(toast.id) && toastDuration(toast, placement) > 0,
+    );
     for (const toast of entries) {
-      if (!clock.has(toast)) clock.set(toast, toastDuration(toast));
+      if (!clock.has(toast)) clock.set(toast, toastDuration(toast, placement));
     }
     if (paused) return;
     const started = performance.now();
     const timers = entries.map((toast) => ({
       toast,
-      remaining: clock.get(toast) ?? toastDuration(toast),
-      timer: window.setTimeout(() => dismiss(toast.id), clock.get(toast) ?? toastDuration(toast)),
+      remaining: clock.get(toast) ?? toastDuration(toast, placement),
+      timer: window.setTimeout(
+        () => dismiss(toast.id),
+        clock.get(toast) ?? toastDuration(toast, placement),
+      ),
     }));
     return () => {
       const elapsed = performance.now() - started;
@@ -501,7 +509,7 @@ export function ToastViewport({
         clock.set(entry.toast, Math.max(0, entry.remaining - elapsed));
       }
     };
-  }, [toasts, dismissed, paused, clock, dismiss]);
+  }, [toasts, dismissed, paused, clock, dismiss, placement]);
   const finish = (id: string) => {
     const viewport = viewportRef.current;
     const root = viewport?.getRootNode();
@@ -594,10 +602,11 @@ export function ToastViewport({
           >
             <ToastItem
               toast={toast}
+              placement={placement}
               onDismiss={dismiss}
               paused={hidden || hovered || focused}
               leaving={leaving}
-              remaining={clock.get(toast) ?? toastDuration(toast)}
+              remaining={clock.get(toast) ?? toastDuration(toast, placement)}
               clockRevision={clockRevision}
             />
           </ToastRow>

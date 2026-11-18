@@ -1116,7 +1116,7 @@ describe("MessageList", () => {
     expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
   });
 
-  it("folds long assistant messages by default and persists toggle choices", async () => {
+  it("expands long assistant messages by default and persists toggle choices", async () => {
     const user = userEvent.setup();
     const assistant = CanonicalMessageSchema.parse(message("assistant", "长回复内容"));
     const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(
@@ -1139,16 +1139,23 @@ describe("MessageList", () => {
       );
 
       const content = screen.getByText("长回复内容").closest(".wa-message-content-inner");
+      expect(content?.parentElement).not.toHaveClass("is-collapsed");
+      const collapse = await screen.findByRole("button", { name: "收起" });
+      expect(collapse).toHaveAttribute("aria-expanded", "true");
+      await user.click(collapse);
+      expect(await screen.findByRole("button", { name: "展开全文" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
       expect(content?.parentElement).toHaveClass("is-collapsed");
-      const expand = await screen.findByRole("button", { name: "展开全文" });
-      expect(expand).toHaveAttribute("aria-expanded", "false");
-      await user.click(expand);
+      await user.click(screen.getByRole("button", { name: "展开全文" }));
       expect(await screen.findByRole("button", { name: "收起" })).toHaveAttribute(
         "aria-expanded",
         "true",
       );
       expect(content?.parentElement).not.toHaveClass("is-collapsed");
-      expect(onToggleMessageCollapsed).toHaveBeenCalledWith(assistant, false);
+      expect(onToggleMessageCollapsed).toHaveBeenNthCalledWith(1, assistant, true);
+      expect(onToggleMessageCollapsed).toHaveBeenNthCalledWith(2, assistant, false);
     } finally {
       createRange.mockRestore();
       if (scrollHeightDescriptor) {
@@ -1216,8 +1223,9 @@ describe("MessageList", () => {
       expect(screen.queryByRole("button", { name: "展开全文" })).toBeNull();
       height = 520;
       await act(async () => visible?.());
+      expect(await screen.findByRole("button", { name: "收起" })).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "收起" }));
       expect(await screen.findByRole("button", { name: "展开全文" })).toBeVisible();
-      await userEvent.setup().click(screen.getByRole("button", { name: "展开全文" }));
       height = 0;
       rerender(
         <MessageList messages={[{ ...initial, content: "Short replacement", collapsed: false }]} />,

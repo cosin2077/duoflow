@@ -3818,6 +3818,10 @@ label.wa-attach-button:focus-within {
   color: var(--wa-ink);
   background: var(--wa-fill);
 }
+.wa-toast-placement-sidepanel .wa-page-toast-close {
+  color: var(--wa-ink-soft);
+  background: var(--wa-fill);
+}
 .wa-toast-spinner {
   animation: wa-toast-spin 0.9s linear infinite;
 }
