@@ -5,6 +5,55 @@
   --wa-settings-body-size: var(--wa-font-sm);
   --wa-settings-caption-size: var(--wa-font-xs);
 }
+
+/* ── Neutral palette ────────────────────────────────────────────────────────
+   The side panel is a 1:1 reproduction of the reference design, which is built
+   on the zinc scale (#111113 / #18181b / #27272a) rather than the blue-grey
+   values the options page uses. Overriding the settings tokens here keeps every
+   field, card and border neutral without forking SettingsDesign, and the higher
+   specificity wins over the `.wa-settings-view` defaults in surfaces.css. */
+.wa-settings-view.wa-settings-sidepanel {
+  --wa-settings-bg: #fafafa;
+  --wa-settings-surface: #ffffff;
+  --wa-settings-surface-soft: #f4f4f5;
+  --wa-settings-text: #18181b;
+  --wa-settings-muted: #68686f;
+  --wa-settings-label: #18181b;
+  --wa-settings-line: #e4e4e7;
+  --wa-settings-code: #52525b;
+  --wa-settings-accent: #6366f1;
+  --wa-settings-accent-ink: #4f46e5;
+  --wa-settings-accent-soft: #eef0ff;
+  --wa-settings-success: #047857;
+  --wa-settings-success-soft: #ecfdf5;
+  --wa-ink: #18181b;
+  --wa-ink-soft: #68686f;
+  --wa-ink-faint: #6e6e78;
+  --wa-line: #e4e4e7;
+  --wa-accent: #6366f1;
+}
+@media (prefers-color-scheme: dark) {
+  .wa-settings-view.wa-settings-sidepanel {
+    --wa-settings-bg: #111113;
+    --wa-settings-surface: #18181b;
+    --wa-settings-surface-soft: #18181b;
+    --wa-settings-text: #f4f4f5;
+    --wa-settings-muted: #a1a1aa;
+    --wa-settings-label: #f4f4f5;
+    --wa-settings-line: #27272a;
+    --wa-settings-code: #a1a1aa;
+    --wa-settings-accent: #818cf8;
+    --wa-settings-accent-ink: #a5b4fc;
+    --wa-settings-accent-soft: #272746;
+    --wa-settings-success: #34d399;
+    --wa-settings-success-soft: #10281f;
+    --wa-ink: #f4f4f5;
+    --wa-ink-soft: #a1a1aa;
+    --wa-ink-faint: #8b8b95;
+    --wa-line: #27272a;
+    --wa-accent: #818cf8;
+  }
+}
 .wa-settings-view.wa-settings-sidepanel {
   background: var(--wa-settings-bg);
 }
@@ -59,14 +108,33 @@
   outline-offset: 2px;
 }
 .wa-settings-sidepanel .wa-set-heading-row {
-  padding: 0 var(--wa-lg) 5px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: 0 var(--wa-lg) 8px;
+  min-width: 0;
 }
 .wa-settings-sidepanel .wa-set-heading-row h1 {
   min-width: 0;
   margin: 0;
   color: var(--wa-ink);
-  font: 600 var(--wa-font-md) / 1.35 var(--wa-font-body);
+  font: 600 var(--wa-font-lg) / 1.35 var(--wa-font-body);
   letter-spacing: -0.02em;
+}
+.wa-settings-sidepanel .wa-set-heading-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--wa-sm);
+  min-width: 0;
+}
+.wa-settings-sidepanel .wa-set-version {
+  flex: none;
+  color: var(--wa-ink-faint);
+  font: 500 var(--wa-font-2xs) / 1.2 var(--wa-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .wa-settings-sidepanel .wa-set-heading-actions {
   display: flex;
@@ -154,13 +222,13 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 2px;
-  height: 36px;
+  gap: 1px;
+  height: 34px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding: 3px;
-  margin: 0 var(--wa-lg) 3px;
+  padding: 2px;
+  margin: 0 var(--wa-lg) 2px;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-lg);
   background: var(--wa-settings-surface-soft);
@@ -170,15 +238,15 @@
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button,
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
-  flex: 1 0 auto;
+  flex: 1 1 0;
   width: auto;
-  min-width: 0;
+  min-width: max-content;
   height: 28px;
   min-height: 28px;
-  padding: 0 7px;
+  padding: 0 6px;
   margin: 0;
   border: 1px solid transparent;
-  border-radius: calc(var(--wa-radius-sm) - 1px);
+  border-radius: calc(var(--wa-radius-lg) - 3px);
   color: var(--wa-ink-soft);
   background: transparent;
   font: 500 var(--wa-font-2xs) / 1.35 var(--wa-font-body);
@@ -196,36 +264,20 @@
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button:focus-visible {
   position: relative;
-  z-index: 1;
+  z-index: var(--wa-z-base);
   outline: 2px solid var(--wa-accent);
   outline-offset: -1px;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--wa-settings-bg) 92%, transparent);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
-  border-color: color-mix(in srgb, var(--wa-settings-line) 88%, var(--wa-accent));
+  border-color: var(--wa-settings-line);
   background: var(--wa-settings-surface);
   color: var(--wa-ink);
   font-weight: 600;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--wa-ink) 10%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--wa-settings-surface) 72%, transparent);
+  box-shadow: var(--wa-shadow-sm);
 }
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
   content: none;
-}
-.wa-settings-sidepanel .wa-set-context {
-  display: flex;
-  align-items: center;
-  gap: var(--wa-sm);
-  min-height: 20px;
-  padding: 0 var(--wa-lg) 2px;
-}
-.wa-settings-sidepanel .wa-set-context-description {
-  flex: 1;
-  min-width: 0;
-  color: var(--wa-ink-soft);
-  font-size: var(--wa-font-2xs);
-  line-height: 1.5;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-save-error-detail {
   box-sizing: border-box;
@@ -259,27 +311,25 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-layout .wa-set-body [hidden] {
   display: none;
 }
-.wa-settings-sidepanel .wa-set-category-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wa-md);
-}
-.wa-settings-sidepanel .wa-set-category-heading h2 {
-  margin: 0;
-  font: 600 var(--wa-font-md) / 1.5 var(--wa-font-body);
-  color: var(--wa-ink);
-}
 .wa-settings-sidepanel .wa-set-advanced-toggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--wa-sm);
-  padding: var(--wa-xs) 0;
-  min-height: 32px;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--wa-ink-soft);
-  font-size: var(--wa-font-xs);
+  font: 500 var(--wa-font-2xs) / 1.2 var(--wa-font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-settings-sidepanel .wa-set-advanced-toggle:hover {
+  color: var(--wa-ink);
+}
+.wa-settings-sidepanel .wa-set-advanced-toggle:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
 }
 .wa-settings-sidepanel .wa-set-toggle-track {
   position: relative;
@@ -287,6 +337,7 @@
   height: 16px;
   border-radius: var(--wa-radius-pill);
   background: var(--wa-line);
+  transition: background-color 160ms ease;
 }
 .wa-settings-sidepanel .wa-set-toggle-track::after {
   content: "";
@@ -297,12 +348,41 @@
   height: 12px;
   border-radius: var(--wa-radius-round);
   background: var(--wa-settings-surface);
+  transition: left 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wa-settings-sidepanel .wa-set-advanced-toggle[aria-checked="true"] .wa-set-toggle-track {
   background: var(--wa-accent);
 }
 .wa-settings-sidepanel .wa-set-advanced-toggle[aria-checked="true"] .wa-set-toggle-track::after {
   left: 12px;
+}
+/* Footer status line: mirrors the reference "Sync … / model" bar. */
+.wa-settings-sidepanel .wa-set-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  min-width: 0;
+  padding: 7px var(--wa-lg);
+  border-top: 1px solid var(--wa-line);
+  background: color-mix(in srgb, var(--wa-settings-surface-soft) 70%, transparent);
+  color: var(--wa-ink-faint);
+  font: 500 var(--wa-font-2xs) / 1.3 var(--wa-font-mono);
+}
+.wa-settings-sidepanel .wa-set-footer-sync {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-settings-sidepanel .wa-set-footer-model {
+  flex: none;
+  max-width: 55%;
+  color: var(--wa-ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-settings-flow {
   display: flex;

@@ -42,8 +42,9 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
     await expect(options.getByRole("button", { name: "关闭设置" })).toBeVisible();
     await options
       .getByRole("navigation", { name: "设置分类" })
-      .getByRole("button", { name: "自定义扩展", exact: true })
+      .getByRole("button", { name: "斜杠指令与技能", exact: true })
       .click();
+    await options.getByRole("checkbox", { name: "显示高级选项" }).check();
     const optionEditor = options.getByRole("textbox", { name: "全局用户指令" });
     await optionEditor.focus();
     await optionEditor.press("Escape");

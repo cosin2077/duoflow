@@ -2,23 +2,44 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
 import "./sidepanel-settings-r11.css";
 
+/**
+ * Four-tab configuration model used by the native side panel. The labels are the
+ * user-facing names; the keys stay stable so `SettingsView` can keep addressing
+ * its sections by the same category ids.
+ */
 export const settingsCategories = [
-  ["model", "模型"],
-  ["agent", "Agent 与安全"],
-  ["interaction", "交互"],
-  ["extensions", "扩展"],
-  ["tasks", "任务"],
-  ["services", "备份"],
+  ["model", "模型与接口"],
+  ["agent", "Agent 安全"],
+  ["extensions", "快捷指令"],
+  ["services", "自动化通用"],
 ] as const;
 
-const categoryDescriptions: Record<string, string> = {
-  model: "模型连接、联网搜索与首屏模板",
-  agent: "执行权限、自动运行与浏览器能力",
-  interaction: "界面外观、快捷键与阅读体验",
-  extensions: "自定义工具、脚本与页面扩展",
-  tasks: "查看定时任务与下次运行时间",
-  services: "连接服务、管理备份与本机数据",
+type SettingsCategory = (typeof settingsCategories)[number][0];
+
+/**
+ * `SettingsView` still owns a finer taxonomy (overview / interaction / tasks …)
+ * because the options page keeps a full navigation. The side panel folds those
+ * extra sections into the closest of its four tabs so both surfaces can share
+ * one `category` prop without duplicating state.
+ */
+const categoryAliases: Record<string, SettingsCategory> = {
+  overview: "model",
+  interaction: "services",
+  tasks: "services",
 };
+
+const categoryFor = (category: string): SettingsCategory =>
+  (settingsCategories.find(([key]) => key === category)?.[0] ??
+    categoryAliases[category] ??
+    "model") as SettingsCategory;
+
+/**
+ * Every visible tab has real advanced fields — `services` folds in the tasks,
+ * services and Chrome-native sections — so all four keep the disclosure.
+ */
+const advancedCategories = new Set<string>(["model", "agent", "extensions", "services"]);
+
+const NAVIGATION_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
 
 export function SidePanelSettingsLayout(props: {
   children: ReactNode;
@@ -31,6 +52,10 @@ export function SidePanelSettingsLayout(props: {
   onBackToWorkbench?: (() => void) | undefined;
   onError(message: string): void;
   saveStatus: ReactNode;
+  /** Build version rendered next to the heading; hidden when absent. */
+  version?: string | undefined;
+  /** Current default model, mirrored in the footer status line. */
+  activeModel?: string | undefined;
 }) {
   const {
     children,
@@ -42,10 +67,12 @@ export function SidePanelSettingsLayout(props: {
     onBackToWorkbench,
     onError,
     saveStatus,
+    version,
+    activeModel,
   } = props;
   const body = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLElement>(null);
-  const categoryLabel = settingsCategories.find(([key]) => key === category)?.[1] ?? "设置";
+  const activeTab = categoryFor(category);
 
   const chooseCategory = (next: string) => {
     onCategory(next);
@@ -86,6 +113,22 @@ export function SidePanelSettingsLayout(props: {
           </div>
           <div className="wa-set-heading-row">
             <h1>快捷配置</h1>
+            <div className="wa-set-heading-meta">
+              {advancedCategories.has(category) ? (
+                <button
+                  type="button"
+                  role="switch"
+                  className="wa-set-advanced-toggle"
+                  aria-label="显示高级选项"
+                  aria-checked={showAdvanced}
+                  onClick={() => onAdvanced(!showAdvanced)}
+                >
+                  高级选项
+                  <span className="wa-set-toggle-track" aria-hidden="true" />
+                </button>
+              ) : null}
+              {version ? <span className="wa-set-version">v{version}</span> : null}
+            </div>
           </div>
           <nav className="wa-set-tabs wa-settings-category-nav" aria-label="设置分类" ref={tabs}>
             {settingsCategories.map(([key, label], index) => (
@@ -93,8 +136,8 @@ export function SidePanelSettingsLayout(props: {
                 key={key}
                 data-category={key}
                 type="button"
-                aria-current={category === key ? "page" : undefined}
-                tabIndex={category === key ? 0 : -1}
+                aria-current={activeTab === key ? "page" : undefined}
+                tabIndex={activeTab === key ? 0 : -1}
                 onClick={() => chooseCategory(key)}
                 onKeyDown={(event) => {
                   if (
@@ -104,12 +147,7 @@ export function SidePanelSettingsLayout(props: {
                     event.nativeEvent.isComposing
                   )
                     return;
-                  if (
-                    !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(
-                      event.key,
-                    )
-                  )
-                    return;
+                  if (!NAVIGATION_KEYS.includes(event.key)) return;
                   event.preventDefault();
                   const offset = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
                   const nextIndex =
@@ -130,32 +168,15 @@ export function SidePanelSettingsLayout(props: {
               </button>
             ))}
           </nav>
-          <div className="wa-set-context">
-            <span className="wa-set-context-description">{categoryDescriptions[category]}</span>
-          </div>
         </div>
       </div>
       <div className="wa-set-scroll" ref={body}>
-        <div className="wa-set-body">
-          <div className="wa-set-category-heading">
-            <h2>{categoryLabel}</h2>
-            {["model", "agent", "interaction", "extensions"].includes(category) ? (
-              <button
-                type="button"
-                role="switch"
-                className="wa-set-advanced-toggle"
-                aria-label="显示高级选项"
-                aria-checked={showAdvanced}
-                onClick={() => onAdvanced(!showAdvanced)}
-              >
-                高级选项
-                <span className="wa-set-toggle-track" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-          {children}
-        </div>
+        <div className="wa-set-body">{children}</div>
       </div>
+      <footer className="wa-set-footer">
+        <span className="wa-set-footer-sync">Sync: chrome.storage.local</span>
+        {activeModel ? <span className="wa-set-footer-model">{activeModel}</span> : null}
+      </footer>
     </div>
   );
 }

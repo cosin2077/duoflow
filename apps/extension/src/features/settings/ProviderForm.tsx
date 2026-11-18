@@ -150,6 +150,7 @@ function hasSearchKey(search: ServiceSettings["search"]): boolean {
 }
 
 export function ProviderForm({
+  referenceLayout = false,
   profile,
   agent,
   onSave,
@@ -164,6 +165,7 @@ export function ProviderForm({
   onSiteOverrideChange,
   onPendingSiteDraftChange,
 }: {
+  referenceLayout?: boolean;
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
   onSave(profile: ProviderProfile, options?: { clearApiKey?: boolean }): unknown;
@@ -238,6 +240,7 @@ export function ProviderForm({
     defaultValues: providerFormValues(profile),
   });
   const kind = watch("kind");
+  const maxOutputTokens = watch("maxOutputTokens");
   const customHeadersText = watch("customHeaders");
   /**
    * Auto-save deliberately skips malformed JSON in silence, so a typo in the Headers box used to
@@ -612,34 +615,36 @@ export function ProviderForm({
           {...register("contextWindow", { valueAsNumber: true })}
         />
       </SettingsField>
-      <SettingsField
-        label="单轮输出上限"
-        id="wa-output-limit"
-        optionsTag="label"
-        optionsClassName="wa-field"
-        advanced
-        help={
-          sidepanel ? (
-            <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
-          ) : (
-            <>
-              默认 60,000 tokens；小窗口自动限制为窗口的
-              20%。请按模型服务支持的输出上限设置；下一次运行生效。
-            </>
-          )
-        }
-      >
-        <NumberInput
+      {!referenceLayout && (
+        <SettingsField
+          label="单轮输出上限"
           id="wa-output-limit"
-          aria-label="单轮输出上限"
-          aria-invalid={Boolean(errors.maxOutputTokens)}
-          data-provider-field="true"
-          type="number"
-          min={1}
-          max={MAX_OUTPUT_TOKENS}
-          {...register("maxOutputTokens", { valueAsNumber: true })}
-        />
-      </SettingsField>
+          optionsTag="label"
+          optionsClassName="wa-field"
+          advanced
+          help={
+            sidepanel ? (
+              <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
+            ) : (
+              <>
+                默认 60,000 tokens；小窗口自动限制为窗口的
+                20%。请按模型服务支持的输出上限设置；下一次运行生效。
+              </>
+            )
+          }
+        >
+          <NumberInput
+            id="wa-output-limit"
+            aria-label="单轮输出上限"
+            aria-invalid={Boolean(errors.maxOutputTokens)}
+            data-provider-field="true"
+            type="number"
+            min={1}
+            max={MAX_OUTPUT_TOKENS}
+            {...register("maxOutputTokens", { valueAsNumber: true })}
+          />
+        </SettingsField>
+      )}
       <SettingsField
         label="压缩超时"
         id="wa-compact-timeout"
@@ -832,10 +837,86 @@ export function ProviderForm({
       </SettingsField>
     </>
   );
+  const referenceProtocols = (
+    <fieldset className="wa-ref-protocols" aria-label="Provider 协议">
+      {(
+        [
+          ["anthropic", "Anthropic", "Messages API"],
+          ["openai-compatible", "OpenAI 兼容", "Chat Completions API"],
+          ["gemini", "Gemini", "Generate Content API"],
+        ] as const
+      ).map(([value, label, description]) => (
+        <label key={value}>
+          <input
+            type="radio"
+            className="wa-sr-only"
+            data-provider-field="true"
+            value={value}
+            {...register("kind")}
+          />
+          <strong>{label}</strong>
+          {!sidepanel && <small>{description}</small>}
+        </label>
+      ))}
+    </fieldset>
+  );
+  const referenceConnection = (
+    <div className="wa-ref-provider-heading">
+      <h3>推理服务商</h3>
+      <div>
+        <button type="button" disabled={testing} aria-busy={testing} onClick={() => void test()}>
+          {testing ? "测试中…" : "测试连接"}
+        </button>
+        {testStatus && (
+          <output
+            role={testStatus.kind === "success" ? "status" : "alert"}
+            className={testStatus.kind === "success" ? "is-ok" : "is-error"}
+          >
+            {testStatus.summary}
+          </output>
+        )}
+        {testStatus?.kind === "error" && (
+          <SettingsHelp label="诊断详情">
+            <pre>{testStatus.detail}</pre>
+          </SettingsHelp>
+        )}
+      </div>
+    </div>
+  );
+  const referenceOutput = (
+    <section className="wa-ref-output" aria-label="推理参数">
+      <h3>推理参数</h3>
+      <label htmlFor="wa-output-limit">Max Tokens（最大输出上限）</label>
+      <NumberInput
+        id="wa-output-limit"
+        aria-label="单轮输出上限"
+        aria-invalid={Boolean(errors.maxOutputTokens)}
+        data-provider-field="true"
+        type="number"
+        min={1}
+        max={MAX_OUTPUT_TOKENS}
+        {...register("maxOutputTokens", { valueAsNumber: true })}
+      />
+      <input
+        type="range"
+        aria-label="调整最大输出上限"
+        min={1}
+        max={MAX_OUTPUT_TOKENS}
+        value={Number.isFinite(maxOutputTokens) ? maxOutputTokens : DEFAULT_MAX_OUTPUT_TOKENS}
+        onChange={(event) => {
+          setValue("maxOutputTokens", event.currentTarget.valueAsNumber, {
+            shouldDirty: true,
+            shouldValidate: true,
+          });
+          scheduleAutoSave();
+        }}
+      />
+    </section>
+  );
   return (
     <form
       ref={formRef}
-      className="wa-provider-form"
+      className={`wa-provider-form${referenceLayout ? " wa-ref-provider" : ""}`}
       onSubmit={submit}
       onInput={autoSave}
       onBlur={(event) => {
@@ -849,41 +930,48 @@ export function ProviderForm({
       {sidepanel ? (
         <>
           <SettingsGroup title="">
-            <SettingsRow title="协议">
-              <SettingsSelect
-                ariaLabel="Provider 协议"
-                triggerClassName="wa-set-select"
-                value={kind}
-                options={[
-                  { value: "openai-compatible", label: "OpenAI 兼容" },
-                  { value: "anthropic", label: "Anthropic" },
-                  { value: "gemini", label: "Gemini" },
-                ]}
-                onChange={(value) => {
-                  setValue("kind", value as ProviderProfile["kind"], {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
-                  scheduleAutoSave();
-                }}
-              />
-            </SettingsRow>
+            {referenceLayout ? (
+              <>
+                {referenceConnection}
+                {referenceProtocols}
+              </>
+            ) : (
+              <SettingsRow title="协议">
+                <SettingsSelect
+                  ariaLabel="Provider 协议"
+                  triggerClassName="wa-set-select"
+                  value={kind}
+                  options={[
+                    { value: "openai-compatible", label: "OpenAI 兼容" },
+                    { value: "anthropic", label: "Anthropic" },
+                    { value: "gemini", label: "Gemini" },
+                  ]}
+                  onChange={(value) => {
+                    setValue("kind", value as ProviderProfile["kind"], {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                    scheduleAutoSave();
+                  }}
+                />
+              </SettingsRow>
+            )}
             <SettingsField
-              label="API Base"
-              id="wa-provider-base-url"
-              help="服务商控制台中的完整根地址"
-              error={errors.baseUrl?.message}
-              actions={siteToggle("baseUrl", "API Base")}
+              label="主模型"
+              id="wa-provider-model"
+              help="填写服务商提供的模型 ID"
+              error={errors.model?.message}
+              actions={siteToggle("model", "主模型")}
             >
               <input
-                id="wa-provider-base-url"
-                aria-label="API Base"
-                aria-invalid={Boolean(errors.baseUrl)}
+                id="wa-provider-model"
+                aria-label="主模型"
+                aria-invalid={Boolean(errors.model)}
                 data-provider-field="true"
-                data-provider-site-key="baseUrl"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
-                placeholder={examples.baseUrl}
-                {...register("baseUrl", { required: true })}
+                data-provider-site-key="model"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+                placeholder={examples.model}
+                {...register("model", { required: true })}
               />
             </SettingsField>
             <SettingsField
@@ -928,21 +1016,21 @@ export function ProviderForm({
               />
             </SettingsField>
             <SettingsField
-              label="主模型"
-              id="wa-provider-model"
-              help="填写服务商提供的模型 ID"
-              error={errors.model?.message}
-              actions={siteToggle("model", "主模型")}
+              label="API Base"
+              id="wa-provider-base-url"
+              help="服务商控制台中的完整根地址"
+              error={errors.baseUrl?.message}
+              actions={siteToggle("baseUrl", "API Base")}
             >
               <input
-                id="wa-provider-model"
-                aria-label="主模型"
-                aria-invalid={Boolean(errors.model)}
+                id="wa-provider-base-url"
+                aria-label="API Base"
+                aria-invalid={Boolean(errors.baseUrl)}
                 data-provider-field="true"
-                data-provider-site-key="model"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-                placeholder={examples.model}
-                {...register("model", { required: true })}
+                data-provider-site-key="baseUrl"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
+                placeholder={examples.baseUrl}
+                {...register("baseUrl", { required: true })}
               />
             </SettingsField>
             <SettingsField
@@ -982,38 +1070,41 @@ export function ProviderForm({
                 {...register("visionModel")}
               />
             </SettingsField>
-            <SettingsRow
-              title="测试连接"
-              description={
-                testStatus ? (
-                  <output
-                    role={testStatus.kind === "success" ? "status" : "alert"}
-                    title={testStatus.summary}
-                    className={testStatus.kind === "success" ? "is-ok" : "is-error"}
-                  >
-                    {testStatus.summary}
-                  </output>
-                ) : undefined
-              }
-            >
-              <button
-                type="button"
-                className="wa-set-btn"
-                disabled={testing}
-                aria-busy={testing}
-                aria-label="测试连接"
-                onClick={() => void test()}
+            {!referenceLayout && (
+              <SettingsRow
+                title="测试连接"
+                description={
+                  testStatus ? (
+                    <output
+                      role={testStatus.kind === "success" ? "status" : "alert"}
+                      title={testStatus.summary}
+                      className={testStatus.kind === "success" ? "is-ok" : "is-error"}
+                    >
+                      {testStatus.summary}
+                    </output>
+                  ) : undefined
+                }
               >
-                {testing ? "测试中…" : "测试"}
-              </button>
-            </SettingsRow>
-            {testStatus?.kind === "error" ? (
+                <button
+                  type="button"
+                  className="wa-set-btn"
+                  disabled={testing}
+                  aria-busy={testing}
+                  aria-label="测试连接"
+                  onClick={() => void test()}
+                >
+                  {testing ? "测试中…" : "测试"}
+                </button>
+              </SettingsRow>
+            )}
+            {!referenceLayout && testStatus?.kind === "error" ? (
               <SettingsHelp label="诊断详情">
                 <pre>{testStatus.detail}</pre>
               </SettingsHelp>
             ) : null}
           </SettingsGroup>
-          <SettingsGroup title="联网搜索">
+          {referenceLayout && referenceOutput}
+          <SettingsGroup title="联网搜索" advanced={referenceLayout}>
             <SettingsRow
               title={
                 <span className="wa-set-search-title">
@@ -1166,34 +1257,91 @@ export function ProviderForm({
         </>
       ) : (
         <>
-          <fieldset className="wa-field wa-provider-protocol" aria-label="Provider 协议">
-            <legend className="wa-field-label">Provider 协议</legend>
-            <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
-            <div
-              className="wa-provider-protocol-options"
-              role="radiogroup"
-              aria-label="Provider 协议选项"
-            >
-              {(
-                [
-                  ["openai-compatible", "OpenAI 兼容"],
-                  ["anthropic", "Anthropic"],
-                  ["gemini", "Gemini"],
-                ] as const
-              ).map(([value, label]) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    data-provider-field="true"
-                    value={value}
-                    {...register("kind")}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {referenceLayout ? (
+            <>
+              {referenceConnection}
+              {referenceProtocols}
+            </>
+          ) : (
+            <fieldset className="wa-field wa-provider-protocol" aria-label="Provider 协议">
+              <legend className="wa-field-label">Provider 协议</legend>
+              <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
+              <div
+                className="wa-provider-protocol-options"
+                role="radiogroup"
+                aria-label="Provider 协议选项"
+              >
+                {(
+                  [
+                    ["openai-compatible", "OpenAI 兼容"],
+                    ["anthropic", "Anthropic"],
+                    ["gemini", "Gemini"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      data-provider-field="true"
+                      value={value}
+                      {...register("kind")}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <div className="wa-form-grid">
+            <div className="wa-field wa-span-two">
+              <label className="wa-field-label" htmlFor="wa-provider-model">
+                主模型
+              </label>
+              <div className="wa-field-control">
+                <input
+                  id="wa-provider-model"
+                  aria-label="主模型"
+                  aria-invalid={Boolean(errors.model)}
+                  data-provider-field="true"
+                  data-provider-site-key="model"
+                  data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+                  placeholder={examples.model}
+                  {...register("model", { required: true })}
+                />
+                {siteToggle("model", "主模型")}
+                {!referenceLayout && (
+                  <div className="wa-provider-actions">
+                    <button
+                      type="button"
+                      className="wa-outline-command"
+                      disabled={testing}
+                      aria-busy={testing}
+                      data-busy-label=""
+                      onClick={() => void test()}
+                    >
+                      {testing ? "测试中…" : "测试连接"}
+                    </button>
+                    {testStatus ? (
+                      <output
+                        className={`wa-provider-test-result ${
+                          testStatus.kind === "success" ? "is-ok" : "is-error"
+                        }`}
+                        role={testStatus.kind === "success" ? "status" : "alert"}
+                      >
+                        {testStatus.summary}
+                      </output>
+                    ) : (
+                      <span className="wa-provider-test-result">尚未测试</span>
+                    )}
+                  </div>
+                )}
+                {!referenceLayout && testStatus?.kind === "error" ? (
+                  <SettingsHelp label="诊断详情">
+                    <pre>{testStatus.detail}</pre>
+                  </SettingsHelp>
+                ) : null}
+              </div>
+              <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
+            </div>
             <div className="wa-field wa-span-two">
               <label className="wa-field-label" htmlFor="wa-provider-base-url">
                 API Base
@@ -1245,54 +1393,6 @@ export function ProviderForm({
               >
                 {siteToggle("apiKey", "API Key", true)}
               </SecretInput>
-            </div>
-            <div className="wa-field wa-span-two">
-              <label className="wa-field-label" htmlFor="wa-provider-model">
-                主模型
-              </label>
-              <div className="wa-field-control">
-                <input
-                  id="wa-provider-model"
-                  aria-label="主模型"
-                  aria-invalid={Boolean(errors.model)}
-                  data-provider-field="true"
-                  data-provider-site-key="model"
-                  data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-                  placeholder={examples.model}
-                  {...register("model", { required: true })}
-                />
-                {siteToggle("model", "主模型")}
-                <div className="wa-provider-actions">
-                  <button
-                    type="button"
-                    className="wa-outline-command"
-                    disabled={testing}
-                    aria-busy={testing}
-                    data-busy-label=""
-                    onClick={() => void test()}
-                  >
-                    {testing ? "测试中…" : "测试连接"}
-                  </button>
-                  {testStatus ? (
-                    <output
-                      className={`wa-provider-test-result ${
-                        testStatus.kind === "success" ? "is-ok" : "is-error"
-                      }`}
-                      role={testStatus.kind === "success" ? "status" : "alert"}
-                    >
-                      {testStatus.summary}
-                    </output>
-                  ) : (
-                    <span className="wa-provider-test-result">尚未测试</span>
-                  )}
-                </div>
-                {testStatus?.kind === "error" ? (
-                  <SettingsHelp label="诊断详情">
-                    <pre>{testStatus.detail}</pre>
-                  </SettingsHelp>
-                ) : null}
-              </div>
-              <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
             </div>
             <div className="wa-field wa-span-two" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
@@ -1360,7 +1460,11 @@ export function ProviderForm({
               </span>
               <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
             </div>
-            <fieldset className="wa-field wa-span-two wa-search-settings" aria-label="联网搜索">
+            <fieldset
+              className="wa-field wa-span-two wa-search-settings"
+              aria-label="联网搜索"
+              data-settings-level={referenceLayout ? "advanced" : undefined}
+            >
               <legend className="wa-field-label">联网搜索（可选）</legend>
               <small className="wa-search-description">
                 任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。
@@ -1462,6 +1566,7 @@ export function ProviderForm({
             </fieldset>
             {advancedFields}
           </div>
+          {referenceLayout && referenceOutput}
         </>
       )}
       {errors.root ? (

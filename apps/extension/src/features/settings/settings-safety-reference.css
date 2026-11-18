@@ -1,0 +1,153 @@
+/*
+ * 「能力开关」安全页的卡片层（参考稿 B02/B06 · C00/C01/C05）。
+ *
+ * 只负责三张卡的外层结构：卡片纵向节奏、卡片标题行、适用范围列表。
+ * 不覆盖任何控件尺寸、行内边距、描边或外壳布局 —— 这些仍由
+ * surfaces.css / sidepanel-settings-r11.css / options-page.css 决定，
+ * 因此明暗主题与宽窄断点自动沿用既有行为。
+ *
+ * 全部规则限定在 .wa-safety-* 命名下，不影响其它设置分区。
+ */
+
+.wa-capability-list.wa-safety-stack {
+  display: grid;
+  gap: 14px;
+  border-top: 0;
+  padding: 0;
+}
+
+.wa-capability-list.wa-safety-stack > .wa-capability-subgroup {
+  min-width: 0;
+}
+
+/* 卡片主体：options 侧把 .wa-set-group-box 重置为无描边透明，这里按安全页需要
+   恢复成有边界的卡片。选择器带上 .wa-capability-list 前缀以保证压过重置规则。 */
+.wa-capability-list.wa-safety-stack
+  .wa-capability-subgroup
+  > .wa-capability-subgroup-card.wa-set-group-box {
+  overflow: hidden;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 14px;
+  background: var(--wa-settings-surface);
+  box-shadow: var(--wa-shadow-sm);
+}
+
+/* 卡内小节标题：矩阵卡把「自动运行」「请求与显示」合并后仍要可分辨。 */
+.wa-capability-list.wa-safety-stack .wa-safety-subgroup-title {
+  margin: 0;
+  padding: 10px 14px 2px;
+  color: var(--wa-settings-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+}
+
+/* 卡片标题行：标题 + 右侧说明性徽标。
+   选择器比 sidepanel/options 的 .wa-capability-group-title 规则更具体，
+   以便在侧栏（font-weight 400 / padding 0）与宽屏都归一。 */
+.wa-capability-list.wa-safety-stack .wa-capability-subgroup > .wa-safety-card-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 2px;
+  border: 0;
+  color: var(--wa-settings-text);
+  font-family: var(--wa-font-body);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+
+.wa-capability-list.wa-safety-stack .wa-safety-card-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-xs);
+  color: var(--wa-settings-muted);
+  background: var(--wa-settings-surface-soft);
+  font-family: var(--wa-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* 适用范围：纯说明列表，没有控件。 */
+.wa-safety-scope-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  list-style: none;
+}
+
+.wa-safety-scope-list > li {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--wa-settings-line);
+}
+
+.wa-safety-scope-list > li > strong {
+  color: var(--wa-settings-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wa-safety-scope-list > li > span {
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.wa-safety-scope-note {
+  margin: 0;
+  padding: 0 14px 12px;
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 400px) {
+  .wa-capability-list.wa-safety-stack {
+    gap: 12px;
+  }
+
+  .wa-safety-scope-list,
+  .wa-safety-scope-note {
+    padding-inline: 12px;
+  }
+
+  /* 既有 .wa-capability-mode 用固定 160px 标签列，320–400px 下会把
+     「LLM 请求通道」压成竖排；安全页内改为标签在上、控件在下。 */
+  .wa-capability-list.wa-safety-stack .wa-capability-mode {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 6px;
+  }
+
+  .wa-capability-list.wa-safety-stack .wa-capability-mode > span:first-child {
+    grid-column: 1;
+    grid-row: auto;
+    padding-top: 0;
+  }
+
+  .wa-capability-list.wa-safety-stack
+    .wa-capability-mode
+    > :is(.wa-custom-select, small, .wa-select-trigger, .wa-capability-transport-control) {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+  }
+}

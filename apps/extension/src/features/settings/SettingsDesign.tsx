@@ -13,12 +13,14 @@ export function SettingsGroup({
   note,
   id,
   section,
+  advanced = false,
 }: {
   title?: string;
   children: ReactNode;
   note?: ReactNode;
   id?: string | undefined;
   section?: string;
+  advanced?: boolean;
 }) {
   const generated = useId();
   const heading = id ?? generated;
@@ -27,6 +29,7 @@ export function SettingsGroup({
       className="wa-set-group"
       aria-labelledby={title ? heading : undefined}
       data-settings-section={section}
+      data-settings-level={advanced ? "advanced" : undefined}
     >
       {title ? (
         <h2

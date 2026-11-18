@@ -50,9 +50,9 @@ export function ExtensionShell({
     <ExtensionViewContext.Provider value={view}>
       <SidePanelActionsContext.Provider value={actionsHost}>
         <main className={`wa-root wa-extension-shell is-${view}`}>
-          {view !== "chat" ? (
+          {view === "runs" || view === "source" ? (
             <SidePanelSubHeader
-              title={view === "settings" ? "设置" : view === "runs" ? "任务" : "页面源码"}
+              title={view === "runs" ? "任务" : "页面源码"}
               onBack={() => setView("chat")}
               actions={view === "source" ? <div data-r11-source-actions /> : undefined}
             />

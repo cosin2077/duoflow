@@ -15,6 +15,23 @@ import {
   useSettingsDesign,
 } from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
+import safetyStyles from "./settings-safety-reference.css?inline";
+
+/**
+ * 安全边界的既有事实说明。这里只复述产品现有行为（Chrome 注入范围 + 无域名白名单能力），
+ * 不参与任何授权计算，也不新增审批行为。
+ */
+const SAFETY_SCOPE_NOTE =
+  "当前没有域名白名单/黑名单的持久化与执行能力，因此这里不提供域名规则。页面自动化仍只在 Chrome 允许注入的 http/https 页面内运行；chrome://、扩展商店与其它扩展页不会被注入。";
+
+/** 矩阵卡内的次级小节标题（纯视觉分组，无 ARIA 语义负担）。 */
+function SafetySubgroupTitle({ children }: { children: string }) {
+  return (
+    <p className="wa-safety-subgroup-title" aria-hidden="true">
+      {children}
+    </p>
+  );
+}
 
 export function PermissionSwitch({
   label,
@@ -185,9 +202,12 @@ export function PermissionsView({
         </header>
       }
     >
-      <div className="wa-capability-list">
+      <div className="wa-capability-list wa-safety-stack">
         <section className="wa-capability-subgroup" aria-label="执行与权限">
-          {sidepanel ? <div className="wa-capability-group-title">执行与权限</div> : null}
+          <div className="wa-capability-group-title wa-safety-card-head">
+            <span>执行与权限</span>
+            <span className="wa-safety-card-badge">Execution</span>
+          </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             {sidepanel ? (
               <SettingsField
@@ -313,6 +333,14 @@ export function PermissionsView({
                 />
               </div>
             </SettingsField>
+          </div>
+        </section>
+        <section className="wa-capability-subgroup" aria-label="工具权限矩阵">
+          <div className="wa-capability-group-title wa-safety-card-head">
+            <span>工具权限矩阵</span>
+            <span className="wa-safety-card-badge">Guardrails</span>
+          </div>
+          <div className="wa-capability-subgroup-card wa-set-group-box">
             <CapabilityRow
               id="wa-dom-tools"
               label="启用 DOM 编辑工具组"
@@ -340,11 +368,7 @@ export function PermissionsView({
               advanced
               onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
             />
-          </div>
-        </section>
-        <section className="wa-capability-subgroup" aria-label="自动运行">
-          <div className="wa-capability-group-title">自动运行</div>
-          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <SafetySubgroupTitle>自动运行</SafetySubgroupTitle>
             <CapabilityRow
               id="wa-resume-pending"
               label="刷新/重开后自动继续上次任务"
@@ -388,11 +412,7 @@ export function PermissionsView({
               advanced
               onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
             />
-          </div>
-        </section>
-        <section className="wa-capability-subgroup" aria-label="请求与显示">
-          <div className="wa-capability-group-title">请求与显示</div>
-          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <SafetySubgroupTitle>请求与显示</SafetySubgroupTitle>
             <CapabilityRow
               id="wa-usage-stats"
               label="显示用量总览"
@@ -437,7 +457,39 @@ export function PermissionsView({
             </SettingsField>
           </div>
         </section>
+        <section className="wa-capability-subgroup" aria-label="适用范围">
+          <div className="wa-capability-group-title wa-safety-card-head">
+            <span>适用范围</span>
+            <span className="wa-safety-card-badge">Scope</span>
+          </div>
+          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <ul className="wa-safety-scope-list">
+              <li>
+                <strong>可执行页面</strong>
+                <span>
+                  仅 http/https 普通网页可执行页面工具；chrome://、扩展商店与扩展自身页面由 Chrome
+                  拒绝注入。
+                </span>
+              </li>
+              <li>
+                <strong>确认范围</strong>
+                <span>
+                  按需确认只在页面提交、持久化写入、本地文件、用户脚本与对外写入前请求确认；子代理与翻译始终只读。
+                </span>
+              </li>
+              <li>
+                <strong>不可绕过</strong>
+                <span>
+                  修改生命周期 Hook 始终需要确认。自动执行可以免去部分扩展管理和 Agent
+                  配置写入的确认。
+                </span>
+              </li>
+            </ul>
+            <p className="wa-safety-scope-note">{SAFETY_SCOPE_NOTE}</p>
+          </div>
+        </section>
       </div>
+      <style>{safetyStyles}</style>
     </SettingsSection>
   );
 }

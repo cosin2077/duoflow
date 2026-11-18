@@ -9,6 +9,7 @@ test("search keys and hover explanations fit the side panel without shifting fie
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+  await panel.getByRole("switch", { name: "显示高级选项" }).click();
   const group = panel.getByRole("region", { name: "联网搜索" });
   await group.getByRole("combobox", { name: "搜索服务" }).click();
   await panel.getByRole("option", { name: "AnySearch", exact: true }).click();
@@ -66,7 +67,9 @@ test("search keys and hover explanations fit the side panel without shifting fie
   // Exercise the delayed pointer-leave callback while keyboard focus remains inside Shadow DOM.
   await panel.waitForTimeout(180);
   await expect(panel.getByRole("tooltip")).toBeVisible();
-  await panel.locator(".wa-set-scroll").hover();
+  const scroller = await panel.locator(".wa-set-scroll").boundingBox();
+  if (!scroller) throw new Error("Settings scroll area is missing");
+  await panel.mouse.move(scroller.x + 4, scroller.y + 4);
   await panel.mouse.wheel(0, 80);
   await expect(panel.getByRole("tooltip")).toHaveCount(0);
   await group.getByRole("button", { name: "显示 搜索 API Key" }).click();
@@ -84,7 +87,7 @@ test("options explanations open on hover and keyboard focus without expanding a 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page
     .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
   await page.getByRole("checkbox", { name: "显示高级选项", exact: true }).check();
   const help = page.getByRole("button", { name: "Context 窗口说明", exact: true });
