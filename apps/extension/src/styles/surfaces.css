@@ -3606,6 +3606,10 @@ input:focus-visible,
     --wa-settings-info-bg: #232b43;
     --wa-settings-info-text: #bdc8e5;
     --wa-settings-service-bg: #1e2130;
+    /* Without a dark value the off-track fell back to the light #cfd2de token's
+       inherited value on cards that override it, and the 39/39/42 options override
+       left a 1.05:1 track. Dark off tracks need to sit just above the card surface. */
+    --wa-settings-switch-off: #4a4f63;
     --wa-settings-danger: #ff9299;
     --wa-settings-danger-border: #744048;
     --wa-settings-danger-bg: #372328;

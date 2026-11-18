@@ -1,11 +1,43 @@
-/* 欢迎页样式（WA-043）：独立 CSS，不依赖扩展 surfaces。 */
+/* 欢迎页样式（WA-043）：独立 CSS，不依赖扩展 surfaces。
+   颜色统一走页面级 token，深浅色各一套，避免这里成为唯一不支持深色的界面。 */
 * {
   box-sizing: border-box;
 }
+:root {
+  color-scheme: light dark;
+  --wa-welcome-ink: #202439;
+  --wa-welcome-ink-soft: #6b7084;
+  --wa-welcome-body: #4a4f63;
+  --wa-welcome-bg: #f7f8fc;
+  --wa-welcome-surface: #fdfdff;
+  --wa-welcome-line: #e2e4ee;
+  --wa-welcome-control: #fff;
+  --wa-welcome-accent: #5747ee;
+  --wa-welcome-accent-soft: #eeecff;
+  --wa-welcome-accent-line: #d5d2f5;
+  --wa-welcome-ok: #1f7a49;
+  --wa-welcome-error: #b3303a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --wa-welcome-ink: #f1f2f7;
+    --wa-welcome-ink-soft: #a6aabd;
+    --wa-welcome-body: #c3c7d6;
+    --wa-welcome-bg: #16181f;
+    --wa-welcome-surface: #222534;
+    --wa-welcome-line: #393d4f;
+    --wa-welcome-control: #2b2e3e;
+    --wa-welcome-accent: #9187ff;
+    --wa-welcome-accent-soft: #302c55;
+    --wa-welcome-accent-line: #494276;
+    --wa-welcome-ok: #65d696;
+    --wa-welcome-error: #ff9299;
+  }
+}
 body {
   margin: 0;
-  color: #202439;
-  background: #f7f8fc;
+  color: var(--wa-welcome-ink);
+  background: var(--wa-welcome-bg);
   font:
     14px / 1.65 "system-ui",
     "PingFang SC",
@@ -13,7 +45,7 @@ body {
     sans-serif;
 }
 a {
-  color: #5747ee;
+  color: var(--wa-welcome-accent);
 }
 .wa-welcome {
   max-width: 720px;
@@ -36,24 +68,47 @@ a {
 }
 .wa-welcome-hero p {
   margin: 4px 0 0;
-  color: #6b7084;
+  color: var(--wa-welcome-ink-soft);
 }
 .wa-welcome-quiet {
-  border: 1px solid #e2e4ee;
+  border: 1px solid var(--wa-welcome-line);
   border-radius: 8px;
   padding: 8px 14px;
-  background: #fdfdff;
-  color: #202439;
+  background: var(--wa-welcome-surface);
+  color: var(--wa-welcome-ink);
   font-size: 13px;
+  /* A narrow viewport used to wrap this into 开/始/使/用 on four lines. */
+  white-space: nowrap;
 }
 .wa-welcome-hero .wa-welcome-quiet {
   margin-left: auto;
+  flex: none;
+}
+/* The inline "完整设置" trigger sits inside a sentence; a bordered box broke the line. */
+.wa-welcome-inline-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wa-welcome-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wa-welcome-inline-link:hover {
+  text-decoration-thickness: 2px;
+}
+.wa-welcome-inline-link:focus-visible {
+  outline: 2px solid var(--wa-welcome-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .wa-welcome-card {
-  border: 1px solid #e2e4ee;
+  border: 1px solid var(--wa-welcome-line);
   border-radius: 12px;
   padding: 18px 20px;
-  background: #fdfdff;
+  background: var(--wa-welcome-surface);
 }
 .wa-welcome-card h2 {
   margin: 0 0 10px;
@@ -61,7 +116,7 @@ a {
 }
 .wa-welcome-card p {
   margin: 6px 0;
-  color: #4a4f63;
+  color: var(--wa-welcome-body);
 }
 .wa-welcome-form {
   display: grid;
@@ -79,16 +134,16 @@ a {
 .wa-welcome-form input,
 .wa-welcome-form select {
   height: 36px;
-  border: 1px solid #e2e4ee;
+  border: 1px solid var(--wa-welcome-line);
   border-radius: 8px;
   padding: 0 10px;
-  color: #202439;
-  background: #fff;
+  color: var(--wa-welcome-ink);
+  background: var(--wa-welcome-control);
   font: inherit;
   font-size: 13px;
 }
 .wa-welcome-form small {
-  color: #6b7084;
+  color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
 .wa-welcome-actions {
@@ -102,14 +157,14 @@ a {
   border-radius: 8px;
   padding: 0 18px;
   color: #fff;
-  background: #5747ee;
+  background: var(--wa-welcome-accent);
   font-size: 13px;
 }
 .wa-welcome-actions output.is-ok {
-  color: #1f7a49;
+  color: var(--wa-welcome-ok);
 }
 .wa-welcome-actions output.is-error {
-  color: #b3303a;
+  color: var(--wa-welcome-error);
 }
 .wa-welcome-tasks {
   display: grid;
@@ -117,7 +172,7 @@ a {
   gap: 12px;
 }
 .wa-welcome-task {
-  border: 1px solid #e2e4ee;
+  border: 1px solid var(--wa-welcome-line);
   border-radius: 10px;
   padding: 14px;
   display: grid;
@@ -130,20 +185,20 @@ a {
 }
 .wa-welcome-task p {
   margin: 0;
-  color: #6b7084;
+  color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
 .wa-welcome-task button {
   justify-self: start;
-  border: 1px solid #d5d2f5;
+  border: 1px solid var(--wa-welcome-accent-line);
   border-radius: 8px;
   padding: 6px 10px;
-  color: #5747ee;
-  background: #eeecff;
+  color: var(--wa-welcome-accent);
+  background: var(--wa-welcome-accent-soft);
   font-size: 12px;
 }
 .wa-welcome-note {
-  color: #6b7084;
+  color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
 @media (max-width: 640px) {
