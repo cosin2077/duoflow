@@ -36,6 +36,7 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
+import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
@@ -130,9 +131,6 @@ function TargetFavicon({ tab }: { tab: FollowedTab }) {
   );
 }
 
-function isUnavailableError(message: string | undefined): boolean {
-  return !!message && /^(Chrome PDF 阅读器|Chrome 扩展商店|浏览器内部页)/u.test(message);
-}
 const chromePanelReadiness = {
   async load() {
     const readiness = await chromeExtensionSource.readiness();
@@ -287,7 +285,11 @@ export function SidePanelChat({
     retargetRef.current = next;
     setRetarget(next);
   }, []);
-  const [retargetNotice, setRetargetNotice] = useState<string>();
+  const {
+    notice: retargetNotice,
+    show: setRetargetNotice,
+    dismiss: dismissRetargetNotice,
+  } = useInlineNotice<"unavailable">("sidepanel-target");
   const [loadRequest, setLoadRequest] = useState<{
     tabId: number;
     runId?: AgentRun["id"];
@@ -404,15 +406,18 @@ export function SidePanelChat({
     >(),
   );
 
-  const acceptTarget = useCallback((next: FollowedTab | undefined) => {
-    confirmedTarget.current = next
-      ? { tabId: next.id, identity: pageIdentity(next.url), tab: next }
-      : undefined;
-    retargetRef.current = undefined;
-    setRetarget(undefined);
-    setRetargetNotice(undefined);
-    setContinuation(undefined);
-  }, []);
+  const acceptTarget = useCallback(
+    (next: FollowedTab | undefined) => {
+      confirmedTarget.current = next
+        ? { tabId: next.id, identity: pageIdentity(next.url), tab: next }
+        : undefined;
+      retargetRef.current = undefined;
+      setRetarget(undefined);
+      setRetargetNotice(undefined);
+      setContinuation(undefined);
+    },
+    [setRetargetNotice],
+  );
 
   /** The bound tab now shows a different page than the one the user accepted as the target. */
   const targetNeedsConfirmation = useCallback((live: FollowedTab | undefined): boolean => {
@@ -464,6 +469,7 @@ export function SidePanelChat({
       browsedTabRef.current = next;
       setBrowsedTab(next);
       if (!sameTab(previousBrowse, next)) {
+        setRetargetNotice();
         if (retargetRef.current) updateRetarget(undefined);
       }
       if (typeof targetRef.current?.id !== "number" || targetRef.current.id !== next?.id) return;
@@ -479,7 +485,7 @@ export function SidePanelChat({
         confirmedTarget.current = { ...confirmedTarget.current, tab: next };
       setRetargetNotice(undefined);
     });
-  }, [tabs, targetNeedsConfirmation, updateRetarget]);
+  }, [tabs, targetNeedsConfirmation, updateRetarget, setRetargetNotice]);
 
   useLayoutEffect(() => {
     const slot = panelRef.current?.querySelector(".wa-chat-composer-slot");
@@ -916,9 +922,10 @@ export function SidePanelChat({
       const browsed = browsedTabRef.current;
       const liveTarget = target?.id === browsed?.id ? browsed : target;
       const unavailable = unavailablePageHint(liveTarget?.url);
+      setRetargetNotice();
       if (unavailable) {
         updateRetarget(undefined);
-        setError(unavailable);
+        setRetargetNotice(unavailable, "unavailable");
         return false;
       }
       if (!target?.url) {
@@ -928,7 +935,6 @@ export function SidePanelChat({
       const confirmed = confirmedTarget.current;
       if (browsed?.id === target.id && confirmed && targetNeedsConfirmation(browsed)) {
         // Same tab, new page: keep the accepted target and ask before running there.
-        setRetargetNotice(undefined);
         updateRetarget({
           previous: confirmed.tab,
           next: browsed,
@@ -944,7 +950,7 @@ export function SidePanelChat({
       }
       return true;
     },
-    [targetNeedsConfirmation, updateRetarget],
+    [targetNeedsConfirmation, updateRetarget, setRetargetNotice],
   );
 
   const confirmRetarget = (accept: boolean) => {
@@ -1341,7 +1347,7 @@ export function SidePanelChat({
           </button>
         </div>
       ) : null}
-      {contextHost && (planned || retarget || retargetNotice || isUnavailableError(error))
+      {contextHost && (planned || retarget || retargetNotice)
         ? createPortal(
             <section className="wa-task-context" aria-label="任务上下文">
               {planned ? (
@@ -1389,14 +1395,11 @@ export function SidePanelChat({
                 </section>
               ) : null}
               {retargetNotice ? (
-                <div className="wa-target-retarget-kept" role="status">
-                  {retargetNotice}
-                </div>
-              ) : null}
-              {isUnavailableError(error) ? (
-                <p className="wa-message-notice" role="alert">
-                  {error}
-                </p>
+                <InlineNotice
+                  notice={retargetNotice}
+                  onDismiss={dismissRetargetNotice}
+                  role={retargetNotice.reason === "unavailable" ? "alert" : "status"}
+                />
               ) : null}
             </section>,
             contextHost,
@@ -1538,7 +1541,7 @@ export function SidePanelChat({
         title={title}
         messages={session?.messages ?? []}
         status={session?.run.status ?? "created"}
-        {...(error === undefined || isUnavailableError(error) ? {} : { error })}
+        {...(error === undefined ? {} : { error })}
         pendingApproval={pendingApproval}
         approvalError={approvalError}
         allowConversationApproval={approvalView !== undefined}

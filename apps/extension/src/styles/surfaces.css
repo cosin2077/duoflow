@@ -4528,11 +4528,6 @@ input:focus-visible,
   color: var(--wa-ink-soft);
   overflow-wrap: anywhere;
 }
-.wa-target-retarget-kept {
-  padding: var(--wa-sm) var(--wa-md);
-  color: var(--wa-ink-soft);
-  font-size: var(--wa-font-xs);
-}
 .wa-chat-composer-slot {
   position: relative;
   min-width: 0;

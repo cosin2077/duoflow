@@ -18,10 +18,15 @@ function attachmentErrorMessage(error: unknown): string {
   return "无法添加附件";
 }
 
-export function useAttachmentDrop({ onFiles }: { onFiles(files: File[]): Promise<void> | void }) {
+export function useAttachmentDrop({
+  onFiles,
+  onFeedback,
+}: {
+  onFiles(files: File[]): Promise<void> | void;
+  onFeedback(message?: string): void;
+}) {
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string>();
 
   const onDragEnter: DragEventHandler<HTMLElement> = (event) => {
     if (!carriesFiles(event.dataTransfer.types)) return;
@@ -47,14 +52,14 @@ export function useAttachmentDrop({ onFiles }: { onFiles(files: File[]): Promise
     setDragging(false);
     const selected = Array.from(event.dataTransfer.files);
     if (selected.length === 0) return;
-    void Promise.resolve(onFiles(selected)).catch((error: unknown) =>
-      setError(attachmentErrorMessage(error)),
-    );
+    onFeedback();
+    void Promise.resolve()
+      .then(() => onFiles(selected))
+      .catch((error: unknown) => onFeedback(attachmentErrorMessage(error)));
   };
 
   return {
     dragging,
-    error,
     handlers: { onDragEnter, onDragOver, onDragLeave, onDrop },
   };
 }

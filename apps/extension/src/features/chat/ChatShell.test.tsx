@@ -391,6 +391,72 @@ describe("slash command behavior", () => {
     expect(input).toHaveValue("");
   });
 
+  it.each(["/compact", "/super-compact"])(
+    "clears the %s warning as soon as the task ends and allows retry",
+    async (command) => {
+      const user = userEvent.setup();
+      const onCompact = vi.fn();
+      const onSend = vi.fn();
+      const { rerender } = render(<DraftComposer running onSend={onSend} onCompact={onCompact} />);
+      const input = await screen.findByRole("combobox");
+      await user.type(input, command);
+      await user.keyboard("{Enter}");
+      const warning = "请等待当前任务结束后再压缩会话";
+      expect(screen.getByText(warning)).toBeVisible();
+      expect(onCompact).not.toHaveBeenCalled();
+      rerender(<DraftComposer onSend={onSend} onCompact={onCompact} />);
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      expect(input).toHaveValue(command);
+      await user.keyboard("{Enter}");
+      expect(onCompact).toHaveBeenCalledExactlyOnceWith(
+        command === "/compact" ? "normal" : "super",
+      );
+    },
+  );
+
+  it("lets the user close a notice and expires a repeated notice without removing the draft", async () => {
+    const user = userEvent.setup();
+    render(<DraftComposer onSend={vi.fn()} />);
+    const input = await screen.findByRole("combobox");
+    await user.type(input, "/research");
+    await user.keyboard("{Enter}");
+    const warning = /深度研究需要一个研究主题/u;
+    expect(screen.getByText(warning)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
+    vi.useFakeTimers();
+    try {
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByText(warning)).toBeVisible();
+      act(() => vi.advanceTimersByTime(8_000));
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      expect(input).toHaveValue("/research");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores a failed page lookup after the picker is dismissed", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<[]>();
+    const onListContextTabs = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce([]);
+    render(<DraftComposer onSend={vi.fn()} onListContextTabs={onListContextTabs} />);
+    const trigger = await screen.findByRole("button", { name: "关联其他页面" });
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await act(async () => pending.reject(new Error("旧页面列表失败")));
+    expect(screen.queryByText("旧页面列表失败")).not.toBeInTheDocument();
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(onListContextTabs).toHaveBeenCalledTimes(2);
+  });
+
   it("does not compact a short history and does not send empty research", async () => {
     const user = userEvent.setup();
     const onCompact = vi.fn();

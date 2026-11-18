@@ -39,6 +39,7 @@ import type { ComposerProps } from "../chat/Composer";
 import { ConversationPermission } from "../chat/ConversationPermission";
 import { copyText } from "../chat/conversation-download";
 import type { ConversationDraftController } from "../chat/draft-controller";
+import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
@@ -171,7 +172,6 @@ export function InlineAgentCard({
   const [permissionSaving, setPermissionSaving] = useState(false);
   const editorLocked = useRef(false);
   const [copied, setCopied] = useState(false);
-  const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -198,23 +198,39 @@ export function InlineAgentCard({
       : mode === "loading"
         ? "running"
         : "idle";
+  const {
+    notice,
+    show: setNotice,
+    dismiss: dismissNotice,
+  } = useInlineNotice<"task-active" | "task-idle" | "attachments-pending" | "upstream">(
+    conversationId,
+    {
+      "task-active": taskState !== "idle",
+      "task-idle": !stopAvailable,
+      "attachments-pending": hasDraftAttachments,
+      upstream: Boolean(error),
+    },
+  );
+  useEffect(() => {
+    if (error) setNotice(error, "upstream");
+  }, [error, setNotice]);
   const addFiles = useCallback(
     async (files: readonly File[]) => {
       if (editorLocked.current) return;
+      setNotice();
       setPendingAttachments((count) => count + 1);
       try {
-        await draftController.addFiles(conversationId, files);
-      } catch (error) {
-        setAttachmentError(error instanceof Error ? error.message : "无法添加附件");
-        throw error;
+        const view = await draftController.addFiles(conversationId, files);
+        if (view.attachmentWarnings?.length) setNotice(view.attachmentWarnings.join("；"));
       } finally {
         setPendingAttachments((count) => count - 1);
       }
     },
-    [conversationId, draftController],
+    [conversationId, draftController, setNotice],
   );
   const attachmentDrop = useAttachmentDrop({
     onFiles: addFiles,
+    onFeedback: setNotice,
   });
   const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
   const questionRef = useRef<HTMLTextAreaElement>(null);
@@ -225,10 +241,12 @@ export function InlineAgentCard({
     return subscribeIsolatedPaste(input, (clipboardData) => {
       const files = clipboardAttachmentFiles(clipboardData);
       if (files.length === 0) return false;
-      void addFiles(files);
+      void addFiles(files).catch((error: unknown) =>
+        setNotice(error instanceof Error ? error.message : "无法添加附件"),
+      );
       return true;
     });
-  }, [addFiles]);
+  }, [addFiles, setNotice]);
   useLayoutEffect(() => {
     const input = questionRef.current;
     if (input) resizeComposerTextarea(input);
@@ -268,7 +286,7 @@ export function InlineAgentCard({
             .setText(conversationId, completed)
             .then(() => submitInline(completed))
             .catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+              setNotice(error instanceof Error ? error.message : "无法保存草稿"),
             );
           return;
         }
@@ -360,9 +378,10 @@ export function InlineAgentCard({
     if (!value) return;
     if (!draftView) return;
     if (pendingAttachments > 0) return;
+    setNotice();
     const parsed = parseComposerSlashCommand(value);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
-      setAttachmentError(`${parsed.command.name} 不接受参数`);
+      setNotice(`${parsed.command.name} 不接受参数`);
       return;
     }
     if (parsed?.command.action === "help") {
@@ -377,11 +396,11 @@ export function InlineAgentCard({
     }
     if (parsed?.command.action === "new") {
       if (hasDraftAttachments) {
-        setAttachmentError("请先发送或移除待发送附件，再新建会话");
+        setNotice("请先发送或移除待发送附件，再新建会话", "attachments-pending");
         return;
       }
       if (!onNewConversation) {
-        setAttachmentError("当前无法新建会话");
+        setNotice("当前无法新建会话");
         return;
       }
       void draftController.setText(conversationId, "");
@@ -395,15 +414,15 @@ export function InlineAgentCard({
     }
     if (parsed?.command.action === "stop") {
       if (mode !== "loading" || !onStop) {
-        setAttachmentError("当前没有正在运行的任务");
+        setNotice("当前没有正在运行的任务", "task-idle");
         return;
       }
       stop.request();
       return;
     }
     if (parsed?.command.action === "compact") {
-      if (mode === "loading") {
-        setAttachmentError("请在主会话空闲时压缩上下文");
+      if (taskState !== "idle") {
+        setNotice("请在主会话空闲时压缩上下文", "task-active");
         return;
       }
       void draftController.setText(conversationId, "");
@@ -412,7 +431,7 @@ export function InlineAgentCard({
     }
     if (parsed?.command.action === "model") {
       if (!onModel) {
-        setAttachmentError("请先启动 Inline Agent，再设置模型");
+        setNotice("请先启动 Inline Agent，再设置模型");
         return;
       }
       const command =
@@ -426,7 +445,7 @@ export function InlineAgentCard({
           if (accepted !== false) void draftController.clearCommand(conversationId, value);
         })
         .catch((error: unknown) =>
-          setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
+          setNotice(error instanceof Error ? error.message : "无法更新会话模型"),
         );
       return;
     }
@@ -443,12 +462,12 @@ export function InlineAgentCard({
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt") {
-      setAttachmentError("请先启动 Inline Agent，再设置 Auto Steering 规则");
+      setNotice("请先启动 Inline Agent，再设置 Auto Steering 规则");
       return;
     }
     const prompt = expandComposerSlashPrompt(value);
     if (!prompt) {
-      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      setNotice("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
       return;
     }
     const researchMessage =
@@ -601,11 +620,6 @@ export function InlineAgentCard({
           onResolve={onResolveApproval}
         />
       ) : null}
-      {error ? (
-        <p className="wa-inline-error" role="alert">
-          {error}
-        </p>
-      ) : null}
       {mode === "answer" && response && !messages?.length ? (
         <p className="wa-inline-response">{response}</p>
       ) : null}
@@ -622,15 +636,12 @@ export function InlineAgentCard({
         artifacts={draftView?.attachments ?? []}
         onRemove={(artifactId) => void draftController.removeAttachment(conversationId, artifactId)}
       />
-      {attachmentError ? (
-        <p className="wa-inline-error" role="alert">
-          {attachmentError}
-        </p>
-      ) : null}
-      {attachmentDrop.error ? (
-        <p className="wa-inline-error" role="alert">
-          {attachmentDrop.error}
-        </p>
+      {notice ? (
+        <InlineNotice
+          notice={notice}
+          onDismiss={dismissNotice}
+          onClose={() => questionRef.current?.focus()}
+        />
       ) : null}
       <div className="wa-inline-composer-slot">
         {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
@@ -655,7 +666,7 @@ export function InlineAgentCard({
                 void stop
                   .confirm()
                   .catch((error: unknown) =>
-                    setAttachmentError(error instanceof Error ? error.message : "无法停止任务"),
+                    setNotice(error instanceof Error ? error.message : "无法停止任务"),
                   )
               }
             />
@@ -700,6 +711,7 @@ export function InlineAgentCard({
                 event.preventDefault();
                 const message = draftView?.draft.text.trim();
                 if (!message || pendingAttachments > 0 || !onSteer) return;
+                setNotice();
                 if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
                   const parsed = parseComposerSlashCommand(message);
                   const prompt = parsed ? expandComposerSlashPrompt(message) : message;
@@ -726,24 +738,24 @@ export function InlineAgentCard({
                       .catch(async () => {
                         await draftController.setText(conversationId, "").catch(() => undefined);
                       });
-                  setAttachmentError(undefined);
                 })().catch((error: unknown) =>
-                  setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
+                  setNotice(error instanceof Error ? error.message : "无法立即调整方向"),
                 );
               }}
-              onChange={(event) =>
+              onChange={(event) => {
+                setNotice();
                 void draftController
                   .setText(conversationId, event.currentTarget.value)
                   .catch((error: unknown) =>
-                    setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
-                  )
-              }
+                    setNotice(error instanceof Error ? error.message : "无法保存草稿"),
+                  );
+              }}
               onPaste={(event) => {
                 const files = clipboardAttachmentFiles(event.clipboardData);
                 if (files.length === 0) return;
                 event.preventDefault();
                 void addFiles(files).catch((error: unknown) =>
-                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+                  setNotice(error instanceof Error ? error.message : "无法添加附件"),
                 );
               }}
             />
@@ -757,7 +769,7 @@ export function InlineAgentCard({
               aria-label="添加 Inline 附件"
               onChange={(event) => {
                 void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
-                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+                  setNotice(error instanceof Error ? error.message : "无法添加附件"),
                 );
               }}
             />

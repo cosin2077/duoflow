@@ -1205,7 +1205,9 @@ describe("SidePanelChat", () => {
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
     expect(await screen.findByRole("alert")).toHaveTextContent(label);
-    expect(screen.getByRole("alert")).toHaveClass("wa-message-notice");
+    await userEvent.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(notice).toBeVisible();
   });
 
   it("allows tasks on file URLs when Chrome has granted file access", async () => {
@@ -1494,6 +1496,8 @@ describe("SidePanelChat", () => {
     await user.click(await screen.findByRole("button", { name: "保持原目标" }));
 
     expect(await screen.findByText(/已保持原目标「Example 页面」/u)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByText(/已保持原目标「Example 页面」/u)).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", {
         name: "回到该页",
