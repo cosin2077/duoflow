@@ -2332,6 +2332,14 @@ describe("AgentWorkflow", () => {
 
     expect(modelCalls).toBe(1);
     await expect(recovered.listQueuedInstructions(started.run.id)).resolves.toHaveLength(1);
+    await expect(
+      recovered.continueDraft(started.run.id, "继续", {
+        ...target(),
+        url: "https://example.test/another-page",
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("原页面的排队指令") });
+    await expect(recovered.listQueuedInstructions(started.run.id)).resolves.toHaveLength(1);
+    expect(modelCalls).toBe(1);
 
     await recovered.resumeAutomation(started.conversation.id);
     await recovered.recover();

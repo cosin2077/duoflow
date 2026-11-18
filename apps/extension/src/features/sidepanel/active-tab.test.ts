@@ -107,6 +107,19 @@ describe("chromeActiveTabSource", () => {
     stop();
   });
 
+  it("does not publish the previous tab when the activation query still returns it", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+    browser.activate(2);
+    browser.queries[1]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.map((current) => current?.id)).toEqual([1, undefined, 2]));
+    stop();
+  });
+
   it("keeps a newer update when a pending query returns an older version of the tab", async () => {
     const browser = harness();
     const seen: Array<FollowedTab | undefined> = [];

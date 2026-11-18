@@ -73,7 +73,8 @@ export const chromeActiveTabSource: ActiveTabSource = {
           ),
         ]).then(([queried, direct]) => {
           if (version !== requestVersion) return;
-          const next = queried ?? (direct?.active === false ? undefined : direct);
+          const next =
+            queried?.id === info.tabId ? queried : direct?.active === false ? undefined : direct;
           publish(next);
         });
       }
