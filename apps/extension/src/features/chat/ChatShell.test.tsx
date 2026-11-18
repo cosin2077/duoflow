@@ -665,7 +665,46 @@ describe("Composer", () => {
     );
   });
 
-  it("queues running input and keeps the empty send control disabled", async () => {
+  it("switches the primary control between stop and delivery intent as the composer fills", async () => {
+    const onStop = vi.fn();
+    const onQueue = vi.fn(async () => true);
+    const onSteer = vi.fn(async () => true);
+    const user = userEvent.setup();
+    render(
+      <DraftComposer
+        running
+        onSend={vi.fn()}
+        onStop={onStop}
+        onQueue={onQueue}
+        onSteer={onSteer}
+      />,
+    );
+    const composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
+      ".wa-composer",
+    ) as HTMLElement;
+    const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
+    const intent = () => composer.querySelector<HTMLButtonElement>(".wa-send-button.is-intent");
+    const stop = () => within(composer).queryByRole("button", { name: "停止任务" });
+
+    // Empty: only stop is offered; there is no delivery control to mislead the user.
+    expect(stop()).toBeInTheDocument();
+    expect(intent()).toBeNull();
+
+    // One character is enough to make a delivery possible, so the slot becomes the intent.
+    await user.type(textbox, "改");
+    expect(intent()).not.toBeNull();
+    expect(stop()).toBeNull();
+    expect(intent()).toHaveAttribute("aria-label", "排队发送");
+
+    // Clearing the draft hands the slot back to stop; nothing stale is left behind.
+    await user.clear(textbox);
+    expect(intent()).toBeNull();
+    expect(stop()).toBeInTheDocument();
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(onSteer).not.toHaveBeenCalled();
+  });
+
+  it("queues running input through the single intent control", async () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
     const user = userEvent.setup();
@@ -675,12 +714,53 @@ describe("Composer", () => {
       await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }),
       "先看第二段",
     );
-    await user.click(screen.getByRole("button", { name: "排队" }));
+    // One control replaces the old stop+send pair: with content it shows the delivery mode.
+    const intent = screen.getByRole("button", { name: "排队发送" });
+    expect(intent).toHaveAttribute("data-tip", "排队发送 · 按住 Ctrl/⌘ 切换插话");
+    expect(screen.queryByRole("button", { name: "停止任务" })).not.toBeInTheDocument();
+    await user.click(intent);
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段", []);
-    // No stop handler here, so the status stays a disabled button rather than split text.
-    expect(screen.queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
+    // The accepted message clears the draft, so the control returns to nothing actionable.
+    expect(screen.queryByRole("button", { name: "排队发送" })).not.toBeInTheDocument();
+  });
+
+  it("previews the alternate delivery mode while Ctrl/⌘ is held", async () => {
+    const onQueue = vi.fn(async () => true);
+    const onSteer = vi.fn(async () => true);
+    const user = userEvent.setup();
+    render(
+      <DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />,
+    );
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }), "补一句");
+    // Queue is the default mode; holding the modifier previews immediate steering.
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    const steer = screen.getByRole("button", { name: "插话发送" });
+    expect(steer).toHaveAttribute("data-tip", "插话发送 · 按住 Ctrl/⌘ 切换排队");
+    fireEvent.click(steer);
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("补一句", []));
+    expect(onQueue).not.toHaveBeenCalled();
+
+    fireEvent.keyUp(window, { key: "Control" });
+    // A flipped default (steer-first) previews queue instead.
+    cleanup();
+    render(
+      <DraftComposer
+        running
+        runningSendMode="steer"
+        onSend={vi.fn()}
+        onQueue={onQueue}
+        onSteer={onSteer}
+      />,
+    );
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }), "再补一句");
+    expect(screen.getByRole("button", { name: "插话发送" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "排队发送" })).toBeInTheDocument();
+    fireEvent.keyUp(window, { key: "Control", ctrlKey: true });
+    fireEvent.blur(window);
+    expect(screen.getByRole("button", { name: "插话发送" })).toBeInTheDocument();
   });
 
   it("shows an immediate disabled stopping state", async () => {
@@ -836,7 +916,7 @@ describe("Composer", () => {
     const textbox = screen.getByRole("combobox", { name: "给 Agent 的补充指令" });
     await waitFor(() => expect(screen.getByText("running.png")).toBeInTheDocument());
     await user.type(textbox, "结合截图继续检查");
-    await user.click(screen.getByRole("button", { name: "排队" }));
+    await user.click(screen.getByRole("button", { name: "排队发送" }));
 
     await waitFor(() => expect(onQueue).toHaveBeenCalledOnce());
     const [message, artifactIds] = onQueue.mock.calls[0] as unknown as [string, readonly string[]];
@@ -2292,13 +2372,16 @@ describe("ChatShell", () => {
     ) as HTMLElement;
     send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
-    expect(send).not.toHaveClass("is-reserved");
-    expect(send).not.toHaveAttribute("aria-hidden");
+    // Auto Steering with an empty composer has nothing to deliver, so the slot is held but
+    // inert — the same reserved treatment the approval lock uses.
+    expect(send).toHaveClass("is-reserved");
+    expect(send).toHaveAttribute("aria-hidden", "true");
     expect(send).toBeDisabled();
   });
 
-  it("keeps stop visible next to 插话/排队 while running text exists", async () => {
+  it("hands the primary control from stop to delivery intent while running", async () => {
     const onStop = vi.fn();
+    const onQueue = vi.fn(async () => true);
     const user = userEvent.setup();
     render(
       <DraftChatShell
@@ -2308,7 +2391,7 @@ describe("ChatShell", () => {
         onStop={onStop}
         onSend={() => undefined}
         onSteer={vi.fn(async () => true)}
-        onQueue={vi.fn(async () => true)}
+        onQueue={onQueue}
       />,
     );
     const composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
@@ -2324,22 +2407,22 @@ describe("ChatShell", () => {
       within(composer).queryByRole("button", { name: "单次深度调研" }),
     ).not.toBeInTheDocument();
     expect(composer.querySelector(".wa-send-mode")).toBeNull();
-    await user.type(textbox, "改看第二段");
+    // Empty composer: the primary control is stop.
     const stop = within(composer).getByRole("button", { name: "停止任务" });
-    const send = within(composer).getByRole("button", { name: "排队" });
-    expect(send).toHaveAttribute("data-tip", "排队发送 · Ctrl/⌘+Enter 插话");
-    expect(stop).toBeVisible();
-    expect(send).toBeVisible();
-    expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    const permission = composer.querySelector(".wa-composer-permission");
-    const spacer = composer.querySelector(".wa-composer-toolbar-spacer");
-    if (!permission || !spacer) throw new Error("Running toolbar controls are missing");
-    expect(permission.compareDocumentPosition(spacer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(spacer.compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(composer).queryByRole("button", { name: "排队发送" })).toBeNull();
     await user.click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
+
+    // With text, the same slot becomes the delivery intent and stop steps aside.
+    await user.type(textbox, "改看第二段");
+    const intent = within(composer).getByRole("button", { name: "排队发送" });
+    expect(intent).toBeVisible();
+    expect(within(composer).queryByRole("button", { name: "停止任务" })).toBeNull();
+    expect(intent).toHaveAttribute("data-tip", "排队发送 · 按住 Ctrl/⌘ 切换插话");
+    await user.click(intent);
+    await waitFor(() => expect(onQueue).toHaveBeenCalledWith("改看第二段", []));
   });
 
   it("leaves no 已停止 divider after a stop before any output", () => {
@@ -2437,7 +2520,7 @@ describe("ChatShell", () => {
     );
     const textbox = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     await user.type(textbox, "改查第二部分");
-    await user.click(screen.getByRole("button", { name: "插话" }));
+    await user.click(screen.getByRole("button", { name: "插话发送" }));
 
     expect(onSteer).toHaveBeenCalledWith("改查第二部分", []);
     expect(textbox).toHaveValue("");

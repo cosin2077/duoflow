@@ -5,7 +5,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Link2, LoaderCircle, X, Zap } from "lucide-react";
+import { ArrowUp, CornerUpRight, Link2, ListPlus, LoaderCircle, X, Zap } from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -258,16 +258,87 @@ function ComposerSession({
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const steerMode = autoSteering || (running && runningSendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
+  /**
+   * One primary control expresses the next send. While a run is active and the composer has
+   * content, the button previews the delivery mode with its icon — 排队（ListPlus）or 插话
+   *（CornerUpRight）— and holding Ctrl/⌘ flips to the alternate mode in place, matching the
+   * Ctrl/⌘+Enter shortcut. The separate idle stop button only exists while there is nothing
+   * to send; stopping stays reachable through the status bar and /stop meanwhile.
+   */
+  const [modifierHeld, setModifierHeld] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setModifierHeld(false);
+      return;
+    }
+    const isModifier = (event: globalThis.KeyboardEvent) => event.ctrlKey || event.metaKey;
+    const down = (event: globalThis.KeyboardEvent) => {
+      if (isModifier(event)) setModifierHeld(true);
+    };
+    const up = (event: globalThis.KeyboardEvent) => {
+      if (!isModifier(event)) setModifierHeld(false);
+    };
+    const reset = () => setModifierHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", reset);
+    };
+  }, [active]);
+  // WA-023: an empty send does nothing, so it must not look actionable.
+  const canSubmit = hasText || attachments.length > 0;
+  const intentSend = active && !locked && canSubmit && (running || autoSteering);
+  const intentMode: "queue" | "steer" =
+    intentSend && modifierHeld && running && !autoSteering
+      ? steerMode
+        ? "queue"
+        : "steer"
+      : steerMode
+        ? "steer"
+        : "queue";
+  const intentVisible = intentSend && (intentMode === "steer" ? onSteer : onQueue) !== undefined;
+  const intentButton = intentVisible ? (
+    <button
+      className="wa-send-button is-intent"
+      type="button"
+      aria-label={intentMode === "steer" ? "插话发送" : "排队发送"}
+      data-tip={
+        autoSteering
+          ? "插话发送"
+          : intentMode === "steer"
+            ? "插话发送 · 按住 Ctrl/⌘ 切换排队"
+            : "排队发送 · 按住 Ctrl/⌘ 切换插话"
+      }
+      disabled={permissionSaving || disabled || pendingAttachments > 0}
+      onClick={() =>
+        intentMode === "steer" ? submit(composerInput.current?.value, true) : submitLive()
+      }
+    >
+      {intentMode === "steer" ? (
+        <CornerUpRight strokeWidth={1.6} size={16} aria-hidden="true" />
+      ) : (
+        <ListPlus strokeWidth={1.6} size={16} aria-hidden="true" />
+      )}
+    </button>
+  ) : null;
   const stopVisible =
     onStop !== undefined &&
+    !intentVisible &&
     (running || autoSteering || taskState === "approval" || stopping || startingRun);
   // Attachments travel with the accepted message, so a running send is actionable with files only.
   const sendButtonVisible =
-    !locked && (!active || hasText || autoSteering || attachments.length > 0);
+    !locked && !intentVisible && (!active || hasText || attachments.length > 0);
+  // The sidepanel toolbar keeps its width where the run state used to show a control that is
+  // now not deliverable: approval locks the slot, and Auto Steering always offered a send.
   const reserveSidepanelSendButton =
-    variant === "sidepanel" && active && locked && !sendButtonVisible;
-  // WA-023: an empty send does nothing, so it must not look actionable.
-  const canSubmit = hasText || attachments.length > 0;
+    variant === "sidepanel" &&
+    active &&
+    !sendButtonVisible &&
+    !intentVisible &&
+    (locked || autoSteering);
   // Only the text changes the required height; width changes are owned by the observer below.
   // Without a dependency list this forced a synchronous layout on every render.
   // biome-ignore lint/correctness/useExhaustiveDependencies: draft.text is the trigger, not a read.
@@ -815,11 +886,13 @@ function ComposerSession({
           {variant === "sidepanel" ? (
             <>
               {sendButton}
+              {intentButton}
               {stopButton}
             </>
           ) : (
             <>
               {stopButton}
+              {intentButton}
               {sendButton}
             </>
           )}
