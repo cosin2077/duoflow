@@ -1059,9 +1059,13 @@ export function ChatShell({
         }
       >
         <div className="wa-chat-identity">
-          <span className="wa-chat-mark" aria-hidden="true">
-            <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
-          </span>
+          {/* Chrome draws the extension icon in the native side panel's own title bar, so the
+              in-panel mark would only repeat it. The in-page panel has no such chrome. */}
+          {sidepanel ? null : (
+            <span className="wa-chat-mark" aria-hidden="true">
+              <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
+            </span>
+          )}
           <h1 title={displayTitle}>
             {sidepanel ? (
               <button
