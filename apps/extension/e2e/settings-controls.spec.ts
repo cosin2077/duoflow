@@ -36,11 +36,20 @@ test("keeps page settings icons and fields visible from both entry points", asyn
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
-    await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
-    for (const entry of ["onboarding", "menu"]) {
+    if (width === 1280) {
+      await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
+    } else {
+      await expect(page.getByRole("dialog", { name: "Web Assist 面板" })).toBeVisible();
+    }
+    for (const entry of ["onboarding", "settings"]) {
       if (entry === "onboarding")
         await page.getByRole("button", { name: "连接模型", exact: true }).click();
-      else {
+      else if (width > 480) {
+        // Docked page panel: 打开设置 is a header button. The 更多对话操作
+        // popup only contains secondary export menuitems.
+        await page.getByRole("button", { name: "打开设置", exact: true }).click();
+      } else {
+        // Narrow drawer (viewport <= 480): 打开设置 stays inside the popup.
         await page.getByRole("button", { name: "更多对话操作", exact: true }).click();
         await page.getByRole("menuitem", { name: "打开设置", exact: true }).click();
       }

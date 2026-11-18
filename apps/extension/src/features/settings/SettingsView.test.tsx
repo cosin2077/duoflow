@@ -2550,13 +2550,17 @@ it("waits for an older pending save before closing and preserves its failure des
   await waitFor(() => expect(source.saveCapabilities).toHaveBeenCalledOnce());
   await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
   await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
+  fireEvent.keyDown(screen.getByRole("main"), { key: "Escape" });
+  const confirmClose = await screen.findByRole("button", { name: /^确认关闭$/u });
+  expect(confirmClose).toBeDisabled();
+  await act(async () => rejectFirst(new Error("earlier save failed")));
+  expect(confirmClose).toBeDisabled();
   await act(async () =>
     resolveSecond(snapshot({ agent: { ...base.agent, showAdvancedSettings: true } })),
   );
-  fireEvent.keyDown(screen.getByRole("main"), { key: "Escape" });
-  await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
-  expect(close).not.toHaveBeenCalled();
-  await act(async () => rejectFirst(new Error("earlier save failed")));
+  expect(confirmClose).toBeEnabled();
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("未保存的更改会在关闭时丢弃");
+  expect(screen.getByRole("button", { name: "不再提醒" })).toBeDisabled();
   expect(close).not.toHaveBeenCalled();
   const saveStatus = document.querySelector<HTMLElement>(".wa-save-footer");
   expect(saveStatus).toHaveTextContent("部分更改未保存");

@@ -6,8 +6,8 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("button", { name: "更多对话操作" }).click();
-  await extension.page.getByRole("menuitem", { name: "打开设置", exact: true }).click();
+  // Default 1280 viewport: header button, not a menuitem inside 更多对话操作.
+  await extension.page.getByRole("button", { name: "打开设置", exact: true }).click();
   const settings = extension.page.getByRole("dialog", { name: "页面设置" });
   await expect(settings).toBeVisible();
   const editor = settings.getByRole("combobox", { name: "历史消息显示" });
@@ -30,9 +30,10 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
   );
   expect(saved.agent.skipSettingsCloseConfirmation).toBe(true);
   await extension.page.reload();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("button", { name: "更多对话操作" }).click();
-  await extension.page.getByRole("menuitem", { name: "打开设置", exact: true }).click();
+  // An open page panel is restored from sessionStorage, so the launcher is absent.
+  const panel = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
+  await expect(panel).toBeVisible();
+  await extension.page.getByRole("button", { name: "打开设置", exact: true }).click();
   await expect(settings).toBeVisible();
   await extension.page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
@@ -103,7 +104,9 @@ test("keeps long table folding across hiding the panel, explicit collapse and re
     await expect(message).toHaveClass(/is-collapsed/);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await extension.page.reload();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    // Reload restores the open panel from sessionStorage; the launcher is absent.
+    const restored = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
+    await expect(restored).toBeVisible();
     await expect(message).toHaveClass(/is-collapsed/);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
