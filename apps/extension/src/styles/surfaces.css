@@ -4298,15 +4298,6 @@ input:focus-visible,
 .wa-extension-chat[hidden] {
   display: none;
 }
-.wa-task-context {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--wa-xs);
-  padding: 7px var(--wa-md);
-  border-bottom: 1px solid var(--wa-line);
-  font-size: var(--wa-font-xs);
-}
 .wa-sidepanel-unavailable {
   display: inline-flex;
   flex: none;
@@ -4314,26 +4305,6 @@ input:focus-visible,
   vertical-align: -2px;
   color: var(--wa-error-ink);
   cursor: help;
-}
-.wa-task-context > span,
-.wa-task-context > div > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wa-task-context > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wa-sm);
-}
-.wa-task-context button {
-  width: auto;
-  height: 28px;
-  flex: none;
-  padding: 0 var(--wa-sm);
-  font-size: var(--wa-font-xs);
 }
 .wa-sidepanel-onboarding {
   display: none;
@@ -4523,10 +4494,6 @@ input:focus-visible,
 .wa-sync-viewer-chip:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
-}
-.wa-target-retarget-urls {
-  color: var(--wa-ink-soft);
-  overflow-wrap: anywhere;
 }
 .wa-chat-composer-slot {
   position: relative;
@@ -4800,7 +4767,6 @@ input:focus-visible,
 .wa-settings-sidepanel .wa-save-footer[hidden] {
   display: none;
 }
-.wa-task-context button,
 .wa-editor-handoff-notice button,
 .wa-side-panel .wa-run-placeholder button {
   border: 1px solid var(--wa-line);
@@ -4816,7 +4782,6 @@ input:focus-visible,
   color: #fff;
   background: var(--wa-accent);
 }
-.wa-task-context button:focus-visible,
 .wa-editor-handoff-notice button:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
   outline: var(--wa-focus-ring);

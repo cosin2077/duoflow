@@ -132,6 +132,7 @@ import {
   isDeepResearchRequest,
   stripDeepResearchCommand,
 } from "./research-mode";
+import { pageIdentity } from "../sidepanel/target-identity";
 import { RunQueueRepository } from "./run-queue";
 import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 import { skillExecutionPrefix } from "./skill-execution";
@@ -1369,8 +1370,13 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
     const target = PageTargetSchema.parse(targetInput);
+    const savedTarget = snapshot.run.target;
+    const changedPage =
+      target.tabId !== savedTarget?.tabId ||
+      (savedTarget?.url !== undefined &&
+        pageIdentity(target.url) !== pageIdentity(savedTarget.url));
     if (
-      target.tabId !== snapshot.run.target?.tabId &&
+      changedPage &&
       (snapshot.messages.some(
         ({ userInput }) =>
           userInput && ["pending", "filling", "submitted"].includes(userInput.status),

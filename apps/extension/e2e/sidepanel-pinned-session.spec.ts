@@ -41,10 +41,10 @@ test("super compaction updates the visible transcript in both chat surfaces", as
   }
 });
 
-test("browsing keeps the chat and target; confirmation continues the same chat on another page", async ({
+test("browsing keeps the chat and sending or starting a new chat uses the active page", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const firstPage = extension.page;
   await firstPage.goto(`${providerServer.primaryUrl}/basic`);
@@ -56,21 +56,9 @@ test("browsing keeps the chat and target; confirmation continues the same chat o
   const input = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   await expect(target).toContainText("E2E Basic");
   await input.fill("在原页面执行");
-
-  const secondPage = await extension.context.newPage();
-  await secondPage.goto(`${providerServer.secondaryUrl}/next`);
-  await secondPage.bringToFront();
-  await expect(panel.getByRole("region", { name: "当前浏览页面" })).toContainText("E2E Next");
-  await expect(target).toContainText("E2E Basic");
-  await expect(input).toHaveValue("在原页面执行");
-  const context = panel.locator(".wa-r9-page-context");
-  await expect
-    .poll(() => context.evaluate((row) => row.scrollWidth - row.clientWidth))
-    .toBeLessThanOrEqual(1);
-
-  const getRuns = async () => (await trustedRpc(panel, "run.list", {})) as AgentRun[];
   await input.press("Enter");
   await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
+  const getRuns = async () => (await trustedRpc(panel, "run.list", {})) as AgentRun[];
   await expect
     .poll(async () =>
       (await getRuns()).some(
@@ -80,9 +68,23 @@ test("browsing keeps the chat and target; confirmation continues the same chat o
     .toBe(true);
   const original = (await getRuns()).find((run) => run.target?.url === firstPage.url());
   if (!original) throw new Error("Missing original conversation");
-
+  await expect(panel.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+    timeout: 30_000,
+  });
   await expect(input).toHaveValue("");
   await input.fill("在新页面继续");
+
+  const secondPage = await extension.context.newPage();
+  await secondPage.goto(`${providerServer.secondaryUrl}/next`);
+  await secondPage.bringToFront();
+  await expect(target).toContainText("当前页面 · E2E Next");
+  await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("在新页面继续");
+  const context = panel.locator(".wa-r9-page-context");
+  await expect
+    .poll(() => context.evaluate((row) => row.scrollWidth - row.clientWidth))
+    .toBeLessThanOrEqual(1);
+
   await expect
     .poll(async () => {
       const draft = await trustedRpc(panel, "draft.get", {
@@ -91,9 +93,10 @@ test("browsing keeps the chat and target; confirmation continues the same chat o
       return ConversationDraftSchema.parse(draft).text;
     })
     .toBe("在新页面继续");
-  await panel.getByRole("button", { name: "在此页继续" }).click();
-  await expect(target).toContainText("E2E Basic");
-  await panel.getByRole("button", { name: "确认更改目标" }).click();
+  await expect(panel.getByRole("button", { name: "在此页继续" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "打开此页会话" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "发送指令" })).toBeEnabled();
+  await panel.screenshot({ path: testInfo.outputPath("sidepanel-current-page.png") });
   await panel.getByRole("button", { name: "发送指令" }).click();
   await expect(panel.getByText("收到：在新页面继续", { exact: true })).toBeVisible();
   await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
@@ -101,9 +104,29 @@ test("browsing keeps the chat and target; confirmation continues the same chat o
   expect((await getRuns()).find((run) => run.target?.url === secondPage.url())).toMatchObject({
     conversationId: original.conversationId,
   });
+  await panel.getByRole("button", { name: "新建会话" }).click();
+  await expect(panel.getByText("收到：在新页面继续", { exact: true })).toHaveCount(0);
+  await expect(target).toContainText("当前页面 · E2E Next");
+  const newRun = (await getRuns()).find(
+    (run) => run.target?.url === secondPage.url() && run.conversationId !== original.conversationId,
+  );
+  if (!newRun) throw new Error("Missing new conversation on the active page");
+  await expect(input).toBeEnabled();
+  await input.fill("第二页的新会话");
+  await expect
+    .poll(async () => {
+      const draft = await trustedRpc(panel, "draft.get", { conversationId: newRun.conversationId });
+      return ConversationDraftSchema.parse(draft).text;
+    })
+    .toBe("第二页的新会话");
+  await panel.getByRole("button", { name: "发送指令" }).click();
+  await expect(panel.getByText("收到：第二页的新会话", { exact: true })).toBeVisible();
+  expect(
+    (await getRuns()).find((run) => run.target?.url === secondPage.url())?.conversationId,
+  ).toBe(newRun.conversationId);
 });
 
-test("side panel searches all saved tabs and confirms a new page before continuing closed-tab history", async ({
+test("side panel searches all saved tabs and continues closed-tab history from the active page", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -167,13 +190,10 @@ test("side panel searches all saved tabs and confirms a new page before continui
   await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
   const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
   await input.fill("从历史继续");
-  const sentBeforeConfirmation = sent.length;
-  await input.press("Enter");
-  await expect(side.getByRole("button", { name: "确认更改目标" })).toBeVisible();
-  expect(sent).toHaveLength(sentBeforeConfirmation);
-  await expect(input).toHaveValue("从历史继续");
-  await side.getByRole("button", { name: "确认更改目标" }).click();
+  const sentBeforeContinuation = sent.length;
   await input.press("Enter");
   await expect(side.getByText("收到：从历史继续", { exact: true })).toBeVisible();
+  expect(sent.slice(sentBeforeContinuation)).toContain("从历史继续");
+  await expect(side.getByRole("button", { name: "确认更改目标" })).toHaveCount(0);
   await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
 });
