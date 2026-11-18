@@ -1116,9 +1116,12 @@ describe("MessageList", () => {
     expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
   });
 
-  it("expands long assistant messages by default and persists toggle choices", async () => {
+  it("expands new long assistant messages and persists toggle choices", async () => {
     const user = userEvent.setup();
-    const assistant = CanonicalMessageSchema.parse(message("assistant", "长回复内容"));
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "长回复内容"),
+      collapsed: false,
+    });
     const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       "scrollHeight",
@@ -1217,7 +1220,10 @@ describe("MessageList", () => {
         disconnect = disconnect;
       },
     );
-    const initial = CanonicalMessageSchema.parse(message("assistant", "Hidden table"));
+    const initial = CanonicalMessageSchema.parse({
+      ...message("assistant", "Hidden table"),
+      collapsed: false,
+    });
     try {
       const { rerender } = render(<MessageList messages={[initial]} />);
       expect(screen.queryByRole("button", { name: "展开全文" })).toBeNull();

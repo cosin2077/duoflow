@@ -68,7 +68,7 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
     if (!options.isClosed()) await options.close();
   }
 });
-test("keeps long table folding across hiding the panel, explicit collapse and reload", async ({
+test("starts new long tables expanded and persists an explicit collapse across reload", async ({
   extension,
   providerServer,
 }) => {
@@ -91,17 +91,15 @@ test("keeps long table folding across hiding the panel, explicit collapse and re
     await expect.poll(async () => (await extension.runStatuses()).includes("completed")).toBe(true);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const toggle = extension.page.locator(".wa-message-content-toggle");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    const message = toggle.locator("..");
-    await expect(message).toHaveClass(/is-collapsed/);
-    await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const message = toggle.locator("..");
     await expect(message).not.toHaveClass(/is-collapsed/);
     await expect(
       extension.page.getByRole("columnheader", { name: "Row", exact: true }),
     ).toBeVisible();
     const collapse = extension.page.getByRole("button", { name: "收起", exact: true });
     await collapse.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(message).toHaveClass(/is-collapsed/);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await extension.page.reload();

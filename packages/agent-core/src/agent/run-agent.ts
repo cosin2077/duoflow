@@ -358,6 +358,7 @@ function createMessage(
     id: identity?.id ?? MessageIdSchema.parse(createId("message")),
     conversationId,
     role,
+    ...(role === "assistant" ? { collapsed: false } : {}),
     content,
     toolCallIds,
     artifactIds,

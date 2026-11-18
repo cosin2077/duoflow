@@ -4,7 +4,7 @@ const LONG_REPLY = Array.from(
   { length: 34 },
   (_, index) => `第 ${index + 1} 行：检查长消息渐隐、折叠胶囊与滚动提示在窄窗口下的布局。`,
 ).join("\n\n");
-test("R7 P2 folds long replies and floats the scroll action at the scroller corner", async ({
+test("R7 P2 expands new long replies and floats the scroll action at the scroller corner", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -23,6 +23,8 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
     panel.getByText("第 34 行：检查长消息渐隐、折叠胶囊与滚动提示在窄窗口下的布局。"),
   ).toBeVisible({ timeout: 30_000 });
 
+  await expect(panel.getByRole("button", { name: "收起" })).toBeVisible();
+  await panel.getByRole("button", { name: "收起" }).click();
   const expand = panel.getByRole("button", { name: "展开全文" });
   await expect(expand).toBeVisible();
   const collapseMetrics = await expand.evaluate((button) => {

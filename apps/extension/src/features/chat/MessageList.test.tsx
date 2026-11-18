@@ -45,20 +45,15 @@ describe("message list actions", () => {
       expect(screen.queryByRole("button", { name: "展开全文" })).not.toBeInTheDocument();
       textHeight = 520;
       view.rerender(<MessageList messages={[message("assistant", "需要折叠的多行长回复")]} />);
-      const toggle = screen.getByRole("button", { name: "收起" });
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const toggle = screen.getByRole("button", { name: "展开全文" });
+      expect(toggle).toHaveTextContent("展开全文");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(toggle).toHaveAttribute("aria-controls");
-      expect(view.container.querySelector(".wa-message-content-wrap")).not.toHaveClass(
-        "is-collapsed",
-      );
-      await userEvent.click(toggle);
-      const expand = screen.getByRole("button", { name: "展开全文" });
-      expect(expand).toHaveAttribute("aria-expanded", "false");
       expect(view.container.querySelector(".wa-message-content-wrap")).toHaveClass("is-collapsed");
       expect(view.container.querySelector(".wa-message-content-inner")).toHaveStyle({
         maxHeight: "300px",
       });
-      await userEvent.click(expand);
+      await userEvent.click(toggle);
       expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
       // Expanding animates toward the measured height (scrollHeight is mocked at 180px)…
       const inner = () =>
@@ -88,7 +83,7 @@ describe("message list actions", () => {
       // Once the stream settles the same content is measured for real.
       view.rerender(<MessageList messages={[message("assistant", "正在生成的回复")]} />);
       expect(getBoundingClientRect).toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "收起" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "展开全文" })).toBeInTheDocument();
     } finally {
       createRange.mockRestore();
     }
