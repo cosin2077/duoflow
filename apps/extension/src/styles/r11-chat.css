@@ -944,7 +944,7 @@
 .wa-r1-compact-history {
   margin-bottom: 0;
 }
-.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more) {
+.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu) {
   box-sizing: border-box;
   width: 216px;
   min-width: 216px;
@@ -956,7 +956,7 @@
   background: var(--wa-surface);
   box-shadow: var(--wa-popover-shadow);
 }
-.wa-root .wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more) > button {
+.wa-root .wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu) > button {
   display: flex;
   box-sizing: border-box;
   width: 100%;
@@ -970,19 +970,19 @@
   font: 400 var(--wa-font-sm) / 1.35 var(--wa-font-body);
   white-space: nowrap;
 }
-.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more) > button svg {
+.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu) > button svg {
   width: 16px;
   height: 16px;
   flex: none;
 }
-.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more)
+.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu)
   > .wa-r1-compact-history
   + button {
   margin-top: 4px;
   border-top: 1px solid var(--wa-line);
   border-radius: 0;
 }
-.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more)
+.wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu)
   > button.wa-r9-secondary-action-first {
   margin-top: 0;
   padding-top: 0;

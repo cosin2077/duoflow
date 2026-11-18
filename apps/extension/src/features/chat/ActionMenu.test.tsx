@@ -5,10 +5,10 @@ import { ActionMenu } from "./ActionMenu";
 
 afterEach(cleanup);
 describe("ActionMenu", () => {
-  it("keeps secondary sidepanel actions accessible through a keyboard submenu", async () => {
+  it("keeps every sidepanel action in one flat list with no nested submenu", async () => {
     const exportAction = vi.fn();
     render(
-      <ActionMenu label="更多对话操作" nestSecondary>
+      <ActionMenu label="更多对话操作" compact>
         <button type="button">历史会话</button>
         <button type="button" className="wa-r9-secondary-action" onClick={exportAction}>
           导出 Markdown
@@ -17,14 +17,12 @@ describe("ActionMenu", () => {
     );
     const trigger = screen.getByRole("button", { name: "更多对话操作" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    expect(screen.queryByRole("menuitem", { name: "导出 Markdown" })).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
-    expect(screen.getByRole("menuitem", { name: "返回更多对话操作" })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole("menuitem", { name: "返回更多对话操作" }), {
-      key: "Escape",
-    });
-    expect(screen.getByRole("menuitem", { name: "历史会话" })).toHaveFocus();
-    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    expect(screen.getByRole("menuitem", { name: "导出 Markdown" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "更多操作" })).toBeNull();
+    expect(screen.getByRole("menu")).toHaveClass("wa-sidepanel-menu");
+    expect(screen.getByRole("menuitem", { name: "导出 Markdown" })).toHaveClass(
+      "wa-r9-secondary-action-first",
+    );
     fireEvent.click(screen.getByRole("menuitem", { name: "导出 Markdown" }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(exportAction).toHaveBeenCalledOnce();
@@ -109,7 +107,7 @@ describe("ActionMenu", () => {
   });
   it("keeps accessible labels visible for disabled sidepanel secondary actions", () => {
     render(
-      <ActionMenu label="更多对话操作" nestSecondary>
+      <ActionMenu label="更多对话操作" compact>
         <button type="button" aria-label="历史会话">
           历史会话
         </button>
@@ -127,15 +125,14 @@ describe("ActionMenu", () => {
     expect(trigger).not.toHaveAttribute("title");
     expect(trigger).toHaveAttribute("data-tip", "更多对话操作");
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
     const item = screen.getByRole("menuitem", { name: "导出会话为 JSON" });
     expect(item).toBeDisabled();
     expect(item.querySelector("span")).toHaveTextContent("导出会话为 JSON");
     expect(item).not.toHaveAttribute("title");
   });
-  it("shows secondary actions directly when no primary action can anchor a submenu", () => {
+  it("renders a lone secondary action as a first-level row", () => {
     render(
-      <ActionMenu label="更多对话操作" nestSecondary>
+      <ActionMenu label="更多对话操作" compact>
         <button type="button" className="wa-r9-secondary-action" aria-label="在页面输入">
           在页面输入
         </button>
@@ -144,6 +141,9 @@ describe("ActionMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "更多对话操作" }));
     expect(screen.getByRole("menuitem", { name: "在页面输入" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: "更多操作" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "在页面输入" })).not.toHaveClass(
+      "wa-r9-secondary-action-first",
+    );
   });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
     render(

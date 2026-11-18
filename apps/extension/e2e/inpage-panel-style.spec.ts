@@ -95,7 +95,6 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   }
 
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
-  await sidepanel.getByRole("menuitem", { name: "更多操作" }).click();
   for (const name of ["导出会话为 Markdown", "导出会话为 JSON", "打开文件工作区", "压缩上下文"]) {
     const item = sidepanel.getByRole("menuitem", { name });
     await expect(item).toBeVisible();

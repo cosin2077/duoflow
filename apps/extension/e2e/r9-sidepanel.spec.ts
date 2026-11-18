@@ -113,7 +113,6 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
   await expect(menu.getByRole("menuitem", { name: "任务" })).toContainText("1");
   await expect(menu.getByRole("menuitem", { name: "页面源码" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "设置" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "固定到此标签页" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "导出本会话轨迹" })).toBeVisible();
   await panel.screenshot({ path: resolve(captureDir, "F-more-menu.png") });
   await menu.getByRole("menuitem", { name: "页面源码" }).click();

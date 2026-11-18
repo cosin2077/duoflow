@@ -211,7 +211,6 @@ export interface SidePanelChatProps {
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
-  onPinToTab?: (() => void | Promise<void>) | undefined;
   extensionPaused?: boolean;
   onResumeExtension?: (() => void) | undefined;
   request?: SidePanelChatRequest;
@@ -239,7 +238,6 @@ export function SidePanelChat({
   onOpenSettings,
   onOpenTasks,
   onOpenPageSource,
-  onPinToTab,
   extensionPaused,
   onResumeExtension,
   request,
@@ -1737,23 +1735,6 @@ export function SidePanelChat({
         onOpenSettings={onOpenSettings}
         onOpenTasks={onOpenTasks}
         onOpenPageSource={onOpenPageSource}
-        onPinToTab={
-          onPinToTab ??
-          (hasChrome && chrome.sidePanel?.setOptions
-            ? async () => {
-                if (tabRef.current?.id === undefined) {
-                  toastPush.current?.({ kind: "error", title: "无法识别当前标签页" });
-                  return;
-                }
-                try {
-                  await chrome.sidePanel.setOptions({ tabId: tabRef.current.id, enabled: true });
-                  toastPush.current?.({ kind: "success", title: "已固定到此标签页" });
-                } catch {
-                  toastPush.current?.({ kind: "error", title: "无法固定到此标签页" });
-                }
-              }
-            : undefined)
-        }
         extensionPaused={extensionPaused}
         onResumeExtension={onResumeExtension}
         onExportTrajectory={(runId) => chromeTrajectorySource.exportConversation(runId)}
