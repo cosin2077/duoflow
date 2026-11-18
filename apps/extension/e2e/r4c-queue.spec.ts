@@ -157,9 +157,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   ).toBe(page.url());
   await page.bringToFront();
   await panel.setViewportSize({ width: 360, height: 760 });
-  await expect(panel.getByRole("button", { name: "切换到当前网页" })).toContainText(
-    await page.title(),
-  );
+  await expect(panel.getByRole("button", { name: "回到该页" })).toContainText(await page.title());
   const input = panel.locator(".wa-composer textarea");
   const take = panel.getByRole("button", { name: "在这里继续" });
   if (await take.isVisible()) await take.click();

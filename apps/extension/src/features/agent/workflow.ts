@@ -1369,6 +1369,19 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
     const target = PageTargetSchema.parse(targetInput);
+    if (
+      target.tabId !== snapshot.run.target?.tabId &&
+      (snapshot.messages.some(
+        ({ userInput }) =>
+          userInput && ["pending", "filling", "submitted"].includes(userInput.status),
+      ) ||
+        (await this.queue.list(snapshot.conversation.id)).length > 0)
+    ) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "请先处理原页面的排队指令或待回答问题，再更改目标",
+      );
+    }
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = ProviderProfileSchema.parse({

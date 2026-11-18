@@ -20,6 +20,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { isTrustedExtensionPage } from "../settings/access";
+import { pageIdentity } from "../sidepanel/target-identity";
 import type { DocumentBinding } from "../supervisor/document-registry";
 import type { ApprovalSelection } from "../tools/approval-scope";
 import type { ConversationApprovalView } from "../tools/conversation-manager-approval";
@@ -221,6 +222,10 @@ const StartSchema = z
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
     researchMode: z.boolean().optional(),
+    pageBinding: z
+      .object({ url: z.string().url(), previousTabId: z.number().int().nonnegative().optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
@@ -529,11 +534,14 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
     try {
       // Target denials must use the same correlated RPC error envelope as route errors.
       // A rewritten sender is a new object; other branches return rawSender itself.
+      let liveTargetUrl: string | undefined;
       if (routed.sender !== rawSender) {
         const targetTabId = routed.sender.tab?.id;
         const lookup = options.resolveTargetTab ?? defaultTargetTabLookup();
         if (targetTabId !== undefined && lookup) {
-          assertWebPageTargetTab(await lookup(targetTabId), targetTabId);
+          const liveTab = await lookup(targetTabId);
+          assertWebPageTargetTab(liveTab, targetTabId);
+          liveTargetUrl = liveTab?.url;
         }
       }
       const trustedPage = isTrustedExtensionPage(rawSender, options.extensionId);
@@ -840,13 +848,36 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           );
         }
         case "agent.start": {
-          const { prompt, runId, artifactIds, environment, conversationId, researchMode } =
-            StartSchema.parse(request.params);
+          const {
+            prompt,
+            runId,
+            artifactIds,
+            environment,
+            conversationId,
+            researchMode,
+            pageBinding,
+          } = StartSchema.parse(request.params);
+          if (pageBinding && routed.sender === rawSender) {
+            throw domainError("PERMISSION_DENIED", "Page binding requires a side panel target");
+          }
+          if (pageBinding?.previousTabId !== undefined && runId === undefined) {
+            throw domainError("INVALID_CONFIGURATION", "A bound conversation run is required");
+          }
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (pageBinding) {
+            const expectedPage = pageIdentity(pageBinding.url);
+            if (
+              expectedPage === undefined ||
+              expectedPage !== pageIdentity(target.url) ||
+              (liveTargetUrl !== undefined && expectedPage !== pageIdentity(liveTargetUrl))
+            ) {
+              throw domainError("STALE_TARGET", "执行页面已变化，请重新确认目标");
+            }
+          }
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
             if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-            if (snapshot.run.target?.tabId !== target.tabId) {
+            if (snapshot.run.target?.tabId !== (pageBinding?.previousTabId ?? target.tabId)) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
             await workflow.resumeAutomation(snapshot.conversation.id);
