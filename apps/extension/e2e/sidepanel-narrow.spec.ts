@@ -37,7 +37,7 @@ test("unconfigured provider onboarding stays centered at narrow sidepanel widths
 
 test("native Side execution mode stacks its label above three usable segments from 320 to 600px", async ({
   extension,
-}) => {
+}, testInfo) => {
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
@@ -59,11 +59,33 @@ test("native Side execution mode stacks its label above three usable segments fr
       const labelBox = await label.boundingBox();
       const control = mode.locator(".wa-sidepanel-execution-segments");
       const controlBox = await control.boundingBox();
+      const fieldMetrics = await mode.evaluate((element) => {
+        const wrapper = element.querySelector<HTMLElement>(".wa-sidepanel-execution-mode");
+        if (!wrapper) throw new Error("Execution mode control wrapper is missing");
+        const style = getComputedStyle(wrapper);
+        return {
+          contentWidth:
+            wrapper.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight),
+          clientWidth: wrapper.clientWidth,
+          paddingLeft: style.paddingLeft,
+          paddingRight: style.paddingRight,
+          gap: style.gap,
+          controlWidth: element
+            .querySelector(".wa-sidepanel-execution-segments")
+            ?.getBoundingClientRect().width,
+        };
+      });
+      await testInfo.attach(`execution-geometry-${width}-${theme}.json`, {
+        body: Buffer.from(JSON.stringify({ labelBox, controlBox, fieldMetrics }, null, 2)),
+        contentType: "application/json",
+      });
       expect(labelBox).not.toBeNull();
       expect(controlBox).not.toBeNull();
       expect(labelBox!.height).toBeLessThanOrEqual(24);
       expect(controlBox!.y).toBeGreaterThanOrEqual(labelBox!.y + labelBox!.height);
-      expect(controlBox!.width).toBeGreaterThanOrEqual(width - 36);
+      expect(Math.abs(controlBox!.width - fieldMetrics.contentWidth)).toBeLessThanOrEqual(1);
 
       const buttons = control.getByRole("button");
       await expect(buttons).toHaveCount(3);

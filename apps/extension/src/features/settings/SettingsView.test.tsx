@@ -371,7 +371,32 @@ describe("SettingsView", () => {
     await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "返回工作台" }));
+    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("uses the close confirmation and waits for pending saves before returning to the workbench", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    const pending = Promise.withResolvers<SettingsSnapshot>();
+    vi.mocked(source.saveAgent).mockImplementationOnce(() => pending.promise);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
+
+    await user.click(await screen.findByRole("switch", { name: "显示高级选项" }));
+    await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "返回工作台" }));
+    expect(onClose).not.toHaveBeenCalled();
+    const confirmClose = await screen.findByRole("button", { name: /^确认关闭$/u });
+    expect(confirmClose).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () =>
+      pending.resolve(snapshot({ agent: { ...initial.agent, showAdvancedSettings: true } })),
+    );
+    await user.click(confirmClose);
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
   it("does not silently clamp and autosave an out-of-range provider number", async () => {
