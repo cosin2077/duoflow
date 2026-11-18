@@ -11,13 +11,6 @@
   font-size: inherit;
   font-weight: inherit;
 }
-@media (max-width: 380px) {
-  .wa-chat-shell.is-sidepanel .wa-chat-mark,
-  .wa-chat-shell.is-sidepanel .wa-chat-mark img {
-    width: 20px;
-    height: 20px;
-  }
-}
 .wa-chat-shell.is-sidepanel .wa-header-button {
   width: var(--wa-2xl);
   min-width: var(--wa-2xl);

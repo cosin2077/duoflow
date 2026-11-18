@@ -46,7 +46,7 @@ test("page, side panel and settings share one visual language", async ({
         .locator(".wa-chat-shell.is-sidepanel")
         .evaluate((shell) => getComputedStyle(shell).getPropertyValue("--wa-accent").trim()),
     );
-    await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark img")).toBeVisible();
+    await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark")).toHaveCount(0);
     const starter = sidepanel.locator(".wa-r9-template-list > button").first();
     await expect(starter).toHaveCSS("border-top-width", "1px");
     await expect(starter.locator("svg")).toHaveCSS("width", "30px");
@@ -71,7 +71,7 @@ test("page, side panel and settings share one visual language", async ({
   expect(narrowLayout.shellOverflow).toBeLessThanOrEqual(1);
   expect(narrowLayout.headerOverflow).toBeLessThanOrEqual(1);
   expect(narrowLayout.composerRight).toBeLessThanOrEqual(narrowLayout.width);
-  await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark img")).toBeVisible();
+  await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark")).toHaveCount(0);
   await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-light-320.png") });
   await sidepanel.setViewportSize({ width: 400, height: 820 });
 
