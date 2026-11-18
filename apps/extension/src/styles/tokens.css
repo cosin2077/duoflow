@@ -3637,6 +3637,36 @@ label.wa-attach-button:focus-within {
   scrollbar-width: thin;
   z-index: 1;
 }
+/* Host surfaces position notifications over the top layout instead of in it: a toast must
+   never reflow the chat header, transcript or composer. The anchor keeps zero height so it
+   cannot claim space in the flex column, while the viewport inside floats above it. */
+.wa-toast-overlay-anchor {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+.wa-toast-overlay-anchor > .wa-page-toasts:is(
+  .wa-toast-placement-sidepanel,
+  .wa-toast-placement-page-panel
+) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 0 8px;
+  overflow: auto;
+  pointer-events: none;
+  z-index: var(--wa-z-overlay);
+}
+/* The Side Panel mounts the anchor above the chat area, so clear its 48px header by hand.
+   The page panel mounts inside ChatShell, right after that same header, so 0 is correct. */
+.wa-extension-shell.is-chat > .wa-toast-overlay-anchor > .wa-toast-placement-sidepanel {
+  top: 48px;
+}
+.wa-toast-overlay-anchor > .wa-page-toasts > * {
+  pointer-events: auto;
+}
 .wa-page-toast {
   position: relative;
   isolation: isolate;

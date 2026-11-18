@@ -158,6 +158,24 @@ test("sidepanel keeps notifications clear of the composer at 320, 360 and 600 in
           .getByRole("menuitemradio", { name: width === 360 ? "自动执行" : "只读", exact: true })
           .click();
         await expect(panel.locator(".wa-page-toasts").getByText("会话权限已更新")).toHaveCount(0);
+        // A toast floats over the top layout: capture the chat geometry before it arrives so the
+        // comparison proves the header, transcript and composer do not move.
+        const layout = () =>
+          panel.evaluate(() => {
+            const shadow = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? null;
+            const box = (selector: string) => {
+              const el = shadow?.querySelector<HTMLElement>(selector);
+              if (!el) return null;
+              const rect = el.getBoundingClientRect();
+              return { top: Math.round(rect.top), height: Math.round(rect.height) };
+            };
+            return {
+              header: box(".wa-chat-header"),
+              scrollWrap: box(".wa-message-scroll-wrap"),
+              composerSlot: box(".wa-chat-composer-slot"),
+            };
+          });
+        const before = await layout();
         const input = panel.getByRole("combobox", { name: "给 Agent 的指令" });
         await input.fill("/model");
         await panel.getByRole("button", { name: "发送指令" }).click();
@@ -168,25 +186,28 @@ test("sidepanel keeps notifications clear of the composer at 320, 360 and 600 in
             element.getAnimations().map((animation) => animation.finished.catch(() => {})),
           );
         });
+        expect(await layout()).toEqual(before);
         const geometry = await toast.evaluate((element) => {
           const rect = element.getBoundingClientRect();
-          const card = element
-            .closest(".wa-extension-shell")
-            ?.querySelector(".wa-composer-card")
-            ?.getBoundingClientRect();
-          if (!card) throw new Error("Sidepanel composer missing");
+          const shell = element.closest(".wa-extension-shell");
+          const header = shell?.querySelector(".wa-chat-header")?.getBoundingClientRect();
+          const card = shell?.querySelector(".wa-composer-card")?.getBoundingClientRect();
+          if (!header || !card) throw new Error("Sidepanel chrome missing");
           return {
             left: rect.left,
             right: rect.right,
             top: rect.top,
             bottom: rect.bottom,
+            headerBottom: header.bottom,
             composerTop: card.top,
             viewport: innerWidth,
           };
         });
         expect(geometry.left).toBeGreaterThanOrEqual(0);
         expect(geometry.right).toBeLessThanOrEqual(geometry.viewport);
-        expect(geometry.top).toBeLessThan(32);
+        // Floats just under the header; the 8px is the toast row's own top padding, not layout shift.
+        expect(geometry.top).toBeGreaterThanOrEqual(geometry.headerBottom);
+        expect(geometry.top).toBeLessThanOrEqual(geometry.headerBottom + 12);
         expect(geometry.bottom).toBeLessThan(geometry.composerTop);
         await mkdir(screenshots, { recursive: true });
         await panel.screenshot({
