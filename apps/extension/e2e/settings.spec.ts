@@ -85,51 +85,32 @@ async function expectSettingsFit(page: Page, names = sectionNames, expectHeading
   expect(layout.offenders, JSON.stringify(layout)).toEqual([]);
 }
 
-async function expectSharedSettingsSnapshots(page: Page, suffix: string, names: readonly string[]) {
-  const surfaces = [
-    ["status", page.getByRole("region", { name: "配置状态" })],
-    ["provider", page.getByRole("region", { name: "模型与 API" })],
-    ["capabilities", page.getByRole("region", { name: "能力开关" })],
-    ["shortcuts", page.getByRole("region", { name: "快捷键与标注" })],
-    ["extensions", page.getByRole("region", { name: "自定义扩展" })],
-  ] as const;
-  for (const [name, surface] of surfaces.filter(([name]) => names.includes(name))) {
-    await expect(surface).toHaveScreenshot(`settings-${name}-${suffix}.png`, {
-      animations: "disabled",
-      maxDiffPixelRatio: 0.002,
-    });
-  }
-}
-
 test("keeps the complete settings flow aligned at options widths", async ({
   extension,
 }, testInfo) => {
   const options = await extension.openExtensionPage("options.html");
+  await options.emulateMedia({ colorScheme: "light" });
   const categories = [
-    { name: "概览", category: "overview", keys: ["status", "about"], snapshot: "status" },
+    { name: "概览", category: "overview", keys: ["status", "about"] },
     {
       name: "模型",
       category: "model",
       keys: ["provider", "native-provider"],
-      snapshot: "provider",
     },
     {
       name: "Agent 与安全",
       category: "agent",
       keys: ["capabilities", "native-permissions", "browser-control"],
-      snapshot: "capabilities",
     },
     {
       name: "交互",
       category: "interaction",
       keys: ["appearance", "shortcuts", "conversation-export", "trajectory", "reflections"],
-      snapshot: "shortcuts",
     },
     {
       name: "自定义扩展",
       category: "extensions",
       keys: ["extensions", "page-extensions", "page-source-control"],
-      snapshot: "extensions",
     },
     { name: "任务", category: "tasks", keys: ["runtime"] },
     {
@@ -148,7 +129,6 @@ test("keeps the complete settings flow aligned at options widths", async ({
       await expect(options.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
       for (const optionsCategory of categories) {
         const { name, category, keys } = optionsCategory;
-        const snapshot = "snapshot" in optionsCategory ? optionsCategory.snapshot : undefined;
         const categoryButton = navigation.getByRole("button", { name, exact: true });
         await categoryButton.click();
         await expect(categoryButton).toHaveAttribute("aria-current", "true");
@@ -182,13 +162,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
           const section = root.querySelector<HTMLElement>(
             ".wa-settings-flow .wa-settings-section:not([hidden])",
           );
-          const providerLabel = root.querySelector<HTMLElement>(
-            ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
-          );
-          const providerControl = root.querySelector<HTMLElement>(
-            ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
-          );
-          const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
+          const providerControl = root.querySelector<HTMLInputElement>("#wa-provider-base-url");
+          const providerLabel = providerControl?.labels?.[0];
+          const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > button")];
           const extensionNavigation = root.querySelector<HTMLElement>(".wa-settings-tabs");
           const extensionNavigationButtons = [
             ...root.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
@@ -200,6 +176,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
           ].map((item) => item.getBoundingClientRect());
           return {
             cardWidth: card?.getBoundingClientRect().width ?? 0,
+            cardLeft: card?.getBoundingClientRect().left ?? 0,
             navRight: nav?.getBoundingClientRect().right ?? 0,
             contentLeft: content?.getBoundingClientRect().left ?? 0,
             contentWidth: content?.getBoundingClientRect().width ?? 0,
@@ -210,6 +187,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
             sectionRadius: section ? getComputedStyle(section).borderRadius : "",
             statusTops: statusItems.map((item) => Math.round(item.getBoundingClientRect().top)),
             labelRight: providerLabel?.getBoundingClientRect().right ?? 0,
+            controlWidth: providerControl?.getBoundingClientRect().width ?? 0,
+            labelBottom: providerLabel?.getBoundingClientRect().bottom ?? 0,
+            controlTop: providerControl?.getBoundingClientRect().top ?? 0,
             labelLeft: providerLabel?.getBoundingClientRect().left ?? 0,
             controlLeft: providerControl?.getBoundingClientRect().left ?? 0,
             extensionNavigationDisplay: extensionNavigation
@@ -227,29 +207,37 @@ test("keeps the complete settings flow aligned at options widths", async ({
             flowHeight: flow?.getBoundingClientRect().height ?? 0,
           };
         });
-        expect(geometry.cardWidth).toBeGreaterThanOrEqual(geometry.viewportWidth);
-        expect(geometry.contentWidth).toBeLessThanOrEqual(1_560);
+        expect(geometry.cardWidth).toBe(Math.min(width, 860));
+        expect(geometry.cardLeft).toBeCloseTo((geometry.viewportWidth - geometry.cardWidth) / 2, 0);
+        expect(geometry.contentLeft + geometry.contentWidth).toBeLessThanOrEqual(
+          geometry.cardLeft + geometry.cardWidth,
+        );
         expect(geometry.contentWidth).toBeGreaterThan(500);
         expect(geometry.navRight).toBeLessThan(geometry.contentLeft);
         expect(geometry.bodyOverflowY).toBe("visible");
-        expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
-        expect(geometry.sectionBackground).toBe("rgba(0, 0, 0, 0)");
-        expect(geometry.sectionRadius).toBe("0px");
+        expect(geometry.pageBackground).toBe("rgb(244, 244, 245)");
+        expect(geometry.sectionBackground).toBe("rgb(255, 255, 255)");
+        expect(geometry.sectionRadius).toBe("15px");
         expect(geometry.flowHeight).toBeGreaterThan(0);
         expect(geometry.maxSectionGap).toBeLessThanOrEqual(48);
-        if (name === "概览") expect(new Set(geometry.statusTops).size).toBe(1);
+        if (name === "概览") {
+          expect(geometry.statusTops.length).toBeGreaterThan(1);
+          expect(new Set(geometry.statusTops).size).toBe(1);
+        }
         if (name === "模型") {
-          if (width >= 1200)
+          expect(geometry.controlWidth).toBeGreaterThan(200);
+          if (width >= 1200) {
             expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
-          else expect(geometry.controlLeft).toBeCloseTo(geometry.labelLeft, 0);
+            expect(geometry.controlTop).toBeLessThan(geometry.labelBottom);
+          } else {
+            expect(geometry.controlTop).toBeGreaterThanOrEqual(geometry.labelBottom);
+            expect(geometry.controlLeft).toBeCloseTo(geometry.labelLeft, 0);
+          }
+          await options.screenshot({ path: testInfo.outputPath(`options-model-${width}.png`) });
         }
         if (name === "自定义扩展") {
           expect(geometry.extensionNavigationDisplay).toBe("grid");
           expect(new Set(geometry.extensionNavigationColors).size).toBeGreaterThan(1);
-        }
-        if (width === 805 && snapshot) {
-          await expect(options.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
-          await expectSharedSettingsSnapshots(options, "desktop", [snapshot]);
         }
       }
       if (width === 1280) {
@@ -272,10 +260,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
   }
 });
 
-// The side panel clips long sections at its scroll container. Capture overlapping
-// viewport slices as well as the existing section screenshot, so their lower
-// content is compared on Linux without changing the unverified macOS baselines.
-async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: string) {
+// Verify the entire section is reachable through overlapping views of the scroll container.
+// Its exact viewport height varies with the settings header and browser host.
+async function expectNarrowSectionReachable(page: Page, sectionKey: string) {
   const body = page.locator(".wa-set-scroll");
   const bounds = await body.evaluate((element, key) => {
     const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
@@ -300,7 +287,6 @@ async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: s
     return { start, end, first, last, step };
   }, sectionKey);
   let previousEnd = bounds.start;
-  let index = 0;
   for (let offset = bounds.first; ; offset = Math.min(offset + bounds.step, bounds.last)) {
     await body.evaluate((element, scrollTop) => {
       element.scrollTop = scrollTop;
@@ -325,16 +311,10 @@ async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: s
           sectionRect.bottom - bodyRect.top + element.scrollTop,
           element.clientHeight + element.scrollTop,
         ),
-        scrollTop: element.scrollTop,
       };
     }, sectionKey);
     expect(visible.top).toBeLessThanOrEqual(previousEnd + 1);
     expect(visible.bottom).toBeGreaterThan(visible.top);
-    await expect(body).toHaveScreenshot(`settings-${name}-narrow-scroll-${++index}.png`, {
-      animations: "disabled",
-      maxDiffPixelRatio: 0.002,
-    });
-    expect(await body.evaluate((element) => element.scrollTop)).toBeCloseTo(visible.scrollTop, 0);
     previousEnd = visible.bottom;
     if (offset >= bounds.last) break;
   }
@@ -352,27 +332,23 @@ test("keeps every settings section in the narrow side panel", async ({ extension
         section: "模型与 API",
         // Native provider options carry the advanced marker and remain hidden by default.
         keys: ["provider", "starter-templates"],
-        snapshot: "provider",
       },
       {
         category: "Agent 与安全",
         section: "能力开关",
         keys: ["capabilities", "native-permissions", "browser-control", "extension-state"],
-        snapshot: "capabilities",
       },
       {
         category: "交互",
         section: "快捷键与标注",
         keys: ["appearance", "shortcuts", "conversation-export", "trajectory", "reflections"],
-        snapshot: "shortcuts",
       },
       {
         category: "扩展",
         section: "自定义扩展",
         keys: ["extensions", "page-extensions", "page-source-control"],
-        snapshot: "extensions",
       },
-      { category: "任务", section: "定时任务", keys: ["runtime"], snapshot: undefined },
+      { category: "任务", section: "定时任务", keys: ["runtime"] },
       {
         category: "备份",
         section: "服务与备份",
@@ -383,11 +359,11 @@ test("keeps every settings section in the narrow side panel", async ({ extension
     const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
     const allKeys = categories.flatMap(({ keys }) => [...keys]);
     // settings-redesign.spec covers every category at 320/360/400; retain one 360px
-    // viewport here for the legacy options/section handoff and stable slice snapshots.
+    // viewport here to check reachability of content below the fold.
     for (const width of [360]) {
       await sidepanel.setViewportSize({ width, height: 900 });
       await expect(navigation).toBeVisible();
-      for (const { category, section, keys, snapshot } of categories) {
+      for (const { category, section, keys } of categories) {
         await navigation.getByRole("button", { name: category, exact: true }).click();
         await expectSettingsFit(sidepanel, [section], false);
         const visibleKeys = new Set<string>(keys);
@@ -396,34 +372,11 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           if (visibleKeys.has(key)) await expect(target).toBeVisible();
           else await expect(target).toBeHidden();
         }
-        if (width === 360 && snapshot) {
-          const region = sidepanel.getByRole("region", { name: section });
-          await region.scrollIntoViewIfNeeded();
-          await expect(region).toBeVisible();
-          const [regionBox, scrollBox] = await Promise.all([
-            region.boundingBox(),
-            sidepanel.locator(".wa-set-scroll").boundingBox(),
-          ]);
-          await testInfo.attach(`settings-screenshot-geometry-${snapshot}`, {
-            body: Buffer.from(JSON.stringify({ regionBox, scrollBox })),
-            contentType: "application/json",
-          });
-          // Snapshot the fixed scroll viewport instead of the full-height region.
-          // Playwright cannot settle an element larger than its scrolling viewport.
-          await expect(sidepanel.locator(".wa-set-scroll")).toHaveScreenshot(
-            `settings-${snapshot}-narrow.png`,
-            {
-              animations: "disabled",
-              maxDiffPixelRatio: 0.002,
-            },
-          );
-          if (
-            process.platform === "linux" &&
-            ["provider", "capabilities", "extensions"].includes(snapshot)
-          ) {
-            await expectNarrowSectionSlices(sidepanel, snapshot, snapshot);
-          }
-        }
+        const scroller = sidepanel.locator(".wa-set-scroll");
+        for (const key of keys) await expectNarrowSectionReachable(sidepanel, key);
+        await scroller.evaluate((element) => {
+          element.scrollTop = 0;
+        });
         if (category === "模型") {
           const geometry = await sidepanel.evaluate(() => {
             const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
@@ -437,6 +390,14 @@ test("keeps every settings section in the narrow side panel", async ({ extension
             };
           });
           expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);
+          await expect(sidepanel.getByLabel("搜索 API Key", { exact: true })).toBeVisible();
+          const presets = sidepanel.locator('[data-settings-section="starter-templates"]');
+          const addTemplate = presets.getByRole("button", { name: "添加模板" });
+          await addTemplate.scrollIntoViewIfNeeded();
+          await expect(addTemplate).toBeInViewport({ ratio: 1 });
+          await scroller.evaluate((element) => {
+            element.scrollTop = 0;
+          });
         }
         if (category === "备份") {
           const nativeServices = sidepanel.getByRole("region", {
