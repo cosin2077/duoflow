@@ -93,7 +93,7 @@
   color: var(--wa-ref-content-muted);
   font-size: 11px;
 }
-.wa-settings-view[data-settings-reference] .wa-ref-output :is(h3, [type="range"]) {
+.wa-settings-view[data-settings-reference] .wa-ref-output :is(h3, [type="range"], .wa-field-error) {
   grid-column: 1 / -1;
 }
 .wa-settings-view[data-settings-reference] .wa-ref-output [type="range"] {
@@ -212,19 +212,6 @@
   margin-top: 14px;
   box-shadow: none;
 }
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  > .wa-set-group
-  > .wa-set-group-box {
-  padding: 10px;
-}
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  > .wa-set-group
-  > .wa-set-group-box
-  .wa-set-field {
-  padding-inline: 0;
-}
 .wa-settings-view[data-settings-reference] .wa-ref-backup {
   display: grid;
   gap: 5px;
@@ -318,34 +305,6 @@
 .wa-settings-view[data-settings-reference] .wa-ref-more-commands > .wa-ref-command-list {
   margin-top: 8px;
 }
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  .wa-set-group-box
-  > .wa-set-field:not([data-settings-level]) {
-  gap: 4px;
-  padding-block: 5px;
-}
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  .wa-set-group-box
-  > .wa-set-field:not([data-settings-level])::before {
-  display: none;
-}
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  .wa-set-group-box
-  > .wa-set-field:not([data-settings-level])
-  > :is(input, .wa-secret-input),
-.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
-  .wa-ref-provider
-  .wa-set-group-box
-  > .wa-set-field:not([data-settings-level])
-  .wa-secret-input
-  > input {
-  min-height: 30px;
-  height: 30px;
-  background: var(--wa-ref-content-control);
-}
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   .wa-form-grid
@@ -368,14 +327,6 @@
   min-width: 0;
 }
 
-/* Provider fields use stacked label/control pairs throughout the reference layout. */
-.wa-settings-view.wa-settings-options[data-settings-reference]
-.wa-settings-section[data-settings-section="provider"] {
-  padding: 20px;
-  border: 1px solid var(--wa-ref-content-line);
-  border-radius: 16px;
-  background: var(--wa-ref-content-card);
-}
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   > .wa-form-grid
@@ -395,9 +346,225 @@
   > .wa-secret-input {
   max-width: none;
 }
-@media (max-width: 540px) {
-  .wa-settings-view.wa-settings-options[data-settings-reference]
-    .wa-settings-section[data-settings-section="provider"] {
-    padding: 14px;
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-provider {
+  --wa-quick-inset: 14px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-set-body
+  .wa-ref-provider
+  :is(.wa-set-group > .wa-set-group-box, .wa-ref-output) {
+  padding: var(--wa-quick-inset);
+  border-color: var(--wa-ref-content-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--wa-ref-content-card) 70%, var(--wa-ref-content-control));
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider
+  .wa-set-group-box:has(> .wa-set-field):not(:has(> .wa-set-row)) {
+  display: grid;
+  gap: 12px;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider
+  .wa-set-group-box
+  > .wa-set-field {
+  padding-inline: 0;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider
+  .wa-set-group-box:has(> .wa-set-field):not(:has(> .wa-set-row))
+  > .wa-set-field {
+  gap: 6px;
+  padding-block: 0;
+  border-bottom: 0;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider
+  .wa-set-group-box:has(> .wa-set-field):not(:has(> .wa-set-row))
+  > .wa-set-field::before {
+  display: none;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider
+  .wa-set-field-head
+  > label {
+  color: var(--wa-ref-content-muted);
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-provider-heading > div {
+  flex: 0 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider-heading:has(.wa-ref-connection-feedback)
+  > div {
+  display: contents;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-connection-feedback {
+  display: flex;
+  align-items: center;
+  flex: 1 0 100%;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider-heading
+  > div
+  > button {
+  min-height: 32px;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider-heading
+  button.is-connected {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wa-success-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-provider-heading
+  button.is-connected::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-protocols {
+  margin: 0;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-protocols label {
+  min-height: 36px;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-set-body
+  .wa-ref-provider
+  .wa-ref-output
+  [type="number"] {
+  appearance: textfield;
+  font-family: var(--wa-font-mono);
+  color: var(--wa-ref-content-accent);
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+  text-align: end;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-ref-output
+  [type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference]
+  .wa-set-body
+  .wa-ref-provider
+  .wa-ref-output
+  [type="number"]:is(:hover, :focus-visible) {
+  border-color: var(--wa-ref-content-line);
+  background: var(--wa-ref-content-card);
+}
+
+.wa-settings-view.wa-settings-sidepanel[data-settings-reference] .wa-ref-output [type="range"] {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference] {
+  --wa-opt-section-inset: 20px;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-opt-content
+  .wa-settings-flow
+  > :is(
+    .wa-settings-section,
+    .wa-ref-commands,
+    .wa-ref-backup,
+    .wa-ref-general,
+    [data-settings-section="starter-templates"]
+  ) {
+  padding: var(--wa-opt-section-inset);
+  border: 1px solid var(--wa-ref-content-line);
+  border-radius: 16px;
+  background: var(--wa-ref-content-card);
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-general, [data-settings-section="starter-templates"])
+  .wa-set-group-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--wa-ref-content-ink);
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-general, [data-settings-section="starter-templates"])
+  .wa-set-group-box {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-starter-settings-list, .wa-starter-settings-editor) {
+  padding: 0;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-starter-settings-list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  text-align: start;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-starter-settings-list
+  > button
+  > svg {
+  flex: none;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-general
+  :is(.wa-set-group-box > .wa-set-row, .wa-ref-general-shortcuts > summary) {
+  padding-inline: 0;
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-command-list summary {
+  padding-inline: 14px;
+}
+
+@media (max-width: 639px) {
+  .wa-settings-view.wa-settings-options[data-settings-reference] {
+    --wa-opt-section-inset: 14px;
   }
 }

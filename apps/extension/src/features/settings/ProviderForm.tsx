@@ -87,7 +87,7 @@ function sameProviderFormValue(
 }
 
 type ProviderTestStatus =
-  | { kind: "success"; summary: string }
+  | { kind: "success"; summary: string; latencyMs?: number }
   | { kind: "error"; summary: string; detail: string };
 
 type ProviderSiteOverrideKey = keyof ProviderSiteOverride;
@@ -535,6 +535,7 @@ export function ProviderForm({
         await saveProfile(parsed);
         setTestStatus({
           kind: "success",
+          latencyMs: result.latencyMs,
           summary: sidepanel
             ? `连接成功 · ${result.latencyMs} ms`
             : `连接成功（耗时 ${result.latencyMs}ms）`,
@@ -837,6 +838,45 @@ export function ProviderForm({
       </SettingsField>
     </>
   );
+  const optionalModels = (
+    <>
+      <SettingsField
+        label="翻译模型"
+        id="wa-provider-translation-model"
+        advanced
+        actions={siteToggle("translationModel", "翻译模型（可选）")}
+      >
+        <input
+          id="wa-provider-translation-model"
+          aria-label="翻译模型（可选）"
+          data-provider-field="true"
+          data-provider-site-key="translationModel"
+          data-site-draft-pending={
+            pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
+          }
+          placeholder="留空则与主模型相同"
+          {...register("translationModel")}
+        />
+      </SettingsField>
+      <SettingsField
+        label="视觉模型"
+        id="wa-provider-vision-model"
+        help="主模型不支持图片时使用"
+        advanced
+        actions={siteToggle("visionModel", "视觉模型（可选）")}
+      >
+        <input
+          id="wa-provider-vision-model"
+          aria-label="视觉模型（可选）"
+          data-provider-field="true"
+          data-provider-site-key="visionModel"
+          data-site-draft-pending={pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined}
+          placeholder="留空则截图直接内联给主模型"
+          {...register("visionModel")}
+        />
+      </SettingsField>
+    </>
+  );
   const referenceProtocols = (
     <fieldset className="wa-ref-protocols" aria-label="Provider 协议">
       {(
@@ -860,25 +900,37 @@ export function ProviderForm({
       ))}
     </fieldset>
   );
+  const quickConnectionPassed =
+    sidepanel && testStatus?.kind === "success" && testStatus.latencyMs !== undefined;
   const referenceConnection = (
     <div className="wa-ref-provider-heading">
       <h3>推理服务商</h3>
       <div>
-        <button type="button" disabled={testing} aria-busy={testing} onClick={() => void test()}>
-          {testing ? "测试中…" : "测试连接"}
+        <button
+          type="button"
+          className={quickConnectionPassed ? "is-connected" : undefined}
+          aria-label={quickConnectionPassed ? `${testStatus?.summary}，重新测试连接` : undefined}
+          title={quickConnectionPassed ? "重新测试连接" : undefined}
+          disabled={testing}
+          aria-busy={testing}
+          onClick={() => void test()}
+        >
+          {quickConnectionPassed ? testStatus?.summary : testing ? "测试中…" : "测试连接"}
         </button>
         {testStatus && (
-          <output
-            role={testStatus.kind === "success" ? "status" : "alert"}
-            className={testStatus.kind === "success" ? "is-ok" : "is-error"}
-          >
-            {testStatus.summary}
-          </output>
-        )}
-        {testStatus?.kind === "error" && (
-          <SettingsHelp label="诊断详情">
-            <pre>{testStatus.detail}</pre>
-          </SettingsHelp>
+          <div className={quickConnectionPassed ? "wa-sr-only" : "wa-ref-connection-feedback"}>
+            <output
+              role={testStatus.kind === "success" ? "status" : "alert"}
+              className={testStatus.kind === "success" ? "is-ok" : "is-error"}
+            >
+              {testStatus.summary}
+            </output>
+            {testStatus.kind === "error" && (
+              <SettingsHelp label="诊断详情">
+                <pre>{testStatus.detail}</pre>
+              </SettingsHelp>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -977,7 +1029,10 @@ export function ProviderForm({
             <SettingsField
               label="API Key"
               id="wa-provider-api-key"
-              configured={Boolean(!clearApiKey && (profile?.apiKey || getValues("apiKey")))}
+              configured={
+                !referenceLayout &&
+                Boolean(!clearApiKey && (profile?.apiKey || getValues("apiKey")))
+              }
               actions={
                 <>
                   {siteToggle("apiKey", "API Key")}
@@ -1033,43 +1088,7 @@ export function ProviderForm({
                 {...register("baseUrl", { required: true })}
               />
             </SettingsField>
-            <SettingsField
-              label="翻译模型"
-              id="wa-provider-translation-model"
-              advanced
-              actions={siteToggle("translationModel", "翻译模型（可选）")}
-            >
-              <input
-                id="wa-provider-translation-model"
-                aria-label="翻译模型（可选）"
-                data-provider-field="true"
-                data-provider-site-key="translationModel"
-                data-site-draft-pending={
-                  pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
-                }
-                placeholder="留空则与主模型相同"
-                {...register("translationModel")}
-              />
-            </SettingsField>
-            <SettingsField
-              label="视觉模型"
-              id="wa-provider-vision-model"
-              help="主模型不支持图片时使用"
-              advanced
-              actions={siteToggle("visionModel", "视觉模型（可选）")}
-            >
-              <input
-                id="wa-provider-vision-model"
-                aria-label="视觉模型（可选）"
-                data-provider-field="true"
-                data-provider-site-key="visionModel"
-                data-site-draft-pending={
-                  pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
-                }
-                placeholder="留空则截图直接内联给主模型"
-                {...register("visionModel")}
-              />
-            </SettingsField>
+            {!referenceLayout && optionalModels}
             {!referenceLayout && (
               <SettingsRow
                 title="测试连接"
@@ -1104,6 +1123,11 @@ export function ProviderForm({
             ) : null}
           </SettingsGroup>
           {referenceLayout && referenceOutput}
+          {referenceLayout && (
+            <SettingsGroup title="其他模型" advanced>
+              {optionalModels}
+            </SettingsGroup>
+          )}
           <SettingsGroup title="联网搜索" advanced={referenceLayout}>
             <SettingsRow
               title={
