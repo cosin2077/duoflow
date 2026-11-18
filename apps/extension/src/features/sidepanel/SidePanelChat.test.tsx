@@ -451,6 +451,7 @@ describe("SidePanelChat", () => {
         tabSource={tabs()}
       />,
     );
+    await userEvent.click(await screen.findByRole("button", { name: "打开历史会话" }));
     await waitFor(() => expect(list).toHaveBeenCalled());
     const before = list.mock.calls.length;
 
@@ -645,6 +646,46 @@ describe("SidePanelChat", () => {
     ).toBeVisible();
     expect(screen.getByText("原有回复")).toBeVisible();
     expect(screen.getByRole("region", { name: "当前浏览页面" })).toHaveTextContent("第三页");
+  });
+
+  it("asks for confirmation when the original tab has navigated before opening history", async () => {
+    const user = userEvent.setup();
+    const saved = snapshot(1, "completed", ["早先的会话", "早先的回复"]);
+    const start = vi.fn<AgentSource["start"]>(async () =>
+      snapshot(1, "running", ["早先的会话", "早先的回复"], saved.conversation.id),
+    );
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          listHistory: async () => [saved],
+          getHistory: async () => saved,
+          start,
+        })}
+        tabSource={tabs({ id: 1, title: "后来打开的网页", url: "https://example.test/new" })}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+    await user.click(await screen.findByRole("menuitem", { name: "切换到 早先的会话" }));
+    expect(await screen.findByText("早先的回复")).toBeVisible();
+
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "继续命令{Enter}");
+    expect(await screen.findByRole("button", { name: "确认更改目标" })).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+    expect(input).toHaveValue("继续命令");
+    await user.click(screen.getByRole("button", { name: "确认更改目标" }));
+    await user.type(input, "{Enter}");
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledExactlyOnceWith(
+        "继续命令",
+        saved.run.id,
+        [],
+        undefined,
+        saved.conversation.id,
+        { url: "https://example.test/new" },
+      ),
+    );
   });
 
   it("steers the pinned run rather than the browsed tab", async () => {

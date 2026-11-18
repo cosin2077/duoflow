@@ -79,10 +79,8 @@
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item-copy {
   flex: 1;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--wa-sm);
+  display: grid;
+  gap: var(--wa-xs);
   min-width: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-title-line {
@@ -90,8 +88,26 @@
   min-width: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item-copy > small {
-  flex: none;
+  min-width: 0;
   font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-metadata {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  white-space: nowrap;
+}
+.wa-conversation-domain {
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: var(--wa-xs);
+  border-radius: var(--wa-radius-xs);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-metadata time {
+  flex: none;
 }
 .wa-chat-shell.is-sidepanel .wa-history-status-text,
 .wa-chat-shell.is-sidepanel .wa-history-current-check {

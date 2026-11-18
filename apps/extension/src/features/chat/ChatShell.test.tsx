@@ -3405,8 +3405,11 @@ describe("ChatShell", () => {
       .getByRole("tabpanel", { name: "会话" })
       .querySelector(".wa-conversation-list");
     expect(list).not.toBeNull();
-    await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "批量检索标记");
-    expect(await screen.findByText("正在搜索会话正文…")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索会话" }), {
+      target: { value: "批量检索标记" },
+    });
+    expect(list).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("正在搜索会话正文…")).toBeInTheDocument();
     await waitFor(() => expect(list).toHaveAttribute("aria-busy", "false"));
     expect(screen.getAllByRole("menuitem")).toHaveLength(25);
   });

@@ -305,7 +305,11 @@ test("R1 panel geometry and approved narrow history layout", async ({
         const history = sidepanel.locator(".wa-conversation-popover");
         await expect(history.getByRole("button", { name: "新建会话" })).toBeVisible();
         await expect(history.getByRole("button", { name: "更多历史操作" })).toBeVisible();
-        await expect(sidepanel.getByText("这个标签页还没有会话")).toBeVisible();
+        await expect(
+          history
+            .getByText("还没有保存的会话")
+            .or(history.getByRole("menuitem", { name: /切换到/u }).first()),
+        ).toBeVisible();
         await expect
           .poll(() =>
             history.evaluate((root) =>

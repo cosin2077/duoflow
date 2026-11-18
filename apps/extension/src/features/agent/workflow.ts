@@ -1589,9 +1589,17 @@ export class AgentWorkflow {
   }
 
   async listForTab(tabId: number): Promise<AgentSessionSnapshot[]> {
+    return this.listConversationSnapshots(tabId);
+  }
+
+  async listConversationSnapshots(tabId?: number): Promise<AgentSessionSnapshot[]> {
     const seenConversations = new Set<string>();
     const runs = (await this.options.supervisor.listRuns()).filter((run) => {
-      if (run.target?.tabId !== tabId || seenConversations.has(run.conversationId)) return false;
+      if (
+        (tabId !== undefined && run.target?.tabId !== tabId) ||
+        seenConversations.has(run.conversationId)
+      )
+        return false;
       seenConversations.add(run.conversationId);
       return true;
     });

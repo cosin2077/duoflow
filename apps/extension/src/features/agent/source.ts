@@ -23,6 +23,10 @@ export interface AgentSource {
   readContextTab?(tabId: number): Promise<{ title: string; url: string; text: string }>;
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
+  listHistory?(): Promise<AgentSessionSnapshot[]>;
+  getHistory?(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
+  renameHistory?(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  deleteHistory?(runId: AgentRun["id"]): Promise<void>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   create(
     conversationId?: import("@web-assist/contracts").ConversationId,
@@ -124,6 +128,16 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 /** Bind a side-panel task to its selected tab independently of browsing focus. */
 export function createChromeAgentSource(targetTabId?: number): AgentSource {
   const client = () => createChromeRpcClient(targetTabId);
+  const listSnapshots = async (method: "agent.list" | "agent.history.list") => {
+    const entries = z.array(z.unknown()).parse(await client().call(method, {}));
+    return entries.flatMap((entry, index) => {
+      const parsed = AgentSessionSnapshotSchema.safeParse(entry);
+      if (parsed.success) return [parsed.data];
+      // The snapshot can contain user content: log the position, never the payload.
+      console.warn("[web-assist] 跳过无效的任务快照", { index });
+      return [];
+    });
+  };
   return {
     async listContextTabs() {
       return z
@@ -187,15 +201,18 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
         ...(entry.title === undefined ? {} : { title: entry.title }),
       }));
     },
-    async list() {
-      const entries = z.array(z.unknown()).parse(await client().call("agent.list", {}));
-      return entries.flatMap((entry, index) => {
-        const parsed = AgentSessionSnapshotSchema.safeParse(entry);
-        if (parsed.success) return [parsed.data];
-        // The snapshot can contain user content: log the position, never the payload.
-        console.warn("[web-assist] 跳过无效的任务快照", { index });
-        return [];
-      });
+    list: () => listSnapshots("agent.list"),
+    listHistory: () => listSnapshots("agent.history.list"),
+    async getHistory(runId) {
+      return parseOptionalSnapshot(await client().call("agent.history.get", { runId }));
+    },
+    async renameHistory(runId, title) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.history.rename", { runId, title }),
+      );
+    },
+    async deleteHistory(runId) {
+      await client().call("agent.history.delete", { runId });
     },
     async create(conversationId, options) {
       return AgentSessionSnapshotSchema.parse(

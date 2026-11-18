@@ -159,13 +159,16 @@ describe("agent message routes", () => {
       extensionId: "extension-id",
     });
     const sender = { id: "extension-id", url: "chrome-extension://extension-id/sidepanel.html" };
-    const send = (previousTabId: number, senderUrl = sender.url) =>
+    const send = (previousTabId?: number, senderUrl = sender.url) =>
       handler(
         request("agent.start", {
           prompt: "继续",
           runId: previous.id,
           ...(senderUrl === sender.url ? { targetTabId: 8 } : {}),
-          pageBinding: { url: document.url, previousTabId },
+          pageBinding: {
+            url: document.url,
+            ...(previousTabId === undefined ? {} : { previousTabId }),
+          },
         }),
         { ...sender, url: senderUrl },
       );
@@ -200,6 +203,36 @@ describe("agent message routes", () => {
       }),
       [],
     );
+
+    const legacy = {
+      ...snapshot,
+      run: AgentRunSchema.parse({ ...previous, status: "completed", target: undefined }),
+    };
+    workflow.getSnapshot.mockResolvedValueOnce(legacy);
+    await expect(send()).resolves.toMatchObject({ ok: true });
+    expect(workflow.continueDraft).toHaveBeenCalledTimes(2);
+    workflow.getSnapshot.mockResolvedValueOnce(legacy);
+    await expect(send(7)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(workflow.continueDraft).toHaveBeenCalledTimes(2);
+
+    workflow.getSnapshot.mockResolvedValueOnce({
+      ...snapshot,
+      run: run(8),
+    });
+    const response = await handler(
+      request("agent.restart", {
+        runId: previous.id,
+        targetTabId: 8,
+        messageId: createId("message"),
+        action: "regenerate",
+      }),
+      sender,
+    );
+    expect(response).toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    expect(workflow.restartConversation).not.toHaveBeenCalled();
   });
 
   it("serves persisted create_file outputs from authorized run workspaces only", async () => {
@@ -1355,6 +1388,69 @@ describe("agent message routes", () => {
     );
 
     expect(response).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
+
+  it("allows global history only in extension pages, without a live target tab", async () => {
+    const foreign = run(8);
+    const saved = AgentSessionSnapshotSchema.parse({
+      run: foreign,
+      conversation: {
+        id: foreign.conversationId,
+        title: "Saved history",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => saved),
+      listConversationSnapshots: vi.fn(async () => [saved]),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const documents = { get: vi.fn() };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents,
+      extensionId: "extension-id",
+    });
+    const foreignPage = { id: "extension-id", url: "https://example.test/", tab: { id: 7 } };
+    const sidePanel = { id: "extension-id", url: "chrome-extension://extension-id/sidepanel.html" };
+    for (const [method, params] of [
+      ["agent.history.list", {}],
+      ["agent.history.get", { runId: foreign.id }],
+      ["agent.history.rename", { runId: foreign.id, title: "新的标题" }],
+      ["agent.history.delete", { runId: foreign.id }],
+    ] as const) {
+      expect(await handler(request(method, params), foreignPage)).toMatchObject({
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+    }
+    expect(workflow.getSnapshot).not.toHaveBeenCalled();
+    expect(workflow.listConversationSnapshots).not.toHaveBeenCalled();
+    expect(
+      await handler(request("agent.history.list", {}), {
+        ...sidePanel,
+        url: "chrome-extension://extension-id/options.html",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(await handler(request("agent.history.list", {}), sidePanel)).toMatchObject({
+      ok: true,
+      value: [saved],
+    });
+    expect(
+      await handler(request("agent.history.get", { runId: foreign.id }), sidePanel),
+    ).toMatchObject({
+      ok: true,
+      value: saved,
+    });
+    expect(documents.get).not.toHaveBeenCalled();
   });
 
   it("does not let a content script recover another tab's run", async () => {

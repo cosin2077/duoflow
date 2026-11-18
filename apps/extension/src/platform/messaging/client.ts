@@ -53,7 +53,14 @@ export function createRpcClient(transport: RpcTransport): RpcClient {
 }
 
 let rpcTargetTabId: number | undefined;
-const UNTARGETED_METHODS = new Set(["agent.approval.view", "agent.ui.visibility"]);
+const UNTARGETED_METHODS = new Set([
+  "agent.approval.view",
+  "agent.ui.visibility",
+  "agent.history.list",
+  "agent.history.get",
+  "agent.history.rename",
+  "agent.history.delete",
+]);
 
 /**
  * Side Panel only: bind agent RPCs to the browser tab the panel follows. The

@@ -84,6 +84,8 @@ export interface ChatShellProps {
   allowConversationApproval?: boolean;
   onResolveApproval?: ((decision: "approve" | "reject", scope?: ApprovalScope) => void) | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onOpenConversationHistory?: (() => void) | undefined;
+  conversationHistoryStatus?: "loading" | "ready" | "error" | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
   onExportLatestRequest?:
@@ -391,6 +393,8 @@ export function ChatShell({
   onResolveApproval,
   allowConversationApproval,
   onSelectConversation,
+  onOpenConversationHistory,
+  conversationHistoryStatus,
   onStartTrajectoryRecording,
   onExportTrajectory,
   onExportLatestRequest,
@@ -732,6 +736,8 @@ export function ChatShell({
         onNewConversation={onNewConversation}
         onOpenSettings={onOpenSettings}
         onOpenTasks={onOpenTasks}
+        onOpenHistory={onOpenConversationHistory}
+        historyStatus={conversationHistoryStatus}
         conversations={conversations}
         activeRunId={activeRunId}
         onStartTrajectoryRecording={onStartTrajectoryRecording}
