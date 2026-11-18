@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures/extension";
+import { expect, test, trustedRpc } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
 test.use({ deviceScaleFactor: 2 });
@@ -113,6 +113,115 @@ test("reference settings preserve provider edits and advanced links", async ({
   await expect(model).toHaveValue("reference-layout-model");
   await options.goto(new URL("?focus=custom-tools", options.url()).href);
   await expect(options.locator("#wa-extension-tools")).toBeVisible();
+});
+
+test("Options content keeps consistent insets across all four categories", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const options = await extension.openExtensionPage("options.html");
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  for (const width of [1440, 430, 320]) {
+    await options.setViewportSize({ width, height: 900 });
+    for (const [index, label] of optionsTabs.entries()) {
+      await nav(options).getByRole("button", { name: label, exact: true }).click();
+      const section = options.locator(`[data-settings-section="${optionsSections[index]}"]`);
+      await expect(section).toBeVisible();
+      const inset = width > 639 ? 20 : 14;
+      const cards = await options
+        .locator(".wa-opt-content .wa-settings-flow > section:visible")
+        .evaluateAll((sections) =>
+          sections
+            .filter((section) =>
+              section.matches(
+                ".wa-settings-section, .wa-ref-commands, .wa-ref-backup, .wa-ref-general, [data-settings-section='starter-templates']",
+              ),
+            )
+            .map((section) => {
+              const style = getComputedStyle(section);
+              return [
+                section.getAttribute("data-settings-section"),
+                style.paddingLeft,
+                style.paddingRight,
+              ];
+            }),
+        );
+      expect(cards.length).toBeGreaterThan(0);
+      for (const [name, left, right] of cards) {
+        expect([left, right], `${width}px ${label} / ${name}`).toEqual([
+          `${inset}px`,
+          `${inset}px`,
+        ]);
+      }
+      await assertWidth(options, ".wa-opt-content");
+    }
+  }
+});
+
+test("Quick Settings separates optional fields and keeps connection and output controls usable", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await isolateSidepanelEditorPort(extension.page);
+  const side = await extension.openExtensionPage("sidepanel.html");
+  await side.setViewportSize({ width: 400, height: 770 });
+  await openSideSettings(side);
+
+  const basics = side.locator(".wa-ref-provider > .wa-set-group").first();
+  const output = side.getByRole("region", { name: "推理参数" });
+  const optional = side.getByRole("region", { name: "其他模型" });
+  const advanced = side.getByRole("switch", { name: "显示高级选项" });
+  await expect(optional).toBeHidden();
+  await expect(basics.getByText("已配置", { exact: true })).toHaveCount(0);
+  await expect(basics.locator('.wa-set-field[data-settings-label="主模型"]')).toHaveCSS(
+    "border-bottom-width",
+    "0px",
+  );
+  await expect(output.getByRole("spinbutton")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  const testConnection = basics.getByRole("button", { name: "测试连接", exact: true });
+  await testConnection.click();
+  const connected = basics.getByRole("button", { name: /连接成功.*重新测试连接/ });
+  await expect(connected).toBeVisible();
+  await expect(testConnection).toHaveCount(0);
+  await connected.click();
+  await expect(connected).toBeVisible();
+  await side.mouse.move(0, 0);
+  await side.screenshot({ path: testInfo.outputPath("quick-settings-400.png") });
+
+  await advanced.click();
+  await expect(optional.getByRole("textbox", { name: "翻译模型（可选）" })).toBeVisible();
+  await expect(basics.getByRole("textbox", { name: "翻译模型（可选）" })).toHaveCount(0);
+  await expect(side.getByRole("region", { name: "联网搜索" })).toBeVisible();
+
+  await side.setViewportSize({ width: 320, height: 770 });
+  await assertWidth(side, ".wa-settings-sidepanel");
+  const bounds = await basics.boundingBox();
+  const parameters = await output.boundingBox();
+  if (!bounds || !parameters) throw new Error("Missing Quick Settings cards");
+  expect(parameters.y - bounds.y - bounds.height).toBeGreaterThanOrEqual(16);
+  expect(parameters.x).toBeCloseTo(bounds.x, 0);
+
+  const number = output.getByRole("spinbutton", { name: "单轮输出上限" });
+  const slider = output.getByRole("slider", { name: "调整最大输出上限" });
+  await number.fill("48000");
+  await number.press("Tab");
+  await expect(slider).toHaveValue("48000");
+  await expect
+    .poll(async () => {
+      const settings = (await trustedRpc(side, "settings.get", {})) as {
+        providers: { profiles: { id: string; maxOutputTokens?: number }[] };
+      };
+      return settings.providers.profiles.find(({ id }) => id === "e2e")?.maxOutputTokens;
+    })
+    .toBe(48000);
+  await expect(side.getByText("已保存", { exact: true })).toBeVisible();
+
+  await side.reload();
+  await openSideSettings(side);
+  await expect(number).toHaveValue("48000");
 });
 
 test("Options safety cards inset their labels and controls from both edges", async ({
