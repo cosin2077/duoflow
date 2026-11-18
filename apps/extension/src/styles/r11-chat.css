@@ -35,8 +35,27 @@
   }
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context {
+  flex-wrap: wrap;
   padding: 0 var(--wa-md) var(--wa-xs);
-  gap: 0;
+  gap: 0 var(--wa-space-6);
+}
+.wa-sidepanel-browsed-page {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--wa-space-6);
+  color: var(--wa-ink-soft);
+}
+.wa-sidepanel-browsed-page > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-sidepanel-browsed-page button {
+  flex: none;
+  min-height: var(--wa-size-tool);
+  padding-inline: var(--wa-xs);
+  color: var(--wa-accent-strong);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-context-selected {
   margin-inline: var(--wa-md);

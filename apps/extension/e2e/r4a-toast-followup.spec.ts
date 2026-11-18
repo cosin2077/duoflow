@@ -151,7 +151,7 @@ test("side-panel conversation reflects permission without a redundant success to
   await panel.emulateMedia({ reducedMotion: "reduce" });
   await extension.page.bringToFront();
   try {
-    await expect(panel.getByRole("button", { name: "切换到当前网页" })).toContainText(
+    await expect(panel.getByRole("button", { name: "回到该页" })).toContainText(
       await extension.page.title(),
     );
     const continueHere = panel.getByRole("button", { name: "在这里继续" });

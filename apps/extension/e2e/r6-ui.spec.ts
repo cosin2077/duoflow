@@ -282,7 +282,7 @@ test("R6 compression persists summary metadata, shows progress/success and warns
   let turn = 0;
   for (const prompt of ["先检查页面字段", "再检查表单校验"]) {
     await extension.page.bringToFront();
-    await expect(panel.getByRole("button", { name: "切换到当前网页" })).toContainText("E2E Basic");
+    await expect(panel.getByRole("button", { name: "回到该页" })).toContainText("E2E Basic");
     await input.fill(prompt);
     await input.press("Enter");
     turn++;

@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import {
   type AgentRun,
   AgentRunSchema,
+  type AgentSessionSnapshot,
   AgentSessionSnapshotSchema,
   ArtifactIdSchema,
   createId,
@@ -56,9 +57,7 @@ it("lists other web tabs and reads only an explicitly selected tab", async () =>
   const tabs = await handler(request("agent.context.tabs", {}), sender);
   expect(tabs.ok).toBe(true);
   if (!tabs.ok) throw new Error(tabs.error.message);
-  expect(tabs.value).toEqual([
-    { id: 8, title: "Other", url: "https://other.test/" },
-  ]);
+  expect(tabs.value).toEqual([{ id: 8, title: "Other", url: "https://other.test/" }]);
   const page = await handler(request("agent.context.read", { tabId: 8 }), sender);
   expect(page.ok).toBe(true);
   if (!page.ok) throw new Error(page.error.message);
@@ -129,6 +128,80 @@ function unusedConversationMethods() {
 }
 
 describe("agent message routes", () => {
+  it("only allows a confirmed continuation through the side panel to its expected live page", async () => {
+    const previous = run(7);
+    const snapshot = {
+      run: previous,
+      conversation: { id: previous.conversationId },
+    } as AgentSessionSnapshot;
+    const document = {
+      tabId: 8,
+      frameId: 0,
+      documentId: "document-2",
+      url: "https://next.test/page",
+      navigationEpoch: 2,
+      registeredAt: 1,
+    };
+    let liveTab: { url: string } | undefined = { url: document.url };
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      continueDraft: vi.fn(async () => snapshot),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => document },
+      resolveTargetTab: async () => liveTab,
+      extensionId: "extension-id",
+    });
+    const sender = { id: "extension-id", url: "chrome-extension://extension-id/sidepanel.html" };
+    const send = (previousTabId: number, senderUrl = sender.url) =>
+      handler(
+        request("agent.start", {
+          prompt: "继续",
+          runId: previous.id,
+          ...(senderUrl === sender.url ? { targetTabId: 8 } : {}),
+          pageBinding: { url: document.url, previousTabId },
+        }),
+        { ...sender, url: senderUrl },
+      );
+
+    await expect(send(7, "https://next.test/page")).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    await expect(send(9)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    liveTab = { url: "https://next.test/changed" };
+    await expect(send(7)).resolves.toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    liveTab = undefined;
+    await expect(send(7)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(workflow.continueDraft).not.toHaveBeenCalled();
+    expect(workflow.resumeAutomation).not.toHaveBeenCalled();
+
+    liveTab = { url: `${document.url}#anchor` };
+    await expect(send(7)).resolves.toMatchObject({ ok: true });
+    expect(workflow.continueDraft).toHaveBeenCalledExactlyOnceWith(
+      previous.id,
+      "继续",
+      expect.objectContaining({
+        tabId: 8,
+        url: document.url,
+        documentId: document.documentId,
+      }),
+      [],
+    );
+  });
+
   it("serves persisted create_file outputs from authorized run workspaces only", async () => {
     const database = new WebAssistDatabase(`agent-files-routes-${crypto.randomUUID()}`);
     databases.push(database);
@@ -1112,9 +1185,12 @@ describe("agent message routes", () => {
       sender,
     );
 
-    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "结合截图检查", undefined, [
-      artifactId,
-    ]);
+    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(
+      activeRun.id,
+      "结合截图检查",
+      undefined,
+      [artifactId],
+    );
     expect(workflow.steer).toHaveBeenCalledWith(activeRun.id, "结合日志检查", [artifactId]);
   });
 

@@ -107,6 +107,13 @@ function enqueueSpy(run: AgentSessionSnapshot) {
   );
 }
 
+async function summaryShortcut() {
+  const buttons = await screen.findAllByRole("button", { name: "总结当前页" });
+  const shortcut = buttons.find((button) => button.closest(".wa-r9-template-list"));
+  if (!shortcut) throw new Error("Missing empty-state summary shortcut");
+  return shortcut;
+}
+
 function tabs(
   initial: FollowedTab = { id: 1, title: "Example 页面", url: "https://example.test/" },
 ): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
@@ -368,15 +375,13 @@ describe("SidePanelChat", () => {
     // Browsing is not an instruction to replace an open conversation.
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     expect(screen.queryByText("另一段回复")).toBeNull();
-    expect(await screen.findByRole("region", { name: "当前浏览页面另有会话" })).toHaveTextContent(
-      "当前浏览的是「Tab 2」",
+    expect(await screen.findByRole("region", { name: "当前浏览页面" })).toHaveTextContent(
+      "当前浏览：Tab 2",
     );
     expect(agent.current).toHaveBeenCalledTimes(1);
     // Returning to the first tab restores nothing new, and the notice goes away.
     act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "当前浏览页面另有会话" })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole("region", { name: "当前浏览页面" })).toBeNull());
     expect(screen.getByText("这是摘要")).toBeInTheDocument();
   });
 
@@ -418,26 +423,16 @@ describe("SidePanelChat", () => {
     expect(list.mock.calls.length).toBe(before);
   });
 
-  it("locks a running task and asks before queuing on a different browsed tab", async () => {
+  it("queues on the pinned run without asking again when browsing another tab", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);
     const enqueue = enqueueSpy(running);
     const tabSource = tabs();
-    let pushToast:
-      | ((toast: {
-          kind: "success" | "info" | "warning" | "error" | "loading";
-          title: string;
-          key?: string;
-        }) => void)
-      | undefined;
     render(
       <SidePanelChat
         {...props()}
         agentSource={source({ current: async () => running, enqueue })}
         tabSource={tabSource}
-        onToastReady={(push) => {
-          pushToast = push;
-        }}
       />,
     );
     const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
@@ -447,17 +442,14 @@ describe("SidePanelChat", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "回到该页" })).toBeVisible();
     await user.type(input, "补充问题{Enter}");
-    expect(await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u })).toBeVisible();
-    expect(enqueue).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: /在.*Example 页面.*上执行/u }));
-    await waitFor(() => expect(enqueue).toHaveBeenCalledWith(running.run.id, "补充问题"));
-    expect(await screen.findByText("已加入待运行队列")).toBeInTheDocument();
-    expect(document.querySelector(".wa-page-toasts")).toBeInTheDocument();
-    expect(pushToast).toBeTypeOf("function");
-    expect(input).toHaveValue("");
+    await waitFor(() =>
+      expect(enqueue).toHaveBeenCalledWith(running.run.id, "补充问题", undefined, []),
+    );
+    expect(screen.queryByRole("button", { name: "在此页继续" })).not.toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveValue(""));
   });
 
-  it("does not send while the newly activated tab is still being resolved", async () => {
+  it("keeps queueing on the bound run while the browsed tab resolves", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);
     const enqueue = enqueueSpy(running);
@@ -472,12 +464,13 @@ describe("SidePanelChat", () => {
     const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit(undefined));
     await user.type(input, "等待网页确认{Enter}");
-    expect(await screen.findByText(/请先选择一个可用的网页/u)).toBeVisible();
-    expect(input).toHaveValue("等待网页确认");
-    expect(enqueue).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(enqueue).toHaveBeenCalledWith(running.run.id, "等待网页确认", undefined, []),
+    );
+    await waitFor(() => expect(input).toHaveValue(""));
   });
 
-  it("returns to the running target and follows the browsed tab after the run finishes", async () => {
+  it("returns to the running target and keeps it after the run finishes", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);
     const completed = snapshot(1, "completed", ["正在运行", "已完成"], running.conversation.id);
@@ -514,15 +507,16 @@ describe("SidePanelChat", () => {
       act(() => update(completed.run));
       // Finishing the run does not swap the panel to the browsed page either: switching to
       // that page's conversation stays an explicit choice.
-      expect(await screen.findByRole("region", { name: "当前浏览页面另有会话" })).toBeVisible();
+      expect(await screen.findByRole("region", { name: "当前浏览页面" })).toBeVisible();
       expect(
         screen.getByRole("button", {
-          name: /切换到当前网页|回到该页/u,
+          name: "回到该页",
           description: /任务目标：原页面/u,
         }),
       ).toBeVisible();
       expect(screen.queryByRole("heading", { name: "第二个任务" })).toBeNull();
-      expect(await screen.findByRole("heading", { name: "正在运行" })).toBeVisible();
+      expect(await screen.findByText("已完成")).toBeVisible();
+      expect(screen.getByRole("button", { name: "在此页继续" })).toBeVisible();
     } finally {
       cleanup();
       vi.unstubAllGlobals();
@@ -548,7 +542,7 @@ describe("SidePanelChat", () => {
     act(() => tabSource.emit({ id: 2, title: "第二页", url: "https://second.test/" }));
     expect(
       await screen.findByRole("button", {
-        name: /切换到当前网页|回到该页/u,
+        name: "回到该页",
         description: /任务目标：Example 页面/u,
       }),
     ).toBeVisible();
@@ -558,63 +552,60 @@ describe("SidePanelChat", () => {
     await act(async () => completeStart?.(snapshot(1, "running", ["开始任务"])));
     expect(
       screen.getByRole("button", {
-        name: /切换到当前网页|回到该页/u,
+        name: "回到该页",
         description: /任务目标：Example 页面/u,
       }),
     ).toBeVisible();
   });
 
-  it("does not send an earlier instruction if the draft changes during confirmation", async () => {
+  it("changes the target only after confirmation and keeps the conversation and latest draft", async () => {
     const user = userEvent.setup();
-    const running = snapshot(1, "running", ["正在运行"]);
-    const enqueue = enqueueSpy(running);
+    const previous = snapshot(1, "completed", ["旧会话", "原有回复"]);
+    const start = vi.fn<AgentSource["start"]>(async () =>
+      snapshot(2, "running", ["旧会话", "原有回复", "最新草稿"], previous.conversation.id),
+    );
     const tabSource = tabs();
     render(
       <SidePanelChat
         {...props()}
-        agentSource={source({ current: async () => running, enqueue })}
+        agentSource={source({ current: async () => previous, start })}
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    expect(await screen.findByText("原有回复")).toBeVisible();
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "最新草稿");
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
-    await user.type(input, "旧内容{Enter}");
-    const confirm = await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u });
-    await user.type(input, "新内容");
-    await user.click(confirm);
-    expect(await screen.findByText("草稿已更改，请重新发送")).toBeVisible();
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(input).toHaveValue("旧内容新内容");
-  });
-
-  it("cancels a pending confirmation when the browsed tab changes", async () => {
-    const user = userEvent.setup();
-    const running = snapshot(1, "running", ["正在运行"]);
-    const enqueue = enqueueSpy(running);
-    const tabSource = tabs();
-    render(
-      <SidePanelChat
-        {...props()}
-        agentSource={source({ current: async () => running, enqueue })}
-        tabSource={tabSource}
-      />,
+    await user.click(screen.getByRole("button", { name: "在此页继续" }));
+    await user.click(screen.getByRole("button", { name: "取消更改" }));
+    expect(input).toHaveValue("最新草稿");
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "在此页继续" }));
+    await user.click(screen.getByRole("button", { name: "确认更改目标" }));
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      /Example 页面/u,
     );
-    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
-    act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
-    await user.type(input, "保留指令{Enter}");
-    expect(await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u })).toBeVisible();
     act(() => tabSource.emit({ id: 3, title: "第三页", url: "https://third.test/" }));
-    expect(
-      screen.queryByRole("button", { name: /在.*Example 页面.*上执行/u }),
-    ).not.toBeInTheDocument();
-    expect(input).toHaveValue("保留指令");
-    expect(enqueue).not.toHaveBeenCalled();
+    await user.click(input);
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u })).toBeVisible();
-    expect(enqueue).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(
+        "最新草稿",
+        previous.run.id,
+        [],
+        undefined,
+        previous.conversation.id,
+        { url: "https://wiki.test/", previousTabId: 1 },
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: "回到该页", description: /百科/u }),
+    ).toBeVisible();
+    expect(screen.getByText("原有回复")).toBeVisible();
+    expect(screen.getByRole("region", { name: "当前浏览页面" })).toHaveTextContent("第三页");
   });
 
-  it("checks the same target confirmation before an immediate steering instruction", async () => {
+  it("steers the pinned run rather than the browsed tab", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);
     const steer = vi.fn(async () => undefined);
@@ -630,9 +621,6 @@ describe("SidePanelChat", () => {
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "调整方向");
     await user.keyboard("{Control>}{Enter}{/Control}");
-    const confirm = await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u });
-    expect(steer).not.toHaveBeenCalled();
-    await user.click(confirm);
     await waitFor(() => expect(steer).toHaveBeenCalledWith(running.run.id, "调整方向", []));
     await waitFor(() => expect(input).toHaveValue(""));
     await waitFor(() => expect(screen.getAllByText("已插话，下一步生效")).toHaveLength(1));
@@ -657,35 +645,36 @@ describe("SidePanelChat", () => {
     expect(toast.closest(".wa-page-toast")).toHaveClass("is-error");
   });
 
-  it("keeps the draft when choosing the currently browsed page from send confirmation", async () => {
+  it("keeps the target and draft when the explicitly chosen new page is no longer available", async () => {
     const user = userEvent.setup();
-    const running = snapshot(1, "running", ["正在运行"]);
-    const enqueue = enqueueSpy(running);
+    const previous = snapshot(1, "completed", ["保留会话", "之前的回复"]);
+    const start = vi.fn<AgentSource["start"]>(async () => {
+      throw new Error("STALE_TARGET: page changed");
+    });
     const tabSource = tabs();
     render(
       <SidePanelChat
         {...props()}
-        agentSource={source({ current: async () => running, enqueue })}
+        agentSource={source({ current: async () => previous, start })}
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    expect(await screen.findByText("之前的回复")).toBeVisible();
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
-    await user.type(input, "新的问题{Enter}");
-    await user.click(await screen.findByRole("button", { name: "切换到当前页" }));
-    expect(
-      await screen.findByRole("button", {
-        name: /切换到当前网页|回到该页/u,
-        description: /任务目标：百科/u,
-      }),
-    ).toBeVisible();
-    expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
-      "新的问题",
+    await user.click(screen.getByRole("button", { name: "在此页继续" }));
+    await user.click(screen.getByRole("button", { name: "确认更改目标" }));
+    const input = screen.getByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "保留草稿{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/页面连接已失效/u)).toBeVisible();
+    expect(input).toHaveValue("保留草稿");
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      /Example 页面/u,
     );
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(screen.getByText("之前的回复")).toBeVisible();
   });
 
-  it("rejects the browsed store page even when a running task is bound to HN", async () => {
+  it("does not let an unrelated restricted tab block the pinned task", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["HN 任务"]);
     const enqueue = enqueueSpy(running);
@@ -706,15 +695,13 @@ describe("SidePanelChat", () => {
       }),
     );
     await user.type(input, "尝试发送{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Chrome 扩展商店禁止扩展读取和操作页面",
+    await waitFor(() =>
+      expect(enqueue).toHaveBeenCalledWith(running.run.id, "尝试发送", undefined, []),
     );
-    expect(input).toHaveValue("尝试发送");
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /在.*上执行/u })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "当前浏览页面" })).toHaveTextContent("扩展商店");
   });
 
-  it("confirms an explicitly opened completed conversation on another page before sending", async () => {
+  it("sends an explicitly opened conversation to its own page without further confirmation", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["旧会话", "结果"]);
     const start = vi.fn(async () => snapshot(1, "running", ["新指令"], previous.conversation.id));
@@ -737,10 +724,6 @@ describe("SidePanelChat", () => {
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("region", { name: "任务上下文" })).toBeNull();
     await user.type(input, "继续之前的任务{Enter}");
-    const context = await screen.findByRole("region", { name: "任务上下文" });
-    expect(context.parentElement?.nextElementSibling).toHaveClass("wa-chat-composer-slot");
-    expect(start).not.toHaveBeenCalled();
-    await user.click(await screen.findByRole("button", { name: /在.*example.test.*上执行/u }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start).toHaveBeenCalledWith(
       "继续之前的任务",
@@ -748,6 +731,7 @@ describe("SidePanelChat", () => {
       [],
       undefined,
       previous.conversation.id,
+      { url: "https://example.test/" },
     );
   });
 
@@ -784,7 +768,7 @@ describe("SidePanelChat", () => {
       );
       expect(
         await screen.findByRole("button", {
-          name: /切换到当前网页|回到该页/u,
+          name: "回到该页",
           description: /任务目标：原网页的标题/u,
         }),
       ).toBeVisible();
@@ -806,7 +790,7 @@ describe("SidePanelChat", () => {
         readinessSource={{ load: async () => ({ status: { providerConfigured: true } }) }}
       />,
     );
-    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+    await user.click(await summaryShortcut());
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start.mock.calls[0]?.[0]).toBe("总结当前页面");
   });
@@ -884,7 +868,7 @@ describe("SidePanelChat", () => {
       />,
     );
     const draftInput = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
-    await user.click(screen.getByRole("button", { name: "总结当前页" }));
+    await user.click(await summaryShortcut());
     await waitFor(() => expect(draftInput).toHaveValue("总结当前页面"));
     await waitFor(() => expect(pendingStart).toHaveBeenCalledOnce());
   });
@@ -935,49 +919,36 @@ describe("SidePanelChat", () => {
     }
   });
 
-  it("follows the browsed tab while the panel has no conversation of its own", async () => {
+  it("does not reload an empty panel when the active tab changes", async () => {
+    const user = userEvent.setup();
     const tabSource = tabs();
     const current = vi.fn(async () => undefined);
     render(<SidePanelChat {...props()} agentSource={source({ current })} tabSource={tabSource} />);
-    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
-    expect(current).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(current).toHaveBeenCalledTimes(1));
     act(() => tabSource.emit({ id: 2, title: "第二页", url: "https://second.test/" }));
-    // A blank panel has nothing to protect, so it follows and reads the new tab's session.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", {
-          name: /切换到当前网页|回到该页/u,
-          description: /任务目标：第二页/u,
-        }),
-      ).toBeVisible(),
+    expect(screen.getByRole("region", { name: "当前浏览页面" })).toHaveTextContent("第二页");
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      /Example 页面/u,
     );
-    expect(current).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("region", { name: "当前浏览页面另有会话" })).toBeNull();
-    // Nothing was typed, so there is no draft to carry across either.
-    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("");
+    expect(current).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "打开此页会话" }));
+    await waitFor(() => expect(current).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(/第二页/u);
   });
 
-  it("preserves an unsent draft while automatically following tabs", async () => {
+  it("keeps the live input and unsent draft in place while browsing", async () => {
     const user = userEvent.setup();
     const tabSource = tabs();
-    render(<SidePanelChat {...props()} agentSource={source({})} tabSource={tabSource} />);
-    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "A页的草稿");
-    act(() => tabSource.emit({ id: 2, title: "Tab 2" }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", {
-          name: /切换到当前网页|回到该页/u,
-          description: /任务目标：Tab 2/u,
-        }),
-      ).toBeVisible(),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(""),
-    );
-    act(() => tabSource.emit({ id: 1, title: "Example 页面" }));
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("A页的草稿"),
-    );
+    const create = vi.fn<AgentSource["create"]>(async () => snapshot(1, "created", []));
+    render(<SidePanelChat {...props()} agentSource={source({ create })} tabSource={tabSource} />);
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "A页的草稿");
+    act(() => tabSource.emit(undefined));
+    act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
+    expect(input).toHaveValue("A页的草稿");
+    expect(input).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toBe(input);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("keeps an unsupported-page draft independent while switching away and back", async () => {
@@ -1004,10 +975,11 @@ describe("SidePanelChat", () => {
     expect(create).not.toHaveBeenCalled();
 
     act(() => tabSource.emit({ id: 2, title: "普通网页", url: "https://example.test/" }));
+    await user.click(screen.getByRole("button", { name: "打开此页会话" }));
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "切换到当前网页",
+          name: "回到该页",
           description: /任务目标：普通网页/u,
         }),
       ).toBeVisible(),
@@ -1015,7 +987,7 @@ describe("SidePanelChat", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "切换到当前网页",
+          name: "回到该页",
           description: /任务目标：普通网页/u,
         }),
       ).toBeVisible(),
@@ -1023,6 +995,7 @@ describe("SidePanelChat", () => {
     expect(create).not.toHaveBeenCalled();
 
     act(() => tabSource.emit(internal));
+    await user.click(screen.getByRole("button", { name: "打开此页会话" }));
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
       "请总结当前扩展设置页面。",
     );
@@ -1164,10 +1137,11 @@ describe("SidePanelChat", () => {
     render(<SidePanelChat {...props()} agentSource={source({ create })} tabSource={tabSource} />);
     await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "普通页草稿");
     act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开此页会话" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("草稿已保存");
     expect(screen.getByRole("alert")).toHaveTextContent("创建任务失败");
-    expect(screen.getByRole("button", { name: "切换到当前网页" })).toHaveAccessibleDescription(
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /任务目标：Example 页面/u,
     );
     expect(create).toHaveBeenCalledOnce();
@@ -1183,9 +1157,10 @@ describe("SidePanelChat", () => {
       .setup()
       .type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "未能落盘的草稿");
     act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开此页会话" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("草稿保存失败");
-    expect(screen.getByRole("button", { name: "切换到当前网页" })).toHaveAccessibleDescription(
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /任务目标：Example 页面/u,
     );
     expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("未能落盘的草稿");
@@ -1302,6 +1277,7 @@ describe("SidePanelChat", () => {
       [],
       undefined,
       saved?.conversation.id,
+      { url: "https://example.test/" },
     );
     expect(saved?.run.mode).toBe("read_only");
   });
@@ -1500,7 +1476,7 @@ describe("SidePanelChat", () => {
     expect(start.mock.calls[0]?.[0]).toBe("继续总结");
     expect(
       await screen.findByRole("button", {
-        name: /切换到当前网页|回到该页/u,
+        name: "回到该页",
         description: /任务目标：第二页/u,
       }),
     ).toBeVisible();
@@ -1520,7 +1496,7 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText(/已保持原目标「Example 页面」/u)).toBeVisible();
     expect(
       screen.getByRole("button", {
-        name: /切换到当前网页|回到该页/u,
+        name: "回到该页",
         description: /任务目标：Example 页面/u,
       }),
     ).toBeVisible();
@@ -1563,7 +1539,7 @@ describe("SidePanelChat", () => {
     );
     await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
-    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+    await user.click(await summaryShortcut());
 
     expect(await screen.findByRole("region", { name: "确认新的执行页面" })).toBeVisible();
     expect(start).not.toHaveBeenCalled();
@@ -1653,9 +1629,10 @@ it("does not offer page handoff for an unsupported target and restores it on nor
   expect(create).not.toHaveBeenCalled();
   expect(bridge.transfer).not.toHaveBeenCalled();
   act(() => tabSource.emit({ id: 2, title: "普通网页", url: "https://example.test/" }));
+  await user.click(screen.getByRole("button", { name: "打开此页会话" }));
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "切换到当前网页", description: /任务目标：普通网页/u }),
+      screen.getByRole("button", { name: "回到该页", description: /任务目标：普通网页/u }),
     ).toBeVisible(),
   );
   await user.keyboard("{Escape}{Escape}");

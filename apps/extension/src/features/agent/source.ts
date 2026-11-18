@@ -34,6 +34,7 @@ export interface AgentSource {
     artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
     environment?: AgentEnvironmentContext,
     conversationId?: import("@web-assist/contracts").ConversationId,
+    pageBinding?: { url: string; previousTabId?: number },
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
@@ -204,7 +205,7 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
         }),
       );
     },
-    async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {
+    async start(prompt, draftRunId, artifactIds = [], environment, conversationId, pageBinding) {
       return AgentSessionSnapshotSchema.parse(
         await client().call("agent.start", {
           prompt,
@@ -212,6 +213,7 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
           artifactIds,
           ...(environment === undefined ? {} : { environment }),
           ...(conversationId === undefined ? {} : { conversationId }),
+          ...(pageBinding === undefined ? {} : { pageBinding }),
         }),
       );
     },

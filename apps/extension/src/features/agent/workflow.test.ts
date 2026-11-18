@@ -17,6 +17,7 @@ import {
   domainError,
   type MessageId,
   ProviderProfileSchema,
+  QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   type ToolCall,
   ToolCallSchema,
@@ -6329,6 +6330,41 @@ describe("AgentWorkflow", () => {
     });
     releaseSecond?.();
     await workflow.waitForIdle(second.run.id);
+  });
+
+  it("does not take a pending queue to a new tab when continuing a conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([[{ type: "finish", reason: "stop" }]]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const draft = await workflow.createDraft(target());
+    const instruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: draft.conversation.id,
+      content: "留在原页面",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.queuedInstructions.add(instruction);
+    await expect(
+      workflow.continueDraft(draft.run.id, "另一个页面", {
+        ...target(),
+        tabId: target().tabId + 1,
+        documentId: "document-elsewhere",
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+      message: expect.stringContaining("排队指令"),
+    });
+    expect(await workflow.listQueuedInstructions(draft.run.id)).toEqual([instruction]);
+    expect((await workflow.getSnapshot(draft.run.id))?.run.target).toMatchObject(target());
   });
 
   it("serializes concurrent continuations of one terminal conversation", async () => {
