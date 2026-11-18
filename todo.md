@@ -1,5 +1,11 @@
 # 待办
 
+## 设置页 C5 当前状态（0.87.8，2026-11-18）
+
+- 候选全量 settings e2e：43/49；f85036a 基线此前同命令为 40/47。R11 暗色、Side 搜索和 320–600px 执行模式用例在本轮单独隔离复跑后均通过。暗色说明文字最低对比度 5.826:1（AA 4.5）。
+- 仍有六项待独立处理/复核：Side 分类栏用 `scrollWidth <= clientWidth` 与可横向滚动设计冲突；`settings-controls` 与两项 `settings-state` 失败为基线也出现的 browser-closed；设置背景色断言仍期待旧 `rgb(247, 248, 252)`（实际 `rgb(244, 244, 245)`）；360px Side Panel screenshot golden 期待 816px、实际 728px（基线实际 746px）。未修改 golden 或放宽阈值。
+- C5 修正返回工作台绕过关闭确认/待保存保护的问题；完整单测 85/85、typecheck 通过。上述 browser/golden 遗留不代表全量验收完成。
+
 ## 当前续接状态（2026-11-17，0.86.10）
 
 - **Batch 1 & Batch 2 体验与协议收敛已完成并验证**：

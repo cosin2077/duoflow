@@ -267,6 +267,20 @@ export function SettingsView({
   const settingsFlow = useRef<HTMLDivElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const requestClose = () => {
+    if (
+      settingsRef.current.agent.skipSettingsCloseConfirmation &&
+      pendingSaves.current.size === 0 &&
+      !closePreferenceError &&
+      !error &&
+      !hasInvalidSettings &&
+      !editing.current &&
+      !pendingSiteDrafts.provider &&
+      !pendingSiteDrafts.systemPrompt
+    )
+      onCloseRef.current?.();
+    else setCloseConfirmation(true);
+  };
   const closeDialogRef = useSettingsEscape((event) => {
     const editor = event
       .composedPath()
@@ -280,13 +294,7 @@ export function SettingsView({
       editor.blur();
       return;
     }
-    if (
-      settingsRef.current.agent.skipSettingsCloseConfirmation &&
-      pendingSaves.current.size === 0 &&
-      !closePreferenceError
-    )
-      onCloseRef.current?.();
-    else setCloseConfirmation(true);
+    requestClose();
   });
 
   useEffect(() => {
@@ -1238,7 +1246,7 @@ export function SettingsView({
                 save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
               }}
               onOpenFullSettings={onOpenFullSettings}
-              onBackToWorkbench={effectiveClose}
+              onBackToWorkbench={requestClose}
               onError={(text) =>
                 setToasts((current) =>
                   upsertToast(current, {

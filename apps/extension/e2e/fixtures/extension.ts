@@ -283,12 +283,61 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         // Closing setup/options can reactivate the first-install welcome tab.
         await page.bringToFront();
         const url = `chrome-extension://${id}/${path}`;
-        const opened = context.waitForEvent("page");
+        const existingPages = new Set(context.pages());
+        // A first-install welcome page may open asynchronously. Match the requested URL
+        // instead of assuming the first new-page event belongs to this tab.
+        const opened = new Promise<Page>((resolvePage, rejectPage) => {
+          const candidates = new Set<Page>();
+          let timer: NodeJS.Timeout | undefined;
+          const cleanup = () => {
+            if (timer) clearTimeout(timer);
+            context.off("page", inspectPage);
+            context.off("close", contextClosed);
+            for (const candidate of candidates) {
+              candidate.off("framenavigated", checkPage);
+              candidate.off("close", candidateClosed);
+            }
+          };
+          const finish = (candidate: Page) => {
+            cleanup();
+            resolvePage(candidate);
+          };
+          const inspectPage = (candidate: Page) => {
+            if (existingPages.has(candidate) || candidates.has(candidate)) return;
+            candidates.add(candidate);
+            candidate.on("framenavigated", checkPage);
+            candidate.on("close", candidateClosed);
+            checkPage();
+          };
+          const checkPage = () => {
+            for (const candidate of candidates) {
+              if (candidate.url() === url) {
+                finish(candidate);
+                return;
+              }
+            }
+          };
+          const candidateClosed = () => undefined;
+          const contextClosed = () => {
+            cleanup();
+            rejectPage(new Error(`Browser context closed before a tab navigated to ${url}`));
+          };
+          context.on("page", inspectPage);
+          context.on("close", contextClosed);
+          timer = setTimeout(() => {
+            const observed = [...candidates].map((candidate) => candidate.url());
+            cleanup();
+            rejectPage(
+              new Error(
+                `Timed out waiting for ${url}; new tabs observed: ${JSON.stringify(observed)}`,
+              ),
+            );
+          }, 20_000);
+        });
         await (await extensionWorker(context)).evaluate(async (url) => {
           await chrome.tabs.create({ url, active: false });
         }, url);
         const panel = await opened;
-        await panel.waitForURL(url);
         await panel.waitForLoadState("load");
         return panel;
       }
