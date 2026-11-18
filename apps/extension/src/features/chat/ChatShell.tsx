@@ -28,12 +28,19 @@ import {
   type PointerEventHandler,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
-import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
+import {
+  dismissToast,
+  SidePanelToastContext,
+  type Toast,
+  ToastViewport,
+  upsertToast,
+} from "../notifications/page-toasts";
 import type { ClipEntry } from "../research/clips";
 import { SidePanelButton } from "../sidepanel/SidePanelUI";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -145,7 +152,8 @@ export interface ChatShellProps {
   /** Mobile bottom sheet: drag the handle to resize or dismiss. Absent on desktop. */
   onSheetDrag?: PointerEventHandler<HTMLElement> | undefined;
   onToastReady?: ((push: (toast: Omit<Toast, "id">) => void) => void) | undefined;
-  /** Page-owned notifications share the composer's content width. */
+  onNotification?: ((toast: Omit<Toast, "id">) => void) | undefined;
+  /** Page-owned notifications are shown below the header. */
   notificationSlot?: ReactNode;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
@@ -434,6 +442,7 @@ export function ChatShell({
   onSheetDrag,
   onToastReady,
   notificationSlot,
+  onNotification,
   conversationId,
   draftController,
   onSend,
@@ -477,9 +486,15 @@ export function ChatShell({
 }: ChatShellProps) {
   const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
-  const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
-    setChatToasts((current) => upsertToast(current, toast));
-  }, []);
+  const sidePanelToast = useContext(SidePanelToastContext);
+  const pushChatToast = useCallback(
+    (toast: Omit<Toast, "id">) => {
+      const push = onNotification ?? sidePanelToast;
+      if (push) push(toast);
+      else setChatToasts((current) => upsertToast(current, toast));
+    },
+    [onNotification, sidePanelToast],
+  );
   const dismissChatToast = useCallback((key: string) => {
     setChatToasts((current) => dismissToast(current, key));
   }, []);
@@ -1097,6 +1112,16 @@ export function ChatShell({
           {headerActions}
         </div>
       </header>
+      {notificationSlot}
+      {sidepanel && !sidePanelToast ? (
+        <ToastViewport
+          toasts={chatToasts}
+          onDismiss={dismissChatToast}
+          onClear={() => setChatToasts([])}
+          placement="sidepanel"
+        />
+      ) : null}
+
       {selectionText ? (
         <div className="wa-selection-context-bar" role="status">
           <span className="wa-selection-context-text">已选中：{selectionText}</span>
@@ -1249,7 +1274,6 @@ export function ChatShell({
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       <div className="wa-chat-composer-slot">
-        {notificationSlot ? <div className="wa-page-toast-anchor">{notificationSlot}</div> : null}
         {fallbackStop.open ? (
           <StopConfirmBar
             inputRef={fallbackStopInput}
@@ -1265,14 +1289,6 @@ export function ChatShell({
           />
         ) : null}
         {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
-        {variant === "sidepanel" ? (
-          <ToastViewport
-            toasts={chatToasts}
-            onDismiss={dismissChatToast}
-            onClear={() => setChatToasts([])}
-            placement="sidepanel"
-          />
-        ) : null}
         {sidepanel && targetChip ? null : sidebarChip}
         {actionNotice ? (
           <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />

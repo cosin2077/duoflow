@@ -1318,12 +1318,6 @@ export function SettingsView({
             canRemember={!hasInvalidSettings && error === undefined && saveState !== "error"}
           />
         ) : null}
-        <ToastViewport
-          toasts={toasts}
-          onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
-          onClear={() => setToasts([])}
-          placement="settings"
-        />
         {referenceLayout && <style>{referenceContentStyles}</style>}
         <div className="wa-settings-card">
           <SettingsHeader
@@ -1336,6 +1330,12 @@ export function SettingsView({
                 ? {}
                 : { onClose })}
             {...(surface === "options" ? { saveStatus } : {})}
+          />
+          <ToastViewport
+            toasts={toasts}
+            onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
+            onClear={() => setToasts([])}
+            placement="settings"
           />
           {saveErrorDetail}
           {surface === "sidepanel" ? (

@@ -187,6 +187,11 @@ import {
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
 import {
+  createSidePanelNotificationRouter,
+  FORWARD_PAGE_NOTIFICATION,
+  SIDE_PANEL_NOTIFICATION_PORT,
+} from "../src/features/notifications/sidepanel-notifications";
+import {
   documentFaviconUrls,
   loadDocumentFavicon,
 } from "../src/features/notifications/tab-favicon";
@@ -4270,7 +4275,19 @@ export default defineBackground(() => {
       chrome.tabs.sendMessage(tabId, message, { frameId, documentId }),
     randomToken: () => crypto.randomUUID(),
   });
+  const sidePanelNotifications = createSidePanelNotificationRouter(chrome.runtime.id);
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      message.type === FORWARD_PAGE_NOTIFICATION
+    ) {
+      sendResponse(
+        sidePanelNotifications.forward(sender, "toast" in message ? message.toast : undefined),
+      );
+      return false;
+    }
     if (
       message &&
       typeof message === "object" &&
@@ -4409,6 +4426,10 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === SIDE_PANEL_NOTIFICATION_PORT) {
+      sidePanelNotifications.connect(port);
+      return;
+    }
     if (port.name === EDITOR_HANDOFF_PORT) {
       registerEditorHandoffPort(port, editorHandoff, chrome.runtime.id);
       return;

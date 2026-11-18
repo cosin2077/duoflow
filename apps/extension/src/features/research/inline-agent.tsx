@@ -54,6 +54,7 @@ import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
 import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
+import { forwardPageNotification } from "../notifications/sidepanel-notifications";
 import type { ResearchPopoverPosition } from "./floating-position";
 import { explanationHeading } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
@@ -175,10 +176,12 @@ export function InlineAgentCard({
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const pushToast = useCallback(
-    (toast: Omit<Toast, "id">) => setToasts((items) => upsertToast(items, toast)),
-    [],
-  );
+  const pushToast = useCallback((input: Omit<Toast, "id">) => {
+    const toast = { ...input, id: `inline:${crypto.randomUUID()}` };
+    void forwardPageNotification(toast).then((delivered) => {
+      if (!delivered) setToasts((items) => upsertToast(items, toast));
+    });
+  }, []);
   const dismissInlineToast = useCallback((key: string) => {
     setToasts((items) => dismissToast(items, key));
   }, []);
@@ -553,6 +556,13 @@ export function InlineAgentCard({
           </button>
         </span>
       </header>
+      <ToastViewport
+        toasts={toasts}
+        onDismiss={dismissInlineToast}
+        onClear={() => setToasts([])}
+        placement="inline"
+      />
+
       <button
         type="button"
         className="wa-inline-resize"
@@ -649,12 +659,6 @@ export function InlineAgentCard({
       ) : null}
       <div className="wa-inline-composer-slot">
         {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
-        <ToastViewport
-          toasts={toasts}
-          onDismiss={dismissInlineToast}
-          onClear={() => setToasts([])}
-          placement="sidepanel"
-        />
         <form
           data-locked={stop.open || undefined}
           onSubmit={(event) => {

@@ -23,6 +23,7 @@ import { publishShellCommand } from "../content/shell-command-bus";
 import type { AgentSource } from "../features/agent/source";
 import { type ArtifactSource, createMemoryArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
+import * as sidePanelNotifications from "../features/notifications/sidepanel-notifications";
 import type { ResearchSource } from "../features/research/source";
 import {
   applyPublicSettingsSnapshotPatch,
@@ -2112,7 +2113,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(agents.start).not.toHaveBeenCalled();
   });
 
-  it("shows a page toast from the internal shell bus notify command", () => {
+  it("shows a page toast from the internal shell bus notify command", async () => {
     render(<PageAgentApp />);
 
     act(() => {
@@ -2123,7 +2124,26 @@ describe("PageAgentApp agent workflow", () => {
       });
     });
 
-    expect(document.querySelector(".wa-page-toast")).toHaveTextContent("内部通知");
+    expect(await screen.findByText("内部通知")).toBeVisible();
+  });
+
+  it("does not show a page toast when the side panel accepts the notification", async () => {
+    const forward = vi.spyOn(sidePanelNotifications, "forwardPageNotification");
+    forward.mockResolvedValue(true);
+    try {
+      render(<PageAgentApp />);
+      await act(async () => {
+        publishShellCommand({
+          type: "web-assist.shell.notify",
+          message: "侧栏专收通知",
+          kind: "info",
+        });
+      });
+      expect(forward).toHaveBeenCalledWith(expect.objectContaining({ title: "侧栏专收通知" }));
+      expect(screen.queryByText("侧栏专收通知")).not.toBeInTheDocument();
+    } finally {
+      forward.mockRestore();
+    }
   });
 
   it("uses the active conversation title in the compact page Agent header", async () => {
@@ -4403,6 +4423,32 @@ describe("PageAgentApp agent workflow", () => {
 
     expect(await screen.findByText("Agent 任务已完成")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "通知" })).toBeInTheDocument();
+  });
+
+  it("only the execution tab emits a toast for a broadcast run outcome", async () => {
+    const running = session("running", ["检查页面"]);
+    const completedRun = AgentRunSchema.parse({
+      ...running.run,
+      status: "completed",
+      revision: running.run.revision + 1,
+      target: { tabId: 42, url: "https://example.com/" },
+    });
+    let publish: (run: typeof running.run) => void = () => undefined;
+    const source = agentSource({
+      getTabId: vi.fn(async () => 7),
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      get: vi.fn(async () => ({ ...running, run: completedRun })),
+      subscribe(listener) {
+        publish = listener;
+        return () => undefined;
+      },
+    });
+    render(<PageAgentApp agentSource={source} />);
+    await waitFor(() => expect(source.getTabId).toHaveBeenCalled());
+    await act(async () => publish(completedRun));
+    await waitFor(() => expect(source.get).toHaveBeenCalledWith(completedRun.id));
+    expect(screen.queryByText("Agent 任务已完成")).not.toBeInTheDocument();
   });
 
   it("does not show toast when the panel is already open for the active run (WA-014)", async () => {

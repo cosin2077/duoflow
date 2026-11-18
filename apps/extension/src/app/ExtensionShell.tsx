@@ -14,6 +14,7 @@ export function ExtensionShell({
   source,
   chat,
   renderSettings,
+  notificationSlot,
   onViewChange,
   extensionPaused = false,
   onResumeExtension,
@@ -23,6 +24,7 @@ export function ExtensionShell({
   runs: ReactNode;
   source: ReactNode;
   chat?: ReactNode;
+  notificationSlot?: ReactNode;
   renderSettings?: (close: () => void) => ReactNode;
   onViewChange?: (view: ExtensionView) => void;
   extensionPaused?: boolean;
@@ -116,6 +118,7 @@ export function ExtensionShell({
               hidden={view !== "chat"}
             />
           </nav>
+          {notificationSlot}
           {chat ? (
             <div className="wa-extension-chat" hidden={view !== "chat"}>
               {chat}
