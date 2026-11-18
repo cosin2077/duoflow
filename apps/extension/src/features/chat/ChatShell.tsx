@@ -1109,14 +1109,16 @@ export function ChatShell({
           {headerActions}
         </div>
       </header>
-      {notificationSlot}
+      {notificationSlot ? <div className="wa-toast-overlay-anchor">{notificationSlot}</div> : null}
       {sidepanel && !sidePanelToast ? (
-        <ToastViewport
-          toasts={chatToasts}
-          onDismiss={dismissChatToast}
-          onClear={() => setChatToasts([])}
-          placement="sidepanel"
-        />
+        <div className="wa-toast-overlay-anchor">
+          <ToastViewport
+            toasts={chatToasts}
+            onDismiss={dismissChatToast}
+            onClear={() => setChatToasts([])}
+            placement="sidepanel"
+          />
+        </div>
       ) : null}
 
       {selectionText ? (

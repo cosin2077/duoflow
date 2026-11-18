@@ -118,7 +118,9 @@ export function ExtensionShell({
               hidden={view !== "chat"}
             />
           </nav>
-          {notificationSlot}
+          {notificationSlot ? (
+            <div className="wa-toast-overlay-anchor">{notificationSlot}</div>
+          ) : null}
           {chat ? (
             <div className="wa-extension-chat" hidden={view !== "chat"}>
               {chat}
