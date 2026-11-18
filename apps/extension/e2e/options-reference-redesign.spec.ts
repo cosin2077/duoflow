@@ -114,3 +114,68 @@ test("reference settings preserve provider edits and advanced links", async ({
   await options.goto(new URL("?focus=custom-tools", options.url()).href);
   await expect(options.locator("#wa-extension-tools")).toBeVisible();
 });
+
+test("Options safety cards inset their labels and controls from both edges", async ({
+  extension,
+}, testInfo) => {
+  const options = await extension.openExtensionPage("options.html");
+  const execution = options.getByRole("region", { name: "执行与权限" });
+  const guardrails = options.getByRole("region", { name: "工具权限矩阵" });
+  await nav(options).getByRole("button", { name: optionsTabs[0], exact: true }).click();
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+
+  for (const width of [1440, 430, 360]) {
+    await options.setViewportSize({ width, height: 1000 });
+    const minimum = width > 600 ? 16 : 12;
+    const insets = await execution.locator(".wa-capability-subgroup-card").evaluate((card) => {
+      const rect = (selector: string) => {
+        const element = card.querySelector(selector);
+        if (!element) throw new Error(`Missing safety control: ${selector}`);
+        return element.getBoundingClientRect();
+      };
+      const bounds = card.getBoundingClientRect();
+      const grid = rect(".wa-execution-preset-grid");
+      const legend = rect("legend");
+      const risk = rect(".wa-risk");
+      const riskLabel = rect(".wa-risk .wa-capability-copy");
+      const riskSwitch = rect(".wa-risk .wa-switch");
+      const channelLabel = rect(".wa-capability-mode .wa-field-label");
+      const channelControl = rect(".wa-capability-transport-control");
+      return {
+        legendTop: legend.top - bounds.top,
+        legendLeft: legend.left - bounds.left,
+        gridLeft: grid.left - bounds.left,
+        gridRight: bounds.right - grid.right,
+        riskLeft: risk.left - bounds.left,
+        riskRight: bounds.right - risk.right,
+        riskLabelLeft: riskLabel.left - risk.left,
+        riskSwitchRight: risk.right - riskSwitch.right,
+        channelLeft: channelLabel.left - bounds.left,
+        channelRight: bounds.right - channelControl.right,
+      };
+    });
+    for (const [name, value] of Object.entries(insets)) {
+      const expected = name === "riskLabelLeft" || name === "riskSwitchRight" ? 12 : minimum;
+      expect(value, `${width}px ${name}`).toBeGreaterThanOrEqual(expected);
+    }
+    expect(insets.legendLeft).toBeCloseTo(insets.gridLeft, 0);
+
+    const matrixRow = guardrails.locator(".wa-capability-row").filter({
+      has: options.getByRole("switch", { name: "启用 DOM 编辑工具组" }),
+    });
+    await expect(matrixRow).toBeVisible();
+    const matrixInsets = await matrixRow.evaluate((row) => {
+      const bounds = row.getBoundingClientRect();
+      const label = row.querySelector(".wa-capability-copy")?.getBoundingClientRect();
+      const control = row.querySelector(".wa-switch")?.getBoundingClientRect();
+      if (!label || !control) throw new Error("Missing matrix label or switch");
+      return [label.left - bounds.left, bounds.right - control.right];
+    });
+    for (const inset of matrixInsets) expect(inset).toBeGreaterThanOrEqual(minimum);
+    await assertWidth(options, ".wa-settings-options");
+    await options.screenshot({
+      path: testInfo.outputPath(`options-safety-${width}.png`),
+      animations: "disabled",
+    });
+  }
+});
