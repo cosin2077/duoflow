@@ -71,6 +71,48 @@ describe("ToastViewport", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it("stacks concurrent side-panel notifications without a countdown and dismisses them independently", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    function Host() {
+      const [items, setItems] = useState<Toast[]>(
+        [1, 2, 3, 4, 5].map((n) => ({ id: String(n), kind: "success", title: `通知 ${n}` })),
+      );
+      return (
+        <ToastViewport
+          toasts={items}
+          placement="sidepanel"
+          onDismiss={(id) => {
+            onDismiss(id);
+            setItems((current) => current.filter((toast) => toast.id !== id));
+          }}
+        />
+      );
+    }
+    const { container } = render(<Host />);
+    const stack = container.querySelector(".wa-toast-placement-sidepanel") as HTMLElement;
+    expect(stack.querySelectorAll(".wa-page-toast")).toHaveLength(3);
+    expect(within(stack).getByText("还有 2 条通知")).toBeInTheDocument();
+    expect(stack.querySelectorAll(".wa-page-toast-progress")).toHaveLength(0);
+    for (const toast of stack.querySelectorAll(".wa-page-toast")) {
+      expect(toast.querySelectorAll(".wa-page-toast-controls button")).toHaveLength(1);
+      expect(toast.querySelector(".wa-page-toast-close")).not.toBeNull();
+    }
+
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(within(stack).getByRole("button", { name: "关闭通知：通知 5" }));
+    act(() => vi.advanceTimersByTime(300));
+
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("5");
+    expect(stack.querySelectorAll(".wa-page-toast")).toHaveLength(3);
+    expect(within(stack).getByText("还有 1 条通知")).toBeInTheDocument();
+    expect(within(stack).getByText("通知 2")).toBeInTheDocument();
+    expect(within(stack).getByText("通知 3")).toBeInTheDocument();
+    expect(within(stack).getByText("通知 4")).toBeInTheDocument();
+    expect(within(stack).queryByText("通知 5")).not.toBeInTheDocument();
+  });
+
   it("does not expire loading notifications or focus them on arrival", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();

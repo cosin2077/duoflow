@@ -307,7 +307,7 @@ describe("SidePanelApp paused header state", () => {
     expect(screen.getByText("已暂停", { selector: ".wa-r9-run-state" })).toBeVisible();
   });
 
-  it("shows paused status without a banner, enables from the header, and can undo", async () => {
+  it("shows paused status and a manually dismissible enabled notification", async () => {
     const activeTabSource: ActiveTabSource = {
       follow: vi.fn((cb) => {
         cb({ id: 1, url: "https://example.com" });
@@ -376,15 +376,19 @@ describe("SidePanelApp paused header state", () => {
     );
     expect(await screen.findByText("Web Assist 已开启")).toBeVisible();
     expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    await waitFor(() =>
-      expect(settingsSource.saveAgent).toHaveBeenLastCalledWith(
-        expect.objectContaining({ extensionEnabled: false }),
-      ),
+    const toast = screen.getByText("Web Assist 已开启").closest(".wa-page-toast");
+    expect(toast).not.toBeNull();
+    expect(toast?.querySelector(".wa-page-toast-progress")).toBeNull();
+    expect(toast?.querySelector(".wa-page-toast-action")).toBeNull();
+    expect(
+      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：Web Assist 已开启" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：Web Assist 已开启" }),
     );
-    expect(await screen.findByText("已暂停", { selector: ".wa-page-toast strong" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "恢复 Web Assist" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Web Assist 已开启")).not.toBeInTheDocument());
+    expect(settingsSource.saveAgent).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
   });
 });
 

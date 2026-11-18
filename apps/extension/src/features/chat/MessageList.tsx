@@ -188,7 +188,7 @@ const CollapsibleAssistantContent = memo(
   }) {
     const contentRef = useRef<HTMLDivElement>(null);
     const [long, setLong] = useState(false);
-    const [collapsed, setCollapsed] = useState(message.collapsed ?? true);
+    const [collapsed, setCollapsed] = useState(message.collapsed ?? false);
     const [contentHeight, setContentHeight] = useState(0);
     /** True only while the 220ms max-height transition runs; the cap is released afterwards. */
     const [expanding, setExpanding] = useState(false);
@@ -270,7 +270,7 @@ const CollapsibleAssistantContent = memo(
     }, [streaming, message.content]);
 
     useEffect(() => {
-      setCollapsed(message.collapsed ?? true);
+      setCollapsed(message.collapsed ?? false);
     }, [message.collapsed]);
 
     useEffect(() => () => window.clearTimeout(expandTimer.current), []);

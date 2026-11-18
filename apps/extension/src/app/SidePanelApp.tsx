@@ -875,35 +875,22 @@ export function SidePanelApp({
     pushToast({ ...toast, key: "extension-state" });
   };
 
-  const setExtensionEnabledFromHeader = async (enabled: boolean, showToast = true) => {
+  const setExtensionEnabledFromHeader = async (enabled: boolean) => {
     if (extensionChangeInProgress.current) return false;
     extensionChangeInProgress.current = true;
     try {
       const settings = await settingsSource.load();
       await settingsSource.saveAgent({ ...settings.agent, extensionEnabled: enabled });
       setExtensionEnabled(enabled);
-      if (showToast) {
-        pushExtensionToast(
-          enabled
-            ? {
-                kind: "success",
-                title: "Web Assist 已开启",
-                action: {
-                  label: "撤销",
-                  onClick: async () => {
-                    const paused = await setExtensionEnabledFromHeader(false, false);
-                    if (paused) {
-                      window.setTimeout(
-                        () => pushExtensionToast({ kind: "info", title: "已暂停" }),
-                        0,
-                      );
-                    }
-                  },
-                },
-              }
-            : { kind: "info", title: "已暂停" },
-        );
-      }
+      pushExtensionToast(
+        enabled
+          ? {
+              kind: "success",
+              title: "Web Assist 已开启",
+              persistent: true,
+            }
+          : { kind: "info", title: "已暂停" },
+      );
       return true;
     } catch {
       pushExtensionToast({
