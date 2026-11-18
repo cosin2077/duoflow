@@ -33,7 +33,7 @@ import {
   useState,
 } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
-import { type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
+import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import type { ClipEntry } from "../research/clips";
 import { SidePanelButton } from "../sidepanel/SidePanelUI";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -480,6 +480,9 @@ export function ChatShell({
   const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
     setChatToasts((current) => upsertToast(current, toast));
   }, []);
+  const dismissChatToast = useCallback((key: string) => {
+    setChatToasts((current) => dismissToast(current, key));
+  }, []);
   const exportConversationPayload = async () => {
     if (!activeRunId || !onExportLatestRequest) {
       pushChatToast({ kind: "error", title: "当前会话没有可导出的 LLM 请求" });
@@ -512,6 +515,7 @@ export function ChatShell({
     count: messages.length,
     onCompact,
     onToast: pushChatToast,
+    onDismissToast: dismissChatToast,
   });
   const compacting = compactionFeedback?.status === "pending";
   const [followRequest, setFollowRequest] = useState(0);
@@ -1257,7 +1261,7 @@ export function ChatShell({
         {variant === "sidepanel" ? (
           <ToastViewport
             toasts={chatToasts}
-            onDismiss={(id) => setChatToasts((items) => items.filter((item) => item.id !== id))}
+            onDismiss={dismissChatToast}
             onClear={() => setChatToasts([])}
             placement="sidepanel"
           />
