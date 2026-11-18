@@ -40,7 +40,7 @@ async function bindGuard(page: Page, profile: string): Promise<() => void> {
   };
 }
 
-test("persists templates, opacity, and Mini HUD layout in an isolated extension", async ({
+test("persists templates and Mini HUD layout with opacity controls removed in an isolated extension", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -95,7 +95,10 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   await page.screenshot({ path: testInfo.outputPath("templates.png") });
   check();
   await page.reload();
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const panel = page.getByRole("dialog", { name: "Web Assist 面板" });
+  if (!(await panel.isVisible())) {
+    await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
+  }
   await expect(page.getByRole("button", { name: "检查文档" })).toBeVisible();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(miniHudAnswerPrompt);
   await page.getByRole("button", { name: "发送指令" }).click();
@@ -104,24 +107,13 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   );
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   delete providerServer.agentResponder;
-  await page.getByRole("button", { name: "更多对话操作" }).click();
-  await page.getByRole("menuitem", { name: "打开设置" }).click();
+  await panel.getByRole("button", { name: "打开设置", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "页面设置" });
-  const slider = settings.getByRole("slider", { name: "面板不透明度" });
-  const sliderBox = await slider.boundingBox();
-  if (!sliderBox) throw new Error("opacity slider bounds unavailable");
   check();
-  await page.mouse.click(sliderBox.x + sliderBox.width / 2, sliderBox.y + sliderBox.height / 2);
-  await expect(slider).toHaveValue("60");
-  await expect(page.locator(".wa-page-panel")).toHaveCSS("opacity", "0.6");
-  await expect
-    .poll(
-      async () =>
-        (await extension.rpc<{ agent: { panelOpacity: number } }>("settings.get", {})).agent
-          .panelOpacity,
-    )
-    .toBe(60);
-  await page.screenshot({ path: testInfo.outputPath("opacity.png") });
+  // Panel opacity was retired; the same-page settings must no longer offer it.
+  await expect(settings.getByRole("slider", { name: "面板不透明度" })).toHaveCount(0);
+  await expect(page.locator(".wa-page-panel")).toHaveCSS("opacity", "1");
+  await page.screenshot({ path: testInfo.outputPath("settings-no-opacity.png") });
   check();
   await settings.getByRole("button", { name: "迷你助手", exact: true }).click();
   await expect

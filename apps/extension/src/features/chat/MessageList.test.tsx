@@ -8,7 +8,7 @@ import { MessageList } from "./MessageList";
 
 afterEach(cleanup);
 
-function message(role: "user" | "assistant", content: string) {
+function message(role: "user" | "assistant" | "system", content: string) {
   return CanonicalMessageSchema.parse({
     id: createId("message"),
     conversationId: createId("conversation"),
@@ -296,5 +296,192 @@ describe("message list actions", () => {
     );
     await userEvent.setup().click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]!);
     expect(screen.getByText("保存后将丢弃这条之后的 3 条消息并重新生成")).toBeInTheDocument();
+  });
+});
+
+describe("reply-level actions", () => {
+  function parseStep(
+    role: "user" | "assistant" | "system",
+    content: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    return CanonicalMessageSchema.parse({
+      ...message(role, content),
+      ...extra,
+    });
+  }
+
+  it("renders one speaker and one action bar per reply, anchored after the last step", () => {
+    const user1 = message("user", "帮我查询");
+    const round1 = parseStep("assistant", "", {
+      reasoning: "先想想",
+      toolCalls: [{ id: "t1", name: "search", arguments: {} }],
+    });
+    const round2 = parseStep("assistant", "最终答案", { runOutcome: "success" });
+    const view = renderList([user1, round1, round2], { onFork: vi.fn(), onSpeak: vi.fn() });
+
+    const items = [...view.container.querySelectorAll(".wa-message")];
+    expect(items.map((item) => item.className)).toEqual([
+      "wa-message wa-message-user",
+      expect.stringContaining("wa-message-assistant"),
+      expect.stringContaining("wa-message-assistant"),
+    ]);
+    const speakers = view.container.querySelectorAll(".wa-message-speaker");
+    expect(speakers).toHaveLength(1);
+    expect(speakers[0]).toHaveTextContent("Agent");
+    expect(speakers[0]!.closest(".wa-message")).toBe(items[1]);
+    const replyBars = view.container.querySelectorAll(".wa-message-assistant .wa-message-actions");
+    expect(replyBars).toHaveLength(1);
+    expect(replyBars[0]!.closest(".wa-message")).toBe(items[2]);
+  });
+
+  it("copies the whole reply text from the reply-level bar", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const round1 = parseStep("assistant", "第一段");
+      const round2 = parseStep("assistant", "最终答案", { runOutcome: "success" });
+      const view = renderList([message("user", "问一下"), round1, round2]);
+      const replyBar = view.container.querySelector<HTMLElement>(
+        ".wa-message-assistant .wa-message-actions",
+      )!;
+      // userEvent 的指针序列在该按钮上不触发 onClick（同 bar 的 regenerate/speak 可以）；
+      // fireEvent 直接触发 click，且已被同流程探针验证能到达 clipboard mock。
+      fireEvent.click(within(replyBar).getByRole("button", { name: "复制这条消息" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("第一段\n\n最终答案"));
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
+  });
+
+  it("keeps the reply bar after a trace/error-only trailing step and copies the whole reply", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const round1 = parseStep("assistant", "先查一下", {
+        toolCalls: [{ id: "t1", name: "search", arguments: {} }],
+      });
+      const round2 = parseStep("assistant", "", { runOutcome: "error", traceError: "上游限流" });
+      const view = renderList([message("user", "问一下"), round1, round2]);
+      const replyBar = view.container.querySelector<HTMLElement>(
+        ".wa-message-assistant .wa-message-actions",
+      )!;
+      const items = [...view.container.querySelectorAll(".wa-message-assistant")];
+      expect(replyBar.closest(".wa-message")).toBe(items[1]);
+      fireEvent.click(within(replyBar).getByRole("button", { name: "复制这条消息" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("先查一下"));
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
+  });
+
+  it("does not merge independent replies across a terminal runOutcome marker", () => {
+    const a = parseStep("assistant", "回复A", { runOutcome: "success" });
+    const b = parseStep("assistant", "回复B", { runOutcome: "success" });
+    const view = renderList([message("user", "问一句"), a, b], {
+      onFork: vi.fn(),
+      onSpeak: vi.fn(),
+    });
+    const items = [...view.container.querySelectorAll(".wa-message-assistant")];
+    const speakers = view.container.querySelectorAll(".wa-message-speaker");
+    expect(speakers).toHaveLength(2);
+    expect(speakers[0]!.closest(".wa-message")).toBe(items[0]);
+    expect(speakers[1]!.closest(".wa-message")).toBe(items[1]);
+    const replyBars = view.container.querySelectorAll(".wa-message-assistant .wa-message-actions");
+    expect(replyBars).toHaveLength(2);
+    expect(replyBars[0]!.closest(".wa-message")).toBe(items[0]);
+    expect(replyBars[1]!.closest(".wa-message")).toBe(items[1]);
+  });
+
+  it("keeps the active reply intact across a background-tab outcome", () => {
+    const round1 = parseStep("assistant", "", {
+      toolCalls: [{ id: "t1", name: "search", arguments: {} }],
+    });
+    const background = parseStep("user", "后台任务已产出", { kind: "background-tab-outcome" });
+    const round2 = parseStep("assistant", "继续的结论");
+    const view = renderList([message("user", "问一句"), round1, background, round2]);
+    const speakers = view.container.querySelectorAll(".wa-message-speaker");
+    expect(speakers).toHaveLength(1);
+    expect(speakers[0]!.closest(".wa-message")).toBe(
+      view.container.querySelectorAll(".wa-message-assistant")[0],
+    );
+    const replyBars = view.container.querySelectorAll(".wa-message-assistant .wa-message-actions");
+    expect(replyBars).toHaveLength(1);
+    expect(replyBars[0]!.closest(".wa-message")).toBe(
+      view.container.querySelectorAll(".wa-message-assistant")[1],
+    );
+  });
+
+  it("keeps the active reply intact across an interleaved notice", () => {
+    const round1 = parseStep("assistant", "", {
+      toolCalls: [{ id: "notice-round", name: "write_file", arguments: {} }],
+    });
+    const notice = parseStep("system", "上一轮输出预算耗尽，请继续", {
+      kind: "notice",
+      noticeLevel: "warn",
+    });
+    const round2 = parseStep("assistant", "续写的内容");
+    const view = renderList([message("user", "问一句"), round1, notice, round2]);
+    const speakers = view.container.querySelectorAll(".wa-message-speaker");
+    expect(speakers).toHaveLength(1);
+    const replyBars = view.container.querySelectorAll(".wa-message-assistant .wa-message-actions");
+    expect(replyBars).toHaveLength(1);
+    expect(replyBars[0]!.closest(".wa-message")).toBe(
+      view.container.querySelectorAll(".wa-message-assistant")[1],
+    );
+  });
+
+  it("keeps the Agent speaker on a trace-only reply without an action bar", () => {
+    const traceOnly = parseStep("assistant", "", { reasoning: "思考过程" });
+    const view = renderList([traceOnly]);
+    expect(view.container.querySelectorAll(".wa-message-speaker")).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: "消息操作" })).not.toBeInTheDocument();
+  });
+
+  it("regenerate and fork from the reply bar target the reply anchor", async () => {
+    const onRegenerate = vi.fn(async () => true);
+    const onFork = vi.fn();
+    const round1 = parseStep("assistant", "第一段");
+    const round2 = parseStep("assistant", "最终答案", { runOutcome: "success" });
+    const view = renderList([message("user", "问一下"), round1, round2], {
+      onRegenerate,
+      onFork,
+    });
+    const replyBar = view.container.querySelector<HTMLElement>(
+      ".wa-message-assistant .wa-message-actions",
+    )!;
+    const user = userEvent.setup();
+    await user.click(within(replyBar).getByRole("button", { name: "重新生成这条回复" }));
+    expect(onRegenerate).toHaveBeenCalledExactlyOnceWith(round2);
+    await user.click(within(replyBar).getByRole("button", { name: "从这条消息分叉" }));
+    expect(onFork).toHaveBeenCalledExactlyOnceWith(round2);
+  });
+
+  it("speaks the whole reply text from the reply bar", async () => {
+    const onSpeak = vi.fn();
+    const round1 = parseStep("assistant", "先查一下", {
+      toolCalls: [{ id: "t1", name: "search", arguments: {} }],
+    });
+    const round2 = parseStep("assistant", "", { runOutcome: "error", traceError: "上游限流" });
+    renderList([message("user", "问一下"), round1, round2], { onSpeak });
+    await userEvent.setup().click(screen.getByRole("button", { name: "朗读这条消息" }));
+    expect(onSpeak).toHaveBeenCalledExactlyOnceWith({
+      ...round2,
+      content: "先查一下",
+    });
   });
 });

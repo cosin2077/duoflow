@@ -631,39 +631,6 @@
   gap: 8px;
 }
 
-.wa-settings-options .wa-settings-section > .wa-settings-opacity {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 42%);
-  align-items: center;
-  gap: 8px 24px;
-  margin: 0;
-  border-bottom: 1px solid var(--wa-settings-line);
-  padding: 14px 8px;
-}
-
-.wa-settings-options .wa-settings-opacity > span,
-.wa-settings-options .wa-settings-opacity > small {
-  grid-column: 1;
-}
-
-.wa-settings-options .wa-settings-opacity > span {
-  grid-row: 1;
-  color: var(--wa-settings-text);
-  font-size: 14px;
-}
-
-.wa-settings-options .wa-settings-opacity > input {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: 100%;
-}
-
-.wa-settings-options .wa-settings-opacity > small {
-  grid-row: 2;
-  color: var(--wa-settings-muted);
-  font-size: 14px;
-}
-
 .wa-settings-options .wa-page-toasts {
   right: 16px;
   bottom: 16px;
@@ -931,46 +898,6 @@
   white-space: nowrap;
 }
 
-.wa-settings-options .wa-settings-opacity input[type="range"] {
-  height: 1.25rem;
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-.wa-settings-options .wa-settings-opacity input[type="range"]::-webkit-slider-runnable-track {
-  height: 0.3rem;
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-line-strong);
-}
-
-.wa-settings-options .wa-settings-opacity input[type="range"]::-webkit-slider-thumb {
-  width: 1rem;
-  height: 1rem;
-  margin-top: -0.35rem;
-  border: 2px solid var(--wa-paper);
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-accent);
-  box-shadow: var(--wa-shadow-sm);
-  appearance: none;
-}
-
-.wa-settings-options .wa-settings-opacity input[type="range"]::-moz-range-track {
-  height: 0.3rem;
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-line-strong);
-}
-
-.wa-settings-options .wa-settings-opacity input[type="range"]::-moz-range-thumb {
-  width: 0.75rem;
-  height: 0.75rem;
-  border: 2px solid var(--wa-paper);
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-accent);
-  box-shadow: var(--wa-shadow-sm);
-}
-
 .wa-settings-options .wa-site-toggle:disabled {
   display: none;
 }
@@ -1050,8 +977,7 @@
     column-gap: 12px;
   }
 
-  .wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
-  .wa-settings-options .wa-settings-section > .wa-settings-opacity {
+  .wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset {
     grid-template-columns: minmax(0, 1fr) minmax(112px, 42%);
     column-gap: 12px;
   }
@@ -1249,8 +1175,7 @@
 .wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
 .wa-settings-options [data-settings-section="shortcuts"] .wa-shortcut-check-row,
 .wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
-.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
-.wa-settings-options .wa-settings-section > .wa-settings-opacity {
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset {
   box-sizing: border-box;
   min-width: 0;
   border-bottom: 1px solid var(--wa-line-subtle);
@@ -1265,8 +1190,7 @@
   > div:not(.wa-r11-quick),
 .wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
 .wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
-.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
-.wa-settings-options .wa-settings-section > .wa-settings-opacity {
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
@@ -1275,8 +1199,7 @@
 .wa-settings-options .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
 .wa-settings-options .wa-settings-section .wa-capability-mode > span:first-child,
 .wa-settings-options .wa-settings-section .wa-set-field > .wa-set-field-head,
-.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset > legend,
-.wa-settings-options .wa-settings-section .wa-settings-opacity > span {
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset > legend {
   grid-column: 1;
   grid-row: 1;
   align-self: start;
@@ -1291,8 +1214,7 @@
 .wa-settings-options
   .wa-settings-section
   .wa-set-field
-  > :is(small, [role="alert"], .wa-set-field-error),
-.wa-settings-options .wa-settings-section .wa-settings-opacity > small {
+  > :is(small, [role="alert"], .wa-set-field-error) {
   grid-column: 1;
   grid-row: 2;
   align-self: start;
@@ -3046,8 +2968,7 @@
   .wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
   .wa-settings-options [data-settings-section="shortcuts"] .wa-shortcut-check-row,
   .wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
-  .wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
-  .wa-settings-options .wa-settings-section > .wa-settings-opacity {
+  .wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 7px;
   }

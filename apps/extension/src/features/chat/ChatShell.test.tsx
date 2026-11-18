@@ -3959,7 +3959,10 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
     />,
   );
   expect(screen.getByRole("heading").textContent).toBe("页面摘要这是测试");
-  expect(container.querySelector(".wa-chat-mark")).toBeNull();
+  expect(container.querySelector('.wa-chat-mark[aria-hidden="true"] img')).toHaveAttribute(
+    "width",
+    "24",
+  );
   expect(screen.queryByRole("button", { name: "最大化对话面板" })).toBeNull();
   expect(screen.queryByRole("button", { name: "关闭 Web Assist" })).toBeNull();
   expect(screen.queryByRole("button", { name: "打开设置" })).toBeNull();

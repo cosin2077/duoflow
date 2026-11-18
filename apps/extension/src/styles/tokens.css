@@ -1854,6 +1854,13 @@
 .wa-chat-composer-slot {
   padding: 8px 12px 12px;
 }
+/* Keep the scroll boundary visible above the fixed composer without boxing in the welcome view. */
+.wa-chat-shell > .wa-message-scroll-wrap:has(.wa-message) {
+  border-bottom: 1px solid var(--wa-line-strong);
+}
+.wa-chat-shell.is-sidepanel:has(> .wa-message-scroll-wrap .wa-message) > .wa-chat-composer-slot {
+  background: var(--wa-paper-raised);
+}
 .wa-composer {
   gap: 0;
   padding: 0;
@@ -5154,7 +5161,6 @@ mark.wa-research-text.is-pending {
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
     /* The sheet owns vertical gestures on its own surface. */
     touch-action: none;
-    will-change: transform;
   }
   /* Sheet height is driven by the drag gesture; while dragging, geometry must not lag the finger. */
   .wa-page-panel[data-sheet-dragging] {
@@ -6302,10 +6308,12 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     line-height: 1.45;
   }
   .wa-page-root .wa-composer-toolbar {
+    --wa-page-composer-touch-target: 44px;
     height: 44px;
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
   .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-composer-page-context,
   .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-page-root .wa-composer-card .wa-composer-stop,
   .wa-page-root .wa-composer-card .wa-send-button {
@@ -7234,7 +7242,7 @@ summary[data-tip]:hover::after,
 summary[data-tip]:focus-visible::after {
   position: absolute;
   top: calc(100% + 4px);
-  left: 50%;
+  left: var(--wa-tip-left, 50%);
   z-index: var(--wa-z-overlay);
   padding: 2px var(--wa-sm);
   border-radius: var(--wa-radius-xs);
@@ -7244,7 +7252,7 @@ summary[data-tip]:focus-visible::after {
   font-size: var(--wa-font-2xs);
   line-height: 1.4;
   pointer-events: none;
-  transform: translateX(-50%);
+  transform: translateX(var(--wa-tip-shift, -50%));
   white-space: nowrap;
 }
 [data-tip][data-tip-placement="top"]:is(button, label, summary):hover::after,
@@ -7808,17 +7816,6 @@ summary[data-tip]:focus-visible::after {
     background: rgb(5 6 12 / 55%);
   }
 }
-.wa-settings-opacity {
-  display: grid;
-  gap: var(--wa-sm);
-  margin: var(--wa-md) 0;
-}
-.wa-settings-opacity input {
-  width: 100%;
-}
-.wa-settings-opacity small {
-  color: var(--wa-ink-soft);
-}
 /* Wrap complete chips; many rows scroll vertically without hiding a chip's remove action. */
 .wa-attachment-tray {
   display: flex;
@@ -7977,20 +7974,11 @@ summary[data-tip]:focus-visible::after {
   box-shadow: var(--wa-toast-shadow);
 }
 
-/* Tooltip positions are measured against the viewport by ui-root.ts. */
-button[data-tip]:hover::after,
-button[data-tip]:focus-visible::after,
-label[data-tip]:hover::after,
-label[data-tip]:focus-visible::after,
-summary[data-tip]:hover::after,
-summary[data-tip]:focus-visible::after {
-  left: var(--wa-tip-left, 50%);
-  transform: none;
-}
-.wa-message-actions button[data-tip]:is(:hover, :focus-visible)::after {
+/* Keep an anchored fallback until the UI root has measured the trigger. */
+.wa-message-actions button[data-tip-viewport-positioned]:is(:hover, :focus-visible)::after {
   position: fixed;
-  top: var(--wa-tip-viewport-top, 0px);
-  left: var(--wa-tip-viewport-left, 0px);
+  top: var(--wa-tip-viewport-top);
+  left: var(--wa-tip-viewport-left);
   bottom: auto;
 }
 /* The composer sits directly above the send hint, so a downward tip would cover it. The upward

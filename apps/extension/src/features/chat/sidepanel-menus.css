@@ -29,11 +29,6 @@
 .wa-sidepanel-more > button:focus {
   background: var(--wa-fill);
 }
-.wa-sidepanel-more > button[aria-label="更多操作"] {
-  height: 22px;
-  min-height: 22px;
-  font-size: var(--wa-font-xs);
-}
 .wa-chat-shell.is-sidepanel .wa-more-button[aria-expanded="true"] {
   background: var(--wa-fill);
   color: var(--wa-ink);

@@ -693,7 +693,6 @@ export function PageAgentApp({
     }
   });
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
-  const [panelOpacity, setPanelOpacity] = useState(100);
   const [miniPosition, setMiniPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [miniAnswerExpanded, setMiniAnswerExpanded] = useState(true);
   const miniPositionSave = useRef({ sequence: 0, pending: false });
@@ -1072,7 +1071,6 @@ export function PageAgentApp({
       setProviderConfigured(readiness.providerConfigured);
       setInheritedExecutionMode(readiness.executionMode);
       if (readiness.starterTemplates) setStarterTemplates(readiness.starterTemplates);
-      setPanelOpacity(readiness.panelOpacity ?? 100);
       if (!miniExpandedSave.current.pending)
         setMiniAnswerExpanded(readiness.miniAnswerExpanded ?? true);
       if (!miniPositionSave.current.pending) {
@@ -4455,7 +4453,6 @@ export function PageAgentApp({
                     height: maximizedViewport.height,
                   });
                   return {
-                    opacity: panelOpacity / 100,
                     left: `calc(${maximizedViewport.x}px + var(--wa-page-inset))`,
                     top: `calc(${maximizedViewport.y}px + var(--wa-page-inset))`,
                     width: wide.width,
@@ -4466,14 +4463,12 @@ export function PageAgentApp({
                 })()
               : window.innerWidth > 480
                 ? {
-                    opacity: panelOpacity / 100,
                     left: panel.x,
                     top: panel.y,
                     width: panel.width,
                     height: panel.height,
                   }
                 : {
-                    opacity: panelOpacity / 100,
                     top: 0,
                     right: 0,
                     bottom: 0,
@@ -5851,7 +5846,6 @@ export function PageAgentApp({
       {settingsOpen && publicSettingsSource ? (
         <SettingsShell
           source={publicSettingsSource}
-          onOpacityPreview={setPanelOpacity}
           trigger={settingsTrigger.current}
           onClose={() => {
             setSettingsOpen(false);

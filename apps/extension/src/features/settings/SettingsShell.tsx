@@ -62,19 +62,16 @@ export function SettingsShell({
   onOpenTrustedSettings,
   trigger,
   onDismissPage,
-  onOpacityPreview,
 }: {
   source?: PublicSettingsSource;
   onClose(): void;
   onOpenTrustedSettings?: () => void | Promise<void>;
   trigger?: HTMLElement | null;
   onDismissPage?: () => void;
-  onOpacityPreview?: (value: number) => void;
 }) {
   const uiRoot = useUiRoot();
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [settings, setSettings] = useState<PublicSettingsSnapshot>();
-  const [opacityPreview, setOpacityPreview] = useState<number>();
   const [loadError, setLoadError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
   const [trustedSettingsError, setTrustedSettingsError] = useState<string>();
@@ -112,7 +109,6 @@ export function SettingsShell({
         }
         confirmedSettings.current = next;
         currentSettings.current = next;
-        setOpacityPreview(next.agent.panelOpacity);
         setSettings(next);
       })
       .catch(() => {
@@ -196,10 +192,6 @@ export function SettingsShell({
           const optimistic = applyPendingPatches(next, pendingPatches.current);
           currentSettings.current = optimistic;
           setSettings(optimistic);
-          if (nextPatch.agent?.panelOpacity !== undefined) {
-            setOpacityPreview(optimistic.agent.panelOpacity);
-            onOpacityPreview?.(optimistic.agent.panelOpacity);
-          }
           if (pendingPatches.current.length > 0) {
             setSaveState("saving");
             runNext();
@@ -229,8 +221,6 @@ export function SettingsShell({
             const optimistic = applyPendingPatches(confirmed, pendingPatches.current);
             currentSettings.current = optimistic;
             setSettings(optimistic);
-            setOpacityPreview(optimistic.agent.panelOpacity);
-            onOpacityPreview?.(optimistic.agent.panelOpacity);
           }
           setSaveState("error");
           setSaveError(SAVE_ERROR);
@@ -238,7 +228,7 @@ export function SettingsShell({
     };
 
     runNext();
-  }, [source, onOpacityPreview]);
+  }, [source]);
 
   const patch = (nextPatch: PublicSettingsPatch) => {
     const previous = currentSettings.current;
@@ -384,46 +374,6 @@ export function SettingsShell({
                   ))}
                   {settings.agent.uiMode === "mini" ? <span>所有网页都改用这种界面</span> : null}
                 </fieldset>
-                <label className="wa-settings-opacity">
-                  <span>面板不透明度：{opacityPreview ?? settings.agent.panelOpacity}%</span>
-                  <input
-                    type="range"
-                    min="20"
-                    max="100"
-                    step="5"
-                    aria-label="面板不透明度"
-                    value={opacityPreview ?? settings.agent.panelOpacity}
-                    onChange={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      setOpacityPreview(value);
-                      onOpacityPreview?.(value);
-                    }}
-                    onPointerUp={(event) =>
-                      patch({ agent: { panelOpacity: Number(event.currentTarget.value) } })
-                    }
-                    onKeyUp={(event) => {
-                      if (
-                        [
-                          "ArrowLeft",
-                          "ArrowRight",
-                          "ArrowUp",
-                          "ArrowDown",
-                          "Home",
-                          "End",
-                          "PageUp",
-                          "PageDown",
-                        ].includes(event.key)
-                      )
-                        patch({ agent: { panelOpacity: Number(event.currentTarget.value) } });
-                    }}
-                    onBlur={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      if (value !== currentSettings.current?.agent.panelOpacity)
-                        patch({ agent: { panelOpacity: value } });
-                    }}
-                  />
-                  <small>仅对完整面板生效，拖动时实时预览。</small>
-                </label>
                 <label className="wa-settings-shell-field" htmlFor="wa-shell-running-send-mode">
                   <span>运行中发送消息</span>
                   <Select

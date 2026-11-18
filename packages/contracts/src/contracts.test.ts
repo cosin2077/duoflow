@@ -810,7 +810,7 @@ describe("shared contracts", () => {
       showUsageStats: false,
     });
     expect(settings.shortcuts).toMatchObject({
-      panel: "a",
+      panel: "x",
       translate: "alt+t",
       highlight: "alt+y",
       note: "alt+n",
@@ -844,7 +844,6 @@ describe("shared contracts", () => {
       historyDisplayMode: "context",
       runningSendMode: "queue",
       uiMode: "full",
-      panelOpacity: 100,
       miniAnswerExpanded: true,
       miniHudOpen: true,
       starterTemplates: [
@@ -992,10 +991,34 @@ describe("shared contracts", () => {
     ).toBe(false);
   });
 
+  it("retires panelOpacity on read while keeping the rest of the saved agent settings", () => {
+    const legacy = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      agent: {
+        panelOpacity: 60,
+        uiMode: "mini",
+        autoSteeringMax: 9,
+        settingsDensity: "compact",
+      },
+    });
+
+    expect(legacy.agent).not.toHaveProperty("panelOpacity");
+    expect(legacy.agent.uiMode).toBe("mini");
+    expect(legacy.agent.autoSteeringMax).toBe(9);
+    expect(legacy.agent.settingsDensity).toBe("compact");
+    // Only the retired key is tolerated; other unknown agent fields still fail closed.
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        providers: { profiles: [] },
+        agent: { panelOpacity: 60, unknownAgentField: true },
+      }).success,
+    ).toBe(false);
+  });
+
   it("uses the same canonical shortcut defaults for standalone domain parsing", () => {
     expect(ShortcutSettingsSchema.parse({})).toMatchObject({
       maximizePanel: "alt+shift+m",
-      panel: "a",
+      panel: "x",
       translate: "alt+t",
       highlight: "alt+y",
       note: "alt+n",

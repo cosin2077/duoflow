@@ -379,8 +379,10 @@
   width: calc(100% - 10px);
   height: calc(100% - 10px);
 }
-.wa-chat-shell .wa-composer.is-active .wa-composer-hint[hidden] {
-  display: none;
+/* Reserve the shortcut row so switching to Stop does not move the input card. */
+.wa-chat-shell .wa-composer .wa-composer-hint[hidden] {
+  display: block;
+  visibility: hidden;
 }
 .wa-r11-queue-mode {
   display: inline-flex;
@@ -763,7 +765,7 @@
   height: var(--wa-size-tool);
   min-height: var(--wa-size-tool);
 }
-.wa-page-root .wa-composer-card .wa-send-button {
+.wa-page-root .wa-composer-card :is(.wa-send-button, .wa-composer-stop) {
   width: var(--wa-2xl);
   min-width: var(--wa-2xl);
   max-width: var(--wa-2xl);
@@ -1031,14 +1033,6 @@
 .wa-page-root .wa-composer-actions {
   gap: calc(var(--wa-xs) / 2);
 }
-.wa-page-root .wa-composer-toolbar {
-  column-gap: calc(var(--wa-xs) / 2);
-}
-.wa-root.wa-page-root .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
-  width: 32px;
-  min-width: 32px;
-  max-width: 32px;
-}
 .wa-page-root .wa-composer-card .wa-attach-button,
 .wa-page-root .wa-composer-card .wa-deep-research-toggle {
   width: var(--wa-size-tool);
@@ -1072,58 +1066,11 @@
 .wa-page-root .wa-composer-card .wa-r9-permission-label {
   flex: none;
 }
-.wa-page-root .wa-composer.is-active .wa-composer-toolbar {
-  container: running-toolbar / inline-size;
-  flex-wrap: nowrap;
-  gap: 2px;
-  height: 44px;
-}
-/* The idle page composer is measured as a container so narrow panels degrade by label instead of
-   dropping controls: below 341px attach, research, permission and send all stay, icon-only. */
-.wa-page-root .wa-composer:not(.is-active) .wa-composer-toolbar {
-  container: idle-toolbar / inline-size;
-}
-@container running-toolbar (max-width: 292px) {
-  .wa-page-root .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle {
-    display: none;
-  }
-}
-.wa-page-root .wa-composer.is-active .wa-composer-actions {
-  flex: none;
-  gap: 2px;
-}
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-attach-button,
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle,
-.wa-root.wa-page-root
-  .wa-composer.is-active
-  .wa-composer-card
-  .wa-permission-control
-  .wa-more-button,
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-composer-stop,
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-send-button {
-  box-sizing: border-box;
-  flex: none;
-  width: 44px;
-  min-width: 44px;
-  max-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  padding: 0;
-}
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-r9-tool-label,
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-card .wa-r9-permission-label {
-  display: none;
-}
-.wa-page-root .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle {
-  justify-content: center;
-}
-.wa-page-root .wa-composer.is-active .wa-composer-card .wa-permission-control .wa-more-button {
-  justify-content: center;
-  gap: 0;
-}
-.wa-root.wa-page-root .wa-composer.is-active .wa-composer-toolbar-spacer {
-  flex: 1 1 0;
+/* The toolbar measures available width the same way before and during a run. */
+.wa-page-root .wa-composer-toolbar {
+  container: page-composer-toolbar / inline-size;
+  min-height: var(--wa-page-composer-touch-target, 34px);
+  height: auto;
 }
 .wa-page-root .wa-composer.is-active .wa-send-mode {
   flex: none;
@@ -1175,44 +1122,6 @@
   }
   .wa-page-root .wa-composer.is-active .wa-send-mode-visual {
     padding-inline: 0;
-  }
-}
-@container running-toolbar (min-width: 328px) {
-  .wa-page-root
-    .wa-composer.is-active
-    .wa-composer-toolbar:not(:has(.wa-send-button))
-    .wa-r9-permission-label {
-    display: inline;
-  }
-  .wa-page-root
-    .wa-composer.is-active
-    .wa-composer-toolbar:not(:has(.wa-send-button))
-    .wa-permission-control
-    .wa-more-button {
-    width: auto;
-    min-width: 44px;
-    max-width: none;
-    padding-inline: 4px;
-    gap: 4px;
-  }
-}
-@container running-toolbar (min-width: 372px) {
-  .wa-page-root
-    .wa-composer.is-active
-    .wa-composer-toolbar:has(.wa-send-button)
-    .wa-r9-permission-label {
-    display: inline;
-  }
-  .wa-page-root
-    .wa-composer.is-active
-    .wa-composer-toolbar:has(.wa-send-button)
-    .wa-permission-control
-    .wa-more-button {
-    width: auto;
-    min-width: 44px;
-    max-width: none;
-    padding-inline: 4px;
-    gap: 4px;
   }
 }
 @media (max-width: 399px) {
@@ -1282,10 +1191,10 @@
   }
 }
 
-/* Narrow idle toolbars switch every text control to its 44px icon so nothing is clipped and no
+/* Narrow page toolbars switch every text control to its 44px icon so nothing is clipped and no
    label paints over its neighbour. The container is the toolbar itself, so a narrow panel inside a
    wide window behaves exactly like a narrow window. */
-@container idle-toolbar (max-width: 340px) {
+@container page-composer-toolbar (max-width: 340px) {
   .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-tool-label,
   .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-permission-label,
   .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-chevron {
@@ -1305,7 +1214,7 @@
 }
 /* With room for the label the toggle must size to its text. A fixed 28-32px box made the 48px
    「深度调研」label overflow on both sides and paint over attach and the permission control. */
-@container idle-toolbar (min-width: 341px) {
+@container page-composer-toolbar (min-width: 341px) {
   .wa-root.wa-page-root .wa-composer-toolbar:not([data-research-compact]) .wa-deep-research-toggle {
     width: auto;
     min-width: 0;
@@ -1444,44 +1353,6 @@
   font-size: 13px;
   line-height: 1.5;
 }
-.wa-page-panel
-  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-  .wa-chat-composer-slot {
-  width: min(calc(100% - 48px), 732px);
-  padding: 0 0 16px;
-}
-.wa-page-panel
-  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-  .wa-composer-card {
-  gap: 0;
-  padding: 18px 18px 11px;
-  border-color: var(--wa-line-strong);
-  border-radius: 18px;
-  background: var(--wa-paper-raised);
-  box-shadow:
-    0 10px 24px rgb(31 45 80 / 0.07),
-    0 2px 6px rgb(31 45 80 / 0.04);
-}
-.wa-page-panel
-  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-  .wa-composer-card
-  textarea {
-  min-height: 50px;
-  font-size: 15px;
-  line-height: 1.5;
-}
-.wa-page-panel
-  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-  .wa-composer-toolbar {
-  height: 42px;
-  margin-top: 7px;
-}
-.wa-page-panel
-  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-  .wa-composer-hint {
-  margin-top: 10px;
-  text-align: center;
-}
 @container (min-width: 700px) {
   .wa-page-panel
     .wa-chat-shell:not(.is-sidepanel)
@@ -1533,17 +1404,7 @@
     min-height: 66px;
     padding: 10px 12px;
   }
-  .wa-page-panel
-    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-    .wa-chat-composer-slot {
-    width: calc(100% - 32px);
-  }
-  .wa-page-panel
-    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
-    .wa-composer-card {
-    padding-inline: 12px;
-  }
-  .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-composer {
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-composer {
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
   }
@@ -1623,18 +1484,18 @@
 }
 
 /* One quiet composer surface across page and side panel. */
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card {
+.wa-chat-shell .wa-composer .wa-composer-card {
   border-color: #dbe3ef;
   border-radius: 16px;
   box-shadow: 0 5px 14px rgb(31 45 80 / 0.07);
 }
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card:focus-within {
+.wa-chat-shell .wa-composer .wa-composer-card:focus-within {
   border-color: #b8c9e6;
   box-shadow:
     0 5px 14px rgb(31 45 80 / 0.07),
     0 0 0 2px rgb(81 119 204 / 0.08);
 }
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar {
+.wa-chat-shell .wa-composer .wa-composer-toolbar {
   gap: 8px;
 }
 /* One pill surface for the composer's secondary controls, in idle and while a run is active.
@@ -1672,11 +1533,7 @@
 .wa-chat-shell .wa-composer-page-context > svg {
   flex: none;
 }
-.wa-root.wa-page-root
-  .wa-chat-shell
-  .wa-composer:not(.is-active)
-  .wa-composer-card
-  .wa-attach-button {
+.wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button {
   width: 34px;
   min-width: 34px;
   max-width: 34px;
@@ -1685,7 +1542,7 @@
 }
 .wa-root.wa-page-root
   .wa-chat-shell
-  .wa-composer:not(.is-active)
+  .wa-composer
   .wa-composer-card
   .wa-permission-control
   .wa-more-button {
@@ -1697,12 +1554,8 @@
   gap: 5px;
   padding-inline: 10px;
 }
-.wa-root.wa-page-root
-  .wa-chat-shell
-  .wa-composer:not(.is-active)
-  .wa-composer-card
-  .wa-r9-permission-label,
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-chevron {
+.wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-permission-label,
+.wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-chevron {
   display: inline;
 }
 .wa-root.wa-page-root
@@ -1725,7 +1578,7 @@
 .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-hint {
   color: #8b9bb4;
 }
-@container idle-toolbar (max-width: 355px) {
+@container page-composer-toolbar (max-width: 355px) {
   .wa-root.wa-page-root .wa-chat-shell .wa-composer-page-context > span {
     display: none;
   }
@@ -1735,40 +1588,28 @@
     justify-content: center;
     padding: 0;
   }
-  .wa-root.wa-page-root
-    .wa-chat-shell
-    .wa-composer:not(.is-active)
-    .wa-composer-card
-    .wa-r9-permission-label,
-  .wa-root.wa-page-root
-    .wa-chat-shell
-    .wa-composer:not(.is-active)
-    .wa-composer-card
-    .wa-r9-chevron {
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-permission-label,
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-chevron {
     display: none;
   }
   .wa-root.wa-page-root
     .wa-chat-shell
-    .wa-composer:not(.is-active)
+    .wa-composer
     .wa-composer-card
     .wa-permission-control
     .wa-more-button {
-    width: 34px;
-    min-width: 34px;
-    max-width: 34px;
+    width: var(--wa-page-composer-touch-target, 34px);
+    min-width: var(--wa-page-composer-touch-target, 34px);
+    max-width: var(--wa-page-composer-touch-target, 34px);
     padding: 0;
   }
 }
 @media (prefers-color-scheme: dark) {
-  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card {
+  .wa-chat-shell .wa-composer .wa-composer-card {
     border-color: var(--wa-line);
   }
-  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
-  .wa-chat-shell
-    .wa-composer:not(.is-active)
-    .wa-composer-card
-    .wa-permission-control
-    .wa-more-button,
+  .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button,
+  .wa-chat-shell .wa-composer .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-chat-shell .wa-composer-page-context {
     border-color: var(--wa-line);
     background: var(--wa-paper-muted);
@@ -1854,19 +1695,20 @@
 /* A browser viewport smaller than the panel minimum still needs a usable input. */
 @media (max-height: 380px) {
   @container (max-width: 520px) {
-    .wa-chat-shell.has-compact-starters .wa-composer-hint,
+    .wa-chat-shell .wa-composer .wa-composer-hint,
+    .wa-chat-shell .wa-composer .wa-composer-hint[hidden],
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-hint-compact,
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-heading {
       display: none;
     }
-    .wa-chat-shell.has-compact-starters .wa-chat-composer-slot {
+    .wa-chat-shell .wa-chat-composer-slot {
       padding-bottom: 4px;
     }
-    .wa-chat-shell.has-compact-starters .wa-composer-card {
+    .wa-chat-shell .wa-composer-card {
       padding-top: 10px;
       padding-bottom: 7px;
     }
-    .wa-chat-shell.has-compact-starters .wa-composer-card textarea {
+    .wa-chat-shell .wa-composer-card textarea {
       min-height: 32px;
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state {

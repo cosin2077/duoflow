@@ -107,7 +107,6 @@ export const AgentBehaviorSettingsSchema = z
     historyDisplayMode: z.enum(["context", "full"]).default("context"),
     runningSendMode: z.enum(["queue", "steer"]).default("queue"),
     uiMode: z.enum(["full", "mini"]).default("full"),
-    panelOpacity: z.number().finite().min(20).max(100).default(100),
     miniAnswerExpanded: z.boolean().default(true),
     miniHudOpen: z.boolean().default(true),
     starterTemplates: StarterTemplatesSchema.default(() =>
@@ -123,9 +122,29 @@ export const AgentBehaviorSettingsSchema = z
   })
   .strict();
 
+const RETIRED_AGENT_KEYS = ["panelOpacity"] as const;
+
+function withoutRetiredAgentKeys(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = { ...(value as Record<string, unknown>) };
+  for (const key of RETIRED_AGENT_KEYS) delete record[key];
+  return record;
+}
+
+/**
+ * Stored snapshots and full imports written while the panel opacity control
+ * existed still carry `panelOpacity`. Drop that single key on the read path so
+ * the rest of the saved agent settings survive a strict parse; every other
+ * unknown agent key is still rejected.
+ */
+const StoredAgentBehaviorSettingsSchema = z.preprocess(
+  withoutRetiredAgentKeys,
+  AgentBehaviorSettingsSchema,
+);
+
 export const ShortcutSettingsSchema = z
   .object({
-    panel: ShortcutSchema.default("a"),
+    panel: ShortcutSchema.default("x"),
     maximizePanel: ShortcutSchema.default("alt+shift+m"),
     translate: ShortcutSchema.default("alt+t"),
     highlight: ShortcutSchema.default("alt+y"),
@@ -333,7 +352,7 @@ export const SettingsSnapshotSchema = z
       agentOperationPointerPace: "normal",
     }),
     shortcuts: ShortcutSettingsSchema.default({
-      panel: "a",
+      panel: "x",
       maximizePanel: "alt+shift+m",
       translate: "alt+t",
       highlight: "alt+y",
@@ -365,7 +384,7 @@ export const SettingsSnapshotSchema = z
       archive: { backupProvider: "", autoBackup: false },
     }),
     pageLayout: PageLayoutSettingsSchema.default({}),
-    agent: AgentBehaviorSettingsSchema.default({
+    agent: StoredAgentBehaviorSettingsSchema.default({
       executionMode: "guarded",
       defaultConversationExecutionMode: "inherit",
       fullAccessEnabled: false,
@@ -392,7 +411,6 @@ export const SettingsSnapshotSchema = z
       historyDisplayMode: "context",
       runningSendMode: "queue",
       uiMode: "full",
-      panelOpacity: 100,
       miniAnswerExpanded: true,
       miniHudOpen: true,
       starterTemplates: DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),

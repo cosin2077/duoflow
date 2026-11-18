@@ -242,7 +242,7 @@ export class ProviderFixtureServer {
     prompt: string;
     messages: ProviderMessage[];
   }) =>
-    | { name: string; args: Record<string, unknown> }
+    | { name: string; args: Record<string, unknown>; progress?: string }
     | { content: string }
     | { error: string }
     | { hold: true; progress?: string }
@@ -1379,7 +1379,16 @@ export class ProviderFixtureServer {
             jsonChunk({ error: { message: planned.error, code: "invalid_tool_schema" } }),
           );
         else if ("content" in planned) sendText(response, planned.content);
-        else sendTool(response, `evaluation-${count}`, planned.name, planned.args);
+        else {
+          if (planned.progress) {
+            response.write(
+              jsonChunk({
+                choices: [{ delta: { content: planned.progress }, finish_reason: null }],
+              }),
+            );
+          }
+          sendTool(response, `evaluation-${count}`, planned.name, planned.args);
+        }
         return;
       }
       if (prompt === "MONITOR_PRICE") {

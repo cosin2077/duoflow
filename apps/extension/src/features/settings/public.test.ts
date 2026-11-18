@@ -72,12 +72,11 @@ describe("public settings projection", () => {
     expect(projected).not.toHaveProperty("services");
   });
 
-  it("persists starter templates, opacity and mini state without changing private configuration", async () => {
+  it("persists starter templates and mini state without changing private configuration", async () => {
     const store = new SettingsStore(storageArea(settings()));
     const saved = await store.savePublicSettings({
       agent: {
         starterTemplates: [{ label: "自定义", prompt: "执行测试" }],
-        panelOpacity: 60,
         miniAnswerExpanded: false,
       },
       pageLayout: { miniHud: { left: 120, bottom: 80 } },
@@ -85,7 +84,8 @@ describe("public settings projection", () => {
     expect((await store.getPublicSnapshot()).agent).toMatchObject(saved.agent);
     expect((await store.getPublicSnapshot()).pageLayout.miniHud).toEqual({ left: 120, bottom: 80 });
     expect((await store.getSnapshot()).providers.profiles[0]?.apiKey).toBe("provider-secret");
-    expect(PublicSettingsPatchSchema.safeParse({ agent: { panelOpacity: 19 } }).success).toBe(
+    // The opacity control is retired, so the public patch surface must reject it too.
+    expect(PublicSettingsPatchSchema.safeParse({ agent: { panelOpacity: 60 } }).success).toBe(
       false,
     );
     expect(
@@ -114,7 +114,6 @@ describe("public settings projection", () => {
     await store.savePublicSettings({
       agent: { starterTemplates: [{ label: "检查", prompt: "检查页面" }] },
     });
-    await store.savePublicSettings({ agent: { panelOpacity: 60 } });
     await store.savePublicSettings({ agent: { uiMode: "mini" } });
     await store.savePublicSettings({ agent: { miniAnswerExpanded: false } });
     await store.savePublicSettings({ capabilities: { showUsageStats: true } });
@@ -124,7 +123,6 @@ describe("public settings projection", () => {
     const result = await store.getSnapshot();
     expect(result.agent).toMatchObject({
       starterTemplates: [{ label: "检查", prompt: "检查页面" }],
-      panelOpacity: 60,
       uiMode: "mini",
       miniAnswerExpanded: false,
     });

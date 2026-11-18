@@ -13,8 +13,7 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
     await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_DISMISS_RUNNING");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
-    await page.getByRole("button", { name: "更多对话操作" }).click();
-    await page.getByRole("menuitem", { name: "打开设置" }).click();
+    await page.getByRole("button", { name: "打开设置", exact: true }).click();
     await expect(page.getByText(`v${WEB_ASSIST_VERSION}`, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "关闭本页 Web Assist", exact: true }).click();
     const confirmation = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
@@ -30,7 +29,7 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
     await page.getByRole("textbox", { name: "E2E input" }).fill("HOST_INTERACTIVE");
     await expect(page.getByRole("textbox", { name: "E2E input" })).toHaveValue("HOST_INTERACTIVE");
     await page.getByRole("button", { name: "Primary action" }).click();
-    await page.keyboard.press("a");
+    await page.keyboard.press("x");
     await expect(page.locator(".wa-page-root")).toBeHidden();
     await page.evaluate(() => {
       history.pushState({}, "", "/basic?soft-navigation=1");
