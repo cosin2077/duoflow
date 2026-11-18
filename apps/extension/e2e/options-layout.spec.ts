@@ -74,6 +74,57 @@ test("keeps narrow header actions and shortcut controls reachable", async ({ ext
   await expect(page.getByRole("button", { name: "确认关闭" })).toBeVisible();
 });
 
+test("narrow Options keeps secret actions separate and command names readable", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = await extension.openExtensionPage("options.html");
+  for (const width of [320, 400]) {
+    await page.setViewportSize({ width, height: 820 });
+    await nav(page).getByRole("button", { name: "模型与 API 引擎" }).click();
+    const reveal = page.getByRole("button", { name: "显示 API Key", exact: true });
+    const clear = page.getByRole("button", { name: "清除 API Key", exact: true });
+    await expect(reveal).toBeVisible();
+    await expect(clear).toBeEnabled();
+    const revealBox = await reveal.boundingBox();
+    const clearBox = await clear.boundingBox();
+    if (!revealBox || !clearBox) throw new Error("Missing secret action geometry");
+    expect(revealBox.width).toBeGreaterThanOrEqual(44);
+    expect(clearBox.width).toBeGreaterThanOrEqual(44);
+    expect(revealBox.x + revealBox.width).toBeLessThanOrEqual(clearBox.x);
+    await reveal.click();
+    await expect(page.locator("#wa-provider-api-key")).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "隐藏 API Key", exact: true }).click();
+    await clear.click({ trial: true });
+    const translatedNameLines = await page
+      .getByText("OpenAI 兼容", { exact: true })
+      .evaluate((node) => {
+        const label = node.firstChild;
+        if (!label || label.nodeType !== Node.TEXT_NODE) throw new Error("Missing protocol label");
+        const range = document.createRange();
+        range.setStart(label, "OpenAI ".length);
+        range.setEnd(label, "OpenAI 兼容".length);
+        return range.getClientRects().length;
+      });
+    expect(translatedNameLines).toBe(1);
+
+    await nav(page).getByRole("button", { name: "斜杠指令与技能" }).click();
+    for (const command of ["/explain", "/summarize"]) {
+      const lines = await page
+        .locator(".wa-ref-command-list code")
+        .getByText(command, { exact: true })
+        .evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects().length;
+        });
+      expect(lines, command).toBe(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test("Options follows the system theme and persists an explicit theme across reload", async ({
   extension,
 }) => {

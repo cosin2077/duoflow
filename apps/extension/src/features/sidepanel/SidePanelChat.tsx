@@ -36,6 +36,7 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
+import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
@@ -143,6 +144,7 @@ const chromePanelReadiness = {
           ? readiness.defaultConversationExecutionMode
           : readiness.executionMode,
       runningSendMode: readiness.runningSendMode,
+      historyDisplayMode: readiness.historyDisplayMode,
     };
   },
 };
@@ -219,6 +221,7 @@ export interface SidePanelChatProps {
       starterTemplates?: readonly StarterTemplate[] | undefined;
       executionMode?: RunMode | undefined;
       runningSendMode?: "queue" | "steer";
+      historyDisplayMode?: "context" | "full";
     }>;
   };
   readinessRevision?: number;
@@ -307,6 +310,7 @@ export function SidePanelChat({
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
+  const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [starterTemplates, setStarterTemplates] =
     useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
   const [settingsRevision, setSettingsRevision] = useState(0);
@@ -332,6 +336,7 @@ export function SidePanelChat({
           setProviderConfigured(settings.status.providerConfigured);
           setInheritedExecutionMode(settings.executionMode);
           setRunningSendMode(settings.runningSendMode ?? "queue");
+          setHistoryDisplayMode(settings.historyDisplayMode ?? "context");
           if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
         }
       })
@@ -349,6 +354,10 @@ export function SidePanelChat({
     [drafts, artifacts],
   );
   const [session, setSession] = useState<AgentSessionSnapshot>();
+  const messages = useMemo(
+    () => projectHistoryForDisplay(session?.messages ?? [], historyDisplayMode),
+    [session?.messages, historyDisplayMode],
+  );
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
   // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
   // streaming path used to hand it a new identity four times per second.
@@ -1539,7 +1548,7 @@ export function SidePanelChat({
         editorPeerOnline={handoff.peerVisible}
         {...(handoff.peerVisible ? { onFocusPeer: focusTarget } : {})}
         title={title}
-        messages={session?.messages ?? []}
+        messages={messages}
         status={session?.run.status ?? "created"}
         {...(error === undefined ? {} : { error })}
         pendingApproval={pendingApproval}
@@ -1755,6 +1764,7 @@ export function SidePanelChat({
             ? async (mode) => {
                 if (!source) throw new Error("当前无法压缩会话");
                 const compacted = await source.compact(session.run.id, mode);
+                if (sessionRef.current?.run.id !== session.run.id) return;
                 sessionRef.current = compacted;
                 setSession(compacted);
               }
