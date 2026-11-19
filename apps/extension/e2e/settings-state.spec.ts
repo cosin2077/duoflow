@@ -1,10 +1,17 @@
 import { expect, test } from "./fixtures/extension";
 
-test("uses two Escape steps, keeps the confirmation on top, and persists don't-remind across reload", async ({
+test("uses two Escape steps, keeps the confirmation on top when opted in, and persists don't-remind across reload", async ({
   extension,
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  const currentSettings = await extension.rpc<{ agent: Record<string, unknown> }>(
+    "settings.get",
+    {},
+  );
+  await extension.rpc("settings.agent.save", {
+    settings: { ...currentSettings.agent, skipSettingsCloseConfirmation: false },
+  });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const opened = extension.context.waitForEvent("page");
   // Default 1280 viewport: the settings entry is a header button.

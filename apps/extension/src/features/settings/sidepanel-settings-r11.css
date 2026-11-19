@@ -432,14 +432,43 @@
   min-width: 0;
   margin: 0;
 }
-/* Keep both shortcut fields aligned and their help buttons beside the labels. */
+/* Give Select controls room to display full labels, stacking vertically on ultra-narrow panels. */
 .wa-settings-view.wa-settings-sidepanel
   [data-settings-section="quick-chat"]
-  .wa-set-field:has(> .wa-custom-select) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .wa-set-field:has(.wa-custom-select) {
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  column-gap: 10px;
+}
+.wa-settings-view.wa-settings-sidepanel
+  [data-settings-section="quick-chat"]
+  .wa-set-field:has(.wa-custom-select)
+  .wa-custom-select {
+  width: 100%;
+  max-width: none;
+  justify-content: flex-end;
+}
+@media (max-width: 350px) {
+  .wa-settings-view.wa-settings-sidepanel
+    [data-settings-section="quick-chat"]
+    .wa-set-field:has(.wa-custom-select) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .wa-settings-view.wa-settings-sidepanel
+    [data-settings-section="quick-chat"]
+    .wa-set-field:has(.wa-custom-select)
+    .wa-custom-select {
+    justify-content: space-between;
+  }
 }
 .wa-settings-view.wa-settings-sidepanel [data-settings-section="quick-chat"] .wa-set-field-head {
   flex-wrap: nowrap;
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  .wa-set-field:has(> .wa-sidepanel-execution-mode) {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 8px;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-field-head > label {
   font-size: var(--wa-font-sm);

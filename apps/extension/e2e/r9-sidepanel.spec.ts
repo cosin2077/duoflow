@@ -114,7 +114,6 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
   const more = panel.getByRole("button", { name: "更多对话操作" });
   await more.click();
   const menu = panel.getByRole("menu", { name: "更多对话操作" });
-  await expect(menu.getByRole("menuitem", { name: "历史会话" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "任务" })).toContainText("1");
   await expect(menu.getByRole("menuitem", { name: "页面源码" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "设置" })).toBeVisible();

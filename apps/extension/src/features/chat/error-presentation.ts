@@ -59,6 +59,12 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
     settings: true,
   },
   {
+    test: /UI tool is not registered|unknown tool|tool\b.*not found|unregistered tool|tool is not registered/iu,
+    summary: "工具调用失败",
+    hint: "模型尝试调用了未注册的工具，可以重试或换种方式描述需求。",
+    settings: false,
+  },
+  {
     test: /\b404\b|not found|model .*does not exist|unknown model|no such model/iu,
     summary: "接口地址或模型不存在",
     hint: "请检查 API 地址和模型名称。",

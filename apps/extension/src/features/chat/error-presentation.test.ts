@@ -69,4 +69,17 @@ describe("presentError", () => {
   it("keeps short Chinese messages verbatim", () => {
     expect(presentError("请求失败：模型服务暂时不可用").summary).toBe("模型服务暂时不可用");
   });
+
+  it("classifies unknown or unregistered tool failures without directing users to model settings", () => {
+    for (const message of [
+      "Model requested an unknown tool: click",
+      "Tool foo not found",
+      "UI tool is not registered",
+    ]) {
+      expect(presentError(message)).toMatchObject({
+        summary: "工具调用失败",
+        settingsRelated: false,
+      });
+    }
+  });
 });

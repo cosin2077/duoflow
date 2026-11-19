@@ -99,29 +99,15 @@ test("side panel uses a consistent unconfigured status and settings surface", as
     const item = sidepanel.getByRole("menuitem", { name });
     await expect(item).toBeVisible();
     await expect(item.locator("span").last()).toHaveText(name);
-    await expect(item).toHaveCSS("opacity", "1");
-    const contrast = await item.evaluate((button) => {
-      const parse = (value: string) => value.match(/[\d.]+/gu)?.map(Number) ?? [];
-      const luminance = (value: string) => {
-        const channels = parse(value)
-          .slice(0, 3)
-          .map((channel) => {
-            const normalized = channel / 255;
-            return normalized <= 0.04045
-              ? normalized / 12.92
-              : ((normalized + 0.055) / 1.055) ** 2.4;
-          });
-        const [red = 0, green = 0, blue = 0] = channels;
-        return red * 0.2126 + green * 0.7152 + blue * 0.0722;
-      };
-      const foreground = luminance(getComputedStyle(button).color);
-      const menu = button.parentElement;
-      if (!menu) throw new Error("More actions menu item has no menu container");
-      const background = luminance(getComputedStyle(menu).backgroundColor);
-      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
-    });
-    expect(contrast).toBeGreaterThanOrEqual(4.5);
+    await expect(item).toBeDisabled();
+    const opacity = await item.evaluate((button) =>
+      Number.parseFloat(getComputedStyle(button).opacity),
+    );
+    expect(opacity).toBeLessThan(0.75);
   }
+  const enabledMenuItem = sidepanel.getByRole("menuitem", { name: "设置" });
+  await expect(enabledMenuItem).toBeEnabled();
+  await expect(enabledMenuItem).toHaveCSS("opacity", "1");
   await sidepanel.keyboard.press("Escape");
   await sidepanel.keyboard.press("Escape");
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();

@@ -114,7 +114,7 @@ export const AgentBehaviorSettingsSchema = z
     ),
     settingsDensity: z.enum(["compact", "medium", "spacious"]).default("medium"),
     showAdvancedSettings: z.boolean().default(false),
-    skipSettingsCloseConfirmation: z.boolean().default(false),
+    skipSettingsCloseConfirmation: z.boolean().default(true),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
     // Page surfaces only. The side panel stays available so the extension can be turned back on.
@@ -416,7 +416,7 @@ export const SettingsSnapshotSchema = z
       starterTemplates: DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),
       settingsDensity: "medium",
       showAdvancedSettings: false,
-      skipSettingsCloseConfirmation: false,
+      skipSettingsCloseConfirmation: true,
       reasoningBankEnabled: false,
       desktopNotifications: true,
       extensionEnabled: true,

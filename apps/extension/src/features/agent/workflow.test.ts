@@ -1600,7 +1600,7 @@ describe("AgentWorkflow", () => {
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "E2E fixture ", titleSource: "auto" },
+      conversation: { title: "E2E fixture…", titleSource: "auto" },
     });
   });
 
@@ -10119,7 +10119,7 @@ describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
       "查一下天气",
     );
     expect(deriveConversationTitleFromUserText("我想了解一下 TypeScript 5.8？谢谢。")).toBe(
-      "了解一下 TypeScr",
+      "了解一下 TypeSc…",
     );
     expect(deriveConversationTitleFromUserText("能否分析财报\n第二行内容")).toBe("分析财报");
   });
@@ -10136,12 +10136,14 @@ describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
     ).toBe("检查代码");
   });
 
-  it("truncates to a maximum of 12 characters", () => {
+  it("truncates to a maximum of 12 characters with an ellipsis without splitting emoji", () => {
     expect(deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十")).toBe(
-      "一二三四五六七八九十一二",
+      "一二三四五六七八九十一…",
     );
     expect(
-      deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十").length,
+      Array.from(deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十"))
+        .length,
     ).toBe(12);
+    expect(deriveConversationTitleFromUserText("1234567890😀AB")).toBe("1234567890😀…");
   });
 });

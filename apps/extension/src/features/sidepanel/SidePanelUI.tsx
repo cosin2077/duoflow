@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
 /** Small shared primitives for SidePanel screens. Keep behavior in callers. */
@@ -39,7 +39,7 @@ export function SidePanelSubHeader({
         className="wa-r9-sub-header-back"
         onClick={onBack}
       >
-        <ChevronLeft aria-hidden="true" size={16} strokeWidth={1.6} />
+        <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.75} />
       </SidePanelButton>
       <strong>{title}</strong>
       {actions}

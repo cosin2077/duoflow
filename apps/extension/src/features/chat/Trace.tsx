@@ -230,7 +230,7 @@ export function Trace({
           ? "正在思考"
           : traceDurationMs === undefined
             ? "思考过程"
-            : `已思考 ${Number((traceDurationMs / 1000).toFixed(1))} 秒`
+            : `已思考 ${Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1)))} 秒`
         : (activeSummary ?? terminalStatus);
   const compactDone =
     !thinking &&

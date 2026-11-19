@@ -106,7 +106,9 @@ export function WelcomeApp() {
 
       <section className="wa-welcome-card">
         <h2>2 · 三个可以立刻试的任务</h2>
-        <div className="wa-welcome-tasks">
+        <div
+          className={`wa-welcome-tasks${providerConfigured === false ? " is-pending-setup" : ""}`}
+        >
           {exampleTasks.map((task, index) => (
             <article key={task.title} className="wa-welcome-task">
               <h3>{task.title}</h3>

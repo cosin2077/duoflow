@@ -111,7 +111,7 @@ input:focus-visible,
 /* 只有真实错误状态才用错误色。权限未开启是默认状态，用中性空状态呈现（WA-060）。 */
 .wa-source-empty {
   display: grid;
-  gap: 0.2rem;
+  gap: 8px;
   align-items: start;
   justify-items: start;
   padding: var(--wa-md) var(--wa-lg);
@@ -119,18 +119,38 @@ input:focus-visible,
   color: var(--wa-ink-soft);
   background: var(--wa-paper);
   font-size: var(--wa-font-xs);
+  line-height: 1.55;
+}
+.wa-source-empty.wa-source-permission-gate {
+  margin: var(--wa-lg) var(--wa-md);
+  padding: var(--wa-lg);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow-sm);
 }
 :where(.wa-source-empty) strong {
   color: var(--wa-ink);
+  font-size: var(--wa-font-sm);
 }
 .wa-source-empty button {
   margin-top: var(--wa-xs);
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  padding: var(--wa-xs) var(--wa-md);
+  border-radius: var(--wa-radius-md);
+  padding: 7px 14px;
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   font-size: var(--wa-font-xs);
+  font-weight: 500;
+}
+.wa-source-empty button.wa-source-primary-btn {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-source-empty button.wa-source-primary-btn:hover {
+  border-color: var(--wa-accent-strong);
+  background: var(--wa-accent-strong);
 }
 .wa-source-search {
   display: grid;
@@ -5620,6 +5640,28 @@ body,
 .wa-set-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.wa-set-btn.wa-primary-command,
+.wa-settings-sidepanel .wa-set-btn.wa-primary-command {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-set-btn.wa-primary-command:hover:not(:disabled),
+.wa-settings-sidepanel .wa-set-btn.wa-primary-command:hover:not(:disabled) {
+  border-color: var(--wa-accent-strong);
+  background: var(--wa-accent-strong);
+}
+.wa-settings-close-quiet,
+.wa-settings-sidepanel .wa-set-btn.wa-settings-close-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.wa-settings-close-quiet:hover:not(:disabled),
+.wa-settings-sidepanel .wa-set-btn.wa-settings-close-quiet:hover:not(:disabled) {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
 }
 .wa-settings-sidepanel .wa-set-select {
   height: 32px;

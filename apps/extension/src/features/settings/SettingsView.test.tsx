@@ -340,7 +340,7 @@ describe("SettingsView", () => {
     expect(screen.getAllByText("配置已保存，但会话清理未完成").length).toBeGreaterThan(0);
   });
 
-  it("switches side-panel categories with arrow keys and reserves Escape for close confirmation", async () => {
+  it("switches side-panel categories with arrow keys and closes directly when clean auto-saved", async () => {
     const user = userEvent.setup();
     const source = sourceFor(snapshot());
     const onClose = vi.fn();
@@ -356,12 +356,10 @@ describe("SettingsView", () => {
       ),
     );
     expect(screen.getByRole("region", { name: "Agent 安全" })).toBeVisible();
-    // Without search, Escape stays reserved for the editor blur / close confirmation flow.
+    // Clean auto-saved settings exit immediately without a blocking confirmation modal.
     await user.keyboard("{Escape}");
-    expect(onClose).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "返回工作台" }));
-    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
     expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog", { name: "确认关闭设置" })).toBeNull();
   });
 
   it("uses the close confirmation and waits for pending saves before returning to the workbench", async () => {
@@ -2503,7 +2501,9 @@ it("retains hostname Memory and exact HTTP Script origin in a port site's settin
 
 it("keeps full settings Escape confirmation on a failed don't-remind save and retries against the rolled-back snapshot", async () => {
   const base = snapshot();
-  const source = sourceFor(base);
+  const source = sourceFor(
+    snapshot({ agent: { ...base.agent, skipSettingsCloseConfirmation: false } }),
+  );
   vi.mocked(source.saveAgent)
     .mockRejectedValueOnce(new Error("save failed"))
     .mockResolvedValueOnce(

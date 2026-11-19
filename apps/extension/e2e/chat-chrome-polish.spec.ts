@@ -171,15 +171,15 @@ test("anchors one reply footer after tool steps and keeps the sidepanel controls
     const trigger = sidepanel.getByRole("button", { name: "更多对话操作" });
     await trigger.click();
     const menu = sidepanel.getByRole("menu", { name: "更多对话操作" });
-    const history = menu.getByRole("menuitem", { name: "历史会话" });
+    const pageSource = menu.getByRole("menuitem", { name: "页面源码" });
     const tasks = menu.getByRole("menuitem", { name: "任务" });
-    const [historyBounds, tasksBounds] = await Promise.all([
-      history.boundingBox(),
+    const [sourceBounds, tasksBounds] = await Promise.all([
+      pageSource.boundingBox(),
       tasks.boundingBox(),
     ]);
-    if (!historyBounds || !tasksBounds) throw new Error("Sidepanel menu row bounds missing");
-    expect(tasksBounds.height).toEqual(historyBounds.height);
-    expect(historyBounds.height).toBe(34);
+    if (!sourceBounds || !tasksBounds) throw new Error("Sidepanel menu row bounds missing");
+    expect(tasksBounds.height).toEqual(sourceBounds.height);
+    expect(sourceBounds.height).toBe(34);
     await sidepanel.screenshot({
       path: testInfo.outputPath(`sidepanel-menu-${width}-${colorScheme}.png`),
     });

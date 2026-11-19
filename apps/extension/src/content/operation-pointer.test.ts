@@ -765,4 +765,64 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       vi.useRealTimers();
     }
   });
+
+  it("hides the passive status pill only when Mini HUD is running the main session and keeps interactive pills clear of .mini-queued", () => {
+    const hud = withMiniHud(new DOMRect(16, 680, 328, 56));
+    const hudWrapper = document.createElement("div");
+    hudWrapper.setAttribute("data-mini-hud", "");
+    hudWrapper.setAttribute("data-running", "");
+    const queued = document.createElement("div");
+    queued.className = "mini-queued";
+    hud.host.shadowRoot?.append(hudWrapper, queued);
+    vi.spyOn(queued, "getBoundingClientRect").mockReturnValue(new DOMRect(28, 646, 130, 34));
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw Error("status node missing");
+    const statusRect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 210, 34));
+    try {
+      pointer.initialize();
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 模型正在生成回复",
+        active: true,
+        canPause: true,
+        surface: "main",
+      });
+      // Passive streaming over a running Mini HUD hides the redundant detached status pill.
+      expect(status.style.visibility).toBe("hidden");
+
+      // Inline Agent running while Mini HUD is mounted must keep its status/pause pill visible.
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 行内助手生成中",
+        active: true,
+        canPause: true,
+        surface: "inline",
+      });
+      expect(status.style.visibility).not.toBe("hidden");
+
+      // Active DOM tool interaction re-shows the status pill clear of `.mini-queued` and `.mini-composer`.
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行工具 · click",
+        active: true,
+        canPause: true,
+        surface: "main",
+      });
+      pointer.showForRect({ left: 80, top: 640, width: 100, height: 30 }, "点击按钮");
+      expect(status.style.visibility).not.toBe("hidden");
+      const left = Number.parseFloat(status.style.left);
+      const top = Number.parseFloat(status.style.top);
+      const overlapsQueued = left < 158 && left + 210 > 28 && top < 680 && top + 34 > 646;
+      expect(overlapsQueued).toBe(false);
+    } finally {
+      statusRect.mockRestore();
+      hud.host.remove();
+      pointer.dispose();
+    }
+  });
 });

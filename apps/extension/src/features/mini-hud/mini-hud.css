@@ -48,6 +48,10 @@
   font-size: var(--wa-font-sm);
   line-height: 1.55;
 }
+.mini-answer[data-scrolled-top="1"] {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+}
 @media (prefers-color-scheme: dark) {
   .mini-composer {
     border-color: color-mix(in srgb, var(--wa-line) 60%, rgb(255 255 255 / 0.18));
@@ -102,10 +106,23 @@
   font-family: var(--wa-font-mono);
   font-size: var(--wa-font-xs);
 }
-/* R8 #10: 代码块与长链接不撑破卡片。 */
+/* R8 #10: 代码块与长链接不撑破卡片，并提供横向可滚动视觉暗示。 */
 .mini-answer pre {
   overflow-x: auto;
-  background: var(--wa-paper-muted);
+  scrollbar-width: thin;
+  background:
+    linear-gradient(to right, var(--wa-paper-muted) 30%, transparent),
+    linear-gradient(to left, var(--wa-paper-muted) 30%, transparent) 100% 0,
+    radial-gradient(farthest-side at 0 50%, rgb(15 23 42 / 0.14), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / 0.14), transparent) 100% 0;
+  background-color: var(--wa-paper-muted);
+  background-repeat: no-repeat;
+  background-size:
+    24px 100%,
+    24px 100%,
+    10px 100%,
+    10px 100%;
+  background-attachment: local, local, scroll, scroll;
   border-radius: var(--wa-radius-sm);
   padding: var(--wa-sm);
   font-size: var(--wa-font-2xs);

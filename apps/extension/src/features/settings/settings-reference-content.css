@@ -175,6 +175,7 @@
 }
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-provider > .wa-form-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 14px;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -308,23 +309,32 @@
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   .wa-form-grid
-  > .wa-field:not([data-settings-level])
+  > .wa-field
   > .wa-field-label {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--wa-ref-content-muted);
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.4;
   padding: 0;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   .wa-form-grid
-  > .wa-field:not([data-settings-level])
-  :is(input, .wa-secret-input) {
+  > .wa-field
+  :is(input, textarea, .wa-field-control, .wa-secret-input, .wa-secret-textarea) {
   width: 100%;
+  max-width: none;
   min-width: 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-form-grid
+  > .wa-field
+  > :is(input, textarea, .wa-custom-select, .wa-field-control, .wa-secret-input) {
+  margin-top: 0;
 }
 
 .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -561,6 +571,32 @@
 
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-command-list summary {
   padding-inline: 14px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"] {
+  display: grid;
+  gap: 16px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-field {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  border-bottom: 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-status-section .wa-status-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .wa-settings-view.wa-settings-options[data-settings-reference]
+    .wa-status-section
+    .wa-status-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 639px) {

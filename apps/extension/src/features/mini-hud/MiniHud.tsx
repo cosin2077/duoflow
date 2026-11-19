@@ -264,7 +264,12 @@ export function MiniHud({
     const onPointerDown = (event: PointerEvent) => {
       if (event.target === scroller) markUserIntent();
     };
+    const syncScrolledTop = () => {
+      if (scroller.scrollTop > 4) scroller.dataset.scrolledTop = "1";
+      else delete scroller.dataset.scrolledTop;
+    };
     const onScroll = () => {
+      syncScrolledTop();
       const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       if (userScrolled.current) {
         userScrolled.current = false;
@@ -273,8 +278,12 @@ export function MiniHud({
       }
       // 程序性/夹紧导致的 scroll 事件不改 stick;但若仍然处于粘附状态而位置又离开了底部
       // (浏览器夹紧、图片晚到、窗口滑移后的重排),补一次贴底。
-      if (stick.current && gap > 40) scroller.scrollTop = scroller.scrollHeight;
+      if (stick.current && gap > 40) {
+        scroller.scrollTop = scroller.scrollHeight;
+        syncScrolledTop();
+      }
     };
+    syncScrolledTop();
     scroller.addEventListener("wheel", markUserIntent, { passive: true });
     scroller.addEventListener("touchmove", markUserIntent, { passive: true });
     scroller.addEventListener("keydown", onKey);
@@ -288,11 +297,18 @@ export function MiniHud({
       scroller.removeEventListener("scroll", onScroll);
     };
   }, []);
+  const syncScrolledTop = useCallback(() => {
+    const scroller = answerRef.current;
+    if (!scroller) return;
+    if (scroller.scrollTop > 4) scroller.dataset.scrolledTop = "1";
+    else delete scroller.dataset.scrolledTop;
+  }, []);
   const stickToBottom = useCallback(() => {
     const scroller = answerRef.current;
-    if (!scroller || !expanded || !stick.current) return;
-    scroller.scrollTop = scroller.scrollHeight;
-  }, [expanded]);
+    if (!scroller || !expanded) return;
+    if (stick.current) scroller.scrollTop = scroller.scrollHeight;
+    syncScrolledTop();
+  }, [expanded, syncScrolledTop]);
   // 内容签名比 entries.length 更可靠:slice(-6) 窗口滑移时长度不变、首元素 id 变,
   // 末条流式长度也会变。任一变化都必须重试贴底,不依赖 ResizeObserver 回调。
   const firstEntryId = entries[0]?.id ?? "";

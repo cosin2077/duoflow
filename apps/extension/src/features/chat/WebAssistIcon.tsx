@@ -74,6 +74,8 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
   return (
     // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative instances are labelled by their button; informative instances render the title below.
     <svg
+      width={16}
+      height={16}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -112,8 +114,8 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
       ) : null}
       {name === "pin" ? (
         <>
-          <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
-          <circle cx="12" cy="10" r="3" />
+          <path d="M12 17v5" />
+          <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
         </>
       ) : null}
       {name === "eye" ? (

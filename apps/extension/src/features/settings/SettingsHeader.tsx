@@ -1,4 +1,4 @@
-import { Layers, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 
@@ -120,7 +120,7 @@ function ReferenceHeaderContent({
     <div className="wa-opt-header-inner">
       <div className="wa-opt-brand">
         <span className="wa-opt-brand-mark" aria-hidden="true">
-          <Layers strokeWidth={2.3} />
+          <img src={webAssistLogoUrl()} alt="" width={32} height={32} draggable={false} />
         </span>
         <span className="wa-opt-title">
           Web Assist<span className="wa-opt-title-suffix"> 设置中心</span>

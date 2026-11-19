@@ -1494,7 +1494,10 @@
   grid-row: 3;
 }
 .wa-settings-options .wa-status-section .wa-status-grid {
+  display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .wa-settings-options .wa-status-section .wa-status-grid > div,
 .wa-settings-options .wa-status-section .wa-status-grid > button {
@@ -2575,7 +2578,10 @@
   gap: 28px;
 }
 .wa-settings-options .wa-status-section .wa-status-grid {
-  gap: 10px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 .wa-settings-options .wa-status-section .wa-status-grid > button {
   border: 1px solid var(--wa-options-border);
@@ -3219,15 +3225,16 @@
 .wa-opt-brand-mark {
   flex: 0 0 32px;
   height: 32px;
-  border-radius: 11px;
+  border-radius: 9px;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  color: #fff;
-  background: linear-gradient(135deg, #6366f1, #7c3aed);
 }
-.wa-opt-brand-mark svg {
-  width: 16px;
-  height: 16px;
+.wa-opt-brand-mark img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
 }
 .wa-opt-title {
   min-width: 0;

@@ -850,16 +850,6 @@ export function ChatShell({
             <span>历史会话</span>
           </button>
         ) : null}
-        {sidepanel ? (
-          <SidePanelButton
-            type="button"
-            aria-label="历史会话"
-            onClick={(event) => openSidePanelHistory(event.currentTarget)}
-          >
-            <History aria-hidden="true" size={16} />
-            历史会话
-          </SidePanelButton>
-        ) : null}
         {sidepanel && onOpenTasks ? (
           <SidePanelButton type="button" aria-label="任务" onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
@@ -873,17 +863,6 @@ export function ChatShell({
           <SidePanelButton type="button" aria-label="页面源码" onClick={onOpenPageSource}>
             <Code2 aria-hidden="true" size={16} />
             页面源码
-          </SidePanelButton>
-        ) : null}
-        {sidepanel && onExportTrajectory ? (
-          <SidePanelButton
-            type="button"
-            aria-label="导出本会话轨迹"
-            disabled={!activeRunId}
-            onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
-          >
-            <WebAssistIcon name="download" aria-hidden="true" />
-            导出本会话轨迹
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenSettings ? (
@@ -938,6 +917,17 @@ export function ChatShell({
         >
           <FileJson size={16} aria-hidden="true" />
         </button>
+        {sidepanel && onExportTrajectory ? (
+          <button
+            type="button"
+            className="wa-r9-secondary-action"
+            aria-label="导出本会话轨迹"
+            disabled={!activeRunId}
+            onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
+          >
+            <WebAssistIcon name="download" aria-hidden="true" />
+          </button>
+        ) : null}
         <button
           type="button"
           className="wa-r9-secondary-action"

@@ -60,7 +60,7 @@ describe("public settings projection", () => {
     const projected = projectPublicSettings(settings());
 
     expect(PublicSettingsSnapshotSchema.parse(projected)).toEqual(projected);
-    expect(projected.agent.skipSettingsCloseConfirmation).toBe(false);
+    expect(projected.agent.skipSettingsCloseConfirmation).toBe(true);
     expect(projected.status.providerConfigured).toBe(true);
     expect(JSON.stringify(projected)).not.toMatch(
       /provider-secret|server-secret|search-secret|private/,
