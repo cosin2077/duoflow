@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { AskUserSpecSchema, RenderUiSpecSchema, validateUserInputValues } from "./user-input";
+import { createId } from "./ids";
+import {
+  AskUserSpecSchema,
+  RenderUiSpecSchema,
+  UserInputRequestSchema,
+  validateUserInputValues,
+} from "./user-input";
 
 describe("user input contracts", () => {
   const field = { id: "name", type: "text", label: "姓名", required: true } as const;
@@ -64,5 +70,49 @@ describe("user input contracts", () => {
     ).toBe(false);
     expect(validateUserInputValues([field], { name: "  " }).ok).toBe(false);
     expect(validateUserInputValues([field], { name: "bad\u0000text" }).ok).toBe(false);
+  });
+
+  it("allows targetless user input requests only when no password field is present", () => {
+    const base = {
+      id: createId("tool"),
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      taskCycleId: createId("message"),
+      kind: "form" as const,
+      status: "pending" as const,
+      revision: 0,
+    };
+
+    expect(
+      UserInputRequestSchema.safeParse({
+        ...base,
+        spec: { title: "补充信息", fields: [field] },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      UserInputRequestSchema.safeParse({
+        ...base,
+        spec: {
+          title: "输入密码",
+          fields: [
+            { id: "pwd", type: "password", label: "登录密码", target: { selector: "#pwd" } },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      UserInputRequestSchema.safeParse({
+        ...base,
+        target: { tabId: 1, frameId: 0, documentId: "doc-1", url: "https://example.test/login" },
+        spec: {
+          title: "输入密码",
+          fields: [
+            { id: "pwd", type: "password", label: "登录密码", target: { selector: "#pwd" } },
+          ],
+        },
+      }).success,
+    ).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
-import { PRODUCT_NAME, openProduct } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { AgentRun, RunId } from "@web-assist/contracts";
 
+import type { SidePanelComposeContext, SidePanelIntent } from "../../platform/side-panel-intent";
 import { runIdFromNotification } from "../notifications/run-notifications";
 
 interface ListenerEvent<T> {
@@ -8,21 +9,36 @@ interface ListenerEvent<T> {
   removeListener(listener: T): void;
 }
 
+export interface BrowserContextMenuClickInfo {
+  menuItemId: string | number;
+  selectionText?: string;
+  linkUrl?: string;
+  srcUrl?: string;
+  mediaType?: string;
+  pageUrl?: string;
+}
+
+export interface BrowserEntrypointTab {
+  id?: number | undefined;
+  url?: string | undefined;
+  title?: string | undefined;
+}
+
 interface BrowserEntrypointDependencies {
   runtime: { onInstalled: ListenerEvent<() => void> };
-  commands: { onCommand: ListenerEvent<(command: string) => void> };
+  commands: { onCommand: ListenerEvent<(command: string, tab?: BrowserEntrypointTab) => void> };
   contextMenus: {
     removeAll(): Promise<void>;
     create(item: {
       id: string;
       title: string;
-      contexts: ["page" | "selection", ...Array<"page" | "selection">];
+      contexts: [
+        "page" | "selection" | "link" | "image",
+        ...Array<"page" | "selection" | "link" | "image">,
+      ];
     }): void;
     onClicked: ListenerEvent<
-      (
-        info: { menuItemId: string | number; selectionText?: string },
-        tab?: { id: number | undefined },
-      ) => void
+      (info: BrowserContextMenuClickInfo, tab?: BrowserEntrypointTab) => void
     >;
   };
   notifications: { onClicked: ListenerEvent<(notificationId: string) => void> };
@@ -38,39 +54,42 @@ interface BrowserEntrypointDependencies {
     update(windowId: number, properties: { focused: boolean }): Promise<unknown>;
   };
   sidePanel: { open(options: { tabId: number }): Promise<void> };
-  setSidePanelIntent(intent: { view: "settings" | "runs"; runId?: RunId }): Promise<void>;
+  setSidePanelIntent(intent: SidePanelIntent): Promise<void>;
   resolveRun(runId: RunId): Promise<AgentRun | undefined>;
+  now?: () => number;
+  createIntentId?: () => string;
 }
 
 export const BROWSER_MENU_IDS = {
-  open: "web-assist.open",
-  askSelection: "web-assist.ask-selection",
-  translateSelection: "web-assist.translate-selection",
-  highlightSelection: "web-assist.highlight-selection",
+  ask: "web-assist.ask",
 } as const;
 
 const menus = [
-  { id: BROWSER_MENU_IDS.open, title: openProduct(), contexts: ["page"] },
   {
-    id: BROWSER_MENU_IDS.askSelection,
-    title: `询问 ${PRODUCT_NAME}`,
-    contexts: ["selection"],
-  },
-  {
-    id: BROWSER_MENU_IDS.translateSelection,
-    title: "翻译选中文本",
-    contexts: ["selection"],
-  },
-  {
-    id: BROWSER_MENU_IDS.highlightSelection,
-    title: "高亮选中文本",
-    contexts: ["selection"],
+    id: BROWSER_MENU_IDS.ask,
+    title: `Ask ${PRODUCT_NAME}`,
+    contexts: ["page", "selection", "link", "image"],
   },
 ] satisfies Array<{
   id: (typeof BROWSER_MENU_IDS)[keyof typeof BROWSER_MENU_IDS];
   title: string;
-  contexts: ["page" | "selection", ...Array<"page" | "selection">];
+  contexts: [
+    "page" | "selection" | "link" | "image",
+    ...Array<"page" | "selection" | "link" | "image">,
+  ];
 }>;
+
+function contextFromMenuClick(info: BrowserContextMenuClickInfo): SidePanelComposeContext {
+  const selection = info.selectionText?.trim();
+  if (selection) return { kind: "selection", text: selection.slice(0, 20_000) };
+  if (info.mediaType === "image" && info.srcUrl?.trim()) {
+    return { kind: "image", srcUrl: info.srcUrl.trim().slice(0, 4_096) };
+  }
+  if (info.linkUrl?.trim()) {
+    return { kind: "link", url: info.linkUrl.trim().slice(0, 4_096) };
+  }
+  return { kind: "page" };
+}
 
 async function activeTabId(
   dependencies: BrowserEntrypointDependencies,
@@ -81,6 +100,9 @@ async function activeTabId(
 export function registerBrowserEntrypoints(
   dependencies: BrowserEntrypointDependencies,
 ): () => void {
+  const now = dependencies.now ?? Date.now;
+  const createIntentId = dependencies.createIntentId ?? (() => crypto.randomUUID());
+
   const registerMenus = async () => {
     await dependencies.contextMenus.removeAll();
     for (const menu of menus) dependencies.contextMenus.create(menu);
@@ -90,7 +112,13 @@ export function registerBrowserEntrypoints(
   };
   dependencies.runtime.onInstalled.addListener(installedListener);
 
-  const commandListener = (command: string) => {
+  const commandListener = (command: string, tab?: BrowserEntrypointTab) => {
+    // Open the side panel before the first await whenever Chrome provides the active tab
+    // directly on `commands.onCommand`, preserving transient user activation.
+    if (command === "open-side-panel" && tab?.id !== undefined) {
+      void Promise.resolve(dependencies.sidePanel.open({ tabId: tab.id })).catch(() => undefined);
+      return;
+    }
     void activeTabId(dependencies)
       .then(async (tabId) => {
         if (tabId === undefined) return;
@@ -106,31 +134,26 @@ export function registerBrowserEntrypoints(
   };
   dependencies.commands.onCommand.addListener(commandListener);
 
-  const menuClickListener = (
-    info: { menuItemId: string | number; selectionText?: string },
-    tab?: { id: number | undefined },
-  ) => {
+  const menuClickListener = (info: BrowserContextMenuClickInfo, tab?: BrowserEntrypointTab) => {
     if (tab?.id === undefined) return;
-    const menuItemId = String(info.menuItemId);
-    if (menuItemId === BROWSER_MENU_IDS.open) {
-      void Promise.resolve(dependencies.sidePanel.open({ tabId: tab.id })).catch(() => undefined);
-      return;
-    }
-    const messageType =
-      menuItemId === BROWSER_MENU_IDS.askSelection
-        ? "web-assist.shell.ask-selection"
-        : menuItemId === BROWSER_MENU_IDS.translateSelection
-          ? "web-assist.shell.translate-selection"
-          : menuItemId === BROWSER_MENU_IDS.highlightSelection
-            ? "web-assist.shell.highlight-selection"
-            : undefined;
-    if (!messageType) return;
-    void dependencies.tabs
-      .sendMessage(tab.id, {
-        type: messageType,
-        selectionText: info.selectionText ?? "",
-      })
-      .catch(() => undefined);
+    if (String(info.menuItemId) !== BROWSER_MENU_IDS.ask) return;
+    // Call `sidePanel.open()` synchronously before writing the intent so the context-menu
+    // click's user activation is never lost across an awaited storage round-trip.
+    void Promise.resolve(dependencies.sidePanel.open({ tabId: tab.id })).catch(() => undefined);
+    const sourceUrl = (tab.url ?? info.pageUrl)?.trim().slice(0, 4_096);
+    const sourceTitle = tab.title?.trim().slice(0, 240);
+    void Promise.resolve(
+      dependencies.setSidePanelIntent({
+        view: "chat",
+        action: "compose_context",
+        intentId: createIntentId(),
+        createdAt: now(),
+        sourceTabId: tab.id,
+        ...(sourceUrl ? { sourceUrl } : {}),
+        ...(sourceTitle ? { sourceTitle } : {}),
+        context: contextFromMenuClick(info),
+      }),
+    ).catch(() => undefined);
   };
   dependencies.contextMenus.onClicked.addListener(menuClickListener);
 

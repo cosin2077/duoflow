@@ -190,9 +190,21 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
   }
 
   const target =
-    event.type === "document_bound" || event.type === "document_rebound"
+    event.type === "document_bound"
       ? PageTargetSchema.parse(event.payload.target)
-      : run.target;
+      : event.type === "document_rebound"
+        ? event.payload.target === undefined || event.payload.target === null
+          ? undefined
+          : PageTargetSchema.parse(event.payload.target)
+        : run.target;
+  const contextScope =
+    event.type === "document_bound"
+      ? undefined
+      : event.type === "document_rebound"
+        ? target === undefined
+          ? ("unbound" as const)
+          : undefined
+        : run.contextScope;
 
   const activity =
     event.type === "activity_changed"
@@ -218,6 +230,8 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
     taskError: _previousTaskError,
     activeToolCallId: _activeToolCallId,
     activeToolCallIds: _activeToolCallIds,
+    target: _previousTarget,
+    contextScope: _previousContextScope,
     ...withoutTransientState
   } = run;
 
@@ -233,6 +247,7 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
           activeToolCallId: nextActiveToolIds.at(-1),
           activeToolCallIds: nextActiveToolIds,
         }),
+    ...(contextScope === undefined ? {} : { contextScope }),
     ...(target ? { target } : {}),
     status:
       event.type === "document_rebound" ||

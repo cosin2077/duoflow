@@ -47,6 +47,7 @@ import {
   AgentWorkflow,
   deriveConversationTitleFromUserText,
   filterEphemeralSlashCommandHistory,
+  filterToolsForContextScope,
 } from "./workflow";
 
 const databases: WebAssistDatabase[] = [];
@@ -10107,6 +10108,172 @@ describe("AgentWorkflow", () => {
     expect(dismissed.run).not.toHaveProperty("taskError");
     expect(dismissed.messages.map(({ content }) => content)).toEqual(["执行任务", "任务完成"]);
     expect(stream).toHaveBeenCalledOnce();
+  });
+
+  it("filters page-dependent tools out of unbound runs while keeping pure-chat tools", () => {
+    const tool = (
+      name: string,
+      scope: "page" | "browser" | "network" | "local",
+      executor: "content" | "cdp" | "background" | "user-script" | "page" | "companion" | "server",
+    ) =>
+      ToolDefinitionSchema.parse({
+        name,
+        description: name,
+        parameters: { type: "object", properties: {} },
+        capability: {
+          scope,
+          effect: "read",
+          risk: "low",
+          executor,
+          replay: "safe",
+          permissions: [],
+        },
+        runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+      });
+
+    const tools = [
+      tool("get_page_structure", "page", "content"),
+      tool("cdp_click", "browser", "cdp"),
+      tool("verify_html", "browser", "background"),
+      tool("cross_page", "browser", "background"),
+      tool("browser_capture_visible", "browser", "background"),
+      tool("manage_cookies", "browser", "background"),
+      tool("ask_user", "local", "background"),
+      tool("web_search", "network", "background"),
+      tool("manage_memory", "local", "background"),
+    ];
+
+    expect(filterToolsForContextScope(tools, true).map((t) => t.name)).toEqual(
+      tools.map((t) => t.name),
+    );
+    expect(filterToolsForContextScope(tools, false).map((t) => t.name)).toEqual([
+      "ask_user",
+      "web_search",
+      "manage_memory",
+    ]);
+  });
+
+  it("runs unbound pure-chat conversations, injects context references, and transitions between unbound and page-bound turns", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenRequests: Array<{
+      toolNames: string[];
+      systemText: string;
+      userText: string;
+    }> = [];
+    const pageTool = ToolDefinitionSchema.parse({
+      name: "read_page",
+      description: "Read current page",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const chatTool = ToolDefinitionSchema.parse({
+      name: "manage_memory",
+      description: "Read memory",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "local",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          seenRequests.push({
+            toolNames: request.tools.map((tool) => tool.name),
+            systemText: request.messages
+              .filter((message) => message.role === "system")
+              .map((message) => message.content)
+              .join("\n"),
+            userText: request.messages
+              .filter((message) => message.role === "user")
+              .map((message) => message.content)
+              .join("\n"),
+          });
+          yield { type: "text" as const, delta: `回复 #${seenRequests.length}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [pageTool, chatTool],
+      dispatchTool: vi.fn(),
+    });
+
+    // Turn 1: Unbound pure-chat run with right-clicked context reference
+    const first = await workflow.start({
+      prompt: "解释这段内容",
+      environment: {
+        references: [
+          {
+            kind: "link",
+            label: "链接：docs.example.test",
+            url: "https://docs.example.test/guide",
+            sourceTitle: "主页",
+            sourceUrl: "https://example.test/",
+          },
+        ],
+      },
+    });
+    await workflow.waitForIdle(first.run.id);
+    const firstDone = await workflow.getSnapshot(first.run.id);
+    expect(firstDone?.run.status).toBe("completed");
+    expect(firstDone?.run.contextScope).toBe("unbound");
+    expect(firstDone?.run.target).toBeUndefined();
+    expect(seenRequests[0]?.toolNames).toEqual(["manage_memory"]);
+    expect(seenRequests[0]?.systemText).toContain("纯对话");
+    expect(seenRequests[0]?.userText).toContain("https://docs.example.test/guide");
+
+    // Turn 2: Continue the SAME conversation on a real page target
+    const pageTarget = target();
+    const second = await workflow.continueDraftFromUser(first.run.id, "看看当前页面", pageTarget);
+    await workflow.waitForIdle(second.run.id);
+    const secondDone = await workflow.getSnapshot(second.run.id);
+    expect(secondDone?.conversation.id).toBe(first.conversation.id);
+    expect(secondDone?.run.target?.documentId).toBe(pageTarget.documentId);
+    expect(seenRequests[1]?.toolNames).toEqual(["read_page", "manage_memory"]);
+
+    // Turn 3: Continue back into unbound mode in the SAME conversation
+    const third = await workflow.continueDraftFromUser(second.run.id, "再做纯对话总结", undefined);
+    await workflow.waitForIdle(third.run.id);
+    const thirdDone = await workflow.getSnapshot(third.run.id);
+    expect(thirdDone?.conversation.id).toBe(first.conversation.id);
+    expect(thirdDone?.run.contextScope).toBe("unbound");
+    expect(thirdDone?.run.target).toBeUndefined();
+    expect(seenRequests[2]?.toolNames).toEqual(["manage_memory"]);
+
+    // Fork and restart an unbound conversation without requiring a page target
+    const assistantMsg = thirdDone?.messages.find((message) => message.role === "assistant");
+    if (!assistantMsg) throw new Error("Expected an assistant message in unbound conversation");
+    const forked = await workflow.forkConversation(third.run.id, assistantMsg.id, undefined);
+    expect(forked.run.contextScope).toBe("unbound");
+    expect(forked.run.target).toBeUndefined();
+    const firstForkedUserMsg = forked.messages.find((message) => message.role === "user");
+    if (!firstForkedUserMsg) throw new Error("Expected a forked user message");
+    const restarted = await workflow.restartConversation(
+      forked.run.id,
+      firstForkedUserMsg.id,
+      { action: "regenerate" },
+      undefined,
+    );
+    await workflow.waitForIdle(restarted.run.id);
+    expect((await workflow.getSnapshot(restarted.run.id))?.run.status).toBe("completed");
   });
 });
 

@@ -246,5 +246,13 @@ describe("side panel tab targeting", () => {
       withRpcTarget({ ...request({}), method: "agent.approval.view" } as never, 5).params,
     ).toEqual({});
     expect(withRpcTarget(request({}) as never, undefined).params).toEqual({});
+    setRpcTargetTab(11);
+    try {
+      expect(withRpcTarget(request({ prompt: "pure" }) as never, null).params).toEqual({
+        prompt: "pure",
+      });
+    } finally {
+      setRpcTargetTab(undefined);
+    }
   });
 });

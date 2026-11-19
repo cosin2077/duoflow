@@ -411,7 +411,7 @@ async function targetForSender(
   sender: AgentMessageSender,
   documents: AgentRouteDocuments,
   recoverDocument?: AgentMessageHandlerOptions["recoverDocument"],
-): Promise<StartAgentInput["target"]> {
+): Promise<NonNullable<StartAgentInput["target"]>> {
   const tabId = requireTab(sender);
   const frameId = sender.frameId ?? 0;
   let document = documents.get(tabId, frameId);
@@ -546,6 +546,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
       }
       const trustedPage = isTrustedExtensionPage(rawSender, options.extensionId);
+      const unboundExtensionRequest = trustedPage && routed.sender === rawSender;
+      const resolveOptionalTarget = async (): Promise<StartAgentInput["target"]> =>
+        unboundExtensionRequest
+          ? undefined
+          : targetForSender(sender, options.documents, options.recoverDocument);
       if (request.method === "agent.approval.view") {
         const report = ApprovalViewSchema.parse(request.params);
         if (
@@ -603,18 +608,14 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       switch (request.method) {
         case "agent.context.tabs": {
           z.object({}).strict().parse(request.params);
-          const currentTab = await targetForSender(
-            sender,
-            options.documents,
-            options.recoverDocument,
-          );
+          const currentTab = await resolveOptionalTarget();
           if (!options.listContextTabs) return success(request, []);
           const tabs = await options.listContextTabs();
           return success(
             request,
             tabs.filter(
               (tab) =>
-                tab.id !== currentTab.tabId &&
+                (currentTab === undefined || tab.id !== currentTab.tabId) &&
                 /^https?:\/\//iu.test(tab.url) &&
                 tab.title.trim().length > 0,
             ),
@@ -625,12 +626,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             .object({ tabId: z.number().int().nonnegative() })
             .strict()
             .parse(request.params);
-          const currentTab = await targetForSender(
-            sender,
-            options.documents,
-            options.recoverDocument,
-          );
-          if (tabId === currentTab.tabId)
+          const currentTab = await resolveOptionalTarget();
+          if (currentTab !== undefined && tabId === currentTab.tabId)
             throw domainError("PERMISSION_DENIED", "当前页面已经作为任务目标");
           if (!options.readContextTab) throw domainError("NOT_FOUND", "页面上下文不可用");
           const page = await options.readContextTab(tabId);
@@ -675,7 +672,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const target = trustedPage
             ? snapshot?.run.target
             : await targetForSender(sender, options.documents, options.recoverDocument);
-          if (!target || (!trustedPage && target.chromeDocumentId !== sender.documentId))
+          const unboundInput = trustedPage && snapshot?.run.contextScope === "unbound";
+          if (
+            (!target && !unboundInput) ||
+            (!trustedPage && target?.chromeDocumentId !== sender.documentId)
+          )
             throw domainError("STALE_TARGET", "交互页面身份已变化");
           return success(
             request,
@@ -864,10 +865,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (pageBinding?.previousTabId !== undefined && runId === undefined) {
             throw domainError("INVALID_CONFIGURATION", "A bound conversation run is required");
           }
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          const target = await resolveOptionalTarget();
           if (pageBinding) {
             const expectedPage = pageIdentity(pageBinding.url);
             if (
+              target === undefined ||
               expectedPage === undefined ||
               expectedPage !== pageIdentity(target.url) ||
               (liveTargetUrl !== undefined && expectedPage !== pageIdentity(liveTargetUrl))
@@ -884,7 +886,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               pageBinding !== undefined &&
               pageBinding.previousTabId === undefined &&
               !snapshot.conversation.ephemeralTask;
-            if (!unboundHistory && savedTabId !== (pageBinding?.previousTabId ?? target.tabId)) {
+            const unboundContinuation =
+              unboundExtensionRequest &&
+              target === undefined &&
+              !snapshot.conversation.ephemeralTask;
+            if (
+              !unboundHistory &&
+              !unboundContinuation &&
+              savedTabId !== (pageBinding?.previousTabId ?? target?.tabId)
+            ) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
             await workflow.resumeAutomation(snapshot.conversation.id);
@@ -911,7 +921,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ...(conversationId === undefined ? {} : { conversationId }),
               ...(environment === undefined ? {} : { environment }),
               ...(researchMode === undefined ? {} : { researchMode }),
-              target,
+              ...(target === undefined ? {} : { target }),
             }),
           );
         }
@@ -919,9 +929,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { runId } = RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
-          if (snapshot.run.target?.tabId !== target.tabId) {
-            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          if (!trustedPage) {
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (snapshot.run.target?.tabId !== target.tabId) {
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            }
           }
           return success(request, (await workflow.startTrajectoryRecording?.(runId)) ?? false);
         }
@@ -929,9 +945,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { runId } = RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
-          if (snapshot.run.target?.tabId !== target.tabId) {
-            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          if (!trustedPage) {
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (snapshot.run.target?.tabId !== target.tabId) {
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            }
           }
           if (!options.exportTrajectory) {
             throw domainError("INTERNAL", "Trajectory export is unavailable");
@@ -948,12 +970,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { runId } = RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
-          if (
-            snapshot.run.target?.tabId !== target.tabId ||
-            snapshot.run.target.frameId !== target.frameId
-          )
-            throw domainError("PERMISSION_DENIED", "Run belongs to another frame");
+          if (!trustedPage) {
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (
+              snapshot.run.target?.tabId !== target.tabId ||
+              snapshot.run.target.frameId !== target.frameId
+            )
+              throw domainError("PERMISSION_DENIED", "Run belongs to another frame");
+          }
           if (!options.previewLatestRequest) throw domainError("INTERNAL", "请求预览不可用");
           return success(
             request,
@@ -964,12 +992,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { runId } = RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
-          if (
-            snapshot.run.target?.tabId !== target.tabId ||
-            snapshot.run.target.frameId !== target.frameId
-          )
-            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          if (!trustedPage) {
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (
+              snapshot.run.target?.tabId !== target.tabId ||
+              snapshot.run.target.frameId !== target.frameId
+            )
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
           if (!options.exportLatestRequest) throw domainError("INTERNAL", "请求导出不可用");
           return success(
             request,
@@ -1063,7 +1097,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(
             request,
             await workflow.createDraft(
-              await targetForSender(sender, options.documents, options.recoverDocument),
+              await resolveOptionalTarget(),
               conversationId,
               reuseEmpty === undefined ? {} : { reuseEmpty },
             ),
@@ -1074,6 +1108,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           // Opening a tab must not wait for a context-size estimate: that path loads the
           // provider profile, the runtime context (10s budget) and re-projects the whole
           // conversation. `agent.get` still serves the estimate on demand.
+          if (unboundExtensionRequest) {
+            const history = (await workflow.listConversationSnapshots?.()) ?? [];
+            const latest = history
+              .filter(({ conversation }) => !conversation.ephemeralTask)
+              .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt)[0];
+            return success(request, latest ?? null);
+          }
           const current = await workflow.findLatestForTab(requireTab(sender));
           if (current && current.run.target?.tabId !== requireTab(sender))
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
@@ -1176,8 +1217,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                           : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
-          if (snapshot.run.target?.tabId !== target.tabId) {
+          const target = await resolveOptionalTarget();
+          if (!unboundExtensionRequest && snapshot.run.target?.tabId !== target?.tabId) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.rename") {
@@ -1235,7 +1276,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               await workflow.forkConversation(parsedRun.runId, messageId, target),
             );
           }
-          if (routed.sender !== rawSender) {
+          if (routed.sender !== rawSender && target !== undefined) {
             const savedPage = pageIdentity(snapshot.run.target?.url);
             if (
               savedPage !== undefined &&
@@ -1319,12 +1360,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             return success(request, await workflow.listQueuedInstructions(runId));
           }
           if (request.method === "agent.queue.run") {
-            const target = await targetForSender(
-              sender,
-              options.documents,
-              options.recoverDocument,
-            );
-            if (snapshot.run.target?.tabId !== target.tabId) {
+            const target = await resolveOptionalTarget();
+            if (!unboundExtensionRequest && snapshot.run.target?.tabId !== target?.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
             return success(

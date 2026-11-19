@@ -1,7 +1,13 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { AgentRunSchema, createId } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { RunNotificationService } from "../notifications/run-notifications";
-import { BROWSER_MENU_IDS, registerBrowserEntrypoints } from "./browser-entrypoints";
+import {
+  BROWSER_MENU_IDS,
+  type BrowserContextMenuClickInfo,
+  type BrowserEntrypointTab,
+  registerBrowserEntrypoints,
+} from "./browser-entrypoints";
 
 class ListenerEvent<T extends (...args: never[]) => void> {
   readonly listeners: T[] = [];
@@ -22,16 +28,14 @@ class ListenerEvent<T extends (...args: never[]) => void> {
 
 function harness() {
   const onInstalled = new ListenerEvent<() => void>();
-  const onCommand = new ListenerEvent<(command: string) => void>();
+  const onCommand = new ListenerEvent<(command: string, tab?: BrowserEntrypointTab) => void>();
   const onMenuClicked = new ListenerEvent<
-    (
-      info: { menuItemId: string | number; selectionText?: string },
-      tab?: { id: number | undefined },
-    ) => void
+    (info: BrowserContextMenuClickInfo, tab?: BrowserEntrypointTab) => void
   >();
   const onNotificationClicked = new ListenerEvent<(notificationId: string) => void>();
   const removeAll = vi.fn(async () => undefined);
   const create = vi.fn();
+  const queryTabs = vi.fn(async () => [{ id: 5, windowId: 2 }]);
   const sendMessage = vi.fn(async () => undefined);
   const sidePanelOpen = vi.fn(async () => undefined);
   const updateTab = vi.fn(async () => undefined);
@@ -49,13 +53,14 @@ function harness() {
     createdAt: 1,
     updatedAt: 1,
   });
+  let intentSeq = 0;
   const dispose = registerBrowserEntrypoints({
     runtime: { onInstalled },
     commands: { onCommand },
     contextMenus: { removeAll, create, onClicked: onMenuClicked },
     notifications: { onClicked: onNotificationClicked },
     tabs: {
-      query: async () => [{ id: 5, windowId: 2 }],
+      query: queryTabs,
       sendMessage,
       update: updateTab,
     },
@@ -63,6 +68,8 @@ function harness() {
     sidePanel: { open: sidePanelOpen },
     setSidePanelIntent,
     resolveRun: async (runId) => (runId === currentRun.id ? currentRun : undefined),
+    now: () => 123_456,
+    createIntentId: () => `intent-${++intentSeq}`,
   });
   return {
     dispose,
@@ -73,6 +80,7 @@ function harness() {
     onNotificationClicked,
     removeAll,
     create,
+    queryTabs,
     sendMessage,
     sidePanelOpen,
     updateTab,
@@ -82,16 +90,25 @@ function harness() {
 }
 
 describe("registerBrowserEntrypoints", () => {
-  it("rebuilds the extension context menus idempotently", async () => {
+  it("registers a single restrained Ask menu item across page, selection, link, and image contexts", async () => {
     const { onInstalled, removeAll, create } = harness();
     onInstalled.emit();
     await vi.waitFor(() => expect(removeAll).toHaveBeenCalled());
 
-    expect(create.mock.calls.map(([item]) => item.id)).toEqual(Object.values(BROWSER_MENU_IDS));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({
+      id: BROWSER_MENU_IDS.ask,
+      title: `Ask ${PRODUCT_NAME}`,
+      contexts: ["page", "selection", "link", "image"],
+    });
   });
 
-  it("routes commands to the active page and Side Panel", async () => {
-    const { onCommand, sendMessage, sidePanelOpen } = harness();
+  it("opens Side Panel synchronously from open-side-panel command when tab is provided and falls back to tabs.query", async () => {
+    const { onCommand, queryTabs, sendMessage, sidePanelOpen } = harness();
+    onCommand.emit("open-side-panel", { id: 12 });
+    expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 12 });
+    expect(queryTabs).not.toHaveBeenCalled();
+
     onCommand.emit("toggle-agent");
     onCommand.emit("open-side-panel");
 
@@ -100,18 +117,76 @@ describe("registerBrowserEntrypoints", () => {
     expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 5 });
   });
 
-  it("routes selection menu actions without losing the selected text", async () => {
-    const { onMenuClicked, sendMessage } = harness();
+  it("opens Side Panel synchronously on Ask menu click and records prioritized compose_context intents", async () => {
+    const { onMenuClicked, sidePanelOpen, setSidePanelIntent } = harness();
     onMenuClicked.emit(
-      { menuItemId: BROWSER_MENU_IDS.askSelection, selectionText: "selected text" },
-      { id: 8 },
+      {
+        menuItemId: BROWSER_MENU_IDS.ask,
+        selectionText: "selected text",
+        linkUrl: "https://example.test/ignored-link",
+        pageUrl: "https://example.test/article",
+      },
+      { id: 8, url: "https://example.test/article", title: "示例文章" },
     );
 
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
-    expect(sendMessage).toHaveBeenCalledWith(8, {
-      type: "web-assist.shell.ask-selection",
-      selectionText: "selected text",
+    expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 8 });
+    expect(sidePanelOpen.mock.invocationCallOrder[0]).toBeLessThan(
+      setSidePanelIntent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(setSidePanelIntent).toHaveBeenCalledWith({
+      view: "chat",
+      action: "compose_context",
+      intentId: "intent-1",
+      createdAt: 123_456,
+      sourceTabId: 8,
+      sourceUrl: "https://example.test/article",
+      sourceTitle: "示例文章",
+      context: { kind: "selection", text: "selected text" },
     });
+
+    onMenuClicked.emit(
+      {
+        menuItemId: BROWSER_MENU_IDS.ask,
+        mediaType: "image",
+        srcUrl: "https://cdn.example.test/chart.png",
+        linkUrl: "https://example.test/link",
+      },
+      { id: 8, url: "https://example.test/article", title: "示例文章" },
+    );
+    expect(setSidePanelIntent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        intentId: "intent-2",
+        context: { kind: "image", srcUrl: "https://cdn.example.test/chart.png" },
+      }),
+    );
+
+    onMenuClicked.emit(
+      {
+        menuItemId: BROWSER_MENU_IDS.ask,
+        linkUrl: "https://example.test/docs",
+      },
+      { id: 8, url: "https://example.test/article", title: "示例文章" },
+    );
+    expect(setSidePanelIntent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        intentId: "intent-3",
+        context: { kind: "link", url: "https://example.test/docs" },
+      }),
+    );
+
+    onMenuClicked.emit(
+      {
+        menuItemId: BROWSER_MENU_IDS.ask,
+        pageUrl: "https://example.test/article",
+      },
+      { id: 8, url: "https://example.test/article", title: "示例文章" },
+    );
+    expect(setSidePanelIntent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        intentId: "intent-4",
+        context: { kind: "page" },
+      }),
+    );
   });
 
   it("focuses a run target and opens the Side Panel from a notification", async () => {

@@ -311,6 +311,29 @@ describe("transitionRun", () => {
       transitionRun(run, createEvent(run, "activity_changed", 1, { phase: "idle", detail: "" })),
     ).not.toHaveProperty("activity");
   });
+
+  it("unbinds and rebinds a run via document_rebound", () => {
+    const bound = createRun("running");
+    const unbound = transitionRun(
+      bound,
+      createEvent(bound, "document_rebound", 1, { target: null }),
+    );
+    expect(unbound.contextScope).toBe("unbound");
+    expect(unbound.target).toBeUndefined();
+
+    const reboundTarget = {
+      tabId: 9,
+      frameId: 0,
+      documentId: "document-9",
+      url: "https://rebound.test/",
+    };
+    const rebound = transitionRun(
+      unbound,
+      createEvent(unbound, "document_rebound", 2, { target: reboundTarget }),
+    );
+    expect(rebound.contextScope).toBeUndefined();
+    expect(rebound.target).toEqual(reboundTarget);
+  });
 });
 
 describe("classifyRecovery", () => {

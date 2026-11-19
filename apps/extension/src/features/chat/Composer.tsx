@@ -5,7 +5,18 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, CornerUpRight, Link2, ListPlus, LoaderCircle, X, Zap } from "lucide-react";
+import {
+  ArrowUp,
+  CornerUpRight,
+  Globe,
+  Image as ImageIcon,
+  Link2,
+  ListPlus,
+  LoaderCircle,
+  Quote,
+  X,
+  Zap,
+} from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -37,9 +48,21 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 type RelatedPage = { title: string; url: string; text: string };
+export interface ComposerContextReference {
+  id: string;
+  kind: "page" | "selection" | "link" | "image";
+  label: string;
+  text?: string | undefined;
+  url?: string | undefined;
+  sourceTitle?: string | undefined;
+  sourceUrl?: string | undefined;
+}
 const MAX_RELATED_PAGES = 3;
 
 export interface ComposerProps {
+  focusRequest?: number | undefined;
+  contextReferences?: readonly ComposerContextReference[] | undefined;
+  onRemoveContextReference?: ((id: string) => void) | undefined;
   onListContextTabs?:
     | (() => Promise<Array<{ id: number; title: string; url: string }>>)
     | undefined;
@@ -101,6 +124,9 @@ export function Composer({ ...props }: ComposerProps) {
 }
 
 function ComposerSession({
+  focusRequest = 0,
+  contextReferences = [],
+  onRemoveContextReference,
   onListContextTabs,
   onReadContextTab,
   onPreviewAttachment,
@@ -154,6 +180,18 @@ function ComposerSession({
   const contextMenu = useRef<HTMLDivElement>(null);
   const contextTrigger = useRef<HTMLButtonElement>(null);
   const contextRequest = useRef(0);
+  useEffect(() => {
+    if (focusRequest <= 0 || disabled) return;
+    const input = composerInput.current;
+    if (!input) return;
+    input.focus();
+    const end = input.value.length;
+    try {
+      input.setSelectionRange(end, end);
+    } catch {
+      // Ignore selection range errors on detached inputs.
+    }
+  }, [focusRequest, disabled]);
   const closeContextTabs = useCallback(() => {
     contextRequest.current += 1;
     setContextOpen(false);
@@ -744,6 +782,41 @@ function ComposerSession({
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
+      {contextReferences.length > 0 ? (
+        <fieldset className="wa-composer-context-selected" aria-label="已引用上下文">
+          <legend className="wa-composer-context-label">引用上下文</legend>
+          <div className="wa-composer-context-chips">
+            {contextReferences.map((refItem) => {
+              const Icon =
+                refItem.kind === "selection"
+                  ? Quote
+                  : refItem.kind === "image"
+                    ? ImageIcon
+                    : refItem.kind === "link"
+                      ? Link2
+                      : Globe;
+              return (
+                <span className="wa-composer-context-chip" key={refItem.id}>
+                  <Icon size={13} aria-hidden="true" />
+                  <span title={refItem.text ?? refItem.url ?? refItem.label}>{refItem.label}</span>
+                  {onRemoveContextReference ? (
+                    <button
+                      type="button"
+                      aria-label={`移除引用上下文：${refItem.label}`}
+                      onClick={() => {
+                        onRemoveContextReference(refItem.id);
+                        composerInput.current?.focus();
+                      }}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </span>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
       {contextPages.length > 0 ? (
         <fieldset className="wa-composer-context-selected" aria-label="已关联页面">
           <legend className="wa-composer-context-label">关联页面</legend>

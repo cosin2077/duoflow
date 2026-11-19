@@ -247,7 +247,7 @@ export const UserInputRequestSchema = z
     conversationId: ConversationIdSchema,
     runId: RunIdSchema,
     taskCycleId: MessageIdSchema,
-    target: PageTargetSchema,
+    target: PageTargetSchema.optional(),
     spec: z.union([AskUserSpecSchema, RenderUiSpecSchema]),
     status: z.enum(["pending", "filling", "submitted", "cancelled", "expired"]),
     revision: z.number().int().nonnegative(),
@@ -287,6 +287,11 @@ export const UserInputRequestSchema = z
       Object.keys(request.cycles).length > 48
     )
       issue("卡片状态超过限制");
+    if (
+      request.spec.fields.some((f) => f.type === "password") &&
+      (!request.target?.url || !request.target.documentId)
+    )
+      ctx.addIssue({ code: "custom", message: "密码交互组件必须绑定有效页面目标" });
     if (
       request.spec.fields.some((f) => f.type === "password" && Object.hasOwn(request.values, f.id))
     )

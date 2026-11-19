@@ -87,6 +87,7 @@ import {
   ConversationRepository,
   ToolCallRepository,
 } from "../../platform/storage/repositories";
+import { pageIdentity } from "../sidepanel/target-identity";
 import {
   ConversationLeaseCoordinator,
   classifyConversationLeaseFailure,
@@ -132,7 +133,6 @@ import {
   isDeepResearchRequest,
   stripDeepResearchCommand,
 } from "./research-mode";
-import { pageIdentity } from "../sidepanel/target-identity";
 import { RunQueueRepository } from "./run-queue";
 import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 import { skillExecutionPrefix } from "./skill-execution";
@@ -150,7 +150,7 @@ import { expireUserInputMessages, UserInputService, userInputAnswer } from "./us
 const StartAgentInputSchema = z
   .object({
     prompt: z.string().trim().min(1).max(100_000),
-    target: PageTargetSchema,
+    target: PageTargetSchema.optional(),
     mode: RunModeSchema.optional(),
     source: z.enum(["user", "server-remote", "runtime", "system"]).default("user"),
     researchMode: z.boolean().optional(),
@@ -553,6 +553,33 @@ export function filterEphemeralSlashCommandHistory(
   );
 }
 
+const UNBOUND_EXCLUDED_EXECUTORS = new Set(["content", "cdp", "page", "user-script"]);
+const UNBOUND_EXCLUDED_TOOLS = new Set([
+  "verify_html",
+  "verify_js",
+  "manage_skill_recording",
+  "manage_page_automations",
+  "cross_page",
+  "open_tab",
+  "manage_cookies",
+  "browser_capture_visible",
+]);
+const UNBOUND_RUNTIME_SYSTEM_NOTE =
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。";
+
+export function filterToolsForContextScope(
+  tools: readonly ToolDefinition[],
+  hasPageTarget: boolean,
+): ToolDefinition[] {
+  if (hasPageTarget) return [...tools];
+  return tools.filter(
+    (tool) =>
+      tool.capability.scope !== "page" &&
+      !UNBOUND_EXCLUDED_EXECUTORS.has(tool.capability.executor) &&
+      !UNBOUND_EXCLUDED_TOOLS.has(tool.name),
+  );
+}
+
 function buildRuntimeModelContext(
   conversation: Conversation,
   messages: CanonicalMessage[],
@@ -560,18 +587,22 @@ function buildRuntimeModelContext(
   baseTools: ToolDefinition[],
   runtime: Awaited<ReturnType<NonNullable<AgentWorkflowOptions["loadRuntimeContext"]>>> | undefined,
   now: number,
+  hasPageTarget = true,
 ) {
+  const scopedBaseTools = filterToolsForContextScope(baseTools, hasPageTarget);
   const shared = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
-  const knownNames = new Set(baseTools.map(({ name }) => name));
-  const additionalTools = (runtime?.tools ?? []).filter(({ name }) => {
-    if (knownNames.has(name)) return false;
-    knownNames.add(name);
-    return true;
-  });
+  const knownNames = new Set(scopedBaseTools.map(({ name }) => name));
+  const additionalTools = filterToolsForContextScope(runtime?.tools ?? [], hasPageTarget).filter(
+    ({ name }) => {
+      if (knownNames.has(name)) return false;
+      knownNames.add(name);
+      return true;
+    },
+  );
   const requestHistory = filterEphemeralSlashCommandHistory(messages);
   return {
     messages: [
-      ...(baseTools.some(({ name }) => name === "record_reflection")
+      ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
         ? [
             runtimeSystemMessage(
               conversation.id,
@@ -579,6 +610,9 @@ function buildRuntimeModelContext(
               now,
             ),
           ]
+        : []),
+      ...(!hasPageTarget
+        ? [runtimeSystemMessage(conversation.id, UNBOUND_RUNTIME_SYSTEM_NOTE, now)]
         : []),
       ...(researchMode
         ? [runtimeSystemMessage(conversation.id, DEEP_RESEARCH_SYSTEM_PROMPT, now)]
@@ -589,7 +623,7 @@ function buildRuntimeModelContext(
       ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
       ...requestHistory,
     ],
-    tools: [...baseTools, ...additionalTools],
+    tools: [...scopedBaseTools, ...additionalTools],
     transient: (runtime?.contextMessages ?? []).map((content) =>
       userMessage(conversation.id, content, now),
     ),
@@ -598,7 +632,7 @@ function buildRuntimeModelContext(
 
 export interface StartAgentInput {
   prompt: string;
-  target: PageTarget;
+  target?: PageTarget | undefined;
   mode?: RunMode;
   conversationId?: Conversation["id"];
   artifactIds?: CanonicalMessage["artifactIds"];
@@ -857,7 +891,8 @@ function environmentMessages(
       !environment.page &&
       !environment.annotations?.length &&
       !environment.notifications?.length &&
-      !environment.relatedPages?.length)
+      !environment.relatedPages?.length &&
+      !environment.references?.length)
   )
     return [];
   return [
@@ -883,6 +918,7 @@ function environmentMessages(
         annotations: environment.annotations ?? [],
         notifications: environment.notifications ?? [],
         relatedPages: environment.relatedPages ?? [],
+        ...(environment.references?.length ? { references: environment.references } : {}),
       }),
       createdAt: now,
       updatedAt: now,
@@ -1037,10 +1073,10 @@ export class AgentWorkflow {
   async start(input: StartAgentInput): Promise<AgentSessionSnapshot> {
     const parsed = StartAgentInputSchema.parse(input);
     const researchMode = parsed.researchMode === true || isDeepResearchRequest(parsed.prompt);
-    if (!parsed.target.documentId) {
+    if (parsed.target !== undefined && !parsed.target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
-    const profile = await this.options.loadProviderProfile(undefined, parsed.target.url);
+    const profile = await this.options.loadProviderProfile(undefined, parsed.target?.url);
     const provider = this.options.createProvider(profile);
     const settings = AgentBehaviorSettingsSchema.parse({
       ...defaultAgentSettings,
@@ -1056,7 +1092,7 @@ export class AgentWorkflow {
       now,
       parsed.artifactIds,
     );
-    const siteOrigin = conversationSiteOrigin(parsed.target.url);
+    const siteOrigin = conversationSiteOrigin(parsed.target?.url);
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title:
@@ -1086,7 +1122,9 @@ export class AgentWorkflow {
         source: parsed.source,
         ...(researchMode ? { researchMode: true } : {}),
         status: "created",
-        target: parsed.target,
+        ...(parsed.target === undefined
+          ? { contextScope: "unbound" as const }
+          : { target: parsed.target }),
         providerProfileId: profile.id,
         providerModel: profile.model,
         revision: 0,
@@ -1117,20 +1155,22 @@ export class AgentWorkflow {
   }
 
   async createDraft(
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
     draftConversationId?: Conversation["id"],
     options: { reuseEmpty?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
-    const target = PageTargetSchema.parse(targetInput);
-    if (!target.documentId)
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
+    if (target !== undefined && !target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
-    const siteOrigin = conversationSiteOrigin(target.url);
+    const siteOrigin = conversationSiteOrigin(target?.url);
     const initialMode = await this.defaultConversationMode();
     if (draftConversationId === undefined && options.reuseEmpty === true) {
-      const candidates = (await this.listForTab(target.tabId)).sort(
-        (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
-      );
+      const candidates = (
+        target === undefined
+          ? await this.listConversationSnapshots()
+          : await this.listForTab(target.tabId)
+      ).sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
       for (const candidate of candidates) {
         if (await this.isReusableEmptyDraft(candidate, target, siteOrigin, initialMode))
           return candidate;
@@ -1155,7 +1195,7 @@ export class AgentWorkflow {
 
   private async isReusableEmptyDraft(
     snapshot: AgentSessionSnapshot,
-    target: PageTarget,
+    target: PageTarget | undefined,
     siteOrigin: string | undefined,
     executionMode: RunMode | undefined,
   ): Promise<boolean> {
@@ -1163,8 +1203,9 @@ export class AgentWorkflow {
     if (
       run.status !== "created" ||
       this.active.has(run.id) ||
-      run.target?.tabId !== target.tabId ||
-      run.target?.frameId !== target.frameId ||
+      (target === undefined
+        ? run.target !== undefined
+        : run.target?.tabId !== target.tabId || run.target?.frameId !== target.frameId) ||
       run.source !== "user" ||
       run.researchMode === true ||
       messages.length > 0 ||
@@ -1229,7 +1270,7 @@ export class AgentWorkflow {
   async continueDraft(
     runId: AgentRun["id"],
     prompt: string,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
     artifactIds: CanonicalMessage["artifactIds"] = [],
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
@@ -1254,7 +1295,7 @@ export class AgentWorkflow {
   continueDraftFromUser(
     runId: AgentRun["id"],
     prompt: string,
-    target: PageTarget,
+    target: PageTarget | undefined,
     artifactIds: CanonicalMessage["artifactIds"] = [],
     environment?: AgentEnvironmentContext,
     researchMode?: boolean,
@@ -1350,7 +1391,7 @@ export class AgentWorkflow {
   private async continueDraftLocked(
     runId: AgentRun["id"],
     prompt: string,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
     artifactIds: CanonicalMessage["artifactIds"] = [],
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
@@ -1370,11 +1411,12 @@ export class AgentWorkflow {
     if (relatedRuns.some((run) => this.active.has(run.id) || !terminalStatuses.has(run.status))) {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
-    const target = PageTargetSchema.parse(targetInput);
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
     const savedTarget = snapshot.run.target;
     const changedPage =
-      target.tabId !== savedTarget?.tabId ||
+      target?.tabId !== savedTarget?.tabId ||
       (savedTarget?.url !== undefined &&
+        target?.url !== undefined &&
         pageIdentity(target.url) !== pageIdentity(savedTarget.url));
     if (
       changedPage &&
@@ -1389,10 +1431,10 @@ export class AgentWorkflow {
         "请先处理原页面的排队指令或待回答问题，再更改目标",
       );
     }
-    if (!target.documentId)
+    if (target !== undefined && !target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = ProviderProfileSchema.parse({
-      ...(await this.options.loadProviderProfile(undefined, target.url)),
+      ...(await this.options.loadProviderProfile(undefined, target?.url)),
       ...(snapshot.conversation.modelOverride
         ? { model: snapshot.conversation.modelOverride }
         : {}),
@@ -1460,7 +1502,7 @@ export class AgentWorkflow {
           source,
           ...(enableResearchMode ? { researchMode: true } : {}),
           status: "created",
-          target,
+          ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
           providerProfileId: profile.id,
           providerModel: profile.model,
           revision: 0,
@@ -1522,17 +1564,23 @@ export class AgentWorkflow {
         }
         await this.conversations.save(conversation, messages);
         return isDraft
-          ? this.options.supervisor.transitionWith(runId, "document_rebound", { target }, (next) =>
-              AgentRunSchema.parse({
-                ...next,
-                mode: policyMode,
-                fullAccessEnabled: policyFullAccess,
-                source,
-                target,
-                providerProfileId: profile.id,
-                providerModel: profile.model,
-                ...(enableResearchMode ? { researchMode: true } : {}),
-              }),
+          ? this.options.supervisor.transitionWith(
+              runId,
+              "document_rebound",
+              target === undefined ? { target: null } : { target },
+              (next) => {
+                const { target: _prevTarget, contextScope: _prevScope, ...rest } = next;
+                return AgentRunSchema.parse({
+                  ...rest,
+                  mode: policyMode,
+                  fullAccessEnabled: policyFullAccess,
+                  source,
+                  ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
+                  providerProfileId: profile.id,
+                  providerModel: profile.model,
+                  ...(enableResearchMode ? { researchMode: true } : {}),
+                });
+              },
             )
           : this.options.supervisor.createRun(runSeed);
       },
@@ -1627,7 +1675,7 @@ export class AgentWorkflow {
     messageId: CanonicalMessage["id"],
     revision: number,
     command: UserInputCommand,
-    target: PageTarget,
+    target: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     await this.waitForIdle(runId);
     const snapshot = await this.requireSnapshot(runId);
@@ -1654,7 +1702,7 @@ export class AgentWorkflow {
         else if (message.userInput?.revision !== revision)
           throw domainError("REVISION_CONFLICT", "组件已更新");
         const request = message.userInput;
-        if (request?.target.tabId !== target.tabId)
+        if (request?.target !== undefined && request.target.tabId !== target?.tabId)
           throw domainError("PERMISSION_DENIED", "原任务属于其他页面");
         if (request?.status === "submitted") {
           if (request.resumedRunId) {
@@ -1918,7 +1966,7 @@ export class AgentWorkflow {
   async forkConversation(
     runId: AgentRun["id"],
     messageId: MessageId,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     const initial = await this.requireEditableSnapshot(runId);
     return this.conversationLease.run(initial.conversation.id, () =>
@@ -1929,7 +1977,7 @@ export class AgentWorkflow {
   private async forkConversationLocked(
     runId: AgentRun["id"],
     messageId: MessageId,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireEditableSnapshot(runId);
     const index = snapshot.messages.findIndex((message) => message.id === messageId);
@@ -1939,11 +1987,11 @@ export class AgentWorkflow {
         "A conversation can only fork from an assistant message",
       );
     }
-    const target = PageTargetSchema.parse(targetInput);
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const prefix = snapshot.messages.slice(0, index + 1);
-    const siteOrigin = conversationSiteOrigin(target.url);
+    const siteOrigin = conversationSiteOrigin(target?.url);
     const sourceWorkspaceId = conversationFileSystemWorkspaceId(
       snapshot.conversation.id,
       snapshot.conversation.siteOrigin,
@@ -2005,7 +2053,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     messageId: MessageId,
     input: RestartConversationInput,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     const initial = await this.requireEditableSnapshot(runId);
     return this.conversationLease.run(initial.conversation.id, () =>
@@ -2017,15 +2065,15 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     messageId: MessageId,
     input: RestartConversationInput,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     const initial = await this.requireEditableSnapshot(runId);
-    const target = PageTargetSchema.parse(targetInput);
-    if (!target.documentId) {
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
+    if (target !== undefined && !target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
     const profile = ProviderProfileSchema.parse({
-      ...(await this.options.loadProviderProfile(undefined, target.url)),
+      ...(await this.options.loadProviderProfile(undefined, target?.url)),
       ...(initial.conversation.modelOverride ? { model: initial.conversation.modelOverride } : {}),
     });
     const settings = AgentBehaviorSettingsSchema.parse({
@@ -2127,7 +2175,7 @@ export class AgentWorkflow {
           settings.executionMode !== "read_only",
         status: "created",
         ...(researchMode ? { researchMode: true } : {}),
-        target,
+        ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
         providerProfileId: profile.id,
         providerModel: profile.model,
         revision: 0,
@@ -2555,6 +2603,7 @@ export class AgentWorkflow {
           this.options.tools,
           runtime,
           this.now(),
+          Boolean(run.target?.documentId),
         );
         const projected = projectModelContext(preparedContext.messages, {
           contextWindow,
@@ -3756,7 +3805,7 @@ export class AgentWorkflow {
       const pending = snapshot.messages.find(
         (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
       );
-      if (pending?.userInput && snapshot.run.target) {
+      if (pending?.userInput && (snapshot.run.target || snapshot.run.contextScope === "unbound")) {
         await this.respondToUserInput(
           runId,
           pending.id,
@@ -3920,7 +3969,7 @@ export class AgentWorkflow {
 
   async runQueuedInstruction(
     runId: AgentRun["id"],
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
     options: { manual?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
@@ -3929,14 +3978,14 @@ export class AgentWorkflow {
     if (snapshot.run.status !== "completed" && !manualRestart) {
       throw domainError("INVALID_CONFIGURATION", "Queued work requires a completed run");
     }
-    const target = PageTargetSchema.parse(targetInput);
-    if (target.tabId !== snapshot.run.target?.tabId) {
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
+    if (snapshot.run.target !== undefined && target?.tabId !== snapshot.run.target.tabId) {
       throw domainError("PERMISSION_DENIED", "Queued work belongs to another tab");
     }
     await this.resumeAutomation(snapshot.conversation.id);
     const continued = await this.continueQueuedInstruction(runId, {
       manual: options.manual === true,
-      target,
+      ...(target === undefined ? {} : { target }),
       waitForCompletion: false,
     });
     if (!continued) throw domainError("NOT_FOUND", "No queued instruction is ready");
@@ -3999,7 +4048,7 @@ export class AgentWorkflow {
 
   private async createDraftRun(
     conversationId: Conversation["id"],
-    target: PageTarget,
+    target: PageTarget | undefined,
     now: number,
     source: AgentRun["source"] = "user",
   ): Promise<AgentRun> {
@@ -4015,7 +4064,7 @@ export class AgentWorkflow {
         mode: settings.executionMode,
         source,
         status: "created",
-        target,
+        ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
         revision: 0,
         eventSequence: 0,
         createdAt: now,
@@ -4766,6 +4815,7 @@ export class AgentWorkflow {
             conversation.stats?.contextCalibrationByModel ?? {},
           );
         }
+        const hasPageTarget = Boolean(run.target?.documentId);
         const preparedContext = buildRuntimeModelContext(
           conversation,
           messages,
@@ -4773,6 +4823,7 @@ export class AgentWorkflow {
           this.options.tools,
           runtime,
           this.now(),
+          hasPageTarget,
         );
         result = await runAgent({
           runId: initial.run.id,
@@ -4838,6 +4889,7 @@ export class AgentWorkflow {
               this.options.tools,
               runtime,
               this.now(),
+              Boolean(run.target?.documentId),
             ).messages;
           },
           getContextCalibrationFactor,
@@ -4869,6 +4921,7 @@ export class AgentWorkflow {
                   this.options.tools,
                   runtime,
                   this.now(),
+                  Boolean(snapshot.run.target?.documentId),
                 ).messages,
               };
             const preflight =
@@ -4925,6 +4978,7 @@ export class AgentWorkflow {
                 this.options.tools,
                 runtime,
                 this.now(),
+                Boolean(run.target?.documentId),
               ).messages,
             };
           },
@@ -5510,7 +5564,8 @@ export class AgentWorkflow {
   ): Promise<AgentSessionSnapshot | undefined> {
     const snapshot = await this.getSnapshot(runId);
     const target = options.target ?? snapshot?.run.target;
-    if (!snapshot || !target?.documentId) return undefined;
+    if (!snapshot || (snapshot.run.contextScope !== "unbound" && !target?.documentId))
+      return undefined;
     const manualRestart =
       options.manual === true && ["failed", "aborted"].includes(snapshot.run.status);
     if (snapshot.run.status !== "completed" && !manualRestart) return undefined;

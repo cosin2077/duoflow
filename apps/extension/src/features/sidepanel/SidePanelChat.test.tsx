@@ -1315,7 +1315,6 @@ describe("SidePanelChat", () => {
     await user.type(input, "请总结当前扩展设置页面。");
     // Extension pages get a friendly label instead of the 32-char extension ID.
     expect(await screen.findByTitle(/扩展页面不支持/u)).toBeVisible();
-    await user.keyboard("{Enter}");
     expect(input).toHaveValue("请总结当前扩展设置页面。");
     expect(create).not.toHaveBeenCalled();
 
@@ -1516,8 +1515,43 @@ describe("SidePanelChat", () => {
     ["https://chrome.google.com/webstore/detail/example", "扩展商店"],
     ["https://example.test/manual.PDF?download=1", "PDF"],
     ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html", "PDF"],
-  ])("explains unavailable page %s before a task starts", async (url, label) => {
-    const start = vi.fn();
+  ])("explains restricted page %s and sends in unbound pure-chat mode", async (url, label) => {
+    const unboundSnapshot = (promptText: string, conversationId = createId("conversation")) => {
+      const msg = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: promptText,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return {
+        run: AgentRunSchema.parse({
+          id: createId("run"),
+          sessionId: createId("session"),
+          conversationId,
+          mode: "guarded",
+          status: "running",
+          contextScope: "unbound",
+          revision: 1,
+          eventSequence: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+        conversation: ConversationSchema.parse({
+          id: conversationId,
+          title: promptText,
+          messageIds: [msg.id],
+          createdAt: 1,
+          updatedAt: 1,
+          revision: 1,
+        }),
+        messages: [msg],
+      } as AgentSessionSnapshot;
+    };
+    const start = vi.fn<AgentSource["start"]>(async (promptText, _runId, _a, _env, convId) =>
+      unboundSnapshot(promptText, convId),
+    );
     render(
       <SidePanelChat
         {...props()}
@@ -1525,17 +1559,18 @@ describe("SidePanelChat", () => {
         tabSource={tabs({ id: 1, url })}
       />,
     );
-    const notice = await screen.findByTitle(new RegExp(`${label}.*复制.*粘贴`, "u"));
+    const notice = await screen.findByTitle(new RegExp(`${label}.*纯对话`, "u"));
     expect(notice).toBeVisible();
     await userEvent
       .setup()
       .type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
-    expect(start).not.toHaveBeenCalled();
-    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
-    expect(await screen.findByRole("alert")).toHaveTextContent(label);
-    await userEvent.click(screen.getByRole("button", { name: "关闭提示" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(notice).toBeVisible();
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    // Pure chat passes no pageBinding (6th arg is undefined).
+    expect(start.mock.calls[0]?.[0]).toBe("帮我总结");
+    expect(start.mock.calls[0]?.[5]).toBeUndefined();
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      /纯对话：纯对话任务/u,
+    );
   });
 
   it("allows tasks on file URLs when Chrome has granted file access", async () => {
@@ -2181,5 +2216,230 @@ describe("SidePanelChat on extension pages", () => {
     );
     expect(await screen.findByText("扩展页面", { selector: ".wa-target-label" })).toBeVisible();
     expect(screen.queryByText("someotherextensionidhereabcd")).toBeNull();
+  });
+});
+
+describe("SidePanelChat P1 agent-centric flows", () => {
+  it("detaches and re-attaches the current page context before sending", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn<AgentSource["start"]>(
+      async (promptText, _runId, _a, _env, convId, binding) => {
+        if (!binding) {
+          const id = convId ?? createId("conversation");
+          const msg = CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: id,
+            role: "user",
+            content: promptText,
+            createdAt: 1,
+            updatedAt: 1,
+          });
+          return {
+            run: AgentRunSchema.parse({
+              id: createId("run"),
+              sessionId: createId("session"),
+              conversationId: id,
+              mode: "guarded",
+              status: "completed",
+              contextScope: "unbound",
+              revision: 1,
+              eventSequence: 1,
+              createdAt: 1,
+              updatedAt: 1,
+            }),
+            conversation: ConversationSchema.parse({
+              id,
+              title: promptText,
+              messageIds: [msg.id],
+              createdAt: 1,
+              updatedAt: 1,
+              revision: 1,
+            }),
+            messages: [msg],
+          } as AgentSessionSnapshot;
+        }
+        return snapshot(1, "completed", [promptText], convId);
+      },
+    );
+
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
+    const detachButton = await screen.findByRole("button", { name: "取消附带当前页" });
+    await user.click(detachButton);
+    expect(await screen.findByRole("button", { name: "重新附带当前页" })).toBeVisible();
+
+    const input = screen.getByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "纯对话提问{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(start.mock.calls[0]?.[5]).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "重新附带当前页" }));
+    await user.type(input, "结合当前页继续{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    expect(start.mock.calls[1]?.[5]).toEqual({ url: "https://example.test/" });
+  });
+
+  it("appends compose_context reference chips without overwriting draft text, focuses input, and sends structured references", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn<AgentSource["start"]>(async (promptText, _runId, _a, _env, convId) =>
+      snapshot(1, "completed", [promptText], convId),
+    );
+    const dependencies = props();
+    const tabSource = tabs();
+    const agent = source({ start });
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "帮我分析一下");
+
+    const composeIntent = {
+      view: "chat" as const,
+      action: "compose_context" as const,
+      intentId: "intent-selection-1",
+      createdAt: Date.now(),
+      sourceTabId: 1,
+      sourceUrl: "https://example.test/post",
+      sourceTitle: "架构笔记",
+      context: { kind: "selection" as const, text: "Side Panel 作为主形态" },
+    };
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "compose_context", requestId: 101, intent: composeIntent }}
+      />,
+    );
+
+    expect(await screen.findByText(/选中：Side Panel 作为主形态/u)).toBeVisible();
+    expect(input).toHaveValue("帮我分析一下");
+    expect(input).toHaveFocus();
+
+    // Same intentId is deduplicated if re-delivered.
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "compose_context", requestId: 102, intent: composeIntent }}
+      />,
+    );
+    expect(screen.getAllByText(/选中：Side Panel 作为主形态/u)).toHaveLength(1);
+
+    // Append a second reference chip, then remove it.
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{
+          kind: "compose_context",
+          requestId: 103,
+          intent: {
+            ...composeIntent,
+            intentId: "intent-link-2",
+            context: { kind: "link", url: "https://docs.example.test/api" },
+          },
+        }}
+      />,
+    );
+    expect(await screen.findByText(/链接：docs\.example\.test/u)).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: /移除引用上下文：链接：docs\.example\.test/u }),
+    );
+    expect(screen.queryByText(/链接：docs\.example\.test/u)).not.toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[0]).toBe("帮我分析一下");
+    expect(start.mock.calls[0]?.[3]).toMatchObject({
+      selection: {
+        text: "Side Panel 作为主形态",
+        sourceHost: "example.test",
+        sourcePath: "/post",
+      },
+      references: [
+        expect.objectContaining({
+          kind: "selection",
+          text: "Side Panel 作为主形态",
+          sourceTitle: "架构笔记",
+          sourceUrl: "https://example.test/post",
+        }),
+      ],
+    });
+    expect(screen.queryByText(/选中：Side Panel 作为主形态/u)).not.toBeInTheDocument();
+  });
+
+  it("restores the persisted Side Panel session across close/reopen even on a restricted page", async () => {
+    const conversationId = createId("conversation");
+    const msg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "重开后恢复的纯对话回复",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const saved: AgentSessionSnapshot = {
+      run: AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "completed",
+        contextScope: "unbound",
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      conversation: ConversationSchema.parse({
+        id: conversationId,
+        title: "恢复的会话",
+        messageIds: [msg.id],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      }),
+      messages: [msg],
+    };
+
+    const sessionStore: Record<string, unknown> = {
+      "wa-sidepanel-active-session:7": {
+        runId: saved.run.id,
+        conversationId: saved.conversation.id,
+      },
+    };
+    vi.stubGlobal("chrome", {
+      runtime: { id: "ext-id" },
+      windows: { getCurrent: vi.fn(async () => ({ id: 7 })) },
+      storage: {
+        session: {
+          get: vi.fn(async (key: string) => ({ [key]: sessionStore[key] })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(sessionStore, items);
+          }),
+          remove: vi.fn(async (key: string) => {
+            delete sessionStore[key];
+          }),
+        },
+      },
+    });
+    try {
+      const getHistory = vi.fn(async (runId: string) =>
+        runId === saved.run.id ? saved : undefined,
+      );
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ getHistory })}
+          tabSource={tabs({ id: 9, url: "chrome://settings/" })}
+        />,
+      );
+      expect(await screen.findByText("重开后恢复的纯对话回复")).toBeVisible();
+      expect(getHistory).toHaveBeenCalledWith(saved.run.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
