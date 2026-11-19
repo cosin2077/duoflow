@@ -1,6 +1,33 @@
 import type { ServerSource } from "../features/server/source";
+import type { SettingsContext } from "../features/settings/contracts";
 import { SettingsView } from "../features/settings/SettingsView";
 import type { SettingsSource } from "../features/settings/source";
+import { chromeExtensionSource } from "../features/shell/source";
+import type { OptionsFocus } from "../platform/messaging/background-handler";
+
+function readSiteContext(origin: string | null | undefined): SettingsContext | undefined {
+  if (!origin) return;
+  try {
+    const url = new URL(origin);
+    if ((url.protocol === "https:" || url.protocol === "http:") && url.origin === origin) {
+      return { siteKey: url.host, siteOrigin: url.origin };
+    }
+  } catch {
+    // An invalid deep link falls back to the standard settings context.
+  }
+}
+
+const focusSections: Partial<
+  Record<OptionsFocus, { initialCategory: string; initialSection?: string }>
+> = {
+  model: { initialCategory: "model", initialSection: "provider" },
+  agent: { initialCategory: "agent", initialSection: "capabilities" },
+  commands: { initialCategory: "extensions", initialSection: "slash-commands" },
+  "starter-templates": { initialCategory: "extensions", initialSection: "starter-templates" },
+  general: { initialCategory: "services", initialSection: "extension-state" },
+  "page-source": { initialCategory: "extensions", initialSection: "page-source-control" },
+  trajectory: { initialCategory: "services", initialSection: "trajectory" },
+};
 
 export function OptionsApp({
   settingsSource,
@@ -17,49 +44,38 @@ export function OptionsApp({
   onClose?: () => void;
   focus?: "model" | "page-source";
 }) {
-  const options =
+  const params =
     typeof window === "undefined" ? undefined : new URLSearchParams(window.location.search);
-  const focusCustomTools = options?.get("focus") === "custom-tools";
-  const focusTrajectory = options?.get("focus") === "trajectory";
-  const trajectoryConversationId = options?.get("conversationId") ?? undefined;
+  const requestedFocus = focus ?? params?.get("focus");
+  const section =
+    requestedFocus && Object.hasOwn(focusSections, requestedFocus)
+      ? focusSections[requestedFocus as OptionsFocus]
+      : undefined;
+  const initialSiteContext =
+    surface === "options" ? readSiteContext(params?.get("siteOrigin")) : undefined;
+  const trajectoryConversationId = params?.get("conversationId") ?? undefined;
   return (
     <SettingsView
       surface={surface}
       desktopOptionsLayout={desktopOptionsLayout}
       {...(surface === "sidepanel" && typeof chrome !== "undefined"
         ? {
-            onOpenFullSettings: () =>
-              chrome.tabs
-                .create({
-                  url: `${chrome.runtime.getURL("options.html")}?focus=${focus ?? "model"}`,
-                  active: true,
-                })
-                .then(() => undefined),
+            onOpenFullSettings: (destination: OptionsFocus) =>
+              chromeExtensionSource.openSettings({ focus: destination, siteScope: true }),
           }
         : {})}
-      {...(focus === "page-source" || options?.get("focus") === "page-source"
+      {...section}
+      {...(initialSiteContext === undefined ? {} : { initialSiteContext })}
+      {...(requestedFocus === "trajectory"
         ? {
-            initialCategory: "extensions",
-            initialSection: "page-source-control",
-          }
-        : focus === "model" || options?.get("focus") === "model"
-          ? {
-              initialCategory: "model",
-              initialSection: "provider",
-            }
-          : {})}
-      {...(focusTrajectory
-        ? {
-            initialCategory: "interaction" as const,
-            initialSection: "trajectory" as const,
             initialTrajectoryManagerOpen: true,
             ...(trajectoryConversationId === undefined
               ? {}
               : { initialTrajectoryConversationId: trajectoryConversationId }),
           }
         : {})}
-      {...(focusCustomTools
-        ? { initialCategory: "extensions" as const, initialExtensionSection: "tools" as const }
+      {...(requestedFocus === "custom-tools"
+        ? { initialCategory: "extensions", initialExtensionSection: "tools" as const }
         : {})}
       {...(onClose === undefined ? {} : { onClose })}
       {...(settingsSource === undefined ? {} : { settingsSource })}

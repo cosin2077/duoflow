@@ -33,12 +33,6 @@ const categoryFor = (category: string): SettingsCategory =>
     categoryAliases[category] ??
     "model") as SettingsCategory;
 
-/**
- * Every visible tab has real advanced fields — `services` folds in the tasks,
- * services and Chrome-native sections — so all four keep the disclosure.
- */
-const advancedCategories = new Set<string>(["model", "agent", "extensions", "services"]);
-
 const NAVIGATION_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
 
 export function SidePanelSettingsLayout(props: {
@@ -46,8 +40,6 @@ export function SidePanelSettingsLayout(props: {
   flow: RefObject<HTMLDivElement | null>;
   category: string;
   onCategory(value: string): void;
-  showAdvanced: boolean;
-  onAdvanced(value: boolean): void;
   onOpenFullSettings?: (() => unknown) | undefined;
   onBackToWorkbench?: (() => void) | undefined;
   onError(message: string): void;
@@ -61,8 +53,6 @@ export function SidePanelSettingsLayout(props: {
     children,
     category,
     onCategory,
-    showAdvanced,
-    onAdvanced,
     onOpenFullSettings,
     onBackToWorkbench,
     onError,
@@ -114,19 +104,6 @@ export function SidePanelSettingsLayout(props: {
           <div className="wa-set-heading-row">
             <h1>快捷配置</h1>
             <div className="wa-set-heading-meta">
-              {advancedCategories.has(category) ? (
-                <button
-                  type="button"
-                  role="switch"
-                  className="wa-set-advanced-toggle"
-                  aria-label="显示高级选项"
-                  aria-checked={showAdvanced}
-                  onClick={() => onAdvanced(!showAdvanced)}
-                >
-                  高级选项
-                  <span className="wa-set-toggle-track" aria-hidden="true" />
-                </button>
-              ) : null}
               {version ? <span className="wa-set-version">v{version}</span> : null}
             </div>
           </div>

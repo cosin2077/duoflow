@@ -58,7 +58,7 @@ export function SettingsRow({
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
-  onClick?: () => void;
+  onClick?: (() => void) | undefined;
   success?: boolean;
 }) {
   const content = (

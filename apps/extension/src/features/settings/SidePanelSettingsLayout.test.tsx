@@ -13,8 +13,6 @@ function renderLayout(overrides: Partial<Parameters<typeof SidePanelSettingsLayo
     flow: createRef<HTMLDivElement>(),
     category: "model",
     onCategory: vi.fn(),
-    showAdvanced: false,
-    onAdvanced: vi.fn(),
     onError: vi.fn(),
     saveStatus: <span>自动保存</span>,
     ...overrides,
@@ -125,19 +123,9 @@ describe("SidePanelSettingsLayout heading and footer", () => {
     expect(screen.getByText("v0.87.9")).toBeTruthy();
   });
 
-  it("toggles the advanced disclosure and keeps it on every tab", () => {
-    const onAdvanced = vi.fn();
-    const { rerender, props } = renderLayout({ onAdvanced });
-    const toggle = screen.getByRole("switch", { name: "显示高级选项" });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    fireEvent.click(toggle);
-    expect(onAdvanced).toHaveBeenCalledWith(true);
-
-    for (const category of ["model", "agent", "extensions", "services"]) {
-      rerender(<SidePanelSettingsLayout {...props} category={category} />);
-      expect(screen.getByRole("switch", { name: "显示高级选项" })).toBeTruthy();
-    }
+  it("keeps the advanced disclosure in Options", () => {
+    renderLayout();
+    expect(screen.queryByRole("switch", { name: "显示高级选项" })).toBeNull();
   });
 
   it("announces where settings are stored and the active model in the footer", () => {

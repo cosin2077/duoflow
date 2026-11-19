@@ -11,7 +11,6 @@ import {
 import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { NumberInput } from "../../platform/ui/NumberInput";
-import { Select } from "../../platform/ui/Select";
 import {
   AnySearchProvider,
   describeAnySearchFailure,
@@ -22,6 +21,7 @@ import {
   defaultSearchEndpoint,
   type WebSearchProviderId,
 } from "../search/web-search";
+import { HistoryDisplayField } from "./ChatPreferenceFields";
 import type { ProviderConnectionResult } from "./contracts";
 import { presentProviderConnectionError } from "./provider-connection";
 import { SecretInput } from "./SecretInput";
@@ -722,35 +722,11 @@ export function ProviderForm({
           }}
         />
       </SettingsField>
-      <SettingsField
-        label="压缩后的历史显示"
-        id="wa-history-display"
-        optionsTag="label"
-        optionsClassName="wa-field"
+      <HistoryDisplayField
+        value={agent.historyDisplayMode}
+        onChange={(historyDisplayMode) => onAgentChange({ ...agent, historyDisplayMode })}
         advanced
-        help={
-          sidepanel ? (
-            <>选择摘要与近期原文，或按批加载完整历史。</>
-          ) : (
-            <>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</>
-          )
-        }
-      >
-        <Select
-          id="wa-history-display"
-          aria-label="压缩后的历史显示"
-          value={agent.historyDisplayMode}
-          onChange={(value) =>
-            onAgentChange({
-              ...agent,
-              historyDisplayMode: value as AgentBehaviorSettings["historyDisplayMode"],
-            })
-          }
-        >
-          <option value="context">模型上下文（推荐）</option>
-          <option value="full">完整历史</option>
-        </Select>
-      </SettingsField>
+      />
       <SettingsField
         label="Auto Steering 判断模型"
         id="wa-providerform-1"
