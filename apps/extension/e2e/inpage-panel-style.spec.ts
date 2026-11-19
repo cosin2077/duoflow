@@ -355,12 +355,12 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await capture(page, "page-message-action-tooltip-320.png");
 
   await panel.getByRole("button", { name: "更多对话操作" }).click();
-  await page.getByRole("menuitem", { name: "打开设置" }).click();
-  const pageSettings = page.getByRole("dialog", { name: "页面设置" });
-  await expect(pageSettings).toBeVisible();
+  await page.getByRole("menuitem", { name: "关闭本页 Web Assist" }).click();
+  const confirmDismiss = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
+  await expect(confirmDismiss).toBeVisible();
   await expectNoDuplicateInstantTooltips(page);
-  await capture(page, "page-settings.png");
-  await pageSettings.getByRole("button", { name: "关闭", exact: true }).click();
+  await capture(page, "page-dismiss-confirmation.png");
+  await confirmDismiss.getByRole("button", { name: "取消", exact: true }).click();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });

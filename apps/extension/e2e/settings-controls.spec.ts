@@ -29,7 +29,7 @@ test("restores saved agent numeric fields after loading settings", async ({ exte
   }
 });
 
-test("keeps page settings icons and fields visible from both entry points", async ({
+test("opens Options directly from Page Chat at desktop and narrow sizes", async ({
   extension,
 }, testInfo) => {
   const page = extension.page;
@@ -42,6 +42,7 @@ test("keeps page settings icons and fields visible from both entry points", asyn
       await expect(page.getByRole("dialog", { name: "Web Assist 面板" })).toBeVisible();
     }
     for (const entry of ["onboarding", "settings"]) {
+      const opened = extension.context.waitForEvent("page");
       if (entry === "onboarding")
         await page.getByRole("button", { name: "连接模型", exact: true }).click();
       else if (width > 480) {
@@ -53,28 +54,49 @@ test("keeps page settings icons and fields visible from both entry points", asyn
         await page.getByRole("button", { name: "更多对话操作", exact: true }).click();
         await page.getByRole("menuitem", { name: "打开设置", exact: true }).click();
       }
-      const dialog = page.getByRole("dialog", { name: "页面设置", exact: true });
-      await expect(dialog).toBeVisible();
-      const sizes = await dialog.locator("svg").evaluateAll((icons) =>
-        icons.map((icon) => ({
-          width: icon.getBoundingClientRect().width,
-          height: icon.getBoundingClientRect().height,
-        })),
-      );
-      expect(sizes.length).toBeGreaterThan(1);
-      for (const size of sizes) {
-        expect(size.width).toBeLessThanOrEqual(32);
-        expect(size.height).toBeLessThanOrEqual(32);
+      const options = await opened;
+      try {
+        const focus = entry === "onboarding" ? /options\.html\?focus=model$/u : /options\.html$/u;
+        await expect(options).toHaveURL(focus);
+        await expect(options.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+        if (entry === "onboarding")
+          await expect(
+            options.getByRole("textbox", { name: "API Key", exact: true }),
+          ).toBeVisible();
+        await expect(page.getByRole("dialog", { name: "页面设置" })).toHaveCount(0);
+        await options.setViewportSize({ width, height: 900 });
+        await options.screenshot({
+          path: testInfo.outputPath(`options-from-${entry}-${width}.png`),
+        });
+      } finally {
+        await options.close();
+        await page.bringToFront();
       }
-      await expect(
-        dialog.getByRole("button", { name: "打开完整设置", exact: true }),
-      ).toBeInViewport();
-      await page.screenshot({ path: testInfo.outputPath(`page-settings-${entry}-${width}.png`) });
-      await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
-      const confirmation = page.getByRole("alertdialog", { name: "确认关闭设置" });
-      if (await confirmation.isVisible())
-        await confirmation.getByRole("button", { name: "不再提醒", exact: true }).click();
     }
+  }
+});
+
+test("uses Options for first-time model setup from the welcome page", async ({
+  extension,
+}, testInfo) => {
+  const welcome = await extension.context.newPage();
+  await welcome.goto(`chrome-extension://${extension.id}/welcome.html`);
+  await welcome.setViewportSize({ width: 400, height: 800 });
+
+  const connect = welcome.getByRole("button", { name: "连接模型", exact: true });
+  await expect(connect).toBeVisible();
+  await expect(welcome.getByRole("textbox")).toHaveCount(0);
+  await welcome.screenshot({ path: testInfo.outputPath("welcome-model-400.png") });
+
+  const opened = extension.context.waitForEvent("page");
+  await connect.click();
+  const options = await opened;
+  try {
+    await expect(options).toHaveURL(/options\.html\?focus=model$/u);
+    await expect(options.getByRole("textbox", { name: "API Key", exact: true })).toBeVisible();
+  } finally {
+    await options.close();
+    await welcome.close();
   }
 });
 

@@ -109,14 +109,6 @@ describe("header action menu styles", () => {
   });
 });
 
-describe("page settings shell icons", () => {
-  it("sizes the inline settings icon without loading the full surfaces stylesheet", () => {
-    expect(tokens).toMatch(
-      /\.wa-settings-shell \.wa-section-heading > svg\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/u,
-    );
-  });
-});
-
 describe("design system tokens and contrast assertions", () => {
   function sRGBtoLin(c: number): number {
     const s = c / 255;

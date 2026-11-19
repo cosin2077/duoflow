@@ -6,38 +6,11 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  // Default 1280 viewport: header button, not a menuitem inside 更多对话操作.
+  const opened = extension.context.waitForEvent("page");
+  // Default 1280 viewport: the settings entry is a header button.
   await extension.page.getByRole("button", { name: "打开设置", exact: true }).click();
-  const settings = extension.page.getByRole("dialog", { name: "页面设置" });
-  await expect(settings).toBeVisible();
-  const editor = settings.getByRole("combobox", { name: "历史消息显示" });
-  await editor.focus();
-  await editor.press("Escape");
-  await expect(settings).toBeVisible();
-  await expect(editor).not.toBeFocused();
-  await extension.page.keyboard.press("Escape");
-  const confirm = extension.page.getByRole("alertdialog", { name: "确认关闭设置" });
-  await expect(confirm).toBeVisible();
-  await extension.page.keyboard.press("Escape");
-  await expect(confirm).toBeHidden();
-  await expect(settings).toBeVisible();
-  await extension.page.keyboard.press("Escape");
-  await confirm.getByRole("button", { name: "不再提醒" }).click();
-  await expect(settings).toBeHidden();
-  const saved = await extension.rpc<{ agent: { skipSettingsCloseConfirmation: boolean } }>(
-    "settings.get",
-    {},
-  );
-  expect(saved.agent.skipSettingsCloseConfirmation).toBe(true);
-  await extension.page.reload();
-  // An open page panel is restored from sessionStorage, so the launcher is absent.
-  const panel = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
-  await expect(panel).toBeVisible();
-  await extension.page.getByRole("button", { name: "打开设置", exact: true }).click();
-  await expect(settings).toBeVisible();
-  await extension.page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
-  const options = await extension.openExtensionPage("options.html");
+  const options = await opened;
+  await expect(options).toHaveURL(/options\.html$/u);
   try {
     await expect(options.getByRole("button", { name: "关闭设置" })).toBeVisible();
     await options
@@ -49,12 +22,16 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
     await optionEditor.focus();
     await optionEditor.press("Escape");
     await expect(optionEditor).not.toBeFocused();
+    await options.keyboard.press("Escape");
+    const confirm = options.getByRole("alertdialog", { name: "确认关闭设置" });
+    await expect(confirm).toBeVisible();
+    await options.keyboard.press("Escape");
+    await expect(confirm).toBeHidden();
+    await options.keyboard.press("Escape");
     const closed = options.waitForEvent("close");
-    await options.keyboard.press("Escape").catch((error) => {
-      // window.close on keydown can close the Page before Playwright sends keyup.
-      if (!options.isClosed()) throw error;
-    });
+    await confirm.getByRole("button", { name: "不再提醒" }).click();
     await closed;
+
     // Same global preference is readable from another extension surface.
     expect(
       (

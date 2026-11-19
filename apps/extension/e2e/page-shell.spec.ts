@@ -425,6 +425,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
   await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
   await extension.page.keyboard.press("Escape");
   await expect(extension.page.getByRole("dialog", { name: "首屏预设模板" })).toHaveCount(0);
+  const opened = extension.context.waitForEvent("page");
   const openSettings = extension.page.getByRole("button", { name: "打开设置" });
   if (await openSettings.count()) {
     await openSettings.click();
@@ -432,7 +433,9 @@ test("centers the starter-template dialog over the full page viewport", async ({
     await extension.page.getByRole("button", { name: "更多对话操作" }).click();
     await extension.page.getByRole("menuitem", { name: "打开设置" }).click();
   }
-  await expect(extension.page.getByRole("dialog", { name: "页面设置" })).toBeVisible();
+  const options = await opened;
+  await expect(options).toHaveURL(/options\.html$/u);
+  await options.close();
 });
 
 test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
