@@ -282,11 +282,7 @@ export function SettingsView({
   const { siteKey, siteOrigin } = initialSiteContext ?? loadedSiteContext ?? {};
   const [companionOpen, setCompanionOpen] = useState(false);
   const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
-  const openAdvancedOnEntry = Boolean(
-    referenceLayout &&
-      (initialExtensionSection ||
-        (initialSection && referenceAdvancedSections.has(initialSection))),
-  );
+  const openAdvancedOnEntry = surface === "options" && desktopOptionsLayout;
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
   const [activeCategory, setActiveCategory] = useState(
@@ -1440,7 +1436,7 @@ export function SettingsView({
               description={referenceDescription}
               showAdvancedControl
               showAdvanced={showAdvanced}
-              onAdvanced={updateAdvanced}
+              onAdvanced={setShowAdvanced}
               summary={[
                 { label: "执行模式", value: executionModeLabel, tone: "accent" },
                 { label: "默认模型", value: profile?.model ?? "未配置", mono: true },

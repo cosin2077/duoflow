@@ -173,6 +173,9 @@ test("Options separates optional fields and keeps connection and output controls
   const output = options.getByRole("region", { name: "推理参数" });
   const optional = options.getByRole("textbox", { name: "翻译模型（可选）" });
   const advanced = options.getByRole("checkbox", { name: "显示高级选项" });
+  await expect(advanced).toBeChecked();
+  await expect(optional).toBeVisible();
+  await advanced.uncheck();
   await expect(optional).toBeHidden();
   await expect(options.getByRole("textbox", { name: "主模型" })).toHaveValue("e2e-agent");
 
@@ -210,8 +213,11 @@ test("Options separates optional fields and keeps connection and output controls
     })
     .toBe(48000);
 
+  await advanced.uncheck();
   await options.reload();
   await openModels();
+  await expect(advanced).toBeChecked();
+  await expect(optional).toBeVisible();
   await expect(number).toHaveValue("48000");
 });
 
