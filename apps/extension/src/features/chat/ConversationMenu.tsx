@@ -772,17 +772,14 @@ export function ConversationMenu({
                 <>
                   {pagedConversations.map(({ conversation, snippet, messageId }, index) => {
                     const compactHistory = sidepanel;
-                    const day = formatConversationDay(
-                      conversation.updatedAt,
-                      Date.now(),
-                      compactHistory,
-                    );
+                    const now = Date.now();
+                    const day = formatConversationDay(conversation.updatedAt, now);
                     const previousTimestamp =
                       index > 0 ? pagedConversations[index - 1]?.conversation.updatedAt : undefined;
                     const previousDay =
                       previousTimestamp === undefined
                         ? undefined
-                        : formatConversationDay(previousTimestamp, Date.now(), compactHistory);
+                        : formatConversationDay(previousTimestamp, now);
                     return (
                       <Fragment key={conversation.runId}>
                         {sidepanel && day !== previousDay ? (
@@ -875,7 +872,7 @@ export function ConversationMenu({
                                       dateTime={new Date(conversation.updatedAt).toISOString()}
                                     >
                                       {compactHistory
-                                        ? formatHistoryDate(conversation.updatedAt)
+                                        ? formatConversationClock(conversation.updatedAt)
                                         : formatWorkbenchDate(conversation.updatedAt)}
                                     </time>
                                     <span
@@ -1273,18 +1270,10 @@ export function isEmptyDraftConversation(
   return !conversation.messages.some((message) => message.role === "user");
 }
 
-export function formatConversationTime(timestamp: number, now = Date.now()): string {
+export function formatConversationClock(timestamp: number): string {
   const date = new Date(timestamp);
-  const today = new Date(now);
   const pad = (value: number) => String(value).padStart(2, "0");
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (date.toDateString() === today.toDateString()) return time;
-  const yesterday = new Date(now - 86_400_000);
-  if (date.toDateString() === yesterday.toDateString()) return `昨天 ${time}`;
-  const day = `${date.getMonth() + 1}月${date.getDate()}日`;
-  return date.getFullYear() === today.getFullYear()
-    ? `${day} ${time}`
-    : `${date.getFullYear()}年${day}`;
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function formatWorkbenchDate(timestamp: number): string {
@@ -1293,25 +1282,18 @@ function formatWorkbenchDate(timestamp: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatHistoryDate(timestamp: number, now = Date.now()): string {
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+/** History headers always carry the calendar date; 今天/昨天 stay as a prefix for scanning. */
+export function formatConversationDay(timestamp: number, now = Date.now()): string {
   const date = new Date(timestamp);
-  if (date.toDateString() === new Date(now).toDateString())
-    return formatConversationTime(timestamp, now);
-  if (date.toDateString() === new Date(now - 86_400_000).toDateString()) return "昨天";
+  const day = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  if (date.toDateString() === new Date(now).toDateString()) return `今天 · ${day}`;
+  if (date.toDateString() === new Date(now - 86_400_000).toDateString()) return `昨天 · ${day}`;
   const weekStart = new Date(now);
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
   weekStart.setHours(0, 0, 0, 0);
-  if (date.getTime() >= weekStart.getTime())
-    return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()] ?? "";
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
-}
-
-function formatConversationDay(timestamp: number, now = Date.now(), compact = false): string {
-  const date = new Date(timestamp);
-  const today = new Date(now);
-  if (date.toDateString() === today.toDateString()) return "今天";
-  if (compact) return "更早";
-  const yesterday = new Date(now - 86_400_000);
-  if (date.toDateString() === yesterday.toDateString()) return "昨天";
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
+  // This week still reads as a weekday, but the exact date stays visible next to it.
+  if (date.getTime() >= weekStart.getTime()) return `${WEEKDAYS[date.getDay()] ?? ""} · ${day}`;
+  return day;
 }
