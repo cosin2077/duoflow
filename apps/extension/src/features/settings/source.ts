@@ -36,7 +36,10 @@ export interface SettingsSource {
     options?: { clearApiKey?: boolean },
   ): Promise<SettingsSnapshot>;
   savePermissions(settings: PermissionSettings): Promise<SettingsSnapshot>;
-  saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
+  saveAgent(
+    settings: AgentBehaviorSettings,
+    fields?: readonly (keyof AgentBehaviorSettings)[],
+  ): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
   saveShortcuts(settings: ShortcutSettings): Promise<SettingsSnapshot>;
   saveExtensions(
@@ -97,7 +100,11 @@ export const chromeSettingsSource: SettingsSource = {
       ...(options?.clearApiKey ? { clearApiKey: true } : {}),
     }),
   savePermissions: (settings) => callForSettings("settings.permissions.save", { settings }),
-  saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),
+  saveAgent: (settings, fields) =>
+    callForSettings("settings.agent.save", {
+      settings,
+      ...(fields === undefined ? {} : { fields }),
+    }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),
   saveExtensions: async (settings, previous) =>

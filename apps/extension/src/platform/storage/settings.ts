@@ -260,6 +260,7 @@ export class SettingsStore {
     domain: K,
     input: SettingsSnapshot[K],
     expectedMemoryRevision?: string,
+    agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
     return this.updateSnapshot(async (current) => {
@@ -272,14 +273,21 @@ export class SettingsStore {
       }
       // The last conversation selection is a remembered UI preference, not an
       // editable agent form field. A stale settings form must not reset it.
-      if (domain === "agent")
+      if (domain === "agent") {
+        const incoming = AgentBehaviorSettingsSchema.parse(value);
+        const changed =
+          agentFields === undefined
+            ? incoming
+            : Object.fromEntries(agentFields.map((field) => [field, incoming[field]]));
         return SettingsSnapshotSchema.parse({
           ...current,
           agent: {
-            ...value,
+            ...current.agent,
+            ...changed,
             defaultConversationExecutionMode: current.agent.defaultConversationExecutionMode,
           },
         });
+      }
       if (domain !== "services" || !current.permissions.remoteControl.enabled) {
         return SettingsSnapshotSchema.parse({ ...current, [domain]: value });
       }
