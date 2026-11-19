@@ -21,12 +21,13 @@ export const AGENT_EVALUATION_CASES = Object.freeze([
 
 const knownCases = new Set(AGENT_EVALUATION_CASES.map(({ id }) => id));
 
-export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
+export function createAgentEvaluationFixture({ frameOrigin = "", randomizedAnswer = false } = {}) {
   const states = new Map();
   const reset = (id) => {
     if (!knownCases.has(id)) throw new Error(`Unknown evaluation case: ${id}`);
     states.set(id, {
       answer: "",
+      expectedAnswer: randomizedAnswer && id === "long-page" ? randomUUID() : articleAnswer,
       form: null,
       uploadSha256: "",
       frameCode: "",
@@ -54,7 +55,7 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
       if (id === "long-page") {
         const sections = Array.from({ length: 160 }, (_, index) => {
           const number = index + 1;
-          return `<section><h2>第 ${number} 节</h2><p>${number === 137 ? articleAnswer : `普通内容 ${number}`}</p></section>`;
+          return `<section><h2>第 ${number} 节</h2><p>${number === 137 ? state.expectedAnswer : `普通内容 ${number}`}</p></section>`;
         }).join("");
         return html(
           `<main>${sections}<form action="/cases/long-page/answer" method="post"><input name="answer"><button>提交答案</button></form></main>`,
@@ -163,7 +164,7 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
     let passed = false;
     switch (id) {
       case "long-page":
-        passed = state.answer === articleAnswer;
+        passed = (evidence.readAnswer ?? state.answer) === state.expectedAnswer;
         break;
       case "form":
         passed = state.form?.name === "Lin" && state.form?.quantity === "3";

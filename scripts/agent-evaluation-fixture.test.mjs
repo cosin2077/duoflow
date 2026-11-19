@@ -120,3 +120,19 @@ test("distinguishes a committed timeout from duplicate writes and tracks human a
     assisted: true,
   });
 });
+
+test("verifies only the current randomized long-page identifier in read-only trials", async () => {
+  const fixture = createAgentEvaluationFixture({ randomizedAnswer: true });
+  const pageAnswer = async () => {
+    const page = await fixture.handle(new Request(url("long-page")));
+    const anchor = (await page.text()).match(/第 137 节<\/h2><p>([^<]+)<\/p>/u);
+    assert.ok(anchor);
+    return anchor[1];
+  };
+  const firstAnswer = await pageAnswer();
+  assert.equal(fixture.verify("long-page").passed, false);
+  assert.equal(fixture.verify("long-page", { readAnswer: firstAnswer }).passed, true);
+  fixture.reset("long-page");
+  assert.equal(fixture.verify("long-page", { readAnswer: firstAnswer }).passed, false);
+  assert.equal(fixture.verify("long-page", { readAnswer: await pageAnswer() }).passed, true);
+});

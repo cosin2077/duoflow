@@ -39,3 +39,8 @@ Claude 的 IS_SANDBOX=1：本机 paseo.service 已注入，经 Paseo 创建的 c
 
 
 @local-LLM-key.md 这是 web-assist 真实测试使用的 LLM 相关配置
+
+## UI/UX 与验证
+
+- UI 改动遵循 [Web Assist UI/UX 规范](docs/design/README.md)。先复用已有设计 token 与共享组件，按改动覆盖实际入口。
+- 每轮代码改动运行测试和构建。按 [验收与 Agent Eval](docs/agent-evaluation.md) 选取受影响的专项评估。完整视觉评审或真实模型评估按改动范围触发。
