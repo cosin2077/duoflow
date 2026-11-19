@@ -58,10 +58,7 @@ describe("session snapshot merging", () => {
     const runId = createId("run");
     const current = snapshot(id, { revision: 2, runId, runRevision: 4, updatedAt: 5 });
     expect(
-      isOlderSnapshot(
-        current,
-        snapshot(id, { revision: 2, runId, runRevision: 3, updatedAt: 6 }),
-      ),
+      isOlderSnapshot(current, snapshot(id, { revision: 2, runId, runRevision: 3, updatedAt: 6 })),
     ).toBe(true);
     // Same conversation revision, a different run: neither side is stale.
     expect(

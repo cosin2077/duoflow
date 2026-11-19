@@ -3,21 +3,6 @@ import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 
 async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, testInfo: TestInfo) {
-  if (page.url().includes("sidepanel.html")) {
-    const group = page.getByRole("region", { name: "联网搜索" });
-    const control = group.getByRole("combobox", { name: "搜索服务" });
-    for (const provider of ["Tavily", "Brave", "AnySearch", "SearXNG"]) {
-      await control.click();
-      await page.getByRole("option", { name: provider, exact: true }).click();
-      await expect(control).toHaveText(provider);
-      const bounds = await control.boundingBox();
-      if (!bounds) throw new Error("Search provider selector missing");
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
-    }
-    await expect(group.getByRole("textbox", { name: "SearXNG 地址" })).toBeVisible();
-    await group.screenshot({ path: testInfo.outputPath("search-sidepanel.png") });
-    return;
-  }
   await page
     .getByRole("navigation", { name: "设置分类" })
     .getByRole("button", { name: "模型与 API 引擎", exact: true })

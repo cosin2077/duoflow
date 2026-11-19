@@ -319,10 +319,7 @@ describe("SidePanelChat", () => {
     await waitFor(() => expect(compact).toHaveBeenCalledOnce());
 
     view.rerender(
-      <SidePanelChat
-        {...dependencies}
-        request={{ kind: "open", requestId: 7, run: other.run }}
-      />,
+      <SidePanelChat {...dependencies} request={{ kind: "open", requestId: 7, run: other.run }} />,
     );
     expect(await screen.findByText("已切换后的回复")).toBeVisible();
 
@@ -394,10 +391,7 @@ describe("SidePanelChat", () => {
     await waitFor(() => expect(setConversationModel).toHaveBeenCalledOnce());
 
     view.rerender(
-      <SidePanelChat
-        {...dependencies}
-        request={{ kind: "open", requestId: 8, run: other.run }}
-      />,
+      <SidePanelChat {...dependencies} request={{ kind: "open", requestId: 8, run: other.run }} />,
     );
     expect(await screen.findByText("已切换后的回复")).toBeVisible();
 
