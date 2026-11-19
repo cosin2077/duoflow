@@ -312,6 +312,8 @@ export function SettingsView({
   const settingsFlow = useRef<HTMLDivElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const persistAgent = (next: SettingsSnapshot["agent"], previous = settingsRef.current.agent) =>
+    settingsSource.saveAgentChanges?.(previous, next) ?? settingsSource.saveAgent(next);
   const requestClose = () => {
     if (
       settingsRef.current.agent.skipSettingsCloseConfirmation &&
@@ -624,7 +626,7 @@ export function SettingsView({
             }
           }
           if (JSON.stringify(previous.agent) !== JSON.stringify(optimistic.agent))
-            return settingsSource.saveAgent(optimistic.agent);
+            return persistAgent(optimistic.agent, previous.agent);
           if (JSON.stringify(previous.capabilities) !== JSON.stringify(optimistic.capabilities))
             return settingsSource.saveCapabilities(optimistic.capabilities);
           if (JSON.stringify(previous.shortcuts) !== JSON.stringify(optimistic.shortcuts))
@@ -692,7 +694,7 @@ export function SettingsView({
     setClosePreferenceError(undefined);
     closeAfterSave.current = true;
     savingClosePreference.current = true;
-    const operation = settingsSource.saveAgent(agent);
+    const operation = persistAgent(agent);
     closePreferenceOperation.current = operation;
     setCloseRetryAvailable(true);
     save({ ...current, agent }, operation);
@@ -856,7 +858,7 @@ export function SettingsView({
       ...settingsRef.current.agent,
       showAdvancedSettings,
     });
-    save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
+    save({ ...settingsRef.current, agent }, persistAgent(agent), true);
   };
   const [referenceTitle, referenceDescription] = referenceOptionsHeadings[activeCategory] ?? [
     "设置",
@@ -879,7 +881,7 @@ export function SettingsView({
       }
       onAgentChange={(agent) => {
         const next = agent;
-        save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+        save({ ...settings, agent: next }, persistAgent(next));
       }}
     />
   );
@@ -930,7 +932,7 @@ export function SettingsView({
           }
           onAgentChange={(agent) => {
             const next = agent;
-            save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+            save({ ...settings, agent: next }, persistAgent(next));
           }}
           onSave={(nextProfile, options) => {
             return saveProviderProfile(nextProfile, options);
@@ -947,7 +949,7 @@ export function SettingsView({
               ...settingsRef.current.agent,
               starterTemplates: templates,
             });
-            const operation = settingsSource.saveAgent(agent);
+            const operation = persistAgent(agent);
             save({ ...settingsRef.current, agent }, operation);
             return operation.then(() => undefined);
           }}
@@ -958,7 +960,7 @@ export function SettingsView({
           agent={settings.agent}
           onChange={(patch) => {
             const next = { ...settingsRef.current.agent, ...patch };
-            save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+            save({ ...settingsRef.current, agent: next }, persistAgent(next));
           }}
         />
       )}
@@ -977,7 +979,7 @@ export function SettingsView({
         onPermissionChange={savePermission}
         onAgentChange={(agent) => {
           const next = agent;
-          save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+          save({ ...settings, agent: next }, persistAgent(next));
         }}
       />
       {referenceLayout ? (
@@ -997,7 +999,7 @@ export function SettingsView({
                   ...settingsRef.current.agent,
                   extensionEnabled,
                 });
-                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+                save({ ...settingsRef.current, agent }, persistAgent(agent));
               }}
             />
             <SettingsSwitchRow
@@ -1009,7 +1011,7 @@ export function SettingsView({
                   ...settingsRef.current.agent,
                   uiMode: enabled ? "mini" : "full",
                 });
-                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+                save({ ...settingsRef.current, agent }, persistAgent(agent));
               }}
             />
             <SettingsRow title="网页面板快捷键" description="打开或收起网页中的 Web Assist 面板">
@@ -1027,7 +1029,7 @@ export function SettingsView({
         agent={settings.agent}
         onAgentChange={(agent) => {
           const next = agent;
-          save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+          save({ ...settingsRef.current, agent: next }, persistAgent(next));
         }}
       />
       <ReflectionSettings />
@@ -1089,7 +1091,7 @@ export function SettingsView({
         initialManagerOpen={initialTrajectoryManagerOpen}
         onAgentChange={(agent) => {
           const next = agent;
-          save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+          save({ ...settingsRef.current, agent: next }, persistAgent(next));
         }}
       />
       <ExtensionsView
@@ -1187,7 +1189,7 @@ export function SettingsView({
         onPermissionChange={savePermission}
         onAgentChange={(agent) => {
           const next = agent;
-          save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+          save({ ...settings, agent: next }, persistAgent(next));
         }}
       />
       <SettingsSection
@@ -1482,10 +1484,7 @@ export function SettingsView({
                               ...settingsRef.current.agent,
                               extensionEnabled: event.currentTarget.checked,
                             });
-                            save(
-                              { ...settingsRef.current, agent },
-                              settingsSource.saveAgent(agent),
-                            );
+                            save({ ...settingsRef.current, agent }, persistAgent(agent));
                           }}
                         />
                         <span className="wa-switch-track" aria-hidden="true" />
