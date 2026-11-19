@@ -2144,6 +2144,71 @@ describe("PageAgentApp agent workflow", () => {
     }
   });
 
+  it("surfaces a page compaction failure in the shared retry feedback", async () => {
+    const completed = session("completed", ["旧指令", "旧回复", "压缩前最后一条"]);
+    const compact = vi.fn(async () => {
+      throw new Error("压缩服务不可用");
+    });
+    const user = userEvent.setup();
+    render(
+      <PageAgentApp
+        agentSource={agentSource({
+          current: vi.fn(async () => completed),
+          list: vi.fn(async () => [completed]),
+          compact,
+        })}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    await screen.findByText("旧回复");
+    await user.type(
+      screen.getByRole("combobox", { name: "给 Agent 的指令" }),
+      "/compact{Enter}",
+    );
+    expect(await screen.findByText("压缩服务不可用")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "重试" })).toBeVisible();
+    expect(screen.getByText("旧回复")).toBeVisible();
+  });
+
+  it("does not let a late compaction receipt pull the panel back to the old conversation", async () => {
+    const original = session("completed", ["旧指令", "旧回复", "压缩前最后一条"]);
+    const other = session("completed", ["另一个任务", "已切换后的回复"]);
+    const pending = Promise.withResolvers<AgentSessionSnapshot>();
+    const compact = vi.fn(() => pending.promise);
+    const user = userEvent.setup();
+    render(
+      <PageAgentApp
+        agentSource={agentSource({
+          current: vi.fn(async () => original),
+          list: vi.fn(async () => [original, other]),
+          compact,
+        })}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    await screen.findByText("旧回复");
+    await user.type(
+      screen.getByRole("combobox", { name: "给 Agent 的指令" }),
+      "/compact{Enter}",
+    );
+    await waitFor(() => expect(compact).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "切换到 另一个任务" }),
+    );
+    expect(await screen.findByText("已切换后的回复")).toBeVisible();
+
+    await act(async () =>
+      pending.resolve({
+        ...original,
+        conversation: { ...original.conversation, revision: original.conversation.revision + 1 },
+      }),
+    );
+    expect(screen.getByText("已切换后的回复")).toBeVisible();
+    expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
+  });
+
   it("uses the active conversation title in the compact page Agent header", async () => {
     const current = session("completed", ["页面研究会话", "已完成"]);
     render(

@@ -95,6 +95,7 @@ import {
 } from "../features/chat/panel-geometry";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../features/chat/session-usage";
+import { isOlderSnapshot, mergeSnapshotIntoList } from "../features/chat/session-snapshots";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { useEditorHandoff } from "../features/chat/use-editor-handoff";
@@ -487,19 +488,6 @@ function matchesTranslationTarget(
       !!requested.anchor && !!active.anchor && sameSelectionAnchor(active.anchor, requested.anchor)
     );
   return active.selectedText === requested.selectedText && active.range === requested.range;
-}
-
-function isOlderSnapshot(
-  current: AgentSessionSnapshot | undefined,
-  next: AgentSessionSnapshot,
-): boolean {
-  return (
-    current?.conversation.id === next.conversation.id &&
-    (current.conversation.revision > next.conversation.revision ||
-      (current.conversation.revision === next.conversation.revision &&
-        current.run.id === next.run.id &&
-        current.run.revision > next.run.revision))
-  );
 }
 
 function isSameOriginSnapshot(snapshot: AgentSessionSnapshot, currentOrigin: string): boolean {
@@ -1247,16 +1235,7 @@ export function PageAgentApp({
     [browserAgentSource, selectSnapshot],
   );
   const upsertSnapshot = useCallback((snapshot: AgentSessionSnapshot) => {
-    setConversations((current) => {
-      const previous = current.find(
-        ({ conversation }) => conversation.id === snapshot.conversation.id,
-      );
-      if (isOlderSnapshot(previous, snapshot)) return current;
-      return [
-        snapshot,
-        ...current.filter(({ conversation }) => conversation.id !== snapshot.conversation.id),
-      ].sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
-    });
+    setConversations((current) => mergeSnapshotIntoList(current, snapshot));
   }, []);
   const dismissPageToast = useCallback((id: string) => {
     setPageToasts((current) => dismissToast(current, id));
@@ -3244,7 +3223,8 @@ export function PageAgentApp({
           targetRunId,
           command.kind === "clear" ? undefined : command.prompt,
         );
-        if (session?.run.id === targetRunId) selectSnapshot(updated);
+        // A late receipt must not select a conversation the user has left.
+        if (selectedRunId.current === targetRunId) selectSnapshot(updated);
         upsertSnapshot(updated);
         setInlineAgent((current) =>
           current?.session?.run.id === targetRunId
@@ -4793,17 +4773,14 @@ export function PageAgentApp({
             onDismissPage={setPageDismissTrigger}
             onCompact={
               session && browserAgentSource
-                ? (mode = "normal") => {
+                ? async (mode = "normal") => {
+                    const runId = session.run.id;
                     setAgentError(undefined);
-                    void browserAgentSource
-                      .compact(session.run.id, mode)
-                      .then((compacted) => {
-                        selectSnapshot(compacted);
-                        upsertSnapshot(compacted);
-                      })
-                      .catch((error: unknown) =>
-                        setAgentError(visibleError(error, "无法压缩当前上下文")),
-                      );
+                    // Failures propagate to the shared compaction feedback in ChatShell.
+                    const compacted = await browserAgentSource.compact(runId, mode);
+                    // A late receipt must not pull the view back to a conversation the user left.
+                    if (selectedRunId.current === runId) selectSnapshot(compacted);
+                    upsertSnapshot(compacted);
                   }
                 : undefined
             }
@@ -5518,29 +5495,17 @@ export function PageAgentApp({
           }
           onCompact={
             visibleInlineAgent.session && browserAgentSource
-              ? (mode = "normal") => {
+              ? async (mode = "normal") => {
                   const runId = visibleInlineAgent.session?.run.id;
                   if (!runId) return;
-                  void browserAgentSource
-                    .compact(runId, mode)
-                    .then((compacted) => {
-                      upsertSnapshot(compacted);
-                      setInlineAgent((current) =>
-                        current?.session?.run.id === runId
-                          ? inlineStateFromSnapshot(current, compacted)
-                          : current,
-                      );
-                    })
-                    .catch((error: unknown) =>
-                      setInlineAgent((current) =>
-                        current?.session?.run.id === runId
-                          ? {
-                              ...current,
-                              queueError: visibleError(error, "无法压缩 Inline 会话上下文"),
-                            }
-                          : current,
-                      ),
-                    );
+                  // Failures propagate to the card's shared compaction feedback.
+                  const compacted = await browserAgentSource.compact(runId, mode);
+                  upsertSnapshot(compacted);
+                  setInlineAgent((current) =>
+                    current?.session?.run.id === runId
+                      ? inlineStateFromSnapshot(current, compacted)
+                      : current,
+                  );
                 }
               : undefined
           }

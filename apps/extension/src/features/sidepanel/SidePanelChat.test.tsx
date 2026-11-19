@@ -292,6 +292,125 @@ describe("SidePanelChat", () => {
     expect(screen.queryByRole("button", { name: /会话运行权限/u })).not.toBeInTheDocument();
   });
 
+  it("drops a compaction receipt that arrives after the panel switched tasks", async () => {
+    const user = userEvent.setup();
+    const original = snapshot(1, "completed", ["旧指令", "旧回复", "压缩前最后一条"]);
+    const other = snapshot(2, "completed", ["另一个任务", "已切换后的回复"]);
+    other.run.target = {
+      tabId: 2,
+      frameId: 0,
+      documentId: "doc-2",
+      url: "https://example.test/",
+    };
+    const pending = Promise.withResolvers<AgentSessionSnapshot>();
+    const compact = vi.fn<AgentSource["compact"]>(() => pending.promise);
+    const agent = source({
+      current: async () => original,
+      get: vi.fn(async () => other),
+      compact,
+    });
+    const dependencies = { ...props(), agentSource: agent, tabSource: tabs() };
+    const view = render(<SidePanelChat {...dependencies} />);
+    await screen.findByText("旧回复");
+    await user.type(
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+      "/compact{Enter}",
+    );
+    await waitFor(() => expect(compact).toHaveBeenCalledOnce());
+
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        request={{ kind: "open", requestId: 7, run: other.run }}
+      />,
+    );
+    expect(await screen.findByText("已切换后的回复")).toBeVisible();
+
+    const compacted = {
+      ...original,
+      conversation: {
+        ...original.conversation,
+        revision: original.conversation.revision + 1,
+        updatedAt: 9,
+      },
+    };
+    await act(async () => pending.resolve(compacted));
+
+    // The late receipt refreshes the library entry but must not steal the transcript back.
+    expect(screen.getByText("已切换后的回复")).toBeVisible();
+    expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
+  });
+
+  it("surfaces compaction failure through the shared retry feedback", async () => {
+    const user = userEvent.setup();
+    const original = snapshot(1, "completed", ["旧指令", "旧回复", "压缩前最后一条"]);
+    const compact = vi.fn<AgentSource["compact"]>(async () => {
+      throw new Error("压缩服务不可用");
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => original, compact })}
+        tabSource={tabs()}
+      />,
+    );
+    await screen.findByText("旧回复");
+    await user.type(
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+      "/compact{Enter}",
+    );
+    expect(await screen.findByText("压缩服务不可用")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "重试" })).toBeVisible();
+    // The original transcript stays visible after a failed compaction.
+    expect(screen.getByText("旧回复")).toBeVisible();
+  });
+
+  it("drops a model receipt that arrives after the panel switched tasks", async () => {
+    const user = userEvent.setup();
+    const original = snapshot(1, "completed", ["原任务", "原有回复"]);
+    const other = snapshot(2, "completed", ["另一个任务", "已切换后的回复"]);
+    other.run.target = {
+      tabId: 2,
+      frameId: 0,
+      documentId: "doc-2",
+      url: "https://example.test/",
+    };
+    const pending = Promise.withResolvers<AgentSessionSnapshot>();
+    const setConversationModel = vi.fn<NonNullable<AgentSource["setConversationModel"]>>(
+      () => pending.promise,
+    );
+    const agent = source({
+      current: async () => original,
+      get: vi.fn(async () => other),
+      setConversationModel,
+    });
+    const dependencies = { ...props(), agentSource: agent, tabSource: tabs() };
+    const view = render(<SidePanelChat {...dependencies} />);
+    await screen.findByText("原有回复");
+    await user.type(
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+      "/model fast-model{Enter}",
+    );
+    await waitFor(() => expect(setConversationModel).toHaveBeenCalledOnce());
+
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        request={{ kind: "open", requestId: 8, run: other.run }}
+      />,
+    );
+    expect(await screen.findByText("已切换后的回复")).toBeVisible();
+
+    await act(async () =>
+      pending.resolve({
+        ...original,
+        conversation: { ...original.conversation, revision: original.conversation.revision + 1 },
+      }),
+    );
+    expect(screen.getByText("已切换后的回复")).toBeVisible();
+    expect(screen.queryByText("原有回复")).not.toBeInTheDocument();
+  });
+
   it("routes model and Auto Steering slash commands to the active side-panel conversation", async () => {
     const completed = snapshot(1, "completed", ["当前会话"]);
     const setConversationModel = vi.fn(async () => completed);

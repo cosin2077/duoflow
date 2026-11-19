@@ -41,6 +41,7 @@ import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
+import { mergeSnapshotIntoList, mergeSnapshotLists } from "../chat/session-snapshots";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
@@ -502,17 +503,7 @@ export function SidePanelChat({
     if (historyReadVersion.current !== version) return;
     setHistoryStatus(listed ? "ready" : "error");
     if (!listed) return;
-    setHistory((current) => {
-      const latest = new Map(current.map((entry) => [entry.conversation.id, entry]));
-      return listed
-        .map((entry) => {
-          const cached = latest.get(entry.conversation.id);
-          return cached?.run.id === entry.run.id && cached.run.revision > entry.run.revision
-            ? cached
-            : entry;
-        })
-        .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
-    });
+    setHistory((current) => mergeSnapshotLists(current, listed));
   }, [historySource]);
   useEffect(
     () => () => {
@@ -526,13 +517,7 @@ export function SidePanelChat({
    * entry the flush already holds a fresh snapshot for.
    */
   const replaceHistoryEntry = useCallback((snapshot: AgentSessionSnapshot) => {
-    setHistory((current) => {
-      const index = current.findIndex(
-        (entry) => entry.conversation.id === snapshot.conversation.id,
-      );
-      const next = index < 0 ? [...current, snapshot] : current.with(index, snapshot);
-      return next.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
-    });
+    setHistory((current) => mergeSnapshotIntoList(current, snapshot));
   }, []);
 
   const runId = session?.run.id;
@@ -1703,19 +1688,24 @@ export function SidePanelChat({
           session
             ? async (mode) => {
                 if (!source) throw new Error("当前无法压缩会话");
-                const compacted = await source.compact(session.run.id, mode);
-                if (sessionRef.current?.run.id !== session.run.id) return;
+                const runId = session.run.id;
+                // Failures propagate to ChatShell's shared compaction feedback.
+                const compacted = await source.compact(runId, mode);
+                // A late receipt must not switch the panel back to a task the user left.
+                if (sessionRef.current?.run.id !== runId) return;
                 sessionRef.current = compacted;
                 setSession(compacted);
+                replaceHistoryEntry(compacted);
               }
             : undefined
         }
         onModel={
           session && source
             ? async (command) => {
+                const runId = session.run.id;
                 if (command.kind === "get") {
                   if (!source.getConversationModel) throw new Error("当前模型信息不可用");
-                  const model = await source.getConversationModel(session.run.id);
+                  const model = await source.getConversationModel(runId);
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
@@ -1725,11 +1715,13 @@ export function SidePanelChat({
                 }
                 if (!source.setConversationModel) throw new Error("当前无法设置本会话模型");
                 const updated = await source.setConversationModel(
-                  session.run.id,
+                  runId,
                   command.kind === "clear" ? undefined : command.model,
                 );
+                if (sessionRef.current?.run.id !== runId) return true;
                 sessionRef.current = updated;
                 setSession(updated);
+                replaceHistoryEntry(updated);
                 return true;
               }
             : undefined
@@ -1737,8 +1729,9 @@ export function SidePanelChat({
         onAutoSteerPrompt={
           session && source
             ? async (command) => {
+                const runId = session.run.id;
                 if (command.kind === "get") {
-                  const current = await source.getAutoSteeringPrompt(session.run.id);
+                  const current = await source.getAutoSteeringPrompt(runId);
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
@@ -1747,11 +1740,13 @@ export function SidePanelChat({
                   return true;
                 }
                 const updated = await source.setAutoSteeringPrompt(
-                  session.run.id,
+                  runId,
                   command.kind === "clear" ? undefined : command.prompt,
                 );
+                if (sessionRef.current?.run.id !== runId) return true;
                 sessionRef.current = updated;
                 setSession(updated);
+                replaceHistoryEntry(updated);
                 return true;
               }
             : undefined
