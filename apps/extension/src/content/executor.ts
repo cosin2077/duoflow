@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { PageAnnotationRecord } from "@web-assist/contracts";
 import type { LifecycleHookCommand, LifecycleHookManager } from "../features/agent/lifecycle-hooks";
 import type {
@@ -1708,7 +1709,7 @@ export class ContentPageExecutor {
     if (!target && hitStack.some(isExtensionMutationTarget)) {
       throw new PageControlError(
         "PERMISSION_DENIED",
-        "Coordinate clicks cannot target Web Assist UI",
+        `Coordinate clicks cannot target ${PRODUCT_NAME} UI`,
       );
     }
     if (!target)

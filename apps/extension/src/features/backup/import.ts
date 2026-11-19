@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   domainError,
   PageAnnotationOperationSchema,
@@ -110,7 +111,7 @@ export async function importEncryptedBackup(
   } catch {
     throw domainError(
       "INVALID_CONFIGURATION",
-      "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
+      `无法读取备份文件：这不是 ${PRODUCT_NAME} 备份，或文件已损坏。`,
     );
   }
   const salt = base64ToBytes(envelope.crypto.salt);
@@ -118,7 +119,7 @@ export async function importEncryptedBackup(
   if (salt.byteLength !== 16 || iv.byteLength !== 12) {
     throw domainError(
       "INVALID_CONFIGURATION",
-      "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
+      `无法读取备份文件：这不是 ${PRODUCT_NAME} 备份，或文件已损坏。`,
     );
   }
   const key = await deriveBackupKey(
@@ -137,7 +138,7 @@ export async function importEncryptedBackup(
   } catch {
     throw domainError(
       "INVALID_CONFIGURATION",
-      "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+      `无法解密备份：请核对备份密码，并确认文件完整且由 ${PRODUCT_NAME} 导出。`,
     );
   }
   try {
@@ -145,7 +146,7 @@ export async function importEncryptedBackup(
   } catch {
     throw domainError(
       "INVALID_CONFIGURATION",
-      "备份已解密，但版本或结构不受当前扩展支持：请升级 Web Assist 后重试。",
+      `备份已解密，但版本或结构不受当前扩展支持：请升级 ${PRODUCT_NAME} 后重试。`,
     );
   }
 }

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/artifacts/preview";
@@ -6,6 +7,8 @@ import { chromeArtifactSource } from "../../src/features/artifacts/source";
 import { ensureOpenUiShadowRoot, UiRootProvider } from "../../src/platform/ui/ui-root";
 import styles from "../../src/styles/shared.css?inline";
 import "../../src/styles/shared.css";
+
+document.title = `附件预览 · ${PRODUCT_NAME}`;
 
 function AttachmentPreviewPage() {
   const [artifact, setArtifact] = useState<ResolvedArtifact>();

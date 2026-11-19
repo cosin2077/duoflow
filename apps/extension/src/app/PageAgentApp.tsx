@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   type AgentEnvironmentContext,
   type AgentSessionSnapshot,
@@ -4464,7 +4465,7 @@ export function PageAgentApp({
       {open || closing || (panelRetained && uiMode === "mini") ? (
         <div
           role="dialog"
-          aria-label="Web Assist 面板"
+          aria-label={`${PRODUCT_NAME} 面板`}
           aria-modal="false"
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           hidden={uiMode === "mini" && !expandedForApproval && surfaceTransition !== "mini"}

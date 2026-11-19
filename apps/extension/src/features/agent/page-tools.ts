@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   domainError,
   PageContentResolveQuerySchema,
@@ -1034,7 +1035,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "click_at",
-        "按坐标点击，仅作为视觉定位兜底。优先调用 page_snapshot，并用 click_element(idx) 操作已有编号的 DOM 元素；只有 canvas、地图等快照无法覆盖的视觉目标才使用 click_at。坐标按截图返回的缩放与原点换算，截图和坐标命中都会忽略 Web Assist 自身 UI，并返回实际命中元素和效果验证结果。",
+        `按坐标点击，仅作为视觉定位兜底。优先调用 page_snapshot，并用 click_element(idx) 操作已有编号的 DOM 元素；只有 canvas、地图等快照无法覆盖的视觉目标才使用 click_at。坐标按截图返回的缩放与原点换算，截图和坐标命中都会忽略 ${PRODUCT_NAME} 自身 UI，并返回实际命中元素和效果验证结果。`,
         objectParameters(
           {
             x: { type: "number" },
@@ -1427,7 +1428,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "get_page_text",
-        "读取页面正文并排除敏感字段和 Web Assist 界面",
+        `读取页面正文并排除敏感字段和 ${PRODUCT_NAME} 界面`,
         objectParameters({
           scope: {
             type: "string",

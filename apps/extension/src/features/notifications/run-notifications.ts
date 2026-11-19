@@ -1,4 +1,5 @@
 import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { presentError } from "../chat/error-presentation";
@@ -87,15 +88,15 @@ function notificationTitle(
     eventType === "runtime_recovered" ||
     (previousStatus === "paused" && activeStatuses.has(status))
   ) {
-    return "Web Assist 任务已恢复";
+    return `${PRODUCT_NAME} 任务已恢复`;
   }
   switch (status) {
     case "completed":
-      return "Web Assist 任务已完成";
+      return `${PRODUCT_NAME} 任务已完成`;
     case "failed":
-      return "Web Assist 任务失败";
+      return `${PRODUCT_NAME} 任务失败`;
     case "uncertain":
-      return "Web Assist 任务需要确认";
+      return `${PRODUCT_NAME} 任务需要确认`;
     default:
       return undefined;
   }
@@ -225,12 +226,12 @@ export class RunNotificationService {
       )[0];
     const text = needsAttention ? "!" : active > 0 ? String(Math.min(active, 99)) : "";
     const title = uncertain
-      ? "Web Assist：有任务需要确认"
+      ? `${PRODUCT_NAME}：有任务需要确认`
       : failed
-        ? "Web Assist：有任务失败"
+        ? `${PRODUCT_NAME}：有任务失败`
         : active > 0
-          ? `Web Assist：${active} 个任务运行中 · ${conversationActivityLabels[activePhase ?? "idle"]}`
-          : "Web Assist";
+          ? `${PRODUCT_NAME}：${active} 个任务运行中 · ${conversationActivityLabels[activePhase ?? "idle"]}`
+          : `${PRODUCT_NAME}`;
     await Promise.all([
       this.dependencies.action.setBadgeText({ text }),
       this.dependencies.action.setBadgeBackgroundColor({

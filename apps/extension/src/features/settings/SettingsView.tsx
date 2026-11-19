@@ -7,6 +7,7 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
@@ -866,7 +867,7 @@ export function SettingsView({
   };
   const [referenceTitle, referenceDescription] = referenceOptionsHeadings[activeCategory] ?? [
     "设置",
-    "管理 Web Assist 的配置。",
+    `管理 ${PRODUCT_NAME} 的配置。`,
   ];
   const executionModeLabel =
     settings.agent.executionMode === "read_only"
@@ -898,7 +899,7 @@ export function SettingsView({
     <>
       <SettingsSwitchRow
         id="wa-extension-enabled"
-        label="启用 Web Assist"
+        label={`启用 ${PRODUCT_NAME}`}
         description={
           settings.agent.extensionEnabled
             ? "关闭后不注入页面、不响应快捷键"
@@ -1208,7 +1209,7 @@ export function SettingsView({
         <section data-settings-section="extension-state" className="wa-ref-general">
           <SettingsGroup title="通用偏好">
             {generalPreferenceSwitches}
-            <SettingsRow title="网页面板快捷键" description="打开或收起网页中的 Web Assist 面板">
+            <SettingsRow title="网页面板快捷键" description={`打开或收起网页中的 ${PRODUCT_NAME} 面板`}>
               <kbd>{settings.shortcuts.panel}</kbd>
             </SettingsRow>
             <details className="wa-ref-general-shortcuts">
@@ -1632,7 +1633,7 @@ export function SettingsView({
                   </div>
                   <section
                     className="wa-settings-card wa-extension-master-card"
-                    aria-label="Web Assist 运行状态"
+                    aria-label={`${PRODUCT_NAME} 运行状态`}
                     data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
                   >
                     <div
@@ -1645,8 +1646,8 @@ export function SettingsView({
                       <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
                         <strong>
                           {settings.agent.extensionEnabled
-                            ? "Web Assist 已启用"
-                            : "Web Assist 已暂停"}
+                            ? `${PRODUCT_NAME} 已启用`
+                            : `${PRODUCT_NAME} 已暂停`}
                           <span className="wa-extension-master-status" aria-hidden="true">
                             {settings.agent.extensionEnabled ? "运行中" : "已暂停"}
                           </span>
@@ -1662,7 +1663,7 @@ export function SettingsView({
                           id="wa-extension-enabled"
                           type="checkbox"
                           role="switch"
-                          aria-label="启用 Web Assist"
+                          aria-label={`启用 ${PRODUCT_NAME}`}
                           aria-checked={settings.agent.extensionEnabled}
                           checked={settings.agent.extensionEnabled}
                           onChange={(event) => {

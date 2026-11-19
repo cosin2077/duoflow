@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { createPortal } from "react-dom";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -22,7 +23,7 @@ export function PageDismissConfirmation({
         className="wa-settings-close-confirm"
         role="alertdialog"
         aria-modal="true"
-        aria-label="关闭本页 Web Assist"
+        aria-label={`关闭本页 ${PRODUCT_NAME}`}
         aria-describedby="wa-page-dismiss-message"
       >
         <p id="wa-page-dismiss-message">

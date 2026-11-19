@@ -1,3 +1,4 @@
+import { PRODUCT_NAME, openProduct } from "@web-assist/brand";
 import { Settings2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { clampLauncher, type LauncherPosition, snapLauncher } from "../chat/panel-geometry";
@@ -209,7 +210,7 @@ export function PageAgentFab({
         data-busy-cancellable
         aria-expanded={expanded}
         aria-label={
-          expanded ? "隐藏 Web Assist" : `打开 Web Assist${status.label ? `，${status.label}` : ""}`
+          expanded ? `隐藏 ${PRODUCT_NAME}` : openProduct(status.label ? `，${status.label}` : "")
         }
         onPointerDown={(event) => {
           if (event.button !== 0 || drag.current) return;
@@ -275,7 +276,7 @@ export function PageAgentFab({
             <rect x="33.4" y="26" width="3.6" height="12" rx="1.6" />
           </g>
         </svg>
-        <span className="af-tip">Web Assist · 点击打开，拖动可移动</span>
+        <span className="af-tip">{PRODUCT_NAME} · 点击打开，拖动可移动</span>
       </button>
       <button
         className="af-tools"

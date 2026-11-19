@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -9,6 +10,8 @@ import dataStyles from "../../src/styles/r11-data.css?inline";
 import sharedStyles from "../../src/styles/shared.css?inline";
 import "../../src/styles/shared.css";
 import polishStyles from "../../src/styles/sidepanel-polish.css?inline";
+
+document.title = PRODUCT_NAME;
 
 const host = $ui<HTMLElement>("#root");
 if (!host) throw new Error("Side Panel root is missing");

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME, openProduct } from "@web-assist/brand";
 import type { AgentRun, RunId } from "@web-assist/contracts";
 
 import { runIdFromNotification } from "../notifications/run-notifications";
@@ -49,10 +50,10 @@ export const BROWSER_MENU_IDS = {
 } as const;
 
 const menus = [
-  { id: BROWSER_MENU_IDS.open, title: "打开 Web Assist", contexts: ["page"] },
+  { id: BROWSER_MENU_IDS.open, title: openProduct(), contexts: ["page"] },
   {
     id: BROWSER_MENU_IDS.askSelection,
-    title: "询问 Web Assist",
+    title: `询问 ${PRODUCT_NAME}`,
     contexts: ["selection"],
   },
   {

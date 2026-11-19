@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { stringifyPromptEnvelope } from "@web-assist/agent-core";
 import {
   type CustomTool,
@@ -24,7 +25,7 @@ const MEMORY_DIRECTORY_MAX_ITEMS = 20;
 const MEMORY_ENTRY_PREVIEW_MAX_CHARS = 180;
 const PAGE_CUSTOM_TOOL_EXECUTIONS = "__webAssistPageCustomToolExecutions";
 
-const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏览器 Agent。始终使用中文，保持简洁、准确，并如实说明操作结果。
+const BASE_SYSTEM_PROMPT = `你是 ${PRODUCT_NAME}，一个嵌入网页的通用浏览器 Agent。始终使用中文，保持简洁、准确，并如实说明操作结果。
 
 页面操作：
 - 操作元素前先调用 page_snapshot，页面变化后重新获取快照；只使用当前快照中的元素编号。
@@ -528,7 +529,7 @@ function privilegedCustomToolCode(
       else if (init.body instanceof URLSearchParams) body = { encoding: "utf8", data: init.body.toString() };
       else if (init.body instanceof ArrayBuffer) body = { encoding: "base64", data: encode(new Uint8Array(init.body)) };
       else if (ArrayBuffer.isView(init.body)) body = { encoding: "base64", data: encode(new Uint8Array(init.body.buffer, init.body.byteOffset, init.body.byteLength)) };
-      else throw new TypeError("Web Assist privileged fetch body must be text, URLSearchParams, ArrayBuffer, or TypedArray");
+      else throw new TypeError(${JSON.stringify(`${PRODUCT_NAME} privileged fetch body must be text, URLSearchParams, ArrayBuffer, or TypedArray`)});
     }
     const reply = await chrome.runtime.sendMessage({
       type: "web-assist.custom-tool.fetch",
@@ -543,7 +544,7 @@ function privilegedCustomToolCode(
       },
     });
     if (!reply || reply.ok !== true) {
-      const error = new Error(reply?.error?.message || "Web Assist privileged fetch failed");
+      const error = new Error(reply?.error?.message || ${JSON.stringify(`${PRODUCT_NAME} privileged fetch failed`)});
       error.code = reply?.error?.code || "INTERNAL";
       throw error;
     }

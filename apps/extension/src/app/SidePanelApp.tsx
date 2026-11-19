@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type {
   AgentRun,
   AgentSessionSnapshot,
@@ -891,7 +892,7 @@ export function SidePanelApp({
         enabled
           ? {
               kind: "success",
-              title: "Web Assist 已开启",
+              title: `${PRODUCT_NAME} 已开启`,
               persistent: true,
             }
           : { kind: "info", title: "已暂停" },

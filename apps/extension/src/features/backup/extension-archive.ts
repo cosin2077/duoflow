@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   type AgentStorageCatalogFile,
   AgentStorageCatalogSchema,
@@ -832,7 +833,7 @@ async function restoreUpstreamArchiveGlobals(
 export async function createExtensionArchive(
   database: WebAssistDatabase,
   settings: SettingsSnapshot,
-  device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: "Web Assist Browser" },
+  device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: `${PRODUCT_NAME} Browser` },
   createdAt = Date.now(),
   options: {
     agentStorage?: AgentStorageService;

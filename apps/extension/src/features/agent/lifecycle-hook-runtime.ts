@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { domainError } from "@web-assist/contracts";
 import { z } from "zod";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
@@ -864,7 +865,7 @@ export class LifecycleHookRuntimeBroker {
           const args = parseInput(
             z
               .object({
-                title: z.string().trim().min(1).max(100).default("Web Assist"),
+                title: z.string().trim().min(1).max(100).default(PRODUCT_NAME),
                 text: z.string().trim().min(1).max(4_000),
               })
               .strict(),

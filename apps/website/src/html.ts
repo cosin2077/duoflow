@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 export type Locale = "zh" | "en";
 
 export function escapeHtml(value: string | number): string {
@@ -64,7 +65,7 @@ export function header(locale: Locale, page = ""): string {
     <header class="site-header" id="top">
       <div class="announcement"><a href="${home}#workflow">${en ? "Read, write and act — right beside your page" : "读网页、改文字、做任务。就在你正在看的页面旁。"}${arrow}</a><button type="button" class="announcement-close" aria-label="${en ? "Dismiss announcement" : "关闭公告"}" data-dismiss-announcement hidden><span aria-hidden="true">×</span></button></div>
       <div class="container header-inner">
-        <a class="brand" href="${home}" aria-label="Web Assist ${en ? "home" : "首页"}">${logo}<span>Web Assist</span></a>
+        <a class="brand" href="${home}" aria-label="${PRODUCT_NAME} ${en ? "home" : "首页"}">${logo}<span>${PRODUCT_NAME}</span></a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="${en ? "Open navigation" : "打开导航"}" data-open-label="${en ? "Open navigation" : "打开导航"}" data-close-label="${en ? "Close navigation" : "关闭导航"}" hidden><span></span><span></span></button>
         <nav class="navigation" id="navigation" aria-label="${en ? "Main navigation" : "主导航"}">
           <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="product-menu" data-menu="product-menu">${en ? "Product" : "产品"}${chevron}</button><div class="nav-panel" id="product-menu" hidden><div class="nav-panel-main"><span class="nav-caption">${en ? "YOUR IN-PAGE AI ASSISTANT" : "页面旁的 AI 助手"}</span>${productLinks.map(([name, target, title, description]) => `<a class="nav-feature" href="${home}#${target}">${icon(name)}<span><strong>${title}</strong><small>${description}</small></span>${arrow}</a>`).join("")}</div><div class="nav-panel-aside"><span class="nav-caption">${en ? "MAKE IT YOURS" : "按你的方式工作"}</span><a href="${home}#control">${en ? "Models & permissions" : "模型与权限"}</a><a href="${home}#workflow">${en ? "First conversation" : "开始第一段对话"}</a><a href="${home}#demo">${en ? "Try the interface" : "体验交互演示"}${arrow}</a></div></div></div>
@@ -82,11 +83,11 @@ export function footer(locale: Locale): string {
   const en = locale === "en";
   const home = pathFor(locale);
   return `<footer class="site-footer"><div class="container">
-    <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>Web Assist</span></a><p>${en ? "Your AI assistant.<br>Right beside the page." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
+    <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>${PRODUCT_NAME}</span></a><p>${en ? "Your AI assistant.<br>Right beside the page." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
     <div class="footer-links"><div><span>${en ? "Explore" : "探索产品"}</span><a href="${home}#product">${en ? "Capabilities" : "产品能力"}</a><a href="${home}#demo">${en ? "Interactive demo" : "交互演示"}</a><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}</a></div>
     <div><span>${en ? "Resources" : "了解更多"}</span><a href="${home}#faq">${en ? "Common questions" : "常见问题"}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}</a><a href="/tos/">${en ? "Terms of service" : "服务条款（英文）"}</a></div>
     <div><span>${en ? "Say hello" : "联系团队"}</span><a href="mailto:swiftmatrixo2@example.test">${en ? "Get in touch" : "邮件联系"}${arrow}</a><span class="footer-contact">swiftmatrixo2@example.test</span></div></div></div>
-    <div class="footer-bottom"><span>© 2026 Web Assist</span><span>${en ? "Built for the way you work." : "为你的工作方式而生。"}</span><a href="#top">${en ? "Back to top" : "返回顶部"}<span aria-hidden="true">↑</span></a></div>
+    <div class="footer-bottom"><span>© 2026 ${PRODUCT_NAME}</span><span>${en ? "Built for the way you work." : "为你的工作方式而生。"}</span><a href="#top">${en ? "Back to top" : "返回顶部"}<span aria-hidden="true">↑</span></a></div>
   </div></footer>`;
 }
 
@@ -114,7 +115,7 @@ export function document(page: Page): string {
 <meta name="theme-color" content="#ffffff"><meta name="color-scheme" content="light">
 ${page.noindex ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${origin}${page.path}">`}
 ${page.alternative ? `<link rel="alternate" hreflang="${page.locale === "zh" ? "en" : "zh-CN"}" href="${origin}${page.alternative}"><link rel="alternate" hreflang="${language}" href="${origin}${page.path}">` : ""}
-<meta property="og:type" content="website"><meta property="og:site_name" content="Web Assist"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:type" content="website"><meta property="og:site_name" content="${PRODUCT_NAME}"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/web-assist-logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css"><script type="module" src="/client.ts"></script>
 </head><body>${page.body}</body></html>`;

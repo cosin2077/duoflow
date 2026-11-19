@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { AgentRun } from "@web-assist/contracts";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { ClientRuntimePort } from "../../platform/messaging/streams";
@@ -300,5 +301,5 @@ export function connectChromeEditorHandoff(
 export async function openSidePanelForHandoff(): Promise<void> {
   const result: unknown = await chrome.runtime.sendMessage({ type: OPEN_HANDOFF_PANEL });
   if (!result || typeof result !== "object" || !("ok" in result) || result.ok !== true)
-    throw new Error("无法打开原生侧栏，请点击浏览器工具栏中的 Web Assist 后重试");
+    throw new Error(`无法打开原生侧栏，请点击浏览器工具栏中的 ${PRODUCT_NAME} 后重试`);
 }

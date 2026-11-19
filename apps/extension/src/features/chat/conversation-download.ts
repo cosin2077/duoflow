@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { CanonicalMessage } from "@web-assist/contracts";
 
 /** Clipboard write that also works where the async Clipboard API is refused (side panel focus). */
@@ -36,7 +37,7 @@ function visible(messages: readonly Exportable[]): Exportable[] {
 export function conversationMarkdown(title: string, messages: readonly Exportable[]): string {
   const lines = [`# ${title}`, "", `导出时间：${new Date().toLocaleString("zh-CN")}`, ""];
   for (const message of visible(messages)) {
-    const who = message.role === "user" ? "我" : "Web Assist";
+    const who = message.role === "user" ? "我" : PRODUCT_NAME;
     const at = message.createdAt ? ` · ${new Date(message.createdAt).toLocaleString("zh-CN")}` : "";
     lines.push(`## ${who}${at}`, "", message.content.trim(), "");
   }

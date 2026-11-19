@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { AppsConnectionSummary } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
 import { type AppsSource, chromeAppsSource } from "../apps/source";
@@ -269,7 +270,7 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
       </header>
       <p className="wa-service-meta">
         连接凭据只保存在扩展后台；页面和模型仅看到账号、能力和状态。
-        {serverBroker ? " 当前使用 Web Assist Server 托管 Drive OAuth。" : ""}
+        {serverBroker ? ` 当前使用 ${PRODUCT_NAME} Server 托管 Drive OAuth。` : ""}
       </p>
       <div className="wa-field">
         <label className="wa-field-label" htmlFor="wa-apps-profile-id">

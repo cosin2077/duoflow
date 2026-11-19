@@ -22,7 +22,7 @@ function isOwnedUiEvent(event: Event): boolean {
 }
 
 /**
- * Keep host-page capture listeners from applying editing commands to Web Assist
+ * Keep host-page capture listeners from applying editing commands to the product UI
  * inputs. CTRL/CMD and paste events still use the browser's default editing
  * behavior; file paste is forwarded to the focused input as a non-composed event.
  */
