@@ -493,19 +493,20 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
       await expect(badge).toHaveAttribute("data-resizing", "true");
       const badgePosition = await badge.evaluate((element) => {
         const panelElement = element.closest<HTMLElement>(".wa-page-panel");
-        const hint = panelElement?.querySelector<HTMLElement>(".wa-composer-hint");
-        if (!panelElement || !hint) return null;
+        const composer = panelElement?.querySelector<HTMLElement>(".wa-composer-card");
+        if (!panelElement || !composer) return null;
         const panelBox = panelElement.getBoundingClientRect();
         const badgeBox = element.getBoundingClientRect();
-        const hintBox = hint.getBoundingClientRect();
+        const composerBox = composer.getBoundingClientRect();
         return {
           centered:
             Math.abs(badgeBox.left + badgeBox.width / 2 - (panelBox.left + panelBox.width / 2)) <=
             2,
-          aboveHint: badgeBox.bottom < hintBox.top,
+          // The idle composer has no caption row under the card any more.
+          aboveComposer: badgeBox.bottom <= composerBox.top,
         };
       });
-      expect(badgePosition).toEqual({ centered: true, aboveHint: true });
+      expect(badgePosition).toEqual({ centered: true, aboveComposer: true });
       if (!capturedLiveBadge) {
         await capture(page, "page-resize-light-wide.png");
         capturedLiveBadge = true;

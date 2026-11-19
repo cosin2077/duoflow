@@ -260,7 +260,7 @@
 .wa-chat-shell.is-sidepanel .wa-composer-card textarea::placeholder {
   color: var(--wa-ink-faint);
 }
-.wa-chat-shell.is-sidepanel .wa-composer-hint {
+.wa-chat-shell.is-sidepanel .wa-composer-hint:not([hidden]) {
   display: block;
   white-space: normal;
 }
@@ -387,8 +387,10 @@
   width: calc(100% - 10px);
   height: calc(100% - 10px);
 }
-/* Reserve the shortcut row so switching to Stop does not move the input card. */
-.wa-chat-shell .wa-composer .wa-composer-hint[hidden] {
+/* Reserve the status row only while a run is active, so switching between "运行中" (no row) and
+   "停止中 / 等待审批" does not move the input card. Idle composers collapse the row entirely:
+   there is no shortcut caption to keep. */
+.wa-chat-shell .wa-composer.is-active .wa-composer-hint[hidden] {
   display: block;
   visibility: hidden;
 }
@@ -1498,9 +1500,8 @@
   background: var(--wa-accent);
   color: var(--wa-on-accent);
 }
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-hint {
-  color: #8b9bb4;
-}
+/* Transient status rows only appear while running; the idle composer has no caption row, so
+   no idle colour override is needed. */
 @container page-composer-toolbar (max-width: 355px) {
   .wa-root.wa-page-root .wa-chat-shell .wa-composer-page-context > span {
     display: none;

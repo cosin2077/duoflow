@@ -71,7 +71,6 @@ async function assertQueueContrast(page: Page) {
       [".wa-queue-number", 4.5],
       [".wa-message-queue > header", 4.5],
       [".wa-message-queue > header strong", 4.5],
-      [".wa-composer-hint", 4.5],
       [".wa-queue-grip", 3],
     ].map(([selector, minimum]) => {
       const el = root.querySelector(String(selector));

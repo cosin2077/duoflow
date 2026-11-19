@@ -151,8 +151,12 @@ test("R1 panel geometry and approved narrow history layout", async ({
           root.querySelector<HTMLElement>(".wa-send-button")!,
           "::before",
         );
-        const hint = bounds(".wa-composer-hint");
         const placeholder = bounds("textarea");
+        // The idle composer no longer renders a shortcut caption row: the node stays in the DOM
+        // but `hidden`, so it has no box at all.
+        const hint = root.querySelector<HTMLElement>(".wa-composer-hint");
+        const hintBox = hint?.getBoundingClientRect();
+        const hintVisible = Boolean(hintBox && (hintBox.width > 0 || hintBox.height > 0));
         return {
           sendInside:
             send.left >= card.left &&
@@ -164,15 +168,15 @@ test("R1 panel geometry and approved narrow history layout", async ({
             width: Number.parseFloat(sendVisual.width),
             height: Number.parseFloat(sendVisual.height),
           },
-          hintBelow: hint.top >= card.bottom + 5,
-          hintDoesNotOverlapInput: hint.top >= placeholder.bottom,
+          hintCollapsed: !hintVisible,
+          hintDoesNotOverlapInput: !hintVisible || (hintBox?.top ?? 0) >= placeholder.bottom,
         };
       });
       expect(geometry).toEqual({
         sendInside: true,
         sendSize: { width: 44, height: 44 },
         sendVisualSize: { width: 32, height: 32 },
-        hintBelow: true,
+        hintCollapsed: true,
         hintDoesNotOverlapInput: true,
       });
       await page.mouse.move(0, 0);
