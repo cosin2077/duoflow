@@ -1020,6 +1020,45 @@ describe("SettingsStore", () => {
     });
   });
 
+  it("merges field-level settings writes from stale forms without replaying other fields", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const before = await settings.getSnapshot();
+    const cleanup = vi.fn(async () => undefined);
+    const router = registerSettingsRoutes(new RpcRouter(), settings, {
+      afterAgentSave: cleanup,
+      countConversations: async () => 0,
+      testProvider: async () => ({ latencyMs: 1 }),
+      loadContext: async () => ({}),
+    });
+
+    const saveAgent = (value: typeof before.agent, fields: string[]) =>
+      router.dispatch({
+        version: 1,
+        id: createId("request"),
+        method: "settings.agent.save",
+        params: { settings: value, fields },
+      });
+
+    const saves = await Promise.all([
+      saveAgent({ ...before.agent, historyDisplayMode: "full" }, ["historyDisplayMode"]),
+      saveAgent({ ...before.agent, runningSendMode: "steer" }, ["runningSendMode"]),
+      saveAgent({ ...before.agent, desktopNotifications: true, maxConversations: 1 }, [
+        "desktopNotifications",
+      ]),
+    ]);
+
+    expect(saves.every((save) => save.ok)).toBe(true);
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      agent: {
+        historyDisplayMode: "full",
+        runningSendMode: "steer",
+        desktopNotifications: true,
+        maxConversations: before.agent.maxConversations,
+      },
+    });
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
   it("clears a global provider API key only when the save route explicitly requests it", async () => {
     const storage = createStorageArea();
     const settings = new SettingsStore(storage);

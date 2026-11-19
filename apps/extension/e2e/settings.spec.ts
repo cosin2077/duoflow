@@ -128,187 +128,62 @@ test("keeps every advanced section reachable in the Options categories", async (
   }
 });
 
-async function expectNarrowSectionReachable(page: Page, sectionKey: string) {
-  const body = page.locator(".wa-set-scroll");
-  const bounds = await body.evaluate((element, key) => {
-    const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
-    const discovery = element.closest(".wa-set-layout")?.querySelector<HTMLElement>(".wa-set-top");
-    if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
-    const bodyRect = element.getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(section);
-    const box = section.getBoundingClientRect();
-    const sectionRect = box.height ? box : range.getBoundingClientRect();
-    const start = sectionRect.top - bodyRect.top + element.scrollTop;
-    const end = sectionRect.bottom - bodyRect.top + element.scrollTop;
-    // The new top lives outside the scroll container and does not reduce its visible height.
-    const stickyHeight = Math.max(0, discovery.getBoundingClientRect().bottom - bodyRect.top);
-    const step = element.clientHeight - stickyHeight - 100;
-    if (step <= 0) throw new Error("Settings viewport is too small for overlapping screenshots");
-    const first = Math.max(0, Math.floor(start - stickyHeight - 8));
-    const last = Math.min(
-      element.scrollHeight - element.clientHeight,
-      Math.ceil(end - element.clientHeight),
-    );
-    return { start, end, first, last, step };
-  }, sectionKey);
-  let previousEnd = bounds.start;
-  for (let offset = bounds.first; ; offset = Math.min(offset + bounds.step, bounds.last)) {
-    await body.evaluate((element, scrollTop) => {
-      element.scrollTop = scrollTop;
-    }, offset);
-    const visible = await body.evaluate((element, key) => {
-      const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
-      const discovery = element
-        .closest(".wa-set-layout")
-        ?.querySelector<HTMLElement>(".wa-set-top");
-      if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
-      const bodyRect = element.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(section);
-      const box = section.getBoundingClientRect();
-      const sectionRect = box.height ? box : range.getBoundingClientRect();
-      return {
-        top: Math.max(
-          sectionRect.top - bodyRect.top + element.scrollTop,
-          discovery.getBoundingClientRect().bottom - bodyRect.top + element.scrollTop,
-        ),
-        bottom: Math.min(
-          sectionRect.bottom - bodyRect.top + element.scrollTop,
-          element.clientHeight + element.scrollTop,
-        ),
-      };
-    }, sectionKey);
-    expect(visible.top).toBeLessThanOrEqual(previousEnd + 1);
-    expect(visible.bottom).toBeGreaterThan(visible.top);
-    previousEnd = visible.bottom;
-    if (offset >= bounds.last) break;
-  }
-  expect(previousEnd).toBeGreaterThanOrEqual(bounds.end - 1);
-}
-
-test("keeps every settings section in the narrow side panel", async ({ extension }, testInfo) => {
+test("keeps the side panel compact and synchronizes its chat preferences with Options", async ({
+  extension,
+}, testInfo) => {
   await giveSidePanelEditorOwnership(extension.page);
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
-  try {
-    await openSidePanelSettings(sidepanel);
-    await sidepanel.getByRole("switch", { name: "显示高级选项" }).check();
-    const categories = [
-      {
-        category: "模型与接口",
-        section: "推理服务商",
-        // Native provider options carry the advanced marker and remain hidden by default.
-        keys: ["provider", "native-provider"],
-      },
-      {
-        category: "Agent 安全",
-        section: "能力开关",
-        keys: ["capabilities", "native-permissions", "browser-control"],
-      },
-      {
-        category: "快捷指令",
-        section: "自定义扩展",
-        keys: [
-          "extensions",
-          "page-extensions",
-          "page-source-control",
-          "slash-commands",
-          "starter-templates",
-        ],
-      },
-      {
-        category: "自动化通用",
-        section: "服务与备份",
-        keys: [
-          "extension-state",
-          "local-backup",
-          "services",
-          "apps-runtime",
-          "native-services",
-          "about",
-          "runtime",
-          "shortcuts",
-          "conversation-export",
-          "trajectory",
-          "reflections",
-        ],
-      },
-    ] as const;
-    const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
-    const allKeys = categories.flatMap(({ keys }) => [...keys]);
-    // settings-redesign.spec covers every category at 320/360/400; retain one 360px
-    // viewport here to check reachability of content below the fold.
-    for (const width of [360]) {
-      await sidepanel.setViewportSize({ width, height: 900 });
-      await expect(navigation).toBeVisible();
-      for (const { category, keys } of categories) {
-        await navigation.getByRole("button", { name: category, exact: true }).click();
-        if (category === "自动化通用") {
-          await sidepanel.getByText("编辑快捷键与标注", { exact: true }).click();
-          await expect(sidepanel.getByRole("switch", { name: "使用 Mini HUD" })).toHaveCount(1);
-        }
-        await expectSettingsFit(sidepanel, [], false);
-        const visibleKeys = new Set<string>(keys);
-        for (const key of allKeys) {
-          const target = sidepanel.locator(`[data-settings-section="${key}"]`).first();
-          if (visibleKeys.has(key)) await expect(target).toBeVisible();
-          else await expect(target).toBeHidden();
-        }
-        const scroller = sidepanel.locator(".wa-set-scroll");
-        for (const key of keys) await expectNarrowSectionReachable(sidepanel, key);
-        await scroller.evaluate((element) => {
-          element.scrollTop = 0;
-        });
-        if (category === "模型与接口") {
-          const geometry = await sidepanel.evaluate(() => {
-            const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-            const field = root.querySelector(".wa-provider-form .wa-set-field");
-            const label = field?.querySelector(".wa-set-field-head > label");
-            const control = field?.querySelector(".wa-set-seg,input,.wa-secret-input");
-            if (!label || !control) throw new Error("Missing redesigned provider field");
-            return {
-              labelTop: Math.round(label.getBoundingClientRect().top),
-              controlTop: Math.round(control.getBoundingClientRect().top),
-            };
-          });
-          expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);
-          await expect(sidepanel.getByLabel("搜索 API Key", { exact: true })).toBeVisible();
-        }
-        if (category === "快捷指令") {
-          const presets = sidepanel.locator('[data-settings-section="starter-templates"]');
-          const addTemplate = presets.getByRole("button", { name: "添加模板" });
-          await addTemplate.scrollIntoViewIfNeeded();
-          await expect(addTemplate).toBeInViewport({ ratio: 1 });
-          await scroller.evaluate((element) => {
-            element.scrollTop = 0;
-          });
-        }
-        if (category === "自动化通用") {
-          const nativeServices = sidepanel.getByRole("region", {
-            name: "Chrome 原生服务、数据与诊断",
-          });
-          for (const name of ["Native Companion", "Google Drive 备份"]) {
-            await expect(nativeServices.getByRole("region", { name, exact: true })).toBeVisible();
-          }
-          await sidepanel.getByText("管理备份与诊断", { exact: true }).click();
-          await expect(sidepanel.getByRole("button", { name: "选择文件" })).toBeVisible();
-          const actionHeights = await nativeServices
-            .locator(".wa-set-btn:visible")
-            .evaluateAll((buttons) =>
-              buttons.map((button) => button.getBoundingClientRect().height),
-            );
-          expect(actionHeights.length).toBeGreaterThan(0);
-          expect(new Set(actionHeights)).toEqual(new Set([32]));
-        }
-        await sidepanel.screenshot({
-          path: testInfo.outputPath(`sidepanel-${width}-${category}.png`),
-          fullPage: true,
-        });
-      }
+  await sidepanel.setViewportSize({ width: 360, height: 900 });
+  await openSidePanelSettings(sidepanel);
+  const categories = [
+    ["模型与接口", "model"],
+    ["Agent 安全", "agent"],
+    ["快捷指令", "commands"],
+    ["自动化通用", "general"],
+  ] as const;
+  const nav = sidepanel.getByRole("navigation", { name: "设置分类" });
+
+  for (const [label, focus] of categories) {
+    await nav.getByRole("button", { name: label, exact: true }).click();
+    await expectSettingsFit(sidepanel, [], false);
+    await expect(sidepanel.locator(".wa-provider-form")).toHaveCount(0);
+    const openOptions = sidepanel.getByRole("button", { name: "在新标签页打开完整设置" });
+    await expect(openOptions).toBeInViewport();
+    await sidepanel.screenshot({ path: testInfo.outputPath(`quick-settings-${focus}-360.png`) });
+    const opened = extension.context.waitForEvent("page");
+    await openOptions.click();
+    const options = await opened;
+    try {
+      await expect(options).toHaveURL(
+        (url) => url.pathname === "/options.html" && url.searchParams.get("focus") === focus,
+      );
+      await expect(options.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+    } finally {
+      await options.close();
     }
-  } finally {
-    await sidepanel.close();
   }
+
+  const sendMode = sidepanel.getByRole("combobox", { name: "运行中发送方式", exact: true });
+  await selectOption(sendMode, "steer");
+  const history = sidepanel.getByRole("combobox", { name: "压缩后的历史显示", exact: true });
+  await selectOption(history, "full");
+  await expect
+    .poll(async () => {
+      const { agent } = await extension.rpc<{
+        agent: { runningSendMode: string; historyDisplayMode: string };
+      }>("settings.get", {});
+      return [agent.runningSendMode, agent.historyDisplayMode];
+    })
+    .toEqual(["steer", "full"]);
+
+  const options = await extension.openExtensionPage("options.html");
+  const optionsNav = options.getByRole("navigation", { name: "设置分类" });
+  await optionsNav.getByRole("button", { name: "模型与 API 引擎" }).click();
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  const optionsHistory = options.getByRole("combobox", { name: "压缩后的历史显示", exact: true });
+  await expect(optionsHistory).toHaveText("完整历史");
+  await selectOption(optionsHistory, "context");
+  await expect(history).toHaveText("模型上下文（推荐）");
 });
 
 test("connects to the HTTP Server while keeping archive ownership separate", async ({
