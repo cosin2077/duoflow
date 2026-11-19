@@ -780,7 +780,7 @@ export function PageAgentApp({
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
   >(() => new Map());
-  const [pageDismissOpen, setPageDismissOpen] = useState(false);
+  const [pageDismissTrigger, setPageDismissTrigger] = useState<HTMLButtonElement | null>(null);
   const [pageUrl, setPageUrl] = useState(() => location.href);
   const [miniDraft, setMiniDraft] = useState("");
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
@@ -2713,7 +2713,7 @@ export function PageAgentApp({
         !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
         Boolean(
-          pageDismissOpen ||
+          pageDismissTrigger ||
             editingAnnotation ||
             editingPageAnnotation ||
             translationCard ||
@@ -2763,7 +2763,7 @@ export function PageAgentApp({
     holdToExplainEnabled,
     inlineAgent,
     openExplanationForHoldSelection,
-    pageDismissOpen,
+    pageDismissTrigger,
     shortcuts.hostSelectionBySite,
     translationCard,
     pageUiState,
@@ -4790,7 +4790,7 @@ export function PageAgentApp({
             }}
             onOpenSettings={openSettings}
             onConnectModel={openModelSettings}
-            onDismissPage={() => setPageDismissOpen(true)}
+            onDismissPage={setPageDismissTrigger}
             onCompact={
               session && browserAgentSource
                 ? (mode = "normal") => {
@@ -5816,12 +5816,13 @@ export function PageAgentApp({
           }
         />
       ) : null}
-      {pageDismissOpen ? (
+      {pageDismissTrigger ? (
         <PageDismissConfirmation
-          onCancel={() => setPageDismissOpen(false)}
+          trigger={pageDismissTrigger}
+          onCancel={() => setPageDismissTrigger(null)}
           onConfirm={() => {
             pageUiState.dismiss();
-            setPageDismissOpen(false);
+            setPageDismissTrigger(null);
             setExpandedForApproval(false);
             setOpen(false);
             selectionRef.current = undefined;

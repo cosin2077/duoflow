@@ -6,6 +6,7 @@ import {
   isValidElement,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -44,6 +45,7 @@ export function ActionMenu({
   disabledDescription,
   compact = false,
   inline = false,
+  triggerRef,
   description,
   align = "end",
 }: {
@@ -56,12 +58,14 @@ export function ActionMenu({
   /** Tight 220px rows used by the native side panel. */
   compact?: boolean;
   inline?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   description?: string | undefined;
   align?: "start" | "end";
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const internalTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? internalTrigger;
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
@@ -76,7 +80,7 @@ export function ActionMenu({
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", pointer, true);
     };
-  }, [inline]);
+  }, [inline, trigger]);
   const menu = useManagedDialog<HTMLDivElement>(
     () => setOpen(false),
     '[role^="menuitem"]:not(:disabled)',
@@ -112,7 +116,7 @@ export function ActionMenu({
     menu.current
       .querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus({ preventScroll: true });
-  }, [open, menu, align]);
+  }, [open, menu, align, trigger]);
   useEffect(() => {
     if (!open) return;
     const document = trigger.current?.ownerDocument;
@@ -142,7 +146,7 @@ export function ActionMenu({
       view?.removeEventListener("resize", viewport);
       view?.removeEventListener("scroll", scroll, true);
     };
-  }, [open, id, menu]);
+  }, [open, id, menu, trigger]);
   if (inline) {
     return (
       <fieldset className="wa-header-expanded-actions" aria-label={label}>
