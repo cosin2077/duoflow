@@ -20,6 +20,8 @@
     "dev": "pnpm --filter @web-assist/extension dev",
     "generate:upstream:index": "node scripts/generate-upstream-surface-index.mjs --write",
     "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
+    "eval:agent:runtime": "pnpm --filter @web-assist/extension exec playwright test agent-evaluation.spec.ts",
+    "eval:agent:live": "pnpm --filter @web-assist/extension exec playwright test --config playwright.agent-eval.config.ts",
     "test:e2e": "pnpm --filter @web-assist/extension test:e2e",
     "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm --recursive --if-present run typecheck",

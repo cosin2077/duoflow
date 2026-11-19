@@ -122,7 +122,7 @@ export interface ExtensionHarness {
     }>
   >;
   annotations(pageUrl: string): Promise<StoredAnnotation[]>;
-  toolCalls(name: string): Promise<StoredToolCall[]>;
+  toolCalls(name?: string): Promise<StoredToolCall[]>;
   messages(): Promise<StoredMessage[]>;
   drafts(): Promise<StoredDraft[]>;
   automationStates(): Promise<StoredAutomationState[]>;
@@ -226,7 +226,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     await mkdir(downloadsPath);
     const processEnvironment = Object.fromEntries(
       Object.entries(process.env).flatMap(([name, value]) =>
-        value === undefined ? [] : [[name, value]],
+        value === undefined || name === "WEB_ASSIST_EVAL_API_KEY" ? [] : [[name, value]],
       ),
     );
     let extensionPath = EXTENSION_PATH;
@@ -621,7 +621,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
                 request.onsuccess = () =>
                   resolveCalls(
                     (request.result as StoredToolCall[]).filter(
-                      (candidate) => candidate.name === toolName,
+                      (candidate) => toolName === undefined || candidate.name === toolName,
                     ),
                   );
                 request.onerror = () => reject(request.error);

@@ -18,7 +18,7 @@ function close(server) {
   });
 }
 
-export async function startAgentEvaluationServer() {
+export async function startAgentEvaluationServer({ randomizedAnswer = false } = {}) {
   let fixture;
   const makeServer = () =>
     createServer(async (incoming, outgoing) => {
@@ -47,7 +47,7 @@ export async function startAgentEvaluationServer() {
   const frame = makeServer();
   try {
     const frameOrigin = await listen(frame);
-    fixture = createAgentEvaluationFixture({ frameOrigin });
+    fixture = createAgentEvaluationFixture({ frameOrigin, randomizedAnswer });
     const origin = await listen(primary);
     return {
       origin,
