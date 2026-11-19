@@ -12,6 +12,8 @@
   --wa-welcome-surface: #fdfdff;
   --wa-welcome-line: #e2e4ee;
   --wa-welcome-accent: #5747ee;
+  --wa-welcome-primary-bg: #5747ee;
+  --wa-welcome-primary-ink: #ffffff;
   --wa-welcome-accent-soft: #eeecff;
   --wa-welcome-accent-line: #d5d2f5;
   --wa-welcome-error: #b3303a;
@@ -25,6 +27,8 @@
     --wa-welcome-surface: #222534;
     --wa-welcome-line: #393d4f;
     --wa-welcome-accent: #9187ff;
+    --wa-welcome-primary-bg: #9187ff;
+    --wa-welcome-primary-ink: #11121a;
     --wa-welcome-accent-soft: #302c55;
     --wa-welcome-accent-line: #494276;
     --wa-welcome-error: #ff9299;
@@ -73,8 +77,23 @@ a {
   background: var(--wa-welcome-surface);
   color: var(--wa-welcome-ink);
   font-size: 13px;
+  cursor: pointer;
   /* A narrow viewport used to wrap this into 开/始/使/用 on four lines. */
   white-space: nowrap;
+}
+.wa-welcome-primary {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 9px 18px;
+  background: var(--wa-welcome-primary-bg);
+  color: var(--wa-welcome-primary-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wa-welcome-primary:hover {
+  filter: brightness(1.06);
 }
 .wa-welcome-hero .wa-welcome-quiet {
   margin-left: auto;
@@ -106,9 +125,9 @@ a {
   border: 1px solid var(--wa-welcome-line);
   border-radius: 10px;
   padding: 14px;
-  display: grid;
-  gap: 6px;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .wa-welcome-task h3 {
   margin: 0;
@@ -116,17 +135,25 @@ a {
 }
 .wa-welcome-task p {
   margin: 0;
+  flex: 1 1 auto;
   color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
 .wa-welcome-task button {
-  justify-self: start;
+  align-self: flex-start;
+  margin-top: 4px;
   border: 1px solid var(--wa-welcome-accent-line);
   border-radius: 8px;
   padding: 6px 10px;
   color: var(--wa-welcome-accent);
   background: var(--wa-welcome-accent-soft);
   font-size: 12px;
+  cursor: pointer;
+}
+.wa-welcome-tasks.is-pending-setup .wa-welcome-task button {
+  border-color: var(--wa-welcome-line);
+  color: var(--wa-welcome-body);
+  background: transparent;
 }
 .wa-welcome-note {
   color: var(--wa-welcome-ink-soft);

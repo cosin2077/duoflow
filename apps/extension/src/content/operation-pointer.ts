@@ -596,22 +596,60 @@ export function createAgentOperationPointer(
     }
     const protectedRects: DOMRect[] = [];
     const hudRects: DOMRect[] = [];
+    let hasRunningMiniHud = false;
     for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+      if (host.shadowRoot?.querySelector("[data-mini-hud][data-running]:not([data-exiting])")) {
+        hasRunningMiniHud = true;
+      }
       const candidates =
         host.shadowRoot?.querySelectorAll<HTMLElement>(
-          ".wa-page-panel, .mini-composer, .mini-answer, .wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
+          ".wa-page-panel, .mini-composer, .mini-answer, .mini-queued, .wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
         ) ?? [];
       for (const entry of candidates) {
         const rect = entry.getBoundingClientRect();
         if (!rect?.width || !rect.height) continue;
         protectedRects.push(rect);
-        if (entry.matches(".mini-composer, .mini-answer")) hudRects.push(rect);
-        if (
-          left < rect.right &&
-          left + statusWidth > rect.left &&
-          top < rect.bottom &&
-          top + statusHeight > rect.top
-        ) {
+        if (entry.matches(".mini-composer, .mini-answer, .mini-queued")) hudRects.push(rect);
+      }
+    }
+    const overlapsAny = (x: number, y: number) =>
+      protectedRects.some((rect) => intersects(x, y, statusWidth, statusHeight, rect));
+    if (overlapsAny(left, top)) {
+      const clampX = (x: number) => Math.max(padding, Math.min(width - statusWidth - padding, x));
+      const clampY = (y: number) => Math.max(padding, Math.min(height - statusHeight - padding, y));
+      // Evaluate in strict side preference order (left → right → above → below → viewport top),
+      // picking the first slot that clears *every* protected surface (including `.mini-queued`).
+      const overlapping = protectedRects.filter((rect) =>
+        intersects(left, top, statusWidth, statusHeight, rect),
+      );
+      const candidateSlots: Array<{ x: number; y: number }> = [];
+      for (const rect of overlapping) {
+        if (rect.left - statusWidth - padding >= padding)
+          candidateSlots.push({ x: rect.left - statusWidth - padding, y: clampY(top) });
+      }
+      for (const rect of overlapping) {
+        if (rect.right + padding + statusWidth <= width - padding)
+          candidateSlots.push({ x: rect.right + padding, y: clampY(top) });
+      }
+      for (const rect of overlapping) {
+        if (rect.top - statusHeight - padding >= padding)
+          candidateSlots.push({ x: clampX(left), y: rect.top - statusHeight - padding });
+      }
+      for (const rect of overlapping) {
+        if (rect.bottom + padding + statusHeight <= height - padding)
+          candidateSlots.push({ x: clampX(left), y: rect.bottom + padding });
+      }
+      candidateSlots.push(
+        { x: clampX(width - statusWidth - padding), y: padding },
+        { x: padding, y: padding },
+      );
+      const clearSlot = candidateSlots.find((slot) => !overlapsAny(slot.x, slot.y));
+      if (clearSlot) {
+        left = clearSlot.x;
+        top = clearSlot.y;
+      } else {
+        for (const rect of protectedRects) {
+          if (!intersects(left, top, statusWidth, statusHeight, rect)) continue;
           if (rect.left - statusWidth - padding >= padding) {
             left = rect.left - statusWidth - padding;
           } else if (rect.right + padding + statusWidth <= width - padding) {
@@ -637,14 +675,23 @@ export function createAgentOperationPointer(
     root.classList.toggle("is-hud-overlap", pointerInHud);
     status.style.setProperty("left", `${left}px`, "important");
     status.style.setProperty("top", `${top}px`, "important");
-    // A page-sized panel leaves no gutter for the independent status pill. Keep the
-    // operation cursor, but hide the pill while a page-filling panel leaves no gutter.
+    // A page-sized panel leaves no gutter for the independent status pill. Likewise, while Mini HUD
+    // is mounted on screen and the agent is only thinking/streaming (passive mode), Mini HUD already
+    // shows the live response, queue pill, and stop control — hiding the detached dark status pill
+    // avoids duplicate stop controls and narrow-viewport overlap with `.mini-queued`.
     const coversPage = (rect: DOMRect) => rect.width >= width - 24 && rect.height >= height - 24;
+    const suppressPassiveMiniHudPill =
+      hasRunningMiniHud &&
+      hudRects.length > 0 &&
+      pointerMode === "passive" &&
+      activity.surface !== "inline" &&
+      !temporaryClosed;
     status.style.setProperty(
       "visibility",
-      protectedRects.some(
-        (rect) => coversPage(rect) && intersects(left, top, statusWidth, statusHeight, rect),
-      )
+      suppressPassiveMiniHudPill ||
+        protectedRects.some(
+          (rect) => coversPage(rect) && intersects(left, top, statusWidth, statusHeight, rect),
+        )
         ? "hidden"
         : "inherit",
       "important",
@@ -664,24 +711,29 @@ export function createAgentOperationPointer(
         if (!root || watchedRoots.has(root)) continue;
         watchedRoots.add(root);
         let sawPanel = root.querySelector(".wa-page-panel") !== null;
+        let sawHud = root.querySelector(".mini-composer, .mini-queued") !== null;
         const observer = new MutationObserver((records) => {
           if (disposed) return;
           const hasPanel = root.querySelector(".wa-page-panel") !== null;
+          const hasHud = root.querySelector(".mini-composer, .mini-queued") !== null;
           const panelChanged = records.some(
             (record) =>
               record.type === "attributes" &&
               record.target instanceof HTMLElement &&
-              record.target.matches(".wa-page-panel, .mini-composer, .mini-answer"),
+              record.target.matches(
+                ".wa-page-panel, [data-mini-hud], .mini-composer, .mini-answer, .mini-queued",
+              ),
           );
-          if (hasPanel === sawPanel && !panelChanged) return;
+          if (hasPanel === sawPanel && hasHud === sawHud && !panelChanged) return;
           sawPanel = hasPanel;
+          sawHud = hasHud;
           layoutStatus();
         });
         observer.observe(root, {
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ["style", "class", "hidden"],
+          attributeFilter: ["style", "class", "hidden", "data-running", "data-exiting"],
         });
         const onPanelTransitionEnd = (event: Event) => {
           if (event.target instanceof HTMLElement && event.target.matches(".wa-page-panel"))
@@ -733,6 +785,7 @@ export function createAgentOperationPointer(
       highlight.classList.remove("is-active", "is-fading");
       highlight.replaceChildren();
     }
+    layoutStatus();
   };
   /** Page-pointing activity only exists while a page tool is being executed. */
   const ACTIVE_TARGET_PHASES = new Set(["tool"]);

@@ -302,8 +302,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
         await sidepanel.emulateMedia({ colorScheme: theme });
         const sideSend = await sidepanel.locator(".wa-composer .wa-send-button").boundingBox();
         expect(sideSend).toMatchObject({ width: 32, height: 32 });
-        await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
-        await sidepanel.getByRole("menuitem", { name: "历史会话" }).click();
+        await sidepanel.getByRole("button", { name: "打开历史会话" }).click();
         await expect(sidepanel.getByRole("heading", { name: "历史会话" })).toBeVisible();
         await expect(sidepanel.getByRole("button", { name: "返回对话" })).toBeVisible();
         const history = sidepanel.locator(".wa-conversation-popover");

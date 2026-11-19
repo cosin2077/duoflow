@@ -21,7 +21,11 @@ export function ModelSetupCard({
       ) : (
         <>
           <p>{providerConfigured ? "模型已配置。" : "连接模型后即可开始对话。"}</p>
-          <button type="button" className="wa-welcome-quiet" onClick={openModelSettings}>
+          <button
+            type="button"
+            className={providerConfigured ? "wa-welcome-quiet" : "wa-welcome-primary"}
+            onClick={openModelSettings}
+          >
             {providerConfigured ? "管理模型" : "连接模型"}
           </button>
           {error ? <p role="alert">无法打开模型设置，请重试。</p> : null}

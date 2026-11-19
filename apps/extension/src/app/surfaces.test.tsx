@@ -165,7 +165,11 @@ describe("SidePanelApp", () => {
       "需要确认 · 未命名任务",
     );
     expect(screen.getByText("https://example.test/task-3", { selector: "dd" })).toBeVisible();
-    expect(screen.getByText(/^按需确认 · 已运行 \d+ 分 \d+ 秒$/, { selector: "dd" })).toBeVisible();
+    expect(
+      screen.getByText(/^按需确认 · 已运行 (?:不到 1 秒|\d+ 秒|\d+ 分 \d+ 秒)$/, {
+        selector: "dd",
+      }),
+    ).toBeVisible();
   });
 
   it("lists tasks across all sites and filters by site", async () => {

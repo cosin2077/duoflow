@@ -59,7 +59,7 @@ for (const running of [false, true]) {
     await compareDesign(panel, "A-chat-empty", round);
     await captureWidths(panel, "A-chat-empty", round);
     await panel.getByRole("button", { name: "更多对话操作" }).click();
-    await expect(panel.getByRole("menuitem", { name: "历史会话", exact: true })).toBeVisible();
+    await expect(panel.getByRole("menuitem", { name: "页面源码", exact: true })).toBeVisible();
     await compareDesign(panel, "F-more-menu", round);
     await captureWidths(panel, "F-more-menu", round, async () => {
       if (!(await panel.getByRole("menu", { name: "更多对话操作" }).isVisible()))

@@ -8,7 +8,7 @@ import {
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
@@ -64,6 +64,7 @@ import { ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
 import {
   SettingsDesignContext,
+  SettingsField,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -313,10 +314,13 @@ export function SettingsView({
   const settingsFlow = useRef<HTMLDivElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const settingsLoadedRef = useRef(settingsLoaded);
+  settingsLoadedRef.current = settingsLoaded;
   const persistAgent = (next: SettingsSnapshot["agent"], previous = settingsRef.current.agent) =>
     settingsSource.saveAgentChanges?.(previous, next) ?? settingsSource.saveAgent(next);
   const requestClose = () => {
     if (
+      settingsLoadedRef.current &&
       settingsRef.current.agent.skipSettingsCloseConfirmation &&
       pendingSaves.current.size === 0 &&
       !closePreferenceError &&
@@ -933,32 +937,151 @@ export function SettingsView({
             .catch(() => reportOpenSettingsError("无法打开完整设置，请重试"));
         }
       : undefined;
+  const quickExecutionModeId = useId();
+  const providerProtocolLabel =
+    profile?.kind === "anthropic"
+      ? "Anthropic"
+      : profile?.kind === "gemini"
+        ? "Gemini"
+        : profile
+          ? "OpenAI 兼容"
+          : "尚未配置";
+  const enabledPermissionsCount = [
+    settings.permissions.enhancedControl.enabled,
+    settings.permissions.pageSource.enabled,
+    settings.permissions.companion.enabled,
+    settings.permissions.remoteControl.enabled,
+  ].filter(Boolean).length;
   const quickSettingsContent = {
     model: (
-      <SettingsGroup title="模型与接口" section="quick-model">
-        <SettingsRow
-          title={profile?.model ?? (settingsLoaded ? "未连接模型" : "正在读取模型配置…")}
-          description={siteKey && siteOverride ? `本站：${siteKey}` : "默认模型"}
-        />
-        <SettingsRow title="配置模型与 API 密钥" onClick={openSettingsAt("model")} />
-      </SettingsGroup>
+      <>
+        <SettingsGroup title="模型与接口" section="quick-model">
+          <SettingsRow
+            title={profile?.model ?? (settingsLoaded ? "未连接模型" : "正在读取模型配置…")}
+            description={
+              profile
+                ? `${providerProtocolLabel}${siteKey && siteOverride ? ` · 本站 ${siteKey}` : ""}`
+                : "默认模型"
+            }
+          />
+          {profile?.baseUrl ? <SettingsRow title="接口端点" description={profile.baseUrl} /> : null}
+          <SettingsRow
+            title="配置模型与 API 密钥"
+            description={
+              profile ? "编辑协议、模型、密钥与自定义 Headers" : "连接模型后即可开始对话"
+            }
+            onClick={openSettingsAt("model")}
+          />
+        </SettingsGroup>
+        <SettingsGroup title="界面显示">
+          <SettingsSwitchRow
+            label="显示用量总览"
+            description="在对话输入区上方显示轮次、上下文与 token 用量"
+            checked={settings.capabilities.showUsageStats}
+            disabled={!settingsLoaded}
+            onChange={(showUsageStats) => {
+              const capabilities = { ...settingsRef.current.capabilities, showUsageStats };
+              save(
+                { ...settingsRef.current, capabilities },
+                settingsSource.saveCapabilities(capabilities),
+              );
+            }}
+          />
+        </SettingsGroup>
+      </>
     ),
     agent: (
-      <SettingsGroup title="Agent 安全" section="quick-agent">
-        <SettingsRow title={executionModeLabel} description="全局执行模式" />
-        <SettingsRow title="管理执行模式和工具权限" onClick={openSettingsAt("agent")} />
-      </SettingsGroup>
+      <>
+        <SettingsGroup title="Agent 安全" section="quick-agent">
+          <SettingsField label="工具执行模式" id={quickExecutionModeId}>
+            <div className="wa-sidepanel-execution-mode">
+              <fieldset id={quickExecutionModeId} className="wa-sidepanel-execution-segments">
+                <legend className="wa-sr-only">工具执行模式</legend>
+                {(
+                  [
+                    ["read_only", "只读"],
+                    ["guarded", "按需确认"],
+                    ["autonomous", "自动执行"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={settings.agent.executionMode === value}
+                    disabled={!settingsLoaded}
+                    onClick={() => {
+                      if (
+                        value === "autonomous" &&
+                        settingsRef.current.agent.executionMode !== "autonomous" &&
+                        !window.confirm(
+                          "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+                        )
+                      ) {
+                        return;
+                      }
+                      saveChatPreference({ executionMode: value });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </fieldset>
+              <p className="wa-sidepanel-execution-help">
+                {settings.agent.executionMode === "read_only"
+                  ? "仅读取页面并回答，不执行写入或代码操作。"
+                  : settings.agent.executionMode === "guarded"
+                    ? "只读操作直接执行；提交、持久化写入和代码工具先确认。"
+                    : "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。"}
+              </p>
+            </div>
+          </SettingsField>
+          <SettingsRow
+            title="高风险权限概览"
+            description={
+              enabledPermissionsCount > 0
+                ? `已开启 ${enabledPermissionsCount} 项高风险权限`
+                : "所有高风险权限默认关闭"
+            }
+          />
+          <SettingsRow
+            title="管理执行模式和工具权限"
+            description="前往完整设置管理页面源码、增强控制与站点规则"
+            onClick={openSettingsAt("agent")}
+          />
+        </SettingsGroup>
+      </>
     ),
     extensions: (
       <SettingsGroup title="快捷指令" section="quick-commands">
         <SettingsRow
           title="斜杠快捷指令"
-          description="查看对话中可用的内置指令"
+          description="查看对话中可用的内置 / 命令与技能"
           onClick={openSettingsAt("commands")}
         />
-        <SettingsRow title="首屏预设模板" onClick={openSettingsAt("starter-templates")} />
-        <SettingsRow title="自定义工具" onClick={openSettingsAt("custom-tools")} />
-        <SettingsRow title="页面源码与控制" onClick={openSettingsAt("page-source")} />
+        <SettingsRow
+          title="首屏预设模板"
+          description={`已配置 ${settings.agent.starterTemplates.length} 条快速开始模板`}
+          onClick={openSettingsAt("starter-templates")}
+        />
+        <SettingsRow
+          title="自定义工具"
+          description={
+            settings.extensions.globalToolsRaw.trim() ||
+            Object.values(settings.extensions.siteToolsRaw).some((raw) => raw.trim().length > 0)
+              ? "已配置自定义工具"
+              : "暂未配置自定义工具"
+          }
+          onClick={openSettingsAt("custom-tools")}
+        />
+        <SettingsRow
+          title="页面源码与控制"
+          description={
+            settings.permissions.pageSource.enabled
+              ? "页面源码权限已开启"
+              : "页面源码权限未开启（默认关闭）"
+          }
+          onClick={openSettingsAt("page-source")}
+        />
       </SettingsGroup>
     ),
     services: (

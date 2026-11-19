@@ -14,9 +14,12 @@
   font-size: var(--wa-font-sm);
 }
 .wa-action-popover.wa-sidepanel-menu > button:disabled {
-  color: var(--wa-ink);
-  opacity: 1;
+  color: var(--wa-ink-soft);
+  opacity: 0.48;
   cursor: not-allowed;
+}
+.wa-action-popover.wa-sidepanel-menu > button:disabled:hover {
+  background: transparent;
 }
 .wa-sidepanel-menu > button > svg {
   stroke-width: 1.6;

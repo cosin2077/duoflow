@@ -22,7 +22,7 @@ function errorMessage(error: unknown): {
   return {
     message:
       value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? "")
-        ? "页面源码权限未开启。开启后可采集、搜索和读取已授权网页的源码；CSS Overlay 可修改网页样式。"
+        ? "页面源码权限未开启"
         : value.message || "页面源码操作失败",
     protected: value.code === "PROTECTED_TARGET",
     needsPermission:
@@ -70,17 +70,25 @@ export function PageSourceView({
       setActionsTarget(root.querySelector("[data-r11-source-actions]"));
   }, []);
   const [enhancedEnabled, setEnhancedEnabled] = useState<boolean>();
+  const [pageSourceEnabled, setPageSourceEnabled] = useState<boolean>();
   useEffect(() => {
     let active = true;
-    const apply = (enabled: boolean) => {
-      if (active) setEnhancedEnabled(enabled);
+    const apply = (enhanced: boolean, pageSource: boolean) => {
+      if (!active) return;
+      setEnhancedEnabled(enhanced);
+      setPageSourceEnabled(pageSource);
     };
     void settingsSource
       .load()
-      .then((settings) => apply(settings.permissions.enhancedControl.enabled))
+      .then((settings) =>
+        apply(
+          settings.permissions.enhancedControl.enabled,
+          settings.permissions.pageSource.enabled,
+        ),
+      )
       .catch(() => undefined);
     const unsubscribe = settingsSource.subscribe?.((settings) =>
-      apply(settings.permissions.enhancedControl.enabled),
+      apply(settings.permissions.enhancedControl.enabled, settings.permissions.pageSource.enabled),
     );
     return () => {
       active = false;
@@ -113,12 +121,13 @@ export function PageSourceView({
         setTab(current);
         setResources(stored);
         setOverlays(storedOverlays);
+        setError(undefined);
       })
       .catch((reason) => active && setError(errorMessage(reason)));
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, pageSourceEnabled]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -190,7 +199,7 @@ export function PageSourceView({
   );
   return (
     <main ref={workspace} className="wa-source-workspace">
-      {actionsTarget ? createPortal(actions, actionsTarget) : null}
+      {actionsTarget && !error?.needsPermission ? createPortal(actions, actionsTarget) : null}
       <header className={`wa-source-header ${actionsTarget ? "is-portaled" : ""}`}>
         <span className="wa-source-mark">
           <Code2 aria-hidden="true" size={18} />
@@ -203,11 +212,14 @@ export function PageSourceView({
       </header>
 
       {error?.needsPermission ? (
-        <div className="wa-source-empty">
+        <div className="wa-source-empty wa-source-permission-gate">
           <strong>{error.message}</strong>
-          <span>这是默认状态，不是错误。开启后即可采集、搜索和读取已授权网页的源码。</span>
+          <span>
+            默认关闭，并非错误。开启后可采集、搜索和读取已授权网页源码，并支持 CSS Overlay
+            样式调整。
+          </span>
           {onOpenSettings ? (
-            <button type="button" onClick={onOpenSettings}>
+            <button type="button" className="wa-source-primary-btn" onClick={onOpenSettings}>
               开启页面源码权限
             </button>
           ) : null}
@@ -221,280 +233,287 @@ export function PageSourceView({
         </div>
       ) : null}
 
-      <form
-        className="wa-source-search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!tab || !query.trim()) return;
-          void run(async () => setHits(await source.search({ tabId: tab.id, text: query.trim() })));
-        }}
-      >
-        <input
-          type="search"
-          aria-label="搜索页面源码"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          placeholder="搜索 URL、文本或标识符"
-        />
-        <button
-          type="submit"
-          aria-label="搜索源码"
-          data-tip="搜索源码"
-          disabled={busy || !query.trim()}
-        >
-          <Search aria-hidden="true" size={16} />
-        </button>
-      </form>
+      {error?.needsPermission ? null : (
+        <>
+          <form
+            className="wa-source-search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!tab || !query.trim()) return;
+              void run(async () =>
+                setHits(await source.search({ tabId: tab.id, text: query.trim() })),
+              );
+            }}
+          >
+            <input
+              type="search"
+              aria-label="搜索页面源码"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder="搜索 URL、文本或标识符"
+            />
+            <button
+              type="submit"
+              aria-label="搜索源码"
+              data-tip="搜索源码"
+              disabled={busy || !query.trim()}
+            >
+              <Search aria-hidden="true" size={16} />
+            </button>
+          </form>
 
-      <div className="wa-source-layout">
-        <nav aria-label="源码资源">
-          <h2 className="wa-r11-group wa-r11-resource-title">
-            <span>源码资源 · {resources.length}</span>
-            {capturedHost && captureAge !== undefined ? (
-              <small>
-                {capturedHost} · {captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集
-              </small>
-            ) : null}
-          </h2>
-          {hits.length > 0 ? (
-            <section>
-              <h2>搜索结果</h2>
-              {hits.map((hit) => (
-                <button
-                  key={`${hit.resourceId}:${hit.line}`}
-                  type="button"
-                  aria-label={`打开命中 ${resourceName(hit)} 第 ${hit.line} 行`}
-                  onClick={() => {
-                    const original = hit.originalLocation
-                      ? resources.find(
-                          (resource) =>
-                            resource.url === hit.originalLocation?.url &&
-                            resource.availability === "available",
-                        )
-                      : undefined;
-                    void read(
-                      original?.id ?? hit.resourceId,
-                      original ? hit.originalLocation?.line : hit.line,
-                    );
-                  }}
-                >
-                  <strong>{resourceName(hit)}</strong>
+          <div className="wa-source-layout">
+            <nav aria-label="源码资源">
+              <h2 className="wa-r11-group wa-r11-resource-title">
+                <span>源码资源 · {resources.length}</span>
+                {capturedHost && captureAge !== undefined ? (
                   <small>
-                    第 {hit.line} 行 · {hit.snippet}
-                    {hit.originalLocation ? (
-                      <>
-                        {" "}
-                        · 原始位置 {resourceName({ url: hit.originalLocation.url, kind: hit.kind })}
-                        :{hit.originalLocation.line}:{hit.originalLocation.column}
-                      </>
-                    ) : null}
+                    {capturedHost} · {captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集
                   </small>
-                </button>
-              ))}
-            </section>
-          ) : null}
-          <section className="wa-r11-resources">
-            {resources.map((resource) => (
-              <button
-                key={resource.id}
-                type="button"
-                onClick={() => resource.availability === "available" && void read(resource.id)}
-                disabled={resource.availability !== "available"}
-              >
-                <File aria-hidden="true" size={16} />
-                <strong>{resourceName(resource)}</strong>
-                <small>
-                  {
-                    {
-                      dom: "文档",
-                      html: "文档",
-                      script: "脚本",
-                      stylesheet: "样式",
-                      "source-map": "映射",
-                      response: "响应",
-                    }[resource.kind]
-                  }{" "}
-                  ·{" "}
-                  {resource.availability === "available"
-                    ? resource.size >= 1_000_000
-                      ? `${(resource.size / 1_000_000).toFixed(1)} MB`
-                      : `${Math.round(resource.size / 1000)} KB`
-                    : unavailableLabel(resource.unavailableReason)}
-                </small>
-              </button>
-            ))}
-          </section>
-          {resources.length === 0 ? <p>尚未采集当前页面。</p> : null}
-        </nav>
-
-        <section className="wa-source-reader" aria-label="源码查看器">
-          {selected ? (
-            <>
-              <header>
-                <span>源码查看器 · {resourceName(selected.resource)}</span>
-              </header>
-              {selected.resource.sourceMapUrl ? (
-                <p>
-                  关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
-                  <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
-                </p>
+                ) : null}
+              </h2>
+              {hits.length > 0 ? (
+                <section>
+                  <h2>搜索结果</h2>
+                  {hits.map((hit) => (
+                    <button
+                      key={`${hit.resourceId}:${hit.line}`}
+                      type="button"
+                      aria-label={`打开命中 ${resourceName(hit)} 第 ${hit.line} 行`}
+                      onClick={() => {
+                        const original = hit.originalLocation
+                          ? resources.find(
+                              (resource) =>
+                                resource.url === hit.originalLocation?.url &&
+                                resource.availability === "available",
+                            )
+                          : undefined;
+                        void read(
+                          original?.id ?? hit.resourceId,
+                          original ? hit.originalLocation?.line : hit.line,
+                        );
+                      }}
+                    >
+                      <strong>{resourceName(hit)}</strong>
+                      <small>
+                        第 {hit.line} 行 · {hit.snippet}
+                        {hit.originalLocation ? (
+                          <>
+                            {" "}
+                            · 原始位置{" "}
+                            {resourceName({ url: hit.originalLocation.url, kind: hit.kind })}:
+                            {hit.originalLocation.line}:{hit.originalLocation.column}
+                          </>
+                        ) : null}
+                      </small>
+                    </button>
+                  ))}
+                </section>
               ) : null}
-              <pre className="wa-r11-code">
-                {selected.text.split("\n").map((line, index) => (
+              <section className="wa-r11-resources">
+                {resources.map((resource) => (
                   <button
+                    key={resource.id}
                     type="button"
-                    aria-label={`选择第 ${selected.startLine + index} 行`}
-                    aria-pressed={selected.startLine + index === highlightLine}
-                    onClick={() => setHighlightLine(selected.startLine + index)}
-                    className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
-                    // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
-                    key={selected.startLine + index}
+                    onClick={() => resource.availability === "available" && void read(resource.id)}
+                    disabled={resource.availability !== "available"}
                   >
-                    <span aria-hidden="true" className="wa-r11-line-number">
-                      {selected.startLine + index}
-                    </span>
-                    <code>{line || " "}</code>
+                    <File aria-hidden="true" size={16} />
+                    <strong>{resourceName(resource)}</strong>
+                    <small>
+                      {
+                        {
+                          dom: "文档",
+                          html: "文档",
+                          script: "脚本",
+                          stylesheet: "样式",
+                          "source-map": "映射",
+                          response: "响应",
+                        }[resource.kind]
+                      }{" "}
+                      ·{" "}
+                      {resource.availability === "available"
+                        ? resource.size >= 1_000_000
+                          ? `${(resource.size / 1_000_000).toFixed(1)} MB`
+                          : `${Math.round(resource.size / 1000)} KB`
+                        : unavailableLabel(resource.unavailableReason)}
+                    </small>
                   </button>
                 ))}
-              </pre>
-              {selected.truncated ? (
-                <p className="wa-source-truncated" role="status">
-                  当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
-                </p>
-              ) : null}
-              {selected.hasMore ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void read(selected.resource.id, selected.endLine + 1)}
-                >
-                  {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
-                </button>
-              ) : null}
-            </>
-          ) : (
-            <p>选择资源查看按行读取的源码片段。</p>
-          )}
-        </section>
-      </div>
+              </section>
+              {resources.length === 0 ? <p>尚未采集当前页面。</p> : null}
+            </nav>
 
-      <section className="wa-source-overlays" aria-labelledby="source-overlays-title">
-        <header>
-          <h2 id="source-overlays-title">源码覆盖 Overlay</h2>
-        </header>
-        <div className="wa-r11-overlay-card">
-          <ol>
-            {overlays.map((overlay) => (
-              <li key={overlay.id}>
+            <section className="wa-source-reader" aria-label="源码查看器">
+              {selected ? (
+                <>
+                  <header>
+                    <span>源码查看器 · {resourceName(selected.resource)}</span>
+                  </header>
+                  {selected.resource.sourceMapUrl ? (
+                    <p>
+                      关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
+                      <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
+                    </p>
+                  ) : null}
+                  <pre className="wa-r11-code">
+                    {selected.text.split("\n").map((line, index) => (
+                      <button
+                        type="button"
+                        aria-label={`选择第 ${selected.startLine + index} 行`}
+                        aria-pressed={selected.startLine + index === highlightLine}
+                        onClick={() => setHighlightLine(selected.startLine + index)}
+                        className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
+                        // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
+                        key={selected.startLine + index}
+                      >
+                        <span aria-hidden="true" className="wa-r11-line-number">
+                          {selected.startLine + index}
+                        </span>
+                        <code>{line || " "}</code>
+                      </button>
+                    ))}
+                  </pre>
+                  {selected.truncated ? (
+                    <p className="wa-source-truncated" role="status">
+                      当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
+                    </p>
+                  ) : null}
+                  {selected.hasMore ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void read(selected.resource.id, selected.endLine + 1)}
+                    >
+                      {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <p>选择资源查看按行读取的源码片段。</p>
+              )}
+            </section>
+          </div>
+
+          <section className="wa-source-overlays" aria-labelledby="source-overlays-title">
+            <header>
+              <h2 id="source-overlays-title">源码覆盖 Overlay</h2>
+            </header>
+            <div className="wa-r11-overlay-card">
+              <ol>
+                {overlays.map((overlay) => (
+                  <li key={overlay.id}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={overlay.enabled}
+                        aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
+                        checked={overlay.enabled}
+                        onChange={(event) =>
+                          void run(async () => {
+                            const next = await source.setOverlayEnabled(
+                              overlay.id,
+                              event.currentTarget.checked,
+                            );
+                            setOverlays((current) =>
+                              current.map((item) => (item.id === next.id ? next : item)),
+                            );
+                          })
+                        }
+                      />{" "}
+                      <span>
+                        {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
+                        {overlay.persistent ? "持久" : "临时"}
+                        <small>已应用到 {new URL(overlay.origin).hostname}</small>
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={`移除 Overlay ${overlay.id}`}
+                      data-tip="移除 Overlay"
+                      onClick={() =>
+                        void run(async () => {
+                          await source.removeOverlay(overlay.id);
+                          setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
+                        })
+                      }
+                    >
+                      <Trash2 aria-hidden="true" size={15} />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="wa-r11-js-permission">
+                <span>
+                  <strong>JavaScript Overlay</strong>
+                  <small>
+                    {enhancedEnabled === true
+                      ? "增强页面控制权限已开启"
+                      : enhancedEnabled === false
+                        ? "需开启增强页面控制权限"
+                        : "正在检查增强页面控制权限"}
+                  </small>
+                </span>
+                {onOpenSettings && enhancedEnabled !== true ? (
+                  <button type="button" onClick={onOpenSettings}>
+                    {enhancedEnabled === false ? "开启" : "查看权限"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <details className="wa-r11-overlay-create">
+              <summary>添加源码覆盖</summary>
+              <div className="wa-source-overlay-editor">
+                <Select
+                  aria-label="Overlay 类型"
+                  value={overlayKind}
+                  onChange={(value) => setOverlayKind(value as "css" | "javascript")}
+                >
+                  <option value="css">CSS</option>
+                  <option value="javascript">JavaScript</option>
+                </Select>
                 <label>
                   <input
                     type="checkbox"
-                    role="switch"
-                    aria-checked={overlay.enabled}
-                    aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
-                    checked={overlay.enabled}
-                    onChange={(event) =>
-                      void run(async () => {
-                        const next = await source.setOverlayEnabled(
-                          overlay.id,
-                          event.currentTarget.checked,
-                        );
-                        setOverlays((current) =>
-                          current.map((item) => (item.id === next.id ? next : item)),
-                        );
-                      })
-                    }
+                    checked={persistent}
+                    onChange={(event) => setPersistent(event.currentTarget.checked)}
                   />{" "}
-                  <span>
-                    {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
-                    {overlay.persistent ? "持久" : "临时"}
-                    <small>已应用到 {new URL(overlay.origin).hostname}</small>
-                  </span>
+                  持久应用
                 </label>
+                <textarea
+                  aria-label="Overlay 代码"
+                  value={overlayCode}
+                  onChange={(event) => setOverlayCode(event.currentTarget.value)}
+                  placeholder={
+                    overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
+                  }
+                />
                 <button
                   type="button"
-                  aria-label={`移除 Overlay ${overlay.id}`}
-                  data-tip="移除 Overlay"
+                  disabled={!tab || !overlayCode.trim() || busy}
                   onClick={() =>
+                    tab &&
                     void run(async () => {
-                      await source.removeOverlay(overlay.id);
-                      setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
+                      const overlay = await source.applyOverlay({
+                        tabId: tab.id,
+                        kind: overlayKind,
+                        code: overlayCode,
+                        persistent,
+                      });
+                      setOverlays((current) => [overlay, ...current]);
+                      setOverlayCode("");
                     })
                   }
                 >
-                  <Trash2 aria-hidden="true" size={15} />
+                  应用 Overlay
                 </button>
-              </li>
-            ))}
-          </ol>
-          <div className="wa-r11-js-permission">
-            <span>
-              <strong>JavaScript Overlay</strong>
-              <small>
-                {enhancedEnabled === true
-                  ? "增强页面控制权限已开启"
-                  : enhancedEnabled === false
-                    ? "需开启增强页面控制权限"
-                    : "正在检查增强页面控制权限"}
-              </small>
-            </span>
-            {onOpenSettings && enhancedEnabled !== true ? (
-              <button type="button" onClick={onOpenSettings}>
-                {enhancedEnabled === false ? "开启" : "查看权限"}
-              </button>
-            ) : null}
-          </div>
-        </div>
-        <details className="wa-r11-overlay-create">
-          <summary>添加源码覆盖</summary>
-          <div className="wa-source-overlay-editor">
-            <Select
-              aria-label="Overlay 类型"
-              value={overlayKind}
-              onChange={(value) => setOverlayKind(value as "css" | "javascript")}
-            >
-              <option value="css">CSS</option>
-              <option value="javascript">JavaScript</option>
-            </Select>
-            <label>
-              <input
-                type="checkbox"
-                checked={persistent}
-                onChange={(event) => setPersistent(event.currentTarget.checked)}
-              />{" "}
-              持久应用
-            </label>
-            <textarea
-              aria-label="Overlay 代码"
-              value={overlayCode}
-              onChange={(event) => setOverlayCode(event.currentTarget.value)}
-              placeholder={
-                overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
-              }
-            />
-            <button
-              type="button"
-              disabled={!tab || !overlayCode.trim() || busy}
-              onClick={() =>
-                tab &&
-                void run(async () => {
-                  const overlay = await source.applyOverlay({
-                    tabId: tab.id,
-                    kind: overlayKind,
-                    code: overlayCode,
-                    persistent,
-                  });
-                  setOverlays((current) => [overlay, ...current]);
-                  setOverlayCode("");
-                })
-              }
-            >
-              应用 Overlay
-            </button>
-          </div>
-          <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
-        </details>
-      </section>
+              </div>
+              <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
+            </details>
+          </section>
+        </>
+      )}
     </main>
   );
 }

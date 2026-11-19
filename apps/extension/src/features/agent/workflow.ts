@@ -818,14 +818,15 @@ function isContinuationOnlyUserText(value: string): boolean {
 
 function truncateConversationTitleExcerpt(value: string, limit: number): string {
   const normalized = value.replace(/\s+/gu, " ").trim();
-  return normalized.length > limit ? `${normalized.slice(0, limit)}…` : normalized;
+  const chars = Array.from(normalized);
+  return chars.length > limit ? `${chars.slice(0, limit).join("")}…` : normalized;
 }
 
 function normalizeConversationTitle(value: string): string {
-  return value
-    .replace(/[「」"'“”‘’。．.!！?？,，:：;；、\n\r]/gu, "")
-    .trim()
-    .slice(0, CONVERSATION_TITLE_MAX_LENGTH);
+  const cleaned = value.replace(/[「」"'“”‘’。．.!！?？,，:：;；、\n\r]/gu, "").trim();
+  const chars = Array.from(cleaned);
+  if (chars.length <= CONVERSATION_TITLE_MAX_LENGTH) return cleaned;
+  return `${chars.slice(0, CONVERSATION_TITLE_MAX_LENGTH - 1).join("")}…`;
 }
 
 export function deriveConversationTitleFromUserText(value: string): string {
@@ -1576,7 +1577,12 @@ export class AgentWorkflow {
   }
 
   private async taskTitleFor(conversation: Conversation): Promise<string | undefined> {
-    if (conversation.titleSource === "manual") return conversation.title;
+    if (
+      (conversation.titleSource === "manual" || conversation.titleSource === "auto") &&
+      conversation.title.trim()
+    ) {
+      return conversation.title;
+    }
     const goal = conversation.agentStatus?.goal.trim();
     if (goal) return goal;
     const [firstUser] = await this.options.database.messages

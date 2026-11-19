@@ -64,7 +64,11 @@ export function SettingsCloseConfirmation({
             retryAvailable ? (
               <button
                 type="button"
-                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                className={
+                  sidepanel
+                    ? "wa-set-btn wa-primary-command"
+                    : "wa-settings-button wa-primary-command"
+                }
                 disabled={saving}
                 onClick={onRetry}
               >
@@ -75,19 +79,27 @@ export function SettingsCloseConfirmation({
             <>
               <button
                 type="button"
-                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
-                disabled={saving}
-                onClick={onConfirm}
-              >
-                确认关闭
-              </button>
-              <button
-                type="button"
-                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                className={
+                  sidepanel
+                    ? "wa-set-btn wa-settings-close-quiet"
+                    : "wa-settings-button wa-settings-close-quiet"
+                }
                 disabled={saving || !canRemember}
                 onClick={onDontRemind}
               >
                 不再提醒
+              </button>
+              <button
+                type="button"
+                className={
+                  sidepanel
+                    ? "wa-set-btn wa-primary-command"
+                    : "wa-settings-button wa-primary-command"
+                }
+                disabled={saving}
+                onClick={onConfirm}
+              >
+                确认关闭
               </button>
             </>
           )}

@@ -1392,6 +1392,7 @@ function ErrorNotice({
           {onRetry ? (
             <button
               type="button"
+              className="wa-error-action-primary"
               disabled={retrying}
               onClick={() => {
                 setRetrying(true);
@@ -1402,18 +1403,19 @@ function ErrorNotice({
             </button>
           ) : null}
           {onEditResend ? (
-            <button type="button" onClick={onEditResend}>
+            <button type="button" className="wa-error-action-secondary" onClick={onEditResend}>
               编辑后重发
             </button>
           ) : null}
           {onOpenSettings && presented.settingsRelated ? (
-            <button type="button" onClick={onOpenSettings}>
+            <button type="button" className="wa-error-action-secondary" onClick={onOpenSettings}>
               打开设置
             </button>
           ) : null}
           {presented.detail && presented.detail !== presented.summary ? (
             <button
               type="button"
+              className="wa-error-action-quiet"
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((open) => !open)}
             >

@@ -533,6 +533,12 @@
   flex: none;
   stroke-width: 1.6;
 }
+.wa-trace-inline-head > svg:last-child {
+  transition: transform 160ms var(--wa-ease-out);
+}
+.wa-trace-inline-head[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
 .wa-chat-shell.is-sidepanel .wa-execution-trace.is-inline .wa-execution-trace-body {
   margin: var(--wa-xs) 0;
   padding: var(--wa-sm);
@@ -1488,8 +1494,8 @@
   .wa-composer:not(.is-active)
   .wa-composer-card
   .wa-send-button {
-  background: #f0f4fa;
-  color: #93a4bf;
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
   box-shadow: none;
 }
 .wa-root.wa-page-root

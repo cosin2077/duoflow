@@ -82,9 +82,9 @@ export function ActionMenu({
     };
   }, [inline, trigger]);
   const menu = useManagedDialog<HTMLDivElement>(
-    () => setOpen(false),
+    () => close(true),
     '[role^="menuitem"]:not(:disabled)',
-    { enabled: open, trigger: trigger.current, modal: false, trapFocus: false },
+    { enabled: open, trigger: null, modal: false, trapFocus: false },
   );
   const [position, setPosition] = useState({ left: 8, top: 8, transformOrigin: "top right" });
   useEffect(() => {
@@ -92,8 +92,12 @@ export function ActionMenu({
   }, [disabled, inline]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
   const close = (restore = false) => {
+    const ownerDoc = trigger.current?.ownerDocument;
+    const active = ownerDoc?.activeElement ?? null;
+    const focusStillInMenu =
+      !active || active === ownerDoc?.body || Boolean(menu.current?.contains(active));
     setOpen(false);
-    if (restore) trigger.current?.focus({ preventScroll: true });
+    if (restore && focusStillInMenu) trigger.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     if (!open || !menu.current || !trigger.current) return;

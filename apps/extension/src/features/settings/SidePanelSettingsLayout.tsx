@@ -76,7 +76,7 @@ export function SidePanelSettingsLayout(props: {
           <div className="wa-set-topbar">
             {onBackToWorkbench ? (
               <button className="wa-set-back-workbench" type="button" onClick={onBackToWorkbench}>
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>返回工作台</span>
               </button>
             ) : (

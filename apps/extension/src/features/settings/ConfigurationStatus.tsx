@@ -76,7 +76,7 @@ export function ConfigurationStatus({
               ? "HTTP Server"
               : companion
                 ? "Native Companion"
-                : "可选，不用管",
+                : "可选 · 未启用",
           icon: "server",
           ready: server || companion,
           category: "services",

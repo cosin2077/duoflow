@@ -67,7 +67,12 @@ export function snapshotTaskTitle(
   snapshot: Pick<AgentSessionSnapshot, "conversation" | "messages">,
 ): string | undefined {
   const { conversation } = snapshot;
-  if (conversation.titleSource === "manual") return conversation.title;
+  if (
+    (conversation.titleSource === "manual" || conversation.titleSource === "auto") &&
+    conversation.title.trim()
+  ) {
+    return conversation.title;
+  }
   const goal = conversation.agentStatus?.goal.trim();
   if (goal) return goal;
   const first = snapshot.messages.find(
@@ -111,9 +116,10 @@ function runElapsedLabel(run: AgentRun, messages: readonly CanonicalMessage[]): 
     : undefined;
   const startedAt =
     messages.findLast((message) => message.role === "user")?.createdAt ?? run.createdAt;
-  const elapsed = Math.floor(
-    Math.max(0, recorded ?? (ended ? run.updatedAt : Date.now()) - startedAt) / 1000,
-  );
+  const ms = Math.max(0, recorded ?? (ended ? run.updatedAt : Date.now()) - startedAt);
+  const elapsed = Math.floor(ms / 1000);
+  if (elapsed < 1) return "不到 1 秒";
+  if (elapsed < 60) return `${elapsed} 秒`;
   return `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`;
 }
 
