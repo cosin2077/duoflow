@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   type AgentRun,
   type AgentSessionSnapshot,
@@ -113,7 +114,9 @@ export function extensionPageLabel(
   try {
     const { hostname, pathname } = new URL(rawUrl ?? "");
     if (ownExtensionId !== undefined && hostname === ownExtensionId) {
-      return pathname.endsWith("/options.html") ? "Web Assist 设置" : "Web Assist 扩展页面";
+      return pathname.endsWith("/options.html")
+        ? `${PRODUCT_NAME} 设置`
+        : `${PRODUCT_NAME} 扩展页面`;
     }
   } catch {
     // Fall through to the generic label; an unparsable extension URL is still an extension page.

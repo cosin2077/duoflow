@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { domainError, type ToolCapability } from "@web-assist/contracts";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -257,7 +258,7 @@ export function registerNativeBrowserTools(
       async (call, context) => {
         const signal = context.signal;
         signal?.throwIfAborted();
-        const title = String(call.arguments.title ?? "").trim() || "Web Assist";
+        const title = String(call.arguments.title ?? "").trim() || PRODUCT_NAME;
         const text = String(call.arguments.text ?? "").trim();
         if (!text) return { observation: JSON.stringify({ ok: false, error: "缺少 text" }) };
         if (title.length > 128 || text.length > 2000) {

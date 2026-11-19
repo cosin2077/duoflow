@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { home } from "./home.ts";
 import type { Locale, Page } from "./html.ts";
 import { document, escapeHtml, footer, header, pathFor } from "./html.ts";
@@ -64,7 +65,9 @@ for (const locale of ["zh", "en"] as const) {
       locale,
       path: pathFor(locale),
       alternative: pathFor(alternative),
-      title: en ? "Web Assist — Your AI, beside the page." : "Web Assist — 网页旁的 AI 对话助手",
+      title: en
+        ? `${PRODUCT_NAME} — Your AI, beside the page.`
+        : `${PRODUCT_NAME} — 网页旁的 AI 对话助手`,
       description: en
         ? "An AI assistant beside your web page. Understand pages, write beside the text, and move tasks forward with the model you choose."
         : "就在浏览器里的 AI 工作伙伴。读懂页面、写好内容、推进任务，选择你信赖的模型，让工作在当前页面自然发生。",
@@ -74,20 +77,20 @@ for (const locale of ["zh", "en"] as const) {
       locale,
       path: pathFor(locale, "install"),
       alternative: pathFor(alternative, "install"),
-      title: en ? "Get started — Web Assist" : "开始使用 — Web Assist",
+      title: en ? `Get started — ${PRODUCT_NAME}` : `开始使用 — ${PRODUCT_NAME}`,
       description: en
-        ? "Install Web Assist in Chrome, configure your model, and start your first browser task."
-        : "安装 Web Assist Chrome 扩展，配置自己的模型，开始第一个浏览器任务。",
+        ? `Install ${PRODUCT_NAME} in Chrome, configure your model, and start your first browser task.`
+        : `安装 ${PRODUCT_NAME} Chrome 扩展，配置自己的模型，开始第一个浏览器任务。`,
       body: install(locale, release),
     },
     {
       locale,
       path: pathFor(locale, "privacy"),
       alternative: pathFor(alternative, "privacy"),
-      title: en ? "Privacy policy — Web Assist" : "隐私政策 — Web Assist",
+      title: en ? `Privacy policy — ${PRODUCT_NAME}` : `隐私政策 — ${PRODUCT_NAME}`,
       description: en
-        ? "Learn how Web Assist handles page content, local storage, connected services and browser permissions."
-        : "了解 Web Assist 的页面访问、本地存储、连接服务、数据处理与浏览器权限。",
+        ? `Learn how ${PRODUCT_NAME} handles page content, local storage, connected services and browser permissions.`
+        : `了解 ${PRODUCT_NAME} 的页面访问、本地存储、连接服务、数据处理与浏览器权限。`,
       body: privacy(locale),
     },
   );
@@ -104,16 +107,15 @@ const termToc = termHeadings
 pages.push({
   locale: "en",
   path: "/tos/",
-  title: "Terms of service — Web Assist",
-  description:
-    "Terms for using the Web Assist extension, optional server software and public website.",
-  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">THE TERMS WE WORK BY</span><h1>Terms of service.</h1><p class="page-meta">Effective 10 September 2026 · Version 0.1</p><p>Please read these terms before using Web Assist. AI output needs review; your providers and servers remain your responsibility.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
+  title: `Terms of service — ${PRODUCT_NAME}`,
+  description: `Terms for using the ${PRODUCT_NAME} extension, optional server software and public website.`,
+  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">THE TERMS WE WORK BY</span><h1>Terms of service.</h1><p class="page-meta">Effective 10 September 2026 · Version 0.1</p><p>Please read these terms before using ${PRODUCT_NAME}. AI output needs review; your providers and servers remain your responsibility.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
 });
 pages.push({
   locale: "zh",
   path: "/404/",
-  title: "页面未找到 — Web Assist",
-  description: "这个页面暂时不存在，返回 Web Assist 官网继续探索。",
+  title: `页面未找到 — ${PRODUCT_NAME}`,
+  description: `这个页面暂时不存在，返回 ${PRODUCT_NAME} 官网继续探索。`,
   noindex: true,
   body: `${header("zh")}<main id="main" class="container not-found"><span class="eyebrow">404 · PAGE NOT FOUND</span><h1>这个页面，<br>暂时不在这里。</h1><p>地址可能已变更，回到首页继续探索。</p><a class="button" href="/">返回首页 <span aria-hidden="true">↗</span></a></main>${footer("zh")}`,
 });

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   domainError,
   type ServerSettings,
@@ -348,7 +349,7 @@ export function createServerTools(
           return { observation: JSON.stringify(result) };
         }
         default:
-          throw new Error(`Unsupported Web Assist Server tool: ${definition.name}`);
+          throw new Error(`Unsupported ${PRODUCT_NAME} Server tool: ${definition.name}`);
       }
     };
     built.push({

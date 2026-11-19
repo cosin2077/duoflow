@@ -1,3 +1,9 @@
+import {
+  openProduct,
+  PRODUCT_DESCRIPTION,
+  PRODUCT_NAME,
+  PRODUCT_NAME_SHORT,
+} from "@web-assist/brand";
 import { defineConfig } from "wxt";
 import { writeBuildInfo } from "./scripts/build-info.mjs";
 import { WEB_ASSIST_VERSION } from "./src/version";
@@ -13,9 +19,9 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: "Web Assist",
-    short_name: "Web Assist",
-    description: "Browser-level AI agent for informed users.",
+    name: PRODUCT_NAME,
+    short_name: PRODUCT_NAME_SHORT,
+    description: PRODUCT_DESCRIPTION,
     version: WEB_ASSIST_VERSION,
     minimum_chrome_version: "138",
     // Every entry below is required at install time. Chrome refuses to grant
@@ -61,7 +67,7 @@ export default defineConfig({
       extension_pages: "script-src 'self'; object-src 'self'",
     },
     action: {
-      default_title: "Web Assist",
+      default_title: PRODUCT_NAME,
       default_icon: {
         "16": "icons/icon-16.png",
         "32": "icons/icon-32.png",
@@ -76,14 +82,14 @@ export default defineConfig({
     commands: {
       _execute_action: {
         suggested_key: { default: "Alt+Shift+W", mac: "Command+Shift+Y" },
-        description: "打开 Web Assist 侧栏",
+        description: openProduct(" 侧栏"),
       },
       "toggle-agent": {
         suggested_key: { default: "Alt+Shift+A", mac: "Command+Shift+S" },
-        description: "打开或关闭页面 Web Assist",
+        description: `打开或关闭页面 ${PRODUCT_NAME}`,
       },
       "open-side-panel": {
-        description: "打开 Web Assist Side Panel",
+        description: openProduct(" Side Panel"),
       },
     },
     side_panel: {

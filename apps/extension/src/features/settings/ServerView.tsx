@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { ServiceSettings, SettingsSnapshot } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "../../platform/ui/Select";
@@ -57,7 +58,7 @@ export function ServerView({
   source = chromeServerSource,
   resetSignal,
   remoteControlEnabled = false,
-  remoteClientName = "Web Assist Browser",
+  remoteClientName = `${PRODUCT_NAME} Browser`,
   onRemoteControlChange,
   onRemoteClientNameChange,
   onRestore,
@@ -369,7 +370,7 @@ export function ServerView({
               >
                 <option value="">关闭自动归档</option>
                 <option value="drive">Google Drive</option>
-                <option value="server">Web Assist Server</option>
+                <option value="server">{`${PRODUCT_NAME} Server`}</option>
               </Select>
             </SettingsRow>
             <SettingsSwitchRow
@@ -650,7 +651,7 @@ export function ServerView({
             >
               <option value="">关闭自动归档</option>
               <option value="drive">Google Drive</option>
-              <option value="server">Web Assist Server</option>
+              <option value="server">{`${PRODUCT_NAME} Server`}</option>
             </Select>
             <label className="wa-check-line wa-service-check">
               <input

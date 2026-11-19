@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { SidePanelSubHeader } from "../features/sidepanel/SidePanelUI";
@@ -59,7 +60,7 @@ export function ExtensionShell({
               actions={view === "source" ? <div data-r11-source-actions /> : undefined}
             />
           ) : null}
-          <nav className="wa-extension-nav" aria-label="Web Assist 导航" hidden>
+          <nav className="wa-extension-nav" aria-label={`${PRODUCT_NAME} 导航`} hidden>
             {chat ? (
               <button
                 type="button"
@@ -106,7 +107,7 @@ export function ExtensionShell({
               <button
                 type="button"
                 className="wa-paused-capsule"
-                aria-label="Web Assist 已暂停，点击开启"
+                aria-label={`${PRODUCT_NAME} 已暂停，点击开启`}
                 onClick={onResumeExtension}
               >
                 已暂停

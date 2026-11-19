@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Locale } from "./html.ts";
 import { footer, header } from "./html.ts";
 
@@ -8,7 +9,7 @@ export function privacy(locale: Locale): string {
         [
           "scope",
           "What this policy covers",
-          "<p>This policy covers the Web Assist Chrome extension, optional Web Assist server and Native Companion software, and this website. Third-party model, search, hosting and OAuth services have their own policies. If you use a server operated by someone else, that operator controls data stored there.</p>",
+          `<p>This policy covers the ${PRODUCT_NAME} Chrome extension, optional ${PRODUCT_NAME} server and Native Companion software, and this website. Third-party model, search, hosting and OAuth services have their own policies. If you use a server operated by someone else, that operator controls data stored there.</p>`,
         ],
         [
           "website",
@@ -63,7 +64,7 @@ export function privacy(locale: Locale): string {
         [
           "changes",
           "Children and policy updates",
-          "<p>Web Assist is not intended for children under 13 or the applicable minimum age of digital consent. This policy may change as the software evolves. The date above identifies the current revision. This version describes the Chrome extension; older userscript versions may have different capabilities.</p>",
+          `<p>${PRODUCT_NAME} is not intended for children under 13 or the applicable minimum age of digital consent. This policy may change as the software evolves. The date above identifies the current revision. This version describes the Chrome extension; older userscript versions may have different capabilities.</p>`,
         ],
         [
           "contact",
@@ -75,7 +76,7 @@ export function privacy(locale: Locale): string {
         [
           "scope",
           "本政策适用范围",
-          "<p>本政策适用于 Web Assist Chrome 扩展、可选的 Web Assist 服务端与 Native Companion，以及本官网。第三方模型、搜索、托管和 OAuth 服务有各自的政策。如果你连接由其他人运营的服务端，该运营者控制保存在其服务器上的数据。</p>",
+          `<p>本政策适用于 ${PRODUCT_NAME} Chrome 扩展、可选的 ${PRODUCT_NAME} 服务端与 Native Companion，以及本官网。第三方模型、搜索、托管和 OAuth 服务有各自的政策。如果你连接由其他人运营的服务端，该运营者控制保存在其服务器上的数据。</p>`,
         ],
         [
           "website",
@@ -130,7 +131,7 @@ export function privacy(locale: Locale): string {
         [
           "changes",
           "儿童与政策更新",
-          "<p>Web Assist 不面向 13 岁以下儿童，或低于当地数字同意最低年龄的人群。政策可能随软件更新而调整，页面顶部日期标识当前版本。本政策描述 Chrome 扩展，旧版用户脚本的能力可能不同。</p>",
+          `<p>${PRODUCT_NAME} 不面向 13 岁以下儿童，或低于当地数字同意最低年龄的人群。政策可能随软件更新而调整，页面顶部日期标识当前版本。本政策描述 Chrome 扩展，旧版用户脚本的能力可能不同。</p>`,
         ],
         [
           "contact",

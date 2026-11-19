@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { useEffect, useState } from "react";
 
 import { findActiveProvider } from "../../src/features/settings/model";
@@ -94,7 +95,7 @@ export function WelcomeApp() {
           height={72}
         />
         <div>
-          <h1>Web Assist</h1>
+          <h1>{PRODUCT_NAME}</h1>
           <p>在网页旁边对话的浏览器助手：读页面、填表单、跨页做任务。</p>
         </div>
         <button type="button" className="wa-welcome-quiet" onClick={() => window.close()}>

@@ -21,5 +21,8 @@
   "devDependencies": {
     "@types/node": "24.10.1",
     "vite": "7.3.7"
+  },
+  "dependencies": {
+    "@web-assist/brand": "workspace:*"
   }
 }

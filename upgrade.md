@@ -1,5 +1,14 @@
 # Chrome 原生增强
 
+## 抽出品牌常量（0.88.18，2026-11-19）
+
+- 新增 `packages/brand`：`PRODUCT_NAME`、`PRODUCT_NAME_SHORT`、`PRODUCT_DESCRIPTION`，加 `product(suffix)` 与 `openProduct(detail)` 两个组合函数。改名现在只改一个常量，扩展与官网同时生效。
+- 替换范围：manifest（`name` / `short_name` / `description` / 工具栏标题 / 三个快捷键说明）、右键菜单、页面浮标、通知标题与徽标、设置页与侧边栏设置、欢迎页与四个入口页的 `<title>`、备份导入报错、导出文件名与 Markdown 署名、会话标签、模型系统提示、工具描述与报错、远程控制默认客户端名，以及官网 8 个静态页的标题、页头页脚、FAQ、安装与隐私文案。
+- `packages/contracts` 的 `RemoteControlPermissionSchema` 默认 `clientName` 也改用该常量，避免两处默认值各写一遍。
+- 入口页的 `<title>` 改由各自的 `main.tsx` 在启动时写入（`document.title = ...`），不再需要在静态 HTML 里重复品牌名。
+
+**刻意不跟随常量**（改名会丢数据或破坏协议）：Dexie 库名 `web-assist:shared-store`、`chrome.storage` 键 `web-assist.*`、运行时消息通道 `web-assist.shell.*` / `web-assist.settings.changed` 等、`--wa-*` CSS 变量与 `wa-*` 类名、`@web-assist/*` 包名，以及扩展的解包目录名（manifest 没有 `key`，解包扩展 ID 由路径推导，改目录名会换 ID 并清空存储）。`apps/website/src/legal/terms.html` 与轨迹格式头 `FORMAT.md` 属法务与归档格式文本，也保持手写。
+
 ## 全端 UI/UX 审查修复（0.88.16，2026-11-19）
 
 - **Page Chat 与 Mini HUD**：修复执行轨迹卡片在长摘要下横向溢出裁切与暗黑态禁用发送按钮发白的问题；用量条改为单行弹性排版并防止窄屏截断单位；修复划词上下文栏 `×` 图标 0×0 隐身、停靠按钮地图针误用及工作台搜索框双层蓝环；错误卡区分主次操作、修好左侧红条阴影覆盖并将未注册工具错误与模型配置错误分离；Mini HUD 运行主会话时隐藏重复的被动操作指针状态胶囊（保留行内 Agent 与实时 DOM 工具指示）并避让 `.mini-queued`，滚动回复区增加顶部渐隐与代码块横向滚动阴影。

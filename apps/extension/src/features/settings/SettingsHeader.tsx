@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
@@ -87,7 +88,7 @@ export function SettingsHeader({
           <div className="wa-brand-mark" aria-hidden="true">
             <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />
           </div>
-          <h1>Web Assist</h1>
+          <h1>{PRODUCT_NAME}</h1>
         </>
       }
       <span className="wa-settings-page-name">插件设置</span>
@@ -123,7 +124,7 @@ function ReferenceHeaderContent({
           <img src={webAssistLogoUrl()} alt="" width={32} height={32} draggable={false} />
         </span>
         <span className="wa-opt-title">
-          Web Assist<span className="wa-opt-title-suffix"> 设置中心</span>
+          {PRODUCT_NAME}<span className="wa-opt-title-suffix"> 设置中心</span>
         </span>
         <span className="wa-opt-version-pill">Options v{version}</span>
       </div>

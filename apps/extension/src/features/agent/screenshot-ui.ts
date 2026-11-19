@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { domainError, type PageTarget } from "@web-assist/contracts";
 
 export const SCREENSHOT_OWNED_UI_SELECTOR = [
@@ -78,7 +79,7 @@ export function createScreenshotUiIsolation(adapter: ScreenshotUiIsolationAdapte
         if (!(await adapter.ownedUiIsHidden(target, SCREENSHOT_OWNED_UI_SELECTOR))) {
           throw domainError(
             "STALE_TARGET",
-            "Web Assist UI could not be excluded from the screenshot",
+            `${PRODUCT_NAME} UI could not be excluded from the screenshot`,
           );
         }
         signal.throwIfAborted();

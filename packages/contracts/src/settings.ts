@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { z } from "zod";
 
 import { ANNOTATION_V3_PICKABLE_COLORS } from "./annotation-v3";
@@ -274,14 +275,14 @@ export const PermissionDomainSchema = z
   });
 
 export const RemoteControlPermissionSchema = PermissionDomainSchema.extend({
-  clientName: z.string().trim().min(1).max(120).default("Web Assist Browser"),
+  clientName: z.string().trim().min(1).max(120).default(`${PRODUCT_NAME} Browser`),
 }).strict();
 
 export const PermissionSettingsSchema = z
   .object({
     remoteControl: RemoteControlPermissionSchema.default({
       enabled: false,
-      clientName: "Web Assist Browser",
+      clientName: `${PRODUCT_NAME} Browser`,
     }),
     browserControl: PermissionDomainSchema.default({ enabled: false }),
     pageSource: PermissionDomainSchema.default({ enabled: false }),
@@ -338,7 +339,7 @@ export const SettingsSnapshotSchema = z
   .object({
     providers: ProviderSettingsSchema,
     permissions: PermissionSettingsSchema.default({
-      remoteControl: { enabled: false, clientName: "Web Assist Browser" },
+      remoteControl: { enabled: false, clientName: `${PRODUCT_NAME} Browser` },
       browserControl: { enabled: false },
       pageSource: { enabled: false },
       enhancedControl: { enabled: false },

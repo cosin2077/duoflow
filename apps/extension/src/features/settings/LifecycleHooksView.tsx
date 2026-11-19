@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
@@ -16,8 +17,10 @@ const triggerLabels: Record<LifecycleHookTrigger, string> = {
   pageshow: "页面显示",
 };
 
+// defaultSource is model-facing hook source, so the product name is interpolated at
+// construction time instead of referencing a module binding the hook script cannot see.
 const defaultSource = `async ({ document, notify }) => {
-  await notify({ title: "Web Assist Hook", text: document.title, timeout: 6000 });
+  await notify({ title: ${JSON.stringify(`${PRODUCT_NAME} Hook`)}, text: document.title, timeout: 6000 });
 }`;
 
 type Draft = {

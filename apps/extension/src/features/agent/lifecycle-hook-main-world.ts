@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import { LIFECYCLE_HOOK_STORAGE_WATCH_PORT } from "./lifecycle-hook-runtime";
 import type { LifecycleHookEvent } from "./lifecycle-hooks";
@@ -794,7 +795,7 @@ export function lifecycleHookMainWorldCode(
         return { ok: false, error: "MAIN world 无法安全地发送通知，请将 Hook 的 executionWorld 设为 USER_SCRIPT" };
       }
       return bridgeCall("notify", {
-        title: String(details && details.title || "Web Assist").trim() || "Web Assist",
+        title: String(details && details.title || ${JSON.stringify(PRODUCT_NAME)}).trim() || ${JSON.stringify(PRODUCT_NAME)},
         text,
       });
     };

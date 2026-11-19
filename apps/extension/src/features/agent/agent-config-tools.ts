@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
@@ -565,7 +566,7 @@ export function registerAgentConfigTool(
   return registry.register(
     defineTool(
       "manage_agent_config",
-      "读取或修改 Web Assist 的非敏感运行配置。set 始终需要用户明确审批；子 Agent 只能读取。",
+      `读取或修改 ${PRODUCT_NAME} 的非敏感运行配置。set 始终需要用户明确审批；子 Agent 只能读取。`,
       objectParameters(
         {
           action: { type: "string", enum: ["get", "set"] },
@@ -583,7 +584,7 @@ export function registerAgentConfigTool(
       if (!adapter) throw new Error("配置管理服务不可用");
       const input = AgentConfigInputSchema.parse(call.arguments);
       if (input.action === "set" && context.source === "subagent") {
-        throw domainError("PERMISSION_DENIED", "子 Agent 不能修改 Web Assist 配置");
+        throw domainError("PERMISSION_DENIED", `子 Agent 不能修改 ${PRODUCT_NAME} 配置`);
       }
       if (input.action === "set" && context.approvalGranted !== true) {
         throw domainError("APPROVAL_REQUIRED", "配置修改必须经过用户明确审批");

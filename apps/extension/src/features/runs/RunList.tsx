@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { AgentRun, RunStatus } from "@web-assist/contracts";
 import { AlertTriangle, CheckCircle2, Circle, PauseCircle, XCircle } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
@@ -56,7 +57,7 @@ export function RunList({
     return (
       <div className="wa-surface-empty">
         <p>暂无浏览器任务</p>
-        <span>从任意网页打开 Web Assist 并发送第一条指令。</span>
+        <span>从任意网页打开 {PRODUCT_NAME} 并发送第一条指令。</span>
       </div>
     );
   }

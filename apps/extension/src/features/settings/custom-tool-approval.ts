@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { CustomToolSchema, canonicalSha256Digest } from "@web-assist/contracts";
 
 export interface CustomToolConfigManifest {
@@ -52,7 +53,7 @@ export function customToolApprovalSummary({
     .map((tool) => tool.name);
   const runtimes = [
     page.length > 0 ? `页面权限（${page.join(", ")}）` : "",
-    privileged.length > 0 ? `Web Assist 扩展权限（${privileged.join(", ")}）` : "",
+    privileged.length > 0 ? `${PRODUCT_NAME} 扩展权限（${privileged.join(", ")}）` : "",
   ].filter(Boolean);
   return [
     "允许保存并启用这些自定义工具？",
