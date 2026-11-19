@@ -183,7 +183,7 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
-  it("keeps the production Options model basics visible and gates advanced fields", async () => {
+  it("opens advanced Options by default and keeps collapsing local to the page", async () => {
     const initial = snapshot();
     initial.providers = {
       ...initial.providers,
@@ -203,19 +203,19 @@ describe("SettingsView", () => {
       ],
     };
     initial.services.search = { ...initial.services.search, provider: "anysearch", apiKey: "" };
+    const source = sourceFor(initial);
     const user = userEvent.setup();
-    render(
-      <SettingsView
-        desktopOptionsLayout
-        initialCategory="model"
-        settingsSource={sourceFor(initial)}
-      />,
-    );
+    render(<SettingsView desktopOptionsLayout initialCategory="model" settingsSource={source} />);
 
     expect(await screen.findByLabelText("API Base")).toBeVisible();
     expect(screen.getByLabelText("API Key")).toBeVisible();
     expect(screen.getByLabelText("主模型")).toBeVisible();
-    expect(screen.getByLabelText("单轮输出上限")).toHaveValue(8192);
+    await waitFor(() => expect(screen.getByLabelText("单轮输出上限")).toHaveValue(8192));
+    const advanced = screen.getByRole("checkbox", { name: "显示高级选项" });
+    expect(advanced).toBeChecked();
+    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
+    await user.click(advanced);
+    expect(advanced).not.toBeChecked();
     expect(screen.queryByRole("group", { name: "联网搜索" })).not.toBeInTheDocument();
     for (const label of [
       "Context 窗口",
@@ -232,7 +232,7 @@ describe("SettingsView", () => {
     }
     expect(screen.getByText("Chrome Provider 高级设置")).not.toBeVisible();
 
-    await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+    await user.click(advanced);
     expect(await screen.findByLabelText("Context 窗口")).toBeVisible();
     expect(screen.getByRole("group", { name: "联网搜索" })).toBeVisible();
     expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
@@ -240,6 +240,7 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("单轮输出上限")).toBeVisible();
     expect(screen.getByLabelText("LLM 自定义 Headers")).toBeVisible();
     expect(screen.getByText("Chrome Provider 高级设置")).toBeVisible();
+    expect(source.saveAgent).not.toHaveBeenCalled();
   });
 
   it("preserves advanced provider values when saving visible basic fields", async () => {

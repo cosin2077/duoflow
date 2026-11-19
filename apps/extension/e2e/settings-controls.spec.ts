@@ -133,14 +133,7 @@ test("saves global settings from real controls and reveals AnySearch without a d
     .getByRole("navigation", { name: "设置分类" })
     .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
-  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
-  await expect
-    .poll(
-      async () =>
-        (await extension.rpc<{ agent: { showAdvancedSettings: boolean } }>("settings.get", {}))
-          .agent.showAdvancedSettings,
-    )
-    .toBe(true);
+  await expect(options.getByRole("checkbox", { name: "显示高级选项" })).toBeChecked();
   const key = options.getByLabel("搜索 API Key", { exact: true });
   await key.fill("fixture-search-key");
   await key.blur();
