@@ -11,29 +11,12 @@ for (const scheme of ["light", "dark"] as const) {
     await panel.getByRole("button", { name: "更多对话操作" }).click();
     await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
     const results: Array<Awaited<ReturnType<typeof textContrast>> & { category: string }> = [];
-    // The four-tab side panel folds the old interaction/extension sections into
-    // "自动化通用" and "快捷指令". The skills tab renders command descriptions via
-    // `.wa-ref-command-list` rather than the group-row caption classes, so it needs
-    // its own selector set; the models tab exposes field labels only (no captions).
-    for (const [category, selector] of [
-      [
-        "Agent 安全",
-        ".wa-set-row-desc:visible, .wa-capability-copy > span:visible, .wa-switch-line small:visible, .wa-toggle-row small:visible",
-      ],
-      [
-        "自动化通用",
-        ".wa-set-row-desc:visible, .wa-capability-copy > span:visible, .wa-switch-line small:visible, .wa-toggle-row small:visible",
-      ],
-      [
-        "快捷指令",
-        ".wa-ref-commands header p:visible, .wa-ref-command-list summary > span:visible",
-      ],
-    ] as const) {
+    for (const category of ["模型与接口", "Agent 安全", "自动化通用", "快捷指令"]) {
       await panel
         .getByRole("navigation", { name: "设置分类" })
         .getByRole("button", { name: category, exact: true })
         .click();
-      const descriptions = panel.locator(selector);
+      const descriptions = panel.locator(".wa-set-body .wa-set-row-desc:visible");
       expect(await descriptions.count(), `${category} captions`).toBeGreaterThan(0);
       for (const description of await descriptions.all()) {
         await description.scrollIntoViewIfNeeded();

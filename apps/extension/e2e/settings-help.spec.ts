@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures/extension";
 
-test("search keys and hover explanations fit narrow Options without shifting fields", async ({
+test("multiple search keys remain readable in narrow Options", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -43,40 +43,10 @@ test("search keys and hover explanations fit narrow Options without shifting fie
       expect(note.y).toBeGreaterThanOrEqual(text.y + text.height);
       expect(button.y).toBeGreaterThanOrEqual(note.y + note.height);
       expect(text.x + text.width).toBeLessThanOrEqual(width);
-      await panel.mouse.move(1, 1);
-      await group.getByRole("button", { name: "搜索 API Key说明", exact: true }).hover();
-      const tip = panel.getByRole("tooltip");
-      await expect(tip).toContainText("逗号、分号或换行");
-      const tipBox = await tip.boundingBox();
-      if (!tipBox) throw new Error("Tooltip not rendered");
-      expect(tipBox.x).toBeGreaterThanOrEqual(8);
-      expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(width - 8);
-      expect(tipBox.y).toBeGreaterThanOrEqual(8);
-      expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(892);
-      expect((await feedback.boundingBox())?.y).toBe(note.y);
-      await panel.screenshot({ path: testInfo.outputPath(`search-help-${theme}-${width}.png`) });
-      await panel.keyboard.press("Escape");
-      await expect(tip).toHaveCount(0);
-      for (const dismiss of await panel.getByRole("button", { name: /^关闭通知：/ }).all())
-        await dismiss.click();
-      if (theme === "light" && width === 400)
-        await group.screenshot({ path: testInfo.outputPath("search-config-clean-400.png") });
-      await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+      await expect(input).toHaveAttribute("placeholder", "可用逗号、分号或换行分隔多个 Key");
+      await group.screenshot({ path: testInfo.outputPath(`search-help-${theme}-${width}.png`) });
     }
   }
-  await input.focus();
-  await panel.keyboard.press("Shift+Tab");
-  await expect(group.getByRole("button", { name: "搜索 API Key说明", exact: true })).toBeFocused();
-  await expect(panel.getByRole("tooltip")).toBeVisible();
-  await panel.mouse.move(1, 1);
-  // Exercise the delayed pointer-leave callback while keyboard focus remains inside Shadow DOM.
-  await panel.waitForTimeout(180);
-  await expect(panel.getByRole("tooltip")).toBeVisible();
-  const scroller = await panel.locator(".wa-opt-scroll").boundingBox();
-  if (!scroller) throw new Error("Settings scroll area is missing");
-  await panel.mouse.move(scroller.x + 4, scroller.y + 4);
-  await panel.mouse.wheel(0, 80);
-  await expect(panel.getByRole("tooltip")).toHaveCount(0);
   await group.getByRole("button", { name: "显示 搜索 API Key" }).click();
   await expect(input).not.toHaveClass(/wa-secret-textarea-masked/);
   await group.getByRole("button", { name: "隐藏 搜索 API Key" }).click();
