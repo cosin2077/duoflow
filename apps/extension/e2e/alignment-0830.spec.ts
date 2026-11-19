@@ -182,7 +182,7 @@ test("persists templates and Mini HUD layout with opacity controls removed in an
   }
 });
 
-test("keeps a hovered annotation available before its delayed dismissal", async ({
+test("opens highlight details on click without blocking a new selection", async ({
   extension,
 }, testInfo) => {
   const page = extension.page;
@@ -203,12 +203,13 @@ test("keeps a hovered annotation available before its delayed dismissal", async 
   check();
   await mark.hover();
   const detail = page.getByRole("dialog", { name: "网页标注详情" });
+  // Let the former hover delay elapse before checking the click-only contract.
+  await page.waitForTimeout(250);
+  await expect(detail).toBeHidden();
+  await mark.click();
   await expect(detail).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("annotation-hover.png") });
+  await page.screenshot({ path: testInfo.outputPath("annotation-detail.png") });
   check();
-  await page.mouse.move(10, 800);
-  // This deliberate delay checks the grace period rather than synchronizing the UI.
-  await page.waitForTimeout(1_000);
-  await expect(detail).toBeVisible();
-  await expect(detail).toBeHidden({ timeout: 2_500 });
+  await page.mouse.click(10, 700);
+  await expect(detail).toBeHidden();
 });

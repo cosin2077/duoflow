@@ -7,6 +7,7 @@ type SpeechFixture = Window & {
     paused: boolean;
     cancelled: number;
     serverRequests: number;
+    remoteVoice: boolean;
     start(): void;
   };
 };
@@ -33,6 +34,7 @@ test("controls side-panel speech without a Server TTS request", async ({
         paused: false,
         cancelled: 0,
         serverRequests: 0,
+        remoteVoice: false,
         start() {
           utterance?.dispatchEvent(new Event("start"));
         },
@@ -45,6 +47,19 @@ test("controls side-panel speech without a Server TTS request", async ({
       }) as typeof chrome.runtime.sendMessage;
       // Isolate OS speech availability. Keep the real extension UI and utterance events.
       const engine = window.speechSynthesis;
+      Object.defineProperty(engine, "paused", { get: () => fixture.paused });
+      engine.getVoices = () =>
+        fixture.remoteVoice
+          ? [
+              {
+                default: true,
+                lang: "en-US",
+                localService: false,
+                name: "Remote voice",
+                voiceURI: "fixture-remote",
+              },
+            ]
+          : [];
       engine.speak = (next) => {
         fixture.queued++;
         utterance = next;
@@ -93,15 +108,28 @@ test("controls side-panel speech without a Server TTS request", async ({
     await panel.getByRole("button", { name: "停止朗读", exact: true }).click();
     await expect(read).toBeFocused();
 
+    await panel.evaluate(() => {
+      const fixture = (window as SpeechFixture).speechFixture;
+      if (fixture) fixture.remoteVoice = true;
+    });
     await read.click();
     await start();
-    await expect(pause).toBeVisible();
+    await expect(pause).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "继续朗读" })).toHaveCount(0);
+    const stop = panel.getByRole("button", { name: "停止朗读", exact: true });
+    await expect(stop).toHaveCount(1);
+    await stop.click();
+    await expect(read).toBeVisible();
+
+    await read.click();
+    await start();
+    await expect(stop).toBeVisible();
     await panel.getByRole("button", { name: "更多对话操作" }).click();
     await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
     await expect(panel.getByRole("heading", { name: "快捷配置" })).toBeVisible();
     await expect
       .poll(readEngine)
-      .toEqual({ queued: 3, paused: false, cancelled: 3, serverRequests: 0 });
+      .toEqual({ queued: 4, paused: false, cancelled: 4, serverRequests: 0 });
   } finally {
     delete providerServer.agentResponder;
   }

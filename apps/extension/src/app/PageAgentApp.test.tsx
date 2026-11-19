@@ -88,29 +88,53 @@ describe("selection card ownership", () => {
     document.getSelection()?.removeAllRanges();
   });
 
-  it("keeps the latest Inline selection when draft creation replies arrive out of order", async () => {
+  it("keeps the latest Inline selection when question start replies arrive out of order", async () => {
     const first = passage("First selection A");
     const second = passage("Second selection B");
-    const createA = Promise.withResolvers<AgentSessionSnapshot>();
-    const createB = Promise.withResolvers<AgentSessionSnapshot>();
+    const startA = Promise.withResolvers<AgentSessionSnapshot>();
+    const startB = Promise.withResolvers<AgentSessionSnapshot>();
     const agents = agentSource({
-      create: vi.fn().mockReturnValueOnce(createA.promise).mockReturnValueOnce(createB.promise),
+      start: vi.fn().mockReturnValueOnce(startA.promise).mockReturnValueOnce(startB.promise),
     });
     const research = researchSource();
     const user = userEvent.setup();
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
     selectPassage(first);
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-    await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(1));
+    await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "Question A");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await waitFor(() => expect(agents.start).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
     selectPassage(second);
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-    await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
-    await act(async () => createB.resolve(session("created", [])));
+    await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "Question B");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await waitFor(() => expect(agents.start).toHaveBeenCalledTimes(2));
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+    const [firstStart, secondStart] = vi.mocked(agents.start).mock.calls;
+    const firstSession = session("completed", ["Question A", "Late answer A"], firstStart?.[4]);
+    const secondSession = session("completed", ["Question B", "Answer B"], secondStart?.[4]);
+    await act(async () => startB.resolve(secondSession));
+    expect(await screen.findByText("Answer B")).toBeInTheDocument();
     expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
       "Second selection B",
     );
-    await act(async () => createA.resolve(session("created", [])));
+    await act(async () => startA.resolve(firstSession));
     await waitFor(() => expect(research.createResearchAnchor).toHaveBeenCalledTimes(2));
+    expect(research.createResearchAnchor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        anchor: expect.objectContaining({ exact: "First selection A" }),
+        conversationId: firstSession.conversation.id,
+      }),
+    );
+    expect(research.createResearchAnchor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        anchor: expect.objectContaining({ exact: "Second selection B" }),
+        conversationId: secondSession.conversation.id,
+      }),
+    );
+    expect(screen.queryByText("Late answer A")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
       "Second selection B",
     );
@@ -212,11 +236,7 @@ describe("selection card ownership", () => {
       const second = passage("Second selection B");
       const pending = Promise.withResolvers<AgentSessionSnapshot>();
       const agents = agentSource({
-        create: vi
-          .fn()
-          .mockResolvedValueOnce(session("created", []))
-          .mockReturnValueOnce(pending.promise)
-          .mockResolvedValueOnce(session("created", [])),
+        create: vi.fn(() => pending.promise),
       });
       const user = userEvent.setup();
       render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
@@ -224,10 +244,11 @@ describe("selection card ownership", () => {
       await user.click(await screen.findByRole("button", { name: "问 Agent" }));
       await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "/new");
       await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
-      await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(agents.create).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
       selectPassage(second);
       await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-      await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(3));
+      expect(agents.create).toHaveBeenCalledOnce();
       expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
         "Second selection B",
       );
@@ -609,8 +630,8 @@ describe("selection card ownership", () => {
 function session(
   status: "created" | "running" | "waiting_model" | "paused" | "completed" | "failed" | "aborted",
   contents: string[],
+  conversationId = createId("conversation"),
 ): AgentSessionSnapshot {
-  const conversationId = createId("conversation");
   const messages = contents.map((content, index) =>
     CanonicalMessageSchema.parse({
       id: createId("message"),
@@ -1545,6 +1566,14 @@ describe("PageAgentApp agent workflow", () => {
     const height = Object.getOwnPropertyDescriptor(window, "innerHeight");
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1_280 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    const nativeRect = HTMLElement.prototype.getBoundingClientRect;
+    const measure = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("wa-inline-agent"))
+          return DOMRect.fromRect({ width: 320, height: 160 });
+        return nativeRect.call(this);
+      });
     try {
       render(<PageAgentApp researchSource={researchSource()} />);
       act(() => {
@@ -1554,8 +1583,7 @@ describe("PageAgentApp agent workflow", () => {
         });
       });
       const dialog = await screen.findByRole("dialog", { name: "Inline Agent" });
-      // The card is clamped at creation now, so `left` is the real edge: a 320px card centred on
-      // x=640 starts at 480, where it used to record the centre and let translateX(-50%) shift it.
+      // The measured card is centred on the requested position before the viewport shrinks.
       expect(dialog).toHaveStyle({ left: "480px" });
 
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
@@ -1564,6 +1592,7 @@ describe("PageAgentApp agent workflow", () => {
 
       await waitFor(() => expect(dialog).toHaveStyle({ left: "272px" }));
     } finally {
+      measure.mockRestore();
       if (width) Object.defineProperty(window, "innerWidth", width);
       if (height) Object.defineProperty(window, "innerHeight", height);
     }
@@ -2324,7 +2353,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByRole("button", { name: "继续任务" })).toBeVisible();
   });
 
-  it("persists an Inline anchor before opening a browser context-menu question", async () => {
+  it("persists the context-menu selection anchor only after starting the question", async () => {
     const article = document.createElement("p");
     article.textContent = "需要询问的文本";
     document.body.append(article);
@@ -2334,8 +2363,10 @@ describe("PageAgentApp agent workflow", () => {
     range.selectNodeContents(text);
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);
-    const draft = session("created", []);
-    const agents = agentSource({ create: vi.fn(async () => draft) });
+    const start = vi.fn<AgentSource["start"]>(async (_prompt, _run, _files, _env, id) =>
+      session("running", ["正在讨论选区"], id),
+    );
+    const agents = agentSource({ start });
     const research = researchSource();
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
 
@@ -2346,14 +2377,21 @@ describe("PageAgentApp agent workflow", () => {
       });
     });
 
-    expect(await screen.findByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
+    const composer = await screen.findByRole("combobox", { name: "围绕选区提问" });
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+
+    const user = userEvent.setup();
+    await user.type(composer, "解释这段话");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() => {
-      expect(agents.create).toHaveBeenCalledOnce();
+      expect(start).toHaveBeenCalledOnce();
       expect(research.createResearchAnchor).toHaveBeenCalledWith({
         kind: "agent",
         pageUrl: location.href,
         anchor: expect.objectContaining({ exact: "需要询问的文本" }),
-        conversationId: draft.conversation.id,
+        conversationId: start.mock.calls[0]?.[4],
       });
     });
     article.remove();
@@ -2689,7 +2727,7 @@ describe("PageAgentApp agent workflow", () => {
     }
   });
 
-  it("reopens the existing Inline conversation when a selection intersects its page anchor", async () => {
+  it("reopens an exact Inline anchor while a partially overlapping selection starts fresh", async () => {
     document.body.replaceChildren();
     const article = document.createElement("p");
     article.textContent = "可继续讨论的原文";
@@ -2719,7 +2757,12 @@ describe("PageAgentApp agent workflow", () => {
       listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [anchor] })),
     });
     const user = userEvent.setup();
-    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+    // Production mounts the extension into an isolated root. Keep the app's
+    // rendered text out of the DOM quote's prefix/suffix in this fixture too.
+    const container = document.createElement("div");
+    container.setAttribute("data-web-assist-root", "");
+    document.body.append(container);
+    render(<PageAgentApp agentSource={agents} researchSource={research} />, { container });
 
     await waitFor(() =>
       expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
@@ -2729,18 +2772,24 @@ describe("PageAgentApp agent workflow", () => {
     if (!(mark instanceof HTMLElement) || !(text instanceof Text)) {
       throw new Error("anchor marker text is missing");
     }
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
-    expect(range.intersectsNode(mark)).toBe(true);
-    fireEvent.pointerUp(document);
+    selectPassage(mark, "原文");
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
+    expect(screen.getByRole("dialog", { name: "Inline Agent" })).toHaveTextContent("原文");
+    expect(screen.queryByText("已有回答")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(agents.start).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+
+    selectPassage(mark);
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
 
     expect(await screen.findByText("已有回答")).toBeInTheDocument();
     expect(agents.create).not.toHaveBeenCalled();
     expect(research.createResearchAnchor).not.toHaveBeenCalled();
 
+    await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
+    selectPassage(mark);
     act(() => {
       publishShellCommand({
         type: "web-assist.shell.ask-selection",
@@ -2754,7 +2803,7 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
   });
 
-  it("drops an anchor whose Inline conversation is gone and starts a fresh one", async () => {
+  it("drops a stale exact anchor and opens a fresh, unpersisted question", async () => {
     document.body.replaceChildren();
     const article = document.createElement("p");
     article.textContent = "没有会话的残留摘录";
@@ -2768,17 +2817,18 @@ describe("PageAgentApp agent workflow", () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    const draft = session("created", []);
-    const agents = agentSource({
-      create: vi.fn(async () => draft),
-      list: vi.fn(async () => []),
-    });
+    const agents = agentSource({ list: vi.fn(async () => []) });
     const research = researchSource({
       listResearchAnchors: vi.fn(async () => [stale]),
       listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [stale] })),
     });
     const user = userEvent.setup();
-    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+    // Production mounts the extension into an isolated root. Keep the app's
+    // rendered text out of the DOM quote's prefix/suffix in this fixture too.
+    const container = document.createElement("div");
+    container.setAttribute("data-web-assist-root", "");
+    document.body.append(container);
+    render(<PageAgentApp agentSource={agents} researchSource={research} />, { container });
 
     await waitFor(() =>
       expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
@@ -2798,22 +2848,23 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() =>
       expect(research.deleteResearchAnchor).toHaveBeenCalledWith(stale.id, location.href),
     );
-    await waitFor(() => expect(agents.create).toHaveBeenCalled());
     expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toBeInTheDocument();
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
 
-  it("persists an Inline anchor and draft before the first question is sent", async () => {
+  it("persists an explicit Inline draft and reuses its run for the first question", async () => {
     document.body.replaceChildren();
     const article = document.createElement("p");
     article.textContent = "可先保存再继续的原文";
     document.body.append(article);
-    const draft = session("created", []);
-    const agents = agentSource({
-      create: vi.fn(async () => draft),
-      start: vi.fn(async () => session("running", ["围绕选区分析", "已开始分析"])),
-    });
+    const create = vi.fn<AgentSource["create"]>(async (id) => session("created", [], id));
+    const start = vi.fn<AgentSource["start"]>(async (_prompt, _run, _files, _env, id) =>
+      session("running", ["围绕选区分析", "已开始分析"], id),
+    );
+    const agents = agentSource({ create, start });
     const research = researchSource();
     const user = userEvent.setup();
     const text = article.firstChild;
@@ -2822,23 +2873,40 @@ describe("PageAgentApp agent workflow", () => {
     range.selectNodeContents(text);
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);
-    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+    const container = document.createElement("div");
+    container.setAttribute("data-web-assist-root", "");
+    document.body.append(container);
+    render(<PageAgentApp agentSource={agents} researchSource={research} />, { container });
 
     fireEvent.pointerUp(document);
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
+    expect(create).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+    const composer = await screen.findByRole("combobox", { name: "围绕选区提问" });
+    await user.type(composer, "分析这段内容");
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "更多提问选项" }));
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
     await waitFor(() => {
-      expect(agents.create).toHaveBeenCalledOnce();
+      expect(create).toHaveBeenCalledOnce();
       expect(research.createResearchAnchor).toHaveBeenCalledWith({
         kind: "agent",
         pageUrl: location.href,
         anchor: expect.objectContaining({ exact: "可先保存再继续的原文" }),
-        conversationId: draft.conversation.id,
+        conversationId: create.mock.calls[0]?.[0],
       });
     });
-    expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
-    expect(screen.queryByText("Agent 正在处理...")).not.toBeInTheDocument();
-
-    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "分析这段内容");
+    const draft = await create.mock.results[0]?.value;
+    if (!draft) throw new Error("Expected the saved draft");
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
+    const mark = article.querySelector("mark[data-web-assist-research]");
+    if (!(mark instanceof HTMLElement)) throw new Error("Expected a saved selection marker");
+    selectPassage(mark);
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
+    expect(await screen.findByRole("combobox", { name: "围绕选区提问" })).toHaveValue(
+      "分析这段内容",
+    );
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() =>
       expect(agents.start).toHaveBeenCalledWith(
@@ -3189,26 +3257,26 @@ describe("PageAgentApp agent workflow", () => {
   });
 
   it("keeps Inline queue items and exposes every queue action failure", async () => {
-    const started = session("running", ["正在核对选区"]);
-    const first = QueuedInstructionSchema.parse({
-      id: createId("queue"),
-      conversationId: started.conversation.id,
-      content: "先核对链接来源",
-      position: 0,
-      createdAt: 3,
-      updatedAt: 3,
-    });
-    const second = QueuedInstructionSchema.parse({
-      id: createId("queue"),
-      conversationId: started.conversation.id,
-      content: "再检查发布日期",
-      position: 1,
-      createdAt: 4,
-      updatedAt: 4,
-    });
+    let started: AgentSessionSnapshot | undefined;
     const agents = agentSource({
-      start: vi.fn(async () => started),
-      listQueue: vi.fn(async () => [first, second]),
+      start: vi.fn(async (_prompt, _run, _files, _env, id) => {
+        started = session("running", ["正在核对选区"], id);
+        return started;
+      }),
+      listQueue: vi.fn(async (runId) =>
+        started?.run.id === runId
+          ? ["先核对链接来源", "再检查发布日期"].map((content, position) =>
+              QueuedInstructionSchema.parse({
+                id: createId("queue"),
+                conversationId: started?.conversation.id,
+                content,
+                position,
+                createdAt: position + 3,
+                updatedAt: position + 3,
+              }),
+            )
+          : [],
+      ),
       steerQueued: vi.fn(async () => {
         throw new Error("RPC unavailable");
       }),
@@ -3236,16 +3304,16 @@ describe("PageAgentApp agent workflow", () => {
     const queue = await screen.findByRole("region", { name: "排队中的指令" });
 
     await user.click(screen.getByRole("button", { name: "转为插话：先核对链接来源" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("无法立即调整方向");
+    expect(await screen.findByText("无法立即调整方向")).toHaveAttribute("role", "status");
 
     await user.click(screen.getByRole("button", { name: "编辑：先核对链接来源" }));
     await user.clear(screen.getByRole("textbox", { name: "编辑排队项" }));
     await user.type(screen.getByRole("textbox", { name: "编辑排队项" }), "修改后的来源检查");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法编辑队列项"));
+    expect(await screen.findByText("无法编辑队列项")).toHaveAttribute("role", "status");
 
     await user.click(screen.getByRole("button", { name: "删除：先核对链接来源" }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法删除队列项"));
+    expect(await screen.findByText("无法删除队列项")).toHaveAttribute("role", "status");
 
     const firstQueueItem = within(queue).getAllByRole("listitem")[0];
     if (!firstQueueItem) throw new Error("first queue item is missing");
@@ -3253,7 +3321,7 @@ describe("PageAgentApp agent workflow", () => {
       key: "ArrowDown",
       altKey: true,
     });
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法调整队列顺序"));
+    expect(await screen.findByText("无法调整队列顺序")).toHaveAttribute("role", "status");
     expect(queue).toHaveTextContent("先核对链接来源");
     expect(queue).toHaveTextContent("再检查发布日期");
   });

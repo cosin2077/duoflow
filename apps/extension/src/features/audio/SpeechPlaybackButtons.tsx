@@ -2,6 +2,13 @@ import { LoaderCircle, Pause, Play, Square } from "lucide-react";
 import { useRef } from "react";
 import type { SpeechPhase } from "./use-speech-playback";
 
+const playbackButtons = {
+  loading: { label: "取消朗读", hint: "正在准备朗读，点击取消", Icon: LoaderCircle },
+  playing: { label: "暂停朗读", hint: "暂停朗读", Icon: Pause },
+  "playing-stop-only": { label: "停止朗读", hint: "停止朗读", Icon: Square },
+  paused: { label: "继续朗读", hint: "继续朗读", Icon: Play },
+};
+
 export function SpeechPlaybackButtons({
   phase,
   onToggle,
@@ -14,14 +21,11 @@ export function SpeechPlaybackButtons({
   idleLabel?: string;
 }) {
   const primaryButton = useRef<HTMLButtonElement>(null);
+  const stopOnly = phase === "playing-stop-only";
   const primary =
-    phase === "loading"
-      ? { label: "取消朗读", hint: "正在准备朗读，点击取消", Icon: LoaderCircle }
-      : phase === "playing"
-        ? { label: "暂停朗读", hint: "暂停朗读", Icon: Pause }
-        : phase === "paused"
-          ? { label: "继续朗读", hint: "继续朗读", Icon: Play }
-          : { label: idleLabel, hint: "朗读", Icon: Play };
+    phase && phase !== "error"
+      ? playbackButtons[phase]
+      : { label: idleLabel, hint: "朗读", Icon: Play };
   return (
     <>
       <button
@@ -29,9 +33,9 @@ export function SpeechPlaybackButtons({
         className="wa-message-speak"
         type="button"
         aria-label={primary.label}
-        data-speech-phase={phase}
+        data-speech-phase={stopOnly ? "playing" : phase}
         data-tip={primary.hint}
-        onClick={onToggle}
+        onClick={stopOnly ? onStop : onToggle}
       >
         <primary.Icon aria-hidden="true" size={14} />
       </button>

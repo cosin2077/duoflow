@@ -6,7 +6,7 @@ import {
 } from "./speech-playback";
 
 export type SpeechPlaybackStarter = typeof startSpeechPlayback;
-export type SpeechPhase = "loading" | "playing" | "paused" | "error";
+export type SpeechPhase = "loading" | "playing" | "playing-stop-only" | "paused" | "error";
 
 interface PlaybackState {
   id: string;
@@ -70,10 +70,22 @@ export function useSpeechPlayback({
     active.current = request;
     setState({ id, phase: "loading" });
     const handlers: SpeechPlaybackHandlers = {
-      onStart: () => {
+      onStart: (canPause = true) => {
         if (active.current !== request || request.phase !== "loading") return;
-        request.phase = "playing";
-        setState({ id, phase: "playing" });
+        request.phase = canPause ? "playing" : "playing-stop-only";
+        setState({ id, phase: request.phase });
+      },
+      onPauseChange: (paused) => {
+        if (active.current !== request || request.phase !== (paused ? "playing" : "paused")) {
+          return;
+        }
+        request.phase = paused ? "paused" : "playing";
+        setState({ id, phase: request.phase });
+      },
+      onPauseUnavailable: () => {
+        if (active.current !== request || request.phase !== "playing") return;
+        request.phase = "playing-stop-only";
+        setState({ id, phase: request.phase });
       },
       onEnd: () => {
         if (active.current === request) stop();
@@ -99,16 +111,13 @@ export function useSpeechPlayback({
       play(id, text);
       return;
     }
-    if (request.phase === "loading") {
+    if (request.phase === "loading" || request.phase === "playing-stop-only") {
       stop();
       return;
     }
     const playback = request.playback;
     if (!playback) return;
-    const phase = request.phase === "playing" ? "paused" : "playing";
-    request.phase = phase;
-    setState({ id, phase });
-    if (phase === "paused") playback.pause();
+    if (request.phase === "playing") playback.pause();
     else playback.resume();
   };
 

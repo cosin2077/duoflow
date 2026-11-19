@@ -1208,7 +1208,7 @@ describe("AnnotationRenderer", () => {
 });
 
 describe("translation and inline agent", () => {
-  it("titles the inline card as a selection conversation separate from the main session", () => {
+  it("titles the inline card for asking about selected text", () => {
     render(
       <DraftInlineAgentCard
         mode="question"
@@ -1220,10 +1220,10 @@ describe("translation and inline agent", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "问 Agent" })).toBeInTheDocument();
   });
 
-  it("groups Inline research actions and gives the composer a four-line height cap", () => {
+  it("reveals optional Inline actions on demand while keeping Send visible", async () => {
     render(
       <DraftInlineAgentCard
         mode="question"
@@ -1237,6 +1237,8 @@ describe("translation and inline agent", () => {
 
     expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
     const actions = screen.getByRole("group", { name: "Inline 消息发送选项" });
+    expect(within(actions).queryByRole("button", { name: "单次深度调研" })).not.toBeInTheDocument();
+    await userEvent.click(within(actions).getByRole("button", { name: "更多提问选项" }));
     expect(within(actions).getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
       "aria-pressed",
       "false",
@@ -2033,7 +2035,7 @@ describe("translation and inline agent", () => {
     const onRetry = vi.fn();
     render(
       <TranslationCard
-        selectedText="原文"
+        selectedText="Text to translate"
         result="**译文**"
         position={{ x: 120, y: 100, placement: "bottom" }}
         onClose={onClose}
@@ -2041,7 +2043,10 @@ describe("translation and inline agent", () => {
       />,
     );
     expect(screen.getByRole("dialog", { name: "翻译" })).toBeInTheDocument();
-    expect(screen.getByText(/原文/)).toBeInTheDocument();
+    const source = screen.getByText("原文").closest("details");
+    expect(source).not.toHaveAttribute("open");
+    await userEvent.click(screen.getByText("原文"));
+    expect(source).toHaveAttribute("open");
     expect(screen.getAllByText("译文")).toHaveLength(2);
     expect(screen.getByText("译文", { selector: "strong" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "重新翻译" }));
@@ -2062,6 +2067,7 @@ describe("translation and inline agent", () => {
     );
 
     // 中文选区不会产生译文；标题必须说明这一点，否则用户会以为是译文或摘要。
+    expect(screen.getByRole("dialog", { name: "解释" })).toBeInTheDocument();
     expect(screen.getByText("释义（已是中文）")).toBeInTheDocument();
     expect(screen.queryByText("译文")).not.toBeInTheDocument();
   });
@@ -2081,7 +2087,7 @@ describe("translation and inline agent", () => {
     expect(screen.queryByText("释义（已是中文）")).not.toBeInTheDocument();
   });
 
-  it("renders explanation-specific card labels and icon", async () => {
+  it("renders explanation-specific card labels", async () => {
     const onPromote = vi.fn();
     render(
       <TranslationCard
@@ -2095,7 +2101,7 @@ describe("translation and inline agent", () => {
     );
 
     expect(screen.getByRole("dialog", { name: "解释" })).toBeInTheDocument();
-    expect(screen.getByText("解释", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "解释" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "打开主会话讨论解释" }));
     expect(onPromote).toHaveBeenCalledWith("含义说明");
   });
@@ -2175,8 +2181,8 @@ describe("translation and inline agent", () => {
     await waitFor(() => expect(textbox).toHaveFocus());
     close.focus();
     await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveFocus();
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(screen.getByRole("button", { name: "更多提问选项" })).toHaveFocus();
+    await user.keyboard("{Enter}{Tab}");
     expect(attachmentInput).toHaveFocus();
     await user.keyboard("{Escape}");
 
@@ -2416,7 +2422,7 @@ describe("SelectionToolbar", () => {
     expect(onSpeak).toHaveBeenCalledOnce();
   });
 
-  it("highlights a live selection directly and confirms the result", async () => {
+  it("highlights a live selection directly and closes the selection toolbar", async () => {
     const article = document.createElement("p");
     article.textContent = "之前 直接高亮 之后";
     document.body.append(article);
@@ -2449,7 +2455,7 @@ describe("SelectionToolbar", () => {
         }),
       ),
     );
-    expect(await screen.findByText("已高亮选中文本")).toBeInTheDocument();
+    await waitFor(() => expect(article.querySelector("mark")?.textContent).toBe("直接高亮"));
   });
 
   it("updates an existing exact annotation instead of creating a duplicate", async () => {
@@ -2509,7 +2515,11 @@ describe("SelectionToolbar", () => {
     );
     expect(source.createAnnotation).not.toHaveBeenCalled();
     expect(source.updateAnnotation).not.toHaveBeenCalled();
-    expect(await screen.findByText("已更新标注颜色")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(article.querySelector("mark")?.getAttribute("data-web-assist-highlight")).toBe(
+        "yellow",
+      ),
+    );
   });
 
   it("reuses an exact annotation without revising it when the selected color is unchanged", async () => {
@@ -2550,7 +2560,7 @@ describe("SelectionToolbar", () => {
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
 
-    expect(await screen.findByText("已高亮选中文本")).toBeInTheDocument();
+    await waitFor(() => expect(source.listPageAnnotations).toHaveBeenCalledWith(location.href));
     expect(source.createAnnotation).not.toHaveBeenCalled();
     expect(source.updatePageAnnotation).not.toHaveBeenCalled();
     expect(existing.revision).toBe(3);
@@ -2614,6 +2624,8 @@ describe("SelectionToolbar", () => {
     const ttsSource = vi.fn<NonNullable<Parameters<typeof PageAgentApp>[0]["ttsSource"]>>(
       (_text, handlers) => {
         handlers.onStart();
+        controls.pause.mockImplementation(() => handlers.onPauseChange(true));
+        controls.resume.mockImplementation(() => handlers.onPauseChange(false));
         return controls;
       },
     );

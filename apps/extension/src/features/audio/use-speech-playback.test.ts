@@ -47,11 +47,15 @@ it("pauses and continues using the same player and stops it when another reply s
   const first = request(0);
   act(() => first.handlers.onStart());
   act(() => result.current.toggle("reply-1", "first reply"));
-  expect(result.current.state?.phase).toBe("paused");
   expect(first.playback.pause).toHaveBeenCalledOnce();
-  act(() => result.current.toggle("reply-1", "first reply"));
   expect(result.current.state?.phase).toBe("playing");
+  act(() => first.handlers.onPauseChange(true));
+  expect(result.current.state?.phase).toBe("paused");
+  act(() => result.current.toggle("reply-1", "first reply"));
   expect(first.playback.resume).toHaveBeenCalledOnce();
+  expect(result.current.state?.phase).toBe("paused");
+  act(() => first.handlers.onPauseChange(false));
+  expect(result.current.state?.phase).toBe("playing");
   expect(start).toHaveBeenCalledOnce();
 
   act(() => result.current.toggle("reply-2", "second reply"));
@@ -62,6 +66,20 @@ it("pauses and continues using the same player and stops it when another reply s
   expect(result.current.state).toEqual({ id: "reply-2", phase: "loading" });
   act(() => second.handlers.onStart());
   act(() => second.handlers.onEnd());
+  expect(result.current.state).toBeUndefined();
+});
+
+it("offers a stop action after the engine declines to pause", () => {
+  const { result, request } = setup();
+  act(() => result.current.play("reply", "reply text"));
+  const first = request(0);
+  act(() => first.handlers.onStart());
+  act(() => result.current.toggle("reply", "reply text"));
+  act(() => first.handlers.onPauseUnavailable());
+  expect(result.current.state?.phase).toBe("playing-stop-only");
+
+  act(() => result.current.toggle("reply", "reply text"));
+  expect(first.playback.stop).toHaveBeenCalledOnce();
   expect(result.current.state).toBeUndefined();
 });
 

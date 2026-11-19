@@ -723,17 +723,42 @@ export function installContentExecutor(): InstalledContentExecutor {
     // the top document so embedded pages do not create duplicate overlays.
     executor.setOperationPointerEnabled(false);
   }
+  const loadPublicPageSettings = () =>
+    background.call<{
+      capabilities?: {
+        agentOperationPointerEnabled?: boolean;
+        agentOperationPointerPace?: "normal" | "demo";
+      };
+      shortcuts?: { highlightEngine?: "mark" | "highlight" };
+    }>("settings.public.get", {});
+  let annotationSettingsRequest = 0;
+  const applyHighlightEngine = (request: number, engine: "mark" | "highlight" | undefined) => {
+    if (request !== annotationSettingsRequest) return;
+    if (engine === "mark" || engine === "highlight")
+      executor.setPageAnnotationHighlightEngine(engine);
+  };
+  const onSettingsMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
+    if (
+      !topDocument ||
+      sender.id !== chrome.runtime.id ||
+      sender.tab !== undefined ||
+      !message ||
+      typeof message !== "object" ||
+      !("type" in message) ||
+      message.type !== "web-assist.settings.changed"
+    )
+      return;
+    const request = ++annotationSettingsRequest;
+    void loadPublicPageSettings()
+      .then(({ shortcuts }) => applyHighlightEngine(request, shortcuts?.highlightEngine))
+      .catch(() => undefined);
+  };
+  const initialSettingsRequest = ++annotationSettingsRequest;
   void Promise.resolve()
     .then(() => documentRegistrationReady())
-    .then(() =>
-      background.call<{
-        capabilities?: {
-          agentOperationPointerEnabled?: boolean;
-          agentOperationPointerPace?: "normal" | "demo";
-        };
-      }>("settings.public.get", {}),
-    )
+    .then(loadPublicPageSettings)
     .then((snapshot) => {
+      applyHighlightEngine(initialSettingsRequest, snapshot.shortcuts?.highlightEngine);
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
       if (typeof enabled === "boolean")
         executor.setOperationPointerEnabled(
@@ -938,6 +963,7 @@ export function installContentExecutor(): InstalledContentExecutor {
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
   chrome.runtime.onMessage.addListener(onAnnotationMessage);
+  chrome.runtime.onMessage.addListener(onSettingsMessage);
   const registration = installDocumentRegistrationLifecycle(window, () => {
     return background.call("document.register", identity).then(() => undefined);
   });
@@ -1060,6 +1086,8 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
       chrome.runtime.onMessage.removeListener(onAnnotationMessage);
+      chrome.runtime.onMessage.removeListener(onSettingsMessage);
+      annotationSettingsRequest += 1;
       chrome.runtime.onMessage.removeListener(onFrameOperationPointerMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
       pageSiteToolRegistration.dispose();

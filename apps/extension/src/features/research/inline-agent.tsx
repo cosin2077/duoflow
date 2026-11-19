@@ -16,15 +16,13 @@ import {
   ArrowUpRight,
   Check,
   Copy,
-  Globe2,
+  Ellipsis,
   LoaderCircle,
   Paperclip,
   RotateCw,
   Search,
   Send,
-  Sparkles,
   Square,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
@@ -56,7 +54,8 @@ import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocompl
 import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import { forwardPageNotification } from "../notifications/sidepanel-notifications";
 import type { ResearchPopoverPosition } from "./floating-position";
-import { explanationHeading } from "./selection-language";
+import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
+import { explanationHeading, isChineseSelection } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
 export function createInlineAgentSession(
@@ -96,8 +95,10 @@ export function InlineAgentCard({
   conversationId,
   draftController,
   position,
+  anchorRange,
   size,
   onAsk,
+  onSaveDraft,
   onSteer,
   onEdit,
   onRegenerate,
@@ -134,8 +135,10 @@ export function InlineAgentCard({
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   position: ResearchPopoverPosition;
+  anchorRange?: Range;
   size?: { width: number; height: number };
   onAsk(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
+  onSaveDraft?(): Promise<void>;
   onSteer?:
     | ((
         message: string,
@@ -194,6 +197,9 @@ export function InlineAgentCard({
   });
   const compacting = compactionFeedback?.status === "pending";
   const [researchArmed, setResearchArmed] = useState(false);
+  const [moreOptions, setMoreOptions] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const compactQuestion = mode === "question" && !messages?.length;
   const draftView = useConversationDraft(draftController, conversationId);
   const hasDraftText = Boolean(draftView?.draft.text.trim());
   const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
@@ -240,6 +246,8 @@ export function InlineAgentCard({
     onFeedback: setNotice,
   });
   const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
+  const movedByUser = useRef(false);
+  const cardPosition = useResearchCardPosition(dialogRef, position, anchorRange, movedByUser);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -333,6 +341,7 @@ export function InlineAgentCard({
     const onMove = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (drag) {
+        movedByUser.current = true;
         const width = drag.width;
         const height = drag.height;
         const left = Math.min(
@@ -378,7 +387,7 @@ export function InlineAgentCard({
     };
   }, [onPositionChange, onSizeChange]);
   const submitInline = (liveValue?: string) => {
-    if (permissionSaving || stopping || stop.open || compacting) return;
+    if (savingDraft || permissionSaving || stopping || stop.open || compacting) return;
     const value =
       (liveValue ?? draftView?.draft.text)?.trim() ||
       ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
@@ -490,19 +499,21 @@ export function InlineAgentCard({
   return (
     <section
       ref={dialogRef}
-      className={`wa-inline-agent is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
+      className={`wa-research-card wa-inline-agent${compactQuestion ? " is-question" : ""} is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
       role="dialog"
       aria-label="Inline Agent"
       aria-modal="true"
       style={{
-        left: position.x,
-        top: position.y,
+        ...cardPosition,
         ...(size ? { width: size.width, height: size.height } : {}),
       }}
       {...attachmentDrop.handlers}
     >
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
-      <header
+      <ResearchCardHeader
+        title="问 Agent"
+        closeLabel="关闭 Inline Agent"
+        onClose={onClose}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
           const rect = dialogRef.current?.getBoundingClientRect();
@@ -520,42 +531,36 @@ export function InlineAgentCard({
           };
         }}
       >
-        <h2>选区对话，不是当前主会话</h2>
-        <span className="wa-inline-head-actions">
-          {response ? (
-            <>
-              <button
-                type="button"
-                aria-label={copied ? "已复制" : "复制回答"}
-                data-tip={copied ? "已复制" : "复制回答"}
-                onClick={() =>
-                  void copyText(response).then((ok) => {
-                    setCopied(ok);
-                    if (ok) window.setTimeout(() => setCopied(false), 1_500);
-                  })
-                }
-              >
-                {copied ? (
-                  <Check aria-hidden="true" size={15} />
-                ) : (
-                  <Copy aria-hidden="true" size={15} />
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label="打开主会话"
-                data-tip="在侧栏打开"
-                onClick={() => onPromote(response)}
-              >
-                <ArrowUpRight aria-hidden="true" size={15} />
-              </button>
-            </>
-          ) : null}
-          <button type="button" aria-label="关闭 Inline Agent" onClick={onClose}>
-            <X aria-hidden="true" size={15} />
-          </button>
-        </span>
-      </header>
+        {response ? (
+          <>
+            <button
+              type="button"
+              aria-label={copied ? "已复制" : "复制回答"}
+              data-tip={copied ? "已复制" : "复制回答"}
+              onClick={() =>
+                void copyText(response).then((ok) => {
+                  setCopied(ok);
+                  if (ok) window.setTimeout(() => setCopied(false), 1_500);
+                })
+              }
+            >
+              {copied ? (
+                <Check aria-hidden="true" size={15} />
+              ) : (
+                <Copy aria-hidden="true" size={15} />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="打开主会话"
+              data-tip="在侧栏打开"
+              onClick={() => onPromote(response)}
+            >
+              <ArrowUpRight aria-hidden="true" size={15} />
+            </button>
+          </>
+        ) : null}
+      </ResearchCardHeader>
       <ToastViewport
         toasts={toasts}
         onDismiss={dismissInlineToast}
@@ -684,7 +689,7 @@ export function InlineAgentCard({
             <textarea
               {...autocomplete.inputProps}
               readOnly={stop.open || compacting}
-              placeholder={compacting ? "压缩完成后可继续对话" : undefined}
+              placeholder={compacting ? "压缩完成后可继续对话" : "围绕这段文字提问"}
               ref={questionRef}
               aria-label="围绕选区提问"
               value={draftView?.draft.text ?? ""}
@@ -768,39 +773,69 @@ export function InlineAgentCard({
               }}
             />
           </div>
-          <label className="wa-icon-button wa-inline-attach-action" data-tip="添加 Inline 附件">
-            <Paperclip aria-hidden="true" size={15} />
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              aria-label="添加 Inline 附件"
-              onChange={(event) => {
-                void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
-                  setNotice(error instanceof Error ? error.message : "无法添加附件"),
-                );
-              }}
-            />
-          </label>
           {autocomplete.menu}
           <fieldset className="wa-inline-composer-actions">
             <legend className="wa-sr-only">Inline 消息发送选项</legend>
-            <button
-              type="button"
-              className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
-              aria-label="单次深度调研"
-              aria-pressed={researchArmed}
-              data-tip={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
-              onClick={() => setResearchArmed((armed) => !armed)}
-            >
-              <Search aria-hidden="true" size={15} />
-            </button>
-            {permission ? (
-              <ConversationPermission
-                {...permission}
-                disabled={permission.disabled || mode === "loading" || stopping}
-                onSaving={setPermissionSaving}
-              />
+            {compactQuestion ? (
+              <button
+                type="button"
+                className="wa-icon-button wa-inline-more"
+                aria-label="更多提问选项"
+                aria-expanded={moreOptions}
+                data-tip="更多提问选项"
+                onClick={() => setMoreOptions((expanded) => !expanded)}
+              >
+                <Ellipsis aria-hidden="true" size={15} />
+              </button>
+            ) : null}
+            <div className="wa-inline-extra" hidden={compactQuestion && !moreOptions}>
+              <label className="wa-icon-button wa-inline-attach-action" data-tip="添加 Inline 附件">
+                <Paperclip aria-hidden="true" size={15} />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  aria-label="添加 Inline 附件"
+                  onChange={(event) => {
+                    void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
+                      setNotice(error instanceof Error ? error.message : "无法添加附件"),
+                    );
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
+                aria-label="单次深度调研"
+                aria-pressed={researchArmed}
+                data-tip={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
+                onClick={() => setResearchArmed((armed) => !armed)}
+              >
+                <Search aria-hidden="true" size={15} />
+              </button>
+              {permission ? (
+                <ConversationPermission
+                  {...permission}
+                  disabled={permission.disabled || mode === "loading" || stopping}
+                  onSaving={setPermissionSaving}
+                />
+              ) : null}
+            </div>
+            {compactQuestion &&
+            moreOptions &&
+            onSaveDraft &&
+            (hasDraftText || hasDraftAttachments) ? (
+              <button
+                type="button"
+                className="wa-inline-save-draft"
+                disabled={savingDraft || pendingAttachments > 0}
+                onClick={() => {
+                  setSavingDraft(true);
+                  void onSaveDraft().finally(() => setSavingDraft(false));
+                }}
+              >
+                {savingDraft ? "保存中…" : "保存草稿"}
+              </button>
             ) : null}
             <fieldset className="wa-submit-group" data-task-state={taskState}>
               <legend className="wa-sr-only">任务操作</legend>
@@ -822,6 +857,7 @@ export function InlineAgentCard({
                 aria-label="发送 Inline 问题"
                 disabled={
                   stopping ||
+                  savingDraft ||
                   stop.open ||
                   compacting ||
                   permissionSaving ||
@@ -876,7 +912,7 @@ export function TranslationCard({
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
-  const label = kind === "explanation" ? "解释" : "翻译";
+  const label = kind === "explanation" || isChineseSelection(selectedText) ? "解释" : "翻译";
   const [loadingSeconds, setLoadingSeconds] = useState(0);
   useEffect(() => {
     if (!loading) {
@@ -937,9 +973,12 @@ export function TranslationCard({
       }
     | undefined
   >(undefined);
-  const cardRef = useRef<HTMLElement>(null);
+  const cardRef = useManagedDialog<HTMLElement>(onClose, ".wa-research-card-close", {
+    modal: false,
+    trapFocus: false,
+  });
   const userMovedRef = useRef(false);
-  const placementRef = useRef<"top" | "bottom" | undefined>(undefined);
+  const cardPosition = useResearchCardPosition(cardRef, position, anchorRange, userMovedRef);
   const onPositionChangeRef = useRef(onPositionChange);
   onPositionChangeRef.current = onPositionChange;
   const onSizeChangeRef = useRef(onSizeChange);
@@ -998,69 +1037,21 @@ export function TranslationCard({
       window.removeEventListener("pointercancel", up);
     };
   }, []);
-  useEffect(() => {
-    if (!anchorRange) return;
-    const reposition = () => {
-      if (userMovedRef.current) return;
-      let rects: DOMRect[] = [];
-      try {
-        rects = [...anchorRange.getClientRects()].filter(
-          (rect) => rect.width > 0 && rect.height > 0,
-        );
-      } catch {
-        rects = [];
-      }
-      const visible = rects.filter(
-        (rect) =>
-          rect.bottom > 0 &&
-          rect.top < window.innerHeight &&
-          rect.right > 0 &&
-          rect.left < window.innerWidth,
-      );
-      if (visible.length === 0) return;
-      const target = visible.at(-1);
-      if (!target) return;
-      const card = cardRef.current;
-      const width = card?.getBoundingClientRect().width ?? size?.width ?? 340;
-      const height = card?.getBoundingClientRect().height ?? size?.height ?? 240;
-      const x = Math.max(8, Math.min(target.left, window.innerWidth - width - 8));
-      const below = target.bottom + 8;
-      // Decide above/below once; growing content (streamed result) must not
-      // flip the card. Below-placed cards scroll internally instead.
-      placementRef.current ??=
-        below + Math.max(height, 200) <= window.innerHeight - 8 ? "bottom" : "top";
-      const placement = placementRef.current;
-      const y = placement === "bottom" ? below : Math.max(8, target.top - height - 8);
-      onPositionChangeRef.current?.({ x, y, placement, alignment: "left" });
-    };
-    document.addEventListener("scroll", reposition, true);
-    window.addEventListener("resize", reposition);
-    window.visualViewport?.addEventListener("scroll", reposition);
-    window.visualViewport?.addEventListener("resize", reposition);
-    reposition();
-    return () => {
-      document.removeEventListener("scroll", reposition, true);
-      window.removeEventListener("resize", reposition);
-      window.visualViewport?.removeEventListener("scroll", reposition);
-      window.visualViewport?.removeEventListener("resize", reposition);
-    };
-  }, [anchorRange, size?.height, size?.width]);
   return (
     <section
       ref={cardRef}
-      className={`wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
+      className={`wa-research-card wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
       role="dialog"
       aria-label={label}
       style={{
-        left: position.x,
-        top: position.y,
-        ...(position.placement === "bottom" && typeof window !== "undefined"
-          ? { maxHeight: Math.max(160, window.innerHeight - position.y - 8) }
-          : {}),
+        ...cardPosition,
         ...(size ? { width: size.width, height: size.height } : {}),
       }}
     >
-      <header
+      <ResearchCardHeader
+        title={label}
+        closeLabel={`关闭${label}`}
+        onClose={onClose}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
           const rect = event.currentTarget.parentElement?.getBoundingClientRect();
@@ -1079,43 +1070,29 @@ export function TranslationCard({
           }
         }}
       >
-        <strong>
-          {kind === "explanation" ? (
-            <Sparkles aria-hidden="true" size={14} />
-          ) : (
-            <Globe2 aria-hidden="true" size={14} />
-          )}
-          {label}
-        </strong>
-        <span className="wa-xlate-head-actions">
-          {loading && onCancel ? (
-            <button
-              type="button"
-              aria-label={`取消${label}`}
-              data-tip={`取消${label}`}
-              onClick={onCancel}
-            >
-              <X aria-hidden="true" size={15} />
-            </button>
-          ) : null}
-          {onRetry ? (
-            <button
-              type="button"
-              aria-label={`重新${label}`}
-              data-tip={`重新${label}`}
-              disabled={loading}
-              onClick={onRetry}
-            >
-              <RotateCw aria-hidden="true" size={15} />
-            </button>
-          ) : null}
-          <button type="button" aria-label={`关闭${label}`} onClick={onClose}>
-            <X aria-hidden="true" size={15} />
+        {loading && onCancel ? (
+          <button
+            type="button"
+            aria-label={`取消${label}`}
+            data-tip={`取消${label}`}
+            onClick={onCancel}
+          >
+            <Square aria-hidden="true" size={13} />
           </button>
-        </span>
-      </header>
+        ) : null}
+        {onRetry ? (
+          <button
+            type="button"
+            aria-label={`重新${label}`}
+            data-tip={`重新${label}`}
+            disabled={loading}
+            onClick={onRetry}
+          >
+            <RotateCw aria-hidden="true" size={15} />
+          </button>
+        ) : null}
+      </ResearchCardHeader>
       <div className="wa-xlate-body" aria-busy={loading}>
-        {selectedText.trim() ? <div className="wa-xlate-src">「{selectedText.trim()}」</div> : null}
         {loading ? (
           <p className="wa-xlate-status" role="status">
             <span className="wa-xlate-spinner" aria-hidden="true" />
@@ -1136,6 +1113,17 @@ export function TranslationCard({
             </div>
           </section>
         ))}
+        {selectedText.trim() ? (
+          <details className="wa-xlate-source wa-xlate-src">
+            <summary>
+              <span>原文</span>
+              <span className="wa-xlate-source-preview" aria-hidden="true">
+                {selectedText.trim()}
+              </span>
+            </summary>
+            <p className="wa-xlate-source-text">{selectedText.trim()}</p>
+          </details>
+        ) : null}
         {readingAid?.sources.length ? (
           <section className="wa-xlate-sec">
             <span className="wa-xlate-label">来源</span>

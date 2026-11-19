@@ -21,13 +21,6 @@ interface WrapResult {
   resolved: boolean;
 }
 
-function rangesOverlap(left: Range, right: Range): boolean {
-  return (
-    left.compareBoundaryPoints(Range.START_TO_END, right) > 0 &&
-    right.compareBoundaryPoints(Range.START_TO_END, left) > 0
-  );
-}
-
 /**
  * Wrap only selected text leaves; extracting a cross-element Range clones host ancestors.
  *
@@ -78,6 +71,31 @@ function unwrapMark(mark: HTMLElement): void {
 
 const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
 
+type HighlightEngine = "mark" | "highlight";
+
+function nativeHighlights() {
+  return typeof CSS !== "undefined" && CSS.highlights && typeof Highlight === "function"
+    ? { registry: CSS.highlights, create: (...ranges: Range[]) => new Highlight(...ranges) }
+    : undefined;
+}
+
+function paintHighlightRanges(
+  registry: HighlightRegistry,
+  createHighlight: HighlightFactory,
+  rangesByColor: ReadonlyMap<AnnotationColor, Range[]>,
+): void {
+  for (const color of colors) {
+    const name = `web-assist-${color}`;
+    const ranges = rangesByColor.get(color);
+    if (ranges?.length) registry.set(name, createHighlight(...ranges));
+    else registry.delete(name);
+  }
+}
+
+function clearHighlightRanges(registry: HighlightRegistry): void {
+  for (const color of colors) registry.delete(`web-assist-${color}`);
+}
+
 export interface BrowserAnnotationRenderer {
   render(annotations: readonly AnnotationRecord[], root: Node): AnnotationRecord[];
   clear(): void;
@@ -97,35 +115,32 @@ export class ResearchAnchorRenderer {
   render(records: readonly ResearchAnchorRecord[], root: Node): ResearchAnchorRecord[] {
     this.clear();
     const unresolved: ResearchAnchorRecord[] = [];
-    const resolved: Array<{ record: ResearchAnchorRecord; range: Range }> = [];
-    for (const record of records) this.removeExistingRecordMark(root, record.id);
-    for (const record of records) {
-      const range = resolveTextQuote(record.anchor, root);
-      if (range) resolved.push({ record, range });
-      else unresolved.push(record);
-    }
-    const accepted: typeof resolved = [];
-    const acceptedAgentRanges: Range[] = [];
-    for (const candidate of resolved) {
-      if (candidate.record.kind === "agent") {
-        if (acceptedAgentRanges.some((range) => rangesOverlap(range, candidate.range))) {
-          unresolved.push(candidate.record);
+    const unique = [...new Map(records.map((record) => [record.id, record])).values()];
+    for (const record of unique) this.removeExistingRecordMark(root, record.id);
+    // Wrapping an overlapping anchor changes the live Range endpoints. Resolve each quote
+    // just before wrapping it, against the current text nodes.
+    for (const record of unique.sort((left, right) => right.anchor.start - left.anchor.start)) {
+      try {
+        const range = resolveTextQuote(record.anchor, root);
+        if (!range) {
+          unresolved.push(record);
           continue;
         }
-        acceptedAgentRanges.push(candidate.range);
-      }
-      accepted.push(candidate);
-    }
-    accepted.sort((left, right) =>
-      right.range.compareBoundaryPoints(Range.START_TO_START, left.range),
-    );
-    for (const { record, range } of accepted) {
-      try {
         const mark = (root.ownerDocument ?? document).createElement("mark");
         const pending =
           (record.kind === "translation" || record.kind === "explanation") &&
           (record.model === "pending" || record.content?.startsWith("正在"));
         mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}`;
+        mark.style.backgroundColor = "transparent";
+        mark.style.color = "inherit";
+        mark.style.textDecoration = `${pending ? "dashed" : "dotted"} underline 1px ${
+          record.kind === "agent"
+            ? "#278747"
+            : record.kind === "explanation"
+              ? "#8366ba"
+              : "#6658c8"
+        }`;
+        mark.style.textUnderlineOffset = "0.16em";
         mark.dataset.webAssistResearch = record.id;
         mark.title =
           record.kind === "translation"
@@ -170,17 +185,12 @@ export class AnnotationRenderer {
       ranges.push(range);
       byColor.set(annotation.color, ranges);
     }
-    for (const color of colors) {
-      const name = `web-assist-${color}`;
-      const ranges = byColor.get(color);
-      if (ranges?.length) this.registry.set(name, this.createHighlight(...ranges));
-      else this.registry.delete(name);
-    }
+    paintHighlightRanges(this.registry, this.createHighlight, byColor);
     return unresolved;
   }
 
   clear(): void {
-    for (const color of colors) this.registry.delete(`web-assist-${color}`);
+    clearHighlightRanges(this.registry);
   }
 }
 
@@ -226,17 +236,12 @@ export class MarkAnnotationRenderer implements BrowserAnnotationRenderer {
  * whenever the platform supports it; the mark wrapper rewrites the host DOM and is the fallback.
  */
 export function createBrowserAnnotationRenderer(
-  engine: "mark" | "highlight" = "highlight",
+  engine: HighlightEngine = "highlight",
 ): BrowserAnnotationRenderer {
-  if (
-    engine === "highlight" &&
-    typeof CSS !== "undefined" &&
-    "highlights" in CSS &&
-    "Highlight" in globalThis
-  ) {
-    return new AnnotationRenderer(CSS.highlights, (...ranges) => new Highlight(...ranges));
-  }
-  return new MarkAnnotationRenderer();
+  const native = engine === "highlight" ? nativeHighlights() : undefined;
+  return native
+    ? new AnnotationRenderer(native.registry, native.create)
+    : new MarkAnnotationRenderer();
 }
 
 export interface PageAnnotationRenderResult {
@@ -355,11 +360,6 @@ class PageAnnotationCard {
     this.visible = true;
     this.ensureHost();
     this.render();
-    if (this.host) {
-      this.host.hidden = false;
-      this.host.style.display = "block";
-    }
-    this.position();
     if (!wasVisible) this.runMotion("enter");
   }
 
@@ -521,10 +521,7 @@ class PageAnnotationCard {
               { opacity: 1, transform: "translateY(0)" },
               { opacity: 0, transform: "translateY(3px)" },
             ]
-          : [
-              { opacity: 0, transform: "translateY(4px)" },
-              { opacity: 1, transform: "translateY(0)" },
-            ],
+          : [{ transform: "translateY(4px)" }, { transform: "translateY(0)" }],
         {
           duration: phase === "exit" ? 120 : 160,
           easing: phase === "exit" ? "cubic-bezier(.7,0,.84,0)" : "cubic-bezier(.16,1,.3,1)",
@@ -586,38 +583,55 @@ class PageAnnotationCard {
     const shadow = host.attachShadow({ mode: "open" });
     const style = this.document.createElement("style");
     style.textContent = `
-      :host{all:initial;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      :host {
+        all: initial;
+        color-scheme: light dark;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --paper: light-dark(#fdfdff, #222534);
+        --muted: light-dark(#f7f8fc, #191b28);
+        --ink: light-dark(#202439, #f1f2f7);
+        --secondary: light-dark(#6b7084, #a6aabd);
+        --line: light-dark(#e2e4ee, #393d4f);
+        --accent: light-dark(#5747ee, #9187ff);
+        --tint: light-dark(#eeecff, #302c55);
+        --danger: light-dark(#b3303a, #ff8792);
+      }
       *{box-sizing:border-box}
-      .panel{pointer-events:auto;width:min(360px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;border:1px solid #d7dce5;border-radius:12px;background:#fff;color:#1f2937;box-shadow:0 12px 36px rgba(15,23,42,.24)}
-      header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#fff;border-bottom:1px solid #e5e7eb;font-weight:650}
-      .close{border:0;background:transparent;color:#64748b;padding:2px 6px;font:inherit;cursor:pointer;border-radius:6px}
-      .close:hover{background:#f1f5f9;color:#0f172a}
-      section{padding:10px 12px;border-bottom:1px solid #edf0f4}
+      .panel{pointer-events:auto;width:min(360px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:0 8px 24px rgba(15,23,42,.16)}
+      header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;background:var(--paper);border-bottom:1px solid var(--line);font-weight:650}
+      .close{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--secondary);font:20px/1 system-ui;cursor:pointer;border-radius:6px}
+      .close:hover{background:var(--muted);color:var(--ink)}
+      section{padding:10px 12px;border-bottom:1px solid var(--line)}
       section:last-of-type{border-bottom:0}
-      .targets{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;border-bottom:1px solid #e5e7eb}
+      .targets{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;border-bottom:1px solid var(--line)}
       button.target{margin:0;max-width:100%;overflow-wrap:anywhere}
-      button.target[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
+      button.target[aria-pressed="true"]{border-color:var(--accent);background:var(--tint);color:var(--accent)}
       strong{display:block;margin-bottom:5px;font-size:13px}
-      h4{margin:8px 0 3px;color:#64748b;font-size:11px;font-weight:650}
+      h4{margin:8px 0 3px;color:var(--secondary);font-size:11px;font-weight:650}
       p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
       h1,h2,h3,h4,h5,h6{margin:8px 0 4px;font-size:13px;line-height:1.35}
-      pre{margin:6px 0;padding:8px;overflow:auto;border-radius:6px;background:#f1f5f9;white-space:pre-wrap}
+      pre{margin:6px 0;padding:8px;overflow:auto;border-radius:6px;background:var(--muted);white-space:pre-wrap}
       code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
-      blockquote{margin:6px 0;padding-left:8px;border-left:2px solid #cbd5e1;color:#64748b}
+      blockquote{margin:6px 0;padding-left:8px;border-left:2px solid var(--line);color:var(--secondary)}
       ul{margin:4px 0;padding-left:19px}
-      a{color:#2563eb;text-decoration:underline;overflow-wrap:anywhere}
-      button.action{margin-top:7px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1f2937;padding:4px 8px;font:inherit;cursor:pointer}
-      button.action:hover{background:#eff6ff;border-color:#93c5fd}
+      a{color:var(--accent);text-decoration:underline;overflow-wrap:anywhere}
+      button.action{margin-top:7px;border:1px solid var(--line);border-radius:7px;background:var(--muted);color:var(--ink);padding:4px 8px;font:inherit;cursor:pointer}
+      button.action:hover{background:var(--tint);border-color:var(--accent)}
       button{transition:background-color 140ms cubic-bezier(.16,1,.3,1),border-color 140ms cubic-bezier(.16,1,.3,1),color 140ms cubic-bezier(.16,1,.3,1)}
       @media (prefers-reduced-motion:reduce){button{transition:none}}
       button.action:disabled{cursor:wait;opacity:.65}
-      .colors{display:flex;align-items:center;gap:7px;margin-top:9px}
+      .actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:8px}
+      .actions button{margin-top:0}
+      .actions button.secondary{padding-inline:5px;border-color:transparent;background:transparent;color:var(--secondary)}
+      .actions button.secondary:hover{background:var(--muted);color:var(--danger)}
+      .colors{display:flex;align-items:center;gap:9px;margin-right:4px}
+      .edit-form textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--muted);color:var(--ink);font:inherit}
       button.swatch{width:20px;height:20px;padding:0;border:1px solid rgba(15,23,42,.28);border-radius:50%;background:var(--swatch);cursor:pointer}
-      button.swatch[aria-pressed="true"]{outline:2px solid #334155;outline-offset:2px}
-      button.swatch:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-      .status{margin-top:4px;color:#64748b;font-size:12px}
-      .status[data-error="true"]{color:#b42318}
-      footer{padding:8px 12px;background:#f8fafc;border-top:1px solid #e5e7eb}
+      button.swatch[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:2px}
+      button.swatch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .status{margin-top:4px;color:var(--secondary);font-size:12px}
+      .status[data-error="true"]{color:var(--danger)}
+      footer{padding:8px 12px;background:var(--muted);border-top:1px solid var(--line)}
     `;
     const panel = this.document.createElement("div");
     panel.className = "panel";
@@ -653,7 +667,7 @@ class PageAnnotationCard {
       this.suppressNextPointerClick = false;
       const target = this.eventElement(event.target);
       if (
-        this.pinned &&
+        this.visible &&
         !target?.closest("[data-web-assist-annotation-card]") &&
         !this.isAnnotationTarget(target)
       )
@@ -716,7 +730,7 @@ class PageAnnotationCard {
       });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && this.pinned) this.dismiss(true, true);
+      if (event.key === "Escape" && this.visible) this.dismiss(true, this.pinned);
     };
     this.document.addEventListener("scroll", schedulePosition, true);
     view?.addEventListener("resize", schedulePosition);
@@ -768,7 +782,7 @@ class PageAnnotationCard {
     close.className = "close";
     close.type = "button";
     close.setAttribute("aria-label", "关闭标注详情");
-    close.textContent = "关闭";
+    close.textContent = "×";
     close.addEventListener("click", () => this.dismiss(true, true));
     header.append(title, close);
     this.panel.replaceChildren(header);
@@ -905,6 +919,7 @@ class PageAnnotationCard {
       footer.append(button);
       this.panel.append(footer);
     }
+    this.position();
   }
 
   private eventElement(target: EventTarget | null): Element | undefined {
@@ -972,6 +987,12 @@ class PageAnnotationCard {
           void this.mutateRecords(affected, action, value);
         }
       });
+      if (action === "delete" || action === "removeNote") {
+        button.classList.toggle(
+          "secondary",
+          this.deleteConfirmationId !== record.id && this.removeNoteConfirmationId !== record.id,
+        );
+      }
       actions.append(button);
     };
 
@@ -1036,7 +1057,7 @@ class PageAnnotationCard {
         });
         palette.append(button);
       }
-      actions.append(palette);
+      actions.prepend(palette);
     }
     if (this.deleteConfirmationId === record.id) {
       actions.setAttribute("aria-label", "确认删除这条标注");
@@ -1265,6 +1286,8 @@ export class PageAnnotationRenderer {
   private readonly listeners: Array<() => void> = [];
   private readonly card: PageAnnotationCard;
   private interactionLocked = false;
+  private highlightEngine: HighlightEngine = "mark";
+  private nativeHighlightRegistry: HighlightRegistry | undefined;
   private readonly isExternalUiLocked: () => boolean;
   private observer: MutationObserver | undefined;
   private reconcileTimer: number | undefined;
@@ -1335,6 +1358,41 @@ export class PageAnnotationRenderer {
       () => this.interactionLocked || this.isExternalUiLocked(),
       (record, candidates) => this.selectCandidate(record, candidates),
     );
+  }
+
+  setHighlightEngine(engine: HighlightEngine): void {
+    if (engine === this.highlightEngine) return;
+    this.highlightEngine = engine;
+    this.applyHighlightEngine();
+  }
+
+  private applyHighlightEngine(): void {
+    const native = this.highlightEngine === "highlight" ? nativeHighlights() : undefined;
+    const rangesByColor = new Map<AnnotationColor, Range[]>();
+    for (const mark of this.marks) {
+      const record = this.records.get(mark.dataset.webAssistAnnotationV3 ?? "");
+      if (record?.presentation.style !== "highlight") continue;
+      const color = record.presentation.color === "auto" ? "yellow" : record.presentation.color;
+      mark.style.backgroundColor = native ? "transparent" : this.color(color);
+      if (!native) continue;
+      // The canonical mark remains the click/focus target. The native range only paints it.
+      const range = this.document.createRange();
+      range.selectNodeContents(mark);
+      const colorRanges = rangesByColor.get(color) ?? [];
+      colorRanges.push(range);
+      rangesByColor.set(color, colorRanges);
+    }
+    if (native) {
+      this.nativeHighlightRegistry = native.registry;
+      paintHighlightRanges(native.registry, native.create, rangesByColor);
+    } else {
+      this.clearNativeHighlights();
+    }
+  }
+
+  private clearNativeHighlights(): void {
+    if (this.nativeHighlightRegistry) clearHighlightRanges(this.nativeHighlightRegistry);
+    this.nativeHighlightRegistry = undefined;
   }
 
   setInteractionLocked(locked: boolean): void {
@@ -1409,7 +1467,6 @@ export class PageAnnotationRenderer {
         mark.dataset.webAssistAnnotationStyle = record.presentation.style;
         mark.style.color = "inherit";
         const color = this.color(record.presentation.color);
-        if (record.presentation.style === "highlight") mark.style.backgroundColor = color;
         if (record.presentation.style === "underline") {
           mark.style.backgroundColor = "transparent";
           mark.style.textDecoration = `underline 2px ${color}`;
@@ -1417,7 +1474,6 @@ export class PageAnnotationRenderer {
         if (record.presentation.style === "note") {
           mark.style.backgroundColor = "transparent";
           mark.style.borderBottom = `2px dotted ${color}`;
-          mark.title = record.content?.title ?? record.content?.sections?.[0]?.markdown ?? "";
         }
         const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
         if (!wrapped.resolved) {
@@ -1431,6 +1487,7 @@ export class PageAnnotationRenderer {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
       }
     }
+    this.applyHighlightEngine();
     this.renderedIds.clear();
     this.unresolvedIds.clear();
     for (const result of results) {
@@ -1461,6 +1518,7 @@ export class PageAnnotationRenderer {
   }
 
   private clearVisuals(): void {
+    this.clearNativeHighlights();
     this.card.clear();
     for (const dispose of this.listeners.splice(0)) dispose();
     this.records.clear();
@@ -1608,12 +1666,19 @@ export class PageAnnotationRenderer {
       const grouped = active.groupId
         ? [...this.records.values()].filter((candidate) => candidate.groupId === active.groupId)
         : [active];
-      const anchor = this.findRenderedAnchor([active.id]) ?? element;
+      const anchor =
+        active.id === record.id ? element : (this.findRenderedAnchor([active.id]) ?? element);
       this.card.scheduleShow(grouped, anchor, pin, candidates, event);
     };
     const onPointerEnter = (event: PointerEvent) => {
       this.card.cancelHide();
-      if (event.pointerType === "touch" || this.isInteractionLocked()) return;
+      if (
+        event.pointerType === "touch" ||
+        record.purpose === "highlight" ||
+        record.purpose === "note" ||
+        this.isInteractionLocked()
+      )
+        return;
       if (!this.card.isPinned) show(false, event);
       else this.card.cancelHide();
     };
@@ -1622,8 +1687,13 @@ export class PageAnnotationRenderer {
       this.card.scheduleHide();
     };
     const onClick = (event: MouseEvent) => {
-      if (event.button !== 0) return;
-      if (this.isInteractionLocked()) return;
+      if (event.button !== 0 || this.isInteractionLocked()) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-web-assist-annotation-v3]") !== element
+      )
+        return;
+      if (event.detail > 0 && this.document.getSelection()?.isCollapsed === false) return;
       show(true, event);
     };
     const onKeyDown = (event: KeyboardEvent) => {

@@ -4408,6 +4408,54 @@ mark.wa-research-text.is-pending {
 .wa-artifact-dialog {
   z-index: var(--wa-z-max);
 }
+.wa-root .wa-research-card {
+  box-sizing: border-box;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  box-shadow: var(--wa-popover-shadow);
+  --wa-research-width: var(--wa-research-available-width, calc(100vw - 1rem));
+  --wa-research-height: var(--wa-research-available-height, calc(100dvh - 1rem));
+}
+.wa-root .wa-research-card > .wa-research-card-header {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  border-bottom: 1px solid var(--wa-line);
+  padding: var(--wa-xs) var(--wa-sm) var(--wa-xs) var(--wa-md);
+}
+.wa-research-card-header h2 {
+  margin: 0;
+  font-size: var(--wa-font-sm);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.wa-research-card-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+.wa-root .wa-research-card-actions > button {
+  display: inline-grid;
+  width: 2rem;
+  min-height: 2rem;
+  place-items: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
+.wa-root .wa-research-card-actions > button:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+
 .wa-selection-context-bar {
   display: flex;
   align-items: center;
@@ -4455,18 +4503,20 @@ mark.wa-research-text.is-pending {
   transform: translate(-50%, 0);
 }
 .wa-annotation-actions button {
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border: 0;
+  min-height: 2rem;
+  padding-inline: var(--wa-md);
+  border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
-  color: var(--wa-ink-soft);
-  background: transparent;
+  color: var(--wa-ink);
+  background: var(--wa-paper);
 }
 .wa-annotation-actions button:hover {
-  color: var(--wa-ink);
   background: var(--wa-paper-muted);
+}
+.wa-annotation-actions button.is-primary {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: var(--wa-accent-on, white);
 }
 /* Copied from the userscript #wa-sel-bar so the selection toolbar matches it. */
 @keyframes wa-fade-up-in {
@@ -4500,7 +4550,10 @@ mark.wa-research-text.is-pending {
 .wa-sel-bar:popover-open {
   position: fixed;
   inset: auto;
-  width: auto;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
   height: auto;
   margin: 0;
   padding: 3px 4px;
@@ -4575,8 +4628,9 @@ mark.wa-research-text.is-pending {
 }
 @media (max-width: 480px) {
   .wa-sel-bar button {
-    padding: var(--wa-md) var(--wa-md);
-    font-size: var(--wa-font-sm);
+    min-height: 2rem;
+    padding: var(--wa-xs) var(--wa-sm);
+    font-size: var(--wa-font-xs);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4588,9 +4642,14 @@ mark.wa-research-text.is-pending {
 }
 .wa-annotation-editor {
   display: grid;
-  width: min(18rem, calc(100vw - 1rem));
-  gap: var(--wa-md);
+  width: min(18rem, var(--wa-research-width));
+  max-height: var(--wa-research-height);
+  overflow: auto;
+  gap: var(--wa-sm);
   padding: var(--wa-md);
+}
+.wa-root .wa-annotation-editor > .wa-research-card-header {
+  margin: calc(-1 * var(--wa-md)) calc(-1 * var(--wa-md)) 0;
 }
 .wa-annotation-editor > p {
   margin: 0;
@@ -4689,11 +4748,10 @@ mark.wa-research-text.is-pending {
 }
 .wa-inline-agent {
   display: flex;
-  width: min(20rem, calc(100vw - 1rem));
-  min-width: min(20rem, calc(100vw - 1rem));
-  min-height: min(17.5rem, calc(100dvh - 1rem));
-  max-width: min(40rem, calc(100vw - 1rem));
-  max-height: min(40rem, calc(100dvh - 1rem));
+  width: min(20rem, var(--wa-research-width));
+  min-width: min(20rem, var(--wa-research-width));
+  max-width: min(40rem, var(--wa-research-width));
+  max-height: min(40rem, var(--wa-research-height));
   gap: 0;
   overflow: hidden;
   padding: 0;
@@ -4768,7 +4826,7 @@ mark.wa-research-text.is-pending {
   margin: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--wa-accent) 20%, var(--wa-line));
   padding: var(--wa-sm) var(--wa-md);
-  background: var(--wa-accent-soft);
+  background: var(--wa-paper);
   overflow: hidden;
   color: var(--wa-ink-soft);
   text-overflow: ellipsis;
@@ -4781,13 +4839,40 @@ mark.wa-research-text.is-pending {
   /* Bottom padding clears the corner resize grip so the tool row does not sit on it. */
   padding: 0.55rem var(--wa-md) calc(var(--wa-md) + 0.35rem);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "input input"
-    "attach actions";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "input" "actions";
   align-items: center;
   gap: var(--wa-sm);
 }
+.wa-inline-agent.is-question form {
+  border-top: 0;
+}
+.wa-inline-more {
+  flex: none;
+}
+.wa-inline-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+.wa-inline-extra[hidden] {
+  display: none;
+}
+.wa-inline-save-draft {
+  min-height: 2rem;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding-inline: var(--wa-xs);
+  color: var(--wa-ink-soft);
+  background: transparent;
+  font-size: var(--wa-font-xs);
+  white-space: nowrap;
+}
+.wa-inline-save-draft:hover {
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+
 .wa-inline-composer-actions {
   display: flex;
   grid-area: actions;
@@ -4809,8 +4894,6 @@ mark.wa-research-text.is-pending {
 }
 .wa-inline-agent .wa-inline-attach-action {
   align-self: center;
-  grid-area: attach;
-  margin-left: 0.85rem;
 }
 .wa-inline-agent form > textarea,
 .wa-inline-agent form > .wa-composer-input-wrap {
@@ -4954,11 +5037,10 @@ mark.wa-research-text.is-pending {
 }
 .wa-xlate-card {
   display: flex;
-  width: min(26rem, calc(100vw - 2rem));
-  min-width: min(17.5rem, calc(100vw - 1rem));
-  min-height: min(12.5rem, calc(100dvh - 1rem));
-  max-width: min(37.5rem, calc(100vw - 1rem));
-  max-height: min(37.5rem, calc(100dvh - 1rem));
+  width: min(26rem, var(--wa-research-width));
+  min-width: min(17.5rem, var(--wa-research-width));
+  max-width: min(37.5rem, var(--wa-research-width));
+  max-height: min(37.5rem, var(--wa-research-height));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--wa-line);
@@ -4967,31 +5049,9 @@ mark.wa-research-text.is-pending {
   box-shadow: var(--wa-shadow);
 }
 .wa-xlate-card > header {
-  display: flex;
-  min-height: 2.25rem;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--wa-line);
-  padding: var(--wa-sm) 0.55rem var(--wa-sm) var(--wa-md);
   cursor: move;
   user-select: none;
   touch-action: none;
-}
-.wa-xlate-card > header strong {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wa-sm);
-  font-size: var(--wa-font-sm);
-}
-.wa-xlate-card > header button {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border: 0;
-  border-radius: var(--wa-radius-sm);
-  color: var(--wa-ink-soft);
-  background: transparent;
 }
 .wa-xlate-body {
   display: grid;
@@ -5000,14 +5060,42 @@ mark.wa-research-text.is-pending {
   overflow: auto;
   padding: var(--wa-md) var(--wa-md);
 }
-.wa-xlate-src {
+.wa-xlate-source {
+  color: var(--wa-ink-soft);
+  border-top: 1px solid var(--wa-line);
+  padding-top: var(--wa-sm);
+  font-size: var(--wa-font-xs);
+}
+.wa-xlate-source summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--wa-xs);
+  min-width: 0;
+  cursor: pointer;
+}
+.wa-xlate-source summary::before {
+  content: "▸";
+}
+.wa-xlate-source[open] summary::before {
+  content: "▾";
+}
+.wa-xlate-source summary > span:first-child {
+  flex: none;
+  font-weight: 600;
+}
+.wa-xlate-source-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-xlate-source[open] .wa-xlate-source-preview {
+  visibility: hidden;
+}
+.wa-xlate-source-text {
+  margin: var(--wa-xs) 0 0;
   max-height: 5rem;
   overflow: auto;
-  border-radius: var(--wa-radius-md);
-  padding: var(--wa-sm) 0.55rem;
-  color: var(--wa-ink-soft);
-  background: var(--wa-accent-soft);
-  font-size: var(--wa-font-xs);
   overflow-wrap: anywhere;
 }
 .wa-xlate-sec {
@@ -5042,10 +5130,11 @@ mark.wa-research-text.is-pending {
   width: fit-content;
   align-items: center;
   gap: var(--wa-sm);
-  border: 1px solid var(--wa-accent);
+  border: 0;
   border-radius: var(--wa-radius-sm);
-  padding: 0.3rem 0.55rem;
-  color: var(--wa-accent-strong);
+  padding: 0.2rem 0;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
   background: transparent;
 }
 .wa-inline-messages .wa-message-scroll {
@@ -5378,8 +5467,7 @@ mark.wa-research-text.is-pending {
   }
 }
 @media (max-width: 480px), (pointer: coarse) {
-  .wa-inline-agent header button,
-  .wa-xlate-card > header button,
+  .wa-root .wa-research-card-actions > button,
   .wa-inline-agent .wa-icon-button,
   .wa-inline-agent form button,
   .wa-xlate-promote {
@@ -5390,21 +5478,9 @@ mark.wa-research-text.is-pending {
     display: grid;
     place-items: center;
   }
-  .wa-inline-agent form {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "input input"
-      "attach actions";
-  }
-  .wa-inline-agent form > textarea,
-  .wa-inline-agent form > .wa-composer-input-wrap {
-    grid-area: input;
-  }
-  .wa-inline-agent .wa-inline-attach-action {
-    grid-area: attach;
-  }
   .wa-inline-agent .wa-inline-composer-actions {
     grid-area: actions;
+    flex-wrap: wrap;
     justify-self: end;
   }
   .wa-inline-agent .wa-research-mode-toggle span {
@@ -7069,12 +7145,6 @@ button.is-copied {
   .wa-xlate-spinner {
     animation: none;
   }
-}
-.wa-xlate-src {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
 [data-tip]:is(button, label, summary) {

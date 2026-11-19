@@ -1,5 +1,7 @@
 export type SpeechPlaybackHandlers = {
-  onStart(): void;
+  onStart(canPause?: boolean): void;
+  onPauseChange(paused: boolean): void;
+  onPauseUnavailable(): void;
   onEnd(): void;
   onError(error: unknown): void;
 };
@@ -11,6 +13,7 @@ export type SpeechPlayback = {
 };
 
 const NO_PROGRESS_TIMEOUT_MS = 120_000;
+const PAUSE_CONFIRM_TIMEOUT_MS = 600;
 
 export function startSpeechPlayback(
   text: string,
@@ -21,21 +24,30 @@ export function startSpeechPlayback(
   let utterance: SpeechSynthesisUtterance | undefined;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let paused = false;
+  let canPause = true;
+  let pauseConfirmation: ReturnType<typeof setTimeout> | undefined;
 
   const clearWatchdog = () => clearTimeout(watchdog);
+  const clearPauseConfirmation = () => {
+    clearTimeout(pauseConfirmation);
+    pauseConfirmation = undefined;
+  };
   const release = (cancelSpeech: boolean) => {
     const current = utterance;
     if (!current) return;
     utterance = undefined;
     clearWatchdog();
+    clearPauseConfirmation();
     signal.removeEventListener("abort", stop);
     current.onstart = null;
     current.onboundary = null;
+    current.onpause = null;
+    current.onresume = null;
     current.onend = null;
     current.onerror = null;
     if (cancelSpeech) speech.cancel();
     // Chrome keeps the engine paused after cancel(). Restore it for the next utterance.
-    if (paused) {
+    if (paused || speech.paused) {
       paused = false;
       speech.resume();
     }
@@ -60,19 +72,38 @@ export function startSpeechPlayback(
     );
   };
 
+  const confirmPaused = (next: boolean) => {
+    if (!utterance || next === paused) return;
+    clearPauseConfirmation();
+    paused = next;
+    if (paused) clearWatchdog();
+    else armWatchdog();
+    handlers.onPauseChange(paused);
+  };
+
+  const requestPaused = (next: boolean) => {
+    if (!utterance || !canPause || next === paused || pauseConfirmation !== undefined) return;
+    const engineWasPaused = speech.paused;
+    const checkEngine = () => {
+      if (speech.paused !== next || engineWasPaused === next) return false;
+      confirmPaused(next);
+      return true;
+    };
+    pauseConfirmation = setTimeout(() => {
+      pauseConfirmation = undefined;
+      if (!checkEngine() && next) {
+        canPause = false;
+        handlers.onPauseUnavailable();
+      }
+    }, PAUSE_CONFIRM_TIMEOUT_MS);
+    if (next) speech.pause();
+    else speech.resume();
+    checkEngine();
+  };
+
   const handle: SpeechPlayback = {
-    pause() {
-      if (!utterance || paused) return;
-      paused = true;
-      clearWatchdog();
-      speech.pause();
-    },
-    resume() {
-      if (!utterance || !paused) return;
-      paused = false;
-      speech.resume();
-      armWatchdog();
-    },
+    pause: () => requestPaused(true),
+    resume: () => requestPaused(false),
     stop,
   };
 
@@ -82,7 +113,18 @@ export function startSpeechPlayback(
       throw new Error("Browser speech synthesis is unavailable");
     }
     utterance = new SpeechSynthesisUtterance(text);
-    utterance.onstart = handlers.onStart;
+    utterance.onstart = () => {
+      const voices = speech.getVoices();
+      // Chromium can play remote voices that ignore pause(). Keep the stop
+      // control available, and verify pause on engines whose voice is unknown.
+      canPause = voices.length === 0 || voices.some((voice) => voice.localService);
+      handlers.onStart(canPause);
+    };
+    utterance.onpause = () => {
+      if (canPause) confirmPaused(true);
+      else speech.resume();
+    };
+    utterance.onresume = () => confirmPaused(false);
     utterance.onboundary = armWatchdog;
     utterance.onend = () => {
       release(false);

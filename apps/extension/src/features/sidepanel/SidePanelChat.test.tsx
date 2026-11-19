@@ -150,6 +150,8 @@ describe("SidePanelChat", () => {
     const controls = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
     const start = vi.fn<NonNullable<SidePanelChatProps["ttsSource"]>>((_text, handlers) => {
       handlers.onStart();
+      controls.pause.mockImplementation(() => handlers.onPauseChange(true));
+      controls.resume.mockImplementation(() => handlers.onPauseChange(false));
       return controls;
     });
     const scrollHeight = vi

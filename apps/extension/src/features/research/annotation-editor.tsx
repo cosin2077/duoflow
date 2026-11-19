@@ -1,8 +1,8 @@
 import type { AnnotationColor } from "@web-assist/contracts";
-import { Check, X } from "lucide-react";
 import { useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResearchPopoverPosition } from "./floating-position";
+import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
 
 const swatches: { color: AnnotationColor; label: string }[] = [
   { color: "yellow", label: "黄色批注" },
@@ -14,6 +14,7 @@ const swatches: { color: AnnotationColor; label: string }[] = [
 export function AnnotationEditor({
   text,
   position,
+  anchorRange,
   initialColor = "yellow",
   initialNote = "",
   requireNote = false,
@@ -22,6 +23,7 @@ export function AnnotationEditor({
 }: {
   text: string;
   position: ResearchPopoverPosition;
+  anchorRange?: Range;
   initialColor?: AnnotationColor;
   initialNote?: string;
   requireNote?: boolean;
@@ -42,6 +44,7 @@ export function AnnotationEditor({
     onCancel();
   };
   const dialogRef = useManagedDialog<HTMLDivElement>(requestCancel, "textarea");
+  const cardStyle = useResearchCardPosition(dialogRef, position, anchorRange);
   const confirmRef = useManagedDialog<HTMLDivElement>(
     () => setConfirmDiscard(false),
     "[data-discard-cancel]",
@@ -50,28 +53,21 @@ export function AnnotationEditor({
   return (
     <div
       ref={dialogRef}
-      className={`wa-annotation-editor is-${position.placement}`}
+      className="wa-research-card wa-annotation-editor"
       role="dialog"
       aria-modal="true"
       aria-label="编辑批注"
-      style={{ left: position.x, top: position.y }}
+      style={cardStyle}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <p title={text}>{text}</p>
-      <div className="wa-annotation-swatches" role="radiogroup" aria-label="批注颜色">
-        {swatches.map((swatch) => (
-          <input
-            key={swatch.color}
-            type="radio"
-            name="annotation-color"
-            aria-label={swatch.label}
-            checked={color === swatch.color}
-            disabled={saving}
-            className={`wa-swatch wa-swatch-${swatch.color}`}
-            onChange={() => setColor(swatch.color)}
-          />
-        ))}
-      </div>
+      <ResearchCardHeader
+        title={initialNote ? "编辑注释" : "添加注释"}
+        closeLabel="关闭批注"
+        onClose={requestCancel}
+      />
+      <p className="wa-annotation-excerpt" title={text}>
+        {text}
+      </p>
       <label>
         <span className="wa-sr-only">批注备注</span>
         <textarea
@@ -87,20 +83,28 @@ export function AnnotationEditor({
         />
       </label>
       {noteError ? <p role="alert">{noteError}</p> : null}
+      <div className="wa-annotation-swatches" role="radiogroup" aria-label="批注颜色">
+        {swatches.map((swatch) => (
+          <input
+            key={swatch.color}
+            type="radio"
+            name="annotation-color"
+            aria-label={swatch.label}
+            checked={color === swatch.color}
+            disabled={saving}
+            className={`wa-swatch wa-swatch-${swatch.color}`}
+            onChange={() => setColor(swatch.color)}
+          />
+        ))}
+      </div>
       <div className="wa-annotation-actions">
-        <button
-          type="button"
-          aria-label="取消批注"
-          data-tip="取消"
-          disabled={saving}
-          onClick={requestCancel}
-        >
-          <X aria-hidden="true" size={16} />
+        <button type="button" aria-label="取消批注" disabled={saving} onClick={requestCancel}>
+          取消
         </button>
         <button
           type="button"
           aria-label="保存批注"
-          data-tip={saving ? "保存中" : "保存"}
+          className="is-primary"
           disabled={saving}
           onClick={() => {
             if (requireNote && !note.trim()) {
@@ -114,7 +118,7 @@ export function AnnotationEditor({
               .finally(() => setSaving(false));
           }}
         >
-          {saving ? "保存中…" : <Check aria-hidden="true" size={16} />}
+          {saving ? "保存中…" : "保存"}
         </button>
       </div>
       {confirmDiscard ? (

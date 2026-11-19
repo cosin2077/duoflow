@@ -168,7 +168,7 @@ describe("annotation renderers", () => {
     expect(unresolved.map(({ id }) => id)).toEqual([records[1]?.id]);
   });
 
-  it("keeps the first overlapping agent anchor during restoration", () => {
+  it("restores distinct overlapping agent anchors without duplicating a record", () => {
     document.body.innerHTML = "<article><p>前缀目标文字后缀</p></article>";
     const article = document.querySelector("article");
     if (!(article instanceof HTMLElement)) throw new Error("Missing article fixture");
@@ -201,16 +201,17 @@ describe("annotation renderers", () => {
     ];
     const renderer = new ResearchAnchorRenderer();
 
-    const unresolved = renderer.render(anchors, article);
+    const unresolved = renderer.render([...anchors, ...anchors.slice(0, 1)], article);
 
-    expect(article.querySelectorAll("mark[data-web-assist-research]")).toHaveLength(2);
-    expect(article.querySelector("mark mark")).toBeNull();
-    expect(
-      [...article.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].map(
-        ({ dataset }) => dataset.webAssistResearch,
-      ),
-    ).toEqual(expect.arrayContaining([anchors[0]?.id, anchors[2]?.id]));
-    expect(unresolved.map(({ id }) => id)).toEqual([anchors[1]?.id]);
+    expect(unresolved).toEqual([]);
+    const marks = [...article.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")];
+    for (const anchor of anchors) {
+      const fragments = marks.filter(({ dataset }) => dataset.webAssistResearch === anchor.id);
+      expect(fragments.map(({ textContent }) => textContent).join("")).toBe(anchor.anchor.exact);
+      expect(fragments.every(({ style }) => style.backgroundColor === "transparent")).toBe(true);
+      expect(fragments.every(({ style }) => style.textDecoration.includes("dotted"))).toBe(true);
+    }
+    expect(article.textContent).toBe("前缀目标文字后缀");
     renderer.clear();
   });
 

@@ -301,7 +301,7 @@ export function ShortcutsView({
             }
           >
             <option value="mark">mark 标记（兼容性最好）</option>
-            <option value="highlight">CSS Highlight（零 DOM 污染）</option>
+            <option value="highlight">CSS Highlight（浏览器原生绘制）</option>
           </Select>
         </div>
         <div className="wa-select-field">
