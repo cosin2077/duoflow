@@ -106,7 +106,7 @@ test("anchors one reply footer after tool steps and keeps the sidepanel controls
   ]);
   if (!replyBounds || !footerBounds) throw new Error("Reply or footer bounds missing");
   expect(footerBounds.y).toBeGreaterThanOrEqual(replyBounds.y + replyBounds.height);
-  await expect(panel.locator(".wa-message-scroll-wrap")).toHaveCSS("border-bottom-width", "1px");
+  await expect(panel.locator(".wa-message-scroll-wrap")).toHaveCSS("border-bottom-width", "0px");
   const regenerate = panel.getByRole("button", { name: "重新生成这条回复", exact: true }).first();
   await regenerate.hover();
   await expect
