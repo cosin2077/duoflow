@@ -33,6 +33,7 @@ import {
   useState,
 } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import {
   dismissToast,
   SidePanelToastContext,
@@ -189,7 +190,7 @@ export interface ChatShellProps {
     | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
-  onSpeak?: ((message: CanonicalMessage) => void) | undefined;
+  speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
@@ -474,7 +475,7 @@ export function ChatShell({
   onToggleMessageCollapsed,
   onEdit,
   onFork,
-  onSpeak,
+  speechPlayback,
   onPreviewArtifact,
   onLoadArtifact,
   onDownloadArtifact,
@@ -1196,7 +1197,7 @@ export function ChatShell({
         onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
         onFork={onFork}
-        onSpeak={onSpeak}
+        speechPlayback={speechPlayback}
         onPreviewArtifact={onPreviewArtifact}
         onLoadArtifact={onLoadArtifact}
         onDownloadArtifact={onDownloadArtifact}

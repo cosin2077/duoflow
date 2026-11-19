@@ -15,7 +15,6 @@ import {
   Paperclip,
   Pencil,
   Square,
-  Volume2,
 } from "lucide-react";
 import {
   memo,
@@ -28,6 +27,8 @@ import {
   useState,
 } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
+import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import {
   CompactionFeedback,
   type CompactionFeedbackState,
@@ -388,7 +389,7 @@ export interface MessageListProps {
     | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
-  onSpeak?: ((message: CanonicalMessage) => void) | undefined;
+  speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
@@ -421,7 +422,7 @@ export function MessageList({
   onToggleMessageCollapsed,
   onEdit,
   onFork,
-  onSpeak,
+  speechPlayback,
   onPreviewArtifact,
   onLoadArtifact,
   onDownloadArtifact,
@@ -468,6 +469,12 @@ export function MessageList({
     [messages],
   );
   const replyPresentation = useMemo(() => deriveReplyPresentation(messages), [messages]);
+  const speakingId = speechPlayback?.state?.id;
+  const stopSpeech = speechPlayback?.stop;
+  useEffect(() => {
+    if (speakingId && speakingId !== "selection" && !messages.some(({ id }) => id === speakingId))
+      stopSpeech?.();
+  }, [messages, speakingId, stopSpeech]);
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
@@ -868,6 +875,7 @@ export function MessageList({
                 ];
                 const replySteps = replyPresentation.stepsByBarId.get(message.id);
                 const replyBarText = replySteps ? replyCopyText(replySteps) : message.content;
+                const speechId = replySteps?.[0]?.id ?? message.id;
                 // R3-A/Q4: editing or regenerating truncates everything after the message, so both
                 // need a finished run (userscript parity: "请先停止任务").
                 const editLocked = streaming || stopping;
@@ -1131,18 +1139,16 @@ export function MessageList({
                             复制失败，请手动选中文本复制
                           </span>
                         ) : null}
-                        {message.role === "assistant" && onSpeak ? (
-                          <button
-                            className="wa-message-speak"
-                            type="button"
-                            aria-label="朗读这条消息"
-                            data-tip="朗读"
-                            onClick={() =>
-                              onSpeak(replySteps ? { ...message, content: replyBarText } : message)
+                        {message.role === "assistant" && speechPlayback ? (
+                          <SpeechPlaybackButtons
+                            phase={
+                              speechPlayback.state?.id === speechId
+                                ? speechPlayback.state.phase
+                                : undefined
                             }
-                          >
-                            <Volume2 aria-hidden="true" size={14} />
-                          </button>
+                            onToggle={() => speechPlayback.toggle(speechId, replyBarText)}
+                            onStop={speechPlayback.stop}
+                          />
                         ) : null}
                         {onRegenerate ? (
                           <button

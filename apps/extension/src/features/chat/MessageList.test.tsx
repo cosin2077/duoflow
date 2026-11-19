@@ -225,7 +225,7 @@ describe("message list actions", () => {
       reasoning: "思考过程",
     });
     renderList([traceOnly], {
-      onSpeak: vi.fn(),
+      speechPlayback: { state: undefined, toggle: vi.fn(), stop: vi.fn() },
       onRegenerate: vi.fn(async () => true),
       onFork: vi.fn(),
     });
@@ -318,7 +318,10 @@ describe("reply-level actions", () => {
       toolCalls: [{ id: "t1", name: "search", arguments: {} }],
     });
     const round2 = parseStep("assistant", "最终答案", { runOutcome: "success" });
-    const view = renderList([user1, round1, round2], { onFork: vi.fn(), onSpeak: vi.fn() });
+    const view = renderList([user1, round1, round2], {
+      onFork: vi.fn(),
+      speechPlayback: { state: undefined, toggle: vi.fn(), stop: vi.fn() },
+    });
 
     const items = [...view.container.querySelectorAll(".wa-message")];
     expect(items.map((item) => item.className)).toEqual([
@@ -394,7 +397,7 @@ describe("reply-level actions", () => {
     const b = parseStep("assistant", "回复B", { runOutcome: "success" });
     const view = renderList([message("user", "问一句"), a, b], {
       onFork: vi.fn(),
-      onSpeak: vi.fn(),
+      speechPlayback: { state: undefined, toggle: vi.fn(), stop: vi.fn() },
     });
     const items = [...view.container.querySelectorAll(".wa-message-assistant")];
     const speakers = view.container.querySelectorAll(".wa-message-speaker");
@@ -472,16 +475,15 @@ describe("reply-level actions", () => {
   });
 
   it("speaks the whole reply text from the reply bar", async () => {
-    const onSpeak = vi.fn();
+    const toggle = vi.fn();
     const round1 = parseStep("assistant", "先查一下", {
       toolCalls: [{ id: "t1", name: "search", arguments: {} }],
     });
     const round2 = parseStep("assistant", "", { runOutcome: "error", traceError: "上游限流" });
-    renderList([message("user", "问一下"), round1, round2], { onSpeak });
-    await userEvent.setup().click(screen.getByRole("button", { name: "朗读这条消息" }));
-    expect(onSpeak).toHaveBeenCalledExactlyOnceWith({
-      ...round2,
-      content: "先查一下",
+    renderList([message("user", "问一下"), round1, round2], {
+      speechPlayback: { state: undefined, toggle, stop: vi.fn() },
     });
+    await userEvent.setup().click(screen.getByRole("button", { name: "朗读这条消息" }));
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(round1.id, "先查一下");
   });
 });

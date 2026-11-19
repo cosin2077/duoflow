@@ -31,7 +31,7 @@ import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
-import { defaultTts } from "../audio/default-tts";
+import { type SpeechPlaybackStarter, useSpeechPlayback } from "../audio/use-speech-playback";
 import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
@@ -247,7 +247,7 @@ export interface SidePanelChatProps {
   draftSource?: ConversationDraftSource | undefined;
   artifactSource?: ArtifactSource | undefined;
   tabSource?: ActiveTabSource | undefined;
-  ttsSource?: { speak(text: string): Promise<void> };
+  ttsSource?: SpeechPlaybackStarter;
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
@@ -343,7 +343,6 @@ export function SidePanelChat({
   );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
-  const speech = ttsSource ?? defaultTts;
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
@@ -1122,6 +1121,12 @@ export function SidePanelChat({
   // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
   const title = conversationTitle && conversationTitle !== "新对话" ? conversationTitle : "新对话";
   const activeView = useContext(ExtensionViewContext);
+  const speechPlayback = useSpeechPlayback({
+    enabled: activeView === "chat",
+    scope: `${tab?.id ?? ""}:${conversationId ?? ""}`,
+    start: ttsSource,
+    preferServer: true,
+  });
   const [startingHandoff, setStartingHandoff] = useState(false);
   const handoff = useEditorHandoff({
     surface: "sidepanel",
@@ -1624,12 +1629,7 @@ export function SidePanelChat({
         onResumeExtension={onResumeExtension}
         usage={showUsageStats ? projectSessionUsage(session) : undefined}
         usageLimits={showUsageStats && session ? usageLimits : undefined}
-        onSpeak={(message) => {
-          setError(undefined);
-          void speech
-            .speak(message.content)
-            .catch((cause) => setError(errorText(cause, "无法朗读这条消息")));
-        }}
+        speechPlayback={speechPlayback}
         onToggleMessageCollapsed={
           session && source?.setMessageCollapsed
             ? async (message, collapsed) => {

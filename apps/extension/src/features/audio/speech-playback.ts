@@ -46,6 +46,7 @@ export function startSpeechPlayback(
   let finished = false;
   let started = false;
   let paused = false;
+  let resumeAttempt = 0;
   let enginePaused = false;
   let fellBack = false;
   let audio: HTMLAudioElement | undefined;
@@ -252,6 +253,7 @@ export function startSpeechPlayback(
     pause() {
       if (finished || stopped || paused) return;
       paused = true;
+      resumeAttempt++;
       clearWatchdog();
       if (audio) {
         audio.pause();
@@ -266,8 +268,11 @@ export function startSpeechPlayback(
       if (audio) {
         const media = audio;
         if (media.paused) {
+          const attempt = ++resumeAttempt;
           try {
-            void Promise.resolve(media.play()).catch((error: unknown) => fail(error));
+            void media.play().catch((error: unknown) => {
+              if (resumeAttempt === attempt) fail(error);
+            });
           } catch (error) {
             fail(error);
             return;

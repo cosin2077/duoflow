@@ -31,7 +31,11 @@ import {
 } from "./annotation-renderer";
 import { AnnotationService } from "./annotations";
 import { completeResearchRequest } from "./completion";
-import { avoidFloatingOverlap, clampResearchCard, positionResearchPopover } from "./floating-position";
+import {
+  avoidFloatingOverlap,
+  clampResearchCard,
+  positionResearchPopover,
+} from "./floating-position";
 import { createInlineAgentSession, InlineAgentCard, TranslationCard } from "./inline-agent";
 import { MemoryService, type MemorySummarizer, type MemorySummaryInput } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
@@ -1833,10 +1837,7 @@ describe("translation and inline agent", () => {
     fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
 
     await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
-    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [
-      string,
-      readonly string[],
-    ];
+    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [string, readonly string[]];
     expect(message).toBe("结合附件重新检查");
     expect(artifactIds).toHaveLength(1);
     expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
@@ -2601,50 +2602,39 @@ describe("SelectionToolbar", () => {
     expect(source.updateAnnotation).not.toHaveBeenCalled();
   });
 
-  it("reads a live selection and reports speech failures", async () => {
+  it("keeps pause, resume and stop available after the text selection disappears", async () => {
     const article = document.createElement("p");
     article.textContent = "需要朗读";
     document.body.append(article);
     const text = article.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
-    const range = selectText(text);
     document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
-    const ttsSource = {
-      speak: vi.fn(async () => {
-        throw new Error("语音服务未配置");
-      }),
-    };
-    vi.stubGlobal("chrome", undefined);
-    render(<PageAgentApp ttsSource={ttsSource} />);
-
-    fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
-
-    expect(ttsSource.speak).toHaveBeenCalledWith("需要朗读");
-    expect(await screen.findByText("语音服务未配置")).toBeInTheDocument();
-    vi.unstubAllGlobals();
-  });
-
-  it("confirms a live selection after speech succeeds", async () => {
-    const article = document.createElement("p");
-    article.textContent = "需要朗读";
-    document.body.append(article);
-    const text = article.firstChild;
-    if (!(text instanceof Text)) throw new Error("fixture");
-    const range = selectText(text);
-    document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
-    const ttsSource = { speak: vi.fn(async () => undefined) };
+    document.getSelection()?.addRange(selectText(text));
+    const controls = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
+    const ttsSource = vi.fn<NonNullable<Parameters<typeof PageAgentApp>[0]["ttsSource"]>>(
+      (_text, handlers) => {
+        handlers.onStart();
+        return controls;
+      },
+    );
     vi.stubGlobal("chrome", undefined);
     try {
       render(<PageAgentApp ttsSource={ttsSource} />);
-
       fireEvent.pointerUp(document);
-      await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
+      await userEvent.click(await screen.findByRole("button", { name: /^朗读$/u }));
 
-      expect(ttsSource.speak).toHaveBeenCalledWith("需要朗读");
-      expect(await screen.findByText("已开始朗读")).toBeInTheDocument();
+      expect(ttsSource.mock.calls[0]?.[0]).toBe("需要朗读");
+      document.getSelection()?.removeAllRanges();
+      fireEvent(document, new Event("selectionchange"));
+      const player = screen.getByRole("toolbar", { name: "选区朗读" });
+      await userEvent.click(within(player).getByRole("button", { name: "暂停朗读" }));
+      expect(controls.pause).toHaveBeenCalledOnce();
+      await userEvent.click(within(player).getByRole("button", { name: "继续朗读" }));
+      expect(controls.resume).toHaveBeenCalledOnce();
+      await userEvent.click(within(player).getByRole("button", { name: "停止朗读" }));
+      expect(controls.stop).toHaveBeenCalledOnce();
+      expect(player).not.toBeInTheDocument();
+      expect(screen.queryByText("已开始朗读")).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
       article.remove();
@@ -2652,29 +2642,28 @@ describe("SelectionToolbar", () => {
     }
   });
 
-  it("keeps credential-bearing speech errors on the safe fallback", async () => {
+  it("keeps speech failures beside the controls and never renders raw engine errors", async () => {
     const article = document.createElement("p");
     article.textContent = "需要朗读";
     document.body.append(article);
     const text = article.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
-    const range = selectText(text);
     document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
-    const ttsSource = {
-      speak: vi.fn(async () => {
-        throw new Error("语音服务失败：Authorization token synthetic-test-canary");
-      }),
-    };
+    document.getSelection()?.addRange(selectText(text));
+    const ttsSource = vi.fn(() => {
+      throw new Error("语音服务失败：Authorization token synthetic-test-canary");
+    });
     vi.stubGlobal("chrome", undefined);
     try {
       render(<PageAgentApp ttsSource={ttsSource} />);
-
       fireEvent.pointerUp(document);
-      await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
+      await userEvent.click(await screen.findByRole("button", { name: /^朗读$/u }));
 
-      expect(await screen.findByText("朗读失败，请检查语音服务后重试")).toBeInTheDocument();
+      const player = screen.getByRole("toolbar", { name: "选区朗读" });
+      expect(within(player).getByRole("status")).toHaveTextContent("朗读失败，请重试");
       expect(screen.queryByText(/synthetic-test-canary/)).not.toBeInTheDocument();
+      await userEvent.click(within(player).getByRole("button", { name: "重试朗读" }));
+      expect(ttsSource).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
       article.remove();
