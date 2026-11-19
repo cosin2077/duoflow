@@ -71,6 +71,7 @@ const OptionsFocusSchema = z.enum([
   "model",
   "agent",
   "commands",
+  "starter-templates",
   "general",
   "page-source",
   "custom-tools",

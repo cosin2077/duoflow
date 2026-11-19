@@ -44,7 +44,6 @@ import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
-import { chromePublicSettingsSource } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
@@ -296,6 +295,11 @@ export function SidePanelChat({
   const panelRef = useRef<HTMLElement>(null);
   const targetDescriptionId = useId();
   const toastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
+  const openOptions = (focus: "model" | "starter-templates") => {
+    void chromeExtensionSource.openSettings({ focus }).catch(() => {
+      toastPush.current?.({ kind: "error", title: "无法打开设置，请重试" });
+    });
+  };
   const captureToastPush = useCallback(
     (push: (toast: Omit<Toast, "id">) => void) => {
       toastPush.current = push;
@@ -1346,16 +1350,7 @@ export function SidePanelChat({
           </>
         }
         starterTemplates={starterTemplates}
-        onSaveStarterTemplates={
-          hasChrome
-            ? async (templates) => {
-                const saved = await chromePublicSettingsSource.patch({
-                  agent: { starterTemplates: templates },
-                });
-                setStarterTemplates(saved.agent.starterTemplates);
-              }
-            : undefined
-        }
+        onManageStarterTemplates={hasChrome ? () => openOptions("starter-templates") : undefined}
         editorDisabled={editorStatus.current.busy || handoff.readOnly}
         editorBusy={editorStatus.current.busy || handoff.pending}
         editorTransferring={
@@ -1632,6 +1627,7 @@ export function SidePanelChat({
           setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
+        onConnectModel={hasChrome ? () => openOptions("model") : undefined}
         onOpenTasks={onOpenTasks}
         onOpenPageSource={onOpenPageSource}
         extensionPaused={extensionPaused}

@@ -58,21 +58,23 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
   await panel.setViewportSize({ width: 400, height: 820 });
   await panel.screenshot({ path: resolve(captureDir, "A-chat-empty.png") });
 
+  const openedSettings = extension.context.waitForEvent("page");
   await panel.getByRole("button", { name: "管理首屏预设模板" }).click();
-  await expect(panel.locator(".wa-r9-sub-header")).toContainText("设置");
+  const options = await openedSettings;
+  await expect(options).toHaveURL(/options\.html\?focus=starter-templates$/u);
+  await options.getByRole("button", { name: "总结当前页", exact: true }).click();
+  await expect(options.getByRole("textbox", { name: "模板名称" })).toBeVisible();
+  await options.screenshot({ path: resolve(captureDir, "C-settings-template-edit.png") });
+  await options.close();
+  await extension.page.bringToFront();
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
   const settingsTabs = panel.getByRole("navigation", { name: "设置分类" });
-  await expect(settingsTabs.getByRole("button", { name: "模型", exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "总结当前页", exact: true }).click();
-  await expect(panel.getByRole("textbox", { name: "模板名称" })).toBeVisible();
-  await panel.screenshot({ path: resolve(captureDir, "C-settings-template-edit.png") });
-  await panel.getByRole("button", { name: "首屏预设模板", exact: true }).click();
   const settingsShots = [
-    ["模型", "C-settings-model.png"],
-    ["Agent 与安全", "C-settings-agent-security.png"],
-    ["交互", "C-settings-interaction.png"],
-    ["扩展", "C-settings-extensions.png"],
-    ["任务", "C-settings-tasks.png"],
-    ["备份", "C-settings-backup.png"],
+    ["模型与接口", "C-settings-model.png"],
+    ["Agent 安全", "C-settings-agent-security.png"],
+    ["自动化通用", "C-settings-interaction.png"],
+    ["快捷指令", "C-settings-extensions.png"],
   ] as const;
   for (const [category, filename] of settingsShots) {
     await settingsTabs.getByRole("button", { name: category, exact: true }).click();
@@ -80,11 +82,14 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
   }
   await panel.setViewportSize({ width: 360, height: 820 });
   await panel.emulateMedia({ colorScheme: "dark" });
-  await settingsTabs.getByRole("button", { name: "模型", exact: true }).click();
+  await settingsTabs.getByRole("button", { name: "模型与接口", exact: true }).click();
   await panel.screenshot({ path: resolve(captureDir, "C-settings-dark-360.png") });
   await panel.emulateMedia({ colorScheme: "light" });
   await panel.setViewportSize({ width: 400, height: 820 });
-  await panel.getByRole("button", { name: "返回对话" }).click();
+  await panel.getByRole("button", { name: "返回工作台" }).click();
+  const confirmClose = panel.getByRole("alertdialog", { name: "确认关闭设置" });
+  if (await confirmClose.isVisible())
+    await confirmClose.getByRole("button", { name: "确认关闭", exact: true }).click();
 
   const takeInput = panel.getByRole("button", { name: "在侧栏输入" });
   if (await takeInput.isVisible().catch(() => false)) await takeInput.click();
