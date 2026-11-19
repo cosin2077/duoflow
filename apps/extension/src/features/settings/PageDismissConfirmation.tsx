@@ -5,12 +5,16 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 export function PageDismissConfirmation({
   onCancel,
   onConfirm,
+  trigger,
 }: {
   onCancel(): void;
   onConfirm(): void;
+  trigger: HTMLButtonElement;
 }) {
   const root = useUiRoot();
-  const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-page-dismiss-cancel]");
+  const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-page-dismiss-cancel]", {
+    trigger,
+  });
   return createPortal(
     <div className="wa-settings-close-backdrop" role="presentation">
       <div

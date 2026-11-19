@@ -413,7 +413,9 @@ test("centers the starter-template dialog over the full page viewport", async ({
   await expect(dialog).toHaveCount(0);
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
   await extension.page.reload();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const pageChat = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
+  if (!(await pageChat.isVisible()))
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
   await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
   const cancelDialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });

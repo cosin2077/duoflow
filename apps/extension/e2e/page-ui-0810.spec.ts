@@ -52,6 +52,27 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
   }
 });
 
+test("keeps the page-only hide action available by keyboard in the expanded header", async ({
+  extension,
+}, testInfo) => {
+  const page = extension.page;
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: "最大化对话面板" }).click();
+  const menu = page.getByRole("button", { name: "更多页面操作", exact: true });
+  await menu.focus();
+  await menu.press("ArrowDown");
+  const hide = page.getByRole("menuitem", { name: "关闭本页 Web Assist", exact: true });
+  await expect(hide).toBeFocused();
+  await hide.press("Enter");
+  const dialog = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
+  await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("page-hide-confirmation-wide.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toBeFocused();
+});
+
 test("snaps the native FAB, preserves position, supports keyboard tools and stays within narrow viewports", async ({
   extension,
 }, testInfo) => {

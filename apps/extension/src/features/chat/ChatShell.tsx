@@ -115,7 +115,7 @@ export interface ChatShellProps {
   onOpenSettings?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
   onManageStarterTemplates?: (() => void) | undefined;
-  onDismissPage?: (() => void) | undefined;
+  onDismissPage?: ((trigger: HTMLButtonElement) => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
   extensionPaused?: boolean | undefined;
@@ -719,8 +719,15 @@ export function ChatShell({
       <Plus strokeWidth={1.8} size={17} aria-hidden="true" />
     </SidePanelButton>
   );
+  const pageActionTrigger = useRef<HTMLButtonElement>(null);
   const dismissPageAction = onDismissPage ? (
-    <button type="button" aria-label="关闭本页 Web Assist" onClick={onDismissPage}>
+    <button
+      type="button"
+      aria-label="关闭本页 Web Assist"
+      onClick={() => {
+        if (pageActionTrigger.current) onDismissPage(pageActionTrigger.current);
+      }}
+    >
       <WebAssistIcon name="x" aria-hidden="true" />
       关闭本页 Web Assist
     </button>
@@ -814,7 +821,12 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu label="更多对话操作" compact={sidepanel} inline={!sidepanel && expandedHeader}>
+      <ActionMenu
+        label="更多对话操作"
+        compact={sidepanel}
+        inline={!sidepanel && expandedHeader}
+        triggerRef={!sidepanel && !expandedHeader ? pageActionTrigger : undefined}
+      >
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
@@ -964,7 +976,9 @@ export function ChatShell({
         {!sidepanel && !expandedHeader ? dismissPageAction : null}
       </ActionMenu>
       {!sidepanel && expandedHeader && dismissPageAction ? (
-        <ActionMenu label="更多页面操作">{dismissPageAction}</ActionMenu>
+        <ActionMenu label="更多页面操作" triggerRef={pageActionTrigger}>
+          {dismissPageAction}
+        </ActionMenu>
       ) : null}
       {!sidepanel && onSwitchToMiniHud ? (
         <button
