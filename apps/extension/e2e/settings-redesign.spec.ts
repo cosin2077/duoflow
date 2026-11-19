@@ -42,6 +42,16 @@ test("quick settings groups stay readable at narrow widths in both themes", asyn
         await expect(
           header.getByRole("button", { name: "在新标签页打开完整设置" }),
         ).toBeInViewport();
+        if (section === "quick-chat") {
+          const help = group.getByRole("button", { name: "压缩后的历史显示说明" });
+          const helpBox = await help.boundingBox();
+          const labelBox = await group.locator('label[for="wa-history-display"]').boundingBox();
+          if (!helpBox || !labelBox) throw new Error("Missing history preference help");
+          expect(
+            Math.abs(helpBox.y + helpBox.height / 2 - labelBox.y - labelBox.height / 2),
+          ).toBeLessThanOrEqual(1);
+          expect(helpBox.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width);
+        }
         if (width === 360)
           await side.screenshot({ path: testInfo.outputPath(`${section}-${scheme}-360.png`) });
       }
