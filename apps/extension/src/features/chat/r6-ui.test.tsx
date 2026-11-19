@@ -301,13 +301,22 @@ describe("R6 compression acceptance 9", () => {
         updatedAt: 1,
       });
     const { rerender } = render(<ContextSummaryCard message={make(true)} />);
-    expect(document.querySelector("details")).not.toHaveAttribute("open");
+    const toggle = screen.getByRole("button", { name: "展开较早对话摘要" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("24 条消息 · 约 1.6k tokens")).toBeInTheDocument();
     expect(screen.getByText(/已彻底压缩 24 条 · 节省 3.2k tokens/u)).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByText("较早对话摘要"));
+    await userEvent.setup().click(toggle);
     expect(screen.queryByText("four")).toBeNull();
-    await userEvent.setup().click(screen.getByText("展开全部 4 节"));
+    const expandAll = screen.getByRole("button", { name: "展开全部 4 节" });
+    expect(expandAll).toHaveAttribute("aria-expanded", "false");
+    await userEvent.setup().click(expandAll);
     expect(screen.getByText("four")).toBeVisible();
+    const collapseAll = screen.getByRole("button", { name: "收起全部" });
+    expect(collapseAll).toHaveAttribute("aria-expanded", "true");
+    await userEvent.setup().click(collapseAll);
+    expect(screen.queryByText("four")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "收起较早对话摘要" }));
+    expect(screen.queryByText("展开全部 4 节")).toBeNull();
     rerender(<ContextSummaryCard message={make(false)} />);
     expect(screen.getByText("24 条消息")).toBeInTheDocument();
     expect(screen.getByText("已彻底压缩 24 条")).toBeInTheDocument();

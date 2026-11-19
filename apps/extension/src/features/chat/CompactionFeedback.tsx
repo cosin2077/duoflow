@@ -1,6 +1,6 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 import { Check, ChevronDown, CircleX, Layers, LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Toast } from "../notifications/page-toasts";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -140,7 +140,14 @@ function formatTokens(tokens: number): string {
 }
 
 export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
+  const [expanded, setExpanded] = useState(false);
+  // A 41-section summary is thousands of pixels tall inside a 360px side panel. Expanding it with
+  // the native <details> toggle pushed its own header — the only control that collapses it again —
+  // far out of view, so the card read as "expanded and stuck". The header is now a real button in
+  // a fixed position above a height-capped, independently scrollable body, so collapsing is always
+  // one click away no matter how long the summary is.
   const [all, setAll] = useState(false);
+  const bodyId = useId();
   const boundary = message.contextSummary;
   if (!boundary) return null;
   const hasTokens = boundary.sourceTokens !== undefined && boundary.summaryTokens !== undefined;
@@ -150,8 +157,15 @@ export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
   const sections = message.content.match(/^#{1,6}\s/gmu)?.length ?? points.length;
   return (
     <>
-      <details className="wa-context-summary-card">
-        <summary>
+      <div className={`wa-context-summary-card${expanded ? " is-expanded" : ""}`}>
+        <button
+          type="button"
+          className="wa-summary-toggle"
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          aria-label={expanded ? "收起较早对话摘要" : "展开较早对话摘要"}
+          onClick={() => setExpanded((open) => !open)}
+        >
           <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
           <strong>较早对话摘要</strong>
           <span className="wa-summary-meta">
@@ -159,16 +173,18 @@ export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
             {hasTokens ? ` · 约 ${formatTokens(boundary.summaryTokens ?? 0)} tokens` : ""}
           </span>
           <ChevronDown className="wa-summary-chevron" size={14} aria-hidden="true" />
-        </summary>
-        <div className="wa-summary-body">
-          <SafeMarkdown>{all ? message.content : points.slice(0, 3).join("\n\n")}</SafeMarkdown>
-          {!all && points.length > 3 ? (
-            <button type="button" onClick={() => setAll(true)}>
-              展开全部 {sections} 节
-            </button>
-          ) : null}
-        </div>
-      </details>
+        </button>
+        {expanded ? (
+          <div className="wa-summary-body" id={bodyId}>
+            <SafeMarkdown>{all ? message.content : points.slice(0, 3).join("\n\n")}</SafeMarkdown>
+            {points.length > 3 ? (
+              <button type="button" aria-expanded={all} onClick={() => setAll((every) => !every)}>
+                {all ? "收起全部" : `展开全部 ${sections} 节`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       <div className="wa-sysline is-success" role="status">
         <span>
           <Check size={14} aria-hidden="true" />已{boundary.mode === "super" ? "彻底" : ""}压缩{" "}

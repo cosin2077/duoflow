@@ -2478,20 +2478,24 @@
   background: var(--wa-paper-muted);
   overflow: hidden;
 }
-.wa-context-summary-card > summary {
+/* The header is a real button, not a <summary>: a 41-section summary used to expand to ~4300px in
+   a 360px panel, pushing the only control that collapses it out of view. */
+.wa-summary-toggle {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 8px;
   height: 36px;
   padding: 0 8px 0 12px;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
   font-size: var(--wa-font-sm);
+  text-align: left;
   cursor: pointer;
-  list-style: none;
 }
-.wa-context-summary-card > summary::-webkit-details-marker {
-  display: none;
-}
-.wa-context-summary-card > summary > svg {
+.wa-summary-toggle > svg {
   color: var(--wa-ink-soft);
   flex: none;
 }
@@ -2508,13 +2512,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wa-context-summary-card > summary .wa-summary-chevron {
+.wa-summary-toggle .wa-summary-chevron {
   color: var(--wa-ink-faint);
+  transition: transform var(--wa-dur-fast) var(--wa-ease-out);
 }
-.wa-context-summary-card[open] .wa-summary-chevron {
+.wa-context-summary-card.is-expanded .wa-summary-chevron {
   transform: rotate(180deg);
 }
 .wa-summary-body {
+  /* Cap the expanded body and scroll it on its own, so the header stays pinned at the card top
+     and the collapse control never leaves the viewport. */
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-top: 1px solid var(--wa-line-subtle);
   padding: 8px 12px 10px;
   font-size: var(--wa-font-xs);
