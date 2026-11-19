@@ -1855,10 +1855,9 @@
 .wa-chat-composer-slot {
   padding: 8px 12px 12px;
 }
-/* Keep the scroll boundary visible above the fixed composer without boxing in the welcome view. */
-.wa-chat-shell > .wa-message-scroll-wrap:has(.wa-message) {
-  border-bottom: 1px solid var(--wa-line-strong);
-}
+/* No divider between transcript and composer: the composer card already reads as its own
+   surface. The side panel only keeps a raised backdrop so the card does not sit on the
+   transcript's paper. */
 .wa-chat-shell.is-sidepanel:has(> .wa-message-scroll-wrap .wa-message) > .wa-chat-composer-slot {
   background: var(--wa-paper-raised);
 }
