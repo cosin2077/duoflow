@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { findActiveProvider } from "../../src/features/settings/model";
 import { chromeSettingsSource } from "../../src/features/settings/source";
+import { chromeExtensionSource } from "../../src/features/shell/source";
 import { ModelSetupCard } from "./ModelSetupCard";
 
 const exampleTasks = [
@@ -26,19 +27,26 @@ export function WelcomeApp() {
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [copied, setCopied] = useState<number>();
   const [sidebarError, setSidebarError] = useState<string>();
+  const [settingsError, setSettingsError] = useState(false);
 
   useEffect(() => {
     let active = true;
+    let receivedUpdate = false;
+    const unsubscribe = chromeSettingsSource.subscribe?.((settings) => {
+      receivedUpdate = true;
+      setProviderConfigured(Boolean(findActiveProvider(settings)));
+    });
     void chromeSettingsSource
       .load()
       .then((settings) => {
-        if (active) setProviderConfigured(Boolean(findActiveProvider(settings)));
+        if (active && !receivedUpdate) setProviderConfigured(Boolean(findActiveProvider(settings)));
       })
       .catch(() => {
-        if (active) setProviderConfigured(false);
+        if (active && !receivedUpdate) setProviderConfigured(false);
       });
     return () => {
       active = false;
+      unsubscribe?.();
     };
   }, []);
 
@@ -94,10 +102,7 @@ export function WelcomeApp() {
         </button>
       </header>
 
-      <ModelSetupCard
-        providerConfigured={providerConfigured}
-        onConfigured={() => setProviderConfigured(true)}
-      />
+      <ModelSetupCard providerConfigured={providerConfigured} />
 
       <section className="wa-welcome-card">
         <h2>2 · 三个可以立刻试的任务</h2>
@@ -130,10 +135,14 @@ export function WelcomeApp() {
         <button
           type="button"
           className="wa-welcome-quiet"
-          onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })}
+          onClick={() => {
+            setSettingsError(false);
+            void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+          }}
         >
           打开完整设置
         </button>
+        {settingsError ? <p role="alert">无法打开设置，请重试。</p> : null}
       </footer>
     </main>
   );

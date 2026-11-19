@@ -107,22 +107,14 @@ test("persists templates and Mini HUD layout with opacity controls removed in an
   );
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   delete providerServer.agentResponder;
-  await panel.getByRole("button", { name: "打开设置", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "页面设置" });
-  check();
-  // Panel opacity was retired; the same-page settings must no longer offer it.
-  await expect(settings.getByRole("slider", { name: "面板不透明度" })).toHaveCount(0);
   await expect(page.locator(".wa-page-panel")).toHaveCSS("opacity", "1");
-  await page.screenshot({ path: testInfo.outputPath("settings-no-opacity.png") });
-  check();
-  await settings.getByRole("button", { name: "迷你助手", exact: true }).click();
+  await page.getByRole("button", { name: "最小化为迷你条" }).click();
   await expect
     .poll(
       async () =>
         (await extension.rpc<{ agent: { uiMode: string } }>("settings.get", {})).agent.uiMode,
     )
     .toBe("mini");
-  await settings.getByRole("button", { name: "关闭", exact: true }).click();
   const handle = page.getByRole("button", { name: "拖动迷你助手" });
   await expect(handle).toBeVisible();
   await expect(page.locator(".mini-answer")).toBeVisible();

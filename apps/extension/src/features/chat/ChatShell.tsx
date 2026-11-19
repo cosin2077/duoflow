@@ -113,6 +113,8 @@ export interface ChatShellProps {
     | ((templates: import("@web-assist/contracts").StarterTemplate[]) => Promise<void>)
     | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onConnectModel?: (() => void) | undefined;
+  onDismissPage?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
   extensionPaused?: boolean | undefined;
@@ -412,6 +414,8 @@ export function ChatShell({
   runtimeTasks = [],
   onDisableRuntimeTask,
   onOpenSettings,
+  onConnectModel,
+  onDismissPage,
   onOpenTasks,
   onOpenPageSource,
   extensionPaused = false,
@@ -618,7 +622,7 @@ export function ChatShell({
   const sendStarterPrompt = (prompt: string) => {
     if (editorDisabled) return;
     if (providerNotConfigured || routeEmptyChipsToSettings) {
-      onOpenSettings?.();
+      (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
       return;
     }
     showActionNotice(undefined);
@@ -713,6 +717,13 @@ export function ChatShell({
       <Plus strokeWidth={1.8} size={17} aria-hidden="true" />
     </SidePanelButton>
   );
+  const dismissPageAction = onDismissPage ? (
+    <button type="button" aria-label="关闭本页 Web Assist" onClick={onDismissPage}>
+      <WebAssistIcon name="x" aria-hidden="true" />
+      关闭本页 Web Assist
+    </button>
+  ) : null;
+
   const headerActions = (
     <div className="wa-header-actions">
       {!sidepanel && transferLabel && onTransferElsewhere ? (
@@ -801,11 +812,7 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu
-        label="更多对话操作"
-        compact={sidepanel}
-        inline={!sidepanel && expandedHeader}
-      >
+      <ActionMenu label="更多对话操作" compact={sidepanel} inline={!sidepanel && expandedHeader}>
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
@@ -952,7 +959,11 @@ export function ChatShell({
             <WebAssistIcon name="settings" aria-hidden="true" />
           </button>
         ) : null}
+        {!sidepanel && !expandedHeader ? dismissPageAction : null}
       </ActionMenu>
+      {!sidepanel && expandedHeader && dismissPageAction ? (
+        <ActionMenu label="更多页面操作">{dismissPageAction}</ActionMenu>
+      ) : null}
       {!sidepanel && onSwitchToMiniHud ? (
         <button
           type="button"
@@ -1182,6 +1193,7 @@ export function ChatShell({
           : {})}
         activity={effectiveActivity}
         onOpenSettings={onOpenSettings}
+        onConnectModel={onConnectModel}
         editStarterTemplatesInSettings={sidepanel}
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}

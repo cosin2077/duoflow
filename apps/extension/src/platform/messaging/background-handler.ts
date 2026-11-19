@@ -31,8 +31,9 @@ export interface BackgroundMessageHandlerDependencies {
   ): Promise<unknown> | undefined;
   openSettings(
     tabId: number | undefined,
-    focus?: "custom-tools" | "trajectory",
+    focus?: OptionsFocus,
     conversationId?: string,
+    siteScope?: true,
   ): Promise<void>;
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
@@ -66,10 +67,23 @@ export interface BackgroundMessageHandlerDependencies {
   fallback(message: unknown): Promise<unknown>;
 }
 
+const OptionsFocusSchema = z.enum([
+  "model",
+  "agent",
+  "commands",
+  "general",
+  "page-source",
+  "custom-tools",
+  "trajectory",
+]);
+
+export type OptionsFocus = z.infer<typeof OptionsFocusSchema>;
+
 const OpenSettingsSchema = z
   .object({
     view: z.literal("settings"),
-    focus: z.enum(["custom-tools", "trajectory"]).optional(),
+    focus: OptionsFocusSchema.optional(),
+    siteScope: z.literal(true).optional(),
     conversationId: z.string().min(1).max(200).optional(),
   })
   .strict()
@@ -142,6 +156,14 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
       const parsed = OpenSettingsSchema.safeParse(request.params);
       if (!parsed.success) {
         return failure(request, "INVALID_MESSAGE", "Invalid extension surface request");
+      }
+      if (parsed.data.siteScope) {
+        if (!dependencies.isTrusted(sender, dependencies.extensionId)) {
+          return failure(request, "PERMISSION_DENIED", "Site settings require an extension page");
+        }
+        return dependencies
+          .openSettings(sender.tab?.id, parsed.data.focus, parsed.data.conversationId, true)
+          .then(() => success(request, { opened: true }));
       }
       const opening =
         parsed.data.conversationId === undefined

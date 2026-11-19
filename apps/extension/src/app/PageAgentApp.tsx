@@ -148,8 +148,8 @@ import {
 import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../features/runtime/source";
 import { chromeServerSource } from "../features/server/source";
+import { PageDismissConfirmation } from "../features/settings/PageDismissConfirmation";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
-import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import { chromeTrajectorySource, type TrajectorySource } from "../features/trajectory/source";
 import { RpcClientError } from "../platform/messaging/client";
@@ -780,8 +780,7 @@ export function PageAgentApp({
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
   >(() => new Map());
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsTrigger = useRef<HTMLElement | null>(null);
+  const [pageDismissOpen, setPageDismissOpen] = useState(false);
   const [pageUrl, setPageUrl] = useState(() => location.href);
   const [miniDraft, setMiniDraft] = useState("");
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
@@ -2714,7 +2713,7 @@ export function PageAgentApp({
         !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
         Boolean(
-          settingsOpen ||
+          pageDismissOpen ||
             editingAnnotation ||
             editingPageAnnotation ||
             translationCard ||
@@ -2764,7 +2763,7 @@ export function PageAgentApp({
     holdToExplainEnabled,
     inlineAgent,
     openExplanationForHoldSelection,
-    settingsOpen,
+    pageDismissOpen,
     shortcuts.hostSelectionBySite,
     translationCard,
     pageUiState,
@@ -2908,26 +2907,22 @@ export function PageAgentApp({
     },
     [],
   );
-  const openSettings = useCallback(
-    (suppressFailureToast = false) => {
+  const openOptions = useCallback(
+    (focus?: "model" | "custom-tools", suppressFailureToast = false) => {
       if (pageUiState.snapshot()) return;
-      if (publicSettingsSource !== undefined) {
-        const activeElement = deepActiveElement(document);
-        settingsTrigger.current = activeElement instanceof HTMLElement ? activeElement : null;
-        setSettingsOpen(true);
-        return;
-      }
-      const operation = browserExtensionSource?.openSettings();
-      if (operation === undefined) {
+      const reportFailure = () => {
         if (!suppressFailureToast) pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
-        return;
-      }
-      void operation.catch(() => {
-        if (!suppressFailureToast) pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
-      });
+      };
+      const operation = focus
+        ? browserExtensionSource?.openSettings({ focus })
+        : browserExtensionSource?.openSettings();
+      if (operation) void operation.catch(reportFailure);
+      else reportFailure();
     },
-    [browserExtensionSource, publicSettingsSource, pushPageToast, pageUiState],
+    [browserExtensionSource, pushPageToast, pageUiState],
   );
+  const openSettings = useCallback(() => openOptions(), [openOptions]);
+  const openModelSettings = useCallback(() => openOptions("model"), [openOptions]);
   const openCustomTools = useCallback(() => {
     const operation = browserExtensionSource?.openCustomTools?.();
     if (operation === undefined) {
@@ -2974,7 +2969,7 @@ export function PageAgentApp({
       setAgentError(undefined);
       if (providerConfigured === false) {
         setAgentError(CONFIGURATION_ERROR);
-        openSettings(true);
+        openOptions("model", true);
         return false;
       }
       const environment = {
@@ -3023,7 +3018,7 @@ export function PageAgentApp({
         if (/no active provider|配置.*模型/i.test(message)) {
           setProviderConfigured(false);
           setAgentError(CONFIGURATION_ERROR);
-          openSettings(true);
+          openOptions("model", true);
         } else {
           setAgentError(visibleError(error, START_ERROR));
         }
@@ -3034,7 +3029,7 @@ export function PageAgentApp({
       addLocalUserMessage,
       browserAgentSource,
       draftController,
-      openSettings,
+      openOptions,
       providerConfigured,
       pushPageToast,
       selectSnapshot,
@@ -3294,7 +3289,7 @@ export function PageAgentApp({
       if (providerConfigured === false) {
         operationMarker?.clear();
         setAgentError(CONFIGURATION_ERROR);
-        openSettings(true);
+        openOptions("model", true);
         return false;
       }
       if (current.session && activeRunStatuses.has(current.session.run.status)) {
@@ -3406,7 +3401,7 @@ export function PageAgentApp({
         .finally(() => operationMarker?.clear());
       return true;
     },
-    [browserAgentSource, draftController, openSettings, providerConfigured, source, upsertSnapshot],
+    [browserAgentSource, draftController, openOptions, providerConfigured, source, upsertSnapshot],
   );
   const retryTranslation = useCallback(
     (current: TranslationCardState) => {
@@ -4424,6 +4419,7 @@ export function PageAgentApp({
           onMaximizePanel={() => changeUiMode("full")}
           onExpandForApproval={expandForApproval}
           onOpenSettings={openSettings}
+          onConnectModel={openModelSettings}
         />
       ) : null}
       {(uiMode === "full" || expandedForApproval) && (open || closing) && panelMaximized ? (
@@ -4793,6 +4789,8 @@ export function PageAgentApp({
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法停用定时任务")));
             }}
             onOpenSettings={openSettings}
+            onConnectModel={openModelSettings}
+            onDismissPage={() => setPageDismissOpen(true)}
             onCompact={
               session && browserAgentSource
                 ? (mode = "normal") => {
@@ -5818,18 +5816,12 @@ export function PageAgentApp({
           }
         />
       ) : null}
-      {settingsOpen && publicSettingsSource ? (
-        <SettingsShell
-          source={publicSettingsSource}
-          trigger={settingsTrigger.current}
-          onClose={() => {
-            setSettingsOpen(false);
-            settingsTrigger.current = null;
-          }}
-          onOpenTrustedSettings={() => browserExtensionSource?.openSettings()}
-          onDismissPage={() => {
+      {pageDismissOpen ? (
+        <PageDismissConfirmation
+          onCancel={() => setPageDismissOpen(false)}
+          onConfirm={() => {
             pageUiState.dismiss();
-            setSettingsOpen(false);
+            setPageDismissOpen(false);
             setExpandedForApproval(false);
             setOpen(false);
             selectionRef.current = undefined;

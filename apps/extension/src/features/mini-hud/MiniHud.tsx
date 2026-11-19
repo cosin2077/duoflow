@@ -76,6 +76,7 @@ export interface MiniHudProps {
   onMaximizePanel?: (() => void) | undefined;
   onExpandForApproval?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onConnectModel?: (() => void) | undefined;
 }
 
 export function MiniHud({
@@ -99,6 +100,7 @@ export function MiniHud({
   onMaximizePanel,
   onExpandForApproval,
   onOpenSettings,
+  onConnectModel = onOpenSettings,
 }: MiniHudProps) {
   // R8 #7: 审批等待时强制展开答案卡，普通折叠操作不影响保存的偏好。
   const forceExpanded = approvalPending;
@@ -619,7 +621,7 @@ export function MiniHud({
           <span className="mini-toolbar-spacer" />
           <span className="mini-multiline-hint">Shift+Enter 换行</span>
           {providerNotConfigured ? (
-            <button type="button" className="mini-connect" onClick={() => onOpenSettings?.()}>
+            <button type="button" className="mini-connect" onClick={onConnectModel}>
               {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}

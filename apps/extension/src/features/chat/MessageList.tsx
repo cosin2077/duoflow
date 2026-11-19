@@ -396,6 +396,7 @@ export interface MessageListProps {
   starterTemplates?: readonly StarterTemplate[] | undefined;
   onSaveStarterTemplates?: ((templates: StarterTemplate[]) => Promise<void>) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onConnectModel?: (() => void) | undefined;
   editStarterTemplatesInSettings?: boolean;
   /** 未配置时快捷项改为打开设置而不是直接发送。 */
   providerNotConfigured?: boolean | undefined;
@@ -427,6 +428,7 @@ export function MessageList({
   starterTemplates = DEFAULT_STARTER_TEMPLATES,
   onSaveStarterTemplates,
   onOpenSettings,
+  onConnectModel = onOpenSettings,
   editStarterTemplatesInSettings = false,
   providerNotConfigured,
   followRequest,
@@ -761,8 +763,8 @@ export function MessageList({
               <div className="wa-provider-connect" role="status">
                 <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
                 <span>{PROVIDER_ONBOARDING_HINT}</span>
-                {onOpenSettings ? (
-                  <button type="button" onClick={onOpenSettings}>
+                {onConnectModel ? (
+                  <button type="button" onClick={onConnectModel}>
                     {PROVIDER_ONBOARDING_ACTION}
                   </button>
                 ) : null}

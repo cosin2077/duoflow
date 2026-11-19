@@ -164,6 +164,36 @@ describe("background runtime message handler", () => {
     expect(deps.openSettings).toHaveBeenCalledTimes(1);
   });
 
+  it("opens Options at model setup from Page Chat", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    await expect(
+      handle(request("extension.open", { view: "settings", focus: "model" }), {
+        tab: { id: 8 },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { opened: true } });
+    expect(deps.openSettings).toHaveBeenCalledWith(8, "model");
+  });
+
+  it("allows only extension pages to open site-scoped settings", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const message = request("extension.open", {
+      view: "settings",
+      focus: "model",
+      siteScope: true,
+    });
+    deps.isTrusted.mockReturnValueOnce(false);
+    await expect(handle(message, { tab: { id: 8 } })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(deps.openSettings).not.toHaveBeenCalled();
+
+    await expect(handle(message, {})).resolves.toMatchObject({ ok: true });
+    expect(deps.openSettings).toHaveBeenCalledExactlyOnceWith(undefined, "model", undefined, true);
+  });
+
   it("opens trajectory settings with a bounded conversation filter", async () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);

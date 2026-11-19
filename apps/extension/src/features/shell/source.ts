@@ -7,6 +7,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 
+import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 
 const ReadinessSchema = z
@@ -38,7 +39,11 @@ export type ExtensionReadiness = z.infer<typeof ReadinessSchema>;
 
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
-  openSettings(options?: { focus?: "trajectory"; conversationId?: string }): Promise<void>;
+  openSettings(options?: {
+    focus?: OptionsFocus;
+    conversationId?: string;
+    siteScope?: true;
+  }): Promise<void>;
   openCustomTools?(): Promise<void>;
   openUrl?(url: string): Promise<void>;
   savePageLayout?(settings: PageLayoutSettings): Promise<void>;
@@ -53,6 +58,7 @@ export const chromeExtensionSource: ExtensionSource = {
     await createChromeRpcClient().call("extension.open", {
       view: "settings",
       ...(options?.focus === undefined ? {} : { focus: options.focus }),
+      ...(options?.siteScope ? { siteScope: true } : {}),
       ...(options?.conversationId === undefined ? {} : { conversationId: options.conversationId }),
     });
   },

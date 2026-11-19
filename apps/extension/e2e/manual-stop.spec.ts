@@ -17,11 +17,7 @@ for (const mode of ["full", "mini"] as const) {
     await extension.configureProvider(providerServer.primaryUrl);
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
     if (mode === "mini") {
-      await page.getByRole("button", { name: "更多对话操作" }).click();
-      await page.getByRole("menuitem", { name: "打开设置" }).click();
-      const settings = page.getByRole("dialog", { name: "页面设置" });
-      await settings.getByRole("button", { name: "迷你助手", exact: true }).click();
-      await settings.getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("button", { name: "最小化为迷你条" }).click();
       await expect(page.getByRole("button", { name: "拖动迷你助手" })).toBeVisible();
     }
 

@@ -26,7 +26,6 @@ import { createMemoryConversationDraftSource } from "../features/chat/draft-sour
 import * as sidePanelNotifications from "../features/notifications/sidepanel-notifications";
 import type { ResearchSource } from "../features/research/source";
 import {
-  applyPublicSettingsSnapshotPatch,
   PublicSettingsSnapshotSchema,
   type PublicSettingsSource,
 } from "../features/settings/public";
@@ -828,7 +827,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource: PublicSettingsSource = {
       load: vi.fn(async () => publicSettingsSnapshot()),
       patch: vi.fn(async () => publicSettingsSnapshot()),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => extensionReadiness()),
@@ -849,8 +847,8 @@ describe("PageAgentApp agent workflow", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: /打开 Web Assist/u }));
-    await user.click(screen.getByRole("button", { name: "打开设置" }));
-    await user.click(await screen.findByRole("button", { name: "关闭本页 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(await screen.findByRole("menuitem", { name: "关闭本页 Web Assist" }));
     await user.click(screen.getByRole("button", { name: "确认关闭本页" }));
     await waitFor(() =>
       expect(view.container.querySelector(".wa-page-root")).toHaveAttribute("hidden"),
@@ -4563,35 +4561,20 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByText("无法打开设置，请重新加载扩展后重试")).toBeInTheDocument();
   });
 
-  it("opens same-page public settings, saves a field, and closes through Escape", async () => {
-    let current = publicSettingsSnapshot();
-    const settingsSource: PublicSettingsSource = {
-      load: vi.fn(async () => current),
-      patch: vi.fn(async (patch) => {
-        current = applyPublicSettingsSnapshotPatch(current, patch);
-        return current;
-      }),
-      openTrustedSettings: vi.fn(async () => undefined),
-    };
+  it("routes Page Chat settings and model onboarding directly to Options", async () => {
     const extensionSource = {
-      readiness: vi.fn(async () => extensionReadiness()),
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), providerConfigured: false })),
       openSettings: vi.fn(async () => undefined),
     };
     const user = userEvent.setup();
-    render(<PageAgentApp settingsSource={settingsSource} extensionSource={extensionSource} />);
+    render(<PageAgentApp extensionSource={extensionSource} />);
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     await user.click(screen.getByRole("button", { name: "打开设置" }));
-    const dialog = await screen.findByRole("dialog", { name: "页面设置" });
-    expect(settingsSource.load).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));
-    await waitFor(() =>
-      expect(settingsSource.patch).toHaveBeenCalledWith({ capabilities: { showUsageStats: true } }),
-    );
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "页面设置" })).toBeNull());
-    expect(extensionSource.openSettings).not.toHaveBeenCalled();
+    expect(extensionSource.openSettings).toHaveBeenNthCalledWith(1);
+    await user.click(await screen.findByRole("button", { name: "连接模型" }));
+    expect(extensionSource.openSettings).toHaveBeenNthCalledWith(2, { focus: "model" });
+    expect(screen.queryByRole("dialog", { name: "页面设置" })).toBeNull();
   });
 
   it("wires persisted activity, conversation bodies, every queue, and task actions", async () => {
@@ -4945,7 +4928,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn(async () => settingsSnapshot),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
@@ -4971,7 +4953,6 @@ describe("PageAgentApp agent workflow", () => {
         mode = "full";
         return settingsSnapshot;
       }),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
@@ -5006,7 +4987,6 @@ describe("PageAgentApp agent workflow", () => {
           return settingsSnapshot;
         },
       ),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({
@@ -5045,7 +5025,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn().mockReturnValueOnce(windowSave.promise).mockReturnValueOnce(maxSave.promise),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
@@ -5086,7 +5065,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn(async () => settingsSnapshot),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "full" as const })),
@@ -5136,7 +5114,6 @@ describe("PageAgentApp agent workflow", () => {
         mode = "full";
         return settingsSnapshot;
       }),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
@@ -5171,7 +5148,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn(async () => settingsSnapshot),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const paused = session("paused", ["等待审批"]);
     const pending = ToolCallSchema.parse({
@@ -5240,7 +5216,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn(async () => settingsSnapshot),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
@@ -5272,7 +5247,6 @@ describe("PageAgentApp agent workflow", () => {
           agent: { ...settingsSnapshot.agent, ...(patch.agent ?? {}) },
         });
       }),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({
@@ -5305,7 +5279,6 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
       patch: vi.fn(async () => settingsSnapshot),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({
@@ -5336,7 +5309,6 @@ describe("PageAgentApp agent workflow", () => {
         if (patch.agent?.miniHudOpen !== undefined) throw new Error("save failed");
         return settingsSnapshot;
       }),
-      openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
       readiness: vi.fn(async () => ({

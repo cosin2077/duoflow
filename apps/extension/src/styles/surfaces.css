@@ -1008,7 +1008,6 @@ input:focus-visible,
   background: var(--wa-settings-surface);
   box-shadow: var(--wa-shadow-sm);
 }
-.wa-settings-shell-density,
 .wa-settings-mode-fieldset {
   display: flex;
   flex-wrap: wrap;
@@ -1018,7 +1017,6 @@ input:focus-visible,
   padding: 0;
   margin: 0;
 }
-.wa-settings-shell-density legend,
 .wa-settings-mode-fieldset legend {
   width: 100%;
   margin-bottom: var(--wa-xs);
@@ -1026,7 +1024,6 @@ input:focus-visible,
   font-size: var(--wa-font-xs);
   font-weight: 600;
 }
-.wa-settings-shell-density label,
 .wa-settings-mode-fieldset label {
   display: inline-flex;
   align-items: center;
@@ -1042,19 +1039,16 @@ input:focus-visible,
   user-select: none;
   transition: all 0.15s ease;
 }
-.wa-settings-shell-density label:hover,
 .wa-settings-mode-fieldset label:hover {
   border-color: var(--wa-settings-accent);
   background: var(--wa-settings-surface-soft);
 }
-.wa-settings-shell-density label:has(input:checked),
 .wa-settings-mode-fieldset label:has(input:checked) {
   border-color: var(--wa-settings-accent);
   background: var(--wa-settings-accent-soft);
   color: var(--wa-settings-accent);
   font-weight: 600;
 }
-.wa-settings-shell-density label input[type="radio"],
 .wa-settings-mode-fieldset label input[type="radio"] {
   accent-color: var(--wa-settings-accent);
   margin: 0;
@@ -5519,8 +5513,7 @@ body,
 .wa-settings-sidepanel .wa-set-body .is-error {
   color: var(--wa-error-ink);
 }
-.wa-settings-sidepanel .wa-set-seg,
-.wa-settings-sidepanel .wa-set-body .wa-settings-shell-density {
+.wa-settings-sidepanel .wa-set-seg {
   display: flex;
   height: 36px;
   min-height: 36px;
@@ -5532,8 +5525,7 @@ body,
   padding: 3px;
   background: var(--wa-fill);
 }
-.wa-settings-sidepanel .wa-set-seg > label,
-.wa-settings-sidepanel .wa-set-body .wa-settings-shell-density > label {
+.wa-settings-sidepanel .wa-set-seg > label {
   position: relative;
   display: flex;
   min-width: 0;
@@ -5549,8 +5541,7 @@ body,
   font: 400 var(--wa-font-sm) / 20px var(--wa-font-body);
   white-space: nowrap;
 }
-.wa-set-seg > label:has(:checked),
-.wa-settings-sidepanel .wa-set-body .wa-settings-shell-density > label:has(:checked) {
+.wa-set-seg > label:has(:checked) {
   background: var(--wa-surface);
   color: var(--wa-ink);
   font-weight: 600;

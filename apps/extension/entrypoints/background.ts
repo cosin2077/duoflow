@@ -3677,7 +3677,7 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     pagePluginRoute,
     pageSiteToolRoute,
-    openSettings: (_tabId, focus, conversationId) => {
+    openSettings: async (_tabId, focus, conversationId, siteScope) => {
       const query = new URLSearchParams();
       if (focus !== undefined) {
         query.set("focus", focus);
@@ -3685,9 +3685,13 @@ export default defineBackground(() => {
       if (focus === "trajectory" && conversationId !== undefined) {
         query.set("conversationId", conversationId);
       }
+      if (siteScope) {
+        const { siteOrigin } = await loadActiveSettingsContext(chrome.tabs);
+        if (siteOrigin) query.set("siteOrigin", siteOrigin);
+      }
       const qs = query.toString();
       const url = `${chrome.runtime.getURL("options.html")}${qs ? `?${qs}` : ""}`;
-      return chrome.tabs.create({ url, active: true }).then(() => undefined);
+      await chrome.tabs.create({ url, active: true });
     },
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
