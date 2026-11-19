@@ -554,7 +554,11 @@ describe("SettingsView", () => {
       const trajectory = screen.getByRole("searchbox", { name: "筛选执行轨迹" });
       expect(trajectory).toHaveValue("conversation_example");
       expect(trajectory.closest('[data-settings-section="trajectory"]')).toBeVisible();
-      expect(screen.getByRole("button", { name: "交互" })).toHaveAttribute("aria-current", "true");
+      expect(
+        within(screen.getByRole("navigation", { name: "设置分类" })).getByRole("button", {
+          name: "通用与数据管理",
+        }),
+      ).toHaveAttribute("aria-current", "true");
       expect(dialog).toBeInTheDocument();
       await waitFor(() => expect(trajectory).toHaveFocus());
 

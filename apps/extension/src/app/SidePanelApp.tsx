@@ -803,7 +803,6 @@ export function SidePanelApp({
 }) {
   const [intent, setIntent] = useState<SidePanelIntent>();
   const [requestedView, setRequestedView] = useState<ExtensionView>();
-  const [settingsFocus, setSettingsFocus] = useState<"model" | "page-source">("model");
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
@@ -925,7 +924,7 @@ export function SidePanelApp({
         extensionPaused={!extensionEnabled}
         onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
         renderSettings={(close) => (
-          <OptionsApp surface="sidepanel" focus={settingsFocus} onClose={close} />
+          <OptionsApp surface="sidepanel" settingsSource={settingsSource} onClose={close} />
         )}
         chat={
           typeof chrome === "undefined" && !chatProps ? undefined : (
@@ -935,10 +934,7 @@ export function SidePanelApp({
                 {...(chatRequest ? { request: chatRequest } : {})}
                 readinessRevision={readinessRevision}
                 onActivateChat={() => setRequestedView("chat")}
-                onOpenSettings={() => {
-                  setSettingsFocus("model");
-                  setRequestedView("settings");
-                }}
+                onOpenSettings={() => setRequestedView("settings")}
                 onOpenTasks={() => setRequestedView("runs")}
                 onOpenPageSource={() => setRequestedView("source")}
                 extensionPaused={!extensionEnabled}
@@ -965,8 +961,14 @@ export function SidePanelApp({
         source={
           <PageSourceView
             onOpenSettings={() => {
-              setSettingsFocus("page-source");
-              setRequestedView("settings");
+              const operation = extensionSource?.openSettings({
+                focus: "page-source",
+                siteScope: true,
+              });
+              const reportError = () =>
+                pushToast({ kind: "error", title: "无法打开页面源码设置，请重试" });
+              if (operation) void operation.catch(reportError);
+              else reportError();
             }}
           />
         }
