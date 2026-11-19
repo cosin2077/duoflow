@@ -32,6 +32,7 @@ async function openSettings(panel: Page) {
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
   await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+  await panel.getByRole("button", { name: "自动化通用", exact: true }).click();
 }
 
 async function settingsPanel(extension: ExtensionHarness) {
@@ -48,7 +49,7 @@ test("return to the workbench waits for storage and requires explicit confirmati
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await settingsPanel(extension);
-  await panel.getByRole("switch", { name: "显示高级选项" }).click();
+  await panel.getByRole("switch", { name: "使用 Mini HUD" }).click();
   await expect(panel.getByRole("status")).toHaveText("正在保存");
   await panel.getByRole("button", { name: "返回工作台" }).click();
   const dialog = panel.getByRole("alertdialog", { name: "确认关闭设置" });
@@ -62,11 +63,10 @@ test("return to the workbench waits for storage and requires explicit confirmati
   await confirm.click();
   await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeHidden();
   await openSettings(panel);
-  await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
+  await expect(panel.getByRole("switch", { name: "使用 Mini HUD" })).toBeChecked();
   expect(
-    (await extension.rpc<{ agent: { showAdvancedSettings: boolean } }>("settings.get", {})).agent
-      .showAdvancedSettings,
-  ).toBe(true);
+    (await extension.rpc<{ agent: { uiMode: string } }>("settings.get", {})).agent.uiMode,
+  ).toBe("mini");
 });
 
 test("a failed save cannot enable the return confirmation while another save is pending", async ({
@@ -76,9 +76,9 @@ test("a failed save cannot enable the return confirmation while another save is 
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await settingsPanel(extension);
   await panel.emulateMedia({ colorScheme: "dark" });
-  const advanced = panel.getByRole("switch", { name: "显示高级选项" });
-  await advanced.click();
-  await advanced.click();
+  const miniHud = panel.getByRole("switch", { name: "使用 Mini HUD" });
+  await miniHud.click();
+  await miniHud.click();
   await panel.getByRole("button", { name: "返回工作台" }).click();
   const dialog = panel.getByRole("alertdialog", { name: "确认关闭设置" });
   const confirm = dialog.getByRole("button", { name: "确认关闭", exact: true });

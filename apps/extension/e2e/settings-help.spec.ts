@@ -1,15 +1,17 @@
 import { expect, test } from "./fixtures/extension";
 
-test("search keys and hover explanations fit the side panel without shifting fields", async ({
+test("search keys and hover explanations fit narrow Options without shifting fields", async ({
   extension,
   providerServer,
 }, testInfo) => {
   test.setTimeout(120_000);
   await extension.configureProvider(providerServer.primaryUrl);
-  const panel = await extension.openExtensionPage("sidepanel.html");
-  await panel.getByRole("button", { name: "更多对话操作" }).click();
-  await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await panel.getByRole("switch", { name: "显示高级选项" }).click();
+  const panel = await extension.openExtensionPage("options.html");
+  await panel
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
+    .click();
+  await panel.getByRole("checkbox", { name: "显示高级选项" }).check();
   const group = panel.getByRole("region", { name: "联网搜索" });
   await group.getByRole("combobox", { name: "搜索服务" }).click();
   await panel.getByRole("option", { name: "AnySearch", exact: true }).click();
@@ -67,7 +69,7 @@ test("search keys and hover explanations fit the side panel without shifting fie
   // Exercise the delayed pointer-leave callback while keyboard focus remains inside Shadow DOM.
   await panel.waitForTimeout(180);
   await expect(panel.getByRole("tooltip")).toBeVisible();
-  const scroller = await panel.locator(".wa-set-scroll").boundingBox();
+  const scroller = await panel.locator(".wa-opt-scroll").boundingBox();
   if (!scroller) throw new Error("Settings scroll area is missing");
   await panel.mouse.move(scroller.x + 4, scroller.y + 4);
   await panel.mouse.wheel(0, 80);
