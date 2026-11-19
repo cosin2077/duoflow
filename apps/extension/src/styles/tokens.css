@@ -1855,12 +1855,9 @@
 .wa-chat-composer-slot {
   padding: 8px 12px 12px;
 }
-/* No divider between transcript and composer: the composer card already reads as its own
-   surface. The side panel only keeps a raised backdrop so the card does not sit on the
-   transcript's paper. */
-.wa-chat-shell.is-sidepanel:has(> .wa-message-scroll-wrap .wa-message) > .wa-chat-composer-slot {
-  background: var(--wa-paper-raised);
-}
+/* No divider and no separate backdrop between transcript and composer: the composer card is
+   already a raised surface, so the slot keeps the transcript's own paper. A full-width band in
+   a second colour only drew a fake section boundary across the panel. */
 .wa-composer {
   gap: 0;
   padding: 0;
@@ -2027,6 +2024,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* The status row is empty in idle: collapse it so the composer card sits on its own baseline.
+   `hidden` must win over the side panel's `display: block` override. */
+.wa-composer-hint[hidden] {
+  display: none;
 }
 @keyframes wa-composer-fade {
   from {

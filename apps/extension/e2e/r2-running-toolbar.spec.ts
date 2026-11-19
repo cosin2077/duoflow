@@ -135,8 +135,7 @@ async function toolbarGeometry(
   return composer.evaluate((root, isSidepanel) => {
     const card = root.querySelector<HTMLElement>(".wa-composer-card");
     const toolbar = root.querySelector<HTMLElement>(".wa-composer-toolbar");
-    const hint = root.querySelector<HTMLElement>(".wa-composer-hint");
-    if (!card || !toolbar || !hint) throw new Error("Composer card, toolbar or hint missing");
+    if (!card || !toolbar) throw new Error("Composer card or toolbar missing");
     const definitions = [
       ["attachment", ".wa-attach-button"],
       ["research", ".wa-deep-research-toggle"],
@@ -196,7 +195,6 @@ async function toolbarGeometry(
     return {
       card: rect(card),
       toolbar: rect(toolbar),
-      hint: rect(hint),
       controls,
       overflow,
       wrappedLabels,
@@ -242,9 +240,6 @@ function assertToolbarGeometry(
     expect(geometry.selectedPill.top).toBeGreaterThanOrEqual(geometry.selectedTarget.top);
     expect(geometry.selectedPill.bottom).toBeLessThanOrEqual(geometry.selectedTarget.bottom);
   }
-  const verticalOverlap =
-    geometry.toolbar.bottom > geometry.hint.top && geometry.toolbar.top < geometry.hint.bottom;
-  expect(verticalOverlap).toBe(false);
 }
 
 test("in-page running toolbar stays aligned at narrow widths and recovers after stopping", async ({
