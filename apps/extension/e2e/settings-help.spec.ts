@@ -12,9 +12,12 @@ test("search keys and hover explanations fit narrow Options without shifting fie
     .getByRole("button", { name: "模型与 API 引擎", exact: true })
     .click();
   await panel.getByRole("checkbox", { name: "显示高级选项" }).check();
-  const group = panel.getByRole("region", { name: "联网搜索" });
-  await group.getByRole("combobox", { name: "搜索服务" }).click();
-  await panel.getByRole("option", { name: "AnySearch", exact: true }).click();
+  const group = panel.getByRole("group", { name: "联网搜索" });
+  await group
+    .getByRole("radiogroup", { name: "搜索服务" })
+    .locator("label")
+    .filter({ hasText: "AnySearch" })
+    .click();
   const input = group.getByRole("textbox", { name: "搜索 API Key", exact: true });
   await input.fill("synthetic-key-a,synthetic-key-b");
   const feedback = group.locator(".wa-search-key-feedback");

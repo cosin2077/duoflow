@@ -2161,10 +2161,7 @@ describe("PageAgentApp agent workflow", () => {
     );
     await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
     await screen.findByText("旧回复");
-    await user.type(
-      screen.getByRole("combobox", { name: "给 Agent 的指令" }),
-      "/compact{Enter}",
-    );
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "/compact{Enter}");
     expect(await screen.findByText("压缩服务不可用")).toBeVisible();
     expect(await screen.findByRole("button", { name: "重试" })).toBeVisible();
     expect(screen.getByText("旧回复")).toBeVisible();
@@ -2187,16 +2184,11 @@ describe("PageAgentApp agent workflow", () => {
     );
     await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
     await screen.findByText("旧回复");
-    await user.type(
-      screen.getByRole("combobox", { name: "给 Agent 的指令" }),
-      "/compact{Enter}",
-    );
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "/compact{Enter}");
     await waitFor(() => expect(compact).toHaveBeenCalledOnce());
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
-    await user.click(
-      await screen.findByRole("menuitem", { name: "切换到 另一个任务" }),
-    );
+    await user.click(await screen.findByRole("menuitem", { name: "切换到 另一个任务" }));
     expect(await screen.findByText("已切换后的回复")).toBeVisible();
 
     await act(async () =>

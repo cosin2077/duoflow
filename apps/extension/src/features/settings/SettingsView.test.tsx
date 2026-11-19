@@ -548,7 +548,7 @@ describe("SettingsView", () => {
       "/options.html?focus=trajectory&conversationId=conversation_example",
     );
     try {
-      render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+      render(<OptionsAppComponent settingsSource={sourceFor(snapshot())} />);
 
       const dialog = await screen.findByRole("dialog", { name: "执行轨迹管理" });
       const trajectory = screen.getByRole("searchbox", { name: "筛选执行轨迹" });
@@ -664,7 +664,7 @@ describe("SettingsView", () => {
 
     await user.click(screen.getByRole("button", { name: "Agent 安全" }));
     expect(screen.getByRole("region", { name: "Agent 安全" })).toHaveTextContent("按需确认");
-    expect(screen.queryByRole("button", { name: "自动执行", exact: true })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^自动执行$/u })).toBeNull();
     await user.click(screen.getByRole("button", { name: "管理执行模式和工具权限" }));
     await waitFor(() => expect(openFullSettings).toHaveBeenCalledExactlyOnceWith("agent"));
     expect(settingsSource.saveAgent).not.toHaveBeenCalled();

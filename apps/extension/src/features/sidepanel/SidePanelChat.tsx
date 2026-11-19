@@ -40,8 +40,12 @@ import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
+import {
+  isOlderSnapshot,
+  mergeSnapshotIntoList,
+  mergeSnapshotLists,
+} from "../chat/session-snapshots";
 import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
-import { mergeSnapshotIntoList, mergeSnapshotLists } from "../chat/session-snapshots";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
@@ -505,6 +509,7 @@ export function SidePanelChat({
     if (!listed) return;
     setHistory((current) => mergeSnapshotLists(current, listed));
   }, [historySource]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates its in-flight history reads.
   useEffect(
     () => () => {
       historyReadVersion.current++;
@@ -542,7 +547,7 @@ export function SidePanelChat({
   const applySessionReceipt = (snapshot: AgentSessionSnapshot) => {
     const current = sessionRef.current;
     if (current?.run.id === snapshot.run.id) {
-      if (current.run.revision > snapshot.run.revision) return;
+      if (isOlderSnapshot(current, snapshot)) return;
       sessionRef.current = snapshot;
       setSession(snapshot);
     }
@@ -1693,9 +1698,7 @@ export function SidePanelChat({
                 const compacted = await source.compact(runId, mode);
                 // A late receipt must not switch the panel back to a task the user left.
                 if (sessionRef.current?.run.id !== runId) return;
-                sessionRef.current = compacted;
-                setSession(compacted);
-                replaceHistoryEntry(compacted);
+                applySessionReceipt(compacted);
               }
             : undefined
         }
@@ -1706,6 +1709,7 @@ export function SidePanelChat({
                 if (command.kind === "get") {
                   if (!source.getConversationModel) throw new Error("当前模型信息不可用");
                   const model = await source.getConversationModel(runId);
+                  if (sessionRef.current?.run.id !== runId) return true;
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
@@ -1719,9 +1723,7 @@ export function SidePanelChat({
                   command.kind === "clear" ? undefined : command.model,
                 );
                 if (sessionRef.current?.run.id !== runId) return true;
-                sessionRef.current = updated;
-                setSession(updated);
-                replaceHistoryEntry(updated);
+                applySessionReceipt(updated);
                 return true;
               }
             : undefined
@@ -1732,6 +1734,7 @@ export function SidePanelChat({
                 const runId = session.run.id;
                 if (command.kind === "get") {
                   const current = await source.getAutoSteeringPrompt(runId);
+                  if (sessionRef.current?.run.id !== runId) return true;
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
@@ -1744,9 +1747,7 @@ export function SidePanelChat({
                   command.kind === "clear" ? undefined : command.prompt,
                 );
                 if (sessionRef.current?.run.id !== runId) return true;
-                sessionRef.current = updated;
-                setSession(updated);
-                replaceHistoryEntry(updated);
+                applySessionReceipt(updated);
                 return true;
               }
             : undefined

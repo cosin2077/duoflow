@@ -26,7 +26,7 @@ const focusSections: Partial<
   "starter-templates": { initialCategory: "extensions", initialSection: "starter-templates" },
   general: { initialCategory: "services", initialSection: "extension-state" },
   "page-source": { initialCategory: "extensions", initialSection: "page-source-control" },
-  trajectory: { initialCategory: "services", initialSection: "trajectory" },
+  trajectory: { initialCategory: "interaction", initialSection: "trajectory" },
 };
 
 export function OptionsApp({

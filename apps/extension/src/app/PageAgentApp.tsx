@@ -94,8 +94,8 @@ import {
   withDefaultPanelWidth,
 } from "../features/chat/panel-geometry";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
-import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../features/chat/session-usage";
 import { isOlderSnapshot, mergeSnapshotIntoList } from "../features/chat/session-snapshots";
+import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../features/chat/session-usage";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { useEditorHandoff } from "../features/chat/use-editor-handoff";
@@ -3107,7 +3107,6 @@ export function PageAgentApp({
     [
       addLocalUserMessage,
       browserAgentSource,
-      pushPageToast,
       rememberSelection,
       sendMessage,
       setConversationQueueCount,
@@ -3151,6 +3150,16 @@ export function PageAgentApp({
         }
       : undefined;
 
+  const applyConversationCommand = useCallback(
+    (runId: string, snapshot: AgentSessionSnapshot) => {
+      upsertSnapshot(snapshot);
+      if (selectedRunId.current === runId) selectSnapshot(snapshot);
+      setInlineAgent((current) =>
+        current?.session?.run.id === runId ? inlineStateFromSnapshot(current, snapshot) : current,
+      );
+    },
+    [selectSnapshot, upsertSnapshot],
+  );
   const handleModel = useCallback(
     async (
       command: { kind: "get" | "clear" | "set"; model?: string },
@@ -3177,14 +3186,7 @@ export function PageAgentApp({
           targetRunId,
           command.kind === "clear" ? undefined : command.model,
         );
-        upsertSnapshot(updated);
-        // A late command receipt must not select a conversation the user left.
-        setSession((current) => (current?.run.id === targetRunId ? updated : current));
-        setInlineAgent((current) =>
-          current?.session?.run.id === targetRunId
-            ? inlineStateFromSnapshot(current, updated)
-            : current,
-        );
+        applyConversationCommand(targetRunId, updated);
         pushPageToast(
           "success",
           command.kind === "clear"
@@ -3197,7 +3199,7 @@ export function PageAgentApp({
         return false;
       }
     },
-    [browserAgentSource, pushPageToast, session?.run.id, upsertSnapshot],
+    [applyConversationCommand, browserAgentSource, pushPageToast, session?.run.id],
   );
   const handleAutoSteerPrompt = useCallback(
     async (
@@ -3223,14 +3225,7 @@ export function PageAgentApp({
           targetRunId,
           command.kind === "clear" ? undefined : command.prompt,
         );
-        // A late receipt must not select a conversation the user has left.
-        if (selectedRunId.current === targetRunId) selectSnapshot(updated);
-        upsertSnapshot(updated);
-        setInlineAgent((current) =>
-          current?.session?.run.id === targetRunId
-            ? inlineStateFromSnapshot(current, updated)
-            : current,
-        );
+        applyConversationCommand(targetRunId, updated);
         pushPageToast(
           "success",
           command.kind === "clear"
@@ -3243,7 +3238,7 @@ export function PageAgentApp({
         return false;
       }
     },
-    [browserAgentSource, pushPageToast, selectSnapshot, session?.run.id, upsertSnapshot],
+    [applyConversationCommand, browserAgentSource, pushPageToast, session?.run.id],
   );
   const completeInline = useCallback(
     (
@@ -4778,9 +4773,7 @@ export function PageAgentApp({
                     setAgentError(undefined);
                     // Failures propagate to the shared compaction feedback in ChatShell.
                     const compacted = await browserAgentSource.compact(runId, mode);
-                    // A late receipt must not pull the view back to a conversation the user left.
-                    if (selectedRunId.current === runId) selectSnapshot(compacted);
-                    upsertSnapshot(compacted);
+                    applyConversationCommand(runId, compacted);
                   }
                 : undefined
             }
@@ -5500,12 +5493,7 @@ export function PageAgentApp({
                   if (!runId) return;
                   // Failures propagate to the card's shared compaction feedback.
                   const compacted = await browserAgentSource.compact(runId, mode);
-                  upsertSnapshot(compacted);
-                  setInlineAgent((current) =>
-                    current?.session?.run.id === runId
-                      ? inlineStateFromSnapshot(current, compacted)
-                      : current,
-                  );
+                  applyConversationCommand(runId, compacted);
                 }
               : undefined
           }

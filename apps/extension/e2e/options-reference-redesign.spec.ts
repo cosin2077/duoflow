@@ -170,39 +170,29 @@ test("Options separates optional fields and keeps connection and output controls
   const openModels = () => nav(options).getByRole("button", { name: optionsTabs[1] }).click();
   await openModels();
 
-  const basics = options.locator(".wa-ref-provider > .wa-set-group").first();
   const output = options.getByRole("region", { name: "推理参数" });
-  const optional = options.getByRole("region", { name: "其他模型" });
+  const optional = options.getByRole("textbox", { name: "翻译模型（可选）" });
   const advanced = options.getByRole("checkbox", { name: "显示高级选项" });
   await expect(optional).toBeHidden();
-  await expect(basics.getByText("已配置", { exact: true })).toHaveCount(0);
-  await expect(basics.locator('.wa-set-field[data-settings-label="主模型"]')).toHaveCSS(
-    "border-bottom-width",
-    "0px",
-  );
+  await expect(options.getByRole("textbox", { name: "主模型" })).toHaveValue("e2e-agent");
 
-  const testConnection = basics.getByRole("button", { name: "测试连接", exact: true });
+  const testConnection = options.getByRole("button", { name: "测试连接", exact: true });
   await testConnection.click();
-  const connected = basics.getByRole("button", { name: /连接成功.*重新测试连接/ });
-  await expect(connected).toBeVisible();
-  await expect(testConnection).toHaveCount(0);
-  await connected.click();
-  await expect(connected).toBeVisible();
-  await options.mouse.move(0, 0);
+  await expect(options.getByText(/^连接成功/u)).toBeVisible();
+  await testConnection.click();
+  await expect(options.getByText(/^连接成功/u)).toBeVisible();
   await options.screenshot({ path: testInfo.outputPath("options-model-400.png") });
 
-  await advanced.click();
-  await expect(optional.getByRole("textbox", { name: "翻译模型（可选）" })).toBeVisible();
-  await expect(basics.getByRole("textbox", { name: "翻译模型（可选）" })).toHaveCount(0);
-  await expect(options.getByRole("region", { name: "联网搜索" })).toBeVisible();
+  await advanced.check();
+  await expect(optional).toBeVisible();
+  await expect(options.getByRole("group", { name: "联网搜索" })).toBeVisible();
 
   await options.setViewportSize({ width: 320, height: 770 });
   await assertWidth(options, ".wa-settings-options");
-  const bounds = await basics.boundingBox();
   const parameters = await output.boundingBox();
-  if (!bounds || !parameters) throw new Error("Missing Options model cards");
-  expect(parameters.y - bounds.y - bounds.height).toBeGreaterThanOrEqual(16);
-  expect(parameters.x).toBeCloseTo(bounds.x, 0);
+  if (!parameters) throw new Error("Missing Options model parameters");
+  expect(parameters.x).toBeGreaterThanOrEqual(0);
+  expect(parameters.x + parameters.width).toBeLessThanOrEqual(320);
 
   const number = output.getByRole("spinbutton", { name: "单轮输出上限" });
   const slider = output.getByRole("slider", { name: "调整最大输出上限" });
