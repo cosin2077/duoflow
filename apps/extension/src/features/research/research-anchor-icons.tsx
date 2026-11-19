@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
+import { isChineseSelection } from "./selection-language";
 import { resolveTextQuote } from "./text-quote";
 
 export const RESEARCH_ANCHOR_LAYER_Z_INDEX = 2147483647;
@@ -34,9 +35,14 @@ function iconFor(record: ResearchAnchorRecord): ReactNode {
 }
 
 function labelFor(record: ResearchAnchorRecord): string {
-  if (record.kind === "translation") return "打开已保存翻译";
-  if (record.kind === "explanation") return "打开已保存解释";
-  return "打开已保存 Inline 对话";
+  if (record.kind === "agent") return "打开已保存 Inline 对话";
+  if (record.kind === "translation" || record.kind === "explanation") {
+    const label =
+      record.kind === "explanation" || isChineseSelection(record.anchor.exact) ? "解释" : "翻译";
+    if (record.model === "pending") return `查看${label}状态`;
+    return `打开已保存${label}`;
+  }
+  return "打开网页标记";
 }
 
 export function ResearchAnchorIcons({
@@ -331,11 +337,12 @@ export function ResearchAnchorIcons({
                     gap: 4,
                     boxSizing: "border-box",
                     padding: 4,
-                    border: "1px solid rgba(148,163,184,.45)",
+                    border: `1px solid ${anchorPalette.line}`,
                     borderRadius: 8,
-                    background: "#fff",
-                    boxShadow: "0 3px 12px rgba(15,23,42,.22)",
-                    color: "#0f172a",
+                    background: anchorPalette.paper,
+                    boxShadow: "0 3px 12px rgba(15,23,42,.16)",
+                    color: anchorPalette.ink,
+                    colorScheme: "light dark",
                     pointerEvents: "auto",
                   }}
                 >
@@ -424,16 +431,11 @@ export function ResearchAnchorIcons({
                   placeItems: "center",
                   flex: "0 0 30px",
                   padding: 0,
-                  border: "1px solid rgba(255,255,255,.84)",
-                  borderRadius: 999,
-                  background:
-                    record.kind === "translation"
-                      ? "#0d9488"
-                      : record.kind === "explanation"
-                        ? "#7c3aed"
-                        : "#0891b2",
-                  color: "#fff",
-                  boxShadow: "0 2px 8px rgba(15,23,42,.24)",
+                  border: `1px solid ${anchorPalette.line}`,
+                  borderRadius: 8,
+                  background: anchorPalette.paper,
+                  color: anchorPalette.ink,
+                  colorScheme: "light dark",
                   cursor: "pointer",
                   pointerEvents: "auto",
                   boxSizing: "border-box",
@@ -450,6 +452,12 @@ export function ResearchAnchorIcons({
     document.body,
   );
 }
+
+const anchorPalette = {
+  paper: "light-dark(#fdfdff, #222534)",
+  ink: "light-dark(#363c51, #dce0ef)",
+  line: "light-dark(#dfe2eb, #454a61)",
+};
 
 const actionButtonStyle = {
   minHeight: 26,

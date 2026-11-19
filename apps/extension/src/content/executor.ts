@@ -642,6 +642,10 @@ export class ContentPageExecutor {
     this.skillRecording = undefined;
   }
 
+  setPageAnnotationHighlightEngine(engine: "mark" | "highlight"): void {
+    this.pageAnnotationRenderer.setHighlightEngine(engine);
+  }
+
   setOperationPointerEnabled(enabled: boolean): void {
     const wasEnabled = this.operationPointerEnabled;
     this.operationPointerEnabled = enabled;

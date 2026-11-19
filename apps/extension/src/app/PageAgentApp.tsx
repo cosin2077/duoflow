@@ -138,6 +138,7 @@ import { type HoldSelection, HoldToExplainController } from "../features/researc
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
+import { isChineseSelection } from "../features/research/selection-language";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
 import { trimSelectionRange } from "../features/research/selection-range";
 import { SelectionBar, SelectionToolbar } from "../features/research/selection-toolbar";
@@ -464,6 +465,41 @@ function readingAidFromRecord(
   return parsed.success ? parsed.data : undefined;
 }
 
+function savedReadingAidState(
+  record: Extract<ResearchAnchorRecord, { kind: "translation" | "explanation" }>,
+  taskId?: number,
+  cancelable = false,
+): Pick<
+  TranslationCardState,
+  | "kind"
+  | "mode"
+  | "researchAnchorId"
+  | "pageKey"
+  | "response"
+  | "readingAid"
+  | "error"
+  | "taskId"
+  | "cancelable"
+> {
+  const common = { kind: record.kind, researchAnchorId: record.id, pageKey: record.pageKey };
+  if (taskId !== undefined) return { ...common, mode: "loading", taskId, cancelable };
+  const response = record.content ?? record.explanation ?? record.translation;
+  if (record.model === "pending") {
+    return {
+      ...common,
+      mode: "error",
+      error: !response || response.startsWith("正在") ? "上次处理未完成，请重试" : response,
+    };
+  }
+  const readingAid = readingAidFromRecord(record);
+  return {
+    ...common,
+    mode: "answer",
+    ...(response === undefined ? {} : { response }),
+    ...(readingAid === undefined ? {} : { readingAid }),
+  };
+}
+
 function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
   return (
     left.exact === right.exact &&
@@ -505,6 +541,7 @@ function isSameOriginSnapshot(snapshot: AgentSessionSnapshot, currentOrigin: str
 function inlineStateFromSnapshot(
   current: InlineAgentState,
   snapshot: AgentSessionSnapshot,
+  starting = false,
 ): InlineAgentState {
   if (isOlderSnapshot(current.session, snapshot)) return current;
   const response = [...snapshot.messages]
@@ -516,7 +553,7 @@ function inlineStateFromSnapshot(
   const draft = snapshot.run.status === "created" && snapshot.messages.length === 0;
   return {
     ...current,
-    mode: draft ? "question" : running ? "loading" : "answer",
+    mode: draft && !starting ? "question" : draft || running ? "loading" : "answer",
     session: snapshot,
     ...(response === undefined ? {} : { response }),
   };
@@ -971,9 +1008,16 @@ export function PageAgentApp({
   >([]);
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
   const inlineViewVersion = useRef(0);
+  const inlineStarts = useRef(new Set<ConversationId>());
   const closeInlineAgent = useCallback(() => {
     inlineViewVersion.current += 1;
     setInlineAgent(undefined);
+  }, []);
+  const dismissSelectionToolbar = useCallback(() => {
+    selectionRef.current = undefined;
+    recentSelection.current = undefined;
+    setSelection(undefined);
+    document.getSelection()?.removeAllRanges();
   }, []);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
   const visibleTranslationTask = useRef<{ taskId: number; pageKey: string } | undefined>(undefined);
@@ -1533,6 +1577,8 @@ export function PageAgentApp({
         const current = selectionRef.current;
         if (!current || !sameSelectionAnchor(current.anchor, selectionAnchor)) return;
         selectionRef.current = undefined;
+        recentSelection.current = undefined;
+        document.getSelection()?.removeAllRanges();
         setSelection((active) =>
           active && sameSelectionAnchor(active.anchor, selectionAnchor) ? undefined : active,
         );
@@ -2066,7 +2112,7 @@ export function PageAgentApp({
           )
             selectSnapshot(updated);
           setInlineAgent((current) =>
-            current?.session?.conversation.id === updated.conversation.id
+            current?.conversationId === updated.conversation.id
               ? inlineStateFromSnapshot(current, updated)
               : current,
           );
@@ -2075,7 +2121,7 @@ export function PageAgentApp({
             .then((items) => {
               setConversationQueueCount(updated.conversation.id, items.length);
               setInlineAgent((current) =>
-                current?.session?.conversation.id === updated.conversation.id
+                current?.conversationId === updated.conversation.id
                   ? { ...current, queuedInstructions: items }
                   : current,
               );
@@ -2290,9 +2336,11 @@ export function PageAgentApp({
       window.removeEventListener("web-assist:reading-aid-changed", handleReadingAidChange);
   }, [pageUrl]);
   useEffect(() => {
+    // Chrome renders canonical page annotations through the content runtime.
+    if (source === chromeResearchSource) return;
     renderer.render(annotations, document.body);
     return () => renderer.clear();
-  }, [annotations, renderer]);
+  }, [annotations, renderer, source]);
   useEffect(() => {
     researchAnchorRenderer.render(researchAnchors, document.body);
     return () => researchAnchorRenderer.clear();
@@ -2363,6 +2411,8 @@ export function PageAgentApp({
           pageKey: normalizePageKey(input.pageUrl),
           mode: "loading",
           taskId: pendingTask,
+          cancelable:
+            !!source.completeStreaming && translationTaskControllers.current.has(pendingTask),
         });
         return;
       }
@@ -2377,16 +2427,7 @@ export function PageAgentApp({
           )
         : undefined;
       if (existing) {
-        const readingAid = readingAidFromRecord(existing);
-        setTranslationCard({
-          ...current,
-          kind: existing.kind,
-          mode: "answer",
-          researchAnchorId: existing.id,
-          pageKey: existing.pageKey,
-          response: existing.content ?? existing.explanation ?? existing.translation ?? "",
-          ...(readingAid === undefined ? {} : { readingAid }),
-        });
+        setTranslationCard({ ...current, ...savedReadingAidState(existing) });
         return;
       }
       const taskId = ++translationTaskId.current;
@@ -2743,7 +2784,11 @@ export function PageAgentApp({
   useEffect(() => {
     if (dismissed) return;
     const captureSelection = (event: Event) => {
-      if (isWebAssistEvent(event)) return;
+      if (
+        isWebAssistEvent(event) ||
+        (event instanceof KeyboardEvent && (event.key === "Tab" || event.key === "Escape"))
+      )
+        return;
       const current = document.getSelection();
       if (!current || current.isCollapsed || current.rangeCount === 0) {
         const saved = recentSelection.current;
@@ -3244,6 +3289,7 @@ export function PageAgentApp({
       current: InlineAgentState,
     ) => {
       const viewVersion = inlineViewVersion.current;
+      if (inlineStarts.current.has(current.conversationId)) return false;
       const operationMarker = beginSelectionOperationMarker(current.range, "conversation");
       if (!browserAgentSource) {
         operationMarker?.clear();
@@ -3288,7 +3334,7 @@ export function PageAgentApp({
         operationMarker?.clear();
         return true;
       }
-      const prompt = current.session
+      const prompt = current.session?.messages.length
         ? input.draft.text
         : isDeepResearchRequest(input.draft.text)
           ? `/research ${stripDeepResearchCommand(input.draft.text)}\n\n把网页选中文本作为背景资料：\n${input.text}`
@@ -3309,10 +3355,17 @@ export function PageAgentApp({
           : undefined;
       const environment = selectionContext ? environmentForSelection(selectionContext) : undefined;
       setInlineAgent(withoutInlineQueueError({ ...current, mode: "loading" }));
+      inlineStarts.current.add(current.conversationId);
       void browserAgentSource
         .start(prompt, draftRunId, input.draft.artifactIds, environment, input.draft.conversationId)
         .then(async (started) => {
           upsertSnapshot(started);
+          setInlineAgent((active) =>
+            inlineViewVersion.current === viewVersion &&
+            active?.conversationId === current.conversationId
+              ? inlineStateFromSnapshot(active, started, true)
+              : active,
+          );
           let draftCleanupFailed = false;
           try {
             await draftController.consume(input.draft.conversationId, input.draft.revision, {
@@ -3325,14 +3378,19 @@ export function PageAgentApp({
           }
           const persisted =
             current.anchor && !current.researchAnchorId
-              ? await source.createResearchAnchor({
-                  kind: "agent",
-                  pageUrl: input.pageUrl,
-                  anchor: current.anchor,
-                  conversationId: started.conversation.id,
-                })
+              ? await source
+                  .createResearchAnchor({
+                    kind: "agent",
+                    pageUrl: input.pageUrl,
+                    anchor: current.anchor,
+                    conversationId: started.conversation.id,
+                  })
+                  .catch(() => {
+                    pushPageToast("error", "对话已启动，但无法保存网页选区标记");
+                    return undefined;
+                  })
               : undefined;
-          if (persisted) {
+          if (persisted && normalizePageKey(input.pageUrl) === normalizePageKey(location.href)) {
             setResearchAnchors((records) => [...records, persisted]);
             setSiteResearchAnchors((records) => [...records, persisted]);
           }
@@ -3340,7 +3398,7 @@ export function PageAgentApp({
             inlineViewVersion.current === viewVersion &&
             active?.conversationId === current.conversationId
               ? (() => {
-                  const next = inlineStateFromSnapshot(active, started);
+                  const next = inlineStateFromSnapshot(active, started, true);
                   const researchAnchorId = persisted?.id ?? active.researchAnchorId;
                   return {
                     ...next,
@@ -3366,16 +3424,85 @@ export function PageAgentApp({
               : active,
           ),
         )
-        .finally(() => operationMarker?.clear());
+        .finally(() => {
+          inlineStarts.current.delete(current.conversationId);
+          operationMarker?.clear();
+        });
       return true;
     },
-    [browserAgentSource, draftController, openOptions, providerConfigured, source, upsertSnapshot],
+    [
+      browserAgentSource,
+      draftController,
+      openOptions,
+      providerConfigured,
+      pushPageToast,
+      source,
+      upsertSnapshot,
+    ],
+  );
+  const saveInlineDraft = useCallback(
+    async (current: InlineAgentState) => {
+      if (
+        !browserAgentSource ||
+        !current.anchor ||
+        current.researchAnchorId ||
+        (current.session && current.session.run.status !== "created")
+      )
+        return;
+      const id = current.conversationId;
+      if (inlineStarts.current.has(id)) return;
+      const pageUrl = location.href;
+      inlineStarts.current.add(id);
+      let draft: AgentSessionSnapshot | undefined;
+      try {
+        const { draft: contents } = await draftController.flush(id);
+        if (!contents.text.trim() && contents.artifactIds.length === 0) return;
+        draft = current.session ?? (await browserAgentSource.create(id));
+        const anchor = await source.createResearchAnchor({
+          kind: "agent",
+          pageUrl,
+          anchor: current.anchor,
+          conversationId: draft.conversation.id,
+        });
+        const saved = draft;
+        upsertSnapshot(saved);
+        if (normalizePageKey(pageUrl) === normalizePageKey(location.href)) {
+          setResearchAnchors((records) => [...records, anchor]);
+          setSiteResearchAnchors((records) => [...records, anchor]);
+        }
+        setInlineAgent((active) =>
+          active?.conversationId === id
+            ? inlineStateFromSnapshot({ ...active, researchAnchorId: anchor.id }, saved)
+            : active,
+        );
+        pushPageToast("success", "选区草稿已保存");
+      } catch (error: unknown) {
+        setInlineAgent((active) =>
+          active?.conversationId === id
+            ? { ...active, queueError: visibleError(error, "无法保存选区草稿，请重试") }
+            : active,
+        );
+        if (draft) {
+          // Keep the user's draft in the created conversation if the page marker failed.
+          upsertSnapshot(draft);
+          const saved = draft;
+          setInlineAgent((active) =>
+            active?.conversationId === id ? { ...active, session: saved } : active,
+          );
+        }
+      } finally {
+        inlineStarts.current.delete(id);
+      }
+    },
+    [browserAgentSource, draftController, pushPageToast, source, upsertSnapshot],
   );
   const retryTranslation = useCallback(
     (current: TranslationCardState) => {
       const anchorId = current.researchAnchorId;
       if (!anchorId) return;
       const taskId = ++translationTaskId.current;
+      const controller = new AbortController();
+      translationTaskControllers.current.set(taskId, controller);
       bindTranslationTask(taskId);
       const pageUrl = current.pageKey ?? location.href;
       const taskKey = current.anchor ? readingAidTaskKey(pageUrl, current.anchor) : undefined;
@@ -3397,12 +3524,23 @@ export function PageAgentApp({
       const completionInput = context ? { ...input, context } : input;
       const isLatest = () => !taskKey || readingAidTasks.current.get(taskKey) === taskId;
       const isVisible = () => isTranslationTaskVisible(taskId);
-      const loading = { ...current, mode: "loading" as const };
+      const loading = {
+        ...current,
+        mode: "loading" as const,
+        taskId,
+        cancelable: source.completeStreaming !== undefined,
+      };
       delete loading.error;
       setTranslationCard(loading);
-      void completeWithTranslationPreview(completionInput, current, taskId)
+      void completeWithTranslationPreview(completionInput, current, taskId, controller.signal)
         .then(async (result) => {
           if (!isLatest()) return;
+          if (controller.signal.aborted) throw controller.signal.reason;
+          setTranslationCard((active) =>
+            isVisible() && active?.researchAnchorId === anchorId
+              ? { ...active, cancelable: false }
+              : active,
+          );
           const { text, model } = result;
           const parsedReadingAid = ReadingAidResultSchema.safeParse({
             kind: result.kind ?? current.kind ?? "translation",
@@ -3433,22 +3571,37 @@ export function PageAgentApp({
             };
             if (readingAid === undefined) delete next.readingAid;
             delete next.error;
+            delete next.taskId;
+            delete next.cancelable;
             return next;
           });
         })
         .catch(async (error: unknown) => {
           if (!isLatest()) return;
-          const label = current.kind === "explanation" ? "解释" : "翻译";
+          if (controller.signal.aborted) {
+            if (isVisible()) {
+              const next = { ...current, error: "已取消重新生成" };
+              delete next.taskId;
+              delete next.cancelable;
+              setTranslationCard(next);
+            }
+            return;
+          }
+          const label =
+            current.kind === "explanation" || isChineseSelection(current.selectedText)
+              ? "解释"
+              : "翻译";
           const message = visibleError(error, `重新${label}失败，请稍后重试`);
           if (!isVisible()) return;
           setTranslationCard((active) =>
             isVisible() && active?.researchAnchorId === anchorId
-              ? { ...active, mode: "error" as const, error: message }
+              ? { ...active, mode: "error" as const, error: message, cancelable: false }
               : active,
           );
         })
         .finally(() => {
           selectionMarker?.clear();
+          translationTaskControllers.current.delete(taskId);
           if (taskKey && readingAidTasks.current.get(taskKey) === taskId)
             readingAidTasks.current.delete(taskKey);
         });
@@ -3494,6 +3647,7 @@ export function PageAgentApp({
         event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         const current: TranslationCardState = {
           mode: "loading",
+          cancelable: source.completeStreaming !== undefined,
           selectedText: selection.text,
           position: selection.position,
           anchor: selection.anchor,
@@ -3530,6 +3684,7 @@ export function PageAgentApp({
   }, [
     beginRegionCapture,
     completeTranslation,
+    source.completeStreaming,
     handleSelectedAnnotation,
     selection,
     shortcuts,
@@ -3651,41 +3806,25 @@ export function PageAgentApp({
       : undefined;
   const openResearchAnchor = useCallback(
     (record: ResearchAnchorRecord, x: number, y: number) => {
-      const position = { x, y, placement: "bottom" as const };
-      if (record.kind === "translation" || record.kind === "explanation")
-        bindTranslationTask(
-          readingAidTasks.current.get(readingAidTaskKey(record.pageKey, record.anchor)),
+      const position = { x, y, placement: "bottom" as const, alignment: "left" as const };
+      if (record.kind === "translation" || record.kind === "explanation") {
+        const taskId = readingAidTasks.current.get(
+          readingAidTaskKey(record.pageKey, record.anchor),
         );
-      if (record.kind === "translation") {
+        bindTranslationTask(taskId);
         const range = resolveTextQuote(record.anchor, document.body);
-        const readingAid = readingAidFromRecord(record);
         setTranslationCard({
-          mode: "answer",
+          ...savedReadingAidState(
+            record,
+            taskId,
+            !!source.completeStreaming &&
+              taskId !== undefined &&
+              translationTaskControllers.current.has(taskId),
+          ),
           selectedText: record.anchor.exact,
           position,
           anchor: record.anchor,
           ...(range === undefined ? {} : { range }),
-          researchAnchorId: record.id,
-          pageKey: record.pageKey,
-          ...(record.content === undefined ? {} : { response: record.content }),
-          ...(readingAid === undefined ? {} : { readingAid }),
-        });
-        return;
-      }
-      if (record.kind === "explanation") {
-        const range = resolveTextQuote(record.anchor, document.body);
-        const readingAid = readingAidFromRecord(record);
-        setTranslationCard({
-          kind: "explanation",
-          mode: "answer",
-          selectedText: record.anchor.exact,
-          position,
-          anchor: record.anchor,
-          ...(range === undefined ? {} : { range }),
-          researchAnchorId: record.id,
-          pageKey: record.pageKey,
-          response: record.explanation ?? record.content ?? "",
-          ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
@@ -3697,6 +3836,7 @@ export function PageAgentApp({
         return;
       }
       inlineViewVersion.current += 1;
+      const range = resolveTextQuote(record.anchor, document.body);
       setInlineAgent(
         inlineStateFromSnapshot(
           {
@@ -3705,13 +3845,14 @@ export function PageAgentApp({
             position,
             conversationId: anchoredSession.conversation.id,
             anchor: record.anchor,
+            ...(range === undefined ? {} : { range }),
             researchAnchorId: record.id,
           },
           anchoredSession,
         ),
       );
     },
-    [conversations, pushPageToast, bindTranslationTask],
+    [conversations, pushPageToast, bindTranslationTask, source.completeStreaming],
   );
   const revealResearchAnchorById = useCallback(
     (id: string): boolean => {
@@ -3737,96 +3878,26 @@ export function PageAgentApp({
         inlineViewVersion.current === viewVersion &&
         window.location.href === pageUrl &&
         !pageUiState.snapshot();
-      const marker = current.range
-        ? [...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].find(
-            (element) => {
-              try {
-                return current.range?.intersectsNode(element) ?? false;
-              } catch {
-                return false;
-              }
-            },
-          )
-        : undefined;
-      const existingAnchor = marker
+      const selectionAnchor = current.anchor;
+      const existingAnchor = selectionAnchor
         ? researchAnchors.find(
             (record): record is Extract<ResearchAnchorRecord, { kind: "agent" }> =>
-              record.kind === "agent" && record.id === marker.dataset.webAssistResearch,
+              record.kind === "agent" &&
+              record.pageKey === normalizePageKey(pageUrl) &&
+              sameSelectionAnchor(record.anchor, selectionAnchor),
           )
         : undefined;
-      const fallback = () => {
-        setInlineAgent(
-          clampResearchCard(
-            {
-              mode: "question" as const,
-              selectedText: current.text,
-              position: current.position,
-              conversationId: createId("conversation"),
-              ...(current.anchor === undefined ? {} : { anchor: current.anchor }),
-              ...(current.range === undefined ? {} : { range: current.range }),
-            },
-            INLINE_CARD_DEFAULTS,
-          ),
-        );
-        setSelection(undefined);
+      const openQuestion = () => {
+        setInlineAgent({
+          mode: "question",
+          selectedText: current.text,
+          position: current.position,
+          conversationId: createId("conversation"),
+          ...(selectionAnchor === undefined ? {} : { anchor: selectionAnchor }),
+          ...(current.range === undefined ? {} : { range: current.range }),
+        });
+        dismissSelectionToolbar();
       };
-      // Existing anchors are handled first: reopening one never needs a live anchor source.
-      const selectionAnchor = current.anchor;
-      const selectionRange = current.range;
-      const startFresh =
-        browserAgentSource && selectionAnchor && selectionRange
-          ? () => {
-              const operationMarker = beginSelectionOperationMarker(selectionRange, "conversation");
-              setSelection(undefined);
-              void (async () => {
-                let draft: AgentSessionSnapshot | undefined;
-                try {
-                  draft = await browserAgentSource.create();
-                  if (window.location.href !== pageUrl) {
-                    await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-                    return;
-                  }
-                  const anchor = await source.createResearchAnchor({
-                    kind: "agent",
-                    pageUrl,
-                    anchor: selectionAnchor,
-                    conversationId: draft.conversation.id,
-                  });
-                  if (window.location.href !== pageUrl) {
-                    await source
-                      .deleteResearchAnchor(anchor.id, anchor.pageKey)
-                      .catch(() => undefined);
-                    await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-                    return;
-                  }
-                  upsertSnapshot(draft);
-                  setResearchAnchors((records) => [...records, anchor]);
-                  setSiteResearchAnchors((records) => [...records, anchor]);
-                  if (!isCurrent()) return;
-                  setInlineAgent(
-                    inlineStateFromSnapshot(
-                      {
-                        mode: "question",
-                        selectedText: current.text,
-                        position: current.position,
-                        conversationId: draft.conversation.id,
-                        anchor: selectionAnchor,
-                        range: selectionRange,
-                        researchAnchorId: anchor.id,
-                      },
-                      draft,
-                    ),
-                  );
-                } catch (error: unknown) {
-                  if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-                  if (isCurrent())
-                    pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
-                } finally {
-                  operationMarker?.clear();
-                }
-              })();
-            }
-          : undefined;
       if (existingAnchor) {
         void (async () => {
           let anchoredSession = conversations.find(
@@ -3868,20 +3939,19 @@ export function PageAgentApp({
               records.filter((record) => record.id !== existingAnchor.id),
             );
             pushPageToast("info", "已清理失效的 Inline 摘录，正在创建新对话");
-            // The stale-path selection came from the same guarded input, so a starter exists.
-            if (startFresh) startFresh();
-            else fallback();
+            openQuestion();
             return;
           }
-          setSelection(undefined);
+          dismissSelectionToolbar();
           setInlineAgent(
             inlineStateFromSnapshot(
               {
                 mode: "answer",
-                selectedText: current.text,
+                selectedText: existingAnchor.anchor.exact,
                 position: current.position,
                 conversationId: anchoredSession.conversation.id,
                 anchor: existingAnchor.anchor,
+                ...(current.range === undefined ? {} : { range: current.range }),
                 researchAnchorId: existingAnchor.id,
               },
               anchoredSession,
@@ -3890,17 +3960,15 @@ export function PageAgentApp({
         })();
         return;
       }
-      // No anchor yet: start a real Inline conversation if the page/tooling allow it.
-      if (startFresh) startFresh();
-      else fallback();
+      openQuestion();
     },
     [
       browserAgentSource,
       conversations,
+      dismissSelectionToolbar,
       pushPageToast,
       researchAnchors,
       source,
-      upsertSnapshot,
       pageUiState,
     ],
   );
@@ -5166,16 +5234,22 @@ export function PageAgentApp({
         onOpen={(record, position) => openResearchAnchor(record, position.x, position.y)}
         onDelete={deleteResearchAnchor}
       />
-      {selection && !editingAnnotation && !shortcuts.hostSelectionBySite[location.hostname] ? (
+      {selection &&
+      !editingAnnotation &&
+      !editingPageAnnotation &&
+      !shortcuts.hostSelectionBySite[location.hostname] ? (
         <SelectionToolbar
+          key={readingAidTaskKey(location.href, selection.anchor)}
           text={selection.text}
           position={selection.toolbarPosition}
           speakEnabled={canReadSelection}
+          onDismiss={dismissSelectionToolbar}
           onHighlight={() => void handleSelectedAnnotation(selection.range, "highlight")}
           onAnnotate={() => void handleSelectedAnnotation(selection.range, "note")}
           onTranslate={() => {
             const current: TranslationCardState = {
               mode: "loading",
+              cancelable: source.completeStreaming !== undefined,
               selectedText: selection.text,
               position: selection.position,
               anchor: selection.anchor,
@@ -5191,14 +5265,13 @@ export function PageAgentApp({
               },
               current,
             );
-            setSelection(undefined);
+            dismissSelectionToolbar();
           }}
           onAsk={() => openInlineSelection(selection)}
           onSpeak={() => {
             setSpokenSelection(selection.text);
             speechPlayback.play("selection", selection.text);
-            selectionRef.current = undefined;
-            setSelection(undefined);
+            dismissSelectionToolbar();
           }}
         />
       ) : null}
@@ -5216,6 +5289,7 @@ export function PageAgentApp({
         <AnnotationEditor
           text={editingAnnotationSelection.text}
           position={editingAnnotationSelection.position}
+          anchorRange={editingAnnotationSelection.range}
           initialColor={shortcuts.noteColor}
           requireNote
           onCancel={() => {
@@ -5326,9 +5400,28 @@ export function PageAgentApp({
             ? {}
             : { readingAid: translationCard.readingAid })}
           {...(translationCard.error === undefined ? {} : { error: translationCard.error })}
-          {...(translationCard.researchAnchorId === undefined
-            ? {}
-            : { onRetry: () => retryTranslation(translationCard) })}
+          {...(translationCard.researchAnchorId
+            ? { onRetry: () => retryTranslation(translationCard) }
+            : translationCard.mode === "error"
+              ? {
+                  onRetry: () =>
+                    completeTranslation(
+                      translationCard.kind === "explanation"
+                        ? {
+                            kind: "explain",
+                            text: translationCard.selectedText,
+                            pageUrl: location.href,
+                          }
+                        : {
+                            kind: "translate",
+                            text: translationCard.selectedText,
+                            targetLanguage: "zh-CN",
+                            pageUrl: location.href,
+                          },
+                      { ...translationCard, cancelable: source.completeStreaming !== undefined },
+                    ),
+                }
+              : {})}
           {...(translationCard.cancelable
             ? { onCancel: () => cancelTranslationTask(translationCard.taskId) }
             : {})}
@@ -5339,9 +5432,14 @@ export function PageAgentApp({
             setTranslationCard((current) => (current ? { ...current, size } : current))
           }
           onPromote={(response) => {
+            const label =
+              translationCard.kind === "explanation" ||
+              isChineseSelection(translationCard.selectedText)
+                ? "解释结果"
+                : "翻译结果";
             openSurface();
             sendMessage(
-              `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n${response}`,
+              `继续讨论以下选中文本和${label}：\n\n选中文本：${translationCard.selectedText}\n\n${label}：\n${response}`,
               true,
             );
             closeTranslationCard();
@@ -5351,6 +5449,7 @@ export function PageAgentApp({
       ) : null}
       {visibleInlineAgent ? (
         <InlineAgentCard
+          key={visibleInlineAgent.conversationId}
           onLoadArtifact={loadArtifactPreview}
           onPreviewArtifact={(id) => {
             void loadArtifactPreview(id)
@@ -5363,6 +5462,9 @@ export function PageAgentApp({
               .catch(() => pushPageToast("error", "无法下载附件"));
           }}
           {...visibleInlineAgent}
+          {...(visibleInlineAgent === inlineAgent && visibleInlineAgent.range
+            ? { anchorRange: visibleInlineAgent.range }
+            : {})}
           {...(visibleInlineAgent.session?.messages === undefined
             ? {}
             : { messages: visibleInlineAgent.session.messages })}
@@ -5382,6 +5484,12 @@ export function PageAgentApp({
           onSizeChange={(size) =>
             setInlineAgent((current) => (current ? { ...current, size } : current))
           }
+          {...(visibleInlineAgent.anchor &&
+          !visibleInlineAgent.researchAnchorId &&
+          (!visibleInlineAgent.session || visibleInlineAgent.session.run.status === "created") &&
+          browserAgentSource
+            ? { onSaveDraft: () => saveInlineDraft(visibleInlineAgent) }
+            : {})}
           onAsk={(draft) =>
             completeInline(
               {
@@ -5480,7 +5588,26 @@ export function PageAgentApp({
               ? (command) => handleAutoSteerPrompt(command, visibleInlineAgent.session?.run.id)
               : undefined
           }
-          permission={permissionFor(visibleInlineAgent.session)}
+          permission={
+            permissionFor(visibleInlineAgent.session) ??
+            (browserAgentSource?.setConversationPermission
+              ? {
+                  mode: defaultConversationMode,
+                  effectiveMode: defaultConversationMode ?? inheritedExecutionMode,
+                  onChange: async (mode) => {
+                    const id = visibleInlineAgent.conversationId;
+                    const draft = await browserAgentSource.create(id);
+                    upsertSnapshot(draft);
+                    setInlineAgent((active) =>
+                      active?.conversationId === id
+                        ? inlineStateFromSnapshot(active, draft)
+                        : active,
+                    );
+                    await changeConversationPermission(draft.run.id, mode);
+                  },
+                }
+              : undefined)
+          }
           onModel={
             visibleInlineAgent.session && browserAgentSource
               ? (command) => handleModel(command, visibleInlineAgent.session?.run.id)

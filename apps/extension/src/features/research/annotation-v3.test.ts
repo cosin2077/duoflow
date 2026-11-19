@@ -499,6 +499,71 @@ describe("PageAnnotationService", () => {
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toBe("");
   });
 
+  it("switches the existing click target between mark and native highlight paint", () => {
+    document.body.innerHTML = "<article>Example text</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Example text" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const highlights = new Map<string, Set<Range>>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal(
+      "Highlight",
+      class extends Set<Range> {
+        constructor(...ranges: Range[]) {
+          super(ranges);
+        }
+      },
+    );
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      renderer.render([record], document.body);
+      const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+      if (!mark) throw new Error("annotation mark not rendered");
+      expect(mark.style.backgroundColor).toBe("rgb(246, 201, 69)");
+
+      renderer.setHighlightEngine("highlight");
+      expect(mark.style.backgroundColor).toBe("transparent");
+      expect(document.querySelectorAll("mark")).toHaveLength(1);
+      expect([...(highlights.get("web-assist-yellow") ?? [])].map(String)).toEqual([
+        "Example text",
+      ]);
+      mark.click();
+      expect(document.querySelector<HTMLElement>("[data-web-assist-annotation-card]")?.hidden).toBe(
+        false,
+      );
+
+      renderer.setHighlightEngine("mark");
+      expect(mark.isConnected).toBe(true);
+      expect(mark.style.backgroundColor).toBe("rgb(246, 201, 69)");
+      expect(highlights.size).toBe(0);
+
+      renderer.setHighlightEngine("highlight");
+      renderer.clear();
+      expect(highlights.size).toBe(0);
+      expect(document.querySelector("mark")).toBeNull();
+
+      vi.stubGlobal("Highlight", undefined);
+      renderer.render([record], document.body);
+      expect(document.querySelector<HTMLElement>("mark")?.style.backgroundColor).toBe(
+        "rgb(246, 201, 69)",
+      );
+      expect(highlights.size).toBe(0);
+    } finally {
+      renderer.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("restores normalized quote anchors across host whitespace changes", () => {
     document.body.innerHTML = "<article><p>Hello\n  world</p></article>";
     const record = PageAnnotationRecordSchema.parse({
@@ -862,6 +927,46 @@ describe("PageAnnotationService", () => {
     )?.shadowRoot;
     expect(currentCard?.querySelector("form.edit-form")).toBeNull();
     renderer.clear();
+  });
+
+  it("opens user highlights and notes on click and closes before the next page selection", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = "<article>Selection target and more text</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Selection target" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      for (const purpose of ["highlight", "note"] as const) {
+        renderer.render([{ ...record, purpose }], document.body);
+        const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+        if (!mark) throw new Error("annotation mark not rendered");
+        mark.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(300);
+        expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+
+        mark.click();
+        const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+        expect(host?.hidden).toBe(false);
+        document
+          .querySelector("article")
+          ?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+        expect(host?.hidden).toBe(true);
+      }
+    } finally {
+      renderer.clear();
+      vi.useRealTimers();
+    }
   });
 
   it("delays hover, lets a user switch overlapping candidates, and suppresses reopen after close", async () => {

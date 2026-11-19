@@ -332,7 +332,9 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
 }, testInfo) => {
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "高亮" }).click();
-  await expect(extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" })).toHaveCount(0);
+  await expect(
+    extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" }),
+  ).toHaveCount(0);
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
@@ -406,6 +408,10 @@ test("translates a selection inline, restores its marker, and promotes the resul
   await expect(translation).toBeVisible();
   await expect(translation.locator(".wa-xlate-src")).toContainText("Web Assist E2E");
   await expect(extension.page.getByText("网页助手端到端")).toBeVisible();
+  await expect(extension.page.locator("mark.wa-research-text.is-translation")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
   await expect(extension.page.locator("mark.wa-research-text.is-translation")).toContainText(
     "Web Assist E2E",
   );
@@ -457,9 +463,9 @@ test("translates a selection inline, restores its marker, and promotes the resul
     "Web Assist E2E",
   );
   await extension.page.locator("mark.wa-research-text.is-translation").click();
-  await expect(extension.page.getByRole("dialog", { name: "翻译" })).toContainText(
-    "网页助手端到端",
-  );
+  await expect(translation).toContainText("网页助手端到端");
+  await extension.page.keyboard.press("Escape");
+  await expect(translation).toBeHidden();
 });
 
 test("cancels a hold-to-explain request and keeps the page marker retryable", async ({
@@ -506,8 +512,9 @@ test("renders the Inline Agent card with the reference interaction model", async
   expect(
     await resize.evaluate((button) => getComputedStyle(button, "::after").content),
   ).not.toContain("拖动调整大小");
-  await expect(inline.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeVisible();
+  await expect(inline.getByRole("heading", { name: "问 Agent" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+  await inline.getByRole("button", { name: "更多提问选项" }).click();
   await inline.locator('input[type="file"]').setInputFiles({
     name: "inline-notes.txt",
     mimeType: "text/plain",
@@ -524,20 +531,31 @@ test("renders the Inline Agent card with the reference interaction model", async
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
 
-test("restores an unsent Inline question from its persisted page anchor after reload", async ({
+test("restores an explicitly saved Inline draft and leaves no anchor for an empty draft", async ({
   extension,
 }) => {
   const question = "刷新后继续追问这段内容";
+  const pageUrl = extension.page.url();
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
 
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   const composer = inline.getByRole("combobox", { name: "围绕选区提问" });
   await expect(composer).toBeVisible();
+  await extension.page.keyboard.press("Escape");
+  await expect(inline).toBeHidden();
+  expect(await extension.rpc<unknown[]>("research.anchor.list", { pageUrl })).toHaveLength(0);
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   await composer.fill(question);
   await expect
     .poll(() => extension.drafts())
     .toContainEqual(expect.objectContaining({ text: question }));
+  await inline.getByRole("button", { name: "更多提问选项" }).click();
+  await inline.getByRole("button", { name: "保存草稿" }).click();
+  await expect
+    .poll(() => extension.rpc<unknown[]>("research.anchor.list", { pageUrl }))
+    .toHaveLength(1);
   await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
 
   await extension.page.reload();
@@ -554,6 +572,60 @@ test("restores an unsent Inline question from its persisted page anchor after re
   ).toHaveValue(question);
 });
 
+test("keeps a growing Inline reply in view and separates intersecting selections", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const { page } = extension;
+  const pageUrl = page.url();
+  const question = "INLINE_VIEWPORT_REPLY";
+  const reply = "选区问答保留上下文。";
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt.includes(question)
+      ? { content: Array.from({ length: 30 }, () => reply).join("\n\n") }
+      : undefined;
+  await selectText(page, "h1");
+  await page.getByRole("button", { name: "问 Agent" }).click();
+  const card = page.getByRole("dialog", { name: "Inline Agent" });
+  const close = card.getByRole("button", { name: "关闭 Inline Agent" });
+  await card.getByRole("combobox", { name: "围绕选区提问" }).fill(question);
+  await card.getByRole("button", { name: "发送 Inline 问题" }).click();
+  await expect(card.getByText(reply, { exact: true }).first()).toBeVisible();
+  const assertCloseVisible = async () => {
+    const viewport = page.viewportSize();
+    const bounds = await close.boundingBox();
+    if (!bounds || !viewport) throw new Error("Missing card close-button geometry");
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+  };
+  await assertCloseVisible();
+  await page.screenshot({ path: testInfo.outputPath("inline-answer.png") });
+  await close.click();
+  await page.reload();
+  await page.getByRole("button", { name: "打开已保存 Inline 对话" }).click();
+  await expect(card.getByText(reply, { exact: true }).first()).toBeVisible();
+  await assertCloseVisible();
+  await close.click();
+
+  const point = await page.locator("h1 mark").evaluate((mark) => {
+    const text = mark.firstChild;
+    if (!text) throw new Error("Saved selection is missing");
+    const range = document.createRange();
+    range.setStart(text, 1);
+    range.setEnd(text, 2);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
+  await page.mouse.dblclick(point.x, point.y);
+  await page.getByRole("button", { name: "问 Agent" }).click();
+  await expect(card.locator(".wa-inline-selection")).toHaveText("Web");
+  await expect(card.getByText(reply, { exact: true })).toHaveCount(0);
+  await close.click();
+  expect(await extension.rpc<unknown[]>("research.anchor.list", { pageUrl })).toHaveLength(1);
+});
+
 test("continues and deletes an Inline anchor from its text hover strip", async ({
   extension,
 }, testInfo) => {
@@ -566,6 +638,11 @@ test("continues and deletes an Inline anchor from its text hover strip", async (
   await expect
     .poll(() => extension.drafts())
     .toContainEqual(expect.objectContaining({ text: question }));
+  await inline.getByRole("button", { name: "更多提问选项" }).click();
+  await inline.getByRole("button", { name: "保存草稿" }).click();
+  await expect
+    .poll(() => extension.rpc<unknown[]>("research.anchor.list", { pageUrl }))
+    .toHaveLength(1);
   await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
   await extension.page.reload();
 
@@ -605,6 +682,7 @@ test("keeps Inline and translation actions at least 44px on narrow touch layouts
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  await inline.getByRole("button", { name: "更多提问选项" }).click();
   for (const control of [
     inline.getByRole("button", { name: "关闭 Inline Agent" }),
     inline.locator('label[data-tip="添加 Inline 附件"]'),

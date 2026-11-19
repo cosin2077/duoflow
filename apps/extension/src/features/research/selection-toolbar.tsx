@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fitSelectionBar } from "./selection-bar-placement";
 import { translationActionLabel } from "./selection-language";
 
@@ -20,6 +20,7 @@ export interface SelectionToolbarProps {
   onTranslate(): void;
   onAsk(): void;
   onSpeak(): void;
+  onDismiss?(): void;
 }
 
 const ICON_PROPS = {
@@ -89,6 +90,7 @@ export function SelectionBar({
   id,
   className = "",
   focusPrimary = false,
+  onDismiss,
 }: {
   ariaLabel: string;
   position?: SelectionBarPosition;
@@ -97,6 +99,7 @@ export function SelectionBar({
   children: ReactNode;
   className?: string;
   focusPrimary?: boolean;
+  onDismiss?: (() => void) | undefined;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState<{ width: number; height: number }>();
@@ -129,6 +132,32 @@ export function SelectionBar({
   useLayoutEffect(() => {
     if (focusPrimary) barRef.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [focusPrimary]);
+
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || !onDismiss) return;
+    const doc = bar.ownerDocument;
+    let enteredFromPage = false;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const fromBar = event.composedPath().includes(bar);
+      const fromPage = doc.activeElement === doc.body || doc.activeElement === doc.documentElement;
+      if (event.key === "Escape" && (fromBar || fromPage)) {
+        event.preventDefault();
+        onDismiss();
+        return;
+      }
+      if (event.key === "Tab" && !event.shiftKey && fromPage && !enteredFromPage) {
+        const first = bar.querySelector<HTMLButtonElement>("button");
+        if (!first) return;
+        event.preventDefault();
+        enteredFromPage = true;
+        first.focus({ preventScroll: true });
+      }
+    };
+    doc.addEventListener("keydown", onKeyDown);
+    return () => doc.removeEventListener("keydown", onKeyDown);
+  }, [onDismiss]);
 
   // 先量一次真实尺寸，翻转判断和底边间距才准确；文案或按钮变化引起的宽高变化由 ResizeObserver 兜住。
   useLayoutEffect(() => {
@@ -192,6 +221,20 @@ export function SelectionBar({
               bottom: "max(12px, env(safe-area-inset-bottom))",
             }),
       }}
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        const buttons = [...event.currentTarget.querySelectorAll("button:not(:disabled)")];
+        const current = buttons.indexOf(event.target as HTMLButtonElement);
+        if (current < 0 || buttons.length === 0) return;
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? buttons.length - 1
+              : (current + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+        event.preventDefault();
+        (buttons[next] as HTMLButtonElement | undefined)?.focus({ preventScroll: true });
+      }}
       onPointerDown={(event) => event.preventDefault()}
     >
       {children}
@@ -209,6 +252,7 @@ export function SelectionToolbar({
   onTranslate,
   onAsk,
   onSpeak,
+  onDismiss,
 }: SelectionToolbarProps) {
   // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
   const translateLabel = translationActionLabel(text);
@@ -218,6 +262,7 @@ export function SelectionToolbar({
       ariaLabel={`选中文本：${text.slice(0, 80)}`}
       position={position}
       range={range}
+      onDismiss={onDismiss}
     >
       <button type="button" onClick={onHighlight}>
         <SelectionIcon>

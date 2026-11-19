@@ -38,7 +38,7 @@ function record(kind: "translation" | "explanation" | "agent") {
 describe("ResearchAnchorIcons", () => {
   it("renders Light DOM icons with distinct accessible labels and opens the selected record", async () => {
     const article = document.createElement("article");
-    article.textContent = "目标文本";
+    article.textContent = "English 目标文本";
     document.body.append(article);
     const original = Range.prototype.getBoundingClientRect;
     Object.defineProperty(Range.prototype, "getBoundingClientRect", {
@@ -46,7 +46,10 @@ describe("ResearchAnchorIcons", () => {
       value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
     });
     const onOpen = vi.fn();
-    const translation = record("translation");
+    const translation = {
+      ...record("translation"),
+      anchor: { exact: "English", prefix: "", suffix: " 目标文本", start: 0, end: 7 },
+    };
     const explanation = record("explanation");
 
     try {
