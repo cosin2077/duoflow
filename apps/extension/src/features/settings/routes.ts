@@ -28,7 +28,12 @@ export interface SettingsRouteStore {
   savePermissions(settings: unknown): Promise<unknown>;
   saveDomain<
     K extends "agent" | "capabilities" | "shortcuts" | "extensions" | "services" | "pageLayout",
-  >(domain: K, value: SettingsSnapshot[K], expectedMemoryRevision?: string): Promise<unknown>;
+  >(
+    domain: K,
+    value: SettingsSnapshot[K],
+    expectedMemoryRevision?: string,
+    agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
+  ): Promise<unknown>;
 }
 
 export interface SettingsRouteServices {
@@ -75,13 +80,23 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     )
     .register(
       "settings.agent.save",
-      z.object({ settings: AgentBehaviorSettingsSchema }).strict(),
-      async ({ settings: value }) => {
+      z
+        .object({
+          settings: AgentBehaviorSettingsSchema,
+          fields: z.array(AgentBehaviorSettingsSchema.keyof()).optional(),
+        })
+        .strict(),
+      async ({ settings: value, fields }) => {
         const previous = await settings.getSnapshot();
-        const snapshot = await settings.saveDomain("agent", value);
+        const snapshot = fields
+          ? await settings.saveDomain("agent", value, undefined, fields)
+          : await settings.saveDomain("agent", value);
         // Ordinary appearance/behavior saves must not depend on the Agent
         // workflow or prune conversations. Cleanup is only needed on a decrease.
-        if (value.maxConversations < previous.agent.maxConversations) {
+        if (
+          (fields === undefined || fields.includes("maxConversations")) &&
+          value.maxConversations < previous.agent.maxConversations
+        ) {
           try {
             await services.afterAgentSave?.(value);
           } catch {
