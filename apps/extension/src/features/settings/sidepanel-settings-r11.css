@@ -311,51 +311,6 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-layout .wa-set-body [hidden] {
   display: none;
 }
-.wa-settings-sidepanel .wa-set-advanced-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 22px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--wa-ink-soft);
-  font: 500 var(--wa-font-2xs) / 1.2 var(--wa-font-body);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.wa-settings-sidepanel .wa-set-advanced-toggle:hover {
-  color: var(--wa-ink);
-}
-.wa-settings-sidepanel .wa-set-advanced-toggle:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 2px;
-}
-.wa-settings-sidepanel .wa-set-toggle-track {
-  position: relative;
-  width: 26px;
-  height: 16px;
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-line);
-  transition: background-color 160ms ease;
-}
-.wa-settings-sidepanel .wa-set-toggle-track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--wa-radius-round);
-  background: var(--wa-settings-surface);
-  transition: left 180ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.wa-settings-sidepanel .wa-set-advanced-toggle[aria-checked="true"] .wa-set-toggle-track {
-  background: var(--wa-accent);
-}
-.wa-settings-sidepanel .wa-set-advanced-toggle[aria-checked="true"] .wa-set-toggle-track::after {
-  left: 12px;
-}
 /* Footer status line: mirrors the reference "Sync … / model" bar. */
 .wa-settings-sidepanel .wa-set-footer {
   display: flex;

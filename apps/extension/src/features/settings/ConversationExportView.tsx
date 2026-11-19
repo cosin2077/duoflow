@@ -1,6 +1,7 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { Download } from "lucide-react";
 import { Select } from "../../platform/ui/Select";
+import { RunningSendModeField } from "./ChatPreferenceFields";
 import { SettingsField, SettingsSection } from "./SettingsDesign";
 
 export function ConversationExportView({
@@ -24,28 +25,10 @@ export function ConversationExportView({
         </header>
       }
     >
-      <SettingsField
-        label="运行中发送方式"
-        id="wa-running-send-mode"
-        optionsTag="label"
-        optionsClassName="wa-field"
-        help={<>新消息默认排队或插话；按 Ctrl+Enter / ⌘+Enter 总是立即插话。</>}
-      >
-        <Select
-          id="wa-running-send-mode"
-          aria-label="运行中发送方式"
-          value={agent.runningSendMode}
-          onChange={(value) =>
-            onAgentChange({
-              ...agent,
-              runningSendMode: value as AgentBehaviorSettings["runningSendMode"],
-            })
-          }
-        >
-          <option value="queue">默认排队</option>
-          <option value="steer">默认插话</option>
-        </Select>
-      </SettingsField>
+      <RunningSendModeField
+        value={agent.runningSendMode}
+        onChange={(runningSendMode) => onAgentChange({ ...agent, runningSendMode })}
+      />
       <SettingsField
         label="导出格式"
         id="wa-export-format"

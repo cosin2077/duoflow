@@ -1,4 +1,5 @@
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { selectOption } from "./fixtures/select-option";
 
 async function openSettings(extension: ExtensionHarness) {
   const panel = await extension.openExtensionPage("sidepanel.html");
@@ -8,7 +9,7 @@ async function openSettings(extension: ExtensionHarness) {
   return panel;
 }
 
-test("all settings categories remain visible while their fields scroll at narrow and wide widths", async ({
+test("quick settings categories fit narrow and wide widths and preserve the compact header", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -39,12 +40,11 @@ test("all settings categories remain visible while their fields scroll at narrow
         expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
-        if (category === "模型与接口") {
-          const base = panel.getByRole("textbox", { name: "API Base", exact: true });
-          const bounds = await base.boundingBox();
-          expect(bounds?.width).toBeGreaterThan(width - 72);
-          expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width - 16);
-        }
+        await expect(panel.locator(".wa-set-group:visible").first()).toBeVisible();
+        await expect(panel.getByRole("textbox", { name: "API Base", exact: true })).toHaveCount(0);
+        await expect(
+          panel.getByRole("button", { name: "在新标签页打开完整设置" }),
+        ).toBeInViewport();
         if (width === 360 || category === "模型与接口" || category === "Agent 安全") {
           await panel.mouse.move(1, 1);
           await panel.screenshot({
@@ -70,7 +70,7 @@ test("category tabs recover focus with keyboard navigation", async ({
   await panel.setViewportSize({ width: 320, height: 760 });
   const nav = panel.getByRole("navigation", { name: "设置分类" });
   const model = nav.getByRole("button", { name: "模型与接口", exact: true });
-  await expect(panel.getByRole("region", { name: "推理服务商" })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "模型与接口" })).toBeVisible();
   await model.focus();
   await panel.keyboard.press("ArrowRight");
   await expect(nav.getByRole("button", { name: "Agent 安全", exact: true })).toBeFocused();
@@ -81,27 +81,23 @@ test("category tabs recover focus with keyboard navigation", async ({
   await panel.screenshot({ path: testInfo.outputPath("settings-keyboard-recovered.png") });
 });
 
-test("sidepanel provider edits announce saved state and survive reopening", async ({
+test("sidepanel preference edits announce saved state and survive reopening", async ({
   extension,
-  providerServer,
 }) => {
-  await extension.configureProvider(providerServer.primaryUrl);
   const panel = await openSettings(extension);
   await panel.setViewportSize({ width: 360, height: 900 });
-  const model = panel.getByRole("textbox", { name: "主模型", exact: true });
-  await model.fill("r2-saved-model");
-  await panel.getByRole("heading", { name: "快捷配置" }).click();
-  const saveStatus = panel.getByRole("status");
+  const general = panel.getByRole("button", { name: "自动化通用", exact: true });
+  const sendMode = panel.getByRole("combobox", { name: "运行中发送方式", exact: true });
+  await general.click();
+  await selectOption(sendMode, "steer");
+  const saveStatus = panel.locator(".wa-save-footer");
   await expect(saveStatus).toHaveText("已保存");
   await expect(saveStatus).toHaveAttribute("aria-live", "polite");
-  await expect(saveStatus).not.toHaveAttribute("aria-label");
   await panel.reload();
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await expect(panel.getByRole("textbox", { name: "主模型", exact: true })).toHaveValue(
-    "r2-saved-model",
-  );
-  await expect(panel.getByRole("status")).toBeVisible();
+  await general.click();
+  await expect(sendMode).toHaveText("默认插话");
 });
 
 test("sends the original request with no explicit research controls", async ({

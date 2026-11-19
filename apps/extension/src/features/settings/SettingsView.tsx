@@ -9,6 +9,7 @@ import {
 } from "@web-assist/contracts";
 import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
@@ -30,10 +31,12 @@ import type { ServerSource } from "../server/source";
 import { AboutView } from "./AboutView";
 import { AppsView } from "./AppsView";
 import { BrowserControlView } from "./BrowserControlView";
+import { HistoryDisplayField, RunningSendModeField } from "./ChatPreferenceFields";
 import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
 import { ConfigurationStatus } from "./ConfigurationStatus";
 import { ConversationExportView } from "./ConversationExportView";
+import type { SettingsContext } from "./contracts";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
@@ -233,6 +236,7 @@ export function SettingsView({
   desktopOptionsLayout = false,
   initialCategory,
   initialSection,
+  initialSiteContext,
   initialTrajectoryConversationId,
   initialTrajectoryManagerOpen = false,
   initialExtensionSection,
@@ -246,11 +250,12 @@ export function SettingsView({
   desktopOptionsLayout?: boolean;
   initialCategory?: string;
   initialSection?: string;
+  initialSiteContext?: SettingsContext;
   initialTrajectoryConversationId?: string;
   initialTrajectoryManagerOpen?: boolean;
   initialExtensionSection?: "tools";
   onClose?: () => void;
-  onOpenFullSettings?: () => void | Promise<void>;
+  onOpenFullSettings?: (focus: OptionsFocus) => void | Promise<void>;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -273,8 +278,8 @@ export function SettingsView({
   const [formResetRevision, setFormResetRevision] = useState(0);
   const [error, setError] = useState<string>();
   const [toasts, setToasts] = useState<PageToast[]>([]);
-  const [siteKey, setSiteKey] = useState<string>();
-  const [siteOrigin, setSiteOrigin] = useState<string>();
+  const [loadedSiteContext, setLoadedSiteContext] = useState<SettingsContext>();
+  const { siteKey, siteOrigin } = initialSiteContext ?? loadedSiteContext ?? {};
   const [companionOpen, setCompanionOpen] = useState(false);
   const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
   const openAdvancedOnEntry = Boolean(
@@ -359,19 +364,18 @@ export function SettingsView({
       .catch(() => {
         if (active) setError("无法读取设置，请重新加载扩展");
       });
-    void settingsSource
-      .loadContext()
-      .then((context) => {
-        if (active) {
-          setSiteKey(context.siteKey);
-          setSiteOrigin(context.siteOrigin);
-        }
-      })
-      .catch(() => undefined);
+    if (initialSiteContext === undefined) {
+      void settingsSource
+        .loadContext()
+        .then((context) => {
+          if (active) setLoadedSiteContext(context);
+        })
+        .catch(() => undefined);
+    }
     return () => {
       active = false;
     };
-  }, [settingsSource, openAdvancedOnEntry]);
+  }, [settingsSource, openAdvancedOnEntry, initialSiteContext]);
   useEffect(() => {
     if (settingsSource.subscribe === undefined) return;
     return settingsSource.subscribe((next) => {
@@ -393,7 +397,7 @@ export function SettingsView({
     [],
   );
   useEffect(() => {
-    if (settingsSource.loadPermissionAvailability === undefined) return;
+    if (surface === "sidepanel" || settingsSource.loadPermissionAvailability === undefined) return;
     let active = true;
     let revision = 0;
     const loadAvailability = () => {
@@ -416,7 +420,7 @@ export function SettingsView({
       window.removeEventListener("focus", loadAvailability);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [settingsSource]);
+  }, [settingsSource, surface]);
   useEffect(() => {
     if (settings.permissions.companion.enabled) setCompanionOpen(true);
   }, [settings.permissions.companion.enabled]);
@@ -885,6 +889,105 @@ export function SettingsView({
       }}
     />
   );
+  const saveChatPreference = (patch: Partial<SettingsSnapshot["agent"]>) => {
+    const current = settingsRef.current;
+    const agent = { ...current.agent, ...patch };
+    save({ ...current, agent }, persistAgent(agent));
+  };
+  const generalPreferenceSwitches = (
+    <>
+      <SettingsSwitchRow
+        id="wa-extension-enabled"
+        label="启用 Web Assist"
+        description={
+          settings.agent.extensionEnabled
+            ? "关闭后不注入页面、不响应快捷键"
+            : "已暂停：不注入页面、不响应快捷键"
+        }
+        checked={settings.agent.extensionEnabled}
+        disabled={!settingsLoaded}
+        onChange={(extensionEnabled) => saveChatPreference({ extensionEnabled })}
+      />
+      <SettingsSwitchRow
+        label="使用 Mini HUD"
+        description="用轻量输入框替代完整网页面板"
+        checked={settings.agent.uiMode === "mini"}
+        disabled={!settingsLoaded}
+        onChange={(enabled) => saveChatPreference({ uiMode: enabled ? "mini" : "full" })}
+      />
+    </>
+  );
+  const fullSettingsFocus: OptionsFocus =
+    activeCategory === "model" || activeCategory === "agent"
+      ? activeCategory
+      : activeCategory === "extensions"
+        ? initialSection === "page-source-control"
+          ? "page-source"
+          : "commands"
+        : "general";
+  const reportOpenSettingsError = (message: string) =>
+    setToasts((current) =>
+      upsertToast(current, { id: "settings-open-error", title: message, kind: "error" }),
+    );
+  const openSettingsAt = (focus: OptionsFocus) =>
+    onOpenFullSettings
+      ? () => {
+          void Promise.resolve()
+            .then(() => onOpenFullSettings(focus))
+            .catch(() => reportOpenSettingsError("无法打开完整设置，请重试"));
+        }
+      : undefined;
+  const quickSettingsContent = {
+    model: (
+      <SettingsGroup title="模型与接口" section="quick-model">
+        <SettingsRow
+          title={profile?.model ?? (settingsLoaded ? "未连接模型" : "正在读取模型配置…")}
+          description={siteKey && siteOverride ? `本站：${siteKey}` : "默认模型"}
+        />
+        <SettingsRow title="配置模型与 API 密钥" onClick={openSettingsAt("model")} />
+      </SettingsGroup>
+    ),
+    agent: (
+      <SettingsGroup title="Agent 安全" section="quick-agent">
+        <SettingsRow title={executionModeLabel} description="全局执行模式" />
+        <SettingsRow title="管理执行模式和工具权限" onClick={openSettingsAt("agent")} />
+      </SettingsGroup>
+    ),
+    extensions: (
+      <SettingsGroup title="快捷指令" section="quick-commands">
+        <SettingsRow
+          title="斜杠快捷指令"
+          description="查看对话中可用的内置指令"
+          onClick={openSettingsAt("commands")}
+        />
+        <SettingsRow title="首屏预设模板" onClick={openSettingsAt("starter-templates")} />
+        <SettingsRow title="自定义工具" onClick={openSettingsAt("custom-tools")} />
+        <SettingsRow title="页面源码与控制" onClick={openSettingsAt("page-source")} />
+      </SettingsGroup>
+    ),
+    services: (
+      <>
+        <SettingsGroup title="对话偏好" section="quick-chat">
+          {settingsLoaded ? (
+            <>
+              <RunningSendModeField
+                value={settings.agent.runningSendMode}
+                onChange={(runningSendMode) => saveChatPreference({ runningSendMode })}
+              />
+              <HistoryDisplayField
+                value={settings.agent.historyDisplayMode}
+                onChange={(historyDisplayMode) => saveChatPreference({ historyDisplayMode })}
+              />
+            </>
+          ) : null}
+        </SettingsGroup>
+        <SettingsGroup title="通用偏好">
+          {generalPreferenceSwitches}
+          <SettingsRow title="快捷键、自动化与备份" onClick={openSettingsAt("general")} />
+        </SettingsGroup>
+      </>
+    ),
+  }[activeCategory];
   const settingsContent = (
     <div className="wa-settings-flow" ref={settingsFlow}>
       <header className="wa-settings-group" data-settings-group="basic">
@@ -985,35 +1088,7 @@ export function SettingsView({
       {referenceLayout ? (
         <section data-settings-section="extension-state" className="wa-ref-general">
           <SettingsGroup title="通用偏好">
-            <SettingsSwitchRow
-              id="wa-extension-enabled"
-              label="启用 Web Assist"
-              description={
-                settings.agent.extensionEnabled
-                  ? "关闭后不注入页面、不响应快捷键"
-                  : "已暂停：不注入页面、不响应快捷键"
-              }
-              checked={settings.agent.extensionEnabled}
-              onChange={(extensionEnabled) => {
-                const agent = AgentBehaviorSettingsSchema.parse({
-                  ...settingsRef.current.agent,
-                  extensionEnabled,
-                });
-                save({ ...settingsRef.current, agent }, persistAgent(agent));
-              }}
-            />
-            <SettingsSwitchRow
-              label="使用 Mini HUD"
-              description="用轻量输入框替代完整网页面板"
-              checked={settings.agent.uiMode === "mini"}
-              onChange={(enabled) => {
-                const agent = AgentBehaviorSettingsSchema.parse({
-                  ...settingsRef.current.agent,
-                  uiMode: enabled ? "mini" : "full",
-                });
-                save({ ...settingsRef.current, agent }, persistAgent(agent));
-              }}
-            />
+            {generalPreferenceSwitches}
             <SettingsRow title="网页面板快捷键" description="打开或收起网页中的 Web Assist 面板">
               <kbd>{settings.shortcuts.panel}</kbd>
             </SettingsRow>
@@ -1348,21 +1423,13 @@ export function SettingsView({
               onCategory={setActiveCategory}
               version={extensionVersion()}
               {...(profile ? { activeModel: profile.model } : {})}
-              showAdvanced={showAdvanced}
-              onAdvanced={updateAdvanced}
-              onOpenFullSettings={onOpenFullSettings}
-              onBackToWorkbench={requestClose}
-              onError={(text) =>
-                setToasts((current) =>
-                  upsertToast(current, {
-                    id: "settings-open-error",
-                    title: text,
-                    kind: "error",
-                  }),
-                )
+              onOpenFullSettings={
+                onOpenFullSettings ? () => onOpenFullSettings(fullSettingsFocus) : undefined
               }
+              onBackToWorkbench={requestClose}
+              onError={reportOpenSettingsError}
             >
-              {settingsContent}
+              {quickSettingsContent}
             </SidePanelSettingsLayout>
           ) : desktopOptionsLayout ? (
             <OptionsSettingsLayout
