@@ -3884,20 +3884,20 @@ describe("ChatShell", () => {
 
   it("lets the user read an assistant response aloud", async () => {
     const assistant = message("assistant", "请听这段回答");
-    const onSpeak = vi.fn();
+    const toggle = vi.fn();
     const user = userEvent.setup();
     render(
       <DraftChatShell
         messages={[assistant]}
         status="paused"
         onSend={() => undefined}
-        onSpeak={onSpeak}
+        speechPlayback={{ state: undefined, toggle, stop: vi.fn() }}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "朗读这条消息" }));
 
-    expect(onSpeak).toHaveBeenCalledWith(assistant);
+    expect(toggle).toHaveBeenCalledWith(assistant.id, assistant.content);
   });
 
   it("renders message artifact references with preview and download actions", async () => {

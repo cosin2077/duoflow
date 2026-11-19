@@ -19,7 +19,7 @@ import { createMemoryConversationDraftSource } from "../chat/draft-source";
 import { projectPublicSettings } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ActiveTabSource, FollowedTab } from "./active-tab";
-import { SidePanelChat } from "./SidePanelChat";
+import { SidePanelChat, type SidePanelChatProps } from "./SidePanelChat";
 
 const permissionView = vi.hoisted(() => ({
   props: undefined as ConversationPermissionProps | undefined,
@@ -147,7 +147,11 @@ describe("SidePanelChat", () => {
         ),
       }),
     );
-    const speak = vi.fn(async (_text: string) => undefined);
+    const controls = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
+    const start = vi.fn<NonNullable<SidePanelChatProps["ttsSource"]>>((_text, handlers) => {
+      handlers.onStart();
+      return controls;
+    });
     const scrollHeight = vi
       .spyOn(Element.prototype, "scrollHeight", "get")
       .mockImplementation(function (this: Element) {
@@ -161,11 +165,18 @@ describe("SidePanelChat", () => {
           {...props()}
           agentSource={source({ current: async () => original, setMessageCollapsed })}
           tabSource={tabs()}
-          ttsSource={{ speak }}
+          ttsSource={start}
         />,
       );
       await user.click(await screen.findByRole("button", { name: "朗读这条消息" }));
-      expect(speak).toHaveBeenCalledExactlyOnceWith(content);
+      expect(start.mock.calls[0]?.[0]).toBe(content);
+      await user.click(screen.getByRole("button", { name: "暂停朗读" }));
+      expect(controls.pause).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole("button", { name: "继续朗读" }));
+      expect(controls.resume).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole("button", { name: "停止朗读" }));
+      expect(controls.stop).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button", { name: "朗读这条消息" })).toHaveFocus();
 
       await user.click(screen.getByRole("button", { name: "展开全文" }));
       const collapse = await screen.findByRole("button", { name: "收起" });

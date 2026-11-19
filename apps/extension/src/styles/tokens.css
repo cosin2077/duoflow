@@ -4535,6 +4535,36 @@ mark.wa-research-text.is-pending {
   height: 12px;
   flex: none;
 }
+.wa-selection-speech .wa-message-speak {
+  min-width: 32px;
+  min-height: 32px;
+  justify-content: center;
+}
+.wa-speech-error {
+  color: var(--wa-error-ink);
+  font-size: var(--wa-font-xs);
+}
+.wa-selection-speech .wa-speech-error {
+  margin-inline-end: var(--wa-xs);
+}
+.wa-root
+  .wa-message-speak:is(
+    [data-speech-phase="loading"],
+    [data-speech-phase="playing"],
+    [data-speech-phase="paused"]
+  ) {
+  color: var(--wa-accent);
+}
+@keyframes wa-speech-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wa-message-speak[data-speech-phase="loading"] svg {
+    animation: wa-speech-loading 0.9s linear infinite;
+  }
+}
 .wa-sel-bar button:hover {
   background: var(--wa-accent-soft);
 }

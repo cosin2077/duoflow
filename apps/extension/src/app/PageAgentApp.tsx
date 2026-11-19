@@ -50,8 +50,11 @@ import {
   chromeArtifactSource,
   createMemoryArtifactSource,
 } from "../features/artifacts/source";
-import { defaultTts } from "../features/audio/default-tts";
-import type { TtsService } from "../features/audio/tts";
+import { SpeechPlaybackButtons } from "../features/audio/SpeechPlaybackButtons";
+import {
+  type SpeechPlaybackStarter,
+  useSpeechPlayback,
+} from "../features/audio/use-speech-playback";
 import { RegionCapture } from "../features/capture/RegionCapture";
 import {
   chromeScreenshotCaptureSource,
@@ -137,7 +140,7 @@ import { readingAidContextFromRange } from "../features/research/reading-aid-con
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
 import { trimSelectionRange } from "../features/research/selection-range";
-import { SelectionToolbar } from "../features/research/selection-toolbar";
+import { SelectionBar, SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import {
   createTextQuote,
@@ -148,7 +151,6 @@ import {
 } from "../features/research/text-quote";
 import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../features/runtime/source";
-import { chromeServerSource } from "../features/server/source";
 import { PageDismissConfirmation } from "../features/settings/PageDismissConfirmation";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
@@ -627,7 +629,7 @@ export function PageAgentApp({
   draftSource?: ConversationDraftSource;
   extensionSource?: ExtensionSource;
   settingsSource?: PublicSettingsSource;
-  ttsSource?: Pick<TtsService, "speak">;
+  ttsSource?: SpeechPlaybackStarter;
   captureSource?: ScreenshotCaptureSource;
   runtimeTaskSource?: RuntimeTaskSource;
   operationPointerSource?: OperationPointerSessionSource;
@@ -658,7 +660,6 @@ export function PageAgentApp({
     extensionSource ?? (typeof chrome === "undefined" ? undefined : chromeExtensionSource);
   const publicSettingsSource =
     settingsSource ?? (typeof chrome === "undefined" ? undefined : chromePublicSettingsSource);
-  const speech = ttsSource ?? defaultTts;
   const browserCaptureSource =
     captureSource ?? (typeof chrome === "undefined" ? undefined : chromeScreenshotCaptureSource);
   const browserRuntimeTaskSource =
@@ -796,7 +797,7 @@ export function PageAgentApp({
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
-  const [selectionSpeakEnabled, setSelectionSpeakEnabled] = useState(false);
+  const [spokenSelection, setSpokenSelection] = useState<string>();
   const [fabHoldReady, setFabHoldReady] = useState(false);
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
@@ -834,6 +835,27 @@ export function PageAgentApp({
   // False only after readiness says the extension is off. A user dismiss stays in pageUiState
   // and must not be undone when this flips back to true.
   const [extensionEnabled, setExtensionEnabled] = useState(true);
+  const canReadSelection =
+    ttsSource !== undefined ||
+    (typeof window.speechSynthesis?.speak === "function" &&
+      typeof window.SpeechSynthesisUtterance === "function");
+  const speechPlayback = useSpeechPlayback({
+    enabled: !dismissed && extensionEnabled,
+    scope: `${pageUrl}:${session?.conversation.id ?? ""}`,
+    start: ttsSource,
+  });
+  const { state: speechState, stop: stopSpeech } = speechPlayback;
+  useLayoutEffect(() => {
+    if (
+      speechState &&
+      speechState.id !== "selection" &&
+      (!open || (uiMode !== "full" && !expandedForApproval))
+    )
+      stopSpeech();
+  }, [expandedForApproval, open, speechState, stopSpeech, uiMode]);
+  useEffect(() => {
+    if (speechState?.id !== "selection") setSpokenSelection(undefined);
+  }, [speechState]);
   const narrowViewport = pageViewportWidth <= 480;
   const [maximizedViewport, setMaximizedViewport] = useState(() => ({
     x: window.visualViewport?.offsetLeft ?? 0,
@@ -1609,19 +1631,6 @@ export function PageAgentApp({
     },
     [highlightRange, pushPageToast, shortcuts.highlightColor, source],
   );
-  const speakSelection = useCallback(
-    (text: string, range?: Range) => {
-      const operationMarker = beginSelectionOperationMarker(range, "tts");
-      void speech
-        .speak(text)
-        .then(() => pushPageToast("success", "已开始朗读"))
-        .catch((error: unknown) =>
-          pushPageToast("error", visibleError(error, "朗读失败，请检查语音服务后重试")),
-        )
-        .finally(() => operationMarker?.clear());
-    },
-    [pushPageToast, speech],
-  );
   const observeLiveRun = useCallback(
     (run: AgentSessionSnapshot["run"], eventType?: RunEventType) => {
       const previous = knownRuns.current.get(run.id);
@@ -1978,22 +1987,6 @@ export function PageAgentApp({
     window.addEventListener("web-assist:settings-changed", refresh);
     return () => window.removeEventListener("web-assist:settings-changed", refresh);
   }, [refreshReadiness]);
-  useEffect(() => {
-    if (typeof chrome === "undefined") return;
-    let active = true;
-    void chromeServerSource
-      .health()
-      .then((health) => {
-        if (active)
-          setSelectionSpeakEnabled(health.ok === true && health.capabilities.includes("tts"));
-      })
-      .catch(() => {
-        if (active) setSelectionSpeakEnabled(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   useEffect(() => {
     if (session) setMessages(projectHistoryForDisplay(session.messages, historyDisplayMode));
   }, [historyDisplayMode, session]);
@@ -5133,12 +5126,7 @@ export function PageAgentApp({
                 })
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法创建会话分支")));
             }}
-            onSpeak={(message) => {
-              setAgentError(undefined);
-              void speech
-                .speak(message.content)
-                .catch((error: unknown) => setAgentError(visibleError(error, "无法朗读这条消息")));
-            }}
+            speechPlayback={speechPlayback}
           />
           {PANEL_RESIZE_DIRECTIONS.map((direction) => (
             <button
@@ -5182,7 +5170,7 @@ export function PageAgentApp({
         <SelectionToolbar
           text={selection.text}
           position={selection.toolbarPosition}
-          speakEnabled={ttsSource !== undefined || selectionSpeakEnabled}
+          speakEnabled={canReadSelection}
           onHighlight={() => void handleSelectedAnnotation(selection.range, "highlight")}
           onAnnotate={() => void handleSelectedAnnotation(selection.range, "note")}
           onTranslate={() => {
@@ -5207,10 +5195,22 @@ export function PageAgentApp({
           }}
           onAsk={() => openInlineSelection(selection)}
           onSpeak={() => {
-            speakSelection(selection.text, selection.range);
+            setSpokenSelection(selection.text);
+            speechPlayback.play("selection", selection.text);
+            selectionRef.current = undefined;
             setSelection(undefined);
           }}
         />
+      ) : null}
+      {spokenSelection && speechState?.id === "selection" ? (
+        <SelectionBar ariaLabel="选区朗读" className="wa-selection-speech" focusPrimary>
+          <SpeechPlaybackButtons
+            idleLabel="重试朗读"
+            phase={speechState.phase}
+            onToggle={() => speechPlayback.toggle("selection", spokenSelection)}
+            onStop={stopSpeech}
+          />
+        </SelectionBar>
       ) : null}
       {editingAnnotationSelection && editingAnnotation ? (
         <AnnotationEditor

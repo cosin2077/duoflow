@@ -2,9 +2,16 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { fitSelectionBar } from "./selection-bar-placement";
 import { translationActionLabel } from "./selection-language";
 
+type SelectionBarPosition = {
+  x: number;
+  y: number;
+  placement: "top" | "bottom";
+  alignment?: "left";
+};
+
 export interface SelectionToolbarProps {
   text: string;
-  position: { x: number; y: number; placement: "top" | "bottom"; alignment?: "left" };
+  position: SelectionBarPosition;
   /** 选区 Range。未提供时读取文档当前选区（工具条自身 preventDefault，选区仍在）。 */
   range?: Range;
   speakEnabled?: boolean;
@@ -74,19 +81,23 @@ function currentDocumentRange(doc: Document | undefined): Range | undefined {
   return selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined;
 }
 
-export function SelectionToolbar({
-  text,
-  position,
+export function SelectionBar({
+  ariaLabel,
   range,
-  speakEnabled = false,
-  onHighlight,
-  onAnnotate,
-  onTranslate,
-  onAsk,
-  onSpeak,
-}: SelectionToolbarProps) {
-  // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
-  const translateLabel = translationActionLabel(text);
+  position,
+  children,
+  id,
+  className = "",
+  focusPrimary = false,
+}: {
+  ariaLabel: string;
+  position?: SelectionBarPosition;
+  id?: string;
+  range?: Range | undefined;
+  children: ReactNode;
+  className?: string;
+  focusPrimary?: boolean;
+}) {
   const barRef = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState<{ width: number; height: number }>();
 
@@ -115,6 +126,10 @@ export function SelectionToolbar({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (focusPrimary) barRef.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [focusPrimary]);
+
   // 先量一次真实尺寸，翻转判断和底边间距才准确；文案或按钮变化引起的宽高变化由 ResizeObserver 兜住。
   useLayoutEffect(() => {
     const element = barRef.current;
@@ -135,10 +150,10 @@ export function SelectionToolbar({
   }, []);
 
   const view = barRef.current?.ownerDocument.defaultView;
-  const effectiveRange = range ?? currentDocumentRange(view?.document);
+  const effectiveRange = position ? (range ?? currentDocumentRange(view?.document)) : undefined;
   const selectionRect = visibleRangeRect(effectiveRange);
   const fitted =
-    selectionRect && barSize && view
+    position && selectionRect && barSize && view
       ? fitSelectionBar(
           position,
           selectionRect,
@@ -146,23 +161,23 @@ export function SelectionToolbar({
           barSize,
         )
       : undefined;
-  const placement = fitted?.placement ?? position.placement;
+  const placement = fitted?.placement ?? position?.placement ?? "bottom";
   // fitSelectionBar returns the bottom edge for `top`; left alignment disables the CSS
   // translateY(-100%), so convert that edge to the top coordinate expected by this component.
   const fittedTop =
-    fitted?.placement === "top" && position.alignment === "left"
+    fitted?.placement === "top" && position?.alignment === "left"
       ? fitted.y - (barSize?.height ?? 0)
       : fitted?.y;
-  const reset = position.alignment === "left" ? { transform: "none" } : undefined;
+  const reset = position?.alignment === "left" ? { transform: "none" } : undefined;
 
   return (
     <div
       ref={barRef}
-      id="wa-sel-bar"
+      id={id}
       popover="manual"
-      className={`wa-sel-bar is-${placement}${position.alignment === "left" ? " is-left" : ""}`}
+      className={`wa-sel-bar is-${placement}${position?.alignment === "left" ? " is-left" : ""} ${className}`}
       role="toolbar"
-      aria-label={`选中文本：${text.slice(0, 80)}`}
+      aria-label={ariaLabel}
       style={{
         // popover 默认居中并带 margin；显式覆盖，保持组件原有的固定定位语义。
         inset: "auto",
@@ -170,10 +185,39 @@ export function SelectionToolbar({
         // 左对齐时 `.is-top.is-left` 会叠加 translateY(-100%)；用内联 transform 覆盖，
         // 让两种方式的 `y` 都表示「工具条顶边」，翻转到选区上方时不会压住选中文字。
         ...reset,
-        left: fitted?.x ?? position.x,
-        top: fittedTop ?? position.y,
+        ...(position
+          ? { left: fitted?.x ?? position.x, top: fittedTop ?? position.y }
+          : {
+              left: "max(12px, env(safe-area-inset-left))",
+              bottom: "max(12px, env(safe-area-inset-bottom))",
+            }),
       }}
       onPointerDown={(event) => event.preventDefault()}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function SelectionToolbar({
+  text,
+  position,
+  range,
+  speakEnabled = false,
+  onHighlight,
+  onAnnotate,
+  onTranslate,
+  onAsk,
+  onSpeak,
+}: SelectionToolbarProps) {
+  // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
+  const translateLabel = translationActionLabel(text);
+  return (
+    <SelectionBar
+      id="wa-sel-bar"
+      ariaLabel={`选中文本：${text.slice(0, 80)}`}
+      position={position}
+      range={range}
     >
       <button type="button" onClick={onHighlight}>
         <SelectionIcon>
@@ -212,6 +256,6 @@ export function SelectionToolbar({
           <span>朗读</span>
         </button>
       ) : null}
-    </div>
+    </SelectionBar>
   );
 }
