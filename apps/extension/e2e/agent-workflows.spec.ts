@@ -204,7 +204,7 @@ test("compacts page Agent history and shows the persisted summary", async ({
   await openAgent(extension.page);
   const summaryCard = extension.page.locator(".wa-context-summary-card");
   await expect(summaryCard).toBeVisible();
-  await summaryCard.locator("summary").click();
+  await summaryCard.getByRole("button", { name: "展开较早对话摘要" }).click();
   await summaryCard.getByRole("button", { name: /展开全部/u }).click();
   await expect(summaryCard).toContainText("所有用户消息");
   await expect(summaryCard).toContainText("先检查页面字段");

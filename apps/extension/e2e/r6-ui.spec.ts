@@ -312,8 +312,9 @@ test("R6 compression persists summary metadata, shows progress/success and warns
   await panel.locator(".wa-sysline").getByRole("button", { name: "重试" }).click();
   await expect.poll(() => summaryCalls).toBeGreaterThan(0);
   const card = panel.locator(".wa-context-summary-card");
+  const toggle = card.getByRole("button", { name: "展开较早对话摘要" });
   await expect(card).toBeVisible();
-  await expect(card).not.toHaveAttribute("open");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(card).toContainText(/条消息 · 约 .* tokens/u);
   await expect(panel.locator(".wa-sysline.is-success")).toContainText(/已彻底压缩 .* 条 · 节省/u);
   await expect(panel.locator(".wa-page-toast.is-success")).toContainText(
@@ -322,10 +323,18 @@ test("R6 compression persists summary metadata, shows progress/success and warns
   await expect(panel.locator(".wa-page-toast.is-error")).toHaveCount(0);
   expect(summaryCalls).toBeGreaterThan(0);
   await screenshot(panel, "360-compaction-success");
-  await card.locator("summary").click();
-  await expect(card).toHaveAttribute("open");
+  await toggle.click();
+  await expect(card.getByRole("button", { name: "收起较早对话摘要" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await screenshot(panel, "360-compaction-expanded");
-  await card.locator("summary").click();
+  // The header must still be inside the scroller after expanding: that is the defect this
+  // replaced — a tall summary used to push its own collapse control out of view.
+  await expect(card.locator(".wa-summary-toggle")).toBeInViewport();
+  await card.getByRole("button", { name: "收起较早对话摘要" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(card.locator(".wa-summary-body")).toHaveCount(0);
   for (const { width, dark } of [
     { width: 320, dark: false },
     { width: 600, dark: false },
