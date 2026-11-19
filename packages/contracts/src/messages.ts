@@ -128,6 +128,21 @@ export const AgentEnvironmentContextSchema = z
       )
       .max(3)
       .optional(),
+    references: z
+      .array(
+        z
+          .object({
+            kind: z.enum(["page", "selection", "link", "image"]),
+            label: z.string().trim().max(240).optional(),
+            text: z.string().trim().max(20_000).optional(),
+            url: z.string().trim().max(4_096).optional(),
+            sourceTitle: z.string().trim().max(240).optional(),
+            sourceUrl: z.string().trim().max(4_096).optional(),
+          })
+          .strict(),
+      )
+      .max(5)
+      .optional(),
   })
   .strict();
 export const ContextSummaryBoundarySchema = z

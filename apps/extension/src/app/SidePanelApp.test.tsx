@@ -13,6 +13,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "../../tests/select-option";
 import type { AgentSource } from "../features/agent/source";
+import { createMemoryArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import type { SettingsSource } from "../features/settings/source";
 import type { ExtensionSource } from "../features/shell/source";
@@ -389,6 +390,59 @@ describe("SidePanelApp paused header state", () => {
     await waitFor(() => expect(screen.queryByText("Web Assist 已开启")).not.toBeInTheDocument());
     expect(settingsSource.saveAgent).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
+  });
+
+  it("routes a compose_context intent into SidePanelChat, attaches the reference chip, and focuses the composer", async () => {
+    const tabSource: ActiveTabSource = {
+      follow: (listener) => {
+        listener({ id: 1, title: "Docs", url: "https://example.test/docs" });
+        return () => {};
+      },
+    };
+    const mockExtensionSource = {
+      readiness: vi.fn(async () => ({ extensionEnabled: true })),
+      openSettings: vi.fn(async () => undefined),
+      openPageSource: vi.fn(async () => undefined),
+      subscribeExtensionEnabled: () => () => {},
+    };
+    const settingsSource = {
+      load: vi.fn(async () => ({ agent: { extensionEnabled: true } })),
+      saveAgent: vi.fn(),
+    } as unknown as SettingsSource;
+
+    render(
+      <SidePanelApp
+        intentSource={{
+          consume: async () => ({
+            view: "chat" as const,
+            action: "compose_context" as const,
+            intentId: "intent-app-1",
+            createdAt: Date.now(),
+            sourceTabId: 1,
+            sourceUrl: "https://example.test/docs",
+            sourceTitle: "Docs",
+            context: { kind: "image" as const, srcUrl: "https://cdn.example.test/arch.png" },
+          }),
+          subscribe: () => () => {},
+        }}
+        extensionSource={mockExtensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+        chatProps={{
+          tabSource,
+          artifactSource: createMemoryArtifactSource(),
+          draftSource: createMemoryConversationDraftSource(),
+          readinessSource: {
+            load: async () => ({
+              status: { providerConfigured: true },
+              starterTemplates: [],
+            }),
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByText(/图片：arch\.png/u)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveFocus();
   });
 });
 

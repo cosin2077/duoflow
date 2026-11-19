@@ -864,6 +864,24 @@ export function SidePanelApp({
     let active = true;
     const applyIntent = (nextIntent: SidePanelIntent) => {
       if (!active) return;
+      if (nextIntent.view === "chat") {
+        setIntent(undefined);
+        if (nextIntent.action === "compose_context") {
+          setChatRequest({
+            kind: "compose_context",
+            requestId: ++nextChatRequest.current,
+            intent: nextIntent,
+          });
+        } else {
+          setChatRequest({
+            kind: "focus_run",
+            requestId: ++nextChatRequest.current,
+            runId: nextIntent.runId,
+          });
+        }
+        setRequestedView("chat");
+        return;
+      }
       setRequestedView(undefined);
       setIntent(nextIntent);
     };
@@ -952,7 +970,9 @@ export function SidePanelApp({
         }
         runs={
           <RunsView
-            {...(intent?.runId === undefined ? {} : { requestedRunId: intent.runId })}
+            {...(intent && intent.view !== "chat" && intent.runId !== undefined
+              ? { requestedRunId: intent.runId }
+              : {})}
             onNewTask={() => {
               setChatRequest({ kind: "new", requestId: ++nextChatRequest.current });
               setRequestedView("chat");

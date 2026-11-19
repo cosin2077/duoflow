@@ -1,14 +1,76 @@
 import { RunIdSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
-export const SidePanelIntentSchema = z
+export const SIDE_PANEL_COMPOSE_INTENT_TTL_MS = 60_000;
+
+export const SidePanelComposeContextSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("page") }).strict(),
+  z
+    .object({
+      kind: z.literal("selection"),
+      text: z.string().trim().min(1).max(20_000),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("link"),
+      url: z.string().trim().min(1).max(4_096),
+      label: z.string().trim().max(240).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("image"),
+      srcUrl: z.string().trim().min(1).max(4_096),
+    })
+    .strict(),
+]);
+
+export type SidePanelComposeContext = z.infer<typeof SidePanelComposeContextSchema>;
+
+const NavigationSidePanelIntentSchema = z
   .object({
     view: z.enum(["settings", "runs", "source"]),
     runId: RunIdSchema.optional(),
   })
   .strict();
 
+const FocusRunSidePanelIntentSchema = z
+  .object({
+    view: z.literal("chat"),
+    action: z.literal("focus_run"),
+    runId: RunIdSchema,
+    intentId: z.string().min(1).max(120).optional(),
+    createdAt: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+const ComposeContextSidePanelIntentSchema = z
+  .object({
+    view: z.literal("chat"),
+    action: z.literal("compose_context"),
+    intentId: z.string().min(1).max(120),
+    createdAt: z.number().int().nonnegative(),
+    sourceTabId: z.number().int().nonnegative().optional(),
+    sourceUrl: z.string().trim().max(4_096).optional(),
+    sourceTitle: z.string().trim().max(240).optional(),
+    context: SidePanelComposeContextSchema,
+  })
+  .strict();
+
+export const SidePanelIntentSchema = z.union([
+  NavigationSidePanelIntentSchema,
+  FocusRunSidePanelIntentSchema,
+  ComposeContextSidePanelIntentSchema,
+]);
+
 export type SidePanelIntent = z.infer<typeof SidePanelIntentSchema>;
+export type ComposeContextSidePanelIntent = z.infer<typeof ComposeContextSidePanelIntentSchema>;
+
+function isIntentExpired(intent: SidePanelIntent, now: () => number): boolean {
+  if (intent.view !== "chat" || intent.action !== "compose_context") return false;
+  return now() - intent.createdAt > SIDE_PANEL_COMPOSE_INTENT_TTL_MS;
+}
 
 interface SessionStorageArea {
   get(key: string): Promise<Record<string, unknown>>;
@@ -41,6 +103,7 @@ export const SIDE_PANEL_INTENT_STORAGE_KEY = "web-assist.side-panel-intent";
 export function createSidePanelIntentSource(
   storage: SessionStorageArea,
   changes: StorageChanges,
+  now: () => number = Date.now,
 ): SidePanelIntentSource & { write(intent: SidePanelIntent): Promise<void> } {
   return {
     async write(intent) {
@@ -50,7 +113,8 @@ export function createSidePanelIntentSource(
       const stored = await storage.get(SIDE_PANEL_INTENT_STORAGE_KEY);
       await storage.remove(SIDE_PANEL_INTENT_STORAGE_KEY);
       const parsed = SidePanelIntentSchema.safeParse(stored[SIDE_PANEL_INTENT_STORAGE_KEY]);
-      return parsed.success ? parsed.data : undefined;
+      if (!parsed.success || isIntentExpired(parsed.data, now)) return undefined;
+      return parsed.data;
     },
     subscribe(listener) {
       const handleChange = (
@@ -62,8 +126,9 @@ export function createSidePanelIntentSource(
           storageChanges[SIDE_PANEL_INTENT_STORAGE_KEY]?.newValue,
         );
         if (!parsed.success) return;
-        listener(parsed.data);
         void storage.remove(SIDE_PANEL_INTENT_STORAGE_KEY).catch(() => undefined);
+        if (isIntentExpired(parsed.data, now)) return;
+        listener(parsed.data);
       };
       changes.addListener(handleChange);
       return () => changes.removeListener(handleChange);

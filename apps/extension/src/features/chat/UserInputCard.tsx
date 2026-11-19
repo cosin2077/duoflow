@@ -26,7 +26,7 @@ function passwordFillUnavailable(): boolean {
 const PASSWORD_SURFACE_UNAVAILABLE =
   "当前界面无法填写密码：密码只写入目标网页本身，请回到该网页、在页面面板中完成这次填写（侧栏顶部「在页面继续」）。";
 function targetForPassword(request: UserInputRequest, field: UserInputField): HTMLInputElement {
-  if (location.href !== request.target.url || !field.target)
+  if (!request.target?.url || location.href !== request.target.url || !field.target)
     throw new Error("密码目标页面已变化，请重新提问");
   return resolveUserPasswordTarget(document, field.target.selector);
 }
@@ -537,7 +537,7 @@ export function UserInputCard({
                           }}
                         />
                         <small>
-                          仅本地填写 {new URL(request.target.url ?? "about:blank").origin} ·{" "}
+                          仅本地填写 {new URL(request.target?.url ?? "about:blank").origin} ·{" "}
                           {field.target?.selector}
                           ；原值不发给模型。
                         </small>

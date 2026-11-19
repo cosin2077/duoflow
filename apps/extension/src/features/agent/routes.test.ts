@@ -1688,4 +1688,106 @@ describe("agent message routes", () => {
       expect(active).not.toHaveBeenCalled();
     },
   );
+
+  it("allows unbound agent requests from trusted Side Panel without targetTabId while keeping content scripts gated", async () => {
+    const conversationId = createId("conversation");
+    const unboundRun = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "completed",
+      contextScope: "unbound",
+      revision: 1,
+      eventSequence: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const unboundSnapshot = AgentSessionSnapshotSchema.parse({
+      run: unboundRun,
+      conversation: {
+        id: conversationId,
+        title: "纯对话",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(async (_input: unknown) => unboundSnapshot),
+      createDraft: vi.fn(async () => unboundSnapshot),
+      continueDraftFromUser: vi.fn(async () => unboundSnapshot),
+      getSnapshot: vi.fn(async () => unboundSnapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+      listContextTabs: vi.fn(async () => [
+        { id: 12, title: "Docs", url: "https://docs.example.test/" },
+      ]),
+    });
+
+    const sidePanel = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+    };
+
+    const started = await handler(request("agent.start", { prompt: "纯对话测试" }), sidePanel);
+    expect(started).toMatchObject({ ok: true, value: unboundSnapshot });
+    expect(workflow.start).toHaveBeenCalledWith(expect.objectContaining({ prompt: "纯对话测试" }));
+    expect(workflow.start.mock.calls[0]?.[0]).not.toHaveProperty("target");
+
+    const draft = await handler(request("agent.new", {}), sidePanel);
+    expect(draft).toMatchObject({ ok: true, value: unboundSnapshot });
+    expect(workflow.createDraft).toHaveBeenCalledWith(undefined, undefined, {});
+
+    const tabs = await handler(request("agent.context.tabs", {}), sidePanel);
+    expect(tabs).toMatchObject({
+      ok: true,
+      value: [{ id: 12, title: "Docs", url: "https://docs.example.test/" }],
+    });
+
+    // Continuing a previously bound run in unbound mode from Side Panel is allowed.
+    const boundRun = run(7);
+    const boundSnapshot = AgentSessionSnapshotSchema.parse({
+      run: boundRun,
+      conversation: {
+        id: boundRun.conversationId,
+        title: "跨标签对话",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    workflow.getSnapshot.mockResolvedValueOnce(boundSnapshot);
+    const continued = await handler(
+      request("agent.start", { prompt: "切到纯对话继续", runId: boundRun.id }),
+      sidePanel,
+    );
+    expect(continued).toMatchObject({ ok: true, value: unboundSnapshot });
+    expect(workflow.continueDraftFromUser).toHaveBeenCalledWith(
+      boundRun.id,
+      "切到纯对话继续",
+      undefined,
+      [],
+      undefined,
+      undefined,
+    );
+
+    // Content scripts without a sender tab remain rejected.
+    const denied = await handler(request("agent.start", { prompt: "恶意调用" }), {
+      id: "extension-id",
+      url: "https://evil.example/",
+    });
+    expect(denied).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
 });

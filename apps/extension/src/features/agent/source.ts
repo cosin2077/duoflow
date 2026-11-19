@@ -125,8 +125,8 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
     : AgentSessionSnapshotSchema.parse(value);
 }
 
-/** Bind a side-panel task to its selected tab independently of browsing focus. */
-export function createChromeAgentSource(targetTabId?: number): AgentSource {
+/** Bind a side-panel task to its selected tab independently of browsing focus. Pass `null` for explicitly unbound Side Panel RPCs. */
+export function createChromeAgentSource(targetTabId?: number | null): AgentSource {
   const client = () => createChromeRpcClient(targetTabId);
   const listSnapshots = async (method: "agent.list" | "agent.history.list") => {
     const entries = z.array(z.unknown()).parse(await client().call(method, {}));
@@ -150,6 +150,7 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
         .parse(await client().call("agent.context.read", { tabId }));
     },
     async getTabId() {
+      if (targetTabId === null) return undefined;
       return targetTabId ?? (await chrome.runtime.sendMessage({ type: "wa.active-run.tab" }));
     },
     async setConversationPermission(runId, mode) {

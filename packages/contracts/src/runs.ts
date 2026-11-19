@@ -60,6 +60,9 @@ export const QueuedInstructionSchema = z
 export type QueuedInstruction = z.infer<typeof QueuedInstructionSchema>;
 
 export const RunModeSchema = z.enum(["guarded", "read_only", "autonomous"]);
+/** Whether the run is bound to a live web page document or running page-less (pure chat / restricted page). */
+export const RunContextScopeSchema = z.enum(["page", "unbound"]);
+export type RunContextScope = z.infer<typeof RunContextScopeSchema>;
 /** Origin of a run, used to keep high-risk policy tied to the initiating surface. */
 export const AgentRunSourceSchema = z.enum(["user", "server-remote", "runtime", "system"]);
 export type AgentRunSource = z.infer<typeof AgentRunSourceSchema>;
@@ -155,6 +158,7 @@ export const AgentRunSchema = z
     source: AgentRunSourceSchema.optional(),
     researchMode: z.boolean().optional(),
     status: RunStatusSchema,
+    contextScope: RunContextScopeSchema.optional(),
     activity: ConversationActivityStateSchema.optional(),
     taskError: AgentTaskErrorSchema.optional(),
     target: PageTargetSchema.optional(),
@@ -210,8 +214,15 @@ export const AgentRunSchema = z
         message: "Pending Auto Steering requires its reason code and stop reason",
       });
     }
+    if (run.contextScope === "unbound" && run.target !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["target"],
+        message: "Unbound runs cannot bind a page target",
+      });
+    }
     const requiresDocument = ["running", "waiting_model", "waiting_tool"].includes(run.status);
-    if (requiresDocument && !run.target?.documentId) {
+    if (requiresDocument && run.contextScope !== "unbound" && !run.target?.documentId) {
       context.addIssue({
         code: "custom",
         path: ["target", "documentId"],

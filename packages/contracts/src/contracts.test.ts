@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import {
+  AgentEnvironmentContextSchema,
   AgentRunSchema,
   AgentStopRequestSchema,
   ANNOTATION_V3_COLORS,
@@ -1248,6 +1249,63 @@ describe("uiMode", () => {
     expect(
       SettingsSnapshotSchema.safeParse({ providers: { profiles: [] }, agent: { uiMode: "hud" } })
         .success,
+    ).toBe(false);
+  });
+});
+
+describe("unbound runs and context references", () => {
+  it("allows running unbound runs without a page target and rejects unbound runs with a target", () => {
+    const base = {
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "guarded" as const,
+      status: "running" as const,
+      revision: 1,
+      eventSequence: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    expect(AgentRunSchema.parse({ ...base, contextScope: "unbound" })).toMatchObject({
+      contextScope: "unbound",
+    });
+
+    expect(
+      AgentRunSchema.safeParse({
+        ...base,
+        contextScope: "unbound",
+        target: { tabId: 1, frameId: 0, documentId: "doc-1", url: "https://example.test/" },
+      }).success,
+    ).toBe(false);
+
+    expect(AgentRunSchema.safeParse({ ...base, contextScope: "page" }).success).toBe(false);
+    expect(AgentRunSchema.safeParse(base).success).toBe(false);
+  });
+
+  it("validates structured composer context references on AgentEnvironmentContextSchema", () => {
+    const parsed = AgentEnvironmentContextSchema.parse({
+      references: [
+        {
+          kind: "selection",
+          label: "选中：摘录",
+          text: "摘录正文",
+          sourceTitle: "文章",
+          sourceUrl: "https://example.test/post",
+        },
+        { kind: "link", label: "链接：example.test", url: "https://example.test/docs" },
+        { kind: "image", label: "图片：chart.png", url: "https://example.test/chart.png" },
+        { kind: "page", label: "页面：首页", url: "https://example.test/" },
+      ],
+    });
+    expect(parsed.references).toHaveLength(4);
+    expect(
+      AgentEnvironmentContextSchema.safeParse({
+        references: Array.from({ length: 6 }, (_, index) => ({
+          kind: "page",
+          label: `页 ${index}`,
+        })),
+      }).success,
     ).toBe(false);
   });
 });

@@ -70,8 +70,12 @@ export function setRpcTargetTab(tabId: number | undefined): void {
   rpcTargetTabId = tabId;
 }
 
-export function withRpcTarget(request: RpcRequest, tabId = rpcTargetTabId): RpcRequest {
-  if (tabId === undefined || UNTARGETED_METHODS.has(request.method)) return request;
+export function withRpcTarget(
+  request: RpcRequest,
+  tabId: number | null | undefined = rpcTargetTabId,
+): RpcRequest {
+  if (tabId === undefined || tabId === null || UNTARGETED_METHODS.has(request.method))
+    return request;
   if (!request.method.startsWith("agent.") && !request.method.startsWith("trajectory."))
     return request;
   const params = request.params;
@@ -79,7 +83,7 @@ export function withRpcTarget(request: RpcRequest, tabId = rpcTargetTabId): RpcR
   return { ...request, params: { ...params, targetTabId: tabId } };
 }
 
-export function createChromeRpcClient(targetTabId?: number): RpcClient {
+export function createChromeRpcClient(targetTabId?: number | null): RpcClient {
   return createRpcClient((request) =>
     chrome.runtime.sendMessage(withRpcTarget(request, targetTabId)),
   );

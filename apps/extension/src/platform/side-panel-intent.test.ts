@@ -1,7 +1,11 @@
 import { createId, RunIdSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
-import { createSidePanelIntentSource, SIDE_PANEL_INTENT_STORAGE_KEY } from "./side-panel-intent";
+import {
+  createSidePanelIntentSource,
+  SIDE_PANEL_COMPOSE_INTENT_TTL_MS,
+  SIDE_PANEL_INTENT_STORAGE_KEY,
+} from "./side-panel-intent";
 
 function harness() {
   const values: Record<string, unknown> = {};
@@ -59,5 +63,39 @@ describe("side-panel-intent", () => {
     expect(listener).toHaveBeenCalledWith({ view: "settings" });
     unsubscribe();
     expect(test.changes.removeListener).toHaveBeenCalledOnce();
+  });
+
+  it("supports chat compose_context and focus_run intents and expires stale compose intents", async () => {
+    const test = harness();
+    const source = createSidePanelIntentSource(test.storage, test.changes);
+    const now = Date.now();
+    const composeIntent = {
+      view: "chat" as const,
+      action: "compose_context" as const,
+      intentId: "intent-fresh",
+      createdAt: now,
+      sourceTabId: 7,
+      sourceUrl: "https://example.test/post",
+      sourceTitle: "示例文章",
+      context: { kind: "selection" as const, text: "需要总结的一段话" },
+    };
+
+    await source.write(composeIntent);
+    await expect(source.consume()).resolves.toEqual(composeIntent);
+
+    await source.write({
+      ...composeIntent,
+      intentId: "intent-expired",
+      createdAt: now - SIDE_PANEL_COMPOSE_INTENT_TTL_MS - 1_000,
+    });
+    await expect(source.consume()).resolves.toBeUndefined();
+
+    const focusIntent = {
+      view: "chat" as const,
+      action: "focus_run" as const,
+      runId: RunIdSchema.parse(createId("run")),
+    };
+    await source.write(focusIntent);
+    await expect(source.consume()).resolves.toEqual(focusIntent);
   });
 });

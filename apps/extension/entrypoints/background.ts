@@ -1548,8 +1548,15 @@ export default defineBackground(() => {
   });
   const menuClickListeners = new Map<
     (
-      info: { menuItemId: string | number; selectionText?: string },
-      tab?: { id: number | undefined },
+      info: {
+        menuItemId: string | number;
+        selectionText?: string;
+        linkUrl?: string;
+        srcUrl?: string;
+        mediaType?: string;
+        pageUrl?: string;
+      },
+      tab?: { id: number | undefined; url?: string | undefined; title?: string | undefined },
     ) => void,
     (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => void
   >();
@@ -1569,8 +1576,18 @@ export default defineBackground(() => {
               {
                 menuItemId: info.menuItemId,
                 ...(info.selectionText === undefined ? {} : { selectionText: info.selectionText }),
+                ...(info.linkUrl === undefined ? {} : { linkUrl: info.linkUrl }),
+                ...(info.srcUrl === undefined ? {} : { srcUrl: info.srcUrl }),
+                ...(info.mediaType === undefined ? {} : { mediaType: info.mediaType }),
+                ...(info.pageUrl === undefined ? {} : { pageUrl: info.pageUrl }),
               },
-              tab === undefined ? undefined : { id: tab.id },
+              tab === undefined
+                ? undefined
+                : {
+                    id: tab.id,
+                    ...(tab.url === undefined ? {} : { url: tab.url }),
+                    ...(tab.title === undefined ? {} : { title: tab.title }),
+                  },
             );
           };
           menuClickListeners.set(listener, wrapped);

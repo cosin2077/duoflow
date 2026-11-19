@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type {
   AgentRun,
   CanonicalMessage,
@@ -10,7 +11,6 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { PRODUCT_NAME } from "@web-assist/brand";
 import { DEFAULT_STARTER_TEMPLATES } from "@web-assist/contracts";
 import {
   ArrowRightLeft,
@@ -50,7 +50,7 @@ import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { CompactionActivity, useCompactionFeedback } from "./CompactionFeedback";
-import { Composer, type ComposerProps } from "./Composer";
+import { Composer, type ComposerContextReference, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { conversationMarkdown, downloadText, exportFileBase } from "./conversation-download";
 import { displayConversationTitle } from "./display-title";
@@ -168,6 +168,9 @@ export interface ChatShellProps {
   ): Promise<boolean | undefined> | boolean | undefined;
   onListContextTabs?: ComposerProps["onListContextTabs"];
   onReadContextTab?: ComposerProps["onReadContextTab"];
+  composerFocusRequest?: number | undefined;
+  contextReferences?: readonly ComposerContextReference[] | undefined;
+  onRemoveContextReference?: ((id: string) => void) | undefined;
   queuedInstructions?: QueuedInstruction[];
   onQueue?: ComposerProps["onQueue"];
   runningSendMode?: "queue" | "steer";
@@ -458,6 +461,9 @@ export function ChatShell({
   onSend,
   onListContextTabs,
   onReadContextTab,
+  composerFocusRequest,
+  contextReferences,
+  onRemoveContextReference,
   queuedInstructions = [],
   onQueue,
   runningSendMode = "queue",
@@ -1374,6 +1380,9 @@ export function ChatShell({
                   </div>
                 ) : null}
                 <Composer
+                  focusRequest={composerFocusRequest}
+                  contextReferences={contextReferences}
+                  onRemoveContextReference={onRemoveContextReference}
                   onPreviewAttachment={onPreviewArtifact}
                   disabled={Boolean(editorDisabled)}
                   variant={sidepanel ? "sidepanel" : "page"}

@@ -69,9 +69,7 @@ export class UserInputService {
       context.surface !== "agent" ||
       context.source !== "user" ||
       !context.conversationId ||
-      !context.taskCycleId ||
-      !context.target?.url ||
-      !context.target.documentId
+      !context.taskCycleId
     )
       throw domainError("PERMISSION_DENIED", "交互组件仅支持本地 Main/Inline 持久会话");
     const spec = (call.name === "ask_user" ? AskUserSpecSchema : RenderUiSpecSchema).parse(
@@ -81,6 +79,8 @@ export class UserInputService {
       f.type === "password" && f.target ? [f.target.selector] : [],
     );
     if (selectors.length) {
+      if (!context.target?.url || !context.target.documentId)
+        throw domainError("STALE_TARGET", "密码目标不可用");
       if (!this.send) throw domainError("PERMISSION_DENIED", "本地密码校验通道不可用");
       const result = await this.send(context.target, { type: "validatePasswordTarget", selectors });
       if (!result || typeof result !== "object" || !("valid" in result) || result.valid !== true)
@@ -141,7 +141,7 @@ export class UserInputService {
           conversationId: conversation.id,
           runId: call.runId,
           taskCycleId: context.taskCycleId,
-          target: context.target,
+          ...(context.target === undefined ? {} : { target: context.target }),
           spec: card ?? spec,
           status: "pending",
           revision: 0,
@@ -189,7 +189,7 @@ export class UserInputService {
     messageId: CanonicalMessage["id"],
     revision: number,
     command: UserInputCommand,
-    target: PageTarget,
+    target: PageTarget | undefined,
     authority: ConversationLeaseAuthority,
   ): Promise<CanonicalMessage> {
     return this.db.transaction(
@@ -216,13 +216,15 @@ export class UserInputService {
           runs.some((run) => !terminal.has(run.status)) ||
           currentTaskCycleId(messages) !== r.taskCycleId ||
           r.revision !== revision ||
-          r.target.tabId !== target.tabId
+          (r.target !== undefined && r.target.tabId !== target?.tabId)
         )
           throw domainError("REVISION_CONFLICT", "任务正在运行、已变化或组件已更新");
         const next = structuredClone(r);
         if (command.type === "filled") {
           if (
             r.status !== "filling" ||
+            !r.target ||
+            !target ||
             r.target.documentId !== target.documentId ||
             r.target.url !== target.url
           )
@@ -284,9 +286,9 @@ export class UserInputService {
                 passwords.some((f) => f.required && !command.provided.includes(f.id))
               )
                 throw domainError("INVALID_MESSAGE", "密码填写意图不完整");
-              if (command.provided.length && r.target.url !== target.url)
+              if (command.provided.length && (!r.target || !target || r.target.url !== target.url))
                 throw domainError("STALE_TARGET", "密码目标页面已变化");
-              if (command.provided.length) next.target = target;
+              if (command.provided.length && target) next.target = target;
               if (
                 command.actionId &&
                 (!("actions" in r.spec) ||
