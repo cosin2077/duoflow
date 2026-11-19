@@ -31,6 +31,7 @@ import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
+import { defaultTts } from "../audio/default-tts";
 import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
@@ -39,6 +40,7 @@ import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
+import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
@@ -175,6 +177,9 @@ const chromePanelReadiness = {
           : readiness.executionMode,
       runningSendMode: readiness.runningSendMode,
       historyDisplayMode: readiness.historyDisplayMode,
+      showUsageStats: readiness.showUsageStats,
+      maxTurns: readiness.maxTurns,
+      contextWindow: readiness.contextWindow,
     };
   },
 };
@@ -238,6 +243,7 @@ export interface SidePanelChatProps {
   draftSource?: ConversationDraftSource | undefined;
   artifactSource?: ArtifactSource | undefined;
   tabSource?: ActiveTabSource | undefined;
+  ttsSource?: { speak(text: string): Promise<void> };
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
@@ -251,6 +257,9 @@ export interface SidePanelChatProps {
       executionMode?: RunMode | undefined;
       runningSendMode?: "queue" | "steer";
       historyDisplayMode?: "context" | "full";
+      showUsageStats?: boolean;
+      maxTurns?: number;
+      contextWindow?: number;
     }>;
   };
   readinessRevision?: number;
@@ -265,6 +274,7 @@ export function SidePanelChat({
   draftSource,
   artifactSource,
   tabSource,
+  ttsSource,
   onOpenSettings,
   onOpenTasks,
   onOpenPageSource,
@@ -324,6 +334,9 @@ export function SidePanelChat({
   );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
+  const speech = ttsSource ?? defaultTts;
+  const [showUsageStats, setShowUsageStats] = useState(false);
+  const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
@@ -353,6 +366,11 @@ export function SidePanelChat({
           setInheritedExecutionMode(settings.executionMode);
           setRunningSendMode(settings.runningSendMode ?? "queue");
           setHistoryDisplayMode(settings.historyDisplayMode ?? "context");
+          setShowUsageStats(settings.showUsageStats ?? false);
+          setUsageLimits({
+            maxTurns: settings.maxTurns ?? DEFAULT_USAGE_LIMITS.maxTurns,
+            contextWindow: settings.contextWindow ?? DEFAULT_USAGE_LIMITS.contextWindow,
+          });
           if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
         }
       })
@@ -512,6 +530,35 @@ export function SidePanelChat({
       return next.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
     });
   }, []);
+
+  const runId = session?.run.id;
+  const runStatus = session?.run.status;
+  const [recoveryRunId, setRecoveryRunId] = useState<AgentRun["id"]>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run status changes can change recovery eligibility.
+  useEffect(() => {
+    setRecoveryRunId(undefined);
+    if (!runId || !source?.recoveryPending) return;
+    let active = true;
+    void source
+      .recoveryPending(runId)
+      .then((pending) => {
+        if (active && pending) setRecoveryRunId(runId);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [runId, runStatus, source]);
+
+  const applySessionReceipt = (snapshot: AgentSessionSnapshot) => {
+    const current = sessionRef.current;
+    if (current?.run.id === snapshot.run.id) {
+      if (current.run.revision > snapshot.run.revision) return;
+      sessionRef.current = snapshot;
+      setSession(snapshot);
+    }
+    replaceHistoryEntry(snapshot);
+  };
 
   // Keep selected tasks while browsing; explicit target changes restore cached drafts.
   useEffect(() => {
@@ -1589,6 +1636,70 @@ export function SidePanelChat({
         onOpenPageSource={onOpenPageSource}
         extensionPaused={extensionPaused}
         onResumeExtension={onResumeExtension}
+        usage={showUsageStats ? projectSessionUsage(session) : undefined}
+        usageLimits={showUsageStats && session ? usageLimits : undefined}
+        onSpeak={(message) => {
+          setError(undefined);
+          void speech
+            .speak(message.content)
+            .catch((cause) => setError(errorText(cause, "无法朗读这条消息")));
+        }}
+        onToggleMessageCollapsed={
+          session && source?.setMessageCollapsed
+            ? async (message, collapsed) => {
+                const currentRunId = sessionRef.current?.run.id;
+                if (!currentRunId) return false;
+                try {
+                  const snapshot = await source.setMessageCollapsed(
+                    currentRunId,
+                    message.id,
+                    collapsed,
+                  );
+                  applySessionReceipt(snapshot);
+                  return true;
+                } catch (cause) {
+                  if (sessionRef.current?.run.id === currentRunId)
+                    setError(errorText(cause, "无法保存消息展开状态"));
+                  return false;
+                }
+              }
+            : undefined
+        }
+        recoveryPending={runId !== undefined && recoveryRunId === runId}
+        recoveryCanResume={runStatus !== "uncertain"}
+        onResolveRecovery={
+          runId && source?.resolveRecovery
+            ? (decision) => {
+                const currentRunId = sessionRef.current?.run.id;
+                if (!currentRunId || currentRunId !== runId) return;
+                setError(undefined);
+                void source
+                  .resolveRecovery(currentRunId, decision)
+                  .then((snapshot) => {
+                    setRecoveryRunId((current) => (current === currentRunId ? undefined : current));
+                    applySessionReceipt(snapshot);
+                  })
+                  .catch((cause) => {
+                    if (sessionRef.current?.run.id === currentRunId)
+                      setError(errorText(cause, "无法恢复未完成任务"));
+                  });
+              }
+            : undefined
+        }
+        onPreviewLatestRequest={chromeTrajectorySource.previewLatestRequest}
+        onStartTrajectoryRecording={(id) => chromeTrajectorySource.startRecording(id)}
+        onManageTrajectory={
+          hasChrome
+            ? (conversationId) => {
+                void chromeExtensionSource
+                  .openSettings({
+                    focus: "trajectory",
+                    ...(conversationId === undefined ? {} : { conversationId }),
+                  })
+                  .catch((cause) => setError(errorText(cause, "无法打开执行轨迹管理")));
+              }
+            : undefined
+        }
         onExportTrajectory={(runId) => chromeTrajectorySource.exportConversation(runId)}
         onExportLatestRequest={chromeTrajectorySource.exportLatestRequest}
         {...(providerConfigured === false ? { providerNotConfigured: true } : {})}

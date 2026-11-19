@@ -341,8 +341,7 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
 }
-.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved,
-.wa-chat-shell.is-sidepanel .wa-r11-queue-mode.is-reserved {
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved {
   visibility: hidden;
   pointer-events: none;
 }
@@ -393,40 +392,6 @@
   display: block;
   visibility: hidden;
 }
-.wa-r11-queue-mode {
-  display: inline-flex;
-  flex: none;
-  box-sizing: border-box;
-  min-height: var(--wa-size-send);
-  padding: 2px;
-  gap: 2px;
-  background: var(--wa-paper-muted);
-  border-radius: var(--wa-radius-pill);
-}
-.wa-r11-queue-mode > button {
-  display: inline-flex;
-  align-items: center;
-  min-height: calc(var(--wa-size-send) - 4px);
-  padding: 0 var(--wa-xs);
-  border: 0;
-  border-radius: var(--wa-radius-pill);
-  color: var(--wa-ink-soft);
-  background: transparent;
-  font-size: var(--wa-font-xs);
-  line-height: 1;
-  white-space: nowrap;
-}
-.wa-r11-queue-mode > button[aria-checked="true"] {
-  color: var(--wa-accent);
-  background: var(--wa-accent-soft);
-}
-.wa-chat-shell.is-sidepanel .wa-r11-queue-mode {
-  gap: 2px;
-  padding-inline: 2px;
-}
-.wa-r11-queue-mode-compact {
-  display: none;
-}
 /* The side panel keeps the idle control scale while a run is active; the 44px touch target
    contract belongs to the in-page drawer (`.wa-page-root`), which restates it separately.
    Run state only reflows the toolbar: controls keep their box, surface and labels. */
@@ -440,56 +405,6 @@
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-toolbar-spacer {
   flex: 1 1 0;
   min-width: 0;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-r11-queue-mode {
-  box-sizing: border-box;
-  flex: none;
-  width: 88px;
-  min-width: 88px;
-  height: 44px;
-  min-height: 44px;
-  gap: 0;
-  padding: 0;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-r11-queue-mode > button {
-  box-sizing: border-box;
-  flex: none;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  justify-content: center;
-  padding: 0;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-r11-queue-mode-compact {
-  box-sizing: border-box;
-  display: none;
-  flex: none;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--wa-radius-round);
-  color: var(--wa-ink-soft);
-  background: var(--wa-paper-muted);
-  font: 500 var(--wa-font-xs) / 1 var(--wa-font-body);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-r11-queue-mode-compact[aria-pressed="true"] {
-  color: var(--wa-accent);
-  background: var(--wa-accent-soft);
-}
-@container sidepanel-running-toolbar (max-width: 330px) {
-  .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-r11-queue-mode {
-    display: none;
-  }
-  .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-r11-queue-mode-compact {
-    display: grid;
-  }
 }
 @container sidepanel-running-toolbar (max-width: 260px) {
   .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle {
@@ -761,13 +676,11 @@
   .wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control .wa-more-button {
     padding-inline: var(--wa-xs);
   }
-  .wa-chat-shell.is-sidepanel .wa-r11-queue-mode > button {
-    padding-inline: 3px;
-  }
 }
 
 /* R1 responsive panel and native history view. */
 .wa-page-root .wa-header-actions .wa-header-button,
+.wa-page-root .wa-header-actions > .wa-conversation-menu > .wa-header-button,
 .wa-page-root .wa-header-actions > .wa-r9-secondary-action {
   width: var(--wa-size-tool);
   min-width: var(--wa-size-tool);
@@ -782,7 +695,7 @@
   min-height: var(--wa-2xl);
   max-height: var(--wa-2xl);
 }
-.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button {
+.wa-chat-shell.is-sidepanel .wa-composer-card :is(.wa-send-button, .wa-composer-stop) {
   width: var(--wa-2xl);
   min-width: var(--wa-2xl);
   max-width: var(--wa-2xl);
@@ -1542,6 +1455,7 @@
 .wa-chat-shell .wa-composer-page-context > svg {
   flex: none;
 }
+.wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-attach-button,
 .wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button {
   width: 34px;
   min-width: 34px;

@@ -17,6 +17,7 @@ import { createMemoryArtifactSource } from "../artifacts/source";
 import type { ConversationPermissionProps } from "../chat/ConversationPermission";
 import { createMemoryConversationDraftSource } from "../chat/draft-source";
 import { projectPublicSettings } from "../settings/public";
+import { chromeExtensionSource } from "../shell/source";
 import type { ActiveTabSource, FollowedTab } from "./active-tab";
 import { SidePanelChat } from "./SidePanelChat";
 
@@ -134,6 +135,106 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("reads assistant messages aloud and persists both expansion and collapse", async () => {
+    const user = userEvent.setup();
+    const content = "需要测量折叠高度的回复。".repeat(80);
+    const original = snapshot(1, "completed", ["请回答", content]);
+    const setMessageCollapsed = vi.fn<AgentSource["setMessageCollapsed"]>(
+      async (_runId, messageId, collapsed) => ({
+        ...original,
+        messages: original.messages.map((message) =>
+          message.id === messageId ? { ...message, collapsed } : message,
+        ),
+      }),
+    );
+    const speak = vi.fn(async (_text: string) => undefined);
+    const scrollHeight = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockImplementation(function (this: Element) {
+        return this.classList.contains("wa-message-content-inner") && this.textContent === content
+          ? 520
+          : 0;
+      });
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ current: async () => original, setMessageCollapsed })}
+          tabSource={tabs()}
+          ttsSource={{ speak }}
+        />,
+      );
+      await user.click(await screen.findByRole("button", { name: "朗读这条消息" }));
+      expect(speak).toHaveBeenCalledExactlyOnceWith(content);
+
+      await user.click(screen.getByRole("button", { name: "展开全文" }));
+      const collapse = await screen.findByRole("button", { name: "收起" });
+      expect(collapse).toHaveAttribute("aria-expanded", "true");
+      await user.click(collapse);
+      expect(await screen.findByRole("button", { name: "展开全文" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      const messageId = original.messages[1]?.id;
+      expect(setMessageCollapsed).toHaveBeenNthCalledWith(1, original.run.id, messageId, false);
+      expect(setMessageCollapsed).toHaveBeenNthCalledWith(2, original.run.id, messageId, true);
+    } finally {
+      scrollHeight.mockRestore();
+    }
+  });
+
+  it("shows the Agent usage summary with the readiness context limit", async () => {
+    const original = snapshot(1, "completed", ["请回答", "已回答"]);
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => original })}
+        tabSource={tabs()}
+        readinessSource={{
+          load: async () => ({
+            status: { providerConfigured: true },
+            showUsageStats: true,
+            maxTurns: 32,
+            contextWindow: 64_000,
+          }),
+        }}
+      />,
+    );
+    const usage = await screen.findByRole("status", { name: "Agent 用量" });
+    expect(usage).toHaveClass("wa-usage-summary");
+    expect(usage).toHaveTextContent("/64.0k");
+  });
+
+  it("offers recovery and applies the resolved session", async () => {
+    const user = userEvent.setup();
+    const original = snapshot(1, "running", ["恢复这项任务"]);
+    const resumed = snapshot(
+      1,
+      "completed",
+      ["恢复这项任务", "已从检查点继续"],
+      original.conversation.id,
+    );
+    const resolved = { ...resumed, run: { ...resumed.run, id: original.run.id, revision: 2 } };
+    const recoveryPending = vi.fn<AgentSource["recoveryPending"]>(async () => true);
+    const resolveRecovery = vi.fn<AgentSource["resolveRecovery"]>(async () => {
+      recoveryPending.mockResolvedValue(false);
+      return resolved;
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => original, recoveryPending, resolveRecovery })}
+        tabSource={tabs()}
+      />,
+    );
+    expect(await screen.findByText("检测到未完成任务")).toBeVisible();
+    expect(recoveryPending).toHaveBeenCalledWith(original.run.id);
+    await user.click(screen.getByRole("button", { name: "继续任务" }));
+    expect(resolveRecovery).toHaveBeenCalledExactlyOnceWith(original.run.id, "resume");
+    expect(await screen.findByText("已从检查点继续")).toBeVisible();
+    expect(screen.queryByText("检测到未完成任务")).toBeNull();
+  });
+
   it("shows only the summary after super compaction unless full history is selected", async () => {
     const user = userEvent.setup();
     const original = snapshot(1, "completed", ["旧指令", "旧回复", "压缩前最后一条"]);
@@ -655,6 +756,42 @@ describe("SidePanelChat", () => {
     expect(screen.getByText("原有回复")).toBeVisible();
   });
 
+  it("shows a body search snippet and opens trajectory settings for the matching conversation", async () => {
+    const user = userEvent.setup();
+    const body = "助手在正文记录了独特线索。";
+    const saved = snapshot(1, "completed", ["历史会话标题", body]);
+    const openSettings = vi.spyOn(chromeExtensionSource, "openSettings").mockResolvedValue();
+    vi.stubGlobal("chrome", {});
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ listHistory: async () => [saved] })}
+          tabSource={tabs()}
+          readinessSource={{ load: async () => ({ status: { providerConfigured: true } }) }}
+        />,
+      );
+      await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+      await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "独特线索");
+      const drawer = screen.getByRole("dialog", { name: "历史会话" });
+      const snippet = await within(drawer).findByText(body, {
+        selector: ".wa-conversation-snippet",
+      });
+      expect(snippet).toBeVisible();
+
+      await user.click(within(drawer).getByRole("button", { name: "会话操作：历史会话标题" }));
+      await user.click(screen.getByRole("menuitem", { name: "管理会话 历史会话标题 的执行轨迹" }));
+      expect(openSettings).toHaveBeenCalledExactlyOnceWith({
+        focus: "trajectory",
+        conversationId: saved.conversation.id,
+      });
+    } finally {
+      cleanup();
+      openSettings.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("uses the current page when the original tab has navigated before opening history", async () => {
     const user = userEvent.setup();
     const saved = snapshot(1, "completed", ["早先的会话", "早先的回复"]);
@@ -673,6 +810,8 @@ describe("SidePanelChat", () => {
       />,
     );
     await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+    expect(screen.queryByRole("tablist", { hidden: true })).toBeNull();
+    expect(screen.queryByRole("tabpanel", { hidden: true })).toBeNull();
     await user.click(await screen.findByRole("menuitem", { name: "切换到 早先的会话" }));
     expect(await screen.findByText("早先的回复")).toBeVisible();
 

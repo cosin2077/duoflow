@@ -1730,9 +1730,10 @@
   color: var(--wa-ink-soft);
   cursor: pointer;
 }
-/* One attach-button box in and out of a run. The `:not(:has(.is-active))` guard dropped it to
-   32px only while idle, so the button visibly changed size the moment a run started. */
-.wa-root:not(.wa-page-root) .wa-composer-card .wa-attach-button {
+/* Page Chat and Side Panel size the attachment button in r11-chat.css. */
+.wa-root:not(.wa-page-root)
+  .wa-composer-card
+  .wa-attach-button:not(:where(.wa-chat-shell.is-sidepanel *)) {
   width: 32px !important;
   min-width: 32px !important;
   max-width: 32px !important;

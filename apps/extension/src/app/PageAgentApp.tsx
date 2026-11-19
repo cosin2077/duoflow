@@ -43,7 +43,6 @@ import {
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { createRunUpdateCoalescer } from "../features/agent/run-update-coalescer";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
-import { currentTaskCycleId } from "../features/agent/task-usage";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
 import {
@@ -51,7 +50,8 @@ import {
   chromeArtifactSource,
   createMemoryArtifactSource,
 } from "../features/artifacts/source";
-import { browserSpeech, TtsService } from "../features/audio/tts";
+import { defaultTts } from "../features/audio/default-tts";
+import type { TtsService } from "../features/audio/tts";
 import { RegionCapture } from "../features/capture/RegionCapture";
 import {
   chromeScreenshotCaptureSource,
@@ -94,10 +94,10 @@ import {
   withDefaultPanelWidth,
 } from "../features/chat/panel-geometry";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
+import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../features/chat/session-usage";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { useEditorHandoff } from "../features/chat/use-editor-handoff";
-import { CompanionClient } from "../features/companion/client";
 import { anchorToPosition, miniAnswerWidth, positionToAnchor } from "../features/mini-hud/geometry";
 import { MiniHud } from "../features/mini-hud/MiniHud";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
@@ -158,15 +158,6 @@ import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement, lockDocumentScroll } from "../platform/ui/ui-root";
 import styles from "../styles/shared.css?inline";
 
-const serverSpeech = {
-  async speak(text: string, options: { voice?: string; rate?: number }) {
-    const ttsSource = chromeServerSource.tts;
-    if (!ttsSource) throw new Error("Server TTS 未配置");
-    const dataUrl = await ttsSource({ text, ...options });
-    await new Audio(dataUrl).play();
-  },
-};
-const tts = new TtsService(new CompanionClient(), browserSpeech, serverSpeech);
 const CONFIGURATION_ERROR = PROVIDER_NOT_CONFIGURED_ERROR;
 const START_ERROR = "Agent 启动失败，请查看错误详情后重试";
 const resumableStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
@@ -679,7 +670,7 @@ export function PageAgentApp({
     extensionSource ?? (typeof chrome === "undefined" ? undefined : chromeExtensionSource);
   const publicSettingsSource =
     settingsSource ?? (typeof chrome === "undefined" ? undefined : chromePublicSettingsSource);
-  const speech = ttsSource ?? tts;
+  const speech = ttsSource ?? defaultTts;
   const browserCaptureSource =
     captureSource ?? (typeof chrome === "undefined" ? undefined : chromeScreenshotCaptureSource);
   const browserRuntimeTaskSource =
@@ -821,7 +812,7 @@ export function PageAgentApp({
   const [selectionSpeakEnabled, setSelectionSpeakEnabled] = useState(false);
   const [fabHoldReady, setFabHoldReady] = useState(false);
   const [showUsageStats, setShowUsageStats] = useState(false);
-  const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
+  const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(defaultShortcuts);
   const [panel, setPanel] = useState<PanelGeometry>(() => createDefaultPanel(viewportSize()));
   const [mobilePanelViewport, setMobilePanelViewport] = useState(() =>
@@ -2945,11 +2936,6 @@ export function PageAgentApp({
     }
     void operation.catch(() => pushPageToast("error", "无法打开自定义工具设置"));
   }, [browserExtensionSource, openSettings, pushPageToast]);
-  const savedTaskUsage = session?.conversation.stats?.taskUsage;
-  const displayedTaskUsage =
-    session && savedTaskUsage?.taskCycleId === currentTaskCycleId(session.messages)
-      ? savedTaskUsage
-      : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a readiness update signals provider configuration changes and invalidates the displayed context estimate.
   useEffect(() => {
     const runId = session?.run.id;
@@ -4607,34 +4593,7 @@ export function PageAgentApp({
             recoveryCanResume={session?.run.status !== "uncertain"}
             pendingApproval={pendingApproval}
             approvalError={approvalError}
-            usage={
-              showUsageStats && session
-                ? {
-                    ...(displayedTaskUsage ? { taskUsage: displayedTaskUsage } : {}),
-                    hasTask: currentTaskCycleId(session.messages) !== undefined,
-                    ...(session.usageContext ? { context: session.usageContext } : {}),
-                    turns: session.conversation.stats?.turns ?? session.run.usage.turns,
-                    inputTokens:
-                      session.conversation.stats?.lastPromptTokens ?? session.run.usage.inputTokens,
-                    outputTokens: session.run.usage.outputTokens,
-                    totalTokens:
-                      session.conversation.stats?.totalTokens ?? session.run.usage.totalTokens,
-                    lastTurnMs:
-                      session.conversation.stats?.lastLatencyMs ?? session.run.usage.lastTurnMs,
-                    ...(session.messages.findLast(
-                      (message) => message.role === "assistant" && message.usage !== undefined,
-                    )?.usage === undefined
-                      ? {}
-                      : {
-                          lastCacheReadTokens:
-                            session.messages.findLast(
-                              (message) =>
-                                message.role === "assistant" && message.usage !== undefined,
-                            )?.usage?.cacheRead ?? null,
-                        }),
-                  }
-                : undefined
-            }
+            usage={showUsageStats ? projectSessionUsage(session) : undefined}
             usageLimits={usageLimits}
             onResolveRecovery={(decision) => {
               if (!session || !browserAgentSource) return;
