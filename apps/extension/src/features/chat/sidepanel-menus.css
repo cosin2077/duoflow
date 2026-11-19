@@ -167,5 +167,8 @@
   font-size: var(--wa-font-xs);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-snippet {
-  display: none;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

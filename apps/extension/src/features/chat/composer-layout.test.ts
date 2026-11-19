@@ -45,8 +45,7 @@ const WIDTHS = [320, 360, 400, 480];
 
 /**
  * Mirrors the real composer toolbar (Composer.tsx): attach fieldset, page context, permission
- * trigger, spacer, then send and stop in the side panel's order. The retired
- * `.wa-r11-queue-mode` control is not rendered any more, so it is not modelled here.
+ * trigger, spacer, then send and stop in the side panel's order.
  */
 function runningSidePanelMarkup(
   hasText: boolean,
@@ -80,7 +79,7 @@ function runningSidePanelMarkup(
   </main>`;
 }
 
-async function measureRunningSidepanel(page: Page) {
+async function waitForToolbarLayout(page: Page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(
@@ -91,6 +90,10 @@ async function measureRunningSidepanel(page: Page) {
     );
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
+}
+
+async function measureRunningSidepanel(page: Page) {
+  await waitForToolbarLayout(page);
   return page.evaluate(() => {
     const pick = (selector: string) => document.querySelector<HTMLElement>(selector);
     const rect = (element: Element) => {
@@ -104,7 +107,7 @@ async function measureRunningSidepanel(page: Page) {
     if (!toolbar || !card || !stop) throw new Error("Running composer fixture is missing");
     const controls = [
       ...toolbar.querySelectorAll<HTMLElement>(
-        ".wa-attach-button,.wa-deep-research-toggle,.wa-more-button,.wa-r11-queue-mode button,.wa-r11-queue-mode-compact,.wa-composer-stop,.wa-send-button",
+        ".wa-attach-button,.wa-deep-research-toggle,.wa-more-button,.wa-composer-stop,.wa-send-button",
       ),
     ].filter((element) => {
       const style = getComputedStyle(element);
@@ -408,17 +411,20 @@ describe("sidepanel toolbar keeps one scale across run states (source CSS, real 
       const page = await browser.newPage({ viewport: { width, height: 820 } });
       try {
         await page.setContent(idleMarkup);
+        await waitForToolbarLayout(page);
         const idle = await page.evaluate(readToolbar);
 
         await page.setContent(
           `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(true)}</body></html>`,
         );
+        await waitForToolbarLayout(page);
         const running = await page.evaluate(readToolbar);
 
         // Same toolbar rhythm: no height jump when a run starts or ends.
         expect(running.toolbarHeight).toBe(idle.toolbarHeight);
         expect(running.toolbarGap).toBe(idle.toolbarGap);
         // The same controls keep the same box, surface and label.
+        expect(idle.attach).toMatchObject({ width: 34, height: 34 });
         expect(running.attach).toEqual(idle.attach);
         expect(running.permission).toEqual(idle.permission);
         expect(running.permissionLabel).toEqual(idle.permissionLabel);
