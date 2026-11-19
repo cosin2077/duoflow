@@ -40,6 +40,10 @@ export interface SettingsSource {
     settings: AgentBehaviorSettings,
     fields?: readonly (keyof AgentBehaviorSettings)[],
   ): Promise<SettingsSnapshot>;
+  saveAgentChanges?(
+    previous: AgentBehaviorSettings,
+    next: AgentBehaviorSettings,
+  ): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
   saveShortcuts(settings: ShortcutSettings): Promise<SettingsSnapshot>;
   saveExtensions(
@@ -105,6 +109,12 @@ export const chromeSettingsSource: SettingsSource = {
       settings,
       ...(fields === undefined ? {} : { fields }),
     }),
+  saveAgentChanges: (previous, next) => {
+    const fields = (Object.keys(next) as (keyof AgentBehaviorSettings)[]).filter(
+      (key) => JSON.stringify(previous[key]) !== JSON.stringify(next[key]),
+    );
+    return chromeSettingsSource.saveAgent(next, fields);
+  },
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),
   saveExtensions: async (settings, previous) =>
