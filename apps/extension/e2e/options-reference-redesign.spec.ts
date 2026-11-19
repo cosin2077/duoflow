@@ -12,7 +12,7 @@ const optionsTabs = [
 ] as const;
 const sideTabs = ["模型与接口", "Agent 安全", "快捷指令", "自动化通用"] as const;
 const optionsSections = ["capabilities", "provider", "slash-commands", "extension-state"] as const;
-const sideSections = ["provider", "capabilities", "slash-commands", "extension-state"] as const;
+const sideSections = ["quick-model", "quick-agent", "quick-commands", "quick-chat"] as const;
 const nav = (page: Page) => page.getByRole("navigation", { name: "设置分类" });
 
 async function assertWidth(page: Page, selector: string) {
@@ -46,7 +46,9 @@ test("reference settings render at the supplied sizes in both themes", async ({
     side.context().waitForEvent("page"),
     openFullSettings.click(),
   ]);
-  await expect(fullSettings).toHaveURL(/options\.html\?focus=model$/);
+  await expect(fullSettings).toHaveURL(
+    (url) => url.pathname === "/options.html" && url.searchParams.get("focus") === "model",
+  );
   await expect(nav(fullSettings).getByRole("button", { name: optionsTabs[1] })).toHaveAttribute(
     "aria-current",
     "true",
@@ -87,10 +89,9 @@ test("reference settings render at the supplied sizes in both themes", async ({
     animations: "disabled",
   });
   await side.setViewportSize({ width: 320, height: 590 });
-  await nav(side).getByRole("button", { name: sideTabs[0], exact: true }).click();
+  await nav(side).getByRole("button", { name: sideTabs[3], exact: true }).click();
   await assertWidth(side, ".wa-settings-sidepanel");
-  await side.getByRole("slider", { name: "调整最大输出上限" }).scrollIntoViewIfNeeded();
-  await expect(side.getByRole("slider", { name: "调整最大输出上限" })).toBeInViewport();
+  await expect(side.getByRole("combobox", { name: "运行中发送方式" })).toBeInViewport();
   await side.screenshot({
     path: testInfo.outputPath("side-light-320.png"),
     animations: "disabled",
@@ -159,27 +160,26 @@ test("Options content keeps consistent insets across all four categories", async
   }
 });
 
-test("Quick Settings separates optional fields and keeps connection and output controls usable", async ({
+test("Options separates optional fields and keeps connection and output controls usable", async ({
   extension,
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await isolateSidepanelEditorPort(extension.page);
-  const side = await extension.openExtensionPage("sidepanel.html");
-  await side.setViewportSize({ width: 400, height: 770 });
-  await openSideSettings(side);
+  const options = await extension.openExtensionPage("options.html");
+  await options.setViewportSize({ width: 400, height: 770 });
+  const openModels = () => nav(options).getByRole("button", { name: optionsTabs[1] }).click();
+  await openModels();
 
-  const basics = side.locator(".wa-ref-provider > .wa-set-group").first();
-  const output = side.getByRole("region", { name: "推理参数" });
-  const optional = side.getByRole("region", { name: "其他模型" });
-  const advanced = side.getByRole("switch", { name: "显示高级选项" });
+  const basics = options.locator(".wa-ref-provider > .wa-set-group").first();
+  const output = options.getByRole("region", { name: "推理参数" });
+  const optional = options.getByRole("region", { name: "其他模型" });
+  const advanced = options.getByRole("checkbox", { name: "显示高级选项" });
   await expect(optional).toBeHidden();
   await expect(basics.getByText("已配置", { exact: true })).toHaveCount(0);
   await expect(basics.locator('.wa-set-field[data-settings-label="主模型"]')).toHaveCSS(
     "border-bottom-width",
     "0px",
   );
-  await expect(output.getByRole("spinbutton")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   const testConnection = basics.getByRole("button", { name: "测试连接", exact: true });
   await testConnection.click();
@@ -188,19 +188,19 @@ test("Quick Settings separates optional fields and keeps connection and output c
   await expect(testConnection).toHaveCount(0);
   await connected.click();
   await expect(connected).toBeVisible();
-  await side.mouse.move(0, 0);
-  await side.screenshot({ path: testInfo.outputPath("quick-settings-400.png") });
+  await options.mouse.move(0, 0);
+  await options.screenshot({ path: testInfo.outputPath("options-model-400.png") });
 
   await advanced.click();
   await expect(optional.getByRole("textbox", { name: "翻译模型（可选）" })).toBeVisible();
   await expect(basics.getByRole("textbox", { name: "翻译模型（可选）" })).toHaveCount(0);
-  await expect(side.getByRole("region", { name: "联网搜索" })).toBeVisible();
+  await expect(options.getByRole("region", { name: "联网搜索" })).toBeVisible();
 
-  await side.setViewportSize({ width: 320, height: 770 });
-  await assertWidth(side, ".wa-settings-sidepanel");
+  await options.setViewportSize({ width: 320, height: 770 });
+  await assertWidth(options, ".wa-settings-options");
   const bounds = await basics.boundingBox();
   const parameters = await output.boundingBox();
-  if (!bounds || !parameters) throw new Error("Missing Quick Settings cards");
+  if (!bounds || !parameters) throw new Error("Missing Options model cards");
   expect(parameters.y - bounds.y - bounds.height).toBeGreaterThanOrEqual(16);
   expect(parameters.x).toBeCloseTo(bounds.x, 0);
 
@@ -213,16 +213,15 @@ test("Quick Settings separates optional fields and keeps connection and output c
   await expect(slider).toHaveAttribute("aria-valuetext", "48000 tokens");
   await expect
     .poll(async () => {
-      const settings = (await trustedRpc(side, "settings.get", {})) as {
+      const settings = (await trustedRpc(options, "settings.get", {})) as {
         providers: { profiles: { id: string; maxOutputTokens?: number }[] };
       };
       return settings.providers.profiles.find(({ id }) => id === "e2e")?.maxOutputTokens;
     })
     .toBe(48000);
-  await expect(side.getByText("已保存", { exact: true })).toBeVisible();
 
-  await side.reload();
-  await openSideSettings(side);
+  await options.reload();
+  await openModels();
   await expect(number).toHaveValue("48000");
 });
 

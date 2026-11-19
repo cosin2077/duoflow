@@ -91,31 +91,11 @@ test("keeps search provider controls readable and non-overlapping at every optio
 }, testInfo) => {
   const options = await extension.openExtensionPage("options.html");
   try {
-    for (const width of [360, 805, 1280]) {
+    for (const width of [340, 360, 805, 1280]) {
       await options.setViewportSize({ width, height: 900 });
       await exerciseSearchSettings(extension, options, testInfo);
     }
   } finally {
     await options.close();
-  }
-});
-
-test("keeps search provider controls readable in the narrow side panel", async ({
-  extension,
-}, testInfo) => {
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
-  try {
-    await sidepanel.setViewportSize({ width: 340, height: 900 });
-    await sidepanel.bringToFront();
-    await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
-    await sidepanel.getByRole("menuitem", { name: "设置", exact: true }).click();
-    await sidepanel.getByRole("switch", { name: "显示高级选项" }).click();
-    await sidepanel
-      .getByRole("navigation", { name: "设置分类" })
-      .getByRole("button", { name: "模型与接口", exact: true })
-      .click();
-    await exerciseSearchSettings(extension, sidepanel, testInfo);
-  } finally {
-    await sidepanel.close();
   }
 });

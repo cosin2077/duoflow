@@ -35,71 +35,34 @@ test("unconfigured provider onboarding stays centered at narrow sidepanel widths
   }
 });
 
-test("native Side execution mode stacks its label above three usable segments from 320 to 600px", async ({
+test("opens the global execution modes from the side panel without editing there", async ({
   extension,
-}, testInfo) => {
+}) => {
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await panel
-    .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "Agent 与安全", exact: true })
-    .click();
-  const mode = panel.locator(
-    '.wa-set-body:not([hidden]) .wa-set-field[data-settings-label="工具执行模式"]',
-  );
-  const labels = ["只读", "按需确认", "自动执行"];
-
-  for (const width of [320, 340, 360, 380, 400, 440, 600]) {
-    await panel.setViewportSize({ width, height: 900 });
+  await panel.getByRole("button", { name: "Agent 安全", exact: true }).click();
+  await expect(panel.getByRole("group", { name: "工具执行模式" })).toHaveCount(0);
+  const opened = extension.context.waitForEvent("page");
+  await panel.getByRole("button", { name: "管理执行模式和工具权限" }).click();
+  const options = await opened;
+  const modes = options.getByRole("group", { name: "工具执行模式" });
+  await expect(modes).toBeVisible();
+  for (const width of [320, 360, 400, 600]) {
+    await options.setViewportSize({ width, height: 900 });
     for (const theme of ["light", "dark"] as const) {
-      await panel.emulateMedia({ colorScheme: theme });
-      await expect(mode).toBeVisible();
-      const label = mode.locator(".wa-set-field-head > label");
-      const labelBox = await label.boundingBox();
-      const control = mode.locator(".wa-sidepanel-execution-segments");
-      const controlBox = await control.boundingBox();
-      const fieldMetrics = await mode.evaluate((element) => {
-        const wrapper = element.querySelector<HTMLElement>(".wa-sidepanel-execution-mode");
-        if (!wrapper) throw new Error("Execution mode control wrapper is missing");
-        const style = getComputedStyle(wrapper);
-        return {
-          contentWidth:
-            wrapper.clientWidth -
-            Number.parseFloat(style.paddingLeft) -
-            Number.parseFloat(style.paddingRight),
-          clientWidth: wrapper.clientWidth,
-          paddingLeft: style.paddingLeft,
-          paddingRight: style.paddingRight,
-          gap: style.gap,
-          controlWidth: element
-            .querySelector(".wa-sidepanel-execution-segments")
-            ?.getBoundingClientRect().width,
-        };
-      });
-      await testInfo.attach(`execution-geometry-${width}-${theme}.json`, {
-        body: Buffer.from(JSON.stringify({ labelBox, controlBox, fieldMetrics }, null, 2)),
-        contentType: "application/json",
-      });
-      expect(labelBox).not.toBeNull();
-      expect(controlBox).not.toBeNull();
-      expect(labelBox!.height).toBeLessThanOrEqual(24);
-      expect(controlBox!.y).toBeGreaterThanOrEqual(labelBox!.y + labelBox!.height);
-      expect(Math.abs(controlBox!.width - fieldMetrics.contentWidth)).toBeLessThanOrEqual(1);
-
-      const buttons = control.getByRole("button");
-      await expect(buttons).toHaveCount(3);
-      for (let index = 0; index < labels.length; index += 1) {
-        const button = buttons.nth(index);
-        await expect(button).toHaveText(labels[index]!);
-        await expect(button).toBeVisible();
+      await options.emulateMedia({ colorScheme: theme });
+      for (const name of ["只读", "按需确认", "自动执行"]) {
+        const button = modes.getByRole("button", { name, exact: true });
         await expect(button).toBeEnabled();
         const box = await button.boundingBox();
-        expect(box?.width ?? 0).toBeGreaterThanOrEqual(60);
-        expect(box?.height ?? 0).toBeGreaterThanOrEqual(28);
+        if (!box) throw new Error("Missing execution mode");
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
       }
     }
   }
+  await options.close();
 });
 
 test("slash menu stays input-card width and switches to two-line rows at 320px", async ({
@@ -209,7 +172,8 @@ test("native extension page keeps header, attachments, settings and tasks inside
     await panel.getByRole("menuitem", { name: "设置" }).click();
     await expect(panel.locator(".wa-settings-sidepanel")).toBeVisible();
     await assertViewport(panel);
-    await panel.getByRole("button", { name: "返回对话" }).click();
+    await panel.getByRole("button", { name: "返回工作台" }).click();
+    await panel.getByRole("button", { name: "确认关闭", exact: true }).click();
     await panel.getByRole("button", { name: "更多对话操作" }).click();
     await panel.getByRole("menuitem", { name: "任务" }).click();
     await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
@@ -323,10 +287,12 @@ test("320px configured API Key placeholder is fully readable", async ({
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  const panel = await extension.openExtensionPage("sidepanel.html");
+  const panel = await extension.openExtensionPage("options.html");
   await panel.setViewportSize({ width: 320, height: 820 });
-  await panel.getByRole("button", { name: "更多对话操作" }).click();
-  await panel.getByRole("menuitem", { name: "设置" }).click();
+  await panel
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型与 API 引擎", exact: true })
+    .click();
   const key = panel.locator("#wa-provider-api-key");
   await expect(key).toBeVisible();
   const metrics = await key.evaluate((input: HTMLInputElement) => {
