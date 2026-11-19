@@ -134,5 +134,15 @@ test("verifies only the current randomized long-page identifier in read-only tri
   assert.equal(fixture.verify("long-page", { readAnswer: firstAnswer }).passed, true);
   fixture.reset("long-page");
   assert.equal(fixture.verify("long-page", { readAnswer: firstAnswer }).passed, false);
-  assert.equal(fixture.verify("long-page", { readAnswer: await pageAnswer() }).passed, true);
+  const currentAnswer = await pageAnswer();
+  assert.equal(fixture.verify("long-page", { readAnswer: currentAnswer }).passed, true);
+  assert.equal(
+    fixture.verify("long-page", { readAnswer: `识别码：\`${currentAnswer.toUpperCase()}\`` })
+      .passed,
+    true,
+  );
+  assert.equal(
+    fixture.verify("long-page", { readAnswer: `${currentAnswer} 或 ${firstAnswer}` }).passed,
+    false,
+  );
 });

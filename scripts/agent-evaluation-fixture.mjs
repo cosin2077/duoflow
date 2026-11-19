@@ -163,9 +163,19 @@ export function createAgentEvaluationFixture({ frameOrigin = "", randomizedAnswe
     const state = states.get(id);
     let passed = false;
     switch (id) {
-      case "long-page":
-        passed = (evidence.readAnswer ?? state.answer) === state.expectedAnswer;
+      case "long-page": {
+        if (randomizedAnswer && evidence.readAnswer !== undefined) {
+          const identifiers = new Set(
+            evidence.readAnswer
+              .toLowerCase()
+              .match(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g),
+          );
+          passed = identifiers.size === 1 && identifiers.has(state.expectedAnswer);
+        } else {
+          passed = (evidence.readAnswer ?? state.answer) === state.expectedAnswer;
+        }
         break;
+      }
       case "form":
         passed = state.form?.name === "Lin" && state.form?.quantity === "3";
         break;
