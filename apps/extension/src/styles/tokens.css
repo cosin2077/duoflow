@@ -72,6 +72,8 @@
   --wa-font-md: 14px;
   --wa-font-lg: 16px;
   --wa-font-xl: 1.3125rem;
+  /* Chat header title. Shared so both chat surfaces use one size (see docs/design/ui-scale.md). */
+  --wa-font-title: 15px;
   --wa-space-6: 6px;
   --wa-space-10: 10px;
   --wa-space-20: 20px;
@@ -523,7 +525,9 @@
   max-width: 200px;
   margin: 0;
   overflow: hidden;
-  font: 600 14px / 23.1px var(--wa-font-display);
+  /* One title size for every chat surface; the side panel used to override it to 15px while its
+     body text was a size smaller, which read as top-heavy. */
+  font: 600 var(--wa-font-title) / 1.5 var(--wa-font-display);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1707,7 +1711,9 @@
   color: var(--wa-ink);
   background: transparent;
   font-family: inherit;
-  font-size: var(--wa-font-sm);
+  /* The input is body text, not a label: 14px is the readable floor per the type scale in
+     docs/design/ui-scale.md. It used to be 13px on every surface. */
+  font-size: var(--wa-font-md);
   line-height: 1.5;
   box-sizing: border-box;
 }
@@ -1841,6 +1847,12 @@
 .wa-r9-permission-label {
   display: none;
 }
+/* One label size for the permission pill on both chat surfaces. Without this the page-chat
+   label inherited `.wa-header-button`'s `font: 15px Arial` reset and rendered a size larger
+   than the side panel's 12px copy of the same control. */
+.wa-r9-permission-label {
+  font: 400 var(--wa-font-xs) / 1.4 var(--wa-font-body);
+}
 .wa-page-root .wa-r9-tool-label {
   display: none;
 }
@@ -1904,8 +1916,9 @@
 .wa-composer-card textarea {
   min-height: 40px;
   padding: 0 4px 0 0;
-  font-size: 13px;
-  line-height: 20px;
+  /* Body size, matching the shared textarea rule above; see docs/design/ui-scale.md. */
+  font-size: var(--wa-font-md);
+  line-height: 1.5;
 }
 .wa-composer-card textarea::placeholder {
   color: var(--wa-queue-ink);
@@ -2040,21 +2053,6 @@
   color: var(--wa-queue-ink);
   cursor: default;
   opacity: 1;
-}
-.wa-composer-hint {
-  margin-top: 6px;
-  padding: 0 12px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--wa-queue-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The status row is empty in idle: collapse it so the composer card sits on its own baseline.
-   `hidden` must win over the side panel's `display: block` override. */
-.wa-composer-hint[hidden] {
-  display: none;
 }
 @keyframes wa-composer-fade {
   from {
@@ -7930,10 +7928,6 @@ summary[data-tip]:focus-visible::after {
 .wa-root .wa-composer-toolbar .wa-composer-actions {
   flex: 0 1 auto;
   min-width: 0;
-}
-.wa-root .wa-composer-hint {
-  margin-top: 6px;
-  padding-inline: 12px;
 }
 .wa-page-root .wa-chat-header h1 {
   min-width: 72px;

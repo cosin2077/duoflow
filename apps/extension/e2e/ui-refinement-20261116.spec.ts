@@ -15,14 +15,14 @@ test("running composers and side panel header stay visually restrained", async (
   await pageComposer.getByRole("button", { name: "发送指令" }).click();
   await expect(pageComposer).toHaveClass(/is-active/u);
   await pageComposer.locator("textarea").fill("新的问题");
-  await expect(pageComposer.locator(".wa-composer-hint")).toBeHidden();
+  await expect(pageComposer.locator(".wa-composer-hint")).toHaveCount(0);
   await expect(pageComposer.getByRole("button", { name: "排队" })).toHaveAttribute(
     "data-tip",
     /Ctrl\/⌘\+Enter/u,
   );
   await page.screenshot({ path: testInfo.outputPath("page-running-400.png") });
   await page.setViewportSize({ width: 320, height: 820 });
-  await expect(pageComposer.locator(".wa-composer-hint")).toBeHidden();
+  await expect(pageComposer.locator(".wa-composer-hint")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("page-running-320.png") });
 
   await isolateSidepanelEditorPort(page);

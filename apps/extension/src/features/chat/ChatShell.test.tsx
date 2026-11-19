@@ -662,7 +662,7 @@ describe("Composer", () => {
     await act(async () => pending.resolve(true));
   });
 
-  it("never renders a bare dash as the approval hint", async () => {
+  it("explains the approval wait in the placeholder instead of a caption row", async () => {
     render(
       <DraftChatShell
         messages={[]}
@@ -675,9 +675,9 @@ describe("Composer", () => {
     const composer = (await screen.findByPlaceholderText("先处理上方确认")).closest(
       ".wa-composer",
     ) as HTMLElement;
-    const hint = composer.querySelector(".wa-composer-hint");
-    expect(hint).toHaveTextContent("等待工具审批…");
-    expect(hint?.textContent).not.toBe("—");
+    // The composer has no caption row any more; the state is carried by the placeholder.
+    expect(composer.querySelector(".wa-composer-hint")).toBeNull();
+    expect(composer.querySelector("textarea")).toHaveAttribute("placeholder", "先处理上方确认");
   });
 
   it("submits the original request without a research toggle or an injected mode prefix", async () => {
@@ -2501,9 +2501,8 @@ describe("ChatShell", () => {
       ".wa-composer",
     ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
-    const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
     expect(composer).toHaveClass("is-active");
-    expect(hint).toHaveAttribute("hidden");
+    expect(composer.querySelector(".wa-composer-hint")).toBeNull();
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
     expect(composer.querySelector(".wa-attach-button")).toBeInTheDocument();
     expect(

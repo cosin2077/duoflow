@@ -6220,7 +6220,8 @@ body,
 }
 .wa-chat-shell.is-sidepanel h1 {
   max-width: min(40vw, 220px);
-  font-size: var(--wa-font-md);
+  /* One header title size across surfaces (see docs/design/ui-scale.md). */
+  font-size: var(--wa-font-title);
 }
 .wa-chat-shell.is-sidepanel h1 button {
   display: inline-flex;
@@ -6495,9 +6496,7 @@ body,
   background: var(--wa-paper);
   box-shadow: var(--wa-shadow-sm);
 }
-.wa-extension-shell.is-chat .wa-composer-card textarea {
-  font-size: var(--wa-font-sm);
-}
+/* Size comes from the shared `.wa-composer-card textarea` body rule in tokens.css. */
 .wa-extension-shell.is-chat .wa-composer-card .wa-deep-research-toggle,
 .wa-extension-shell.is-chat .wa-composer-card .wa-permission-control .wa-more-button {
   border-radius: var(--wa-radius-sm);
@@ -6513,7 +6512,7 @@ body,
 .wa-extension-shell.is-chat .wa-composer-card .wa-r9-tool-label,
 .wa-extension-shell.is-chat .wa-composer-card .wa-r9-permission-label {
   display: inline;
-  font-size: var(--wa-font-xs);
+  /* Size comes from the shared `.wa-r9-permission-label` rule in tokens.css. */
   white-space: nowrap;
 }
 .wa-extension-shell.is-chat .wa-composer-card .wa-permission-control .wa-more-button {

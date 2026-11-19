@@ -3,8 +3,7 @@
   max-width: none;
   min-width: 0;
   flex: 1;
-  font-size: var(--wa-font-title);
-  font-weight: 600;
+  /* Size and weight come from the shared header rule in tokens.css. */
 }
 .wa-chat-shell.is-sidepanel .wa-chat-header h1 button {
   padding-inline: var(--wa-space-10);
@@ -254,15 +253,11 @@
 .wa-chat-shell.is-sidepanel .wa-composer-card textarea {
   min-height: var(--wa-2xl);
   padding: var(--wa-xs) 0;
-  font-size: var(--wa-font-sm);
-  line-height: var(--wa-space-20);
+  /* Size inherits the shared 14px body rule from tokens.css. */
+  line-height: 1.5;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card textarea::placeholder {
   color: var(--wa-ink-faint);
-}
-.wa-chat-shell.is-sidepanel .wa-composer-hint:not([hidden]) {
-  display: block;
-  white-space: normal;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
   gap: 6px;
@@ -280,6 +275,8 @@
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-r9-permission-label {
   display: inline;
+  /* Size comes from the shared `.wa-r9-permission-label` rule in tokens.css (12px) so the same
+     control is not two different sizes across surfaces. */
 }
 .wa-chat-shell.is-sidepanel .wa-composer-actions {
   padding: 0;
@@ -387,13 +384,6 @@
   width: calc(100% - 10px);
   height: calc(100% - 10px);
 }
-/* Reserve the status row only while a run is active, so switching between "运行中" (no row) and
-   "停止中 / 等待审批" does not move the input card. Idle composers collapse the row entirely:
-   there is no shortcut caption to keep. */
-.wa-chat-shell .wa-composer.is-active .wa-composer-hint[hidden] {
-  display: block;
-  visibility: hidden;
-}
 /* The side panel keeps the idle control scale while a run is active; the 44px touch target
    contract belongs to the in-page drawer (`.wa-page-root`), which restates it separately.
    Run state only reflows the toolbar: controls keep their box, surface and labels. */
@@ -445,7 +435,9 @@
   border-bottom-right-radius: var(--wa-radius-sm);
   background: var(--wa-user-bg);
   color: var(--wa-user-fg);
-  font-size: var(--wa-font-sm);
+  /* Body size, not the label size: a user's own message is primary content. */
+  font-size: var(--wa-font-md);
+  line-height: 1.6;
 }
 .wa-chat-shell.is-sidepanel .wa-message-assistant > .wa-message-bubble {
   padding: 0;
@@ -474,7 +466,7 @@
   position: static;
   display: flex;
   height: auto;
-  min-height: var(--wa-2xl);
+  min-height: 36px;
   overflow: visible;
   translate: none;
   margin: var(--wa-xs) 0 0;
@@ -483,11 +475,13 @@
   background: transparent;
   pointer-events: auto;
 }
+/* Message actions are the same control on both surfaces; only the side panel's outer chrome is
+   denser. 36px matches the page-chat row so tapping targets do not change size between surfaces. */
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
-  width: var(--wa-2xl);
-  min-width: var(--wa-2xl);
-  height: var(--wa-2xl);
-  min-height: var(--wa-2xl);
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
 }
 .wa-chat-shell.is-sidepanel .wa-message-content-toggle.is-expanded {
   position: relative;
@@ -725,9 +719,6 @@
   .wa-chat-shell.is-sidepanel .wa-composer-page-context > span {
     display: none;
   }
-}
-.wa-chat-shell.is-sidepanel .wa-composer-hint {
-  padding-inline: var(--wa-md);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-popover {
   top: 0 !important;
@@ -1625,8 +1616,6 @@
 /* A browser viewport smaller than the panel minimum still needs a usable input. */
 @media (max-height: 380px) {
   @container (max-width: 520px) {
-    .wa-chat-shell .wa-composer .wa-composer-hint,
-    .wa-chat-shell .wa-composer .wa-composer-hint[hidden],
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-hint-compact,
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-heading {
       display: none;

@@ -151,12 +151,8 @@ test("R1 panel geometry and approved narrow history layout", async ({
           root.querySelector<HTMLElement>(".wa-send-button")!,
           "::before",
         );
-        const placeholder = bounds("textarea");
-        // The idle composer no longer renders a shortcut caption row: the node stays in the DOM
-        // but `hidden`, so it has no box at all.
+        // The composer has no caption row at all; transient state lives in the placeholder.
         const hint = root.querySelector<HTMLElement>(".wa-composer-hint");
-        const hintBox = hint?.getBoundingClientRect();
-        const hintVisible = Boolean(hintBox && (hintBox.width > 0 || hintBox.height > 0));
         return {
           sendInside:
             send.left >= card.left &&
@@ -168,16 +164,14 @@ test("R1 panel geometry and approved narrow history layout", async ({
             width: Number.parseFloat(sendVisual.width),
             height: Number.parseFloat(sendVisual.height),
           },
-          hintCollapsed: !hintVisible,
-          hintDoesNotOverlapInput: !hintVisible || (hintBox?.top ?? 0) >= placeholder.bottom,
+          hintAbsent: hint === null,
         };
       });
       expect(geometry).toEqual({
         sendInside: true,
         sendSize: { width: 44, height: 44 },
         sendVisualSize: { width: 32, height: 32 },
-        hintCollapsed: true,
-        hintDoesNotOverlapInput: true,
+        hintAbsent: true,
       });
       await page.mouse.move(0, 0);
       await page.screenshot({ path: resolve(shotDir, `input-${theme}-${width}.png`) });
@@ -285,7 +279,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
           };
         });
         await expect(composer.locator(".wa-deep-research-toggle")).toHaveCount(0);
-        expect(typography.permissionSize).toBe("13px");
+        expect(typography.permissionSize).toBe("12px");
         expect(typography.permissionWeight).toBe("400");
         expect(typography.shieldGap).toBe(4);
       }
