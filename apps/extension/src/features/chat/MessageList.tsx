@@ -397,6 +397,7 @@ export interface MessageListProps {
   onSaveStarterTemplates?: ((templates: StarterTemplate[]) => Promise<void>) | undefined;
   onOpenSettings?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
+  onManageStarterTemplates?: (() => void) | undefined;
   editStarterTemplatesInSettings?: boolean;
   /** 未配置时快捷项改为打开设置而不是直接发送。 */
   providerNotConfigured?: boolean | undefined;
@@ -429,6 +430,7 @@ export function MessageList({
   onSaveStarterTemplates,
   onOpenSettings,
   onConnectModel = onOpenSettings,
+  onManageStarterTemplates,
   editStarterTemplatesInSettings = false,
   providerNotConfigured,
   followRequest,
@@ -787,15 +789,12 @@ export function MessageList({
                 <span className="wa-welcome-hint-compact">直接输入，或选下方快捷操作</span>
                 <div className="wa-r9-template-heading">
                   <span>快速开始</span>
-                  {onSaveStarterTemplates ? (
+                  {onManageStarterTemplates || onSaveStarterTemplates ? (
                     <button
                       type="button"
                       aria-label="管理首屏预设模板"
-                      aria-haspopup={editStarterTemplatesInSettings ? undefined : "dialog"}
-                      onClick={() => {
-                        if (editStarterTemplatesInSettings) onOpenSettings?.();
-                        else setTemplatesOpen(true);
-                      }}
+                      aria-haspopup={onManageStarterTemplates ? undefined : "dialog"}
+                      onClick={onManageStarterTemplates ?? (() => setTemplatesOpen(true))}
                     >
                       {!editStarterTemplatesInSettings ? (
                         <Pencil aria-hidden="true" size={13} />

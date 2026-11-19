@@ -114,6 +114,7 @@ export interface ChatShellProps {
     | undefined;
   onOpenSettings?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
+  onManageStarterTemplates?: (() => void) | undefined;
   onDismissPage?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
@@ -415,6 +416,7 @@ export function ChatShell({
   onDisableRuntimeTask,
   onOpenSettings,
   onConnectModel,
+  onManageStarterTemplates,
   onDismissPage,
   onOpenTasks,
   onOpenPageSource,
@@ -1194,6 +1196,7 @@ export function ChatShell({
         activity={effectiveActivity}
         onOpenSettings={onOpenSettings}
         onConnectModel={onConnectModel}
+        onManageStarterTemplates={onManageStarterTemplates}
         editStarterTemplatesInSettings={sidepanel}
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}
