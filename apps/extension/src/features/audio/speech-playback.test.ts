@@ -1,18 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const server = vi.hoisted(() => ({
-  tts: undefined as undefined | ((input: { text: string }) => Promise<string>),
-}));
-
-vi.mock("../server/source", () => ({
-  chromeServerSource: {
-    get tts() {
-      return server.tts;
-    },
-  },
-}));
-
-const { startSpeechPlayback } = await import("./speech-playback");
+import { startSpeechPlayback } from "./speech-playback";
 
 function handlers() {
   return {
@@ -46,38 +33,7 @@ function lastUtterance(speak: ReturnType<typeof vi.fn>) {
   return speak.mock.calls.at(-1)?.[0] as StubUtterance | undefined;
 }
 
-const audio = {
-  instances: [] as StubAudio[],
-  playImpl: (_media: StubAudio): Promise<void> => Promise.resolve(),
-};
-
-class StubAudio {
-  src: string;
-  paused = false;
-  error: unknown = null;
-  onended: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  ontimeupdate: (() => void) | null = null;
-  constructor(src: string) {
-    this.src = src;
-    audio.instances.push(this);
-  }
-  play() {
-    return audio.playImpl(this);
-  }
-  pause() {
-    this.paused = true;
-  }
-  removeAttribute(name: string) {
-    if (name === "src") this.src = "";
-  }
-}
-
 beforeEach(() => {
-  audio.instances = [];
-  audio.playImpl = () => Promise.resolve();
-  server.tts = undefined;
-  vi.stubGlobal("Audio", StubAudio);
   vi.stubGlobal("speechSynthesis", undefined);
 });
 
@@ -86,14 +42,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function flush() {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-}
-
 describe("startSpeechPlayback", () => {
-  it("starts browser speech for ordinary pages without touching the Server", () => {
+  it("reports playback only once the browser starts speaking", () => {
     const synthesis = stubSynthesis();
     const callback = handlers();
 
@@ -105,99 +55,6 @@ describe("startSpeechPlayback", () => {
     lastUtterance(synthesis.speak)?.onstart?.();
     expect(callback.onStart).toHaveBeenCalledOnce();
     expect(callback.onEnd).not.toHaveBeenCalled();
-    expect(server.tts).toBeUndefined();
-  });
-
-  it("plays the Server MP3 when preferServer is set", async () => {
-    const synthesis = stubSynthesis();
-    const tts = vi.fn(async () => "data:audio/mpeg;base64,AA");
-    server.tts = tts;
-    const callback = handlers();
-
-    startSpeechPlayback("hello", callback, new AbortController().signal, { preferServer: true });
-
-    expect(callback.onStart).not.toHaveBeenCalled();
-    await flush();
-
-    expect(tts).toHaveBeenCalledWith({ text: "hello" });
-    expect(synthesis.speak).not.toHaveBeenCalled();
-    expect(audio.instances).toHaveLength(1);
-    expect(audio.instances[0]?.src).toBe("data:audio/mpeg;base64,AA");
-    expect(callback.onStart).toHaveBeenCalledOnce();
-
-    audio.instances[0]?.onended?.();
-    expect(callback.onEnd).toHaveBeenCalledOnce();
-  });
-
-  it("falls back to browser speech when the Server call fails", async () => {
-    const synthesis = stubSynthesis();
-    server.tts = vi.fn(async () => {
-      throw new Error("server down");
-    });
-    const callback = handlers();
-
-    startSpeechPlayback("hello", callback, new AbortController().signal, { preferServer: true });
-    await flush();
-
-    expect(synthesis.speak).toHaveBeenCalledOnce();
-    expect(callback.onStart).not.toHaveBeenCalled();
-    lastUtterance(synthesis.speak)?.onstart?.();
-    expect(callback.onStart).toHaveBeenCalledOnce();
-    expect(callback.onError).not.toHaveBeenCalled();
-  });
-
-  it("falls back to browser speech when Audio.play rejects before playback starts", async () => {
-    const synthesis = stubSynthesis();
-    server.tts = vi.fn(async () => "data:audio/mpeg;base64,AA");
-    audio.playImpl = () => Promise.reject(new Error("autoplay blocked"));
-    const callback = handlers();
-
-    startSpeechPlayback("hello", callback, new AbortController().signal, { preferServer: true });
-    await flush();
-
-    expect(synthesis.speak).toHaveBeenCalledOnce();
-    expect(audio.instances).toHaveLength(1);
-    expect(audio.instances[0]?.src).toBe("");
-    expect(callback.onError).not.toHaveBeenCalled();
-    expect(callback.onStart).not.toHaveBeenCalled();
-  });
-
-  it("falls back exactly once when the media errors before play() settles", async () => {
-    const synthesis = stubSynthesis();
-    server.tts = vi.fn(async () => "data:audio/mpeg;base64,AA");
-    audio.playImpl = (media) => {
-      // 源错误先到：play() 随后也会拒绝。
-      media.error = new Error("src not supported");
-      media.onerror?.();
-      return Promise.reject(new Error("play rejected"));
-    };
-    const callback = handlers();
-
-    startSpeechPlayback("hello", callback, new AbortController().signal, { preferServer: true });
-    await flush();
-
-    expect(synthesis.speak).toHaveBeenCalledOnce();
-    expect(callback.onError).not.toHaveBeenCalled();
-  });
-
-  it("reports audio errors that happen after playback started", async () => {
-    stubSynthesis();
-    server.tts = vi.fn(async () => "data:audio/mpeg;base64,AA");
-    const callback = handlers();
-
-    startSpeechPlayback("hello", callback, new AbortController().signal, { preferServer: true });
-    await flush();
-
-    const media = audio.instances[0];
-    const failure = new Error("decode failed");
-    if (media) {
-      media.error = failure;
-      media.onerror?.();
-    }
-
-    expect(callback.onError).toHaveBeenCalledWith(failure);
-    expect(callback.onEnd).not.toHaveBeenCalled();
-    expect(media?.src).toBe("");
   });
 
   it("pauses and resumes the same utterance", () => {
@@ -274,51 +131,22 @@ describe("startSpeechPlayback", () => {
     expect(callback.onEnd).not.toHaveBeenCalled();
   });
 
-  it("aborts cleanly without calling back and ignores a late Server result", async () => {
+  it("removes engine callbacks and cancels a queued utterance on abort", () => {
     const synthesis = stubSynthesis();
-    let resolveTts: ((value: string) => void) | undefined;
-    server.tts = vi.fn(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveTts = resolve;
-        }),
-    );
     const callback = handlers();
     const controller = new AbortController();
 
-    startSpeechPlayback("hello", callback, controller.signal, { preferServer: true });
+    startSpeechPlayback("hello", callback, controller.signal);
+    const utterance = lastUtterance(synthesis.speak);
     controller.abort();
-    resolveTts?.("data:audio/mpeg;base64,AA");
-    await flush();
 
-    expect(audio.instances).toHaveLength(0);
-    expect(synthesis.speak).not.toHaveBeenCalled();
+    expect(synthesis.cancel).toHaveBeenCalledOnce();
+    expect(utterance?.onstart).toBeNull();
+    expect(utterance?.onend).toBeNull();
+    expect(utterance?.onerror).toBeNull();
     expect(callback.onStart).not.toHaveBeenCalled();
     expect(callback.onEnd).not.toHaveBeenCalled();
     expect(callback.onError).not.toHaveBeenCalled();
-  });
-
-  it("stops media, events and timers without a callback", async () => {
-    vi.useFakeTimers();
-    stubSynthesis();
-    server.tts = vi.fn(async () => "data:audio/mpeg;base64,AA");
-    const callback = handlers();
-
-    const playback = startSpeechPlayback("hello", callback, new AbortController().signal, {
-      preferServer: true,
-    });
-    await vi.advanceTimersByTimeAsync(0);
-
-    const media = audio.instances[0];
-    playback.stop();
-    await vi.advanceTimersByTimeAsync(200_000);
-
-    expect(media?.src).toBe("");
-    expect(media?.paused).toBe(true);
-    expect(media?.onended).toBeNull();
-    expect(media?.onerror).toBeNull();
-    expect(callback.onError).not.toHaveBeenCalled();
-    expect(callback.onEnd).not.toHaveBeenCalled();
   });
 
   it("fails fast when the browser has no speech engine", () => {

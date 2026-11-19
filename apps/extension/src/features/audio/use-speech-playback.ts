@@ -23,12 +23,10 @@ interface ActiveSpeech {
 export function useSpeechPlayback({
   enabled,
   scope,
-  preferServer = false,
   start = startSpeechPlayback,
 }: {
   enabled: boolean;
   scope: string;
-  preferServer?: boolean;
   start?: SpeechPlaybackStarter | undefined;
 }) {
   const active = useRef<ActiveSpeech | undefined>(undefined);
@@ -50,7 +48,7 @@ export function useSpeechPlayback({
   useLayoutEffect(() => {
     stop();
     return cancel;
-  }, [cancel, stop, enabled, scope, start, preferServer]);
+  }, [cancel, stop, enabled, scope, start]);
   useEffect(() => {
     window.addEventListener("pagehide", stop);
     return () => window.removeEventListener("pagehide", stop);
@@ -87,7 +85,7 @@ export function useSpeechPlayback({
       },
     };
     try {
-      const playback = start(text, handlers, request.abort.signal, { preferServer });
+      const playback = start(text, handlers, request.abort.signal);
       if (active.current === request) request.playback = playback;
       else playback.stop();
     } catch (error) {
