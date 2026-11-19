@@ -75,6 +75,7 @@ test("live agent reads a randomized identifier from a long page", async ({
   let elapsedMs: number | null = null;
   let verified: boolean | null = null;
   let toolCalls: number | null = null;
+  let exactAnswerFormat: boolean | null = null;
   let stage = "setup";
   try {
     await configure(extension, provider);
@@ -112,7 +113,12 @@ test("live agent reads a randomized identifier from a long page", async ({
       run.status === "completed"
         ? server.fixture.verify(caseId, { readAnswer: answer?.trim() ?? "" }).passed
         : null;
-    expect(run?.status).toBe("completed");
+    if (verified) {
+      exactAnswerFormat = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(
+        answer?.trim() ?? "",
+      );
+    }
+    expect(run.status).toBe("completed");
     expect(verified, "The answer must match this trial's identifier").toBe(true);
     stage = "done";
   } finally {
@@ -126,6 +132,7 @@ test("live agent reads a randomized identifier from a long page", async ({
       status: run?.status ?? null,
       activity: run?.activity?.phase ?? null,
       verified,
+      exactAnswerFormat,
       falseCompleted: run?.status === "completed" && verified === false,
       assistance: "none",
       elapsedMs,
