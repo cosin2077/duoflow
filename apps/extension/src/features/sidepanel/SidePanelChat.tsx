@@ -1125,7 +1125,6 @@ export function SidePanelChat({
     enabled: activeView === "chat",
     scope: `${tab?.id ?? ""}:${conversationId ?? ""}`,
     start: ttsSource,
-    preferServer: true,
   });
   const [startingHandoff, setStartingHandoff] = useState(false);
   const handoff = useEditorHandoff({
