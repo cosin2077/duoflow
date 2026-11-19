@@ -945,19 +945,9 @@ function ComposerSession({
           )}
         </div>
       </div>
-      {/* The row only carries transient status. The idle "↵ 发送 · ⇧↵ 换行" caption is gone:
-          mainstream agent composers omit it, and the placeholder already answers each state.
-          The row itself stays reserved (min-height in CSS) so the card does not jump. */}
-      <div
-        className="wa-composer-hint"
-        hidden={!(stopping || taskState === "approval" || startingRun)}
-      >
-        {stopping
-          ? "停止后排队项保留，可继续发送或删除"
-          : taskState === "approval"
-            ? "等待工具审批…"
-            : "正在启动任务…"}
-      </div>
+      {/* No caption row under the card. Every state that used to print here is already answered
+          by the textarea placeholder ("先处理上方确认" / "正在启动任务…" / "正在停止，可先输入下一条"),
+          so an extra line duplicated it and, while a run was active, pushed the card up 22px. */}
     </form>
   );
 }

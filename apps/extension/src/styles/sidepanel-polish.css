@@ -1,8 +1,10 @@
-/* Side Panel uses the shared product palette. Only its narrow-surface type scale differs. */
+/* Side Panel uses the shared product palette and the shared body type. It used to shrink the whole
+   surface to 13px/1.55, which made the panel read a size smaller than Page Chat even though both
+   are desktop surfaces in the same window (see docs/design/ui-scale.md). Density now comes from
+   spacing, not from shrinking body text. */
 .wa-root[data-web-assist-shadow-mount]:has(.wa-extension-shell),
 .wa-root.wa-extension-shell {
-  --wa-font-title: 15px;
-  font: 400 var(--wa-font-sm) / 1.55 var(--wa-font-body);
+  font: 400 var(--wa-font-md) / 1.6 var(--wa-font-body);
   color: var(--wa-ink);
   background: var(--wa-paper);
 }

@@ -10,6 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { DEFAULT_STARTER_TEMPLATES } from "@web-assist/contracts";
 import {
   ArrowRightLeft,
@@ -216,6 +217,7 @@ export interface ChatShellProps {
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
+const TERMINAL_RUN_STATUSES: RunStatus[] = ["completed", "failed", "aborted", "uncertain"];
 
 function formatUsageTokens(value: number): string {
   const tokens = Math.max(0, value || 0);
@@ -642,7 +644,9 @@ export function ChatShell({
   const [startingRun, setStartingRun] = useState(false);
   useEffect(() => {
     if (!startingRun) return;
-    if (active.includes(status) || stopping) {
+    // A run that finishes before it is ever observed as active would otherwise leave "正在启动任务…"
+    // in the placeholder until the 20s guard fires.
+    if (active.includes(status) || stopping || TERMINAL_RUN_STATUSES.includes(status)) {
       setStartingRun(false);
       return;
     }
@@ -724,13 +728,13 @@ export function ChatShell({
   const dismissPageAction = onDismissPage ? (
     <button
       type="button"
-      aria-label="关闭本页 Web Assist"
+      aria-label={`关闭本页 ${PRODUCT_NAME}`}
       onClick={() => {
         if (pageActionTrigger.current) onDismissPage(pageActionTrigger.current);
       }}
     >
       <WebAssistIcon name="x" aria-hidden="true" />
-      关闭本页 Web Assist
+      关闭本页 {PRODUCT_NAME}
     </button>
   ) : null;
 
@@ -900,8 +904,8 @@ export function ChatShell({
           disabled={messages.length === 0}
           onClick={() =>
             downloadText(
-              `${exportFileBase(title ?? "Web Assist")}.md`,
-              conversationMarkdown(title ?? "Web Assist 会话", messages),
+              `${exportFileBase(title ?? PRODUCT_NAME)}.md`,
+              conversationMarkdown(title ?? `${PRODUCT_NAME} 会话`, messages),
               "text/markdown",
             )
           }
@@ -1006,7 +1010,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label="关闭 Web Assist"
+          aria-label={`关闭 ${PRODUCT_NAME}`}
           data-tip="关闭"
           onClick={onClose}
         >
@@ -1018,7 +1022,7 @@ export function ChatShell({
   return (
     <section
       className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${showCompactStarters ? " has-compact-starters" : ""}`}
-      aria-label="Web Assist 对话"
+      aria-label={`${PRODUCT_NAME} 对话`}
       tabIndex={-1}
       style={{ outline: "none" }}
       {...attachmentDrop.handlers}
@@ -1115,7 +1119,7 @@ export function ChatShell({
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"
-                  aria-label="恢复 Web Assist"
+                  aria-label={`恢复 ${PRODUCT_NAME}`}
                   className="wa-r9-resume"
                   onClick={onResumeExtension}
                 >
@@ -1399,8 +1403,8 @@ export function ChatShell({
                   historyMessageCount={messages.length}
                   onCommandHelp={handleCommandHelp}
                   onExport={(format) => {
-                    const base = exportFileBase(title ?? "Web Assist");
-                    const markdown = conversationMarkdown(title ?? "Web Assist", messages);
+                    const base = exportFileBase(title ?? PRODUCT_NAME);
+                    const markdown = conversationMarkdown(title ?? PRODUCT_NAME, messages);
                     if (format === "json") {
                       void exportConversationPayload();
                       return;

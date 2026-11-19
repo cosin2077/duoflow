@@ -117,7 +117,7 @@ async function toolbarGeometry(
             [
               root,
               ...root.querySelectorAll(
-                ".wa-composer-card, .wa-composer-toolbar, .wa-composer-hint, .wa-composer-toolbar *",
+                ".wa-composer-card, .wa-composer-toolbar, .wa-composer-toolbar *",
               ),
             ].map((element) => {
               const { x, y, width, height } = element.getBoundingClientRect();
