@@ -33,7 +33,7 @@ export function assertManagementContext(context: ToolExecutionContext): void {
   context.signal?.throwIfAborted();
   if (
     (context.surface !== undefined && context.surface !== "agent") ||
-    ["page-ui", "apps-ui", "subagent", "translation", "runtime"].includes(String(context.source))
+    ["page-ui", "subagent", "translation", "runtime"].includes(String(context.source))
   ) {
     throw domainError("PERMISSION_DENIED", "扩展管理仅允许主 Agent 使用");
   }

@@ -1,5 +1,19 @@
 # Chrome 原生增强
 
+## 移除 Apps 连接运行时（0.90.0，2026-11-20）
+
+- **整体删除 Apps runtime**：设置「服务与备份」里的「Apps 连接」卡连同整个功能链一并移除——`features/apps/`（连接存储、OAuth、操作注册表、journal、Google Drive connector、工具适配，13 个文件约 5500 行）、`AppsView`、RPC 路由（`apps.*` 10 个方法）与 contracts 的 `apps.ts`。判断依据：所谓「Apps」实际只有 Google Drive 一个连接器，名不副实；Drive 在本产品中的定位是备份备选（`features/drive/` 独立链路，未受影响）而非 Agent 操作对象；且 Google Drive 全量操作权限事实上无法获取，本项目只申请 `drive.file` 用于保存/恢复配置。
+- **Agent 不再获得 Apps 工具**：`background.ts` 摘除工具发现（`listAppsTools`/`listAppsToolDefinitions`）、解析（`createAppsToolResolver`）与审批回收接线；`drive_*`/`apps_*` 工具随之消失。`ToolApprovalContextSchema` 移除 `apps_operation` 变体——该功能从未可激活（无 OAuth 配置无法连接），不存在需要兼容读回的历史审批上下文。
+- **遗留数据清理**：后台启动时一次性清除 `chrome.storage.local` 中的 `wa_apps:v1:*` 键（连接、OAuth profile、操作日志），不留无用凭据。
+- **保留**：Drive 备份（`DriveView`、`features/drive/`）、Server、Remote Control、本地备份均不受影响。
+- 回归：contracts/extension typecheck 通过；触达区域单测通过；`Build 0.90.0` 成功；`settings.spec.ts` e2e 3/3（services 分区清单同步移除 `apps-runtime`）。
+
+## Remote Control 升级至 WebSocket 复用通道、SSE 流与结果回传（0.89.3，2026-11-20）
+
+- **告别油猴时代的 Per-Tab HTTP 轮询**：原生 Chrome 扩展后台（`RemoteControlWsClient`）现通过单一 WebSocket 复用通道（`/web-assist/api/remote-control/ws`）与 `apps/server` 保持连接，连接时发送 `client.hello` 并对 Tab/Document 变更做增量同步（`endpoint.upsert` / `endpoint.remove`），搭配 25s 心跳维持 MV3 Service Worker 活跃，同时保留 HTTP `/pull` 作为自动降级与 `chrome.alarms` Outbox 兜底。
+- **一次性的短效 Ticket 鉴权**：新增 `POST /web-assist/api/remote-control/ws-ticket`（30s TTL 一次性票据），避免浏览器原生 `WebSocket` 建连时将长期静态 Token 暴露在 URL Query 中。
+- **外部 Agent 实时订阅与结果回传**：Server 新增 `GET /web-assist/api/remote-control/tasks/:taskId/stream`（SSE）实时推送任务状态跃迁；扩展侧 `RemoteControlCoordinator.recordTerminal` 在任务完成时自动提取会话最后一条 Assistant 回复写入 `result`（上限 64 KiB），外部 Agent 无需再盲等。
+
 ## 会话菜单导出/管理行不再拼接会话标题（0.89.2，2026-11-20）
 
 - 历史会话 `⋯` 菜单里的「导出会话」「管理会话」是纯图标行，`ActionMenu` 会把可访问名直接印成可见文字。原标题形如「导出会话 页面内容翻译成中文 的最新请求」，把菜单撑出面板右缘，正文被裁得只剩半句。行内标签收敛为「导出会话」「管理会话」——菜单触发器已有「会话操作：〈标题〉」提供上下文，行内不需要再重复一遍标题。

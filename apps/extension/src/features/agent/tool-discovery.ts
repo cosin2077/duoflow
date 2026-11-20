@@ -117,9 +117,7 @@ export class ToolDiscoveryService {
       !context.parentRunId ||
       !context.target?.documentId ||
       (context.surface ?? "agent") !== "agent" ||
-      ["runtime", "subagent", "translation", "page-ui", "apps-ui"].includes(
-        context.source ?? "user",
-      )
+      ["runtime", "subagent", "translation", "page-ui"].includes(context.source ?? "user")
     )
       throw domainError("PERMISSION_DENIED", "工具发现仅供绑定当前文档的主 Agent 使用");
     return {

@@ -107,7 +107,6 @@ test("keeps every advanced section reachable in the Options categories", async (
       "runtime",
       "services",
       "native-services",
-      "apps-runtime",
       "extension-state",
       "local-backup",
     ],

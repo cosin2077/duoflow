@@ -122,20 +122,6 @@ import {
 } from "../src/features/agent/tools";
 import { UiToolRunner } from "../src/features/agent/ui-tool-runner";
 import { AgentWorkflow } from "../src/features/agent/workflow";
-import {
-  AppsConnectionStore,
-  createChromeStorageArea,
-  createFetchAppsNetwork,
-} from "../src/features/apps/connections";
-import { createGoogleDriveConnector } from "../src/features/apps/connectors";
-import { AppsOperationJournal } from "../src/features/apps/journal";
-import { AppsOperationRegistry } from "../src/features/apps/registry";
-import { registerAppsRoutes } from "../src/features/apps/routes";
-import {
-  createAppsToolResolver,
-  listAppsToolDefinitions,
-  listAppsTools,
-} from "../src/features/apps/tool-adapter";
 import { readConversationArtifact } from "../src/features/artifacts/conversation-access";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
@@ -701,148 +687,6 @@ export default defineBackground(() => {
       serverSettingsIdentity((await settings.getSnapshot()).services.server),
   });
   const conversationVisibility = new ConversationVisibilityRegistry(chrome.storage.session);
-  const appsConnections = new AppsConnectionStore({
-    local: createChromeStorageArea(chrome.storage.local),
-    session: createChromeStorageArea(chrome.storage.session),
-    network: createFetchAppsNetwork(fetch),
-    oauth: {
-      launch: async (url) => {
-        const callback = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
-        if (!callback) throw domainError("PERMISSION_DENIED", "OAuth 授权未返回回调地址");
-        return callback;
-      },
-      broker: {
-        enabled: async () => {
-          const configured = (await settings.getSnapshot()).services.server;
-          if (!configured.url.trim()) return false;
-          try {
-            await requireServerCapabilities(server, configured, ["drive_auth_managed"]);
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        open: async (url) => {
-          const tab = await chrome.tabs.create({ url, active: true });
-          return {
-            close: async () => {
-              if (tab.id !== undefined) await chrome.tabs.remove(tab.id);
-            },
-          };
-        },
-        start: async (scope, signal) => {
-          const result = await server.json(
-            (await settings.getSnapshot()).services.server,
-            "/drive/oauth/start",
-            { scope },
-            signal,
-          );
-          const parsed = z
-            .object({
-              ok: z.literal(true),
-              state: z.string().min(43),
-              authorizeUrl: z.string().url(),
-              scope: z.string().min(1),
-              expiresAt: z.number().int().positive(),
-            })
-            .parse(result);
-          const { ok: _ok, ...started } = parsed;
-          return started;
-        },
-        poll: async (state, signal) => {
-          const result = await server.getJson(
-            (await settings.getSnapshot()).services.server,
-            `/drive/oauth/poll?state=${encodeURIComponent(state)}`,
-            signal,
-          );
-          const parsed = z
-            .union([
-              z.object({ ok: z.literal(true), status: z.literal("pending") }).strict(),
-              z
-                .object({ ok: z.literal(true), status: z.literal("failed"), error: z.string() })
-                .strict(),
-              z
-                .object({
-                  ok: z.literal(true),
-                  status: z.literal("completed"),
-                  access_token: z.string().min(1),
-                  token_type: z.string().min(1),
-                  scope: z.string().min(1),
-                  expires_in: z.number().int().positive().optional(),
-                  refresh_token: z.string().min(1).optional(),
-                })
-                .strict(),
-            ])
-            .parse(result);
-          if (parsed.status === "pending") return { status: "pending" as const };
-          if (parsed.status === "failed") return { status: "failed" as const, error: parsed.error };
-          return {
-            status: "completed" as const,
-            access_token: parsed.access_token,
-            token_type: parsed.token_type,
-            scope: parsed.scope,
-            ...(parsed.expires_in === undefined ? {} : { expires_in: parsed.expires_in }),
-            ...(parsed.refresh_token === undefined ? {} : { refresh_token: parsed.refresh_token }),
-          };
-        },
-        refresh: async (scope, refreshToken) => {
-          const result = await server.json(
-            (await settings.getSnapshot()).services.server,
-            "/drive/oauth/refresh",
-            { scope, refreshToken },
-          );
-          const parsed = z
-            .object({
-              ok: z.literal(true),
-              access_token: z.string().min(1),
-              token_type: z.string().min(1),
-              scope: z.string().min(1).optional(),
-              expires_in: z.number().int().positive().optional(),
-              refresh_token: z.string().min(1).optional(),
-            })
-            .strict()
-            .parse(result);
-          return {
-            access_token: parsed.access_token,
-            token_type: parsed.token_type,
-            ...(parsed.scope === undefined ? {} : { scope: parsed.scope }),
-            ...(parsed.expires_in === undefined ? {} : { expires_in: parsed.expires_in }),
-            ...(parsed.refresh_token === undefined ? {} : { refresh_token: parsed.refresh_token }),
-          };
-        },
-      },
-    },
-  });
-  void appsConnections.migrateLegacy().catch(() => undefined);
-  const appsJournal = new AppsOperationJournal(
-    createChromeStorageArea(chrome.storage.local),
-    "extension-local",
-  );
-  const appsRegistry = new AppsOperationRegistry(
-    appsConnections,
-    [
-      createGoogleDriveConnector(appsConnections, {
-        download: async ({ filename, mimeType, bytes }) => {
-          const copy = new Uint8Array(bytes.byteLength);
-          copy.set(bytes);
-          await persistentDownloads.download(new Blob([copy.buffer], { type: mimeType }), filename);
-          return true;
-        },
-        resolveContentRef: async (ref) => {
-          const artifact = await artifacts.get(ref as never);
-          if (!artifact) throw Object.assign(new Error("内容引用不存在"), { code: "not_found" });
-          return {
-            bytes: new Uint8Array(await artifact.blob.arrayBuffer()),
-            mimeType: artifact.mimeType,
-            name: artifact.name,
-            size: artifact.size,
-          };
-        },
-      }),
-    ],
-    appsJournal,
-    "extension-local",
-  );
   const restoreFileSystem = new FileSystemService(database);
   const archiveRuntimeState = {
     async loadPageAutomations() {
@@ -1784,7 +1628,6 @@ export default defineBackground(() => {
       activeTrajectoryRecorder?.endRun(runId, { status, reason: status });
     },
     resolveTool: (name) => pageTools.get(name),
-    listTools: (context) => listAppsTools(appsRegistry, appsConnections, context),
     validateResourceRefs: async (refs, context) => {
       if (refs.length === 0) return refs;
       if (!context.target?.documentId) {
@@ -1998,7 +1841,6 @@ export default defineBackground(() => {
       ...runtime.pageTools.map((tool) => tool.definition),
       ...runtime.companionTools.map((tool) => tool.definition),
       ...runtime.serverTools.map((tool) => tool.definition),
-      ...(await listAppsToolDefinitions(appsRegistry, appsConnections)),
     ];
   });
   pageTools = registerEnhancedControlTool(
@@ -2298,13 +2140,10 @@ export default defineBackground(() => {
       updatedAt: Date.now(),
     });
   };
-  const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
   toolDispatcher = new ToolDispatcher(
     pageTools,
     grants,
     async (name, context) => {
-      const appsTool = await resolveAppsTool(name, context);
-      if (appsTool) return appsTool;
       const runtime = await loadRuntimeCustomization(context.site, context.target);
       const custom = runtime.tools.find(({ definition }) => definition.name === name);
       if (custom) {
@@ -2648,10 +2487,6 @@ export default defineBackground(() => {
     }
   };
   resolveUiToolDefinition = async (name, context) => {
-    const appsDefinition = (await listAppsToolDefinitions(appsRegistry, appsConnections)).find(
-      (definition) => definition.name === name,
-    );
-    if (appsDefinition) return appsDefinition;
     const runtime = await loadRuntimeCustomization(context.site, context.target);
     const builtIn = pageTools.get(name)?.definition;
     if (
@@ -2698,7 +2533,6 @@ export default defineBackground(() => {
         },
         loadRuntimeContext: async (site, target, options) => {
           const runtime = await loadRuntimeCustomization(site, target, options);
-          const appsTools = await listAppsToolDefinitions(appsRegistry, appsConnections);
           return {
             contextMessages: runtime.contextMessages,
             systemPrompt: runtime.systemPrompt,
@@ -2708,7 +2542,6 @@ export default defineBackground(() => {
               ...runtime.pageTools.map(({ definition }) => definition),
               ...runtime.companionTools.map(({ definition }) => definition),
               ...runtime.serverTools.map(({ definition }) => definition),
-              ...appsTools,
             ],
           };
         },
@@ -2822,28 +2655,21 @@ export default defineBackground(() => {
           const serverSettings = (await settings.getSnapshot()).services.server;
           await Promise.all([
             ...toolCalls.flatMap((call) =>
-              call.approvalContext?.kind === "apps_operation"
-                ? [appsRegistry.cancelApproval(call.approvalContext).catch(() => undefined)]
-                : call.approvalContext?.kind === "server_shell"
-                  ? [
-                      denyServerShellApproval(server, serverSettings, call.approvalContext).catch(
-                        () => undefined,
-                      ),
-                    ]
-                  : [],
+              call.approvalContext?.kind === "server_shell"
+                ? [
+                    denyServerShellApproval(server, serverSettings, call.approvalContext).catch(
+                      () => undefined,
+                    ),
+                  ]
+                : [],
             ),
             enhancedControl.cleanupRun(runId),
-            appsRegistry.retireApprovals(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(pageCommandSender, run?.target, runId),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
         },
         onToolApprovalRejected: async (call) => {
-          if (call.approvalContext?.kind === "apps_operation") {
-            await appsRegistry.cancelApproval(call.approvalContext);
-            return;
-          }
           if (call.approvalContext?.kind !== "server_shell") return;
           await denyServerShellApproval(
             server,
@@ -3458,7 +3284,16 @@ export default defineBackground(() => {
   });
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
   const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive, restoreRecovery);
-  const appsRouter = registerAppsRoutes(new RpcRouter(), appsConnections, appsRegistry);
+
+  // The Apps runtime (Google Drive agent tools) was removed in 0.90.0. Its keys are never read
+  // again; sweep them so stale OAuth credentials do not linger in chrome.storage.local.
+  void chrome.storage.local
+    .get(null)
+    .then((stored) => {
+      const stale = Object.keys(stored).filter((key) => key.startsWith("wa_apps:v1:"));
+      if (stale.length > 0) void chrome.storage.local.remove(stale).catch(() => undefined);
+    })
+    .catch(() => undefined);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   void chrome.storage.session
@@ -3473,8 +3308,7 @@ export default defineBackground(() => {
     }
     if (
       changes[PAGE_AUTOMATION_STORAGE_KEY] !== undefined ||
-      changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined ||
-      Object.keys(changes).some((key) => key.startsWith("wa_apps:v1:"))
+      changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined
     ) {
       void archiveAutoBackup?.schedule().catch(() => undefined);
     }
@@ -3779,7 +3613,6 @@ export default defineBackground(() => {
     trustedRoutes: {
       settings: (request) => settingsRouter.dispatch(request),
       drive: (request) => driveRouter.dispatch(request),
-      apps: (request) => appsRouter.dispatch(request),
       companion: (request) => companionRouter.dispatch(request),
       server: (request) => serverRouter.dispatch(request),
       archive: (request) => archiveRouter.dispatch(request),
@@ -4203,7 +4036,9 @@ export default defineBackground(() => {
         },
         registration.data,
       );
-      if (binding.frameId === 0) void remoteControlCoordinator.pull().catch(() => undefined);
+      if (binding.frameId === 0) {
+        void remoteControlCoordinator.syncTab(binding.tabId).catch(() => undefined);
+      }
       const revokeReplacedOwner =
         previousBinding !== undefined && previousBinding.documentId !== binding.documentId
           ? runtimePlugins.unregisterPageOwners({

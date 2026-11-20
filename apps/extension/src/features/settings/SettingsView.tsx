@@ -30,7 +30,6 @@ import {
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
 import { AboutView } from "./AboutView";
-import { AppsView } from "./AppsView";
 import { BrowserControlView } from "./BrowserControlView";
 import { HistoryDisplayField, RunningSendModeField } from "./ChatPreferenceFields";
 import { CompanionHostField } from "./CompanionHostField";
@@ -156,7 +155,6 @@ const referenceCategoryBySection: Record<string, string> = {
   trajectory: "services",
   reflections: "services",
   runtime: "services",
-  "apps-runtime": "services",
 };
 
 const referenceAdvancedSections = new Set([
@@ -1344,13 +1342,12 @@ export function SettingsView({
               <h2 id="services-title">服务与备份</h2>
             </header>
             {desktopOptionsLayout ? (
-              <p className="wa-section-description">管理 Apps、Server、Drive 与本地备份。</p>
+              <p className="wa-section-description">管理 Server、Drive 与本地备份。</p>
             ) : null}
           </>
         }
       >
         <div className="wa-service-stack">
-          <AppsView />
           <ServerView
             settings={settings.services.server}
             archive={settings.services.archive}
