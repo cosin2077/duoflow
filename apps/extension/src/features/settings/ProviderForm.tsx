@@ -482,8 +482,25 @@ export function ProviderForm({
     setValue("apiKey", "", { shouldDirty: true });
     scheduleAutoSave();
   };
+  const commitFieldValue = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    const fieldName = target.name;
+    if (
+      fieldName !== "name" &&
+      fieldName !== "baseUrl" &&
+      fieldName !== "model" &&
+      fieldName !== "translationModel" &&
+      fieldName !== "visionModel" &&
+      fieldName !== "apiKey" &&
+      fieldName !== "customHeaders"
+    ) {
+      return;
+    }
+    setValue(fieldName, target.value, { shouldDirty: true, shouldValidate: false });
+  };
   const autoSave = (event: FormEvent<HTMLFormElement>) => {
     if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;
+    commitFieldValue(event.target);
     const siteDraftKey = providerSiteOverrideKey(event.target.dataset.providerSiteKey);
     if (
       siteDraftKey !== undefined &&
@@ -498,6 +515,7 @@ export function ProviderForm({
   };
   const commitSiteDraftOnBlur = (event: FocusEvent<HTMLFormElement>) => {
     if (!(event.target instanceof HTMLElement)) return;
+    commitFieldValue(event.target);
     const key = providerSiteOverrideKey(event.target.dataset.providerSiteKey);
     if (
       key === undefined ||
@@ -554,6 +572,9 @@ export function ProviderForm({
   const toggleSiteOverride = (key: ProviderSiteOverrideKey) => {
     if (!siteKey || !profile || !onSiteOverrideChange) return;
     cancelAutoSave();
+    const form = formRef.current;
+    const active = document.activeElement;
+    if (form && active instanceof HTMLElement && form.contains(active)) commitFieldValue(active);
     const effectiveProfile = parse(getValues());
     if (!effectiveProfile) return;
     const nextOverride: ProviderSiteOverride = { ...siteOverride };

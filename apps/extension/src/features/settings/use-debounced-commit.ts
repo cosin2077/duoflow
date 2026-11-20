@@ -2,6 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const DEFAULT_DELAY_MS = 500;
 
+function sameCommittedValue<T>(left: T, right: T): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
 export function useDebouncedCommit<T>({
   value,
   onCommit,
@@ -70,6 +82,16 @@ export function useDebouncedCommit<T>({
 
   const setDraft = useCallback(
     (next: T) => {
+      // Same value as the saved snapshot is not an edit. An empty default can
+      // otherwise stick as dirty and ignore the settings that load a moment later.
+      if (sameCommittedValue(next, valueRef.current)) {
+        dirtyRef.current = false;
+        draftRef.current = next;
+        setDraftState(next);
+        if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+        timerRef.current = undefined;
+        return;
+      }
       draftRef.current = next;
       dirtyRef.current = true;
       setDraftState(next);

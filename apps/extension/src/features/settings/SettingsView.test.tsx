@@ -268,7 +268,8 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(<SettingsView desktopOptionsLayout initialCategory="model" settingsSource={source} />);
     const model = await screen.findByLabelText("主模型");
-    expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
+    // Desktop Options opens advanced fields so a basic save cannot drop them.
+    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
     await user.clear(model);
     await user.type(model, "updated-model");
     await waitFor(() =>
@@ -650,7 +651,7 @@ describe("SettingsView", () => {
     expect(autonomous).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("keeps global execution mode read-only on the side panel and links to Options", async () => {
+  it("keeps side-panel execution mode editable and links permissions to Options", async () => {
     const settingsSource = sourceFor(snapshot());
     const openFullSettings = vi.fn();
     const user = userEvent.setup();
@@ -663,9 +664,16 @@ describe("SettingsView", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Agent 安全" }));
-    expect(screen.getByRole("region", { name: "Agent 安全" })).toHaveTextContent("按需确认");
-    expect(screen.queryByRole("button", { name: /^自动执行$/u })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "管理执行模式和工具权限" }));
+    const region = screen.getByRole("region", { name: "Agent 安全" });
+    expect(within(region).getByRole("button", { name: "按需确认" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(region).getByRole("button", { name: "自动执行" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await user.click(within(region).getByRole("button", { name: /管理执行模式和工具权限/u }));
     await waitFor(() => expect(openFullSettings).toHaveBeenCalledExactlyOnceWith("agent"));
     expect(settingsSource.saveAgent).not.toHaveBeenCalled();
   });
