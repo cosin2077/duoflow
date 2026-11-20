@@ -6,7 +6,6 @@ import {
   RemoteTaskSchema,
   RemoteWsServerMessageSchema,
   RemoteWsTicketResponseSchema,
-  type ServerSettings,
 } from "@web-assist/contracts";
 
 import { serverRequestHeaders } from "../server/client";
@@ -119,13 +118,14 @@ export class RemoteControlWsClient {
 
   async start(beforePull?: () => Promise<void>): Promise<void> {
     const settings = await this.options.settings();
-    if (!settings.url) return;
+    if (!settings.url || this.lifecycle.signal.aborted) return;
+    await beforePull?.();
+    if (this.lifecycle.signal.aborted) return;
     const connected = await this.ensureConnected();
     if (!connected) {
       await this.httpFallback.pull();
       this.scheduleReconnect();
     }
-    await beforePull?.();
   }
 
   stop(): void {
@@ -527,7 +527,9 @@ export class RemoteControlWsClient {
           RemoteEndpointSchema.parse(input),
         );
         const targetTabId = msg.task.claim?.tabId;
-        const endpoint = endpoints.find((ep) => ep.tab.tabId === targetTabId) ?? endpoints[0];
+        const endpoint = targetTabId
+          ? endpoints.find((ep) => ep.tab.tabId === targetTabId)
+          : endpoints[0];
         if (!endpoint) return;
         await this.handleDispatchedTask(msg.task, msg.claimToken, endpoint);
         return;
@@ -737,7 +739,11 @@ export class RemoteControlWsClient {
     const delayMs = Math.min(60_000, 1_000 * 2 ** Math.min(6, this.reconnectFailures - 1));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
-      void this.ensureConnected();
+      void this.ensureConnected().then((connected) => {
+        if (!connected && !this.lifecycle.signal.aborted) {
+          this.scheduleReconnect();
+        }
+      });
     }, delayMs);
   }
 

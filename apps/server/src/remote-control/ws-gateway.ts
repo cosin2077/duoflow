@@ -176,6 +176,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
   const pendingRpc = new Map<
     string,
     {
+      socket: WebSocket;
       resolve: (data: Record<string, unknown>) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
@@ -351,6 +352,13 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
               return;
             }
             case "endpoint.remove": {
+              if (conn.clientId && msg.clientId !== conn.clientId) {
+                throw new AppError(
+                  403,
+                  "REMOTE_CLIENT_MISMATCH",
+                  "endpoint.clientId 与当前连接不匹配",
+                );
+              }
               await tenant.remote.disconnect(msg.clientId, msg.tabId, msg.documentId);
               replyOk(msg.requestId);
               return;
@@ -436,6 +444,14 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
 
     socket.on("close", (code) => {
       unsubscribe();
+      for (const [id, pending] of pendingRpc) {
+        if (pending.socket !== socket) continue;
+        clearTimeout(pending.timer);
+        pendingRpc.delete(id);
+        pending.reject(
+          new AppError(502, "REMOTE_CLIENT_DISCONNECTED", "目标客户端 WebSocket 连接已断开"),
+        );
+      }
       if (!conn.clientId) return;
       const key = clientKey(user.username, conn.clientId);
       if (activeClients.get(key) === conn) {
@@ -488,7 +504,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
         pendingRpc.delete(requestId);
         reject(new AppError(504, "REMOTE_RPC_TIMEOUT", "等待客户端响应超时"));
       }, timeoutMs);
-      pendingRpc.set(requestId, { resolve, reject, timer });
+      pendingRpc.set(requestId, { socket: conn.socket, resolve, reject, timer });
       try {
         sendJson(conn.socket, {
           type: "rpc.call",

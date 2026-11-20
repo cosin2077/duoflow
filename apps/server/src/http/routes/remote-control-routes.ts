@@ -150,8 +150,11 @@ export async function registerRemoteControlRoutes(
   });
   api.get(`${apiMount}/remote-control/clients/:clientId/conversations/:convId`, async (request) => {
     const { clientId, convId } = request.params as { clientId: string; convId: string };
+    const { limit } = request.query as { limit?: string };
+    const parsedLimit = limit ? Math.min(500, Math.max(1, Number(limit) || 100)) : undefined;
     const data = await context.callRemoteClientRpc(request, clientId, "conversations.get", {
       convId,
+      ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
     });
     return { ok: true, ...data };
   });

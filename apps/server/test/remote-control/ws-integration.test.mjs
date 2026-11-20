@@ -272,7 +272,37 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   const pong = await queue.next((m) => m.type === "pong");
   assert.equal(pong.ts, 12345);
 
+  // 验证 endpoint.remove 校验 clientId 归属
+  ws.send(
+    JSON.stringify({
+      type: "endpoint.remove",
+      requestId: "req-remove-other",
+      clientId: "other-client",
+      tabId: "101",
+    }),
+  );
+  const removeErrAck = await queue.next(
+    (m) => m.type === "ack" && m.requestId === "req-remove-other",
+  );
+  assert.equal(removeErrAck.ok, false);
+  assert.equal(removeErrAck.code, "REMOTE_CLIENT_MISMATCH");
+
+  // 验证在途 RPC 在 WS 断开时立即失败（不等待 10s 超时）
+  const disconnectedRpcPromise = fetch(
+    `${baseUrl}/remote-control/clients/client-ws-1/conversations/conv-1?limit=20`,
+    { headers },
+  );
+  const inflightRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(inflightRpc.method, "conversations.get");
+  assert.equal(inflightRpc.params.limit, 20);
+  const closedAt = Date.now();
   ws.close();
+  const disconnectedRpcRes = await disconnectedRpcPromise;
+  assert.equal(disconnectedRpcRes.status, 502);
+  const disconnectedRpcBody = await disconnectedRpcRes.json();
+  assert.equal(disconnectedRpcBody.code, "REMOTE_CLIENT_DISCONNECTED");
+  assert.ok(Date.now() - closedAt < 2000, "断线后 RPC 应立即失败而不是等待超时");
+
   // 等待服务端 close 清理在线态
   await new Promise((resolve) => setTimeout(resolve, 100));
   const afterClients = await (await fetch(`${baseUrl}/remote-control/clients`, { headers })).json();
