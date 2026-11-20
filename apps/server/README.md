@@ -37,7 +37,7 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 - FileSystem workspace、配额、磁盘下限、耐久写入
 - Archive v5 分块快照、恢复、保留和垃圾回收
 - SSRF 安全 fetch/fetch-batch
-- Remote Control 物理 Tab 登记、create/claim/accept/handoff/open/navigate/resume/event/cancel 与长轮询
+- Remote Control 物理 Tab 登记、Per-Client WebSocket 复用通道（`ws-ticket` + `/remote-control/ws`）、HTTP `/pull` 降级兼容、create/claim/accept/handoff/open/navigate/resume/event/cancel、SSE 任务流（`/tasks/:taskId/stream`）及按需会话查询 RPC（`/clients/:clientId/conversations`）
 - 可选托管 Google Drive OAuth broker
 - Edge TTS、OpenAPI/Scalar、metrics/readiness
 - 默认关闭、审批和 fail-closed 的 VPS 执行网关
