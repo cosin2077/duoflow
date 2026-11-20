@@ -7,6 +7,8 @@ const ENDPOINT_MAX = 100;
 // HTTP request lifecycle and endpoint ownership stay here; pulls return immediately.
 export interface EndpointRegistry {
   begin(endpoint: RemoteEndpoint, signal?: AbortSignal): { signal: AbortSignal; finish(): void };
+  upsert(endpoint: RemoteEndpoint): void;
+  touchClient(clientId: string): void;
   sweep(): void;
   closed(): boolean;
   all(): RemoteEndpoint[];
@@ -85,8 +87,53 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       },
     };
   };
+  const upsert = (endpoint: RemoteEndpoint): void => {
+    sweep();
+    const id = key(endpoint);
+    const previous = endpoints.get(id);
+    const document = documents.get(id);
+    if (closed) throw new AppError(503, "SERVER_DRAINING", "Server 正在停止");
+    if (
+      document &&
+      (endpoint.documentSequence < document.sequence ||
+        (endpoint.documentSequence === document.sequence &&
+          endpoint.documentId !== document.documentId))
+    ) {
+      throw new AppError(409, "REMOTE_ENDPOINT_BUSY", "Tab 文档已失效，旧文档不能重新登记");
+    }
+    if (previous && previous.documentId !== endpoint.documentId) {
+      polls.get(id)?.abort();
+      polls.delete(id);
+    }
+    if (!previous && endpoints.size >= 1000)
+      throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "在线端点已达租户上限");
+    if (
+      !previous &&
+      [...endpoints.values()].filter((entry) => entry.clientId === endpoint.clientId).length >=
+        ENDPOINT_MAX
+    ) {
+      throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "浏览器在线 Tab 已达上限");
+    }
+    endpoints.set(id, endpoint);
+    documents.set(id, {
+      sequence: endpoint.documentSequence,
+      documentId: endpoint.documentId,
+      seenAt: now(),
+    });
+  };
+  const touchClient = (clientId: string): void => {
+    const timestamp = now();
+    for (const [id, endpoint] of endpoints) {
+      if (endpoint.clientId !== clientId) continue;
+      endpoint.updatedAt = timestamp;
+      const doc = documents.get(id);
+      if (doc) doc.seenAt = timestamp;
+    }
+  };
   return {
     begin,
+    upsert,
+    touchClient,
     sweep,
     closed: () => closed,
     all: () => {

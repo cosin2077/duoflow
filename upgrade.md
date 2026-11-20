@@ -8,11 +8,11 @@
 - **保留**：Drive 备份（`DriveView`、`features/drive/`）、Server、Remote Control、本地备份均不受影响。
 - 回归：contracts/extension typecheck 通过；触达区域单测通过；`Build 0.90.0` 成功；`settings.spec.ts` e2e 3/3（services 分区清单同步移除 `apps-runtime`）。
 
-## Remote Control 升级至 WebSocket 复用通道、SSE 流与结果回传（0.89.3，2026-11-20）
+## Remote Control 升级至 WebSocket 复用通道、SSE 流、结果回传与会话 RPC（0.90.0，2026-11-20）
 
-- **告别油猴时代的 Per-Tab HTTP 轮询**：原生 Chrome 扩展后台（`RemoteControlWsClient`）现通过单一 WebSocket 复用通道（`/web-assist/api/remote-control/ws`）与 `apps/server` 保持连接，连接时发送 `client.hello` 并对 Tab/Document 变更做增量同步（`endpoint.upsert` / `endpoint.remove`），搭配 25s 心跳维持 MV3 Service Worker 活跃，同时保留 HTTP `/pull` 作为自动降级与 `chrome.alarms` Outbox 兜底。
+- **告别油猴时代的 Per-Tab HTTP 轮询**：原生 Chrome 扩展后台（`RemoteControlWsClient`）现通过单一 WebSocket 复用通道（`/web-assist/api/remote-control/ws`）与 `apps/server` 保持连接，连接时发送 `client.hello` 并对 Tab/Document 变更做增量同步（`endpoint.upsert` / `endpoint.remove`），搭配 25s 心跳维持 MV3 Service Worker 活跃；异常断线保留 90s TTL 宽限期以支持 Worker 重启无损恢复，并保留 HTTP `/pull` 作为自动降级与 `chrome.alarms` Outbox 兜底。
 - **一次性的短效 Ticket 鉴权**：新增 `POST /web-assist/api/remote-control/ws-ticket`（30s TTL 一次性票据），避免浏览器原生 `WebSocket` 建连时将长期静态 Token 暴露在 URL Query 中。
-- **外部 Agent 实时订阅与结果回传**：Server 新增 `GET /web-assist/api/remote-control/tasks/:taskId/stream`（SSE）实时推送任务状态跃迁；扩展侧 `RemoteControlCoordinator.recordTerminal` 在任务完成时自动提取会话最后一条 Assistant 回复写入 `result`（上限 64 KiB），外部 Agent 无需再盲等。
+- **外部 Agent 实时订阅、结果回传与按需会话查询**：Server 新增 `GET /web-assist/api/remote-control/tasks/:taskId/stream`（SSE，支持状态跃迁与 `task.delta` 推送）以及 `GET /web-assist/api/remote-control/clients/:clientId/conversations` / `/:convId`（通过 WS `rpc.call` / `rpc.result` 按需查询扩展本地 IndexedDB 会话列表与消息历史）；扩展侧 `RemoteControlCoordinator.recordTerminal` 在任务完成时自动提取最后一条 Assistant 回复写入 `result`（上限 64 KiB）。
 
 ## 会话菜单导出/管理行不再拼接会话标题（0.89.2，2026-11-20）
 

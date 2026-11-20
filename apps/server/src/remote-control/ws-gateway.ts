@@ -1,0 +1,522 @@
+import crypto from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import type { FastifyBaseLogger } from "fastify";
+import { WebSocket, WebSocketServer } from "ws";
+import { z } from "zod";
+import type { Authenticator, AuthUser } from "../auth/auth-tenant.js";
+import { RemoteEndpointSchema } from "../http/contracts.js";
+import type { TenantModules } from "../http/route-context.js";
+import { AppError, errorMessage } from "../shared/errors.js";
+import { SERVER_VERSION } from "../version.js";
+
+const TICKET_TTL_MS = 30_000;
+const TICKET_MAX_PENDING = 1024;
+const HEARTBEAT_MS = 25_000;
+const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
+
+const NonEmptyIdSchema = z.string().trim().min(1).max(200);
+
+const WsClientMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("client.hello"),
+      requestId: NonEmptyIdSchema.optional(),
+      clientId: NonEmptyIdSchema,
+      clientName: z.string().max(200).default(""),
+      endpoints: z.array(RemoteEndpointSchema).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("endpoint.upsert"),
+      requestId: NonEmptyIdSchema.optional(),
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("endpoint.remove"),
+      requestId: NonEmptyIdSchema.optional(),
+      clientId: NonEmptyIdSchema,
+      tabId: NonEmptyIdSchema.optional(),
+      documentId: NonEmptyIdSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.open"),
+      requestId: NonEmptyIdSchema,
+      taskId: NonEmptyIdSchema,
+      claimToken: z.string().min(1).max(512),
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.handoff"),
+      requestId: NonEmptyIdSchema,
+      taskId: NonEmptyIdSchema,
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.accept"),
+      requestId: NonEmptyIdSchema,
+      taskId: NonEmptyIdSchema,
+      claimToken: z.string().min(1).max(512),
+      clientId: NonEmptyIdSchema,
+      tabId: NonEmptyIdSchema,
+      documentId: NonEmptyIdSchema,
+      convId: NonEmptyIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.navigate"),
+      requestId: NonEmptyIdSchema,
+      taskId: NonEmptyIdSchema,
+      executionToken: z.string().min(1).max(512),
+      url: z.string().url().max(4_096),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.resume"),
+      requestId: NonEmptyIdSchema,
+      taskId: NonEmptyIdSchema,
+      executionToken: z.string().min(1).max(512),
+      endpoint: RemoteEndpointSchema,
+      convId: NonEmptyIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.event"),
+      requestId: NonEmptyIdSchema.optional(),
+      taskId: NonEmptyIdSchema,
+      executionToken: z.string().min(1).max(512),
+      sequence: z.number().int().positive(),
+      eventType: z.enum(["queued", "running", "completed", "failed", "cancelled", "uncertain"]),
+      result: z
+        .string()
+        .max(64 * 1024)
+        .default(""),
+      error: z
+        .string()
+        .max(64 * 1024)
+        .default(""),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.delta"),
+      taskId: NonEmptyIdSchema,
+      executionToken: z.string().min(1).max(512),
+      kind: z.enum(["text", "tool", "status"]),
+      text: z
+        .string()
+        .max(16 * 1024)
+        .optional(),
+      detail: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("rpc.result"),
+      requestId: NonEmptyIdSchema,
+      ok: z.boolean(),
+      data: z.record(z.string(), z.unknown()).optional(),
+      code: z.string().optional(),
+      error: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ping"),
+      ts: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+]);
+
+export interface RemoteWsGatewayOptions {
+  readonly apiMount: string;
+  readonly authenticator: Authenticator;
+  readonly tenantFor: (user: AuthUser) => TenantModules;
+  readonly log: FastifyBaseLogger;
+  readonly now?: () => number;
+}
+
+export interface RemoteWsGateway {
+  issueTicket(user: AuthUser): { ticket: string; expiresAt: number };
+  callClientRpc(
+    username: string,
+    clientId: string,
+    method: "conversations.list" | "conversations.get",
+    params: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<Record<string, unknown>>;
+  handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  shutdown(): void;
+}
+
+interface ActiveWsClient {
+  readonly socket: WebSocket;
+  readonly tenant: TenantModules;
+  clientId: string | undefined;
+}
+
+export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWsGateway {
+  const now = options.now ?? (() => Date.now());
+  const wsPath = `${options.apiMount}/remote-control/ws`;
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
+  const tickets = new Map<string, { user: AuthUser; expiresAt: number }>();
+  const activeClients = new Map<string, ActiveWsClient>();
+  const pendingRpc = new Map<
+    string,
+    {
+      resolve: (data: Record<string, unknown>) => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  const clientKey = (username: string, clientId: string) => `${username}\0${clientId}`;
+
+  const pruneTickets = (timestamp: number): void => {
+    for (const [ticket, entry] of tickets) {
+      if (entry.expiresAt <= timestamp) tickets.delete(ticket);
+    }
+  };
+
+  const issueTicket = (user: AuthUser): { ticket: string; expiresAt: number } => {
+    const timestamp = now();
+    pruneTickets(timestamp);
+    if (tickets.size >= TICKET_MAX_PENDING) {
+      const oldest = tickets.keys().next().value;
+      if (oldest !== undefined) tickets.delete(oldest);
+    }
+    const ticket = `wst_${crypto.randomBytes(24).toString("base64url")}`;
+    const expiresAt = timestamp + TICKET_TTL_MS;
+    tickets.set(ticket, { user, expiresAt });
+    return { ticket, expiresAt };
+  };
+
+  const consumeTicket = (ticket: string): AuthUser | null => {
+    const timestamp = now();
+    pruneTickets(timestamp);
+    const entry = tickets.get(ticket);
+    if (!entry) return null;
+    tickets.delete(ticket);
+    return entry.expiresAt > timestamp ? entry.user : null;
+  };
+
+  const sendJson = (socket: WebSocket, payload: unknown): void => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify(payload));
+  };
+
+  const dispatchPending = async (conn: ActiveWsClient, clientId: string): Promise<void> => {
+    if (conn.socket.readyState !== WebSocket.OPEN) return;
+    const claimed = await conn.tenant.remote.claimForClient(clientId);
+    for (const item of claimed) {
+      sendJson(conn.socket, {
+        type: "task.dispatch",
+        task: item.task,
+        claimToken: item.claimToken,
+      });
+    }
+    const cancels = await conn.tenant.remote.cancelCommandsForClient(clientId);
+    for (const cmd of cancels) {
+      sendJson(conn.socket, {
+        type: "task.cancel",
+        taskId: cmd.taskId,
+        executionToken: cmd.executionToken,
+        tabId: cmd.tabId,
+      });
+    }
+  };
+
+  const handleConnection = (socket: WebSocket, user: AuthUser): void => {
+    const tenant = options.tenantFor(user);
+    const conn: ActiveWsClient = { socket, tenant, clientId: undefined };
+
+    sendJson(socket, {
+      type: "server.welcome",
+      heartbeatMs: HEARTBEAT_MS,
+      serverVersion: SERVER_VERSION,
+    });
+
+    const unsubscribe = tenant.remote.subscribe((event) => {
+      if (!conn.clientId) return;
+      if (event.type === "task.created") {
+        void dispatchPending(conn, conn.clientId).catch((error: unknown) => {
+          options.log.warn({ err: error }, "WS remote task dispatch failed");
+        });
+      } else if (event.type === "task.cancel_requested") {
+        if (event.task.resolvedClientId && event.task.resolvedClientId !== conn.clientId) return;
+        sendJson(socket, {
+          type: "task.cancel",
+          taskId: event.cancelCommand.taskId,
+          executionToken: event.cancelCommand.executionToken,
+          tabId: event.cancelCommand.tabId,
+        });
+      }
+    });
+
+    socket.on("message", (raw) => {
+      void (async () => {
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
+        } catch {
+          return;
+        }
+        const parsed = WsClientMessageSchema.safeParse(parsedJson);
+        if (!parsed.success) {
+          const maybeReqId =
+            parsedJson !== null &&
+            typeof parsedJson === "object" &&
+            "requestId" in parsedJson &&
+            typeof (parsedJson as { requestId?: unknown }).requestId === "string"
+              ? (parsedJson as { requestId: string }).requestId
+              : undefined;
+          if (maybeReqId) {
+            sendJson(socket, {
+              type: "ack",
+              requestId: maybeReqId,
+              ok: false,
+              code: "REMOTE_INVALID_INPUT",
+              error: "WebSocket 消息格式无效",
+            });
+          }
+          return;
+        }
+        const msg = parsed.data;
+        const replyOk = (requestId: string | undefined, data?: Record<string, unknown>) => {
+          if (!requestId) return;
+          sendJson(socket, { type: "ack", requestId, ok: true, ...(data ? { data } : {}) });
+        };
+        const replyErr = (requestId: string | undefined, error: unknown) => {
+          if (!requestId) return;
+          const code = error instanceof AppError ? error.code : "REMOTE_WS_ERROR";
+          sendJson(socket, {
+            type: "ack",
+            requestId,
+            ok: false,
+            code,
+            error: errorMessage(error),
+          });
+        };
+
+        try {
+          switch (msg.type) {
+            case "ping": {
+              if (conn.clientId) tenant.remote.touchClient(conn.clientId);
+              sendJson(socket, { type: "pong", ...(msg.ts === undefined ? {} : { ts: msg.ts }) });
+              return;
+            }
+            case "client.hello": {
+              const key = clientKey(user.username, msg.clientId);
+              const existing = activeClients.get(key);
+              if (existing && existing !== conn) {
+                existing.socket.close(4000, "Replaced by newer connection");
+              }
+              conn.clientId = msg.clientId;
+              activeClients.set(key, conn);
+              for (const endpoint of msg.endpoints) {
+                if (endpoint.clientId !== msg.clientId) continue;
+                await tenant.remote.upsertEndpoint(endpoint);
+              }
+              replyOk(msg.requestId, { clientId: msg.clientId, count: msg.endpoints.length });
+              await dispatchPending(conn, msg.clientId);
+              return;
+            }
+            case "endpoint.upsert": {
+              if (conn.clientId && msg.endpoint.clientId !== conn.clientId) {
+                throw new AppError(
+                  403,
+                  "REMOTE_CLIENT_MISMATCH",
+                  "endpoint.clientId 与当前连接不匹配",
+                );
+              }
+              if (!conn.clientId) {
+                conn.clientId = msg.endpoint.clientId;
+                activeClients.set(clientKey(user.username, msg.endpoint.clientId), conn);
+              }
+              await tenant.remote.upsertEndpoint(msg.endpoint);
+              replyOk(msg.requestId);
+              await dispatchPending(conn, msg.endpoint.clientId);
+              return;
+            }
+            case "endpoint.remove": {
+              await tenant.remote.disconnect(msg.clientId, msg.tabId, msg.documentId);
+              replyOk(msg.requestId);
+              return;
+            }
+            case "task.open": {
+              const result = await tenant.remote.open(msg.taskId, msg.claimToken, msg.endpoint);
+              replyOk(msg.requestId, result);
+              return;
+            }
+            case "task.handoff": {
+              const result = await tenant.remote.handoff(msg.taskId, msg.endpoint);
+              replyOk(msg.requestId, result);
+              return;
+            }
+            case "task.accept": {
+              const result = await tenant.remote.accept(msg.taskId, msg.claimToken, {
+                clientId: msg.clientId,
+                tabId: msg.tabId,
+                documentId: msg.documentId,
+                convId: msg.convId,
+              });
+              replyOk(msg.requestId, result);
+              return;
+            }
+            case "task.navigate": {
+              const task = await tenant.remote.navigate(msg.taskId, msg.executionToken, msg.url);
+              replyOk(msg.requestId, { task });
+              return;
+            }
+            case "task.resume": {
+              const task = await tenant.remote.resume(
+                msg.taskId,
+                msg.executionToken,
+                msg.endpoint,
+                msg.convId,
+              );
+              replyOk(msg.requestId, { task });
+              return;
+            }
+            case "task.event": {
+              const result = await tenant.remote.transition(msg.taskId, msg.executionToken, {
+                sequence: msg.sequence,
+                type: msg.eventType,
+                result: msg.result,
+                error: msg.error,
+              });
+              replyOk(msg.requestId, result);
+              return;
+            }
+            case "task.delta": {
+              await tenant.remote.emitDelta(msg.taskId, msg.executionToken, {
+                kind: msg.kind,
+                ...(msg.text === undefined ? {} : { text: msg.text }),
+                ...(msg.detail === undefined ? {} : { detail: msg.detail }),
+              });
+              return;
+            }
+            case "rpc.result": {
+              const pending = pendingRpc.get(msg.requestId);
+              if (!pending) return;
+              pendingRpc.delete(msg.requestId);
+              clearTimeout(pending.timer);
+              if (msg.ok) {
+                pending.resolve(msg.data ?? {});
+              } else {
+                pending.reject(
+                  new AppError(
+                    400,
+                    msg.code ?? "REMOTE_RPC_FAILED",
+                    msg.error ?? "Client RPC 调用失败",
+                  ),
+                );
+              }
+              return;
+            }
+          }
+        } catch (error) {
+          const reqId = "requestId" in msg ? msg.requestId : undefined;
+          replyErr(reqId, error);
+        }
+      })();
+    });
+
+    socket.on("close", (code) => {
+      unsubscribe();
+      if (!conn.clientId) return;
+      const key = clientKey(user.username, conn.clientId);
+      if (activeClients.get(key) === conn) {
+        activeClients.delete(key);
+        // Only clean up immediately on explicit normal close (1000/1005); abnormal drops (e.g. MV3 Worker restart 1006)
+        // rely on the 90s endpoint TTL so in-flight tasks can recover when the Worker reconnects.
+        if (code === 1000 || code === 1005) {
+          void tenant.remote.disconnect(conn.clientId).catch(() => undefined);
+        }
+      }
+    });
+  };
+
+  const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    const parsedUrl = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (parsedUrl.pathname !== wsPath) {
+      socket.destroy();
+      return;
+    }
+    const ticket = parsedUrl.searchParams.get("ticket") ?? "";
+    const user =
+      options.authenticator.authenticate(request.headers.authorization) ??
+      (ticket ? consumeTicket(ticket) : null);
+    if (!user) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      handleConnection(ws, user);
+    });
+  };
+
+  const callClientRpc = (
+    username: string,
+    clientId: string,
+    method: "conversations.list" | "conversations.get",
+    params: Record<string, unknown>,
+    timeoutMs = 10_000,
+  ): Promise<Record<string, unknown>> => {
+    const conn = activeClients.get(clientKey(username, clientId));
+    if (!conn || conn.socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(
+        new AppError(404, "REMOTE_CLIENT_OFFLINE", "目标客户端未建立 WebSocket 连接"),
+      );
+    }
+    const requestId = `rpc_${crypto.randomUUID()}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingRpc.delete(requestId);
+        reject(new AppError(504, "REMOTE_RPC_TIMEOUT", "等待客户端响应超时"));
+      }, timeoutMs);
+      pendingRpc.set(requestId, { resolve, reject, timer });
+      try {
+        sendJson(conn.socket, {
+          type: "rpc.call",
+          requestId,
+          method,
+          params,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        pendingRpc.delete(requestId);
+        reject(error instanceof Error ? error : new Error("WebSocket RPC send failed"));
+      }
+    });
+  };
+
+  const shutdown = (): void => {
+    for (const [id, pending] of pendingRpc) {
+      clearTimeout(pending.timer);
+      pending.reject(new AppError(503, "SERVER_DRAINING", "Server 正在停止"));
+      pendingRpc.delete(id);
+    }
+    for (const conn of activeClients.values()) {
+      conn.socket.close(1001, "Server shutting down");
+    }
+    activeClients.clear();
+    tickets.clear();
+    wss.close();
+  };
+
+  return { issueTicket, callClientRpc, handleUpgrade, shutdown };
+}

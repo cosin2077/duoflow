@@ -18,6 +18,7 @@ import {
   RemoteResumeBodySchema,
   RemoteTaskCreateBodySchema,
   RemoteTaskResponseSchema,
+  RemoteWsTicketResponseSchema,
   TaskParamsSchema,
 } from "../contracts.js";
 import type { RouteContext } from "../route-context.js";
@@ -30,6 +31,89 @@ export async function registerRemoteControlRoutes(
 ): Promise<void> {
   const api = app.withTypeProvider<ZodTypeProvider>();
   const { apiMount } = context;
+  api.post(
+    `${apiMount}/remote-control/ws-ticket`,
+    {
+      schema: {
+        response: { 200: RemoteWsTicketResponseSchema },
+      },
+    },
+    async (request) =>
+      RemoteWsTicketResponseSchema.parse({
+        ok: true,
+        ...context.issueRemoteWsTicket(request),
+      }),
+  );
+  api.get(
+    `${apiMount}/remote-control/tasks/:taskId/stream`,
+    {
+      schema: {
+        params: TaskParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const store = context.getTenant(request).remote;
+      const initial = await store.get(request.params.taskId);
+      if (!initial) {
+        return reply.code(404).send(
+          ErrorResponseSchema.parse({
+            ok: false,
+            code: "REMOTE_TASK_NOT_FOUND",
+            error: "Remote Control 任务不存在",
+          }),
+        );
+      }
+      reply.raw.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+      });
+      const writeEvent = (eventName: string, data: unknown) => {
+        if (reply.raw.destroyed || reply.raw.writableEnded) return;
+        reply.raw.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      const isTerminal = (status: string) =>
+        status === "completed" || status === "failed" || status === "cancelled";
+
+      writeEvent("task", initial);
+      if (isTerminal(initial.status)) {
+        reply.raw.end();
+        return reply;
+      }
+
+      await new Promise<void>((resolve) => {
+        let closed = false;
+        const finish = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(keepAlive);
+          unsubscribe();
+          reply.raw.removeListener("close", finish);
+          if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end();
+          resolve();
+        };
+        const unsubscribe = store.subscribe((event) => {
+          if (event.task.taskId !== request.params.taskId) return;
+          if (event.type === "task.delta") {
+            writeEvent("delta", { taskId: event.task.taskId, ...event.delta });
+            return;
+          }
+          writeEvent("task", event.task);
+          if (isTerminal(event.task.status)) finish();
+        });
+        const keepAlive = setInterval(() => {
+          if (reply.raw.destroyed || reply.raw.writableEnded) {
+            finish();
+            return;
+          }
+          reply.raw.write(": keepalive\n\n");
+        }, 20_000);
+        keepAlive.unref();
+        reply.raw.once("close", finish);
+      });
+      return reply;
+    },
+  );
   api.post(
     `${apiMount}/remote-control/tasks`,
     {
@@ -55,6 +139,22 @@ export async function registerRemoteControlRoutes(
         clients: await context.getTenant(request).remote.clients(),
       }),
   );
+  api.get(`${apiMount}/remote-control/clients/:clientId/conversations`, async (request) => {
+    const { clientId } = request.params as { clientId: string };
+    const { limit } = request.query as { limit?: string };
+    const parsedLimit = limit ? Math.min(200, Math.max(1, Number(limit) || 50)) : 50;
+    const data = await context.callRemoteClientRpc(request, clientId, "conversations.list", {
+      limit: parsedLimit,
+    });
+    return { ok: true, ...data };
+  });
+  api.get(`${apiMount}/remote-control/clients/:clientId/conversations/:convId`, async (request) => {
+    const { clientId, convId } = request.params as { clientId: string; convId: string };
+    const data = await context.callRemoteClientRpc(request, clientId, "conversations.get", {
+      convId,
+    });
+    return { ok: true, ...data };
+  });
   api.post(
     `${apiMount}/remote-control/pull`,
     {

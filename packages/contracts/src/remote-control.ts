@@ -289,3 +289,186 @@ export const RemoteCancelCommandSchema = z
   .object({ taskId: RemoteIdSchema, executionToken: z.string().min(1), tabId: RemoteIdSchema })
   .strict();
 export type RemoteCancelCommand = z.infer<typeof RemoteCancelCommandSchema>;
+
+export const RemoteWsTicketResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    ticket: z.string().min(1).max(512),
+    expiresAt: TimestampSchema,
+  })
+  .strict();
+export type RemoteWsTicketResponse = z.infer<typeof RemoteWsTicketResponseSchema>;
+
+export const RemoteWsClientMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("client.hello"),
+      requestId: RemoteIdSchema.optional(),
+      clientId: RemoteIdSchema,
+      clientName: z.string().max(200).default(""),
+      endpoints: z.array(RemoteEndpointSchema).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("endpoint.upsert"),
+      requestId: RemoteIdSchema.optional(),
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("endpoint.remove"),
+      requestId: RemoteIdSchema.optional(),
+      clientId: RemoteIdSchema,
+      tabId: RemoteIdSchema.optional(),
+      documentId: RemoteIdSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.open"),
+      requestId: RemoteIdSchema,
+      taskId: RemoteIdSchema,
+      claimToken: z.string().min(1).max(512),
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.handoff"),
+      requestId: RemoteIdSchema,
+      taskId: RemoteIdSchema,
+      endpoint: RemoteEndpointSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.accept"),
+      requestId: RemoteIdSchema,
+      taskId: RemoteIdSchema,
+      claimToken: z.string().min(1).max(512),
+      clientId: RemoteIdSchema,
+      tabId: RemoteIdSchema,
+      documentId: RemoteIdSchema,
+      convId: RemoteIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.navigate"),
+      requestId: RemoteIdSchema,
+      taskId: RemoteIdSchema,
+      executionToken: z.string().min(1).max(512),
+      url: z.string().url().max(4_096),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.resume"),
+      requestId: RemoteIdSchema,
+      taskId: RemoteIdSchema,
+      executionToken: z.string().min(1).max(512),
+      endpoint: RemoteEndpointSchema,
+      convId: RemoteIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.event"),
+      requestId: RemoteIdSchema.optional(),
+      taskId: RemoteIdSchema,
+      executionToken: z.string().min(1).max(512),
+      sequence: z.number().int().positive(),
+      eventType: RemoteEventTypeSchema,
+      result: z
+        .string()
+        .max(64 * 1024)
+        .default(""),
+      error: z
+        .string()
+        .max(64 * 1024)
+        .default(""),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.delta"),
+      taskId: RemoteIdSchema,
+      executionToken: z.string().min(1).max(512),
+      kind: z.enum(["text", "tool", "status"]),
+      text: z.string().max(16 * 1024).optional(),
+      detail: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("rpc.result"),
+      requestId: RemoteIdSchema,
+      ok: z.boolean(),
+      data: z.record(z.string(), z.unknown()).optional(),
+      code: z.string().optional(),
+      error: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ping"),
+      ts: TimestampSchema.optional(),
+    })
+    .strict(),
+]);
+export type RemoteWsClientMessage = z.infer<typeof RemoteWsClientMessageSchema>;
+
+export const RemoteWsRpcMethodSchema = z.enum(["conversations.list", "conversations.get"]);
+export type RemoteWsRpcMethod = z.infer<typeof RemoteWsRpcMethodSchema>;
+
+export const RemoteWsServerMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("server.welcome"),
+      heartbeatMs: z.number().int().positive(),
+      serverVersion: z.string().max(64).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.dispatch"),
+      task: RemotePublicTaskSchema,
+      claimToken: z.string().min(1).max(512),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("task.cancel"),
+      taskId: RemoteIdSchema,
+      executionToken: z.string().min(1),
+      tabId: RemoteIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("rpc.call"),
+      requestId: RemoteIdSchema,
+      method: RemoteWsRpcMethodSchema,
+      params: z.record(z.string(), z.unknown()).default({}),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ack"),
+      requestId: RemoteIdSchema,
+      ok: z.boolean(),
+      data: z.record(z.string(), z.unknown()).optional(),
+      code: z.string().optional(),
+      error: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pong"),
+      ts: TimestampSchema.optional(),
+    })
+    .strict(),
+]);
+export type RemoteWsServerMessage = z.infer<typeof RemoteWsServerMessageSchema>;
