@@ -1,5 +1,15 @@
 # 当前验证记录
 
+## 2026-11-20 Remote Control WebSocket / SSE / 会话 RPC 与真实 LLM 实机验证（0.90.0）
+
+完成 Remote Control 传输层从 Per-Tab HTTP 轮询升级为 Per-Client WebSocket 复用通道（含一次性 `ws-ticket` 鉴权、SSE `/tasks/:taskId/stream`、任务终态 `result` 回传、异常断线 90s TTL 恢复与 `/clients/:clientId/conversations` 按需会话 RPC）：
+
+- **契约与扩展单测**：`pnpm --filter @web-assist/contracts test`（80/80 通过）；`pnpm --filter @web-assist/extension exec vitest run src/features/remote-control/`（51/51 通过，含 `ws-client.test.ts`）；`pnpm --filter @web-assist/extension typecheck && pnpm --filter @web-assist/extension build` 通过。
+- **Server 校验与集成测试**：`pnpm --filter @web-assist/server verify`（lint + typecheck + build + 248/248 通过，含 `ws-integration.test.mjs`）。
+- **实机 Chromium Playwright E2E**：
+  - `e2e/remote-control.spec.ts`（MV3 Worker 重启无损恢复）：1/1 通过（12.0s）。
+  - 真实 LLM 外部 Agent 实机联调（加载 `.output/chrome-mv3` + 真实 `apps/server` + `aigate-fast` 模型，模拟外部 Agent 依次调用 `GET /clients` → `POST /tasks` → `GET /tasks/:taskId/stream` → `GET /clients/:clientId/conversations` / `/:convId`）：全链路通过（24.0s），SSE 收到真实 LLM 页面摘要 `result`，WS RPC 读回 5 条完整会话消息。
+
 ## 2026-11-14 Batch 1 & Batch 2 交互体验与协议对齐验证
 
 完成产品方案与 UX 审查两批改进收敛：
