@@ -99,12 +99,12 @@ export function ShortcutsView({
     >
       <div className="wa-shortcuts-layout">
         <div>
-          <div className="wa-subtitle">面板快捷键</div>
+          <div className="wa-subtitle">打开侧栏快捷键</div>
           <div className="wa-shortcut-main">
             <input
               className="wa-input-f"
               type="text"
-              aria-label="面板快捷键"
+              aria-label="打开侧栏快捷键"
               placeholder="x 或 ctrl+shift+x"
               spellCheck={false}
               aria-invalid={invalid("panel")}
@@ -112,24 +112,7 @@ export function ShortcutsView({
               onChange={(event) => change("panel", event.currentTarget.value)}
               onBlur={flush}
             />
-            <span className="wa-shortcut-suffix">打开/关闭</span>
-          </div>
-        </div>
-        <div>
-          <div className="wa-subtitle">页面最大化</div>
-          <div className="wa-shortcut-main">
-            <input
-              className="wa-input-f"
-              type="text"
-              aria-label="页面最大化快捷键"
-              placeholder="alt+shift+m"
-              spellCheck={false}
-              aria-invalid={invalid("maximizePanel")}
-              value={draft.maximizePanel}
-              onChange={(event) => change("maximizePanel", event.currentTarget.value)}
-              onBlur={flush}
-            />
-            <span className="wa-shortcut-suffix">最大化/还原</span>
+            <span className="wa-shortcut-suffix">打开侧栏</span>
           </div>
         </div>
         <div>

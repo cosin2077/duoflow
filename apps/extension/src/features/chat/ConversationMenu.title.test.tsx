@@ -41,3 +41,37 @@ it("keeps the side panel running marker and prioritizes unsaved status", () => {
   expect(screen.getByRole("img", { name: "运行中" })).toBeInTheDocument();
   expect(screen.getByText("· 未保存")).toBeInTheDocument();
 });
+
+it("groups side panel history into one sticky band per calendar day", () => {
+  const today = Date.now();
+  const yesterday = today - 86_400_000;
+  const first = createId("run");
+  const second = createId("run");
+  const third = createId("run");
+  const { container } = render(
+    <ConversationMenu
+      sidepanel
+      triggerLabel="打开历史会话"
+      conversations={[
+        { runId: first, title: "今天的会话", status: "completed", updatedAt: today },
+        { runId: second, title: "昨天晚些时候", status: "completed", updatedAt: yesterday },
+        { runId: third, title: "昨天早上", status: "completed", updatedAt: yesterday - 3_600_000 },
+      ]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "打开历史会话" }));
+
+  // Each day owns a group so one day's sticky header cannot park on top of the next day's.
+  const groups = [...container.querySelectorAll(".wa-r9-history-group")];
+  expect(groups).toHaveLength(2);
+  for (const group of groups) {
+    expect(group.querySelector(".wa-r9-history-day")).not.toBeNull();
+  }
+  expect(groups[0]?.querySelectorAll(".wa-conversation-row")).toHaveLength(1);
+  expect(groups[1]?.querySelectorAll(".wa-conversation-row")).toHaveLength(2);
+
+  // The per-row clock survives hover: it used to be hidden on purpose, which is what left rows
+  // with no time cue at all once the date band scrolled away.
+  const clock = container.querySelector(".wa-conversation-time");
+  expect(clock?.textContent).toMatch(/^\d{2}:\d{2}$/);
+});

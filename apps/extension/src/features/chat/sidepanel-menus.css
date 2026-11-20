@@ -111,6 +111,9 @@
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-metadata time {
   flex: none;
+  /* The clock is the only per-row date cue; at --wa-ink-faint it read as 2.62:1 against the paper. */
+  color: var(--wa-ink-soft);
+  font-variant-numeric: tabular-nums;
 }
 .wa-chat-shell.is-sidepanel .wa-history-status-text,
 .wa-chat-shell.is-sidepanel .wa-history-current-check {
@@ -149,25 +152,32 @@
   opacity: 0;
   pointer-events: none;
 }
-.wa-extension-shell .wa-chat-shell.is-sidepanel .wa-conversation-row:hover .wa-conversation-time,
-.wa-extension-shell
-  .wa-chat-shell.is-sidepanel
-  .wa-conversation-row:focus-within
-  .wa-conversation-time {
-  visibility: hidden;
-}
 .wa-chat-shell.is-sidepanel .wa-conversation-row:hover > .wa-action-menu,
 .wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within > .wa-action-menu {
   opacity: 1;
   pointer-events: auto;
 }
-.wa-chat-shell.is-sidepanel .wa-conversation-row:hover .wa-conversation-time,
-.wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within .wa-conversation-time {
-  visibility: hidden;
+/* Sticky date band: the row clock alone cannot say which day a conversation belongs to once the
+   matching header scrolls away, so the header rides along the top of the list. Each day is its own
+   group, which is what stops one day's header from parking on top of the next day's. */
+.wa-chat-shell.is-sidepanel .wa-r9-history-group {
+  display: block;
 }
 .wa-chat-shell.is-sidepanel .wa-r9-history-day {
-  margin: var(--wa-md) var(--wa-sm) var(--wa-xs);
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: var(--wa-md) calc(var(--wa-md) * -1) var(--wa-xs);
+  padding: var(--wa-xs) var(--wa-md);
+  border-bottom: 1px solid var(--wa-line-subtle);
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
   font-size: var(--wa-font-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-history-group:first-child > .wa-r9-history-day {
+  margin-top: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-snippet {
   display: block;

@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
-import { openOptionsCategory } from "./fixtures/options-navigation";
 
 async function capture(page: import("@playwright/test").Page, name: string) {
   const directory = "/tmp/r4a-artifacts/shots";
@@ -101,32 +100,36 @@ test("360px page toast stack uses dark tokens without horizontal overflow", asyn
   await capture(extension.page, "toast-360-dark.png");
 });
 
-test("options save toast remains fixed while the options body is scrolled", async ({
+test("options save status stays in the sticky header while the options body is scrolled", async ({
   extension,
 }) => {
   const options = await extension.openExtensionPage("options.html");
   try {
     await options.setViewportSize({ width: 1280, height: 600 });
-    await openOptionsCategory(options, "交互");
-    const shortcut = options.getByLabel("面板快捷键");
-    await shortcut.scrollIntoViewIfNeeded();
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "通用与数据管理", exact: true })
+      .click();
+    await options.getByText("编辑快捷键与标注", { exact: true }).click();
+    const shortcut = options.getByLabel("打开侧栏快捷键");
     await shortcut.fill("alt+z");
     await shortcut.blur();
-    const toast = options.locator(".wa-toast-placement-settings .wa-page-toast");
-    await expect(toast).toBeVisible();
-    const geometry = await toast.evaluate((element) => {
-      const viewport = element.closest<HTMLElement>(".wa-page-toasts");
-      if (!viewport) throw new Error("Settings toast viewport is missing");
-      const bounds = viewport.getBoundingClientRect();
+    const status = options.locator(".wa-opt-header .wa-save-footer");
+    await expect(status).toContainText("所有更改已保存");
+    await options.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const geometry = await status.evaluate((element) => {
+      const header = element.closest<HTMLElement>(".wa-opt-header");
+      if (!header) throw new Error("Options header is missing");
+      const bounds = header.getBoundingClientRect();
       return {
-        position: getComputedStyle(viewport).position,
+        position: getComputedStyle(header).position,
         top: bounds.top,
         bottom: bounds.bottom,
         viewportHeight: innerHeight,
         scrollTop: document.scrollingElement?.scrollTop ?? 0,
       };
     });
-    expect(geometry.position).toBe("fixed");
+    expect(geometry.position).toBe("sticky");
     expect(geometry.scrollTop).toBeGreaterThan(0);
     expect(geometry.top).toBeGreaterThanOrEqual(0);
     expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewportHeight);

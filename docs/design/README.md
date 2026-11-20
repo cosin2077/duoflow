@@ -1,6 +1,6 @@
 # Web Assist UI/UX 规范
 
-适用于 Page Chat、Side Panel、Inline Agent、网页选区工具和 Options。界面改动先查下面的产品模式，再查[字号、间距、图标与命中区域](ui-scale.md)。优先复用扩展的[设计 token](../../apps/extension/src/styles/tokens.css)和现有组件。
+适用于 Side Panel（含宽屏只读视图）、网页选区与阅读卡片（`PageOverlayApp`）和 Options。界面改动先查下面的产品模式，再查[字号、间距、图标与命中区域](ui-scale.md)。优先复用扩展的[设计 token](../../apps/extension/src/styles/tokens.css)和现有组件。
 
 ## 共同规则
 
@@ -15,11 +15,11 @@
 
 | 验收条件 | 体验评审 |
 |---|---|
-| Page Chat 与 Side Panel 沿用共享输入区及消息操作的字号、控件和键盘语义。 | 输入区与历史有清楚的边界，分隔的视觉重量低于消息正文。 |
-| 用同一条短草稿比较空闲、运行、停止时的输入区和按钮位置。运行状态变化不单独撑高输入区。 | 同一段对话在两端看起来属于同一产品。侧栏可以调整留白及密度。 |
+| Side Panel 各宽度沿用共享输入区及消息操作的字号、控件和键盘语义。 | 输入区与历史有清楚的边界，分隔的视觉重量低于消息正文。 |
+| 用同一条短草稿比较空闲、运行、停止时的输入区和按钮位置。运行状态变化不单独撑高输入区。 | 同一段对话在侧栏和宽屏只读视图拥有一致的正文及回复层级。侧栏可以调整留白。 |
 | 一轮回复末尾只出现一组整轮的操作。任务结束后，等待任务结束类提示撤掉，原操作可重试。 | 阅读时先看到答案，被展开的执行步骤和底部操作仍能找到。 |
 
-[侧栏运行态历史参考](../reviews/r11-sidepanel-polish/round-12/responsive/B-chat-running-light-360.png)展示了如何同时保留运行反馈、对话正文和输入区。看层级和位置，尺寸以本规范为准。自动检查从[聊天控件](../../apps/extension/e2e/chat-chrome-polish.spec.ts)和[跨表面尺寸](../../apps/extension/e2e/surface-metrics.spec.ts)用例开始。
+[侧栏运行态历史参考](../reviews/r11-sidepanel-polish/round-12/responsive/B-chat-running-light-360.png)展示了如何同时保留运行反馈、对话正文和输入区。看层级和位置，尺寸以本规范为准。自动检查从[聊天控件](../../apps/extension/e2e/chat-chrome-polish.spec.ts)和[侧栏尺寸](../../apps/extension/e2e/surface-metrics.spec.ts)用例开始。
 
 ## 选区工具与阅读卡片
 

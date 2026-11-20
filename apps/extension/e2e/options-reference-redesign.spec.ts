@@ -16,9 +16,24 @@ const sideSections = ["quick-model", "quick-agent", "quick-commands", "quick-cha
 const nav = (page: Page) => page.getByRole("navigation", { name: "设置分类" });
 
 async function assertWidth(page: Page, selector: string) {
-  expect(
-    await page.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth),
-  ).toBeLessThanOrEqual(1);
+  const { overflow, offenders } = await page.locator(selector).evaluate((element) => {
+    const overflow = element.scrollWidth - element.clientWidth;
+    const right = element.getBoundingClientRect().right;
+    const offenders =
+      overflow > 1
+        ? [...element.querySelectorAll("*")]
+            .map((child) => ({
+              selector: `${child.localName}.${[...child.classList].join(".")}`,
+              label: child.getAttribute("aria-label") ?? child.id,
+              right: Math.round(child.getBoundingClientRect().right),
+            }))
+            .filter((child) => child.right > right + 1)
+            .sort((left, right) => right.right - left.right)
+            .slice(0, 8)
+        : [];
+    return { overflow, offenders };
+  });
+  expect(overflow, `${selector} overflow: ${JSON.stringify(offenders)}`).toBeLessThanOrEqual(1);
 }
 
 async function openSideSettings(page: Page) {

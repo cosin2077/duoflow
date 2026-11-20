@@ -51,11 +51,12 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   );
 }, 15_000);
 
-it("removes the retired panel opacity control from the full settings page", async () => {
+it("removes the retired panel opacity and mode controls from the full settings page", async () => {
   const initial = snapshot();
   const source = sourceFor(initial);
   render(<SettingsView settingsSource={source} />);
-  await screen.findByRole("radio", { name: "完整面板" });
+  await screen.findByRole("switch", { name: "显示页内状态浮标" });
+  expect(screen.queryByRole("radio", { name: "完整面板" })).toBeNull();
   expect(screen.queryByRole("slider", { name: "面板不透明度" })).toBeNull();
   expect(source.saveAgent).not.toHaveBeenCalled();
 });
@@ -323,7 +324,7 @@ describe("SettingsView", () => {
     expect(status.querySelector(".wa-save-copy-full")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    await user.click(await screen.findByRole("switch", { name: "使用 Mini HUD" }));
+    await user.click(await screen.findByRole("switch", { name: "显示页内状态浮标" }));
     await waitFor(() => expect(status).toHaveTextContent(/^正在保存$/u));
     await act(async () =>
       pending.reject(
@@ -372,7 +373,7 @@ describe("SettingsView", () => {
     render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
 
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    await user.click(await screen.findByRole("switch", { name: "使用 Mini HUD" }));
+    await user.click(await screen.findByRole("switch", { name: "显示页内状态浮标" }));
     await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "返回工作台" }));
     expect(onClose).not.toHaveBeenCalled();
@@ -685,7 +686,7 @@ describe("SettingsView", () => {
       },
     });
     render(<OptionsApp settingsSource={sourceFor(initial)} />);
-    const shortcut = await screen.findByLabelText("面板快捷键");
+    const shortcut = await screen.findByLabelText("打开侧栏快捷键");
     fireEvent.change(shortcut, { target: { value: "ctrl+" } });
     expect(shortcut).toHaveAttribute("aria-invalid", "true");
     expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
@@ -914,7 +915,6 @@ describe("SettingsView", () => {
     expect(sections).toEqual([
       "status",
       "provider",
-      "appearance",
       "capabilities",
       "shortcuts",
       "conversation-export",
@@ -947,8 +947,8 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
     const section = await screen.findByRole("region", { name: "快捷键与标注" });
-    expect(within(section).getByText("面板快捷键")).toBeVisible();
-    expect(within(section).getByText("打开/关闭")).toBeVisible();
+    expect(within(section).getByText("打开侧栏快捷键")).toBeVisible();
+    expect(within(section).getByText("打开侧栏", { exact: true })).toBeVisible();
     expect(within(section).getByText("截图识别")).toBeVisible();
     expect(within(section).getByText("选区截图")).toBeVisible();
     expect(within(section).getByLabelText("截图识别快捷键")).toHaveAttribute(
@@ -1550,7 +1550,7 @@ describe("SettingsView", () => {
       ),
     );
 
-    const panelShortcut = screen.getByLabelText("面板快捷键");
+    const panelShortcut = screen.getByLabelText("打开侧栏快捷键");
     await user.clear(panelShortcut);
     await user.type(panelShortcut, "alt+x");
     await user.tab();
@@ -1793,7 +1793,7 @@ describe("SettingsView", () => {
       ),
     );
 
-    const shortcut = screen.getByLabelText("面板快捷键");
+    const shortcut = screen.getByLabelText("打开侧栏快捷键");
     fireEvent.focus(shortcut);
     fireEvent.change(shortcut, { target: { value: "ctrl+" } });
     fireEvent.blur(shortcut);
@@ -2374,7 +2374,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
-    const shortcut = await screen.findByLabelText("面板快捷键");
+    const shortcut = await screen.findByLabelText("打开侧栏快捷键");
     await user.clear(shortcut);
     await user.type(shortcut, "alt+shift+stale");
     await user.click(screen.getByRole("button", { name: "检测连接" }));
