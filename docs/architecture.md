@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-10-28按当前main核对，固定上游 Client 0.83.0 / Server 0.23.0（`7ad6548`）；0.80—0.83 增量见文末，完成度与差异集中在 [alignment](alignment.md)。
+2026-11-20 按当前 main（0.90.0）核对，上游基线仍锚定 Client 0.83.0 / Server 0.23.0（`7ad6548`）；完成度与差异集中在 [alignment](alignment.md)，原生演进见 [upgrade](../upgrade.md)。
 
 ## 工作区与职责
 
@@ -8,9 +8,11 @@
 | --- | --- |
 | `apps/extension` | WXT + React + TypeScript；[background](../apps/extension/entrypoints/background.ts) 装配后台能力 |
 | `packages/agent-core` | Provider 流协议、模型轮次、上下文投影、子任务与恢复分类 |
-| `packages/contracts` | Zod 合同、ID、消息、工具、Run、设置和持久记录 |
-| `apps/server` | Fastify 服务；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
+| `packages/contracts` | Zod 合同、ID、消息、工具、Run、设置、远控 WS 帧与持久记录 |
+| `packages/brand` | 统一产品品牌名称、描述与文案组合常量 |
+| `apps/server` | Fastify + ws 服务；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
+| `apps/website` | 独立官网 Web App（中英文首页、交互演示与安装页） |
 | `scripts` | 仓库/上游审计、安装器、可重置任务评测夹具 |
 
 模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。原生 **Side Panel** 是唯一主对话与控制表面（含对话、摘录、任务、设置、页面源码与宽屏只读标签页视图），网页内的极简浮层 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx) 仅承接状态浮标 FAB、划词工具栏、翻译/解释卡片、高亮批注、按住解释、框选截图与操作指针，不各自维护模型循环或聊天面板。
@@ -88,12 +90,11 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 - **Drive Apps**：授权、连接 epoch、资源范围、mutation journal、只读核验；与旧 `drive.file` 加密备份分开。
 - **Companion**：Zod Native 协议、命名文件根、公网 HTTP、macOS 系统 TTS、加密备份、非 shell 动态工具。浏览器内任务不依赖它启动。
 
-## 0.80—0.83 增量
+## 0.89—0.90 架构演进
 
-- **界面表面**：新增 Mini HUD 第三表面（`uiMode: full|mini`，底部输入条 + FAB 锚定可折叠答案区，与完整面板互斥；`miniHudOpen` 持久化显隐并跨标签同步）；本页关闭由文档内存统一管理，Worker 任务与持久会话继续；页面内 Ctrl/Cmd 编辑组合键与粘贴事件留在扩展 UI，不进入宿主页监听。
-- **导航与首屏**：Side Panel 导航为 对话/设置/任务/源码 四个直达 tab；`agent.extensionEnabled` 总开关移入设置页标准 Switch；首屏模板可编辑并跨页面同步；完整面板透明度可调；Mini HUD 位置、答案展开与显隐状态跨刷新、跨标签恢复。
-- **会话与权限**：最后选择的会话权限保存为新会话默认；权限随 Run 启动冻结；同一标签页的页面面板与原生侧栏经 `chrome.storage.session` 共享当前会话选择；首条消息立即提供本地标题，首轮模型回复后可在长任务中更新标题且不覆盖手动命名。
-- **FAB**：N3 图形原生组件化，统一状态快照（运行/等待回复/审批/中断/成功/失败）；拖拽吸边与布局保存复用有 Chrome 文档身份校验的公共设置路由；忙碌 FAB 保持可点，面板层级覆盖其提示。
+- **单主界面收敛（0.89.0）**：完整对话、历史、任务、设置、摘录库与受保护填写统一收敛至原生 **Side Panel**，彻底移除早期 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`；网页内仅保留极简 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx)（状态浮标 FAB、划词工具栏、翻译/解释卡片、高亮批注、按住解释、框选截图与操作指针）。
+- **纯对话模式与会话体验（0.88.20—0.89.2）**：支持无文档绑定的 `contextScope: "unbound"` 纯对话并在同一会话内自由切回网页执行；Side Panel 按窗口在 `chrome.storage.session` 持久化活动会话；最后选择的权限保存为新会话默认并在 Run 启动时冻结；历史列表按天分组并提供 sticky 日期带。
+- **Remote Control WebSocket 化（0.90.0）**：扩展后台通过 `RemoteControlWsClient` 与 `apps/server` 建立单一复用 WebSocket 连接（`ws-ticket` 一次性票据鉴权 + 25s 心跳 + 异常断线 90s TTL 恢复 + HTTP `/pull` 降级），支持任务终态 `result` 自动回传、SSE `/tasks/:taskId/stream` 实时流及 `/clients/:clientId/conversations` 按需会话 RPC。
 
 ## 当前工程边界
 

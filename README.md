@@ -1,10 +1,10 @@
 # Web Assist
 
-源码版本 0.86.10，以油猴 Client 0.83.0 为对齐基准；公网分发版本以安装页为准。
+源码版本 0.90.0，以油猴 Client 0.83.0 / Server 0.23.0 为对齐基准并持续原生演进；公网分发版本以安装页为准。
 
-基于 `../web-assist-server` 演进的 Chrome Manifest V3 扩展：保留上游网页 Agent 的产品能力，用浏览器级任务、原生权限、跨页存储和 CDP 扩展能力。
+基于 `../web-assist-server` 演进的 Chrome Manifest V3 扩展：保留上游网页 Agent 的产品能力，用浏览器级任务、原生 Side Panel、原生权限、跨页存储、WebSocket 远控与 CDP 扩展能力。
 
-**当前阶段（2026-10-27）：以 Client 0.83.0 / Server 0.23.0（7ad6548）为对齐基准，并继续补齐独立使用缺口。** 74 个上游工具有对应入口。新增本页关闭、新版 FAB、待回复与中断提示、焦点恢复；Mini HUD 作为第三个界面表面接入（`uiMode`）。修复布局保存权限、忙碌按钮样式和脚本准备超时。基础聊天与页面操作不要求 Server/Companion。17 个产品模块与剩余边界见[功能清单](docs/alignment.md)，原生差异见[upgrade](upgrade.md)，本轮验证见[qa](qa.md)。54 个区域仍缺完整行为验收，不能据局部通过认定全面完成。
+**当前阶段（2026-11-20，0.90.0）：** 已全面收敛至 **原生 Side Panel 唯一主对话界面 + 极简 `PageOverlayApp` 页内浮层**（移除了早期油猴妥协留下的 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`），支持纯对话无绑定模式、侧栏受保护敏感字段直填，以及基于 Per-Client WebSocket 复用通道 / SSE / 会话 RPC 的 Remote Control。基础聊天与页面操作不要求启动 Server 或 Companion。模块对齐与剩余边界见[功能清单](docs/alignment.md)，原生演进见[upgrade](upgrade.md)，最近验证见[qa](qa.md)。
 
 ## 本地运行
 
@@ -50,7 +50,7 @@ WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
   pnpm --filter @web-assist/server start
 ```
 
-扩展连接地址填 `http://127.0.0.1:8787/web-assist`，API 根为 `/web-assist/api`。支持抓取、文件、Archive v5、远程任务、Edge TTS，以及按配置启用的 OAuth broker/VPS。远程监听必须配置鉴权；无鉴权仅允许回环监听。配置与部署说明见 [Server README](apps/server/README.md)。
+扩展连接地址填 `http://127.0.0.1:8787/web-assist`，API 根为 `/web-assist/api`。支持抓取、文件、Archive v5、远程控制（WebSocket 复用通道 + HTTP `/pull` 降级 + SSE 任务流 + 按需会话 RPC）、Edge TTS，以及按配置启用的 OAuth broker/VPS。远程监听必须配置鉴权；无鉴权仅允许回环监听。配置与部署说明见 [Server README](apps/server/README.md)。
 
 当前 Server 不提供旧 `/config`、`/state`、`/conversations` 或 Agent Home `/storage/*` 合同。请用归档中心完成对应备份操作。
 

@@ -1,6 +1,12 @@
 # 待办
 
-## 当前续接状态（2026-11-17，0.86.10）
+## 当前续接状态（2026-11-20，0.90.0）
+
+- **已完成的近期主线（0.89.0—0.90.0）**：
+  - **Side Panel 单主界面收敛（0.89.0—0.89.2）**：移除 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`，完整对话/历史/任务/设置/摘录/受保护直填统一收口至原生 Side Panel，网页内仅保留极简 `PageOverlayApp`；历史列表按天分组与 sticky 日期带、会话菜单短标签完成回归。
+  - **Remote Control WebSocket 复用通道、SSE 流与会话 RPC（0.90.0）**：Server 与扩展端已升级为 Per-Client 单连接 WebSocket（`ws-ticket` 一次性鉴权、25s 心跳、异常断线 90s TTL 恢复、HTTP `/pull` 降级）、SSE `/tasks/:taskId/stream`、任务终态 `result` 回传及 `/clients/:clientId/conversations` 按需会话 RPC，已通过真实 Chromium + 真实 LLM 外部 Agent 实机验证。
+
+### 历史续接记录（2026-11-17，0.86.10）
 
 - **Batch 1 & Batch 2 体验与协议收敛已完成并验证**：
   - Batch 1（运行时与文件）：`f481192` 移植（1500 tokens / 6 KiB 预览预算与 `readHint`）；`file_system read` 裸 `nextCursor` 游标连续读取放行；`run_js` eval 执行语义与语法错误自愈指引；`agent.files.read` RPC 多窗口分页隔离；`FileWorkspaceDialog` 剥离临时前缀。

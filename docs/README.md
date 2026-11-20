@@ -1,6 +1,6 @@
 # 文档索引
 
-2026-10-27 更新。每类事实只维护一个入口，历史过程通过 Git 和注明日期的验证归档查询。
+2026-11-20 更新。每类事实只维护一个入口，历史过程通过 Git 和注明日期的验证归档查询。
 
 | 文档 | 唯一职责 |
 | --- | --- |
@@ -8,6 +8,8 @@
 | [alignment](alignment.md) | 上游基线、能力清单、实际差异、验收缺口 |
 | [architecture](architecture.md) | 当前模块、运行位置、调用链、数据归属 |
 | [security](security.md) | 权限、授权、凭据、执行与网络边界 |
+| [UI/UX 规范](design/README.md) | 设计 token、共享组件与界面表面约束 |
+| [验收与 Agent Eval](agent-evaluation.md) | 测试矩阵、专项评估与实机验收触发规则 |
 | [todo](../todo.md) | 按优先级排期，引用对齐项，不重复测试日志 |
 | [upgrade](../upgrade.md) | 已有 Chrome 原生增强与明确的设计差异 |
 | [qa](../qa.md) | 最近验证的命令、结果、环境和限制 |
