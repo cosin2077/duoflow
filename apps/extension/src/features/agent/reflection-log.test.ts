@@ -115,7 +115,7 @@ describe("independent reflection diagnostics", () => {
     });
     for (const mode of ["read_only", "guarded", "autonomous"] as const)
       expect(await dispatcher.dispatch(call, { ...context, mode })).toMatchObject({ ok: true });
-    for (const source of ["page-ui", "subagent", "runtime", "apps-ui", "system"] as const)
+    for (const source of ["page-ui", "subagent", "runtime", "system"] as const)
       expect(
         await dispatcher.dispatch(call, { ...context, source, mode: "autonomous" }),
       ).toMatchObject({ ok: false });

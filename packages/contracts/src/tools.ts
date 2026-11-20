@@ -140,29 +140,6 @@ export const ToolCallStatusSchema = z.enum([
 export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
   z
     .object({
-      kind: z.literal("apps_operation"),
-      operationId: z.string().min(1).max(256),
-      connectionId: z.string().min(1).max(200),
-      connectionLabel: z.string().max(400),
-      summary: z.string().max(2000),
-      targets: z
-        .array(
-          z
-            .object({
-              appId: z.string(),
-              connectionId: z.string(),
-              kind: z.string(),
-              id: z.string(),
-            })
-            .strict(),
-        )
-        .max(100),
-      snapshotDigest: Sha256DigestSchema,
-      expiresAt: z.number().int().positive(),
-    })
-    .strict(),
-  z
-    .object({
       kind: z.literal("page_commit"),
       documentId: z.string().min(1).optional(),
       action: z.string().min(1).max(300),

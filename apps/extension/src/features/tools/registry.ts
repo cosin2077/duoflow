@@ -1,5 +1,4 @@
 import type {
-  AppsResourceRef,
   DomainError,
   PageTarget,
   RunMode,
@@ -53,11 +52,9 @@ export interface ToolExecutionContext {
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
-  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
+  source?: "user" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   /** Approved, host-owned FileSystem data from a lifecycle hook; never supplied by the model. */
   lifecycleFileWrite?: { contentBytes?: Uint8Array; contentBase64?: string; operationId?: string };
-  allowedConnectionIds?: readonly string[];
-  allowedResources?: readonly AppsResourceRef[];
   /** Host-derived origin policy for importing a returned image URL; see AssetConnectOrigins. */
   assetConnectOrigins?: AssetConnectOrigins;
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */

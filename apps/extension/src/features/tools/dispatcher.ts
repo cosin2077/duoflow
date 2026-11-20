@@ -1,5 +1,4 @@
 import {
-  type AppsResourceRef,
   type DomainError,
   DomainErrorSchema,
   domainError,
@@ -84,11 +83,9 @@ export interface DispatchContext {
   verifyLease?: () => Promise<boolean>;
   verifyWriteLease?: () => Promise<boolean>;
   approvalContext?: ToolApprovalContext;
-  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
+  source?: "user" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   /** Approved, host-owned FileSystem data from a lifecycle hook. */
   lifecycleFileWrite?: NonNullable<ToolExecutionContext["lifecycleFileWrite"]>;
-  allowedConnectionIds?: readonly string[];
-  allowedResources?: readonly AppsResourceRef[];
   subagentFileRefs?: readonly string[];
   subagentResourceRefs?: readonly string[];
 }
@@ -425,9 +422,7 @@ export class ToolDispatcher {
     if (
       isExtensionManagementTool(call.name) &&
       ((context.surface ?? "agent") !== "agent" ||
-        ["page-ui", "apps-ui", "subagent", "translation", "runtime"].includes(
-          String(context.source),
-        ))
+        ["page-ui", "subagent", "translation", "runtime"].includes(String(context.source)))
     ) {
       return {
         ok: false,
@@ -559,13 +554,11 @@ export class ToolDispatcher {
     }
     const approvalContext =
       !checkApproval && approvalRequired && registered.prepareApproval
-        ? call.approvalContext?.kind === "apps_operation"
-          ? call.approvalContext
-          : await registered.prepareApproval(call, {
-              ...context,
-              readOnly: context.mode === "read_only",
-              parentRunId: call.runId,
-            })
+        ? await registered.prepareApproval(call, {
+            ...context,
+            readOnly: context.mode === "read_only",
+            parentRunId: call.runId,
+          })
         : undefined;
     context.signal?.throwIfAborted();
     return {
@@ -646,12 +639,6 @@ export class ToolDispatcher {
         context.lifecycleFileWrite === undefined
           ? {}
           : { lifecycleFileWrite: context.lifecycleFileWrite }),
-        ...(context.allowedConnectionIds === undefined
-          ? {}
-          : { allowedConnectionIds: context.allowedConnectionIds }),
-        ...(context.allowedResources === undefined
-          ? {}
-          : { allowedResources: context.allowedResources }),
         ...(context.subagentFileRefs === undefined
           ? {}
           : { subagentFileRefs: context.subagentFileRefs }),

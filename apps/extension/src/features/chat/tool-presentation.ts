@@ -467,14 +467,7 @@ export function toolApprovalDetails(
   attachmentMetadata: ReadonlyMap<string, ApprovalAttachmentMetadata> = new Map(),
 ): string {
   const details: string[] = [];
-  if (call.approvalContext?.kind === "apps_operation") {
-    details.push(
-      `连接：${sanitizeSkillGuideText(call.approvalContext.connectionLabel, 400)} (${call.approvalContext.connectionId})`,
-      `变更：${sanitizeSkillGuideText(call.approvalContext.summary, 2000)}`,
-      `目标：${call.approvalContext.targets.map((target) => `${target.kind}:${target.id}`).join("、") || "新建资源"}`,
-      `审批有效期：${new Date(call.approvalContext.expiresAt).toLocaleString("zh-CN")}`,
-    );
-  } else if (call.approvalContext?.kind === "server_shell") {
+  if (call.approvalContext?.kind === "server_shell") {
     details.push(
       `命令：${sanitizeSkillGuideText(call.approvalContext.commandPreview, 1_000) || "（服务端未提供预览）"}`,
       `工作目录：${safeUploadLabel(call.approvalContext.cwdPreview, "Agent Home")}`,

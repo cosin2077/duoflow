@@ -50,7 +50,6 @@ export interface BackgroundMessageHandlerDependencies {
   trustedRoutes: {
     settings: Route;
     drive: Route;
-    apps?: Route;
     companion: Route;
     server: Route;
     archive?: Route;
@@ -129,7 +128,6 @@ function trustedRoute(
 ): Route | undefined {
   if (method.startsWith("settings.")) return routes.settings;
   if (method.startsWith("drive.")) return routes.drive;
-  if (method.startsWith("apps.")) return routes.apps;
   if (method.startsWith("companion.")) return routes.companion;
   if (method.startsWith("server.")) return routes.server;
   if (method.startsWith("archive.")) return routes.archive;
