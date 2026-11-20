@@ -183,7 +183,10 @@ function findServerRoot(): string {
     if (fs.existsSync(path.join(current, "package.json"))) return current;
     current = path.dirname(current);
   }
-  throw new Error("无法定位 Web Assist Server 根目录（未找到 package.json）");
+  // 报错文案沿用上游原文：scripts/audit-upstream-server-parity.mjs 按转译后 AST 逐模块对账，
+  // 改动这里的字符串会让 server/config/config 从“与上游一致”变成“偏离”，需要重新登记。
+  // 这是内部报错里出现的旧目录名，不构成对外暴露，不必为了措辞改写。
+  throw new Error("无法定位 web-assist-server 根目录（未找到 package.json）");
 }
 
 export function loadConfig(
