@@ -29,7 +29,8 @@
     "website:build": "pnpm --filter @web-assist/website build",
     "website:preview": "pnpm --filter @web-assist/website preview",
     "website:release": "pnpm branding:check && pnpm --filter @web-assist/website release",
-    "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live"
+    "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live",
+    "publish:oss": "node scripts/publish-oss.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.9",

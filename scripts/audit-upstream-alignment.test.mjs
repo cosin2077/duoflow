@@ -560,21 +560,30 @@ test("upstream audit includes the registry status tool and nested schema constra
 
 test("extension product metadata follows the pinned distribution version", async () => {
   const root = path.resolve(import.meta.dirname, "..");
-  const [packageSource, versionSource, configSource, upgradeSource] = await Promise.all([
+  const [packageSource, versionSource, configSource] = await Promise.all([
     readFile(path.join(root, "apps/extension/package.json"), "utf8"),
     readFile(path.join(root, "apps/extension/src/version.ts"), "utf8"),
     readFile(path.join(root, "apps/extension/wxt.config.ts"), "utf8"),
-    readFile(path.join(root, "upgrade.md"), "utf8"),
   ]);
-  const currentRelease = upgradeSource.match(/^## .*?[（(](\d+\.\d+\.\d+)[，,]/mu)?.[1];
-  assert.ok(currentRelease, "upgrade.md must declare the current product release first");
-
-  assert.equal(JSON.parse(packageSource).version, currentRelease);
+  const packageVersion = JSON.parse(packageSource).version;
+  // 版本号的唯一真值源是 package.json + version.ts；upgrade.md 只在私仓存在，
+  // 公仓不发布它，所以这里把它降级为「存在时才额外校验」。
   assert.match(
     versionSource,
-    new RegExp(`WEB_ASSIST_VERSION\\s*=\\s*"${currentRelease.replaceAll(".", "\\.")}"`, "u"),
+    new RegExp(`WEB_ASSIST_VERSION\\s*=\\s*"${packageVersion.replaceAll(".", "\\.")}"`, "u"),
   );
   assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
+
+  let upgradeSource;
+  try {
+    upgradeSource = await readFile(path.join(root, "upgrade.md"), "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return; // 公仓：没有 upgrade.md，跳过该层校验
+    throw error;
+  }
+  const documentedRelease = upgradeSource.match(/^## .*?[（(](\d+\.\d+\.\d+)[，,]/mu)?.[1];
+  assert.ok(documentedRelease, "upgrade.md must declare the current product release first");
+  assert.equal(packageVersion, documentedRelease);
 });
 
 test("tool audit follows the live registry and excludes retired declarations", async () => {

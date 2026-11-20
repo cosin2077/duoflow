@@ -17,11 +17,14 @@
 | `apps/companion/**` | 可选 Native Companion |
 | `apps/website/**` | 官网生成器（不含构建产物 `dist/`、`release/`） |
 | `packages/**` | 共享包（contracts / agent-core / brand） |
+| `assets/**` | 品牌源文件（logo SVG 与说明） |
 | `scripts/**` | 构建与门禁脚本；上游对账脚本保留，但它们在无上游 git 仓库时会自动跳过对应测试 |
 | `docs/architecture.md`、`docs/security.md`、`docs/alignment.md`、`docs/design/**`、`docs/README.md` | 面向外部读者的架构 / 安全 / 对齐 / 设计文档 |
 | `docs/agent-evaluation.md` | Agent 评估方式说明 |
+| `docs/oss-release-manifest.md` | 本清单自身 |
 | `biome.json`、`tsconfig.base.json`、`package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`.gitignore` | 工程配置 |
 | `AGENTS.md` | 面向编码 Agent 的通用项目说明（已去除私有基础设施与个人配置） |
+| `LICENSE`、`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`.github/**` | **overlay**：拷贝到公仓，但允许公仓独立维护，不做逐字节一致校验 |
 
 ## 不随公仓发布（保留在私仓）
 
@@ -37,14 +40,34 @@
 
 > 注意：`docs/reviews` 等目录仍会被私仓的 e2e 用例当作截图输出目录使用（例如 `r6-ui`、`r9-sidepanel` 写入 `docs/reviews/...`）。因此这些目录只能在**发布时排除**，不要在私仓里删除或改名，否则 e2e 会写失败。
 
-## 发布步骤（草案）
+## 发布步骤
 
 1. 在私仓把准备发布的版本合入 `main` 并打 tag（例如 `oss/v0.91.0`）。
-2. 运行发布脚本：按本清单拷贝白名单路径到公仓工作树，套用公仓 overlay 文件。
-3. 脚本校验：共享文件集合与私仓 tag 逐字节一致（除 overlay 外无缺漏、无多余）。
-4. 在公仓提交一个 squash commit，信息形如 `v0.91.0: <一句话摘要>`。
-5. 推送公仓；CI 自动跑 `check / typecheck / test / build`。
+2. 准备公仓工作树（一个独立的 clone，例如 `../web-assist-oss`）。
+3. 先 dry-run 看会发布什么：
+
+   ```bash
+   pnpm publish:oss --dest ../web-assist-oss
+   ```
+
+   输出 `selected` / `overlays` / `excluded` 的数量与排除样例，不写任何文件。
+
+4. 确认无误后落盘。`--clean` 会删掉目标目录里「上一版受管、这一版已移出白名单」的残留文件（不动公仓独有的未受管文件，也不碰 `.git`）：
+
+   ```bash
+   pnpm publish:oss --dest ../web-assist-oss --write --clean
+   ```
+
+   脚本对每个共享文件做拷贝后 sha256 复核，不一致立即失败退出。
+
+5. 在公仓提交一个 squash commit，信息形如 `v0.91.0: <一句话摘要>`。
+6. 推送公仓；CI 自动跑 `check / typecheck / test / build`。
+
+> 脚本只做「拷贝 + 校验」，不写 git 历史、不 push、不建 tag——这些步骤留给你显式执行，避免误操作。
+> 脚本拒绝把公仓生成到私仓目录内部（防止把自己覆盖掉）。
 
 ## 维护约定
 
-本清单是第一版草案。发布脚本 `scripts/publish-oss.mjs` 应与本文件保持一致：清单变了，两者同改，否则会出现「文档说不发、脚本却发了」的漂移。
+本清单是第一版草案。发布脚本 `scripts/publish-oss.mjs` 的白名单 `PUBLISH_PATHS` 与本文件保持一致：清单变了，两者同改，否则会出现「文档说不发、脚本却发了」的漂移。
+
+`scripts/publish-oss.test.mjs` 会把「私仓里存在、但绝不能出现在公仓」的路径（`docs/reviews`、`docs/validation`、`qa.md`、`upgrade.md` 等）逐条断言未泄漏——改动白名单后请跑 `node --test scripts/publish-oss.test.mjs`。
