@@ -925,7 +925,7 @@ export function ConversationMenu({
                                 <button
                                   type="button"
                                   className="wa-conversation-action"
-                                  aria-label={`导出会话 ${conversation.title} 的最新请求`}
+                                  aria-label="导出会话"
                                   disabled={requestBusyId !== undefined}
                                   onClick={() => void exportLatestRequest(conversation)}
                                 >
@@ -937,7 +937,7 @@ export function ConversationMenu({
                                 <button
                                   type="button"
                                   className="wa-conversation-action"
-                                  aria-label={`管理会话 ${conversation.title} 的执行轨迹`}
+                                  aria-label="管理会话"
                                   onClick={() => {
                                     setOpen(false);
                                     onManageTrajectory(conversation.conversationId);
