@@ -44,6 +44,28 @@ export interface RemoteTaskStoreOptions {
   readonly warn?: (message: string) => void;
 }
 
+export type RemoteStoreEvent =
+  | { readonly type: "task.created"; readonly task: PublicRemoteTask }
+  | { readonly type: "task.updated"; readonly task: PublicRemoteTask }
+  | {
+      readonly type: "task.delta";
+      readonly task: PublicRemoteTask;
+      readonly delta: {
+        readonly kind: "text" | "tool" | "status";
+        readonly text?: string;
+        readonly detail?: Record<string, unknown>;
+      };
+    }
+  | {
+      readonly type: "task.cancel_requested";
+      readonly task: PublicRemoteTask;
+      readonly cancelCommand: {
+        readonly taskId: string;
+        readonly executionToken: string;
+        readonly tabId: string;
+      };
+    };
+
 export interface RemoteTaskStore {
   create(input: unknown): Promise<{ task: PublicRemoteTask; created: boolean }>;
   get(taskId: string): Promise<PublicRemoteTask | null>;
@@ -55,6 +77,18 @@ export interface RemoteTaskStore {
     claimToken: string;
     cancelCommands: Array<{ taskId: string; executionToken: string; tabId: string }>;
   }>;
+  upsertEndpoint(rawEndpoint: unknown): Promise<void>;
+  touchClient(clientId: string): void;
+  claimForClient(clientId: string): Promise<Array<{ task: PublicRemoteTask; claimToken: string }>>;
+  cancelCommandsForClient(
+    clientId: string,
+  ): Promise<Array<{ taskId: string; executionToken: string; tabId: string }>>;
+  emitDelta(
+    taskId: string,
+    executionToken: string,
+    delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
+  ): Promise<void>;
+  subscribe(listener: (event: RemoteStoreEvent) => void): () => void;
   accept(
     taskId: string,
     claimToken: string,
@@ -472,11 +506,21 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     if (!task) throw new AppError(404, "REMOTE_TASK_NOT_FOUND", "Remote Control 任务不存在");
     return task;
   };
+  const listeners = new Set<(event: RemoteStoreEvent) => void>();
+  const emit = (event: RemoteStoreEvent): void => {
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch {
+        // 订阅方异常不能影响任务状态机持久化。
+      }
+    }
+  };
 
   return {
     async create(input) {
       await initialize();
-      return serialize(async () => {
+      const outcome = await serialize(async () => {
         await sweepIfDueLocked();
         const timestamp = now();
         const { normalized, expiresAt, requestHash } = normalizeTaskInput(input, timestamp);
@@ -523,6 +567,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         if (task.idempotencyKey) idempotency.set(task.idempotencyKey, task.taskId);
         return { task: exposeTask(task), created: true };
       });
+      if (outcome.created) emit({ type: "task.created", task: outcome.task });
+      return outcome;
     },
     async get(taskId) {
       await initialize();
@@ -943,23 +989,31 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         next.updatedAt = timestamp;
         await persist(next);
         tasks.set(next.taskId, next);
-        return { task: exposeTask(next), duplicate: false };
+        const exposed = exposeTask(next);
+        emit({ type: "task.updated", task: exposed });
+        return { task: exposed, duplicate: false };
       });
     },
     async cancel(taskId) {
       await initialize();
-      return serialize(async () => {
+      const outcome = await serialize(async () => {
         await sweepIfDueLocked();
         const task = requireTask(taskId);
-        if (task.finishedAt !== null) return exposeTask(task);
+        if (task.finishedAt !== null) return { task: exposeTask(task), cancelCommand: null };
         const next = cloneTask(task);
         const timestamp = now();
+        let cancelCommand: { taskId: string; executionToken: string; tabId: string } | null = null;
         if (["queued", "claimed"].includes(next.status)) {
           enterState(next, "cancelled", timestamp);
           Object.assign(next, { claim: null, finishedAt: timestamp });
         } else if (next.execution) {
           enterState(next, "cancel_requested", timestamp);
           next.blockedReason = "Controller 请求取消";
+          cancelCommand = {
+            taskId: next.taskId,
+            executionToken: next.execution.token,
+            tabId: next.execution.tabId,
+          };
         } else {
           enterState(next, "uncertain", timestamp);
           next.blockedReason = "开页已派发，取消无法确认，禁止重开";
@@ -967,8 +1021,17 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         next.updatedAt = timestamp;
         await persist(next);
         tasks.set(next.taskId, next);
-        return exposeTask(next);
+        return { task: exposeTask(next), cancelCommand };
       });
+      emit({ type: "task.updated", task: outcome.task });
+      if (outcome.cancelCommand) {
+        emit({
+          type: "task.cancel_requested",
+          task: outcome.task,
+          cancelCommand: outcome.cancelCommand,
+        });
+      }
+      return outcome.task;
     },
     async disconnect(clientId, tabId = "", documentId = "") {
       await initialize();
@@ -1014,6 +1077,95 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         }
         return { disconnected: true, changed };
       });
+    },
+    async upsertEndpoint(rawEndpoint) {
+      await initialize();
+      const endpoint = normalizeEndpoint(rawEndpoint, now());
+      registry.upsert(endpoint);
+      await serialize(async () => {
+        await sweepIfDueLocked();
+        for (const queued of [...tasks.values()].filter(
+          (candidate) => candidate.status === "queued",
+        )) {
+          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
+            ? ""
+            : "waiting_target";
+          if (queued.blockedReason === blockedReason) continue;
+          const refreshed = cloneTask(queued);
+          Object.assign(refreshed, { blockedReason, updatedAt: now() });
+          await persist(refreshed);
+          tasks.set(refreshed.taskId, refreshed);
+        }
+      });
+    },
+    touchClient(clientId) {
+      registry.touchClient(clientId);
+    },
+    async claimForClient(clientId) {
+      await initialize();
+      return serialize(async () => {
+        if (registry.closed()) return [];
+        await sweepIfDueLocked();
+        await releaseExpiredClaimsLocked();
+        const clientEndpoints = registry.all().filter((endpoint) => endpoint.clientId === clientId);
+        if (clientEndpoints.length === 0) return [];
+        const claimed: Array<{ task: PublicRemoteTask; claimToken: string }> = [];
+        const timestamp = now();
+        const candidates = [...tasks.values()]
+          .filter(
+            (candidate) =>
+              candidate.status === "queued" &&
+              !candidate.execution &&
+              timestamp < candidate.expiresAt,
+          )
+          .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));
+        for (const candidate of candidates) {
+          const endpoint = clientEndpoints.find((ep) => taskMatchesEndpoint(candidate, ep));
+          if (!endpoint) continue;
+          const next = cloneTask(candidate);
+          const claimToken = randomId("claim");
+          enterState(next, "claimed", timestamp);
+          next.blockedReason = "";
+          next.claim = {
+            token: claimToken,
+            clientId: endpoint.clientId,
+            tabId: endpoint.tab.tabId,
+            documentId: endpoint.documentId,
+            claimedAt: timestamp,
+            expiresAt: timestamp + CLAIM_TTL,
+          };
+          next.updatedAt = timestamp;
+          await persist(next);
+          tasks.set(next.taskId, next);
+          claimed.push({ task: exposeTask(next), claimToken });
+        }
+        return claimed;
+      });
+    },
+    async cancelCommandsForClient(clientId) {
+      await initialize();
+      return [...tasks.values()]
+        .filter(
+          (task): task is RemoteTask & { execution: RemoteExecution } =>
+            task.status === "cancel_requested" && task.execution?.clientId === clientId,
+        )
+        .map((task) => ({
+          taskId: task.taskId,
+          executionToken: task.execution.token,
+          tabId: task.execution.tabId,
+        }));
+    },
+    async emitDelta(taskId, executionToken, delta) {
+      await initialize();
+      const task = tasks.get(taskId);
+      if (!task || task.execution?.token !== executionToken || task.finishedAt !== null) return;
+      emit({ type: "task.delta", task: exposeTask(task), delta });
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
     async clients() {
       await initialize();

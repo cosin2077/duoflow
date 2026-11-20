@@ -329,3 +329,8 @@ export const RemoteResumeBodySchema = z.object({
   endpoint: RemoteEndpointSchema,
   convId: NonEmptyStringSchema.max(200),
 });
+export const RemoteWsTicketResponseSchema = z.object({
+  ok: z.literal(true),
+  ticket: z.string(),
+  expiresAt: z.number().int().nonnegative(),
+});

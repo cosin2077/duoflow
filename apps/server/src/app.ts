@@ -18,6 +18,7 @@ import { registerTtsRoutes } from "./http/routes/tts-routes.js";
 import { registerVpsRoutes } from "./http/routes/vps-routes.js";
 import { MetricsRegistry, type MetricsSnapshot } from "./observability/metrics.js";
 import { createRemoteTaskStore } from "./remote-control/task-coordinator.js";
+import { createRemoteWsGateway } from "./remote-control/ws-gateway.js";
 import { AppError, errorMessage } from "./shared/errors.js";
 import { StoragePolicy, type StoragePolicyOptions } from "./storage/storage-policy.js";
 import { storagePaths } from "./storage/tenant-storage.js";
@@ -335,11 +336,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await reply.code(404).send({ ok: false, code: "NOT_FOUND", error: "请求路径不存在" });
   });
 
-  const getTenant = (request: FastifyRequest): TenantModules => {
+  const getUser = (request: FastifyRequest): AuthUser => {
     const user = requestUsers.get(request);
     if (!user) throw new AppError(401, "AUTH_FAILED", "Server 鉴权失败");
-    return tenantFor(user);
+    return user;
   };
+  const getTenant = (request: FastifyRequest): TenantModules => tenantFor(getUser(request));
+  const wsGateway = createRemoteWsGateway({
+    apiMount,
+    authenticator,
+    tenantFor,
+    log: app.log,
+  });
+  const issueRemoteWsTicket = (request: FastifyRequest) => wsGateway.issueTicket(getUser(request));
+  const callRemoteClientRpc = (
+    request: FastifyRequest,
+    clientId: string,
+    method: "conversations.list" | "conversations.get",
+    params: Record<string, unknown>,
+  ) => wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
 
   const metricsUsers = authConfig.users.slice(0, METRICS_MAX_TENANTS);
   let metricsSnapshotCache:
@@ -416,6 +431,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     vpsApprovals,
     ...(driveAuthBroker ? { driveAuthBroker } : {}),
     getTenant,
+    issueRemoteWsTicket,
+    callRemoteClientRpc,
     tenantFor,
     metrics,
     metricsSnapshot,
@@ -430,7 +447,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerOpenApiRoutes(app, apiMount);
 
+  app.server.on("upgrade", (request, socket, head) => {
+    wsGateway.handleUpgrade(request, socket, head);
+  });
+
   app.addHook("onClose", async () => {
+    wsGateway.shutdown();
     await drainApp(app);
   });
   let drainPromise: Promise<void> | undefined;

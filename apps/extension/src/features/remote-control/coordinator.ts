@@ -29,9 +29,9 @@ import {
   getOrCreateRemoteClientId,
   getRemoteDocumentSequence,
   type RemoteClientIdStorage,
-  RemoteControlClient,
   type RemoteControlClientOptions,
 } from "./client";
+import { RemoteControlWsClient } from "./ws-client";
 import { RemoteTaskExecutor } from "./executor";
 import { PreparedRemoteTargetStore, type PreparedRunOwnership } from "./prepared-targets";
 import { recoverRemoteControlState, reportRecoveredRunTerminal } from "./recovery";
@@ -81,6 +81,7 @@ interface RemoteControlTransport {
   recoverAcceptance(input: unknown): Promise<RemoteTask>;
   heartbeat(): Promise<void>;
   pull(): Promise<void>;
+  upsertEndpoint?(endpoint: RemoteEndpoint): Promise<void>;
   removeTab?(tabId: number, documentId?: string): void;
   prepareNavigation?(task: RemoteTask, url: string): Promise<RemoteTask>;
   resumeExecution?(task: RemoteTask, endpoint: RemoteEndpoint): Promise<RemoteTask>;
@@ -202,6 +203,26 @@ export class RemoteControlCoordinator {
     if (transport === undefined) return;
     await this.recoverPendingTasks(transport);
     await transport.pull();
+  }
+
+  async syncTab(tabId: number): Promise<void> {
+    if (this.transport === undefined) await this.reconcile();
+    const transport = this.transport;
+    if (transport === undefined) return;
+    await this.recoverPendingTasks(transport);
+    if (!transport.upsertEndpoint) {
+      await transport.pull();
+      return;
+    }
+    const clientId = await getOrCreateRemoteClientId(
+      this.options.clientIdStorage,
+      this.options.extensionId,
+    );
+    const endpoint = (await this.buildEndpoints(clientId)).find(
+      (candidate) => candidate.tab.tabId === String(tabId),
+    );
+    if (!endpoint) return;
+    await transport.upsertEndpoint(endpoint);
   }
 
   async prepareNavigation(runId: RunId, url?: string): Promise<void> {
@@ -372,6 +393,20 @@ export class RemoteControlCoordinator {
     const stored = await this.options.database.remoteTasks.get(taskId);
     if (!stored?.task.executionToken) throw new Error("Remote execution token is missing");
     const key = `remote-report:${taskId}:${type}`;
+    if (type === "completed" && typeof payload.result !== "string") {
+      const convId = stored.task.resolvedConvId || stored.task.execution?.convId || "";
+      if (convId) {
+        const resultText = await this.extractLatestAssistantResult(convId).catch(() => "");
+        if (resultText) payload = { ...payload, result: resultText };
+      }
+    }
+    if (typeof payload.result === "string") {
+      const bytes = new TextEncoder().encode(payload.result);
+      payload = {
+        ...payload,
+        result: new TextDecoder().decode(bytes.subarray(0, 64 * 1024), { stream: true }),
+      };
+    }
     if (typeof payload.error === "string") {
       // Bound UTF-8 bytes before persisting: an invalid event would otherwise be
       // retried forever by the durable outbox. Streaming decode drops a cut code point.
@@ -803,7 +838,97 @@ export class RemoteControlCoordinator {
         void this.cancelTask(taskId).catch(() => undefined);
       },
     };
-    return this.options.createClient?.(options) ?? new RemoteControlClient(options);
+    return (
+      this.options.createClient?.(options) ??
+      new RemoteControlWsClient({
+        ...options,
+        handleRpc: (method, params) => this.handleClientRpc(method, params),
+      })
+    );
+  }
+
+  private async handleClientRpc(
+    method: "conversations.list" | "conversations.get",
+    params: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (method === "conversations.list") {
+      const limit =
+        typeof params.limit === "number" && Number.isFinite(params.limit)
+          ? Math.min(200, Math.max(1, Math.floor(params.limit)))
+          : 50;
+      const conversations = (await this.options.database.conversations.toArray())
+        .sort((left, right) => right.updatedAt - left.updatedAt)
+        .slice(0, limit)
+        .map((conv) => ({
+          id: conv.id,
+          title: conv.title,
+          siteOrigin: conv.siteOrigin ?? "",
+          messageCount: conv.messageIds?.length ?? 0,
+          createdAt: conv.createdAt,
+          updatedAt: conv.updatedAt,
+        }));
+      return { conversations };
+    }
+    const parsedId = ConversationIdSchema.safeParse(params.convId);
+    if (!parsedId.success) {
+      throw new Error("Invalid conversation id");
+    }
+    const repository = this.options.createConversationRepository(this.options.database);
+    const aggregate = await repository.get(parsedId.data);
+    if (!aggregate) {
+      throw new Error("Conversation not found");
+    }
+    const typed = aggregate as {
+      conversation: {
+        id: string;
+        title: string;
+        siteOrigin?: string;
+        createdAt: number;
+        updatedAt: number;
+      };
+      messages?: Array<{
+        id: string;
+        role: string;
+        content: string;
+        status?: string;
+        createdAt: number;
+        updatedAt: number;
+      }>;
+    };
+    return {
+      conversation: {
+        id: typed.conversation.id,
+        title: typed.conversation.title,
+        siteOrigin: typed.conversation.siteOrigin ?? "",
+        createdAt: typed.conversation.createdAt,
+        updatedAt: typed.conversation.updatedAt,
+      },
+      messages: (typed.messages ?? []).map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        content: msg.content,
+        status: msg.status ?? "complete",
+        createdAt: msg.createdAt,
+        updatedAt: msg.updatedAt,
+      })),
+    };
+  }
+
+  private async extractLatestAssistantResult(convId: string): Promise<string> {
+    const parsed = ConversationIdSchema.safeParse(convId);
+    if (!parsed.success) return "";
+    const repository = this.options.createConversationRepository(this.options.database);
+    const aggregate = await repository.get(parsed.data);
+    const messages = (aggregate as { messages?: Array<{ role?: string; content?: string }> } | undefined)
+      ?.messages;
+    if (!Array.isArray(messages)) return "";
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg?.role === "assistant" && typeof msg.content === "string" && msg.content.trim()) {
+        return msg.content;
+      }
+    }
+    return "";
   }
 
   private recoverState(

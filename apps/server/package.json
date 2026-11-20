@@ -16,7 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm build && tsx --test test/**/*.test.ts test/auth/server-auth.test.mjs test/remote-control/http-integration.test.mjs test/legacy/security.test.mjs",
+    "test": "pnpm build && tsx --test test/**/*.test.ts test/auth/server-auth.test.mjs test/remote-control/http-integration.test.mjs test/remote-control/ws-integration.test.mjs test/legacy/security.test.mjs",
     "test:live-tts": "pnpm build && node --test test/legacy/tts.test.mjs",
     "verify": "pnpm lint && pnpm typecheck && pnpm test",
     "lint": "biome check src test package.json",

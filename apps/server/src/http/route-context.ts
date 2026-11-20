@@ -32,6 +32,13 @@ export interface RouteContext {
   readonly vpsApprovals: VpsApprovalStore;
   readonly driveAuthBroker?: DriveAuthBrokerLike | undefined;
   readonly getTenant: (request: FastifyRequest) => TenantModules;
+  readonly issueRemoteWsTicket: (request: FastifyRequest) => { ticket: string; expiresAt: number };
+  readonly callRemoteClientRpc: (
+    request: FastifyRequest,
+    clientId: string,
+    method: "conversations.list" | "conversations.get",
+    params: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
   readonly tenantFor: (user: AuthUser) => TenantModules;
   readonly metrics: MetricsRegistry;
   readonly metricsSnapshot: () => Promise<MetricsSnapshot>;

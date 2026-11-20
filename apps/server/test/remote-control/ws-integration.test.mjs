@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { WebSocket } from "ws";
+
+const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
+const BASE = "/web-assist/api";
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+    server.on("error", reject);
+  });
+}
+
+async function waitForServer(url, headers = {}, timeoutMs = 30000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    try {
+      const response = await fetch(`${url}/health`, { headers });
+      if (response.status !== 503) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  throw new Error("server 未在超时内就绪");
+}
+
+async function startServer(t, env = {}) {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-server-ws-test-"));
+  const port = await freePort();
+  const child = spawn(process.execPath, [SERVER_JS, "--port", String(port), "--root", root], {
+    env: {
+      ...process.env,
+      WA_AUTH_USERS: "",
+      WA_AUTH_TOKEN: "",
+      WA_AUTH_USERNAME: "",
+      WA_AUTH_PASSWORD: "",
+      ...env,
+    },
+    stdio: "ignore",
+  });
+  const baseUrl = `http://127.0.0.1:${port}${BASE}`;
+  const wsBaseUrl = `ws://127.0.0.1:${port}${BASE}`;
+  const headers = env.WA_AUTH_TOKEN ? { authorization: `Bearer ${env.WA_AUTH_TOKEN}` } : {};
+  await waitForServer(baseUrl, headers);
+  t.after(async () => {
+    child.kill("SIGTERM");
+    await rm(root, { recursive: true, force: true });
+  });
+  return { baseUrl, wsBaseUrl, headers };
+}
+
+function createMessageQueue(ws) {
+  const messages = [];
+  const waiters = [];
+  ws.on("message", (raw) => {
+    const parsed = JSON.parse(raw.toString("utf8"));
+    const idx = waiters.findIndex((w) => w.predicate(parsed));
+    if (idx >= 0) {
+      const [waiter] = waiters.splice(idx, 1);
+      waiter.resolve(parsed);
+    } else {
+      messages.push(parsed);
+    }
+  });
+  return {
+    next(predicate = () => true, timeoutMs = 5000) {
+      const idx = messages.findIndex(predicate);
+      if (idx >= 0) return Promise.resolve(messages.splice(idx, 1)[0]);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const i = waiters.findIndex((w) => w.resolve === resolve);
+          if (i >= 0) waiters.splice(i, 1);
+          reject(new Error("等待 WS 消息超时"));
+        }, timeoutMs);
+        waiters.push({
+          predicate,
+          resolve: (msg) => {
+            clearTimeout(timer);
+            resolve(msg);
+          },
+        });
+      });
+    },
+  };
+}
+
+test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 result 与 SSE 流", async (t) => {
+  const { baseUrl, wsBaseUrl, headers } = await startServer(t, {
+    WA_AUTH_TOKEN: "secret-ws-token",
+  });
+
+  // 未鉴权升级被拒绝
+  await assert.rejects(
+    () =>
+      new Promise((_resolve, reject) => {
+        const badWs = new WebSocket(`${wsBaseUrl}/remote-control/ws`);
+        badWs.once("open", () => reject(new Error("不应允许未鉴权连接")));
+        badWs.once("error", reject);
+      }),
+  );
+
+  // 获取一次性 ws-ticket
+  const ticketRes = await fetch(`${baseUrl}/remote-control/ws-ticket`, {
+    method: "POST",
+    headers,
+  });
+  assert.equal(ticketRes.status, 200);
+  const { ticket } = await ticketRes.json();
+  assert.ok(ticket.startsWith("wst_"));
+
+  const ws = new WebSocket(`${wsBaseUrl}/remote-control/ws?ticket=${encodeURIComponent(ticket)}`);
+  const queue = createMessageQueue(ws);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+
+  const welcome = await queue.next((m) => m.type === "server.welcome");
+  assert.equal(welcome.heartbeatMs, 25000);
+
+  // 发送 client.hello 登记端点
+  ws.send(
+    JSON.stringify({
+      type: "client.hello",
+      requestId: "req-hello",
+      clientId: "client-ws-1",
+      clientName: "Chrome Ext",
+      endpoints: [
+        {
+          clientId: "client-ws-1",
+          clientName: "Chrome Ext",
+          documentId: "doc-1",
+          documentSequence: 1,
+          tab: {
+            tabId: "101",
+            host: "example.test",
+            url: "https://example.test/page",
+            title: "Example",
+            state: "idle",
+            activeConvId: "",
+            recentConversations: [],
+          },
+        },
+      ],
+    }),
+  );
+  const helloAck = await queue.next((m) => m.type === "ack" && m.requestId === "req-hello");
+  assert.equal(helloAck.ok, true);
+
+  // 验证在线 clients 可见
+  const clientsRes = await fetch(`${baseUrl}/remote-control/clients`, { headers });
+  const clientsBody = await clientsRes.json();
+  assert.equal(clientsBody.clients.length, 1);
+  assert.equal(clientsBody.clients[0].clientId, "client-ws-1");
+
+  // 外部创建任务 -> 扩展 WS 立即收到 task.dispatch
+  const createRes = await fetch(`${baseUrl}/remote-control/tasks`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      action: "agent.run",
+      target: { clientId: "client-ws-1", host: "example.test" },
+      input: { text: "总结当前页面" },
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const { task } = await createRes.json();
+
+  // 打开 SSE 流订阅
+  const sseRes = await fetch(`${baseUrl}/remote-control/tasks/${task.taskId}/stream`, { headers });
+  assert.equal(sseRes.status, 200);
+
+  const dispatched = await queue.next((m) => m.type === "task.dispatch");
+  assert.equal(dispatched.task.taskId, task.taskId);
+  assert.ok(dispatched.claimToken);
+
+  // accept
+  ws.send(
+    JSON.stringify({
+      type: "task.accept",
+      requestId: "req-accept",
+      taskId: task.taskId,
+      claimToken: dispatched.claimToken,
+      clientId: "client-ws-1",
+      tabId: "101",
+      documentId: "doc-1",
+      convId: "conv-1",
+    }),
+  );
+  const acceptAck = await queue.next((m) => m.type === "ack" && m.requestId === "req-accept");
+  assert.equal(acceptAck.ok, true);
+  const executionToken = acceptAck.data.executionToken;
+
+  // running -> completed with result
+  ws.send(
+    JSON.stringify({
+      type: "task.event",
+      requestId: "req-run",
+      taskId: task.taskId,
+      executionToken,
+      sequence: 1,
+      eventType: "running",
+    }),
+  );
+  await queue.next((m) => m.type === "ack" && m.requestId === "req-run");
+
+  ws.send(
+    JSON.stringify({
+      type: "task.delta",
+      taskId: task.taskId,
+      executionToken,
+      kind: "text",
+      text: "正在分析页面...",
+    }),
+  );
+
+  ws.send(
+    JSON.stringify({
+      type: "task.event",
+      requestId: "req-done",
+      taskId: task.taskId,
+      executionToken,
+      sequence: 2,
+      eventType: "completed",
+      result: "页面摘要已完成",
+    }),
+  );
+  const doneAck = await queue.next((m) => m.type === "ack" && m.requestId === "req-done");
+  assert.equal(doneAck.ok, true);
+
+  // 验证 SSE 流收到 delta 与 completed 并结束
+  const sseText = await sseRes.text();
+  assert.match(sseText, /event: delta/);
+  assert.match(sseText, /正在分析页面/);
+  assert.match(sseText, /"status":"completed"/);
+  assert.match(sseText, /"result":"页面摘要已完成"/);
+
+  // 验证 Phase 2 双向 RPC：外部 Agent 查询会话列表
+  const rpcPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/conversations?limit=10`, {
+    headers,
+  });
+  const rpcCall = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(rpcCall.method, "conversations.list");
+  assert.equal(rpcCall.params.limit, 10);
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: rpcCall.requestId,
+      ok: true,
+      data: {
+        conversations: [{ id: "conv-1", title: "测试会话", messageCount: 2 }],
+      },
+    }),
+  );
+  const rpcRes = await rpcPromise;
+  assert.equal(rpcRes.status, 200);
+  const rpcBody = await rpcRes.json();
+  assert.equal(rpcBody.ok, true);
+  assert.equal(rpcBody.conversations[0].id, "conv-1");
+
+  // 验证 ping -> pong
+  ws.send(JSON.stringify({ type: "ping", ts: 12345 }));
+  const pong = await queue.next((m) => m.type === "pong");
+  assert.equal(pong.ts, 12345);
+
+  ws.close();
+  // 等待服务端 close 清理在线态
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const afterClients = await (await fetch(`${baseUrl}/remote-control/clients`, { headers })).json();
+  assert.equal(afterClients.clients.length, 0);
+});
