@@ -1,4 +1,4 @@
-// Frozen upstream FileSystem compatibility fixture. Update from ../web-assist-server/userscript when upstream changes.
+// 冻结的油猴上游 FileSystem 兼容夹具：以固定提交 7ad6548 的 userscript 为基线；更新上游基线时重新生成并审阅。
   // ---------- FileSystem：本地、版本化、分块 IndexedDB 工作区（独立模块开始） ----------
   // FileSystem 不依赖远端 provider 或 OAuth。归档只通过下方显式的
   // exportArchive/importArchive 流接口访问它；这样测试可以单独抽取本段代码。

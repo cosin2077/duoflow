@@ -46,10 +46,10 @@ cat <<'REMOTE'
 repo_url="$1"
 git_ref="$2"
 server_subdir="$3"
-repo_dir=/opt/web-assist-server/source
+repo_dir=/opt/web-assist/source
 server_dir="$repo_dir${server_subdir:+/$server_subdir}"
 
-mkdir -p /opt/web-assist-server
+mkdir -p /opt/web-assist
 if [ ! -d "$repo_dir/.git" ]; then
   git clone --no-checkout "$repo_url" "$repo_dir"
 fi
@@ -81,11 +81,11 @@ SERVER_DIR="$server_dir" NODE_BIN="$node_bin" awk '
   /^WorkingDirectory=/ { $0 = "WorkingDirectory=" ENVIRON["SERVER_DIR"] }
   /^ExecStart=/ { $0 = "ExecStart=" ENVIRON["NODE_BIN"] " " ENVIRON["SERVER_DIR"] "/dist/main.js --port 8787 --root /var/lib/web-assist --auth-file %d/auth-users" }
   { print }
-' "$server_dir/deploy/systemd/web-assist-server.service" > "$unit_file"
-install -o root -g root -m 644 "$unit_file" /etc/systemd/system/web-assist-server.service
+' "$server_dir/deploy/systemd/web-assist.service" > "$unit_file"
+install -o root -g root -m 644 "$unit_file" /etc/systemd/system/web-assist.service
 systemctl daemon-reload
-systemctl enable web-assist-server.service
-systemctl restart web-assist-server.service
+systemctl enable web-assist.service
+systemctl restart web-assist.service
 
 health="http://127.0.0.1:8787${base_path}/api/health/ready"
 health_attempts=15
@@ -99,8 +99,8 @@ for attempt in $(seq 1 "$health_attempts"); do
   fi
 done
 printf 'Error: health check failed after %s attempts: %s\n' "$health_attempts" "$health" >&2
-systemctl status web-assist-server.service --no-pager || printf 'Warning: failed to collect systemctl status\n' >&2
-journalctl -u web-assist-server.service -n 100 --no-pager || printf 'Warning: failed to collect service journal\n' >&2
+systemctl status web-assist.service --no-pager || printf 'Warning: failed to collect systemctl status\n' >&2
+journalctl -u web-assist.service -n 100 --no-pager || printf 'Warning: failed to collect service journal\n' >&2
 exit 1
 REMOTE
 } | ssh "$host" "$remote_command"

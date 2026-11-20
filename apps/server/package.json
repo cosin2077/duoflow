@@ -3,7 +3,7 @@
   "version": "0.23.0",
   "private": true,
   "type": "module",
-  "description": "Web Assist Server runtime (aligned with ../web-assist-server)",
+  "description": "Web Assist Server runtime",
   "engines": {
     "node": ">=22"
   },
@@ -38,5 +38,6 @@
     "tsx": "4.23.13",
     "typescript": "7.0.2",
     "@biomejs/biome": "2.5.11"
-  }
+  },
+  "license": "MIT"
 }

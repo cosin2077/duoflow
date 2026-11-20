@@ -217,9 +217,7 @@ export function ServerView({
               id="wa-server-url"
               aria-label="Server 地址"
               value={server.url}
-              placeholder={
-                sidepanel ? "https://wa.example.test/web-assist" : "https://your-server.example"
-              }
+              placeholder="https://your-server.example"
               spellCheck={false}
               onChange={(event) => update({ url: event.currentTarget.value })}
               onBlur={flush}
@@ -493,9 +491,7 @@ export function ServerView({
             className="wa-input-f"
             aria-label="Server 地址"
             value={server.url}
-            placeholder={
-              sidepanel ? "https://wa.example.test/web-assist" : "https://your-server.example"
-            }
+            placeholder="https://your-server.example"
             spellCheck={false}
             onChange={(event) => update({ url: event.currentTarget.value })}
             onBlur={flush}

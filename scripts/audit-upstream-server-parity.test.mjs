@@ -1,11 +1,34 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import test from "node:test";
 import {
   auditUpstreamServerParity,
   compareTranspiledRuntime,
 } from "./audit-upstream-server-parity.mjs";
+import { UPSTREAM_COMMIT } from "./upstream-snapshot.mjs";
 
-test("server sources match the upstream runtime AST", async () => {
+// 本仓库自包含，默认不附带上游 git 仓库；没有上游时跳过而不是失败。
+// 要运行：在 WEB_ASSIST_UPSTREAM_REPO 指向含上游 Server/Client 的检出。
+function upstreamAvailable() {
+  const repository =
+    process.env.WEB_ASSIST_UPSTREAM_REPO ?? path.resolve(process.cwd(), "../web-assist-server");
+  try {
+    execFileSync("git", ["cat-file", "-e", `${UPSTREAM_COMMIT}^{commit}`], {
+      cwd: repository,
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("server sources match the upstream runtime AST", async (t) => {
+  if (!upstreamAvailable()) {
+    t.skip("上游 git 仓库不可用（设置 WEB_ASSIST_UPSTREAM_REPO 后可运行）");
+    return;
+  }
   const report = await auditUpstreamServerParity();
 
   assert.equal(report.verified.length, 22);

@@ -292,7 +292,7 @@ export async function auditUpstreamServerParity({ root = rootDirectory, ledger }
       ? upstreamGitPath(descriptor.path)
       : path.relative(upstreamRoot, upstreamPath);
     if (relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
-      throw new Error(`${key} upstream path is outside ../web-assist-server`);
+      throw new Error(`${key} upstream path is outside the upstream repository`);
     }
     const localPath = path.join(root, "apps/server", relativePath);
     const [upstreamSource, localSource] = await Promise.all([
@@ -391,10 +391,7 @@ async function updateLedger(report) {
         "apps/server",
         descriptor.path.startsWith("git:")
           ? upstreamGitPath(descriptor.path)
-          : path.relative(
-              path.resolve(rootDirectory, "../web-assist-server"),
-              path.resolve(rootDirectory, descriptor.path),
-            ),
+          : path.relative(await upstreamRepository(rootDirectory), path.resolve(rootDirectory, descriptor.path)),
       ),
     );
     region.status = "native-upgrade-verified";

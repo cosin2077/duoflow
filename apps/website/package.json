@@ -24,5 +24,6 @@
   },
   "dependencies": {
     "@web-assist/brand": "workspace:*"
-  }
+  },
+  "license": "MIT"
 }

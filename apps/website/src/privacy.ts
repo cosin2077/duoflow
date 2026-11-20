@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Locale } from "./html.ts";
-import { footer, header } from "./html.ts";
+import { footer, header, SITE_CONTACT } from "./html.ts";
 
 export function privacy(locale: Locale): string {
   const en = locale === "en";
@@ -69,7 +69,7 @@ export function privacy(locale: Locale): string {
         [
           "contact",
           "Contact",
-          '<p>For privacy questions or requests, contact <a href="mailto:swiftmatrixo2@example.test">swiftmatrixo2@example.test</a>. See also our <a href="/tos/">Terms of Service</a>.</p>',
+          `<p>For privacy questions or requests, contact <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>. See also our <a href="/tos/">Terms of Service</a>.</p>`,
         ],
       ]
     : [
@@ -136,7 +136,7 @@ export function privacy(locale: Locale): string {
         [
           "contact",
           "联系我们",
-          '<p>隐私问题或相关请求，请联系 <a href="mailto:swiftmatrixo2@example.test">swiftmatrixo2@example.test</a>。另请参阅 <a href="/tos/">服务条款（英文）</a>。</p>',
+          `<p>隐私问题或相关请求，请联系 <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>。另请参阅 <a href="/tos/">服务条款（英文）</a>。</p>`,
         ],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");
