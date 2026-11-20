@@ -149,7 +149,8 @@ describe("committed upstream Markdown behavior", () => {
     expect(sources).not.toContain(vector);
   });
   it("turns a literal table break tag into a line break and leaves other HTML as text", () => {
-    const text = "| 策略 |\n| --- |\n| ① 强缓存<br>Caching Headers |\n| <script>alert(1)</script> |";
+    const text =
+      "| 策略 |\n| --- |\n| ① 强缓存<br>Caching Headers |\n| <script>alert(1)</script> |";
     const node = document.createElement("div");
     node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
     expect(node.querySelector("td br")).not.toBeNull();

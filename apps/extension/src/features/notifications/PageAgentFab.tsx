@@ -1,4 +1,4 @@
-import { PRODUCT_NAME, openProduct } from "@web-assist/brand";
+import { openProduct, PRODUCT_NAME } from "@web-assist/brand";
 import { Settings2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { clampLauncher, type LauncherPosition, snapLauncher } from "../chat/panel-geometry";

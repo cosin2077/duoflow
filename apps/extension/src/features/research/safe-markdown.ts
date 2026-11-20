@@ -8,11 +8,7 @@ import ReactMarkdown, {
 } from "react-markdown";
 
 import remarkGfm from "remark-gfm";
-import {
-  MarkdownTable,
-  MarkdownTableCell,
-  MarkdownTableHeader,
-} from "../chat/markdown-components";
+import { MarkdownTable, MarkdownTableCell, MarkdownTableHeader } from "../chat/markdown-components";
 import { prepareMarkdownTables } from "../chat/markdown-tables";
 
 const safeUrlTransform: UrlTransform = (url, key, node) => {

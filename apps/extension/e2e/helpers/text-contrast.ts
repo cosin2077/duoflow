@@ -25,11 +25,12 @@ export async function textContrast(target: Locator) {
     context.fillStyle = color;
     context.fillRect(0, 0, 1, 1);
     const foreground = [...context.getImageData(0, 0, 1, 1).data];
+    const weights = [0.2126, 0.7152, 0.0722];
     const luminance = (rgb: number[]) =>
       rgb.slice(0, 3).reduce((sum, channel, index) => {
         const value = channel / 255;
         const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
+        return sum + linear * (weights[index] ?? 0);
       }, 0);
     const bg = luminance(background);
     const fg = luminance(foreground);

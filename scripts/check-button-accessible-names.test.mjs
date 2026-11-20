@@ -51,8 +51,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // R2 settings redesign removes two SidePanelSettingsLayout buttons (-2); ChatShell adds the one-shot research menu item (+1), net -1 (379 -> 378).
     // Research composer/menu/queue-edit toggles removed (-3); behavior is delegated to skills/model.
     // Shared settings help trigger replaces layout-expanding explanations (+1).
-    376,
-    "Expected exactly 376 buttons across src and entrypoints",
+    // 0.90.0 removes the entire Apps runtime (AppsView + connect/Drive UI) (-10); 366 now.
+    366,
+    "Expected exactly 366 buttons across src and entrypoints",
   );
 });
 

@@ -6,6 +6,13 @@ import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
 const shots = resolve("../../docs/reviews/r6-ui");
 
+/** Locator bounding box, failing loudly instead of asserting non-null. */
+async function box(locator: import("@playwright/test").Locator) {
+  const rect = await locator.boundingBox();
+  if (!rect) throw new Error("element has no bounding box");
+  return rect;
+}
+
 // Read through the already-open panel. The general harness readers open options/extra
 // panels, which changes the active tab and therefore the real side-panel execution target.
 async function runStatuses(page: Page) {
@@ -94,11 +101,15 @@ for (const { width, dark } of [
     await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
     await input.press("ArrowDown");
     await expect(options.nth(3)).toHaveAttribute("aria-selected", "true");
-    const geometry = await options.first().evaluate((row) => ({
-      height: row.getBoundingClientRect().height,
-      border: getComputedStyle(row).borderBottomWidth,
-      mono: getComputedStyle(row.querySelector(".wa-slash-name")!).fontFamily,
-    }));
+    const geometry = await options.first().evaluate((row) => {
+      const name = row.querySelector(".wa-slash-name");
+      if (!name) throw new Error("missing .wa-slash-name");
+      return {
+        height: row.getBoundingClientRect().height,
+        border: getComputedStyle(row).borderBottomWidth,
+        mono: getComputedStyle(name).fontFamily,
+      };
+    });
     expect(geometry.border).toBe("0px");
     expect(geometry.mono).toContain("mono");
     if (width !== 320) expect(geometry.height).toBe(32);
@@ -111,13 +122,15 @@ for (const { width, dark } of [
     await expect(panel.locator(".wa-composer-ghost .rest")).toHaveText("mpact");
     const ghost = await input.evaluate((textarea) => {
       const root = textarea.getRootNode() as Document | ShadowRoot;
-      const layer = root.querySelector(".wa-composer-ghost")!;
-      const spacer = layer.querySelector(".spacer")!;
-      const rest = layer.querySelector(".rest")!;
+      const layer = root.querySelector(".wa-composer-ghost");
+      const spacer = layer?.querySelector(".spacer");
+      const rest = layer?.querySelector(".rest");
+      if (!layer || !spacer || !rest) throw new Error("ghost layer is incomplete");
       const style = getComputedStyle(textarea);
       const canvas = document.createElement("canvas");
       canvas.lang = textarea.ownerDocument.documentElement.lang;
-      const context = canvas.getContext("2d")!;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("2d context unavailable");
       Reflect.set(context, "lang", canvas.lang);
       context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       context.letterSpacing = style.letterSpacing;
@@ -153,18 +166,21 @@ for (const { width, dark } of [
     if (dark) {
       expect(ghost.restColor).toBe("rgb(124, 129, 150)");
       const contrast = await panel.locator(".wa-slash").evaluate((menu) => {
+        const weights = [0.2126, 0.7152, 0.0722];
         const luminance = (color: string) =>
           (color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((sum, channel, i) => {
             const value = Number(channel) / 255;
             return (
               sum +
               (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4) *
-                [0.2126, 0.7152, 0.0722][i]!
+                (weights[i] ?? 0)
             );
           }, 0);
         const bg = luminance(getComputedStyle(menu).backgroundColor);
         return [".wa-slash-name", ".wa-slash-description"].map((selector) => {
-          const fg = luminance(getComputedStyle(menu.querySelector(selector)!).color);
+          const target = menu.querySelector(selector);
+          if (!target) throw new Error(`missing ${selector}`);
+          const fg = luminance(getComputedStyle(target).color);
           return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
         });
       });
@@ -211,20 +227,26 @@ for (const { width, dark } of [
     await input.fill("/");
     await expect(panel.locator(".wa-slash-count")).toHaveText("12 个命令");
     await input.fill("/stop");
-    const height = (await panel.locator(".wa-composer-card").boundingBox())!.height;
+    const height = (await box(panel.locator(".wa-composer-card"))).height;
     await input.press("Enter");
     const bar = panel.getByRole("alertdialog", { name: "停止当前任务？" });
     await expect(bar).toBeVisible();
     await expect(input).toHaveAttribute("readonly");
-    expect((await panel.locator(".wa-composer-card").boundingBox())!.height).toBe(height);
+    expect((await box(panel.locator(".wa-composer-card"))).height).toBe(height);
     await expect(bar.getByRole("button", { name: "确认停止" })).toBeFocused();
     const layout = await bar.evaluate((node) => {
-      const text = node.querySelector(".wa-stop-confirm-text")!.getBoundingClientRect();
-      const actions = node.querySelector(".wa-stop-confirm-actions")!.getBoundingClientRect();
-      return { secondRow: actions.top >= text.bottom, width: node.getBoundingClientRect().width };
+      const text = node.querySelector(".wa-stop-confirm-text");
+      const actions = node.querySelector(".wa-stop-confirm-actions");
+      if (!text || !actions) throw new Error("stop confirm is incomplete");
+      const textRect = text.getBoundingClientRect();
+      const actionsRect = actions.getBoundingClientRect();
+      return {
+        secondRow: actionsRect.top >= textRect.bottom,
+        width: node.getBoundingClientRect().width,
+      };
     });
     expect(layout.secondRow).toBe(width !== 600);
-    expect(layout.width).toBe((await panel.locator(".wa-composer-card").boundingBox())!.width);
+    expect(layout.width).toBe((await box(panel.locator(".wa-composer-card"))).width);
     await screenshot(panel, `${prefix}-stop`);
     await bar.getByRole("button", { name: "继续运行" }).click();
     await expect(input).toHaveValue("/stop");

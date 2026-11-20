@@ -31,11 +31,11 @@ import {
   type RemoteClientIdStorage,
   type RemoteControlClientOptions,
 } from "./client";
-import { RemoteControlWsClient } from "./ws-client";
 import { RemoteTaskExecutor } from "./executor";
 import { PreparedRemoteTargetStore, type PreparedRunOwnership } from "./prepared-targets";
 import { recoverRemoteControlState, reportRecoveredRunTerminal } from "./recovery";
 import { executeRemoteAgentRun } from "./run-execution";
+import { RemoteControlWsClient } from "./ws-client";
 
 type RemoteTerminalType = "completed" | "failed" | "cancelled";
 
@@ -919,8 +919,9 @@ export class RemoteControlCoordinator {
     if (!parsed.success) return "";
     const repository = this.options.createConversationRepository(this.options.database);
     const aggregate = await repository.get(parsed.data);
-    const messages = (aggregate as { messages?: Array<{ role?: string; content?: string }> } | undefined)
-      ?.messages;
+    const messages = (
+      aggregate as { messages?: Array<{ role?: string; content?: string }> } | undefined
+    )?.messages;
     if (!Array.isArray(messages)) return "";
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const msg = messages[i];

@@ -397,7 +397,10 @@ export const RemoteWsClientMessageSchema = z.discriminatedUnion("type", [
       taskId: RemoteIdSchema,
       executionToken: z.string().min(1).max(512),
       kind: z.enum(["text", "tool", "status"]),
-      text: z.string().max(16 * 1024).optional(),
+      text: z
+        .string()
+        .max(16 * 1024)
+        .optional(),
       detail: z.record(z.string(), z.unknown()).optional(),
     })
     .strict(),

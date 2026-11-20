@@ -54,11 +54,7 @@ function fenceLanguage(className: string | undefined): string {
   return match?.[1] ?? "";
 }
 
-function MarkdownCodeBlock({
-  children,
-  className,
-  ...props
-}: ComponentProps<"pre"> & ExtraProps) {
+function MarkdownCodeBlock({ children, className, ...props }: ComponentProps<"pre"> & ExtraProps) {
   const host = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
   const language = Children.toArray(children).reduce((found, node) => {

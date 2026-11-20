@@ -124,7 +124,8 @@ function ReferenceHeaderContent({
           <img src={webAssistLogoUrl()} alt="" width={32} height={32} draggable={false} />
         </span>
         <span className="wa-opt-title">
-          {PRODUCT_NAME}<span className="wa-opt-title-suffix"> 设置中心</span>
+          {PRODUCT_NAME}
+          <span className="wa-opt-title-suffix"> 设置中心</span>
         </span>
         <span className="wa-opt-version-pill">Options v{version}</span>
       </div>

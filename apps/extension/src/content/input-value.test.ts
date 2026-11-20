@@ -11,7 +11,9 @@ describe("formatConstrainedInput", () => {
 
   it("normalizes date, month, week, number, and color values", () => {
     expect(formatConstrainedInput("date", "11/15/2026")).toBe("2026-11-15");
-    expect(formatConstrainedInput("datetime-local", "2026-11-15 19:30:00")).toBe("2026-11-15T19:30");
+    expect(formatConstrainedInput("datetime-local", "2026-11-15 19:30:00")).toBe(
+      "2026-11-15T19:30",
+    );
     expect(formatConstrainedInput("month", "2026-11-15")).toBe("2026-11");
     expect(formatConstrainedInput("week", "2026-W3")).toBe("2026-W03");
     expect(formatConstrainedInput("number", "1,250.5", { step: "0.1" })).toBe("1250.5");

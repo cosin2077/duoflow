@@ -56,13 +56,11 @@ async function assertQueueContrast(page: Page) {
       context.fillRect(0, 0, 1, 1);
       return [...context.getImageData(0, 0, 1, 1).data];
     };
+    const weights = [0.2126, 0.7152, 0.0722];
     const luminance = (rgb: number[]) =>
       rgb.slice(0, 3).reduce((sum, c, i) => {
         const v = c / 255;
-        return (
-          sum +
-          (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]!
-        );
+        return sum + (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * (weights[i] ?? 0);
       }, 0);
     return [
       // R11 side panel renders its queue/steer segmented control as .wa-r11-queue-mode;

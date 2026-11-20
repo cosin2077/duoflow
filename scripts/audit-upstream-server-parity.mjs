@@ -391,7 +391,10 @@ async function updateLedger(report) {
         "apps/server",
         descriptor.path.startsWith("git:")
           ? upstreamGitPath(descriptor.path)
-          : path.relative(await upstreamRepository(rootDirectory), path.resolve(rootDirectory, descriptor.path)),
+          : path.relative(
+              await upstreamRepository(rootDirectory),
+              path.resolve(rootDirectory, descriptor.path),
+            ),
       ),
     );
     region.status = "native-upgrade-verified";

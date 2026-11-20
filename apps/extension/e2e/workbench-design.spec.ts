@@ -71,9 +71,7 @@ test("workbench follows the reference layout and keeps its controls reachable", 
     if (!box || !shellBox || !footerBox) throw new Error("workbench geometry unavailable");
     expect(box.x).toBeGreaterThanOrEqual(shellBox.x - 1);
     expect(box.x + box.width).toBeLessThanOrEqual(shellBox.x + shellBox.width + 1);
-    expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(
-      shellBox.y + shellBox.height + 1,
-    );
+    expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(shellBox.y + shellBox.height + 1);
     await expect(workbench.getByRole("button", { name: "管理执行轨迹" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`workbench-${width}x${height}.png`) });
   }

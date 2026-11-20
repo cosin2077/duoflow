@@ -29,6 +29,15 @@ describe("page-provided tool bridge", () => {
   let registrationBridge: PageSiteToolRegistrationBridge | undefined;
   let frame: HTMLIFrameElement;
   let target: Window;
+  // 测试依赖这些注入对象必须存在；用显式断言取代 `!`，缺失时立刻失败而不是静默变成 undefined。
+  const agent = () => {
+    if (!target.webAssistAgent) throw new Error("webAssistAgent is unavailable");
+    return target.webAssistAgent;
+  };
+  const bridge = () => {
+    if (!target.webAssistBridge) throw new Error("webAssistBridge is unavailable");
+    return target.webAssistBridge;
+  };
   const manifest = {
     dom: "read" as const,
     connectOrigins: [] as string[],
@@ -123,7 +132,7 @@ describe("page-provided tool bridge", () => {
   it("lists and executes a page function while retaining its closure context", async () => {
     dispose = installPageToolApi(target).dispose;
     const registered = await registerWithApproval(() =>
-      target.webAssistAgent!.registerTools({
+      agent().registerTools({
         context: { prefix: "doc" },
         tools: [
           {
@@ -165,10 +174,11 @@ describe("page-provided tool bridge", () => {
 
   it("exposes the upstream 0.62 webAssistBridge registration contract", async () => {
     dispose = installPageToolApi(target).dispose;
-    const bridge = target.webAssistBridge;
-    expect(bridge?.version).toBe(WEB_ASSIST_VERSION);
+    const pageBridge = target.webAssistBridge;
+    expect(pageBridge?.version).toBe(WEB_ASSIST_VERSION);
+    if (!pageBridge) throw new Error("webAssistBridge is unavailable");
     const result = await registerWithApproval(() =>
-      bridge!.registerTools({
+      pageBridge.registerTools({
         tools: [
           {
             name: "upstream_compat_tool",
@@ -238,7 +248,7 @@ describe("page-provided tool bridge", () => {
     dispose = installPageToolApi(target).dispose;
     target.document.title = "target-document";
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "target_realm_title",
@@ -266,7 +276,7 @@ describe("page-provided tool bridge", () => {
   it("defers string implementation factories until the first tool execution", async () => {
     dispose = installPageToolApi(target).dispose;
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "deferred_page_tool_factory",
@@ -311,7 +321,7 @@ describe("page-provided tool bridge", () => {
       .spyOn(target, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ source: "allowed" })));
     await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "use_page_helpers",
@@ -398,7 +408,7 @@ describe("page-provided tool bridge", () => {
   it("passes registration and invocation contexts to string implementations", async () => {
     dispose = installPageToolApi(target).dispose;
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         context: { prefix: "site-context" },
         tools: [
           {
@@ -425,7 +435,7 @@ describe("page-provided tool bridge", () => {
     dispose = installPageToolApi(target).dispose;
     const registrationContext = { prefix: "site-context" };
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         context: registrationContext,
         tools: [
           {
@@ -472,7 +482,7 @@ describe("page-provided tool bridge", () => {
   it("reuses idle string implementations and isolates concurrent closure state", async () => {
     dispose = installPageToolApi(target).dispose;
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "count_page_tool_calls",
@@ -525,7 +535,7 @@ describe("page-provided tool bridge", () => {
   it("executes privileged and persistent registrations only after extension approval", async () => {
     dispose = installPageToolApi(target).dispose;
     const result = await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         persist: true,
         tools: [
           {
@@ -554,7 +564,7 @@ describe("page-provided tool bridge", () => {
     dispose = installPageToolApi(target).dispose;
     let executionSignal: AbortSignal | undefined;
     await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "wait_for_page",
@@ -587,7 +597,7 @@ describe("page-provided tool bridge", () => {
   it("detaches the abort listener when a call times out", async () => {
     dispose = installPageToolApi(target).dispose;
     await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "never_responds",
@@ -620,7 +630,7 @@ describe("page-provided tool bridge", () => {
       });
     });
     await registerWithApproval(() =>
-      target.webAssistBridge!.registerTools({
+      bridge().registerTools({
         tools: [
           {
             name: "fetch_until_cancelled",
@@ -646,9 +656,9 @@ describe("page-provided tool bridge", () => {
 
   it("does not allow a page registration to silently replace another tool", async () => {
     dispose = installPageToolApi(target).dispose;
-    const api = target.webAssistAgent;
+    const api = agent();
     await registerWithApproval(() =>
-      api!.registerTools({
+      api.registerTools({
         tools: [
           {
             name: "site_action",
@@ -663,7 +673,7 @@ describe("page-provided tool bridge", () => {
 
     expect(
       await registerWithApproval(() =>
-        api!.registerTools({
+        api.registerTools({
           tools: [
             {
               name: "site_action",
