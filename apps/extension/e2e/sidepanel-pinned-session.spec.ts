@@ -1,8 +1,7 @@
 import { type AgentRun, ConversationDraftSchema } from "@web-assist/contracts";
 import { expect, test, trustedRpc } from "./fixtures/extension";
-import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
-test("super compaction updates the visible transcript in both chat surfaces", async ({
+test("super compaction updates the visible transcript in side panel and wide read-only tab", async ({
   extension,
   providerServer,
 }) => {
@@ -14,31 +13,38 @@ test("super compaction updates the visible transcript in both chat surfaces", as
     String(messages[0]?.content).startsWith("你是对话摘要助手")
       ? { content: "摘要：已核对页面字段与表单逻辑；下一步是验证输入。" }
       : { content: `旧回复。${"已核对页面字段、有效值和表单校验。".repeat(250)}` };
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
+
+  const side = await extension.openExtensionPage("sidepanel.html");
+  await side.setViewportSize({ width: 380, height: 760 });
+  const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
   for (const [index, prompt] of ["压缩前的第一条", "压缩前的第二条"].entries()) {
     await expect(input).toHaveValue("");
     await input.fill(prompt);
     await expect(input).toHaveValue(prompt);
     await input.press("Enter");
     await expect(
-      page.getByTestId("message-scroll-boundary").getByText(prompt, { exact: true }),
+      side.getByTestId("message-scroll-boundary").getByText(prompt, { exact: true }),
     ).toBeVisible();
-    await expect(page.locator(".wa-message-assistant .wa-message-content")).toHaveCount(index + 1);
-    await expect(page.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+    await expect(side.locator(".wa-message-assistant .wa-message-content")).toHaveCount(index + 1);
+    await expect(side.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
       timeout: 30_000,
     });
   }
-  const side = await extension.openExtensionPage("sidepanel.html");
-  await side.setViewportSize({ width: 360, height: 760 });
-  await expect(side.getByText("压缩前的第二条", { exact: true })).toBeVisible();
+
+  const runs = (await trustedRpc(side, "run.list", {})) as AgentRun[];
+  const run = runs.find((entry) => entry.target?.url === page.url());
+  if (!run) throw new Error("Missing run for super compaction");
+
   await input.fill("/super-compact");
   await input.press("Enter");
-  for (const surface of [page, side]) {
-    await expect(surface.locator(".wa-context-summary-card")).toHaveCount(1);
-    await expect(surface.getByText("压缩前的第一条", { exact: true })).toHaveCount(0);
-    await expect(surface.getByText("压缩前的第二条", { exact: true })).toHaveCount(0);
-  }
+  await expect(side.locator(".wa-context-summary-card")).toHaveCount(1);
+  await expect(side.getByText("压缩前的第一条", { exact: true })).toHaveCount(0);
+  await expect(side.getByText("压缩前的第二条", { exact: true })).toHaveCount(0);
+
+  const wide = await extension.context.newPage();
+  await wide.goto(`chrome-extension://${extension.id}/sidepanel.html?mode=tab&runId=${run.id}`);
+  await expect(wide.locator(".wa-context-summary-card")).toHaveCount(1);
+  await expect(wide.getByText("压缩前的第一条", { exact: true })).toHaveCount(0);
 });
 
 test("browsing keeps the chat and sending or starting a new chat uses the active page", async ({
@@ -48,7 +54,6 @@ test("browsing keeps the chat and sending or starting a new chat uses the active
   await extension.configureProvider(providerServer.primaryUrl);
   const firstPage = extension.page;
   await firstPage.goto(`${providerServer.primaryUrl}/basic`);
-  await isolateSidepanelEditorPort(firstPage);
   providerServer.agentResponder = ({ prompt }) => ({ content: `收到：${prompt}` });
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.setViewportSize({ width: 360, height: 760 });
@@ -139,20 +144,33 @@ test("side panel searches all saved tabs and continues closed-tab history from t
     sent.push(prompt);
     return { content: `收到：${prompt}` };
   };
-  for (const [page, url, prompt] of [
-    [first, `${providerServer.primaryUrl}/basic`, longTitle],
-    [second, `${providerServer.secondaryUrl}/next`, "另一个域名的会话"],
-  ] as const) {
-    await page.bringToFront();
-    await page.goto(url);
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
-    await input.fill(prompt);
-    await input.press("Enter");
-    await expect(page.getByText(`收到：${prompt}`, { exact: true })).toBeVisible();
-  }
-  await isolateSidepanelEditorPort(first);
+
+  await first.goto(`${providerServer.primaryUrl}/basic`);
   const side = await extension.openExtensionPage("sidepanel.html");
+  await side.setViewportSize({ width: 320, height: 620 });
+  const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
+  const target = side.getByRole("button", { name: "回到该页" });
+
+  await first.bringToFront();
+  await expect(target).toContainText("E2E Basic");
+  await input.fill(longTitle);
+  await input.press("Enter");
+  await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
+  await expect(side.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+    timeout: 30_000,
+  });
+
+  await second.goto(`${providerServer.secondaryUrl}/next`);
+  await second.bringToFront();
+  await expect(target).toContainText("E2E Next");
+  await side.getByRole("button", { name: "新建会话" }).click();
+  await input.fill("另一个域名的会话");
+  await input.press("Enter");
+  await expect(side.getByText("收到：另一个域名的会话", { exact: true })).toBeVisible();
+  await expect(side.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+    timeout: 30_000,
+  });
+
   const runs = (await trustedRpc(side, "run.list", {})) as AgentRun[];
   for (const [page, title] of [
     [first, longTitle],
@@ -162,7 +180,7 @@ test("side panel searches all saved tabs and continues closed-tab history from t
     if (!run) throw new Error("Missing saved conversation");
     await trustedRpc(side, "agent.history.rename", { runId: run.id, title });
   }
-  await side.setViewportSize({ width: 320, height: 620 });
+
   await first.close();
   await second.bringToFront();
 
@@ -188,7 +206,6 @@ test("side panel searches all saved tabs and continues closed-tab history from t
   await expect(history.getByRole("menuitem", { name: /切换到/u })).toHaveCount(1);
   await old.click();
   await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
-  const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
   await input.fill("从历史继续");
   const sentBeforeContinuation = sent.length;
   await input.press("Enter");

@@ -11,20 +11,32 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { resolveUserPasswordTarget } from "../../content/password-target";
 import { createChromeRpcClient, RpcClientError } from "../../platform/messaging/client";
+import {
+  executeProtectedFieldFill,
+  fillProtectedFieldsInTab,
+  type ProtectedFieldFillEntry,
+} from "../../platform/protected-fill";
 import { ProtectedPasswordField } from "./ProtectedPasswordField";
 
 export type UserInputChange = (snapshot: AgentSessionSnapshot) => void;
-/**
- * Passwords are written into the target page input from this very document, so the card can only
- * fill them when it is hosted by that page. In the side panel (and any other extension page)
- * `location.href` is always `chrome-extension://…` and can never equal the target URL, so the
- * field would render, accept typing, and then fail every single submit.
- */
-function passwordFillUnavailable(): boolean {
+function isExtensionSurface(): boolean {
   return location.protocol === "chrome-extension:";
 }
+function canDirectFillFromExtension(request: UserInputRequest): boolean {
+  return (
+    isExtensionSurface() &&
+    request.target?.tabId !== undefined &&
+    Boolean(request.target.url) &&
+    Boolean(request.target.documentId) &&
+    typeof chrome !== "undefined" &&
+    typeof chrome.tabs?.sendMessage === "function"
+  );
+}
+function passwordFillUnavailable(request: UserInputRequest): boolean {
+  return isExtensionSurface() && !canDirectFillFromExtension(request);
+}
 const PASSWORD_SURFACE_UNAVAILABLE =
-  "当前界面无法填写密码：密码只写入目标网页本身，请回到该网页、在页面面板中完成这次填写（侧栏顶部「在页面继续」）。";
+  "当前无法直接连接目标网页完成密码填写，请确认目标网页仍处于打开状态后重试。";
 function targetForPassword(request: UserInputRequest, field: UserInputField): HTMLInputElement {
   if (!request.target?.url || location.href !== request.target.url || !field.target)
     throw new Error("密码目标页面已变化，请重新提问");
@@ -125,7 +137,8 @@ export function UserInputCard({
   }, [request]);
   const pending = request.status === "pending",
     filling = request.status === "filling",
-    passwordBlocked = passwordFillUnavailable();
+    remoteProtectedFill = canDirectFillFromExtension(request),
+    passwordBlocked = passwordFillUnavailable(request);
   const card = "tabs" in request.spec ? request.spec : undefined;
   const active = card?.tabs.find((t) => t.id === request.activeTab);
   const content = request.contents[request.activeTab] ?? active?.content ?? card?.content ?? "";
@@ -193,66 +206,65 @@ export function UserInputCard({
     setBusy(true);
     setErrors({});
     const secrets = new Map<string, { value: string; target: HTMLInputElement }>();
+    const remoteSecrets: ProtectedFieldFillEntry[] = [];
     let current = latest.current;
     try {
       await draftQueue.current;
       current = latest.current;
+      const useRemoteFill = canDirectFillFromExtension(current);
       for (const field of request.spec.fields.filter((f) => f.type === "password")) {
         const input = passwordInputs.current.get(field.id);
         const value = input instanceof HTMLInputElement ? input.value : "";
         const required = filling ? request.passwordStatus[field.id]?.provided : field.required;
         if (!value) {
-          // Naming the surface here keeps "you cannot fill this here" apart from "the page
-          // changed": blaming the page for a missing input would send the user nowhere.
           if (required)
             throw new Error(
-              passwordBlocked ? PASSWORD_SURFACE_UNAVAILABLE : `请填写${field.label}`,
+              passwordFillUnavailable(current)
+                ? PASSWORD_SURFACE_UNAVAILABLE
+                : `请填写${field.label}`,
             );
           continue;
         }
         if (value.length > (field.maxLength ?? 4096)) throw new Error(`${field.label}超过长度限制`);
-        const target = targetForPassword(request, field);
-        if ([...secrets.values()].some((s) => s.target === target))
-          throw new Error("多个密码字段不能填写同一目标");
-        secrets.set(field.id, { value, target });
+        if (useRemoteFill) {
+          if (!field.target?.selector || !current.target?.url) {
+            throw new Error("密码目标页面已变化，请重新提问");
+          }
+          remoteSecrets.push({ fieldId: field.id, selector: field.target.selector, value });
+        } else {
+          const target = targetForPassword(request, field);
+          if ([...secrets.values()].some((s) => s.target === target))
+            throw new Error("多个密码字段不能填写同一目标");
+          secrets.set(field.id, { value, target });
+        }
       }
+      const providedIds = useRemoteFill
+        ? remoteSecrets.map((entry) => entry.fieldId)
+        : [...secrets.keys()];
       current = await send({
         type: "submit",
         values: checked.values,
-        provided: [...secrets.keys()],
+        provided: providedIds,
         ...(actionId ? { actionId } : {}),
       });
       if (current.status === "filling") {
-        for (const [fieldId, secret] of secrets) {
-          const field = current.spec.fields.find((f) => f.id === fieldId);
-          if (!field || targetForPassword(current, field) !== secret.target)
-            throw new Error("密码目标在提交期间发生变化");
+        if (useRemoteFill) {
+          if (!current.target) throw new Error("密码目标页面已变化，请重新提问");
+          const filled = await fillProtectedFieldsInTab(current.target, remoteSecrets);
+          await send({ type: "filled", filled }, current);
+        } else {
+          const entries: ProtectedFieldFillEntry[] = [];
+          for (const [fieldId, secret] of secrets) {
+            const field = current.spec.fields.find((f) => f.id === fieldId);
+            if (!field?.target?.selector || targetForPassword(current, field) !== secret.target)
+              throw new Error("密码目标在提交期间发生变化");
+            entries.push({ fieldId, selector: field.target.selector, value: secret.value });
+          }
+          const result = executeProtectedFieldFill(document, current.target?.url ?? "", entries);
+          for (const item of entries) item.value = "";
+          if (!result.ok) throw new Error(result.error);
+          await send({ type: "filled", filled: result.filled }, current);
         }
-        for (const [fieldId, secret] of secrets) {
-          const field = current.spec.fields.find((f) => f.id === fieldId);
-          if (!field || targetForPassword(current, field) !== secret.target)
-            throw new Error("密码目标在填写前发生变化");
-          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-          if (!setter) throw new Error("密码填写不可用");
-          setter.call(secret.target, secret.value);
-          secret.target.dispatchEvent(new Event("input", { bubbles: true }));
-          secret.target.dispatchEvent(new Event("change", { bubbles: true }));
-          if (
-            targetForPassword(current, field) !== secret.target ||
-            secret.target.value !== secret.value
-          )
-            throw new Error("密码目标在填写期间发生变化");
-        }
-        for (const [fieldId, secret] of secrets) {
-          const field = current.spec.fields.find((f) => f.id === fieldId);
-          if (
-            !field ||
-            targetForPassword(current, field) !== secret.target ||
-            secret.target.value !== secret.value
-          )
-            throw new Error("密码目标在最终确认前发生变化");
-        }
-        await send({ type: "filled", filled: [...secrets.keys()] }, current);
       }
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "提交失败，请重试" });
@@ -267,6 +279,8 @@ export function UserInputCard({
       }
     } finally {
       secrets.clear();
+      for (const item of remoteSecrets) item.value = "";
+      remoteSecrets.length = 0;
       passwordInputs.current.forEach((input) => {
         input.value = "";
       });
@@ -537,9 +551,34 @@ export function UserInputCard({
                           }}
                         />
                         <small>
-                          仅本地填写 {new URL(request.target?.url ?? "about:blank").origin} ·{" "}
-                          {field.target?.selector}
-                          ；原值不发给模型。
+                          仅直填目标网页 {new URL(request.target?.url ?? "about:blank").origin} ·{" "}
+                          {field.target?.selector}；不经过模型、不落盘保存。
+                          {remoteProtectedFill &&
+                          request.target?.tabId !== undefined &&
+                          typeof chrome !== "undefined" &&
+                          chrome.tabs?.update ? (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                className="wa-link-button"
+                                onClick={() => {
+                                  const target = request.target;
+                                  if (!target) return;
+                                  if (target.windowId !== undefined && chrome.windows?.update) {
+                                    void chrome.windows
+                                      .update(target.windowId, { focused: true })
+                                      .catch(() => undefined);
+                                  }
+                                  void chrome.tabs
+                                    .update(target.tabId, { active: true })
+                                    .catch(() => undefined);
+                                }}
+                              >
+                                去目标页填写
+                              </button>
+                            </>
+                          ) : null}
                         </small>
                       </>
                     )

@@ -19,6 +19,8 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   miniHudOpen: true,
   starterTemplates: true,
   extensionEnabled: true,
+  fabEnabled: true,
+  attachActivePageByDefault: true,
   settingsDensity: true,
   desktopNotifications: true,
   skipSettingsCloseConfirmation: true,
@@ -65,6 +67,10 @@ const PublicAgentPatchSchema = z
     miniHudOpen: PublicAgentSettingsSchema.shape.miniHudOpen.unwrap().optional(),
     starterTemplates: PublicAgentSettingsSchema.shape.starterTemplates.unwrap().optional(),
     extensionEnabled: PublicAgentSettingsSchema.shape.extensionEnabled.unwrap().optional(),
+    fabEnabled: PublicAgentSettingsSchema.shape.fabEnabled.unwrap().optional(),
+    attachActivePageByDefault: PublicAgentSettingsSchema.shape.attachActivePageByDefault
+      .unwrap()
+      .optional(),
     settingsDensity: PublicAgentSettingsSchema.shape.settingsDensity.unwrap().optional(),
     desktopNotifications: PublicAgentSettingsSchema.shape.desktopNotifications.unwrap().optional(),
     skipSettingsCloseConfirmation: PublicAgentSettingsSchema.shape.skipSettingsCloseConfirmation
@@ -154,6 +160,8 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       miniHudOpen: settings.agent.miniHudOpen,
       starterTemplates: settings.agent.starterTemplates,
       extensionEnabled: settings.agent.extensionEnabled,
+      fabEnabled: settings.agent.fabEnabled,
+      attachActivePageByDefault: settings.agent.attachActivePageByDefault,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
       skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,

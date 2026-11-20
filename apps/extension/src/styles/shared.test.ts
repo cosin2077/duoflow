@@ -11,7 +11,7 @@ describe("shared extension surface styles", () => {
     const entries: Array<[string, string]> = [
       ["entrypoints/sidepanel/main.tsx", "../../src/styles/shared.css?inline"],
       ["entrypoints/options/main.tsx", "../../src/styles/shared.css?inline"],
-      ["src/app/PageAgentApp.tsx", "../styles/shared.css?inline"],
+      ["src/app/PageOverlayApp.tsx", "../styles/shared.css?inline"],
     ];
     for (const [entry, importPath] of entries) {
       expect(read(entry), entry).toContain(`"${importPath}"`);

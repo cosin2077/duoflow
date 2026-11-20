@@ -29,7 +29,17 @@ export type ShellCommandDetail =
     }
   | { type: "web-assist.shell.ask-selection"; selectionText: string }
   | { type: "web-assist.shell.translate-selection"; selectionText: string }
-  | { type: "web-assist.shell.highlight-selection"; selectionText: string };
+  | { type: "web-assist.shell.highlight-selection"; selectionText: string }
+  | {
+      type: "web-assist.shell.region-capture";
+      captureId: string;
+      conversationId?: ConversationId;
+    }
+  | {
+      type: "web-assist.shell.reveal-clip";
+      kind: "highlight" | "note" | "translation" | "explanation" | "conversation";
+      sourceId: string;
+    };
 
 type ShellCommandListener = (detail: ShellCommandDetail) => void;
 
@@ -100,6 +110,31 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
   if (type === "web-assist.shell.highlight-selection") {
     const selectionText = readText(value, "selectionText");
     return selectionText === undefined ? undefined : { type, selectionText };
+  }
+  if (type === "web-assist.shell.region-capture") {
+    const captureId = readText(value, "captureId");
+    if (captureId === undefined) return undefined;
+    const rawConversationId = readField(value, "conversationId");
+    if (rawConversationId === undefined) return { type, captureId };
+    const conversationId = ConversationIdSchema.safeParse(rawConversationId);
+    return conversationId.success
+      ? { type, captureId, conversationId: conversationId.data }
+      : undefined;
+  }
+  if (type === "web-assist.shell.reveal-clip") {
+    const sourceId = readText(value, "sourceId");
+    const kind = readField(value, "kind");
+    if (
+      sourceId === undefined ||
+      (kind !== "highlight" &&
+        kind !== "note" &&
+        kind !== "translation" &&
+        kind !== "explanation" &&
+        kind !== "conversation")
+    ) {
+      return undefined;
+    }
+    return { type, kind, sourceId };
   }
   return undefined;
 }

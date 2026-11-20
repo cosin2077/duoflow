@@ -25,7 +25,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
@@ -39,7 +38,6 @@ import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import type { ComposerContextReference } from "../chat/Composer";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
-import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
@@ -51,7 +49,6 @@ import {
 } from "../chat/session-snapshots";
 import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
-import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -188,6 +185,7 @@ const chromePanelReadiness = {
           : readiness.executionMode,
       runningSendMode: readiness.runningSendMode,
       historyDisplayMode: readiness.historyDisplayMode,
+      attachActivePageByDefault: readiness.attachActivePageByDefault,
       showUsageStats: readiness.showUsageStats,
       maxTurns: readiness.maxTurns,
       contextWindow: readiness.contextWindow,
@@ -248,6 +246,16 @@ function contextReferenceFromIntent(
       kind: "selection",
       label: `选中：${truncateLabel(context.text, 34)}`,
       text: context.text,
+      ...sourceFields,
+    };
+  }
+  if (context.kind === "translation_followup") {
+    const modeLabel = context.mode === "explanation" ? "解释" : "译文";
+    return {
+      id: intent.intentId,
+      kind: "selection",
+      label: `${modeLabel}续聊：${truncateLabel(context.selectedText, 28)}`,
+      text: `原文：${context.selectedText}\n\n${modeLabel}：${context.resultText}`,
       ...sourceFields,
     };
   }
@@ -365,6 +373,7 @@ export interface SidePanelChatProps {
   ttsSource?: SpeechPlaybackStarter;
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
+  onOpenClips?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
   extensionPaused?: boolean;
   onResumeExtension?: (() => void) | undefined;
@@ -376,6 +385,7 @@ export interface SidePanelChatProps {
       executionMode?: RunMode | undefined;
       runningSendMode?: "queue" | "steer";
       historyDisplayMode?: "context" | "full";
+      attachActivePageByDefault?: boolean;
       showUsageStats?: boolean;
       maxTurns?: number;
       contextWindow?: number;
@@ -383,8 +393,6 @@ export interface SidePanelChatProps {
   };
   readinessRevision?: number;
   onActivateChat?: () => void;
-  connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
-  handoffEnabled?: boolean | undefined;
   onToastReady?: ChatShellProps["onToastReady"];
 }
 
@@ -396,6 +404,7 @@ export function SidePanelChat({
   ttsSource,
   onOpenSettings,
   onOpenTasks,
+  onOpenClips,
   onOpenPageSource,
   extensionPaused,
   onResumeExtension,
@@ -403,14 +412,13 @@ export function SidePanelChat({
   readinessSource,
   readinessRevision,
   onActivateChat,
-  connectHandoff,
-  handoffEnabled,
   onToastReady,
 }: SidePanelChatProps) {
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
   const [attachCurrentPage, setAttachCurrentPage] = useState(true);
+  const attachCurrentPageManualRef = useRef(false);
   const [contextReferences, setContextReferences] = useState<ComposerContextReference[]>([]);
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const consumedComposeIntentIds = useRef(new Set<string>());
@@ -506,6 +514,12 @@ export function SidePanelChat({
           setInheritedExecutionMode(settings.executionMode);
           setRunningSendMode(settings.runningSendMode ?? "queue");
           setHistoryDisplayMode(settings.historyDisplayMode ?? "context");
+          if (
+            typeof settings.attachActivePageByDefault === "boolean" &&
+            !attachCurrentPageManualRef.current
+          ) {
+            setAttachCurrentPage(settings.attachActivePageByDefault);
+          }
           setShowUsageStats(settings.showUsageStats ?? false);
           setUsageLimits({
             maxTurns: settings.maxTurns ?? DEFAULT_USAGE_LIMITS.maxTurns,
@@ -1003,18 +1017,24 @@ export function SidePanelChat({
       const { intent } = request;
       if (!consumedComposeIntentIds.current.has(intent.intentId)) {
         consumedComposeIntentIds.current.add(intent.intentId);
-        const reference = contextReferenceFromIntent(intent);
-        setContextReferences((current) => {
-          const withoutDup = current.filter(
-            (item) =>
-              !(
-                item.kind === reference.kind &&
-                item.text === reference.text &&
-                item.url === reference.url
-              ),
-          );
-          return [...withoutDup, reference].slice(-MAX_CONTEXT_REFERENCES);
-        });
+        if (intent.context.kind === "artifact") {
+          void draftController
+            .addArtifactId(conversationRef.current, intent.context.artifactId)
+            .catch(() => setError("无法附带截图附件，请重试"));
+        } else {
+          const reference = contextReferenceFromIntent(intent);
+          setContextReferences((current) => {
+            const withoutDup = current.filter(
+              (item) =>
+                !(
+                  item.kind === reference.kind &&
+                  item.text === reference.text &&
+                  item.url === reference.url
+                ),
+            );
+            return [...withoutDup, reference].slice(-MAX_CONTEXT_REFERENCES);
+          });
+        }
       }
       setComposerFocusRequest((count) => count + 1);
       onActivateChat?.();
@@ -1131,6 +1151,7 @@ export function SidePanelChat({
   }, [
     agentSource,
     browsedTab,
+    draftController,
     hasChrome,
     historySource,
     onActivateChat,
@@ -1459,128 +1480,14 @@ export function SidePanelChat({
     scope: `${tab?.id ?? ""}:${conversationId ?? ""}`,
     start: ttsSource,
   });
-  const [startingHandoff, setStartingHandoff] = useState(false);
-  const handoff = useEditorHandoff({
-    surface: "sidepanel",
-    run: session?.run,
-    editing: activeView === "chat",
-    // Custom AgentSources opt in via a separate bridge instead of publishing
-    // their private/local run IDs into Chrome's conversation broker.
-    enabled: handoffEnabled ?? agentSource === undefined,
-    ...(connectHandoff ? { connect: connectHandoff } : {}),
-    drafts: draftController,
-    onError: setError,
-    transferredAway() {},
-    onReleased() {
-      // R7/P3: the page released the editor, so this surface types again without a handoff.
-      setStartingHandoff(false);
-    },
-    async prepareIncoming(conversation, revision, signal) {
-      const previousTab = targetRef.current;
-      let previousSession = sessionRef.current;
-      const previousDraft = draftIdRef.current;
-      const oldConversation = previousSession?.conversation.id ?? previousDraft;
-      const oldDraft =
-        oldConversation === conversation.conversationId &&
-        previousSession &&
-        !draftController.hasPendingChanges(oldConversation)
-          ? undefined
-          : await draftController.flush(oldConversation);
-      signal.throwIfAborted();
-      if (
-        !previousSession &&
-        oldDraft &&
-        (oldDraft.draft.text || oldDraft.draft.artifactIds.length) &&
-        source
-      )
-        previousSession = await source.create(oldConversation);
-      signal.throwIfAborted();
-      const incoming = await createChromeAgentSource(conversation.tabId).get(conversation.runId);
-      if (!incoming || incoming.conversation.id !== conversation.conversationId)
-        throw new Error("找不到要继续的会话");
-      const view = await draftController.load(conversation.conversationId);
-      if (view.draft.revision < revision) throw new Error("草稿尚未保存完成");
-      signal.throwIfAborted();
-      const nextTab = {
-        id: conversation.tabId,
-        windowId: conversation.windowId,
-        url: incoming.run.target?.url,
-        title: browsedTab?.id === conversation.tabId ? browsedTab.title : incoming.run.target?.url,
-      };
-      flushSync(() => {
-        sessionRef.current = previousSession;
-        switchTarget(nextTab);
-        setLoadRequest({ tabId: conversation.tabId, empty: true });
-        sessionRef.current = incoming;
-        setSession(incoming);
-        setDraftConversationId(conversation.conversationId);
-        onActivateChat?.();
-      });
-      return {
-        revision: view.draft.revision,
-        restore() {
-          if (sessionRef.current?.conversation.id !== conversation.conversationId) return;
-          flushSync(() => {
-            switchTarget(previousTab);
-            sessionRef.current = previousSession;
-            setSession(previousSession);
-            setDraftConversationId(previousDraft);
-            if (previousTab) setLoadRequest({ tabId: previousTab.id, empty: true });
-          });
-        },
-      };
-    },
-  });
   editorStatus.current = {
-    busy: handoff.busy || startingHandoff || changingTask,
-    readOnly: handoff.readOnly,
+    busy: changingTask,
+    readOnly: false,
   };
   useEffect(() => {
     if (browsedTab && !targetRef.current && !request) switchTarget(browsedTab);
   }, [browsedTab, request, switchTarget]);
 
-  // R7/P3: the follow card names the surface the user is looking at; the header action only
-  // exists on the owner and names where typing moves next. They must never share one label —
-  // a follower's only exit is the card.
-  const continueLabel = "在侧栏输入";
-  const transferLabel = "在页面输入";
-  const editorPage = session ? tab : browsedTab;
-  const continueElsewhere = () => {
-    const target = sessionRef.current ? targetRef.current : browsedTabRef.current;
-    if (!target?.url || editorStatus.current.busy || unavailablePageHint(target.url)) return;
-    const editorSource =
-      agentSource ?? (hasChrome ? createChromeAgentSource(target.id) : undefined);
-    if (!editorSource) return;
-    setStartingHandoff(true);
-    setError(undefined);
-    if (handoff.connectionLost || !handoff.connected) {
-      handoff.reconnect();
-    }
-    void (async () => {
-      const current = sessionRef.current ?? (await editorSource.create(conversationRef.current));
-      if (!sameTab(target, targetRef.current)) {
-        targetRef.current = target;
-        setTab(target);
-        setLoadRequest({ tabId: target.id, empty: true });
-      }
-      sessionRef.current = current;
-      setSession(current);
-      // Read-only means the page owns typing, so "(在侧栏输入)" takes it back here; otherwise the
-      // side panel owns it and the action moves typing to the page.
-      const owner = await handoff.transfer(current.run.id, handoff.readOnly ? "sidepanel" : "page");
-      if (owner.surface === "page") {
-        try {
-          await chrome.windows.update(owner.windowId, { focused: true });
-          await chrome.tabs.update(owner.tabId, { active: true });
-        } catch {
-          setError("草稿已交给页面，但无法切换到该网页。请手动打开目标标签页。");
-        }
-      }
-    })()
-      .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
-      .finally(() => setStartingHandoff(false));
-  };
-  const pageUnavailableHint = unavailablePageHint(editorPage?.url);
   const focusPage = (target: FollowedTab | undefined) => {
     if (!target || typeof chrome === "undefined" || !chrome.tabs?.update) {
       setError("无法切换到目标网页，请手动打开该标签页");
@@ -1697,7 +1604,10 @@ export function SidePanelChat({
                 aria-label={attachCurrentPage ? "取消附带当前页" : "重新附带当前页"}
                 title={attachCurrentPage ? "切换为纯对话（不读取当前页）" : "附带当前页上下文"}
                 disabled={editorStatus.current.busy}
-                onClick={() => setAttachCurrentPage((current) => !current)}
+                onClick={() => {
+                  attachCurrentPageManualRef.current = true;
+                  setAttachCurrentPage((current) => !current);
+                }}
               >
                 {attachCurrentPage ? <X aria-hidden="true" size={12} /> : "附带当前页"}
               </button>
@@ -1709,35 +1619,8 @@ export function SidePanelChat({
         }
         starterTemplates={starterTemplates}
         onManageStarterTemplates={hasChrome ? () => openOptions("starter-templates") : undefined}
-        editorDisabled={editorStatus.current.busy || handoff.readOnly}
-        editorBusy={editorStatus.current.busy || handoff.pending}
-        editorTransferring={
-          (handoff.busy || startingHandoff) &&
-          !handoff.readOnly &&
-          !handoff.needsRecovery &&
-          !handoff.connectionLost
-        }
-        {...(handoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
-        {...(handoff.needsRecovery
-          ? {
-              editorNotice: "草稿归属尚未确认，原草稿已保留。",
-              onRetryEditor: handoff.retryConfirmation,
-            }
-          : {})}
-        {...(handoff.connectionLost
-          ? {
-              editorNotice: "与另一界面的草稿连接已断开。",
-              onReconnectEditor: handoff.reconnect,
-            }
-          : {})}
-        {...(handoff.available && editorPage?.url && !pageUnavailableHint
-          ? { continueLabel, onContinueElsewhere: continueElsewhere }
-          : {})}
-        {...(handoff.available && editorPage?.url && !pageUnavailableHint && !handoff.readOnly
-          ? { transferLabel, onTransferElsewhere: continueElsewhere }
-          : {})}
-        editorPeerOnline={handoff.peerVisible}
-        {...(handoff.peerVisible ? { onFocusPeer: () => focusPage(targetRef.current) } : {})}
+        editorDisabled={editorStatus.current.busy}
+        editorBusy={editorStatus.current.busy}
         title={title}
         messages={messages}
         status={session?.run.status ?? "created"}
@@ -2009,7 +1892,50 @@ export function SidePanelChat({
         onOpenSettings={onOpenSettings}
         onConnectModel={hasChrome ? () => openOptions("model") : undefined}
         onOpenTasks={onOpenTasks}
+        onOpenClips={onOpenClips}
         onOpenPageSource={onOpenPageSource}
+        onCaptureRegion={
+          hasChrome && browsedTabReadable && browsedTab?.id !== undefined
+            ? () => {
+                const targetTabId = browsedTab.id;
+                const captureId = crypto.randomUUID();
+                void chrome.tabs
+                  ?.sendMessage?.(
+                    targetTabId,
+                    {
+                      type: "web-assist.shell.region-capture",
+                      captureId,
+                      conversationId: conversationRef.current,
+                    },
+                    { frameId: 0 },
+                  )
+                  .catch(() =>
+                    toastPush.current?.({
+                      kind: "error",
+                      title: "当前页面无法发起框选截图，请刷新网页后重试",
+                    }),
+                  );
+              }
+            : undefined
+        }
+        onOpenInNewTab={
+          hasChrome &&
+          typeof chrome.tabs?.create === "function" &&
+          typeof chrome.runtime?.getURL === "function"
+            ? () => {
+                const query = new URLSearchParams({ mode: "tab" });
+                if (session?.run.id) query.set("runId", session.run.id);
+                void chrome.tabs
+                  .create({
+                    url: `${chrome.runtime.getURL("sidepanel.html")}?${query.toString()}`,
+                    active: true,
+                  })
+                  .catch(() =>
+                    toastPush.current?.({ kind: "error", title: "无法打开宽屏只读视图" }),
+                  );
+              }
+            : undefined
+        }
         extensionPaused={extensionPaused}
         onResumeExtension={onResumeExtension}
         usage={showUsageStats ? projectSessionUsage(session) : undefined}

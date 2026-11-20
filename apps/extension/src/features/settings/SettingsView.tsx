@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   AgentBehaviorSettingsSchema,
   DEFAULT_STARTER_TEMPLATES,
@@ -7,7 +8,6 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
-import { PRODUCT_NAME } from "@web-assist/brand";
 import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
@@ -50,7 +50,6 @@ import {
 import { OptionsSettingsLayout } from "./OptionsSettingsLayout";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
-import { PanelAppearanceView } from "./PanelAppearanceView";
 import { NativePermissionsView, PermissionsView } from "./PermissionsView";
 import { NativeProviderSettings, ProviderForm } from "./ProviderForm";
 import {
@@ -910,11 +909,18 @@ export function SettingsView({
         onChange={(extensionEnabled) => saveChatPreference({ extensionEnabled })}
       />
       <SettingsSwitchRow
-        label="使用 Mini HUD"
-        description="用轻量输入框替代完整网页面板"
-        checked={settings.agent.uiMode === "mini"}
+        label="显示页内状态浮标"
+        description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"
+        checked={settings.agent.fabEnabled}
         disabled={!settingsLoaded}
-        onChange={(enabled) => saveChatPreference({ uiMode: enabled ? "mini" : "full" })}
+        onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
+      />
+      <SettingsSwitchRow
+        label="默认附带当前页上下文"
+        description="侧栏发送消息时默认读取当前普通网页，也可随时在侧栏临时关闭"
+        checked={settings.agent.attachActivePageByDefault}
+        disabled={!settingsLoaded}
+        onChange={(attachActivePageByDefault) => saveChatPreference({ attachActivePageByDefault })}
       />
     </>
   );
@@ -1178,15 +1184,6 @@ export function SettingsView({
           }}
         />
       ) : null}
-      {!referenceLayout && (
-        <PanelAppearanceView
-          agent={settings.agent}
-          onChange={(patch) => {
-            const next = { ...settingsRef.current.agent, ...patch };
-            save({ ...settingsRef.current, agent: next }, persistAgent(next));
-          }}
-        />
-      )}
       <header className="wa-settings-group" data-settings-group="behavior">
         <h2>行为</h2>
         <small>权限、快捷键与任务执行方式。</small>
@@ -1209,7 +1206,10 @@ export function SettingsView({
         <section data-settings-section="extension-state" className="wa-ref-general">
           <SettingsGroup title="通用偏好">
             {generalPreferenceSwitches}
-            <SettingsRow title="网页面板快捷键" description={`打开或收起网页中的 ${PRODUCT_NAME} 面板`}>
+            <SettingsRow
+              title="网页面板快捷键"
+              description={`打开或收起网页中的 ${PRODUCT_NAME} 面板`}
+            >
               <kbd>{settings.shortcuts.panel}</kbd>
             </SettingsRow>
             <details className="wa-ref-general-shortcuts">

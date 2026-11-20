@@ -757,19 +757,20 @@ describe("SettingsView", () => {
     const { container } = render(<SettingsView settingsSource={source} surface="sidepanel" />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    const miniHud = await screen.findByRole("switch", { name: "使用 Mini HUD" });
+    const fabToggle = await screen.findByRole("switch", { name: "显示页内状态浮标" });
     const status = container.querySelector<HTMLElement>(".wa-set-heading-actions .wa-save-footer");
     if (!status) throw new Error("Sidepanel save status is missing");
     expect(status).not.toHaveAttribute("hidden");
-    await user.click(miniHud);
+    expect(fabToggle).toBeChecked();
+    await user.click(fabToggle);
     expect(status).toHaveTextContent("正在保存");
     await act(async () => pending.reject(new Error("storage unavailable")));
     await waitFor(() => expect(status).toHaveTextContent("保存失败"));
-    expect(miniHud).not.toBeChecked();
+    expect(fabToggle).toBeChecked();
     expect(screen.getByText("storage unavailable")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(status).toHaveTextContent(/^已保存$/u));
-    expect(miniHud).toBeChecked();
+    expect(fabToggle).not.toBeChecked();
     expect(source.saveAgent).toHaveBeenCalledTimes(2);
   });
 

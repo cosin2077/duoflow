@@ -115,19 +115,15 @@ export function registerBrowserEntrypoints(
   const commandListener = (command: string, tab?: BrowserEntrypointTab) => {
     // Open the side panel before the first await whenever Chrome provides the active tab
     // directly on `commands.onCommand`, preserving transient user activation.
-    if (command === "open-side-panel" && tab?.id !== undefined) {
+    if ((command === "open-side-panel" || command === "toggle-agent") && tab?.id !== undefined) {
       void Promise.resolve(dependencies.sidePanel.open({ tabId: tab.id })).catch(() => undefined);
       return;
     }
     void activeTabId(dependencies)
       .then(async (tabId) => {
         if (tabId === undefined) return;
-        if (command === "open-side-panel") {
+        if (command === "open-side-panel" || command === "toggle-agent") {
           await dependencies.sidePanel.open({ tabId });
-        } else if (command === "toggle-agent") {
-          await dependencies.tabs
-            .sendMessage(tabId, { type: "web-assist.shell.toggle" })
-            .catch(() => undefined);
         }
       })
       .catch(() => undefined); // Round 3: unhandled rejections surface as SW "Errors".

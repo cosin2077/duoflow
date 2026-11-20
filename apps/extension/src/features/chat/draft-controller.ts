@@ -150,6 +150,18 @@ export class ConversationDraftController {
     });
   }
 
+  addArtifactId(
+    conversationId: ConversationId,
+    artifactId: ArtifactId,
+  ): Promise<ConversationDraftView> {
+    return this.mutate(conversationId, async (current) => {
+      if (current.artifactIds.includes(artifactId)) return current;
+      return this.source.update(conversationId, current.revision, {
+        artifactIds: [...current.artifactIds, artifactId],
+      });
+    });
+  }
+
   removeAttachment(
     conversationId: ConversationId,
     artifactId: ArtifactId,

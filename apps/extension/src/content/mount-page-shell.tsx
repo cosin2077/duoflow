@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { PageAgentApp } from "../app/PageAgentApp";
+import { PageOverlayApp } from "../app/PageOverlayApp";
 import { LifecycleHookToolApprovalOverlay } from "../features/agent/LifecycleHookToolApprovalOverlay";
 import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/lifecycle-hook-tool-approval-client";
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
@@ -22,7 +22,7 @@ export function mountPageShell(
     createElement(
       UiRootProvider,
       { container },
-      createElement(PageAgentApp, operationPointerSource ? { operationPointerSource } : {}),
+      createElement(PageOverlayApp, operationPointerSource ? { operationPointerSource } : {}),
     ),
   );
 

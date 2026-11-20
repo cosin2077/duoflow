@@ -86,7 +86,7 @@ export default defineConfig({
       },
       "toggle-agent": {
         suggested_key: { default: "Alt+Shift+A", mac: "Command+Shift+S" },
-        description: `打开或关闭页面 ${PRODUCT_NAME}`,
+        description: openProduct(" 侧栏（快捷）"),
       },
       "open-side-panel": {
         description: openProduct(" Side Panel"),

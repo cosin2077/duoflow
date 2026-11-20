@@ -37,6 +37,7 @@ export interface BackgroundMessageHandlerDependencies {
   ): Promise<void>;
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
+  resolveActiveWindowId?: () => Promise<number | undefined>;
   isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
   publicSettings?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   conversationVisibility?: (
@@ -210,11 +211,33 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     }
 
     if (request.method === "capture.visible") {
-      if (!EmptySchema.safeParse(request.params).success || sender.tab?.windowId === undefined) {
+      const trusted = dependencies.isTrusted(sender, dependencies.extensionId);
+      const captureParams = trusted
+        ? z
+            .object({ windowId: z.number().int().nonnegative().optional() })
+            .strict()
+            .safeParse(request.params)
+        : EmptySchema.safeParse(request.params);
+      if (!captureParams.success) {
         return failure(request, "INVALID_MESSAGE", "Invalid visible capture request");
       }
-      return dependencies
-        .captureVisible(sender.tab.windowId)
+      const explicitWindowId =
+        "windowId" in captureParams.data ? captureParams.data.windowId : undefined;
+      const directWindowId = explicitWindowId ?? sender.tab?.windowId;
+      if (directWindowId === undefined && (!trusted || !dependencies.resolveActiveWindowId)) {
+        return failure(request, "INVALID_MESSAGE", "Invalid visible capture request");
+      }
+      const resolveWindow =
+        directWindowId !== undefined
+          ? Promise.resolve<number | undefined>(directWindowId)
+          : dependencies.resolveActiveWindowId
+            ? dependencies.resolveActiveWindowId()
+            : Promise.resolve<number | undefined>(undefined);
+      return resolveWindow
+        .then((windowId) => {
+          if (windowId === undefined) throw new Error("No active browser window");
+          return dependencies.captureVisible(windowId);
+        })
         .then((value) => success(request, value))
         .catch(() =>
           failure(request, "PERMISSION_DENIED", "The visible page could not be captured"),

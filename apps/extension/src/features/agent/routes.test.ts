@@ -1790,4 +1790,41 @@ describe("agent message routes", () => {
     });
     expect(denied).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
   });
+
+  it("serves lightweight agent.status.summary without loading full snapshots", async () => {
+    const getStatusSummary = vi.fn(async (tabId?: number) => ({
+      activeCount: 2,
+      approvalCount: 1,
+      uncertainCount: 0,
+      attentionRunId: createId("run"),
+      tabActiveCount: tabId === 7 ? 1 : 0,
+      tabStatus: "running" as const,
+    }));
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      getStatusSummary,
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+
+    const pageRes = await handler(request("agent.status.summary", {}), {
+      id: "extension-id",
+      url: "https://example.test/",
+      tab: { id: 7 },
+    });
+    expect(pageRes).toMatchObject({
+      ok: true,
+      value: expect.objectContaining({ activeCount: 2, approvalCount: 1, tabActiveCount: 1 }),
+    });
+    expect(getStatusSummary).toHaveBeenCalledWith(7);
+    expect(workflow.getSnapshot).not.toHaveBeenCalled();
+  });
 });
