@@ -1,5 +1,13 @@
 # Chrome 原生增强
 
+## 侧栏历史会话的时间标识（0.89.1，2026-11-20）
+
+- **分组标题从「淡灰小字」变成真正的日期带**：原来 `今天 · 2026年11月20日` 用 `--wa-ink-faint`（对纸面 2.62:1，低于 AA 4.5:1）12px/500 渲染，且没有背景、没有分隔，在列表里只是一行更淡的字，看不出这是分组。现在改成 `--wa-ink` 12px/600 + 上下留白 + `--wa-line-subtle` 下边框 + 纸面底色，形成一条可见的色带。
+- **日期带在自己那一天内吸附（sticky）**：滚动时当天标题停在列表顶部，直到被下一组自然顶走。为此把历史列表按天渲染成 `.wa-r9-history-group` 分组容器（工作台视图仍是扁平列表，不分组）。
+- **行内时间不再消失**：鼠标移到任一行时，原规则用 `visibility: hidden` 把 `HH:mm` 藏起来（祖上是给悬浮的操作按钮腾位置）。实测 320/360/420px 下 28px 的操作按钮只压住标题行右侧，从不与时间行相交，隐藏毫无必要——而它正好抹掉了每行唯一的时间线索。该规则已删除。
+- **行内时间改用 `--wa-ink-soft`**（4.83:1，AA 达标），不再是 `--wa-ink-faint`。域名 chip 保持原样以维持层级。
+- 回归：新增 `history-date-cues.test.ts`（禁止出现隐藏 `.wa-conversation-time` 的规则、时间必须用 `--wa-ink-soft`、日期标题必须 sticky 且不透明、`surfaces.css` 不得再出现旧的淡化规则）与 `ConversationMenu.title.test.tsx` 的分组结构断言；真实 Chromium 下量过 320/360/420px 明暗两态的吸附位置、色值、横向溢出。
+
 ## 全面收敛至 Side Panel 主界面与极简页内浮层（0.89.0，2026-11-20）
 
 - **单主界面架构收敛（彻底告别油猴页内聊天妥协）**：油猴脚本因没有原生侧边栏被迫在网页内注入完整聊天面板、Mini HUD、Inline Agent 卡片与跨表面编辑交接（EditorHandoff）。原生 Chrome 扩展现将完整 Agent 对话、历史、任务、设置、摘录库与受保护填写统一收敛到原生 **Side Panel**，彻底移除 `PageAgentApp`、`MiniHud`、`InlineAgentCard`、`EditorHandoff` 及面板外观设置，Content Script 体积与网页 DOM 侵入大幅降低。

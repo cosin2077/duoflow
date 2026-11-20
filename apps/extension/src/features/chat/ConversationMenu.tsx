@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -787,232 +787,221 @@ export function ConversationMenu({
                 </div>
               ) : (
                 <>
-                  {historyRenderGroups.map((group) => (
-                    <div
-                      className={`wa-r9-history-group${group.day === null ? " is-ungrouped" : ""}`}
-                      key={group.day ?? "ungrouped"}
-                    >
-                      {group.day === null ? null : (
-                        <h3 className="wa-r9-history-day">{group.day}</h3>
-                      )}
-                      {group.items.map(({ conversation, snippet, messageId }) => {
-                        const compactHistory = sidepanel;
-                        return (
-                          <div className="wa-conversation-row" key={conversation.runId}>
-                            {renamingId === conversation.runId ? (
-                              <form
-                                className="wa-conversation-rename"
-                                onSubmit={(event) => {
-                                  event.preventDefault();
-                                  const title = renameDraft.trim();
-                                  if (!title) return;
-                                  onRename?.(conversation.runId, title);
-                                  setRenamingId(undefined);
-                                }}
-                              >
-                                <input
-                                  aria-label="重命名会话"
-                                  value={renameDraft}
-                                  onChange={(event) => setRenameDraft(event.target.value)}
-                                />
-                                <button
-                                  type="submit"
-                                  aria-label="保存会话名称"
-                                  data-tip="保存会话名称"
-                                >
-                                  <Check aria-hidden="true" size={14} />
-                                </button>
-                              </form>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className={`wa-conversation-item${conversation.runId === activeRunId ? " is-active" : ""}`}
-                                  aria-current={
-                                    conversation.runId === activeRunId ? "true" : undefined
-                                  }
-                                  aria-label={`切换到 ${conversation.title}`}
-                                  aria-description={conversation.sourceLabel}
-                                  onClick={() => {
-                                    onSelect?.(conversation.runId, messageId);
-                                    setOpen(false);
-                                  }}
-                                >
-                                  <span className="wa-conversation-item-copy">
-                                    <span className="wa-conversation-title-line">
-                                      {!sidepanel &&
-                                      (activeStatuses.includes(conversation.status) ||
-                                        conversation.status === "completed") ? (
-                                        <span
-                                          className={`wa-conversation-state-dot is-${activeStatuses.includes(conversation.status) ? "running" : "completed"}`}
-                                          aria-hidden="true"
-                                        />
-                                      ) : null}
-                                      <strong title={displayConversationTitle(conversation.title)}>
-                                        {displayConversationTitle(conversation.title)}
-                                      </strong>
-                                      {conversation.fileCount && conversation.fileCount > 0 ? (
-                                        <span
-                                          className="wa-conversation-files"
-                                          role="img"
-                                          aria-label={`文件工作区：${conversation.fileCount} 个文件`}
-                                          title={`文件工作区：${conversation.fileCount} 个文件`}
-                                        >
-                                          <FileText aria-hidden="true" size={12} />
-                                          <span>{conversation.fileCount}</span>
-                                        </span>
-                                      ) : null}
-                                    </span>
-                                    <small className="wa-conversation-metadata">
-                                      {sidepanel && activeStatuses.includes(conversation.status) ? (
-                                        <span
-                                          className="wa-history-running-dot"
-                                          role="img"
-                                          aria-label="运行中"
-                                        />
-                                      ) : null}
-                                      {conversation.sourceLabel ? (
-                                        <span
-                                          className="wa-conversation-domain"
-                                          title={conversation.sourceLabel}
-                                        >
-                                          {conversation.sourceLabel}
-                                        </span>
-                                      ) : null}
-                                      <time
-                                        className="wa-conversation-time"
-                                        dateTime={new Date(conversation.updatedAt).toISOString()}
-                                      >
-                                        {compactHistory
-                                          ? formatConversationClock(conversation.updatedAt)
-                                          : formatWorkbenchDate(conversation.updatedAt)}
-                                      </time>
-                                      <span
-                                        className={`wa-history-status-text${conversation.storageStatus === "dirty" || conversation.storageStatus === "saving" ? " is-unsaved" : conversation.status === "completed" ? " is-completed" : ""}`}
-                                      >
-                                        {conversation.storageStatus === "dirty" ||
-                                        conversation.storageStatus === "saving"
-                                          ? " · 未保存"
-                                          : activeStatuses.includes(conversation.status)
-                                            ? " · 运行中"
-                                            : conversation.status === "completed"
-                                              ? " · 已完成"
-                                              : ""}
-                                      </span>
-                                    </small>
-                                    {snippet ? (
-                                      <small className="wa-conversation-snippet">{snippet}</small>
-                                    ) : null}
-                                  </span>
-                                  {conversation.runId === activeRunId ? (
-                                    <Check
-                                      className="wa-history-current-check"
+                  {historyRenderGroups.map((group) => {
+                    const rows = group.items.map(({ conversation, snippet, messageId }) => (
+                      <div className="wa-conversation-row" key={conversation.runId}>
+                        {renamingId === conversation.runId ? (
+                          <form
+                            className="wa-conversation-rename"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              const title = renameDraft.trim();
+                              if (!title) return;
+                              onRename?.(conversation.runId, title);
+                              setRenamingId(undefined);
+                            }}
+                          >
+                            <input
+                              aria-label="重命名会话"
+                              value={renameDraft}
+                              onChange={(event) => setRenameDraft(event.target.value)}
+                            />
+                            <button type="submit" aria-label="保存会话名称" data-tip="保存会话名称">
+                              <Check aria-hidden="true" size={14} />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`wa-conversation-item${conversation.runId === activeRunId ? " is-active" : ""}`}
+                              aria-current={conversation.runId === activeRunId ? "true" : undefined}
+                              aria-label={`切换到 ${conversation.title}`}
+                              aria-description={conversation.sourceLabel}
+                              onClick={() => {
+                                onSelect?.(conversation.runId, messageId);
+                                setOpen(false);
+                              }}
+                            >
+                              <span className="wa-conversation-item-copy">
+                                <span className="wa-conversation-title-line">
+                                  {!sidepanel &&
+                                  (activeStatuses.includes(conversation.status) ||
+                                    conversation.status === "completed") ? (
+                                    <span
+                                      className={`wa-conversation-state-dot is-${activeStatuses.includes(conversation.status) ? "running" : "completed"}`}
                                       aria-hidden="true"
-                                      size={15}
                                     />
                                   ) : null}
-                                </button>
-                                <ActionMenu label={`会话操作：${conversation.title}`}>
-                                  {onPreviewLatestRequest ? (
-                                    <button
-                                      type="button"
-                                      className="wa-conversation-action"
-                                      aria-label={`查看会话 ${conversation.title} 的最新请求`}
-                                      onClick={() => {
-                                        void onPreviewLatestRequest(conversation.runId)
-                                          .then((value) => {
-                                            setOpen(false);
-                                            setPreview(value);
-                                          })
-                                          .catch((error) =>
-                                            setTrajectoryMessage(
-                                              error instanceof Error
-                                                ? error.message
-                                                : "请求预览失败",
-                                            ),
-                                          );
-                                      }}
+                                  <strong title={displayConversationTitle(conversation.title)}>
+                                    {displayConversationTitle(conversation.title)}
+                                  </strong>
+                                  {conversation.fileCount && conversation.fileCount > 0 ? (
+                                    <span
+                                      className="wa-conversation-files"
+                                      role="img"
+                                      aria-label={`文件工作区：${conversation.fileCount} 个文件`}
+                                      title={`文件工作区：${conversation.fileCount} 个文件`}
                                     >
-                                      查看请求
-                                    </button>
+                                      <FileText aria-hidden="true" size={12} />
+                                      <span>{conversation.fileCount}</span>
+                                    </span>
                                   ) : null}
-
-                                  {onExportLatestRequest ? (
-                                    <button
-                                      type="button"
-                                      className="wa-conversation-action"
-                                      aria-label={`导出会话 ${conversation.title} 的最新请求`}
-                                      disabled={requestBusyId !== undefined}
-                                      onClick={() => void exportLatestRequest(conversation)}
+                                </span>
+                                <small className="wa-conversation-metadata">
+                                  {sidepanel && activeStatuses.includes(conversation.status) ? (
+                                    <span
+                                      className="wa-history-running-dot"
+                                      role="img"
+                                      aria-label="运行中"
+                                    />
+                                  ) : null}
+                                  {conversation.sourceLabel ? (
+                                    <span
+                                      className="wa-conversation-domain"
+                                      title={conversation.sourceLabel}
                                     >
-                                      <Download aria-hidden="true" size={13} />
-                                    </button>
+                                      {conversation.sourceLabel}
+                                    </span>
                                   ) : null}
-
-                                  {sidepanel && onManageTrajectory ? (
-                                    <button
-                                      type="button"
-                                      className="wa-conversation-action"
-                                      aria-label={`管理会话 ${conversation.title} 的执行轨迹`}
-                                      onClick={() => {
-                                        setOpen(false);
-                                        onManageTrajectory(conversation.conversationId);
-                                      }}
-                                    >
-                                      <Activity aria-hidden="true" size={13} />
-                                    </button>
-                                  ) : null}
-
-                                  <button
-                                    type="button"
-                                    className="wa-conversation-action"
-                                    aria-label={`重命名 ${conversation.title}`}
-                                    onClick={() => {
-                                      setDeletingId(undefined);
-                                      setRenameDraft(conversation.title);
-                                      setRenamingId(conversation.runId);
-                                    }}
+                                  <time
+                                    className="wa-conversation-time"
+                                    dateTime={new Date(conversation.updatedAt).toISOString()}
                                   >
-                                    <Pencil aria-hidden="true" size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wa-conversation-action wa-conversation-delete"
-                                    aria-label={`删除 ${conversation.title}`}
-                                    onClick={() => {
-                                      setRenamingId(undefined);
-                                      setDeletingId(conversation.runId);
-                                    }}
+                                    {sidepanel
+                                      ? formatConversationClock(conversation.updatedAt)
+                                      : formatWorkbenchDate(conversation.updatedAt)}
+                                  </time>
+                                  <span
+                                    className={`wa-history-status-text${conversation.storageStatus === "dirty" || conversation.storageStatus === "saving" ? " is-unsaved" : conversation.status === "completed" ? " is-completed" : ""}`}
                                   >
-                                    <Trash2 aria-hidden="true" size={13} />
-                                  </button>
-                                </ActionMenu>
-                              </>
-                            )}
-                            {deletingId === conversation.runId ? (
-                              <div className="wa-conversation-confirm" role="alert">
-                                <span>删除后无法恢复</span>
-                                <button type="button" onClick={() => setDeletingId(undefined)}>
-                                  取消
-                                </button>
+                                    {conversation.storageStatus === "dirty" ||
+                                    conversation.storageStatus === "saving"
+                                      ? " · 未保存"
+                                      : activeStatuses.includes(conversation.status)
+                                        ? " · 运行中"
+                                        : conversation.status === "completed"
+                                          ? " · 已完成"
+                                          : ""}
+                                  </span>
+                                </small>
+                                {snippet ? (
+                                  <small className="wa-conversation-snippet">{snippet}</small>
+                                ) : null}
+                              </span>
+                              {conversation.runId === activeRunId ? (
+                                <Check
+                                  className="wa-history-current-check"
+                                  aria-hidden="true"
+                                  size={15}
+                                />
+                              ) : null}
+                            </button>
+                            <ActionMenu label={`会话操作：${conversation.title}`}>
+                              {onPreviewLatestRequest ? (
                                 <button
                                   type="button"
-                                  aria-label={`确认删除 ${conversation.title}`}
+                                  className="wa-conversation-action"
+                                  aria-label={`查看会话 ${conversation.title} 的最新请求`}
                                   onClick={() => {
-                                    onDelete?.(conversation.runId);
-                                    setDeletingId(undefined);
+                                    void onPreviewLatestRequest(conversation.runId)
+                                      .then((value) => {
+                                        setOpen(false);
+                                        setPreview(value);
+                                      })
+                                      .catch((error) =>
+                                        setTrajectoryMessage(
+                                          error instanceof Error ? error.message : "请求预览失败",
+                                        ),
+                                      );
                                   }}
                                 >
-                                  删除
+                                  查看请求
                                 </button>
-                              </div>
-                            ) : null}
+                              ) : null}
+
+                              {onExportLatestRequest ? (
+                                <button
+                                  type="button"
+                                  className="wa-conversation-action"
+                                  aria-label={`导出会话 ${conversation.title} 的最新请求`}
+                                  disabled={requestBusyId !== undefined}
+                                  onClick={() => void exportLatestRequest(conversation)}
+                                >
+                                  <Download aria-hidden="true" size={13} />
+                                </button>
+                              ) : null}
+
+                              {sidepanel && onManageTrajectory ? (
+                                <button
+                                  type="button"
+                                  className="wa-conversation-action"
+                                  aria-label={`管理会话 ${conversation.title} 的执行轨迹`}
+                                  onClick={() => {
+                                    setOpen(false);
+                                    onManageTrajectory(conversation.conversationId);
+                                  }}
+                                >
+                                  <Activity aria-hidden="true" size={13} />
+                                </button>
+                              ) : null}
+
+                              <button
+                                type="button"
+                                className="wa-conversation-action"
+                                aria-label={`重命名 ${conversation.title}`}
+                                onClick={() => {
+                                  setDeletingId(undefined);
+                                  setRenameDraft(conversation.title);
+                                  setRenamingId(conversation.runId);
+                                }}
+                              >
+                                <Pencil aria-hidden="true" size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="wa-conversation-action wa-conversation-delete"
+                                aria-label={`删除 ${conversation.title}`}
+                                onClick={() => {
+                                  setRenamingId(undefined);
+                                  setDeletingId(conversation.runId);
+                                }}
+                              >
+                                <Trash2 aria-hidden="true" size={13} />
+                              </button>
+                            </ActionMenu>
+                          </>
+                        )}
+                        {deletingId === conversation.runId ? (
+                          <div className="wa-conversation-confirm" role="alert">
+                            <span>删除后无法恢复</span>
+                            <button type="button" onClick={() => setDeletingId(undefined)}>
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`确认删除 ${conversation.title}`}
+                              onClick={() => {
+                                onDelete?.(conversation.runId);
+                                setDeletingId(undefined);
+                              }}
+                            >
+                              删除
+                            </button>
                           </div>
-                        );
-                      })}
-                    </div>
-                  ))}
+                        ) : null}
+                      </div>
+                    ));
+                    return group.day === null ? (
+                      <Fragment key="ungrouped">{rows}</Fragment>
+                    ) : (
+                      <div className="wa-r9-history-group" key={group.day}>
+                        <h3 className="wa-r9-history-day">{group.day}</h3>
+                        {rows}
+                      </div>
+                    );
+                  })}
                   {pagedConversations.length < visibleConversations.length ? (
                     <button
                       type="button"
