@@ -888,9 +888,48 @@ export default defineBackground(() => {
         stopActiveRun: async (id) =>
           (await workflow).stop(id, { kind: "programmatic", code: "BACKGROUND_TAB_CANCELLED" }),
       }),
-    waitForDocument: async (tabId, _signal) => {
+    waitForDocument: async (tabId, signal) => {
       const current = documents.get(tabId, 0);
-      return current ?? documents.waitFor(tabId, 0);
+      if (current) return current;
+      const waitDoc = documents.waitFor(tabId, 0, signal);
+      const onErrorOccurred = chrome.webNavigation?.onErrorOccurred;
+      if (!onErrorOccurred) return waitDoc;
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          onErrorOccurred.removeListener(handleNavigationError);
+          signal.removeEventListener("abort", handleAbort);
+        };
+        const finishResolve = (binding: Awaited<typeof waitDoc>) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(binding);
+        };
+        const finishReject = (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(error);
+        };
+        const handleNavigationError = (
+          details: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails,
+        ) => {
+          if (details.tabId !== tabId || details.frameId !== 0) return;
+          if (details.error === "net::ERR_ABORTED") return;
+          finishReject(new Error(`后台标签页加载失败（${details.error}）`));
+        };
+        const handleAbort = () => {
+          finishReject(new DOMException("Document wait aborted", "AbortError"));
+        };
+        onErrorOccurred.addListener(handleNavigationError);
+        signal.addEventListener("abort", handleAbort, { once: true });
+        if (signal.aborted) {
+          handleAbort();
+          return;
+        }
+        waitDoc.then(finishResolve, finishReject);
+      });
     },
     createChildDraft: async (target, _signal) => {
       const agent = await workflow;
@@ -952,6 +991,11 @@ export default defineBackground(() => {
     scheduleExpiryAlarm: (when) => chrome.alarms.create(BACKGROUND_TAB_TASK_SWEEP_ALARM, { when }),
     clearExpiryAlarm: () =>
       chrome.alarms.clear(BACKGROUND_TAB_TASK_SWEEP_ALARM).then(() => undefined),
+    reportProgress: (sourceRunId, detail) => {
+      void supervisor
+        .then((ready) => ready.setActivity(sourceRunId, "tool", detail))
+        .catch(() => undefined);
+    },
   });
   remoteControlCoordinator = new RemoteControlCoordinator({
     database,

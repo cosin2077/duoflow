@@ -265,7 +265,7 @@ export function Trace({
           ) : compactDone ? (
             <Check aria-hidden="true" size={14} />
           ) : (
-            <LoaderCircle aria-hidden="true" size={14} />
+            <LoaderCircle aria-hidden="true" size={14} className="wa-trace-spinner" />
           )}
           <span>{compactSummary}</span>
           <ChevronDown aria-hidden="true" size={14} />
@@ -405,8 +405,11 @@ export function Trace({
                             ? "待执行"
                             : "";
           const durationMs = result?.durationMs ?? call.durationMs;
+          const displayName = toolDisplayName(call.targetName ?? call.name);
+          const summaryText = toolSummary(call, toolElementLabel(result?.result));
           const resultSummary =
             callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
+          const showStepSummary = summaryText !== displayName || Boolean(resultSummary);
           const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
           return (
             <div
@@ -425,14 +428,16 @@ export function Trace({
                   <Box />
                 </span>
                 <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
-                  {toolDisplayName(call.targetName ?? call.name)}
+                  {displayName}
                 </span>
-                <span className="wa-execution-trace-summary">
-                  {toolSummary(call, toolElementLabel(result?.result))}
-                  {resultSummary ? (
-                    <span className="wa-execution-trace-result"> → {resultSummary}</span>
-                  ) : null}
-                </span>
+                {showStepSummary ? (
+                  <span className="wa-execution-trace-summary">
+                    {summaryText !== displayName ? summaryText : null}
+                    {resultSummary ? (
+                      <span className="wa-execution-trace-result"> → {resultSummary}</span>
+                    ) : null}
+                  </span>
+                ) : null}
                 <span className="wa-execution-trace-time">{callStatusText}</span>
               </button>
               {failureReason ? (

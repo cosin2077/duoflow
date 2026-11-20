@@ -100,10 +100,20 @@ function setup() {
     ),
     listEnvelopes: vi.fn(async () => [...envelopes.values()]),
     settleEnvelope: vi.fn(
-      async (id: string, status: "completed" | "failed" | "closed" | "cancelled") => {
+      async (
+        id: string,
+        status: "completed" | "failed" | "closed" | "cancelled",
+        failureReason?: string,
+      ) => {
         const envelope = envelopes.get(id);
         if (envelope?.status !== "active" && envelope?.status !== "preparing") return false;
-        envelopes.set(id, { ...envelope, status, phase: "terminal", delivery: "pending" });
+        envelopes.set(id, {
+          ...envelope,
+          status,
+          phase: "terminal",
+          delivery: "pending",
+          ...(failureReason === undefined ? {} : { failureReason }),
+        });
         return true;
       },
     ),
@@ -448,7 +458,7 @@ describe("BackgroundTabTaskService", () => {
     );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       sourceRunId,
-      expect.stringContaining("后台任务完成 · child.example"),
+      expect.stringContaining("后台任务完成 · `child.example`"),
       expect.stringMatching(/^message_/),
     );
   });
@@ -713,7 +723,7 @@ describe("BackgroundTabTaskService", () => {
     );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("后台任务失败 · child.example：任务已终止"),
+      expect.stringContaining("后台任务失败 · `child.example`：任务已终止"),
       expect.stringMatching(/^message_/),
     );
   });
@@ -811,7 +821,7 @@ describe("BackgroundTabTaskService", () => {
     await vi.waitFor(() => expect(restored.dependencies.appendOutcome).toHaveBeenCalledTimes(1));
     expect(restored.dependencies.appendOutcome).toHaveBeenCalledWith(
       envelope.sourceRunId,
-      expect.stringContaining("后台任务完成 · child.example"),
+      expect.stringContaining("后台任务完成 · `child.example`"),
       envelope.outcomeMessageId,
     );
   });
@@ -895,8 +905,75 @@ describe("BackgroundTabTaskService", () => {
     );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("后台任务中止 · child.example"),
+      expect.stringContaining("后台任务中止 · `child.example`"),
       expect.stringMatching(/^message_/),
+    );
+  });
+
+  it("fails fast and closes the tab when the background document never becomes ready", async () => {
+    const { dependencies, envelopes } = setup();
+    dependencies.waitForDocument.mockImplementation(
+      (_tabId: number, signal: AbortSignal) =>
+        new Promise<DocumentBinding>((_resolve, reject) => {
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("Document wait aborted", "AbortError")),
+          );
+        }),
+    );
+    const service = new BackgroundTabTaskService(dependencies, Date.now, 50);
+
+    await expect(
+      service.dispatch(createId("run"), {
+        url: "https://unreachable.example/search",
+        instruction: "搜索哈基米",
+        wait: true,
+      }),
+    ).rejects.toThrow("未就绪");
+
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(firstEnvelope(envelopes).status).toBe("failed");
+    expect(dependencies.appendOutcome).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining("未就绪"),
+      expect.stringMatching(/^message_/),
+    );
+  });
+
+  it("skips duplicate outcome injection and forwards child activity while wait:true finishes in time", async () => {
+    const { service, dependencies, complete, child } = setup();
+    const reportProgress = vi.fn();
+    (
+      dependencies as typeof dependencies & {
+        reportProgress?: typeof reportProgress;
+      }
+    ).reportProgress = reportProgress;
+    const sourceRunId = createId("run");
+
+    const waiting = service.dispatch(sourceRunId, {
+      url: "https://child.example/search",
+      instruction: "搜索哈基米",
+      wait: true,
+    });
+    await vi.waitFor(() => expect(dependencies.subscribe).toHaveBeenCalledOnce());
+    const listener = dependencies.subscribe.mock.calls[0]?.[0];
+    listener?.({
+      ...child,
+      status: "running",
+      activity: { phase: "tool", detail: "click_element", startedAt: Date.now() },
+    });
+
+    complete();
+    await expect(waiting).resolves.toMatchObject({
+      status: "completed",
+      runId: child.id,
+      result: "任务结果",
+    });
+
+    expect(dependencies.appendOutcome).not.toHaveBeenCalled();
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(reportProgress).toHaveBeenCalledWith(
+      sourceRunId,
+      "open_tab · child.example · click_element",
     );
   });
 });

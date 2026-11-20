@@ -224,6 +224,15 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
       return `等待 ${String(args.ms ?? "0")}ms`;
     case "navigate":
       return `跳转 ${String(args.url ?? "").slice(0, 40)}`;
+    case "open_tab": {
+      const rawUrl = typeof args.url === "string" ? args.url.trim() : "";
+      if (!rawUrl) return "打开后台标签页";
+      try {
+        return `在后台打开 ${new URL(rawUrl).host}`;
+      } catch {
+        return `在后台打开 ${rawUrl.slice(0, 40)}`;
+      }
+    }
     case "go_back":
       return "返回上一页";
     case "annotate":

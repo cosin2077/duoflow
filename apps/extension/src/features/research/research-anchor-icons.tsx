@@ -30,10 +30,24 @@ interface PositionedAnchor {
   anchorY: number;
 }
 
+const anchorIconSvgStyle = {
+  display: "block",
+  width: 15,
+  height: 15,
+  margin: 0,
+  padding: 0,
+  position: "static" as const,
+  transform: "none",
+  verticalAlign: "middle",
+  flex: "none",
+};
+
 function iconFor(record: ResearchAnchorRecord): ReactNode {
-  if (record.kind === "translation") return <Languages aria-hidden="true" size={15} />;
-  if (record.kind === "explanation") return <Sparkles aria-hidden="true" size={15} />;
-  return <MessageSquareText aria-hidden="true" size={15} />;
+  if (record.kind === "translation")
+    return <Languages aria-hidden="true" size={15} style={anchorIconSvgStyle} />;
+  if (record.kind === "explanation")
+    return <Sparkles aria-hidden="true" size={15} style={anchorIconSvgStyle} />;
+  return <MessageSquareText aria-hidden="true" size={15} style={anchorIconSvgStyle} />;
 }
 
 function labelFor(record: ResearchAnchorRecord): string {
@@ -505,11 +519,14 @@ export function ResearchAnchorIcons({
               onMouseEnter={activateActions}
               onFocus={activateActions}
               style={{
+                all: "unset",
                 width: 30,
                 height: 30,
-                display: "grid",
-                placeItems: "center",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 flex: "0 0 30px",
+                margin: 0,
                 padding: 0,
                 border: `1px solid ${anchorPalette.line}`,
                 borderRadius: 8,
@@ -519,7 +536,8 @@ export function ResearchAnchorIcons({
                 cursor: "pointer",
                 pointerEvents: "auto",
                 boxSizing: "border-box",
-                lineHeight: 1,
+                lineHeight: 0,
+                overflow: "hidden",
               }}
             >
               {iconFor(record)}

@@ -6268,7 +6268,7 @@ body,
   background: var(--wa-success);
 }
 .wa-r9-run-state.is-running i {
-  background: #d97706;
+  background: var(--wa-accent);
 }
 .wa-r9-run-state.is-paused i {
   background: var(--wa-ink-faint);

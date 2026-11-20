@@ -30,6 +30,7 @@ it("never marks a pending compact tool as completed and retains its failure reas
     "读取页面内容 · 1 步",
   );
   expect(view.container.querySelector(".wa-trace-inline-head .lucide-check")).toBeNull();
+  expect(view.container.querySelector(".wa-trace-inline-head .wa-trace-spinner")).not.toBeNull();
   view.rerender(
     <Trace
       compact
@@ -128,4 +129,24 @@ it("summarizes a failed tool with its error sentence instead of the raw JSON env
   expect(summary?.textContent).toContain("元素编号已过期，请重新获取页面快照");
   expect(summary?.textContent).not.toContain("{");
   expect(summary?.textContent).not.toContain("invalid_arguments");
+});
+
+it("shows the target host for open_tab without repeating the tool display name", () => {
+  const { container } = render(
+    <Trace
+      toolCalls={[
+        {
+          id: "open-1",
+          name: "open_tab",
+          arguments: { url: "https://www.google.com/search?q=test", instruction: "search" },
+          status: "committed",
+        },
+      ]}
+    />,
+  );
+  const stepName = container.querySelector(".wa-execution-trace-name")?.textContent;
+  const stepSummary = container.querySelector(".wa-execution-trace-summary")?.textContent;
+  expect(stepName).toBe("打开标签页");
+  expect(stepSummary).toBe("在后台打开 www.google.com");
+  expect(stepSummary).not.toBe(stepName);
 });

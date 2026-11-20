@@ -25,6 +25,7 @@ const terminalEnvelopeStatuses = new Set<BackgroundTabTaskEnvelope["status"]>([
 export const BACKGROUND_TAB_TASK_SWEEP_ALARM = "web-assist:background-tab-task-sweep";
 export const BACKGROUND_TAB_TASK_PREPARING_TTL_MS = 30 * 60 * 1_000;
 export const BACKGROUND_TAB_TASK_RUNNING_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
+export const BACKGROUND_TAB_DOCUMENT_READY_TIMEOUT_MS = 30_000;
 
 interface PersistedRunCancellationDependencies {
   getRun(runId: RunId): Promise<AgentRun | undefined>;
@@ -90,6 +91,7 @@ interface BackgroundTabTaskDependencies {
   settleEnvelope(
     id: string,
     status: "completed" | "failed" | "closed" | "cancelled",
+    failureReason?: string,
   ): Promise<boolean>;
   expireEnvelope(
     id: string,
@@ -106,6 +108,8 @@ interface BackgroundTabTaskDependencies {
    * 失败只剩「什么都没发生」；这里把阶段与错误交给调用方写进 runtimeEvents / 诊断包。
    */
   reportDiagnostic?(stage: string, error: unknown): void;
+  /** 将后台子任务的实时阶段透传到主会话的 activity detail，避免主界面长时间黑盒等待。 */
+  reportProgress?(sourceRunId: RunId, detail: string): void;
 }
 
 /** 把 fire-and-forget 的失败收敛成一条可追溯的诊断，而不是静默丢弃。 */
@@ -155,6 +159,7 @@ export function createBackgroundTabTaskPersistence(database: WebAssistDatabase) 
     async settleEnvelope(
       id: string,
       status: "completed" | "failed" | "closed" | "cancelled",
+      failureReason?: string,
     ): Promise<boolean> {
       return database.transaction("rw", database.backgroundTabTasks, async () => {
         const current = await database.backgroundTabTasks.get(id);
@@ -168,6 +173,7 @@ export function createBackgroundTabTaskPersistence(database: WebAssistDatabase) 
             phase: "terminal",
             delivery: "pending",
             deliveryClaim: undefined,
+            ...(failureReason === undefined ? {} : { failureReason }),
             settledAt: now,
             updatedAt: now,
           }),
@@ -270,11 +276,39 @@ export class BackgroundTabTaskService {
   constructor(
     private readonly dependencies: BackgroundTabTaskDependencies,
     private readonly now: () => number = Date.now,
+    private readonly documentReadyTimeoutMs: number = BACKGROUND_TAB_DOCUMENT_READY_TIMEOUT_MS,
   ) {}
 
   private readonly report = (stage: string, error: unknown): void => {
     this.dependencies.reportDiagnostic?.(stage, error);
   };
+
+  private async waitForTabDocument(tabId: number, signal: AbortSignal): Promise<DocumentBinding> {
+    signal.throwIfAborted();
+    const localController = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => localController.abort();
+    signal.addEventListener("abort", onParentAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      localController.abort();
+    }, this.documentReadyTimeoutMs);
+    try {
+      return await abortable(
+        this.dependencies.waitForDocument(tabId, localController.signal),
+        localController.signal,
+      );
+    } catch (error) {
+      if (timedOut && !signal.aborted) {
+        const seconds = Math.max(1, Math.round(this.documentReadyTimeoutMs / 1_000));
+        throw new Error(`后台标签页在 ${seconds} 秒内未就绪（可能目标网站无法访问或页面被拦截）`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onParentAbort);
+    }
+  }
 
   async dispatch(
     sourceRunId: RunId,
@@ -349,15 +383,18 @@ export class BackgroundTabTaskService {
       updatedAt: Date.now(),
     });
     await this.dependencies.saveEnvelope(envelope);
+    const host = new URL(parsed.url).host;
+    if (parsed.wait) {
+      this.dependencies.reportProgress?.(envelope.sourceRunId, `open_tab · ${host} · 等待页面就绪`);
+    }
 
     let target: PageTarget;
     try {
-      target = pageTargetFromDocument(
-        await abortable(this.dependencies.waitForDocument(tab.id, signal), signal),
-      );
+      target = pageTargetFromDocument(await this.waitForTabDocument(tab.id, signal));
     } catch (error) {
       if (!signal.aborted) {
-        await this.settle(envelope, "failed");
+        const reason = error instanceof Error ? error.message : String(error);
+        await this.settle(envelope, "failed", "failed", reason);
         throw error;
       }
       return this.settle(envelope, "cancelled");
@@ -369,6 +406,9 @@ export class BackgroundTabTaskService {
       updatedAt: Date.now(),
     });
     await this.dependencies.saveEnvelope(envelope);
+    if (parsed.wait) {
+      this.dependencies.reportProgress?.(envelope.sourceRunId, `open_tab · ${host} · 启动后台任务`);
+    }
 
     const creating = (
       this.dependencies.createEphemeralChildDraft ?? this.dependencies.createChildDraft
@@ -417,7 +457,11 @@ export class BackgroundTabTaskService {
       throw new Error("后台标签页任务信封激活失败");
     }
     await this.scheduleNextExpiry();
-    const completion = this.watch(active, signal);
+    let timedOut = false;
+    const completion = this.watch(active, signal, {
+      shouldAppendOutcome: () => !parsed.wait || parsed.awaitTerminal || timedOut,
+      forwardProgress: parsed.wait ? () => !timedOut : undefined,
+    });
     if (!parsed.wait) {
       void completion.catch(() => undefined);
       return { status: "dispatched", runId: child.id, tabId: tab.id };
@@ -428,15 +472,14 @@ export class BackgroundTabTaskService {
       return await Promise.race([
         completion,
         new Promise<Record<string, unknown>>((resolve) => {
-          timer = setTimeout(
-            () =>
-              resolve({
-                status: "timeout",
-                runId: child.id,
-                message: "等待超时，任务仍在后台执行",
-              }),
-            5 * 60_000,
-          );
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve({
+              status: "timeout",
+              runId: child.id,
+              message: "等待超时，任务仍在后台执行",
+            });
+          }, 5 * 60_000);
         }),
       ]);
     } finally {
@@ -619,14 +662,15 @@ export class BackgroundTabTaskService {
       const signal = new AbortController().signal;
       try {
         const target = pageTargetFromDocument(
-          await this.dependencies.waitForDocument(envelope.tabId, signal),
+          await this.waitForTabDocument(envelope.tabId, signal),
         );
         await this.dependencies.continueChild(
           { runId: envelope.childRunId, prompt: envelope.instruction, target },
           signal,
         );
-      } catch {
-        await this.settle(envelope, "failed");
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        await this.settle(envelope, "failed", "failed", reason);
         return;
       }
     }
@@ -637,12 +681,18 @@ export class BackgroundTabTaskService {
   private async watch(
     envelope: BackgroundTabTaskEnvelope,
     signal: AbortSignal = new AbortController().signal,
+    options?: {
+      shouldAppendOutcome?: () => boolean;
+      forwardProgress?: (() => boolean) | undefined;
+    },
   ): Promise<Record<string, unknown>> {
     if (envelope.childRunId === undefined || envelope.tabId === undefined) {
       return this.settle(envelope, "failed");
     }
     const childRunId = envelope.childRunId;
     const tabId = envelope.tabId;
+    const host = new URL(envelope.url).host;
+    let lastProgress = "";
     return new Promise((resolve, reject) => {
       let settled = false;
       let unsubscribeRun: () => void = () => undefined;
@@ -659,11 +709,43 @@ export class BackgroundTabTaskService {
         unsubscribeTab();
         signal.removeEventListener("abort", abort);
       };
+      const reportChildActivity = (run: AgentRun) => {
+        if (!options?.forwardProgress?.() || !this.dependencies.reportProgress) return;
+        const phase = run.activity?.phase;
+        const detail = run.activity?.detail?.trim();
+        const stage =
+          detail ||
+          (phase === "requesting"
+            ? "等待模型响应"
+            : phase === "streaming"
+              ? "正在生成回复"
+              : phase === "preparing"
+                ? "准备上下文"
+                : phase === "tool"
+                  ? "执行工具"
+                  : "");
+        if (!stage) return;
+        const nextProgress = `open_tab · ${host} · ${stage}`;
+        if (nextProgress === lastProgress) return;
+        lastProgress = nextProgress;
+        this.dependencies.reportProgress(envelope.sourceRunId, nextProgress);
+      };
       const finish = (run: AgentRun) => {
-        if (settled || run.id !== childRunId || !terminalStatuses.has(run.status)) return;
+        if (settled || run.id !== childRunId) return;
+        if (!terminalStatuses.has(run.status)) {
+          reportChildActivity(run);
+          return;
+        }
         settled = true;
         cleanup();
-        void this.settle(envelope, run.status === "completed" ? "completed" : "failed", run.status)
+        const appendOutcome = options?.shouldAppendOutcome ? options.shouldAppendOutcome() : true;
+        void this.settle(
+          envelope,
+          run.status === "completed" ? "completed" : "failed",
+          run.status,
+          undefined,
+          { appendOutcome },
+        )
           .then(resolve)
           .catch(reject);
       };
@@ -686,11 +768,17 @@ export class BackgroundTabTaskService {
     envelope: BackgroundTabTaskEnvelope,
     status: "completed" | "failed" | "closed" | "cancelled",
     resultStatus: string = status,
+    failureReason?: string,
+    deliveryOptions?: { appendOutcome?: boolean },
   ): Promise<Record<string, unknown>> {
-    await this.dependencies.settleEnvelope(envelope.id, status);
+    await this.dependencies.settleEnvelope(envelope.id, status, failureReason);
     const current = await this.dependencies.getEnvelope(envelope.id);
     if (!current) throw new Error("后台标签页任务信封不存在");
-    return this.deliver(current, current.status === status ? resultStatus : current.status);
+    return this.deliver(
+      current,
+      current.status === status ? resultStatus : current.status,
+      deliveryOptions,
+    );
   }
 
   private async settleClosed(
@@ -708,6 +796,7 @@ export class BackgroundTabTaskService {
   private async deliver(
     envelope: BackgroundTabTaskEnvelope,
     resultStatus: string = envelope.status,
+    options?: { appendOutcome?: boolean },
   ): Promise<Record<string, unknown>> {
     let deliveryError: unknown;
     let hasDeliveryError = false;
@@ -737,21 +826,23 @@ export class BackgroundTabTaskService {
             throw new Error("后台标签页任务缺少 child Run");
           }
           const taskResult = await this.dependencies.getResult(claimed.childRunId);
-          await this.dependencies.appendOutcome(
-            claimed.sourceRunId,
-            `🪟 后台任务完成 · ${host}：${taskResult || "（无结果内容）"}`,
-            claimed.outcomeMessageId,
-          );
+          if (options?.appendOutcome !== false) {
+            await this.dependencies.appendOutcome(
+              claimed.sourceRunId,
+              `后台任务完成 · \`${host}\`：${taskResult || "（无结果内容）"}`,
+              claimed.outcomeMessageId,
+            );
+          }
           await this.cleanupChildConversation(claimed.childRunId);
           await this.dependencies.finalizeDelivery(claimed.id, owner);
           result = { status: resultStatus, runId: claimed.childRunId, result: taskResult };
         } else {
           const message =
             claimed.status === "closed"
-              ? `🪟 后台任务中止 · ${host}：任务标签页已被手动关闭`
+              ? `后台任务中止 · \`${host}\`：任务标签页已被手动关闭`
               : claimed.status === "cancelled"
-                ? `🪟 后台任务中止 · ${host}：任务已取消，标签页已关闭`
-                : `🪟 后台任务失败 · ${host}：${claimed.failureReason || "任务已终止"}`;
+                ? `后台任务中止 · \`${host}\`：任务已取消，标签页已关闭`
+                : `后台任务失败 · \`${host}\`：${claimed.failureReason || "任务已终止"}`;
           await this.dependencies.appendOutcome(
             claimed.sourceRunId,
             message,

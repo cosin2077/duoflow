@@ -527,11 +527,23 @@
   flex: none;
   stroke-width: 1.6;
 }
+.wa-trace-inline-head > svg.wa-trace-spinner {
+  color: var(--wa-accent);
+  animation: wa-spin 0.9s linear infinite;
+}
 .wa-trace-inline-head > svg:last-child {
   transition: transform 160ms var(--wa-ease-out);
 }
 .wa-trace-inline-head[aria-expanded="true"] > svg:last-child {
   transform: rotate(180deg);
+}
+@keyframes wa-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 .wa-chat-shell.is-sidepanel .wa-execution-trace.is-inline .wa-execution-trace-body {
   margin: var(--wa-xs) 0;
@@ -576,6 +588,16 @@
   border-top-color: var(--wa-accent);
   border-radius: var(--wa-radius-round);
   background: transparent;
+  animation-name: wa-spin;
+  animation-duration: 0.85s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-trace-inline-head > svg.wa-trace-spinner,
+  .wa-chat-shell.is-sidepanel .wa-conversation-progress-dot {
+    animation: none;
+  }
 }
 .wa-chat-shell.is-sidepanel .wa-message-approval {
   list-style: none;

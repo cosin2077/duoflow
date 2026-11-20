@@ -1696,7 +1696,11 @@ export class AgentWorkflow {
         if (!attentionRunId) attentionRunId = run.id;
       }
       if (tabId !== undefined && run.target?.tabId === tabId) {
-        if (isActive) tabActiveCount += 1;
+        const waitingBackgroundTab =
+          run.activity?.phase === "tool" &&
+          (run.activity.detail === "open_tab" ||
+            run.activity.detail?.startsWith("open_tab · ") === true);
+        if (isActive && !waitingBackgroundTab) tabActiveCount += 1;
         if (tabStatus === undefined) tabStatus = run.status;
       }
     }
