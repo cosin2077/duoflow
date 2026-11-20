@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { analyzeStyleTokens, contrastRatio, MAX_Z_INDEX } from "./check-style-tokens.mjs";
+import {
+  analyzeStyleTokens,
+  contrastRatio,
+  MAX_RAW_FONT_SIZES,
+  MAX_Z_INDEX,
+} from "./check-style-tokens.mjs";
 
 test("style tokens audit verifies discrete value limits across 6 CSS files", () => {
   const result = analyzeStyleTokens();
@@ -12,7 +17,7 @@ test("style tokens audit verifies discrete value limits across 6 CSS files", () 
   assert.equal(
     result.fontSizes.passed,
     true,
-    `font sizes passed (${result.fontSizes.rawCount} <= 8)`,
+    `font sizes passed (${result.fontSizes.rawCount} <= ${MAX_RAW_FONT_SIZES})`,
   );
   assert.equal(result.radii.passed, true, `radii passed (${result.radii.rawCount} <= 8)`);
   assert.equal(result.zIndexes.passed, true, `z-indexes passed (${result.zIndexes.rawCount} <= 6)`);

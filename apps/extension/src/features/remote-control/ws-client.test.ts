@@ -16,7 +16,10 @@ class MockWebSocket implements WebSocketLike {
     this.emit("close", {});
   }
 
-  addEventListener(type: "open" | "close" | "error" | "message", listener: (event: unknown) => void): void {
+  addEventListener(
+    type: "open" | "close" | "error" | "message",
+    listener: (event: unknown) => void,
+  ): void {
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();
@@ -218,9 +221,7 @@ describe("RemoteControlWsClient", () => {
         true,
       );
     });
-    const eventMsg = ws.sent.find(
-      (m) => m.type === "task.event" && m.eventType === "completed",
-    );
+    const eventMsg = ws.sent.find((m) => m.type === "task.event" && m.eventType === "completed");
     ws.emitMessage({ type: "ack", requestId: eventMsg?.requestId, ok: true });
     const seq = await reportPromise;
     expect(seq).toBe(2);

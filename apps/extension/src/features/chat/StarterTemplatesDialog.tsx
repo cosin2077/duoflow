@@ -27,13 +27,16 @@ export function StarterTemplatesDialog({
   const nameInput = useRef<HTMLInputElement>(null);
   const rows = useRef(new Map<number, HTMLButtonElement>());
   const returnFocusId = useRef<number | undefined>(undefined);
-  const dragging = useRef<{
-    id: number;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    active: boolean;
-  } | undefined>(undefined);
+  const dragging = useRef<
+    | {
+        id: number;
+        pointerId: number;
+        startX: number;
+        startY: number;
+        active: boolean;
+      }
+    | undefined
+  >(undefined);
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
     templates.map((item, id) => ({ ...item, id })),
   );
@@ -107,10 +110,10 @@ export function StarterTemplatesDialog({
         aria-label="首屏预设模板"
         onPointerMove={(event) => {
           const moving = dragging.current;
-          if (!moving || moving.pointerId !== event.pointerId || (event.buttons & 1) === 0)
-            return;
+          if (!moving || moving.pointerId !== event.pointerId || (event.buttons & 1) === 0) return;
           if (!moving.active) {
-            moving.active = Math.hypot(event.clientX - moving.startX, event.clientY - moving.startY) >= 6;
+            moving.active =
+              Math.hypot(event.clientX - moving.startX, event.clientY - moving.startY) >= 6;
             if (!moving.active) return;
           }
           const rootNode = event.currentTarget.getRootNode();

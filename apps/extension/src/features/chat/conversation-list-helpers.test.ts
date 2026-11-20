@@ -40,12 +40,8 @@ describe("conversation history helpers", () => {
     expect(formatConversationDay(new Date(2026, 9, 13, 8, 0).getTime(), now)).toBe(
       "周二 · 2026年10月13日",
     );
-    expect(formatConversationDay(new Date(2026, 9, 3, 7, 0).getTime(), now)).toBe(
-      "2026年10月3日",
-    );
-    expect(formatConversationDay(new Date(2025, 0, 2, 7, 0).getTime(), now)).toBe(
-      "2025年1月2日",
-    );
+    expect(formatConversationDay(new Date(2026, 9, 3, 7, 0).getTime(), now)).toBe("2026年10月3日");
+    expect(formatConversationDay(new Date(2025, 0, 2, 7, 0).getTime(), now)).toBe("2025年1月2日");
   });
 
   it("keeps separate headers for two days inside the same compact bucket", () => {

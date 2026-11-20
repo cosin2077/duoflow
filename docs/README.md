@@ -20,7 +20,8 @@
 | [Kimi 证据](research/kimi-evidence.md) | 2026-09-28 包指纹、来源与静态摘录 |
 | [Server README](../apps/server/README.md) | Server 独立开发、配置与部署入口 |
 | [Remote Control WS 架构](remote-control-ws-architecture.md) | Remote Control WebSocket 复用通道、SSE 流与会话 RPC 协议设计 |
-| [reviews](reviews/experience-20261027/README.md) | 2026-10-26—27 体验评审快照、覆盖矩阵与证据索引 |
+| [reviews](reviews/experience-20261027/README.md) | 2026-10-26—27 体验评审快照、覆盖矩阵与证据索引（**内部档案，不随公仓发布**） |
+| [开源发布清单](oss-release-manifest.md) | 公仓发布哪些路径、排除哪些内部档案、单向同步与 squash 发布约定 |
 | [deployments](deployments/website-20261024.md) | 官网与取景 Logo 的部署记录 |
 | [alignment-plan](alignment-plan.md) | 0.81.0 阶段的执行计划（历史，现状见 alignment 与 todo） |
 

@@ -1,5 +1,10 @@
 # 待办
 
+## 开源发布后续
+
+- **样式 token 收敛（后续独立工作）**：`scripts/check-style-tokens.mjs` 的 radii / box-shadow / spacing 三项阈值已按当前实测值（22 / 19 / 46.9%）放宽，作用是防止继续恶化，不代表现状合格。真正把这些硬编码值收敛到 `--wa-radius-*` / `--wa-shadow-*` / 间距 token 是独立工作，收敛后再把阈值收紧。字号原始值已收到 12 个（`MAX_RAW_FONT_SIZES`）。
+- **上游对账测试**：`audit-upstream-server-parity.test.mjs` / `upstream-snapshot.test.mjs` 在无上游 git 仓库时跳过（公仓默认跳过）；私仓若更新了 Server 行为，需同步 `docs/upstream-source-ledger.json` 让该测试回到绿。
+
 ## 当前续接状态（2026-11-20，0.90.0）
 
 - **已完成的近期主线（0.89.0—0.90.0）**：

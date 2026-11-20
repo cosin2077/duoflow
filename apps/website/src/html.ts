@@ -6,7 +6,10 @@ export type Locale = "zh" | "en";
  * 生成静态站点时（`src/generate.ts`，Node 直跑 TS）读取；缺省用占位值，
  * 正式发布时用 `WA_SITE_ORIGIN` / `WA_SITE_CONTACT` 覆盖。
  */
-export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://example.com").replace(/\/+$/u, "");
+export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://example.com").replace(
+  /\/+$/u,
+  "",
+);
 export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "hello@example.com";
 
 export function escapeHtml(value: string | number): string {

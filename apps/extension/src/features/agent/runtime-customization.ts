@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
 import { stringifyPromptEnvelope } from "@web-assist/agent-core";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   type CustomTool,
   CustomToolSchema,

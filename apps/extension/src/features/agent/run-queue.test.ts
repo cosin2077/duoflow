@@ -148,7 +148,9 @@ describe("RunQueueRepository", () => {
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const artifactId = createId("artifact");
 
-    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [artifactId]);
+    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [
+      artifactId,
+    ]);
 
     expect(instruction).toMatchObject({ artifactIds: [artifactId] });
     await expect(queue.list(conversationId)).resolves.toMatchObject([
@@ -160,7 +162,9 @@ describe("RunQueueRepository", () => {
     const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const artifactId = createId("artifact");
-    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [artifactId]);
+    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [
+      artifactId,
+    ]);
 
     await expect(queue.update(instruction.id, "改为检查日志")).resolves.toMatchObject({
       content: "改为检查日志",

@@ -108,6 +108,9 @@ export function PageSourceView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof errorMessage>>();
 
+  // pageSourceEnabled 只在开启/关闭页面源码权限时变化；虽然 effect 内部不读取它，但它变化时
+  // 必须重新读取资源（权限刚开启的页面此前是空的），所以刻意保留在依赖数组里。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the page-source permission toggles
   useEffect(() => {
     let active = true;
     void source

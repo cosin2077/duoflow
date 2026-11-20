@@ -147,10 +147,9 @@ test("R1 panel geometry and approved narrow history layout", async ({
         };
         const card = bounds(".wa-composer-card");
         const send = bounds(".wa-send-button");
-        const sendVisual = getComputedStyle(
-          root.querySelector<HTMLElement>(".wa-send-button")!,
-          "::before",
-        );
+        const sendElement = root.querySelector<HTMLElement>(".wa-send-button");
+        if (!sendElement) throw new Error("Missing geometry target: .wa-send-button");
+        const sendVisual = getComputedStyle(sendElement, "::before");
         // The composer has no caption row at all; transient state lives in the placeholder.
         const hint = root.querySelector<HTMLElement>(".wa-composer-hint");
         return {

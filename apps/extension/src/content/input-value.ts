@@ -30,7 +30,10 @@ export function constrainedInputHint(
   type: string,
   constraints: { min?: string; max?: string; step?: string } = {},
 ): string {
-  const bounds = [constraints.min ? `min ${constraints.min}` : "", constraints.max ? `max ${constraints.max}` : ""]
+  const bounds = [
+    constraints.min ? `min ${constraints.min}` : "",
+    constraints.max ? `max ${constraints.max}` : "",
+  ]
     .filter(Boolean)
     .join(", ");
   const step = constraints.step ? `step ${constraints.step}` : "";
@@ -117,6 +120,7 @@ function formatColor(value: string): string {
   const hex = value.trim();
   if (/^#[0-9a-f]{6}$/iu.test(hex)) return hex.toLowerCase();
   const short = hex.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/iu);
-  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase();
+  if (short)
+    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase();
   return hex;
 }

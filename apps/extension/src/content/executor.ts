@@ -227,11 +227,9 @@ function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
   if (type === "submit" || type === "password" || type === "file" || type === "image") {
     return "page-commit";
   }
+  const formId = control.getAttribute("form");
   const form =
-    control.closest("form") ??
-    (control.getAttribute("form")
-      ? element.ownerDocument.getElementById(control.getAttribute("form")!)
-      : null);
+    control.closest("form") ?? (formId ? element.ownerDocument.getElementById(formId) : null);
   if (tag === "button" && (!type || type === "submit") && form) {
     return "page-commit";
   }

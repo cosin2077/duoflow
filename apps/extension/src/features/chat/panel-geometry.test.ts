@@ -88,7 +88,9 @@ describe("page Agent panel geometry", () => {
   });
 
   it("uses the available viewport when the browser itself is smaller than the panel minimum", () => {
-    expect(clampPanel({ x: 0, y: 0, width: 400, height: 600 }, { width: 320, height: 320 })).toEqual({
+    expect(
+      clampPanel({ x: 0, y: 0, width: 400, height: 600 }, { width: 320, height: 320 }),
+    ).toEqual({
       x: 12,
       y: 12,
       width: 296,

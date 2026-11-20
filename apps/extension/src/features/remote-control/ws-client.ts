@@ -50,7 +50,10 @@ export interface WebSocketLike {
   readonly readyState: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
-  addEventListener(type: "open" | "close" | "error" | "message", listener: (event: unknown) => void): void;
+  addEventListener(
+    type: "open" | "close" | "error" | "message",
+    listener: (event: unknown) => void,
+  ): void;
   removeEventListener(
     type: "open" | "close" | "error" | "message",
     listener: (event: unknown) => void,
@@ -434,8 +437,7 @@ export class RemoteControlWsClient {
   }
 
   private async sendHello(endpoints: RemoteEndpoint[]): Promise<void> {
-    const clientName =
-      (await this.options.clientName?.()) ?? endpoints[0]?.clientName ?? "";
+    const clientName = (await this.options.clientName?.()) ?? endpoints[0]?.clientName ?? "";
     await this.sendRequest({
       type: "client.hello",
       clientId: this.options.clientId,
@@ -525,8 +527,7 @@ export class RemoteControlWsClient {
           RemoteEndpointSchema.parse(input),
         );
         const targetTabId = msg.task.claim?.tabId;
-        const endpoint =
-          endpoints.find((ep) => ep.tab.tabId === targetTabId) ?? endpoints[0];
+        const endpoint = endpoints.find((ep) => ep.tab.tabId === targetTabId) ?? endpoints[0];
         if (!endpoint) return;
         await this.handleDispatchedTask(msg.task, msg.claimToken, endpoint);
         return;
@@ -690,7 +691,9 @@ export class RemoteControlWsClient {
     await this.options.discardPrepared(taskId).catch(() => undefined);
   }
 
-  private sendRequest(payload: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+  private sendRequest(
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | undefined> {
     const ws = this.socket;
     if (!ws || ws.readyState !== WS_OPEN) {
       return Promise.reject(new Error("WebSocket is not connected"));
@@ -714,15 +717,18 @@ export class RemoteControlWsClient {
 
   private startHeartbeat(intervalMs: number): void {
     if (this.heartbeatTimer !== undefined) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = setInterval(() => {
-      if (this.socket?.readyState === WS_OPEN) {
-        try {
-          this.socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
-        } catch {
-          // Ignore transient send errors.
+    this.heartbeatTimer = setInterval(
+      () => {
+        if (this.socket?.readyState === WS_OPEN) {
+          try {
+            this.socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+          } catch {
+            // Ignore transient send errors.
+          }
         }
-      }
-    }, Math.max(5_000, intervalMs));
+      },
+      Math.max(5_000, intervalMs),
+    );
   }
 
   private scheduleReconnect(): void {
