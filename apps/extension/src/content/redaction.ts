@@ -2,6 +2,7 @@ const SENSITIVE_FIELD =
   /(?:pass(?:word|code)?|secret|token|api[-_ ]?key|authorization|cookie|session[-_ ]?(?:id|key))/i;
 
 export function isSensitiveField(element: Element): boolean {
+  if (element.hasAttribute("data-wa-protected-filled")) return true;
   if (element instanceof HTMLInputElement && element.type.toLowerCase() === "password") return true;
   return SENSITIVE_FIELD.test(
     [

@@ -38,6 +38,8 @@ import {
   type SidePanelChatProps,
   type SidePanelChatRequest,
 } from "../features/sidepanel/SidePanelChat";
+import { SidePanelClipsView } from "../features/sidepanel/SidePanelClipsView";
+import { WideTabReadOnlyView } from "../features/sidepanel/WideTabReadOnlyView";
 import type { ApprovalScope } from "../features/tools/approval-scope";
 import {
   chromeSidePanelBrowserActions,
@@ -795,19 +797,36 @@ export function RunsView({
   );
 }
 
-export function SidePanelApp({
-  intentSource,
-  browserActions = chromeSidePanelBrowserActions,
-  chatProps,
-  extensionSource = typeof chrome === "undefined" ? undefined : chromeExtensionSource,
-  settingsSource = chromeSettingsSource,
-}: {
+export interface SidePanelAppProps {
   intentSource?: SidePanelIntentSource;
   browserActions?: SidePanelBrowserActions;
   chatProps?: SidePanelChatProps;
   extensionSource?: ExtensionSource;
   settingsSource?: SettingsSource;
-}) {
+}
+
+export function SidePanelApp(props: SidePanelAppProps) {
+  const searchParams =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : undefined;
+  if (searchParams?.get("mode") === "tab") {
+    const requestedRunId = searchParams.get("runId") as AgentRun["id"] | null;
+    return (
+      <WideTabReadOnlyView
+        initialRunId={requestedRunId ?? undefined}
+        agentSource={props.chatProps?.agentSource}
+      />
+    );
+  }
+  return <SidePanelAppInner {...props} />;
+}
+
+function SidePanelAppInner({
+  intentSource,
+  browserActions = chromeSidePanelBrowserActions,
+  chatProps,
+  extensionSource = typeof chrome === "undefined" ? undefined : chromeExtensionSource,
+  settingsSource = chromeSettingsSource,
+}: SidePanelAppProps) {
   const [intent, setIntent] = useState<SidePanelIntent>();
   const [requestedView, setRequestedView] = useState<ExtensionView>();
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
@@ -961,6 +980,7 @@ export function SidePanelApp({
                 onActivateChat={() => setRequestedView("chat")}
                 onOpenSettings={() => setRequestedView("settings")}
                 onOpenTasks={() => setRequestedView("runs")}
+                onOpenClips={() => setRequestedView("clips")}
                 onOpenPageSource={() => setRequestedView("source")}
                 extensionPaused={!extensionEnabled}
                 onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
@@ -983,6 +1003,26 @@ export function SidePanelApp({
             }}
             onFocusTarget={(run) => browserActions.focusRunTarget(run)}
             onStop={(run) => createChromeAgentSource().stop(run.id)}
+          />
+        }
+        clips={
+          <SidePanelClipsView
+            tabSource={chatProps?.tabSource}
+            onAskInChat={(entry) => {
+              setChatRequest({
+                kind: "compose_context",
+                requestId: ++nextChatRequest.current,
+                intent: {
+                  view: "chat",
+                  action: "compose_context",
+                  intentId: `clip-${entry.id}-${Date.now()}`,
+                  createdAt: Date.now(),
+                  sourceUrl: entry.pageKey,
+                  context: { kind: "selection", text: entry.text },
+                },
+              });
+              setRequestedView("chat");
+            }}
           />
         }
         source={

@@ -225,7 +225,7 @@ test("flips below only when needed and leaves the selected row's next line clear
   await page.screenshot({ path: testInfo.outputPath("selection-toolbar-below.png") });
 });
 
-test("removes the selection toolbar when the page panel closes or maximizes", async ({
+test("dismisses the selection toolbar cleanly on Escape and keeps page panel absent", async ({
   extension,
   providerServer,
 }) => {
@@ -235,39 +235,18 @@ test("removes the selection toolbar when the page panel closes or maximizes", as
       contentType: "text/html",
       body: `<!doctype html>
         <style>body { margin: 0; font: 16px/24px sans-serif; } #selection { margin: 240px 24px; width: max-content; }</style>
-        <p id="selection">Selection toolbar must leave with the page panel</p>`,
+        <p id="selection">Selection toolbar must dismiss cleanly on Escape</p>`,
     }),
   );
   await page.goto(`${providerServer.primaryUrl}/selection-panel-cleanup-fixture`);
-  const launcher = page.getByRole("button", { name: "打开 Web Assist" });
-  await expect(launcher).toBeVisible();
-  await launcher.click();
-  const panel = page.locator(".wa-page-panel");
-  await expect(panel).toBeVisible();
+  await expect(page.locator(".wa-page-panel")).toHaveCount(0);
 
   await selectText(page, "#selection");
   const toolbar = page.locator(".wa-sel-bar");
   await expect(toolbar).toBeVisible();
-  await expect(panel.locator(".wa-selection-context-bar")).toContainText(
-    "Selection toolbar must leave with the page panel",
-  );
 
-  await panel.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await page.keyboard.press("Escape");
   await expect(toolbar).toHaveCount(0);
-  await expect(page.locator(".wa-selection-context-bar")).toHaveCount(0);
   await page.mouse.wheel(0, 80);
   await expect(toolbar).toHaveCount(0);
-
-  await launcher.click();
-  await expect(panel).toBeVisible();
-  // Closing the panel clears its context, but the browser can retain the native
-  // selection. Collapse it before dragging again so Chromium starts a fresh
-  // selection rather than dragging the already-selected text.
-  await page.locator("#selection").click();
-  await selectText(page, "#selection");
-  await expect(toolbar).toBeVisible();
-  await panel.getByRole("button", { name: "最大化对话面板" }).click();
-  await expect(panel).toHaveClass(/is-maximized/u);
-  await expect(toolbar).toHaveCount(0);
-  await expect(panel.locator(".wa-selection-context-bar")).toHaveCount(0);
 });

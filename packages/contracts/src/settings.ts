@@ -120,6 +120,8 @@ export const AgentBehaviorSettingsSchema = z
     desktopNotifications: z.boolean().default(true),
     // Page surfaces only. The side panel stays available so the extension can be turned back on.
     extensionEnabled: z.boolean().default(true),
+    fabEnabled: z.boolean().default(true),
+    attachActivePageByDefault: z.boolean().default(true),
   })
   .strict();
 
@@ -421,6 +423,8 @@ export const SettingsSnapshotSchema = z
       reasoningBankEnabled: false,
       desktopNotifications: true,
       extensionEnabled: true,
+      fabEnabled: true,
+      attachActivePageByDefault: true,
     }),
   })
   .strict();

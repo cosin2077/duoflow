@@ -146,6 +146,32 @@ describe("background runtime message handler", () => {
     expect(deps.captureVisible).toHaveBeenCalledWith(9);
   });
 
+  it("allows trusted extension pages to invoke capture.visible with explicit or resolved windowId", async () => {
+    const deps = {
+      ...dependencies(),
+      isTrusted: vi.fn(() => true),
+      resolveActiveWindowId: vi.fn(async () => 42),
+    };
+    const handle = createBackgroundMessageHandler(deps);
+
+    await expect(
+      handle(request("capture.visible", { windowId: 15 }), {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: "data:image/png;base64,AA==" });
+    expect(deps.captureVisible).toHaveBeenCalledWith(15);
+
+    await expect(
+      handle(request("capture.visible", {}), {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      }),
+    ).resolves.toMatchObject({ ok: true, value: "data:image/png;base64,AA==" });
+    expect(deps.resolveActiveWindowId).toHaveBeenCalledOnce();
+    expect(deps.captureVisible).toHaveBeenCalledWith(42);
+  });
+
   it("opens the custom tools editor without accepting arbitrary page destinations", async () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);

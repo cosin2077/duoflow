@@ -1,11 +1,11 @@
 import { PRODUCT_NAME } from "@web-assist/brand";
-import { Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
+import { Bookmark, Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { SidePanelSubHeader } from "../features/sidepanel/SidePanelUI";
 import { OptionsApp } from "./OptionsApp";
 import { SidePanelActionsContext } from "./sidepanel-header-context";
 
-export type ExtensionView = "chat" | "settings" | "runs" | "source";
+export type ExtensionView = "chat" | "settings" | "runs" | "source" | "clips";
 export const ExtensionViewContext = createContext<ExtensionView>("chat");
 
 export function ExtensionShell({
@@ -13,6 +13,7 @@ export function ExtensionShell({
   requestedView,
   runs,
   source,
+  clips,
   chat,
   renderSettings,
   notificationSlot,
@@ -24,6 +25,7 @@ export function ExtensionShell({
   requestedView?: ExtensionView;
   runs: ReactNode;
   source: ReactNode;
+  clips?: ReactNode;
   chat?: ReactNode;
   notificationSlot?: ReactNode;
   renderSettings?: (close: () => void) => ReactNode;
@@ -53,9 +55,9 @@ export function ExtensionShell({
     <ExtensionViewContext.Provider value={view}>
       <SidePanelActionsContext.Provider value={actionsHost}>
         <main className={`wa-root wa-extension-shell is-${view}`}>
-          {view === "runs" || view === "source" ? (
+          {view === "runs" || view === "source" || view === "clips" ? (
             <SidePanelSubHeader
-              title={view === "runs" ? "任务" : "页面源码"}
+              title={view === "runs" ? "任务" : view === "clips" ? "摘录" : "页面源码"}
               onBack={() => setView("chat")}
               actions={view === "source" ? <div data-r11-source-actions /> : undefined}
             />
@@ -103,6 +105,18 @@ export function ExtensionShell({
             >
               <Code2 aria-hidden="true" size={15} />
             </button>
+            {clips ? (
+              <button
+                type="button"
+                aria-current={view === "clips" ? "page" : undefined}
+                className={view === "clips" ? "is-active" : undefined}
+                aria-label="摘录"
+                data-tip="摘录与高亮"
+                onClick={() => setView("clips")}
+              >
+                <Bookmark aria-hidden="true" size={15} />
+              </button>
+            ) : null}
             {extensionPaused && onResumeExtension ? (
               <button
                 type="button"
@@ -137,6 +151,8 @@ export function ExtensionShell({
             runs
           ) : view === "source" ? (
             source
+          ) : view === "clips" ? (
+            clips
           ) : null}
         </main>
       </SidePanelActionsContext.Provider>

@@ -17,7 +17,17 @@ import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
+export interface AgentStatusSummary {
+  activeCount: number;
+  approvalCount: number;
+  uncertainCount: number;
+  attentionRunId?: AgentRun["id"];
+  tabActiveCount: number;
+  tabStatus?: AgentRun["status"];
+}
+
 export interface AgentSource {
+  getStatusSummary?(tabId?: number): Promise<AgentStatusSummary>;
   getTabId?(): Promise<number | undefined>;
   listContextTabs?(): Promise<Array<{ id: number; title: string; url: string }>>;
   readContextTab?(tabId: number): Promise<{ title: string; url: string; text: string }>;
@@ -139,6 +149,20 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     });
   };
   return {
+    async getStatusSummary(tabId) {
+      return z
+        .object({
+          activeCount: z.number().int().nonnegative(),
+          approvalCount: z.number().int().nonnegative(),
+          uncertainCount: z.number().int().nonnegative(),
+          attentionRunId: z.string().optional(),
+          tabActiveCount: z.number().int().nonnegative(),
+          tabStatus: z.string().optional(),
+        })
+        .parse(
+          await client().call("agent.status.summary", tabId === undefined ? {} : { tabId }),
+        ) as AgentStatusSummary;
+    },
     async listContextTabs() {
       return z
         .array(z.object({ id: z.number(), title: z.string(), url: z.string() }))

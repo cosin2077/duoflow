@@ -21,7 +21,7 @@
 
 凭据保存在可信扩展存储。工具输出、诊断、通知、执行轨迹与备份投影在各自边界脱敏；不能把“有脱敏代码”理解为对任意网站内容的绝对保证。轨迹及 LLM 请求正文录制默认关闭，由用户手动开启；新录制保留聚合响应，不保存逐帧 SSE 或 checkpoint。v3 输入定义在去重前连同外层事件脱敏；导出包含用户内容，应按用户数据处理。
 
-密码输入使用独立closed ShadowRoot及content world私有引用，不进入React状态、IPC参数、消息、卡片草稿或录制正文。先持久保存无原值填写意图，再在每次赋值前、网站事件后及最终确认重新检查页面/唯一密码框/可填写状态/元素身份和值；失败不接续模型任务。模型仅收到provided/filled。宿主网页不是安全隔离环境，目标网站处理已填写值属于其自身边界。
+受保护密码输入采用 **Side Panel 直填目标文档（Zero LLM/SW/Storage Exposure）** 架构：用户在 Side Panel 私有封闭密码输入控件中输入后，[protected-fill](../apps/extension/src/platform/protected-fill.ts) 通过 `chrome.tabs.sendMessage(tabId, ..., { frameId, documentId })` 直接将值发往已绑定目标文档的 isolated content script（content script 校验 `sender.id === chrome.runtime.id`），在每次赋值前校验文档身份、唯一密码框与可填写状态，填完即在字段标注 `data-wa-protected-filled="true"`（[redaction.ts](../apps/extension/src/content/redaction.ts) 强制将其视为敏感字段拒绝快照与模型回读）并在 `finally` 中立刻清空双方内存明文。明文不进入 React 持久化状态、不经 Service Worker RPC、不落 IndexedDB、不进入卡片草稿或录制轨迹，模型与后台仅收到 `provided`/`filled` 状态回执；同时协议预留 `ProtectedSecretReferenceSchema` 支持后续接入本地密钥库引用直填，卡片亦保留「去目标页填写」按钮兼容 Chrome Autofill / 1Password。宿主网页不是安全隔离环境，目标网站处理已填写值属于其自身边界。
 
 | 数据通道 | 实际保护 |
 | --- | --- |

@@ -1,5 +1,12 @@
 # Chrome 原生增强
 
+## 全面收敛至 Side Panel 主界面与极简页内浮层（0.88.21，2026-11-20）
+
+- **单主界面架构收敛（彻底告别油猴页内聊天妥协）**：油猴脚本因没有原生侧边栏被迫在网页内注入完整聊天面板、Mini HUD、Inline Agent 卡片与跨表面编辑交接（EditorHandoff）。原生 Chrome 扩展现将完整 Agent 对话、历史、任务、设置、摘录库与受保护填写统一收敛到原生 **Side Panel**，彻底移除 `PageAgentApp`、`MiniHud`、`InlineAgentCard`、`EditorHandoff` 及面板外观设置，Content Script 体积与网页 DOM 侵入大幅降低。
+- **极简页内浮层（`PageOverlayApp`）与同步拉起侧栏**：网页内仅保留依赖实时 DOM 的轻量能力——极简状态浮标 FAB（基于轻量 `agent.status.summary` RPC，不拉取消息正文）、划词工具栏（高亮 / 批注 / 翻译解释 / 朗读 + 「问 Agent」一键带选区上下文打开侧栏）、`TranslationCard`（「带到侧栏继续聊」）、按住解释（Hold-to-Explain）、框选截图、操作指针与轻量提示；点击 FAB 或 `toggle-agent` 快捷键经 `web-assist.sidepanel.open` 通道在首次 `await` 之前同步调用 `chrome.sidePanel.open`，打开失败时明确给出页内提示而不静默吞错。
+- **侧栏直填受保护敏感字段（零 Agent / SW / Storage 泄露）**：当网页自动化触发密码等受保护 `ask_user` 字段时，用户可直接在 Side Panel 的隔离密码输入组件填写，扩展经 `chrome.tabs.sendMessage(tabId, ..., { frameId, documentId })` 直接发往目标文档填表并在 `finally` 立即清空内存明文，填后 DOM 标记 `data-wa-protected-filled="true"` 阻止快照/脱敏器回读；密码明文全程不进 React 持久化状态、不经 Service Worker、不入 IndexedDB、不发给模型，模型仅收到 `provided` / `filled` 布尔回执；协议层预留 `ProtectedSecretReferenceSchema` 以便后续无缝演进本地密钥库直填，同时保留「去目标页填写」入口兼容 Chrome Autofill 与 1Password。
+- **侧栏摘录库、跨端框选截图与宽屏只读视图**：`ClipLibrary` 正式迁入 Side Panel 独立「摘录」视图（支持定位滚动回原页、切换高亮色、内联编辑备注、译文续聊与删除）；侧栏「更多操作」支持直接发起当前页框选截图（经 `capture.visible` 与 `web-assist.shell.region-capture` 保存 Artifact 并自动挂入草稿附件）以及打开 `sidepanel.html?mode=tab&runId=...` 宽屏只读长文视图；设置页收敛为「显示页内状态浮标（`fabEnabled`）」与「默认附带当前页上下文（`attachActivePageByDefault`）」。
+
 ## 侧栏优先架构基础：纯对话模式、会话持久化与统一右键 Ask 入口（0.88.20，2026-11-19）
 
 - **Agent-Centric 无绑定纯对话模式**：扩展协议（`AgentRun.contextScope: "page" | "unbound"`）、状态机与后台工作流现支持不绑定特定网页文档的运行。在 `chrome://`、Chrome 扩展商店、PDF 阅读器或扩展自有页面中，侧栏不再阻断发送，而是自动切入纯对话模式并按能力过滤掉依赖页面的 DOM/CDP/截图工具，同时支持同一会话跨轮次在纯对话与普通网页之间自由切换。

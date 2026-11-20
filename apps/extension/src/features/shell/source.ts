@@ -22,6 +22,8 @@ const ReadinessSchema = z
     uiMode: z.enum(["full", "mini"]),
     miniAnswerExpanded: z.boolean().optional(),
     miniHudOpen: z.boolean().optional(),
+    fabEnabled: z.boolean().optional(),
+    attachActivePageByDefault: z.boolean().optional(),
     starterTemplates: StarterTemplatesSchema.optional(),
     extensionEnabled: z.boolean().optional(),
     holdToExplainEnabled: z.boolean().optional(),

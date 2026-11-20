@@ -60,6 +60,14 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
   listConversationSnapshots?(): Promise<AgentSessionSnapshot[]>;
+  getStatusSummary?(tabId?: number): Promise<{
+    activeCount: number;
+    approvalCount: number;
+    uncertainCount: number;
+    attentionRunId?: AgentRun["id"];
+    tabActiveCount: number;
+    tabStatus?: AgentRun["status"];
+  }>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
@@ -606,6 +614,22 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         return { snapshot, filesystem };
       };
       switch (request.method) {
+        case "agent.status.summary": {
+          const parsed = z
+            .object({ tabId: z.number().int().nonnegative().optional() })
+            .strict()
+            .parse(request.params);
+          const scopedTabId = trustedPage ? parsed.tabId : requireTab(sender);
+          if (!workflow.getStatusSummary) {
+            return success(request, {
+              activeCount: 0,
+              approvalCount: 0,
+              uncertainCount: 0,
+              tabActiveCount: 0,
+            });
+          }
+          return success(request, await workflow.getStatusSummary(scopedTabId));
+        }
         case "agent.context.tabs": {
           z.object({}).strict().parse(request.params);
           const currentTab = await resolveOptionalTarget();
@@ -663,12 +687,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const snapshot = await workflow.getSnapshot(input.runId);
           const recorded = snapshot?.messages.find((m) => m.id === input.messageId)?.userInput;
           if (!recorded) throw domainError("NOT_FOUND", "交互组件不存在");
+          const includesPasswordFlow =
+            input.command.type === "filled" ||
+            (input.command.type === "submit" && input.command.provided.length > 0);
           if (
             trustedPage &&
-            (input.command.type === "filled" ||
-              (input.command.type === "submit" && input.command.provided.length))
+            includesPasswordFlow &&
+            (!snapshot?.run.target?.url || !snapshot.run.target.documentId)
           )
-            throw domainError("PERMISSION_DENIED", "请在目标网页本地填写密码");
+            throw domainError("PERMISSION_DENIED", "密码填写需要有效的目标网页上下文");
           const target = trustedPage
             ? snapshot?.run.target
             : await targetForSender(sender, options.documents, options.recoverDocument);

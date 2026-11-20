@@ -6,21 +6,16 @@ import userEvent from "@testing-library/user-event";
 import type { ModelEvent, ModelProvider, ModelRequest } from "@web-assist/agent-core";
 import {
   AnnotationRecordSchema,
-  CanonicalMessageSchema,
   createId,
   PageAnnotationRecordSchema,
   type ProviderProfile,
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
-import { type ComponentProps, useMemo, useState } from "react";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { PageAgentApp } from "../../app/PageAgentApp";
+import { PageOverlayApp } from "../../app/PageOverlayApp";
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
-import { deepActiveElement, getFocusableElements } from "../../platform/ui/ui-root";
-import type { ArtifactSource } from "../artifacts/source";
-import { ConversationDraftController } from "../chat/draft-controller";
-import { createMemoryConversationDraftSource } from "../chat/draft-source";
 import type { SearchProvider } from "../search/provider";
 import { AnnotationManager } from "./AnnotationManager";
 import { AnnotationEditor } from "./annotation-editor";
@@ -36,61 +31,17 @@ import {
   clampResearchCard,
   positionResearchPopover,
 } from "./floating-position";
-import { createInlineAgentSession, InlineAgentCard, TranslationCard } from "./inline-agent";
 import { MemoryService, type MemorySummarizer, type MemorySummaryInput } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
 import { registerResearchRoutes } from "./routes";
 import { SelectionToolbar } from "./selection-toolbar";
 import type { ResearchSource } from "./source";
+import { TranslationCard } from "./TranslationCard";
 import { createTextQuote, normalizePageKey, resolveTextQuote } from "./text-quote";
 import { TranslationService } from "./translation";
 
 const databases: WebAssistDatabase[] = [];
 const NativePointerEvent = globalThis.PointerEvent;
-
-function createDraftTestHarness() {
-  const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
-  const artifacts: ArtifactSource = {
-    create: async (file) => {
-      const artifact = {
-        id: createId("artifact"),
-        kind: "file" as const,
-        mimeType: file.type || "application/octet-stream",
-        name: file.name,
-        size: file.size,
-        sha256: "a".repeat(64),
-        createdAt: 1,
-      };
-      stored.push(artifact);
-      return artifact;
-    },
-    list: async () => stored,
-    get: async () => {
-      throw new Error("not needed");
-    },
-  };
-  const conversationId = createId("conversation");
-  return {
-    conversationId,
-    controller: new ConversationDraftController(
-      createMemoryConversationDraftSource(() => 1),
-      artifacts,
-    ),
-  };
-}
-
-function DraftInlineAgentCard(
-  props: Omit<ComponentProps<typeof InlineAgentCard>, "conversationId" | "draftController">,
-) {
-  const harness = useMemo(createDraftTestHarness, []);
-  return (
-    <InlineAgentCard
-      {...props}
-      conversationId={harness.conversationId}
-      draftController={harness.controller}
-    />
-  );
-}
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -1207,45 +1158,7 @@ describe("AnnotationRenderer", () => {
   });
 });
 
-describe("translation and inline agent", () => {
-  it("titles the inline card for asking about selected text", () => {
-    render(
-      <DraftInlineAgentCard
-        mode="question"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    expect(screen.getByRole("heading", { name: "问 Agent" })).toBeInTheDocument();
-  });
-
-  it("reveals optional Inline actions on demand while keeping Send visible", async () => {
-    render(
-      <DraftInlineAgentCard
-        mode="question"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
-    const actions = screen.getByRole("group", { name: "Inline 消息发送选项" });
-    expect(within(actions).queryByRole("button", { name: "单次深度调研" })).not.toBeInTheDocument();
-    await userEvent.click(within(actions).getByRole("button", { name: "更多提问选项" }));
-    expect(within(actions).getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(within(actions).getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
-  });
-
+describe("translation and reading aid card", () => {
   it("uses the dedicated translation model and falls back to the main model", async () => {
     const requestedModels: string[] = [];
     const requestSessionIds: string[] = [];
@@ -1596,440 +1509,6 @@ describe("translation and inline agent", () => {
     );
   });
 
-  it("creates an isolated canonical conversation for each inline question", () => {
-    const anchor = { exact: "目标", prefix: "之前", suffix: "之后", start: 3, end: 5 };
-    const first = createInlineAgentSession(anchor, "这是什么意思？", 10);
-    const second = createInlineAgentSession(anchor, "给我例子", 10);
-
-    expect(first.conversation.id).not.toBe(second.conversation.id);
-    expect(first.messages[0]).toMatchObject({
-      conversationId: first.conversation.id,
-      role: "user",
-      content: expect.stringContaining("这是什么意思？"),
-    });
-  });
-
-  it("routes Inline transcript edits and regeneration through accepted message actions", async () => {
-    const conversationId = createId("conversation");
-    const userMessage = CanonicalMessageSchema.parse({
-      id: createId("message"),
-      conversationId,
-      role: "user",
-      content: "解释目标文本",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const assistantMessage = CanonicalMessageSchema.parse({
-      id: createId("message"),
-      conversationId,
-      role: "assistant",
-      content: "原始解释",
-      createdAt: 2,
-      updatedAt: 2,
-    });
-    const onEdit = vi.fn(async () => true);
-    const onRegenerate = vi.fn(async () => true);
-    const user = userEvent.setup();
-    render(
-      <DraftInlineAgentCard
-        mode="answer"
-        selectedText="目标文本"
-        response="原始解释"
-        messages={[userMessage, assistantMessage]}
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onEdit={onEdit}
-        onRegenerate={onRegenerate}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "编辑这条消息" }));
-    const editor = screen.getByRole("textbox", { name: "编辑消息" });
-    await user.clear(editor);
-    await user.type(editor, "解释目标文本并给出例子");
-    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
-    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(userMessage, "解释目标文本并给出例子"));
-
-    const assistantItem = screen.getByText("原始解释").closest("li");
-    if (!assistantItem) throw new Error("Inline assistant message is missing");
-    await user.click(within(assistantItem).getByRole("button", { name: "重新生成这条回复" }));
-    expect(onRegenerate).toHaveBeenCalledWith(assistantMessage);
-  });
-
-  it("promotes an inline answer into the main conversation", async () => {
-    const onPromote = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <DraftInlineAgentCard
-        mode="answer"
-        selectedText="目标文本"
-        response="这是内联回答"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={onPromote}
-        onClose={() => undefined}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "打开主会话" }));
-
-    expect(onPromote).toHaveBeenCalledWith("这是内联回答");
-  });
-
-  it("copies inline answer from head actions (WA-026)", async () => {
-    render(
-      <DraftInlineAgentCard
-        mode="answer"
-        selectedText="目标文本"
-        response="这是内联回答"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    const copyBtn = screen.getByRole("button", { name: "复制回答" });
-    expect(copyBtn).toBeInTheDocument();
-  });
-
-  it("removes Inline Agent compaction feedback when the active run ends", async () => {
-    const user = userEvent.setup();
-    const props = {
-      selectedText: "目标文本",
-      position: { x: 120, y: 100, placement: "top" as const },
-      onAsk: vi.fn(),
-      onPromote: vi.fn(),
-      onClose: vi.fn(),
-      onCompact: vi.fn(),
-    };
-    const { rerender } = render(<DraftInlineAgentCard mode="loading" {...props} />);
-    const input = screen.getByRole("combobox", { name: "围绕选区提问" });
-    await user.type(input, "/compact{Enter}");
-    const warning = "请在主会话空闲时压缩上下文";
-    expect(screen.getByText(warning)).toBeVisible();
-    expect(props.onCompact).not.toHaveBeenCalled();
-    rerender(<DraftInlineAgentCard mode="answer" {...props} />);
-    expect(screen.queryByText(warning)).not.toBeInTheDocument();
-    expect(input).toHaveValue("/compact");
-  });
-
-  it("stops the active run from the loading Inline Agent", async () => {
-    const onStop = vi.fn();
-    render(
-      <DraftInlineAgentCard
-        mode="loading"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onStop={onStop}
-        onClose={() => undefined}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole("button", { name: "停止运行" }));
-
-    expect(onStop).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
-    expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it("R6 Inline /stop preserves its locked draft on keep and Escape, then clears on confirmation", async () => {
-    const onStop = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <DraftInlineAgentCard
-        mode="loading"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onStop={onStop}
-        onClose={() => undefined}
-      />,
-    );
-    const input = await screen.findByRole("combobox", { name: "围绕选区提问" });
-    await user.type(input, "/st");
-    expect(screen.getByRole("option")).toHaveTextContent("/stop");
-    await user.keyboard("{Enter}");
-    expect(input).toHaveAttribute("readonly");
-    expect(onStop).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "继续运行" }));
-    // Completion must retain the executed command even when only its prefix was typed.
-    expect(input).toHaveValue("/stop");
-    expect(input).toHaveFocus();
-    await user.keyboard("{Control>}{Enter}{/Control}");
-    await user.keyboard("{Escape}");
-    expect(input).toHaveValue("/stop");
-    expect(input).toHaveFocus();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "停止运行" }));
-    await user.click(screen.getByRole("button", { name: "确认停止" }));
-    await waitFor(() => expect(onStop).toHaveBeenCalledOnce());
-    expect(input).toHaveValue("");
-  });
-
-  it("shows an immediate disabled stopping state in the Inline Agent", () => {
-    render(
-      <DraftInlineAgentCard
-        mode="loading"
-        stopping
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onStop={vi.fn()}
-        onClose={() => undefined}
-      />,
-    );
-
-    expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
-  });
-
-  it("steers a loading Inline Agent immediately with Ctrl or Command Enter", async () => {
-    const onAsk = vi.fn();
-    const onSteer = vi.fn(async () => true);
-    render(
-      <DraftInlineAgentCard
-        mode="loading"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={onAsk}
-        onSteer={onSteer}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
-    fireEvent.change(textbox, { target: { value: "立即核对另一处证据" } });
-    await waitFor(() => expect(textbox).toHaveValue("立即核对另一处证据"));
-
-    fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
-
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即核对另一处证据", []));
-    expect(onAsk).not.toHaveBeenCalled();
-    await waitFor(() => expect(textbox).toHaveValue(""));
-  });
-
-  it("steers an Inline message together with its attachments", async () => {
-    const onSteer = vi.fn(async () => true);
-    const user = userEvent.setup();
-    render(
-      <DraftInlineAgentCard
-        mode="loading"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onSteer={onSteer}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
-    fireEvent.change(textbox, { target: { value: "结合附件重新检查" } });
-    await user.upload(
-      screen.getByLabelText("添加 Inline 附件"),
-      new File(["evidence"], "evidence.txt", { type: "text/plain" }),
-    );
-    await screen.findByText("evidence.txt");
-
-    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
-
-    await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
-    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [string, readonly string[]];
-    expect(message).toBe("结合附件重新检查");
-    expect(artifactIds).toHaveLength(1);
-    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
-  });
-
-  it("stores arbitrary dropped files in the shared Inline Draft", async () => {
-    render(
-      <DraftInlineAgentCard
-        mode="question"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
-    const nested = screen.getByRole("combobox", { name: "围绕选区提问" });
-    const file = new File(["rows"], "evidence.csv", { type: "text/csv" });
-    const dataTransfer = { files: [file], types: ["Files"] };
-
-    fireEvent.dragEnter(dialog, { dataTransfer });
-    fireEvent.dragEnter(nested, { dataTransfer });
-    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
-
-    fireEvent.dragLeave(nested, { dataTransfer });
-    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
-
-    fireEvent.drop(dialog, { dataTransfer });
-    expect(screen.queryByRole("status", { name: "拖放附件" })).not.toBeInTheDocument();
-    expect(await screen.findByText("evidence.csv")).toBeVisible();
-  });
-
-  it("waits for a newly selected Inline attachment before sending the draft", async () => {
-    let resolveCreate: (() => void) | undefined;
-    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
-    const artifacts: ArtifactSource = {
-      create: async (file) => {
-        await new Promise<void>((resolve) => {
-          resolveCreate = resolve;
-        });
-        const artifact = {
-          id: createId("artifact"),
-          kind: "file" as const,
-          mimeType: file.type || "application/octet-stream",
-          name: file.name,
-          size: file.size,
-          sha256: "a".repeat(64),
-          createdAt: 1,
-        };
-        stored.push(artifact);
-        return artifact;
-      },
-      list: async () => stored,
-      get: async () => {
-        throw new Error("not needed");
-      },
-    };
-    const conversationId = createId("conversation");
-    const controller = new ConversationDraftController(
-      createMemoryConversationDraftSource(() => 1),
-      artifacts,
-    );
-    const onAsk = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <InlineAgentCard
-        mode="question"
-        selectedText="目标文本"
-        conversationId={conversationId}
-        draftController={controller}
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={onAsk}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
-    await user.type(textbox, "分析附件");
-    await waitFor(() => expect(textbox).toHaveValue("分析附件"));
-    await user.upload(
-      screen.getByLabelText("添加 Inline 附件"),
-      new File(["evidence"], "evidence.txt"),
-    );
-
-    expect(screen.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
-    expect(onAsk).not.toHaveBeenCalled();
-
-    resolveCreate?.();
-    await screen.findByText("evidence.txt");
-    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
-    await waitFor(() =>
-      expect(onAsk).toHaveBeenCalledWith(
-        expect.objectContaining({
-          text: "分析附件",
-          artifactIds: [expect.stringMatching(/^artifact_/)],
-        }),
-      ),
-    );
-  });
-
-  it("keeps Inline stop available while a running attachment is still processing", async () => {
-    const pending = Promise.withResolvers<void>();
-    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
-    const artifacts: ArtifactSource = {
-      create: async (file) => {
-        await pending.promise;
-        const artifact = {
-          id: createId("artifact"),
-          kind: "file" as const,
-          mimeType: file.type || "application/octet-stream",
-          name: file.name,
-          size: file.size,
-          sha256: "a".repeat(64),
-          createdAt: 1,
-        };
-        stored.push(artifact);
-        return artifact;
-      },
-      list: async () => stored,
-      get: async () => {
-        throw new Error("not needed");
-      },
-    };
-    const conversationId = createId("conversation");
-    const controller = new ConversationDraftController(
-      createMemoryConversationDraftSource(() => 1),
-      artifacts,
-    );
-    const onStop = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <InlineAgentCard
-        mode="loading"
-        selectedText="目标文本"
-        conversationId={conversationId}
-        draftController={controller}
-        position={{ x: 120, y: 100, placement: "top" }}
-        onAsk={() => undefined}
-        onStop={onStop}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    await user.upload(
-      screen.getByLabelText("添加 Inline 附件"),
-      new File(["evidence"], "pending-inline.txt"),
-    );
-    const stop = screen.getByRole("button", { name: "停止运行" });
-    expect(stop).toBeEnabled();
-    await user.click(stop);
-    expect(onStop).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
-    expect(onStop).toHaveBeenCalledOnce();
-    pending.resolve();
-  });
-
-  it("moves and resizes the Inline Agent inside the viewport", async () => {
-    const onPositionChange = vi.fn();
-    const onSizeChange = vi.fn();
-    render(
-      <DraftInlineAgentCard
-        mode="question"
-        selectedText="目标文本"
-        position={{ x: 120, y: 100, placement: "top" }}
-        onPositionChange={onPositionChange}
-        onSizeChange={onSizeChange}
-        onAsk={() => undefined}
-        onPromote={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-
-    const header = screen.getByRole("dialog", { name: "Inline Agent" }).querySelector("header");
-    if (!header) throw new Error("Inline Agent header is missing");
-    fireEvent.pointerDown(header, { button: 0, clientX: 120, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 320, clientY: 260, pointerId: 1 });
-    fireEvent.pointerUp(window, { clientX: 320, clientY: 260, pointerId: 1 });
-    expect(onPositionChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ alignment: "left", x: expect.any(Number), y: expect.any(Number) }),
-    );
-
-    const resize = screen.getByRole("button", { name: "调整 Inline Agent 大小" });
-    fireEvent.pointerDown(resize, { button: 0, clientX: 300, clientY: 300, pointerId: 2 });
-    fireEvent.pointerMove(window, { clientX: 80, clientY: 80, pointerId: 2 });
-    fireEvent.pointerUp(window, { clientX: 80, clientY: 80, pointerId: 2 });
-    expect(onSizeChange).toHaveBeenLastCalledWith({ width: 320, height: 280 });
-  });
-
   it("renders translation as a dedicated card with source and result sections", async () => {
     const onClose = vi.fn();
     const onRetry = vi.fn();
@@ -2102,7 +1581,7 @@ describe("translation and inline agent", () => {
 
     expect(screen.getByRole("dialog", { name: "解释" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "解释" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "打开主会话讨论解释" }));
+    await userEvent.click(screen.getByRole("button", { name: "在侧栏继续讨论" }));
     expect(onPromote).toHaveBeenCalledWith("含义说明");
   });
 
@@ -2146,106 +1625,6 @@ describe("translation and inline agent", () => {
       "referrerpolicy",
       "no-referrer",
     );
-  });
-
-  it("contains Inline Agent focus, closes with Escape, and restores the trigger", async () => {
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            打开 Inline Agent
-          </button>
-          {open ? (
-            <DraftInlineAgentCard
-              mode="question"
-              selectedText="目标文本"
-              position={{ x: 120, y: 100, placement: "top" }}
-              onAsk={() => undefined}
-              onPromote={() => undefined}
-              onClose={() => setOpen(false)}
-            />
-          ) : null}
-        </>
-      );
-    }
-    const user = userEvent.setup();
-    render(<Harness />);
-    const trigger = screen.getByRole("button", { name: "打开 Inline Agent" });
-
-    await user.click(trigger);
-
-    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
-    const attachmentInput = screen.getByLabelText("添加 Inline 附件");
-    const close = screen.getByRole("button", { name: "关闭 Inline Agent" });
-    await waitFor(() => expect(textbox).toHaveFocus());
-    close.focus();
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(screen.getByRole("button", { name: "更多提问选项" })).toHaveFocus();
-    await user.keyboard("{Enter}{Tab}");
-    expect(attachmentInput).toHaveFocus();
-    await user.keyboard("{Escape}");
-
-    expect(screen.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-  });
-
-  it("contains Inline Agent focus through a ShadowRoot and wraps Tab navigation", async () => {
-    const host = document.createElement("div");
-    const shadowRoot = host.attachShadow({ mode: "open" });
-    const uiRoot = document.createElement("div");
-    uiRoot.className = "wa-root";
-    const mount = document.createElement("div");
-    uiRoot.append(mount);
-    shadowRoot.append(uiRoot);
-    document.body.append(host);
-
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            打开 Shadow Inline Agent
-          </button>
-          {open ? (
-            <DraftInlineAgentCard
-              mode="question"
-              selectedText="目标文本"
-              position={{ x: 120, y: 100, placement: "top" }}
-              onAsk={() => undefined}
-              onPromote={() => undefined}
-              onClose={() => setOpen(false)}
-            />
-          ) : null}
-        </>
-      );
-    }
-
-    render(<Harness />, { container: mount });
-    const view = within(mount);
-    const trigger = view.getByRole("button", { name: "打开 Shadow Inline Agent" });
-    await userEvent.click(trigger);
-    const dialog = view.getByRole("dialog", { name: "Inline Agent" });
-    const input = view.getByRole("combobox", { name: "围绕选区提问" });
-    const close = view.getByRole("button", { name: "关闭 Inline Agent" });
-    await waitFor(() => expect(deepActiveElement(document)).toBe(input));
-
-    const focusables = getFocusableElements(dialog);
-    const first = focusables[0];
-    const last = focusables.at(-1);
-    if (!first || !last) throw new Error("Inline Agent focusables are missing");
-    last.focus();
-    fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(deepActiveElement(document)).toBe(first);
-    first.focus();
-    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
-    expect(deepActiveElement(document)).toBe(last);
-    close.focus();
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() =>
-      expect(view.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument(),
-    );
-    expect(deepActiveElement(document)).toBe(trigger);
   });
 });
 
@@ -2442,7 +1821,7 @@ describe("SelectionToolbar", () => {
     const source = researchSource({
       createAnnotation: vi.fn(async () => annotation),
     });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
@@ -2500,7 +1879,7 @@ describe("SelectionToolbar", () => {
       listPageAnnotations: vi.fn(async () => [existing]),
       updatePageAnnotation: vi.fn(async () => updated),
     });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
@@ -2555,7 +1934,7 @@ describe("SelectionToolbar", () => {
       tombstone: false,
     });
     const source = researchSource({ listPageAnnotations: vi.fn(async () => [existing]) });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
@@ -2600,7 +1979,7 @@ describe("SelectionToolbar", () => {
       }),
     );
     const source = researchSource({ listPageAnnotations: vi.fn(async () => records) });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
@@ -2621,7 +2000,7 @@ describe("SelectionToolbar", () => {
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(selectText(text));
     const controls = { pause: vi.fn(), resume: vi.fn(), stop: vi.fn() };
-    const ttsSource = vi.fn<NonNullable<Parameters<typeof PageAgentApp>[0]["ttsSource"]>>(
+    const ttsSource = vi.fn<NonNullable<Parameters<typeof PageOverlayApp>[0]["ttsSource"]>>(
       (_text, handlers) => {
         handlers.onStart();
         controls.pause.mockImplementation(() => handlers.onPauseChange(true));
@@ -2631,7 +2010,7 @@ describe("SelectionToolbar", () => {
     );
     vi.stubGlobal("chrome", undefined);
     try {
-      render(<PageAgentApp ttsSource={ttsSource} />);
+      render(<PageOverlayApp ttsSource={ttsSource} />);
       fireEvent.pointerUp(document);
       await userEvent.click(await screen.findByRole("button", { name: /^朗读$/u }));
 
@@ -2667,7 +2046,7 @@ describe("SelectionToolbar", () => {
     });
     vi.stubGlobal("chrome", undefined);
     try {
-      render(<PageAgentApp ttsSource={ttsSource} />);
+      render(<PageOverlayApp ttsSource={ttsSource} />);
       fireEvent.pointerUp(document);
       await userEvent.click(await screen.findByRole("button", { name: /^朗读$/u }));
 
@@ -2704,7 +2083,7 @@ describe("SelectionToolbar", () => {
     const source = researchSource({
       createAnnotation: vi.fn(async () => annotation),
     });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     const user = userEvent.setup();
@@ -2738,7 +2117,7 @@ describe("SelectionToolbar", () => {
         throw new Error("annotation storage unavailable");
       }),
     });
-    render(<PageAgentApp researchSource={source} />);
+    render(<PageOverlayApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
     const user = userEvent.setup();

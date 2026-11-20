@@ -148,15 +148,6 @@ import { classifyChromeTarget } from "../src/features/browser-control/controller
 import { createChromeBrowserController } from "../src/features/browser-control/source";
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
-import { EditorHandoffService } from "../src/features/chat/editor-handoff";
-import {
-  createEditorOwnerStore,
-  registerEditorHandoffPort,
-} from "../src/features/chat/editor-handoff-port";
-import {
-  EDITOR_HANDOFF_PORT,
-  OPEN_HANDOFF_PANEL,
-} from "../src/features/chat/editor-handoff-protocol";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
 import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
@@ -285,6 +276,10 @@ import {
   registerTrustedPort,
 } from "../src/platform/messaging/ports";
 import { RpcRouter } from "../src/platform/messaging/router";
+import {
+  OPEN_SIDE_PANEL_MESSAGE,
+  OpenSidePanelRequestSchema,
+} from "../src/platform/open-side-panel";
 import { configureSidePanel } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { WebAssistDatabase } from "../src/platform/storage/database";
@@ -1156,30 +1151,6 @@ export default defineBackground(() => {
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
-  const editorHandoff = new EditorHandoffService({
-    owners: createEditorOwnerStore(chrome.storage.session),
-    async conversation(runId, fallbackWindowId) {
-      const run = await (await supervisor).getRun(runId);
-      if (!run?.target) throw new Error("这个会话尚未绑定网页");
-      let windowId: number;
-      try {
-        windowId = (await chrome.tabs.get(run.target.tabId)).windowId;
-      } catch (error) {
-        // Reading editor state may outlive its tab. A transfer itself must
-        // still resolve a live target and therefore gets no fallback.
-        if (fallbackWindowId === undefined) throw error;
-        windowId = run.target.windowId ?? fallbackWindowId;
-      }
-      return {
-        runId: run.id,
-        conversationId: run.conversationId,
-        tabId: run.target.tabId,
-        windowId,
-      };
-    },
-    draftRevision: async (conversationId) =>
-      (await conversationDrafts.get(conversationId)).revision,
-  });
   const browserControl = createChromeBrowserController();
   const clipboard = new OffscreenClipboardService({
     coordinator: offscreenCoordinator,
@@ -3276,6 +3247,8 @@ export default defineBackground(() => {
                 executionMode: snapshot.agent.executionMode,
                 miniAnswerExpanded: snapshot.agent.miniAnswerExpanded,
                 miniHudOpen: snapshot.agent.miniHudOpen,
+                fabEnabled: snapshot.agent.fabEnabled,
+                attachActivePageByDefault: snapshot.agent.attachActivePageByDefault,
                 extensionEnabled: snapshot.agent.extensionEnabled,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
@@ -3712,6 +3685,10 @@ export default defineBackground(() => {
     },
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
+    resolveActiveWindowId: async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return tab?.windowId;
+    },
     isTrusted: isTrustedExtensionPage,
     captureConsole,
     captureNativeHttp: (request, sender) =>
@@ -4365,25 +4342,43 @@ export default defineBackground(() => {
       message &&
       typeof message === "object" &&
       "type" in message &&
-      message.type === OPEN_HANDOFF_PANEL
+      message.type === OPEN_SIDE_PANEL_MESSAGE
     ) {
       if (
         sender.id !== chrome.runtime.id ||
         sender.tab?.id === undefined ||
-        (sender.frameId ?? 0) !== 0 ||
-        !sender.documentId
+        (sender.frameId ?? 0) !== 0
       ) {
-        sendResponse({ ok: false });
+        sendResponse({ ok: false, error: "仅支持从当前网页主文档打开侧边栏" });
         return false;
       }
-      // Keep this native call before the first await so the page click's
-      // user activation can open the panel. Draft preparation happens later.
-      chrome.sidePanel.open({ tabId: sender.tab.id }).then(
-        () => sendResponse({ ok: true }),
-        () => sendResponse({ ok: false }),
+      const parsedOpen = OpenSidePanelRequestSchema.safeParse(message);
+      if (!parsedOpen.success) {
+        sendResponse({ ok: false, error: "侧边栏打开请求参数无效" });
+        return false;
+      }
+      // Keep sidePanel.open() strictly synchronous before any await so Chrome preserves
+      // the caller's transient user gesture; persist any intent in parallel.
+      const openPromise = chrome.sidePanel.open({ tabId: sender.tab.id });
+      const intentPromise = parsedOpen.data.intent
+        ? chromeSidePanelIntentSource.write(parsedOpen.data.intent).catch(() => undefined)
+        : Promise.resolve();
+      void openPromise.then(
+        () =>
+          void intentPromise.finally(() => {
+            sendResponse({ ok: true });
+          }),
+        (cause: unknown) =>
+          void intentPromise.finally(() => {
+            sendResponse({
+              ok: false,
+              error: cause instanceof Error ? cause.message : "无法自动展开侧边栏",
+            });
+          }),
       );
       return true;
     }
+
     const result = handleBackgroundMessage(message, sender);
     if (result instanceof Promise) {
       result.then(sendResponse, (error) => sendResponse({ ok: false, error }));
@@ -4433,8 +4428,6 @@ export default defineBackground(() => {
   chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
   chrome.tabs.onRemoved.addListener((tabId) => {
-    // R7/P3: closing the tab releases the editor it owned, so the side panel can type again.
-    editorHandoff.releaseTab(tabId);
     const binding = documents.get(tabId, 0);
     remoteControlCoordinator.removeTab(tabId, binding?.chromeDocumentId ?? binding?.documentId);
     documents.removeTab(tabId);
@@ -4449,10 +4442,6 @@ export default defineBackground(() => {
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name === SIDE_PANEL_NOTIFICATION_PORT) {
       sidePanelNotifications.connect(port);
-      return;
-    }
-    if (port.name === EDITOR_HANDOFF_PORT) {
-      registerEditorHandoffPort(port, editorHandoff, chrome.runtime.id);
       return;
     }
     if (port.name === TRANSLATION_STREAM_PORT) {

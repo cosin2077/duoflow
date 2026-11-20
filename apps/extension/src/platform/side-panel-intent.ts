@@ -1,10 +1,15 @@
-import { RunIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema, RunIdSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const SIDE_PANEL_COMPOSE_INTENT_TTL_MS = 60_000;
 
 export const SidePanelComposeContextSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("page") }).strict(),
+  z
+    .object({
+      kind: z.literal("page"),
+      presetPrompt: z.string().trim().min(1).max(2_000).optional(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("selection"),
@@ -24,13 +29,28 @@ export const SidePanelComposeContextSchema = z.discriminatedUnion("kind", [
       srcUrl: z.string().trim().min(1).max(4_096),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("artifact"),
+      artifactId: ArtifactIdSchema,
+      label: z.string().trim().max(240).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("translation_followup"),
+      selectedText: z.string().trim().min(1).max(20_000),
+      resultText: z.string().trim().min(1).max(20_000),
+      mode: z.enum(["translation", "explanation"]),
+    })
+    .strict(),
 ]);
 
 export type SidePanelComposeContext = z.infer<typeof SidePanelComposeContextSchema>;
 
 const NavigationSidePanelIntentSchema = z
   .object({
-    view: z.enum(["settings", "runs", "source"]),
+    view: z.enum(["settings", "runs", "source", "clips"]),
     runId: RunIdSchema.optional(),
   })
   .strict();

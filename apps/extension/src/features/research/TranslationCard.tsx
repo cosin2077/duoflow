@@ -1,0 +1,308 @@
+import type { ReadingAidResult } from "@web-assist/contracts";
+import { ArrowUpRight, RotateCw, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { SafeMarkdown } from "../chat/SafeMarkdown";
+import type { ResearchPopoverPosition } from "./floating-position";
+import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
+import { explanationHeading, isChineseSelection } from "./selection-language";
+import { isPlaceholderTranslation, translationPreview } from "./translation-output";
+
+export function TranslationCard({
+  kind = "translation",
+  selectedText,
+  result,
+  readingAid,
+  error,
+  loading = false,
+  position,
+  size,
+  anchorRange,
+  onClose,
+  onPromote,
+  onRetry,
+  onCancel,
+  onPositionChange,
+  onSizeChange,
+}: {
+  kind?: "translation" | "explanation";
+  selectedText: string;
+  result?: string;
+  readingAid?: ReadingAidResult;
+  error?: string;
+  loading?: boolean;
+  position: ResearchPopoverPosition;
+  size?: { width: number; height: number };
+  anchorRange?: Range;
+  onClose(): void;
+  onPromote?(result: string): void;
+  onRetry?(): void;
+  onCancel?(): void;
+  onPositionChange?(position: ResearchPopoverPosition): void;
+  onSizeChange?(size: { width: number; height: number }): void;
+}) {
+  const label = kind === "explanation" || isChineseSelection(selectedText) ? "解释" : "翻译";
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
+  useEffect(() => {
+    if (!loading) {
+      setLoadingSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(
+      () => setLoadingSeconds(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [loading]);
+  const displayedAid =
+    readingAid ?? (kind === "translation" && result ? translationPreview(result) : undefined);
+  const sections = displayedAid
+    ? [
+        ...(displayedAid.translation && !isPlaceholderTranslation(displayedAid.translation)
+          ? [{ title: "译文", content: displayedAid.translation }]
+          : []),
+        ...(displayedAid.explanation
+          ? [
+              {
+                title: explanationHeading(selectedText, kind === "explanation" ? "解释" : "释义"),
+                content: displayedAid.explanation,
+              },
+            ]
+          : []),
+      ]
+    : result
+      ? [{ title: kind === "explanation" ? "解释" : "译文", content: result }]
+      : [];
+  const promotedResult = readingAid
+    ? sections.map(({ title, content }) => `${title}：\n${content}`).join("\n\n")
+    : (result ?? "");
+  const dragRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  const resizeRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  const cardRef = useManagedDialog<HTMLElement>(onClose, ".wa-research-card-close", {
+    modal: false,
+    trapFocus: false,
+  });
+  const userMovedRef = useRef(false);
+  const cardPosition = useResearchCardPosition(cardRef, position, anchorRange, userMovedRef);
+  const onPositionChangeRef = useRef(onPositionChange);
+  onPositionChangeRef.current = onPositionChange;
+  const onSizeChangeRef = useRef(onSizeChange);
+  onSizeChangeRef.current = onSizeChange;
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      if (dragRef.current) {
+        userMovedRef.current = true;
+        const width = dragRef.current.width;
+        const height = dragRef.current.height;
+        onPositionChangeRef.current?.({
+          x: Math.min(
+            Math.max(8, dragRef.current.left + event.clientX - dragRef.current.startX),
+            Math.max(8, window.innerWidth - width - 8),
+          ),
+          y: Math.min(
+            Math.max(8, dragRef.current.top + event.clientY - dragRef.current.startY),
+            Math.max(8, window.innerHeight - height - 8),
+          ),
+          placement: "bottom",
+          alignment: "left",
+        });
+      }
+      if (resizeRef.current) {
+        const minWidth = Math.min(280, Math.max(0, window.innerWidth - 16));
+        const minHeight = Math.min(200, Math.max(0, window.innerHeight - 16));
+        onSizeChangeRef.current?.({
+          width: Math.min(
+            Math.max(minWidth, resizeRef.current.width + event.clientX - resizeRef.current.startX),
+            Math.min(600, Math.max(minWidth, window.innerWidth - 16)),
+          ),
+          height: Math.min(
+            Math.max(
+              minHeight,
+              resizeRef.current.height + event.clientY - resizeRef.current.startY,
+            ),
+            Math.max(minHeight, window.innerHeight - 16),
+          ),
+        });
+      }
+    };
+    const up = () => {
+      const interaction = dragRef.current ?? resizeRef.current;
+      if (interaction?.target.hasPointerCapture?.(interaction.pointerId)) {
+        interaction.target.releasePointerCapture(interaction.pointerId);
+      }
+      dragRef.current = undefined;
+      resizeRef.current = undefined;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+  return (
+    <section
+      ref={cardRef}
+      className={`wa-research-card wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
+      role="dialog"
+      aria-label={label}
+      style={{
+        ...cardPosition,
+        ...(size ? { width: size.width, height: size.height } : {}),
+      }}
+    >
+      <ResearchCardHeader
+        title={label}
+        closeLabel={`关闭${label}`}
+        onClose={onClose}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+          const rect = event.currentTarget.parentElement?.getBoundingClientRect();
+          if (rect) {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            dragRef.current = {
+              startX: event.clientX,
+              startY: event.clientY,
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              pointerId: event.pointerId,
+              target: event.currentTarget,
+            };
+          }
+        }}
+      >
+        {loading && onCancel ? (
+          <button
+            type="button"
+            aria-label={`取消${label}`}
+            data-tip={`取消${label}`}
+            onClick={onCancel}
+          >
+            <Square aria-hidden="true" size={13} />
+          </button>
+        ) : null}
+        {onRetry ? (
+          <button
+            type="button"
+            aria-label={`重新${label}`}
+            data-tip={`重新${label}`}
+            disabled={loading}
+            onClick={onRetry}
+          >
+            <RotateCw aria-hidden="true" size={15} />
+          </button>
+        ) : null}
+      </ResearchCardHeader>
+      <div className="wa-xlate-body" aria-busy={loading}>
+        {loading ? (
+          <p className="wa-xlate-status" role="status">
+            <span className="wa-xlate-spinner" aria-hidden="true" />
+            {sections.length ? `${label}中，正在输出…` : `${label}中…`}
+            {loadingSeconds >= 2 ? ` ${loadingSeconds}s` : ""}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="wa-inline-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {sections.map(({ title, content }) => (
+          <section className="wa-xlate-sec" key={title}>
+            <span className="wa-xlate-label">{title}</span>
+            <div className="wa-xlate-result">
+              <SafeMarkdown>{content}</SafeMarkdown>
+            </div>
+          </section>
+        ))}
+        {selectedText.trim() ? (
+          <details className="wa-xlate-source wa-xlate-src">
+            <summary>
+              <span>原文</span>
+              <span className="wa-xlate-source-preview" aria-hidden="true">
+                {selectedText.trim()}
+              </span>
+            </summary>
+            <p className="wa-xlate-source-text">{selectedText.trim()}</p>
+          </details>
+        ) : null}
+        {readingAid?.sources.length ? (
+          <section className="wa-xlate-sec">
+            <span className="wa-xlate-label">来源</span>
+            <ul aria-label="参考来源">
+              {readingAid.sources.map((source) => {
+                const url = new URL(source.url);
+                if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+                return (
+                  <li key={source.url}>
+                    <a href={url.href} target="_blank" rel="noopener noreferrer">
+                      {source.title || source.url}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+        {sections.length > 0 && !loading && onPromote ? (
+          <button
+            type="button"
+            className="wa-xlate-promote"
+            onClick={() => onPromote(promotedResult)}
+          >
+            <ArrowUpRight aria-hidden="true" size={15} />
+            {kind === "explanation" ? "在侧栏继续讨论" : "带到侧栏继续聊"}
+          </button>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="wa-xlate-resize"
+        aria-label="调整翻译卡片大小"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = event.currentTarget.parentElement?.getBoundingClientRect();
+          if (rect) {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            resizeRef.current = {
+              startX: event.clientX,
+              startY: event.clientY,
+              width: size?.width ?? rect.width,
+              height: size?.height ?? rect.height,
+              pointerId: event.pointerId,
+              target: event.currentTarget,
+            };
+          }
+        }}
+      />
+    </section>
+  );
+}

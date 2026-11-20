@@ -12,6 +12,11 @@ import {
   disposeChromeLifecycleHookToolApprovalSource,
   installChromeLifecycleHookToolApprovalSource,
 } from "../../src/features/agent/lifecycle-hook-tool-approval-client";
+import {
+  executeProtectedFieldFill,
+  PROTECTED_FIELD_FILL_MESSAGE,
+  ProtectedFieldFillRequestSchema,
+} from "../../src/platform/protected-fill";
 import { pageUiStateFor } from "../../src/platform/ui/page-ui-state";
 import "../../src/styles/highlights.css";
 
@@ -34,7 +39,11 @@ export default defineContentScript({
     });
     installChromeLifecycleHookToolApprovalSource();
     const installedExecutor = installContentExecutor();
-    const handlePageMessage = (message: unknown) => {
+    const handlePageMessage = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => {
       if (
         typeof message !== "object" ||
         message === null ||
@@ -42,6 +51,24 @@ export default defineContentScript({
         typeof message.type !== "string"
       ) {
         return;
+      }
+      if (message.type === PROTECTED_FIELD_FILL_MESSAGE) {
+        if (sender.id !== chrome.runtime.id) {
+          sendResponse({ ok: false, error: "仅允许受信任扩展页面填写受保护字段" });
+          return false;
+        }
+        const parsed = ProtectedFieldFillRequestSchema.safeParse(message);
+        if (!parsed.success) {
+          sendResponse({ ok: false, error: "受保护字段填写请求无效" });
+          return false;
+        }
+        const fields = parsed.data.fields.map((field) => ({ ...field }));
+        try {
+          sendResponse(executeProtectedFieldFill(document, parsed.data.expectedUrl, fields));
+        } finally {
+          for (const field of fields) field.value = "";
+        }
+        return false;
       }
       if (message.type === "web-assist.settings.changed") {
         if (

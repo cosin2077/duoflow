@@ -327,7 +327,7 @@ describe("password fields hosted outside the target page", () => {
       href: "chrome-extension://extension-id/sidepanel.html",
       origin: "chrome-extension://extension-id",
     });
-  it("never renders a password control the panel cannot write into the page", () => {
+  it("never renders a password control when direct page messaging is unavailable", () => {
     sidePanel();
     const view = render(
       <UserInputCard
@@ -336,9 +336,9 @@ describe("password fields hosted outside the target page", () => {
       />,
     );
     expect(view.container.querySelector('[data-password-field="secret"]')).toBeNull();
-    expect(screen.getByText(/当前界面无法填写密码/u)).toBeTruthy();
+    expect(screen.getByText(/当前无法直接连接目标网页完成密码填写/u)).toBeTruthy();
   });
-  it("blames the surface instead of claiming the target page changed", async () => {
+  it("blames the unavailable link instead of claiming the target page changed", async () => {
     sidePanel();
     const send = rpcResponder();
     vi.stubGlobal("chrome", { runtime: { sendMessage: send } });
@@ -356,7 +356,101 @@ describe("password fields hosted outside the target page", () => {
     });
     await act(async () => {});
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("当前界面无法填写密码");
+    expect(alert.textContent).toContain("当前无法直接连接目标网页完成密码填写");
     expect(alert.textContent).not.toContain("密码目标页面已变化");
+  });
+  it("fills protected password fields directly from Side Panel via documentId without sending plaintext to RPC", async () => {
+    sidePanel();
+    const original = message("form", true, "https://example.com/account");
+    const request = original.userInput;
+    if (!request) throw new Error("Expected userInput in test fixture");
+    const rpcCalls: unknown[] = [];
+    const runtimeSend = vi.fn(
+      async (rpc: { id: string; method: string; params: Record<string, unknown> }) => {
+        rpcCalls.push(rpc);
+        const command = rpc.params.command as {
+          type: string;
+          provided?: string[];
+          filled?: string[];
+        };
+        if (command.type === "submit") {
+          return {
+            version: 1,
+            id: rpc.id,
+            ok: true,
+            value: {
+              messages: [
+                {
+                  ...original,
+                  userInput: {
+                    ...request,
+                    status: "filling",
+                    revision: 1,
+                    passwordStatus: { secret: { provided: true, filled: false } },
+                  },
+                },
+              ],
+            },
+          };
+        }
+        return {
+          version: 1,
+          id: rpc.id,
+          ok: true,
+          value: {
+            messages: [
+              {
+                ...original,
+                userInput: {
+                  ...request,
+                  status: "submitted",
+                  revision: 2,
+                  passwordStatus: { secret: { provided: true, filled: true } },
+                },
+              },
+            ],
+          },
+        };
+      },
+    );
+    const tabSend = vi.fn(async () => ({ ok: true, filled: ["secret"] }));
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: runtimeSend },
+      tabs: { sendMessage: tabSend, update: vi.fn(async () => undefined) },
+      windows: { update: vi.fn(async () => undefined) },
+    });
+    const roots: ShadowRoot[] = [];
+    const originalAttach = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init) {
+      const root = originalAttach.call(this, init);
+      roots.push(root);
+      return root;
+    });
+
+    render(<UserInputCard message={original} onChange={() => undefined} />);
+    const password = roots[0]?.querySelector<HTMLInputElement>("input[type=password]");
+    if (!password) throw new Error("Side Panel protected password input did not mount");
+    const canary = "sidepanel-direct-secret-999";
+    password.value = canary;
+
+    await act(async () => {
+      dispatchTrusted(
+        screen.getByRole("button", { name: "提交并继续" }),
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+    await act(async () => {});
+
+    expect(tabSend).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        type: "wa.protected-field.fill",
+        expectedUrl: "https://example.com/account",
+      }),
+      { frameId: 0 },
+    );
+    expect(JSON.stringify(rpcCalls)).not.toContain(canary);
+    expect(password.value).toBe("");
+    expect(screen.getByRole("status").textContent).toContain("已提交");
   });
 });

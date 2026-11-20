@@ -13,11 +13,11 @@
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
 | `scripts` | 仓库/上游审计、安装器、可重置任务评测夹具 |
 
-模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。页面 Agent、Inline、Mini HUD、Options 和 Side Panel 是 UI/RPC 入口，不各自维护一套模型循环。
+模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。原生 **Side Panel** 是唯一主对话与控制表面（含对话、摘录、任务、设置、页面源码与宽屏只读标签页视图），网页内的极简浮层 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx) 仅承接状态浮标 FAB、划词工具栏、翻译/解释卡片、高亮批注、按住解释、框选截图与操作指针，不各自维护模型循环或聊天面板。
 
 ```mermaid
 flowchart TD
-  UI[页面 Agent / Inline / Mini HUD / Side Panel / Options] --> RPC[消息路由与来源校验]
+  UI[Side Panel 主界面 / Options / 极简 PageOverlayApp] --> RPC[消息路由与来源校验]
   RPC --> WF[后台 AgentWorkflow]
   WF --> CORE[Agent Core / Provider]
   WF <--> DB[IndexedDB / Supervisor / 租约]
@@ -31,15 +31,15 @@ flowchart TD
 
 ## 启动与恢复
 
-- 顶层 [content entrypoint](../apps/extension/entrypoints/content.content/index.ts) 在 `document_start` 注入 Shadow DOM 页面 UI；[frame entrypoint](../apps/extension/entrypoints/frame.content.ts) 为子 frame 安装 executor。站点删除 host 时重挂原 UI。
+- 顶层 [content entrypoint](../apps/extension/entrypoints/content.content/index.ts) 在 `document_start` 注入 Shadow DOM 极简页内浮层 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx)；[frame entrypoint](../apps/extension/entrypoints/frame.content.ts) 为子 frame 安装 executor。站点删除 host 时重挂原 UI。
 - Background 装配 Workflow、Supervisor、工具、Apps、Archive、CDP、远控、调度与通知；模型与网络凭据留在可信扩展侧。
-- [DocumentRegistry](../apps/extension/src/features/supervisor/document-registry.ts) 和导航模块绑定 Tab/Frame/Document，阻止旧文档回执提交到新页面。
-- Run、ToolCall、事件、队列与会话租约持久化；Worker 可回收，恢复依据持久状态重新决定重试、对账或不确定状态。
+- [DocumentRegistry](../apps/extension/src/features/supervisor/document-registry.ts) 和导航模块绑定 Tab/Frame/Document，阻止旧文档回执提交到新页面。同时 `AgentRun.contextScope` 支持 `"page" | "unbound"`：在受限页（`chrome://`、扩展商店、PDF、扩展页）或用户关闭「附带当前页」时可作为无绑定纯对话运行，并在会话内自由切回普通网页执行。
+- Run、ToolCall、事件、队列与会话租约持久化；Worker 可回收，恢复依据持久状态重新决定重试、对账或不确定状态。Side Panel 按窗口在 `chrome.storage.session` 持久化当前活动会话，切 Tab 或受限页均不丢失主上下文。
 - `resumeInterruptedRuns` 默认 `false`。自动恢复、文档导航恢复和用户显式恢复是不同入口；用户停止持久冻结会话。`uncertain` 不允许直接 resume。
 - [RuntimeStartupGate](../apps/extension/src/features/runtime/runtime-startup.ts) 先清理过期页面 owner，再启动 alarm scheduler；启动失败安排重试。
 - 浏览器彻底退出后无后台持续计算承诺。持久记录不是常驻进程。
 
-会话交互由[UserInputService](../apps/extension/src/features/agent/user-input.ts)及[UserInputCard](../apps/extension/src/features/chat/UserInputCard.tsx)共用有类型的notice消息，不增加独立会话存储。创建后Core结束本轮、拒绝同批次后续工具，Workflow释放运行租约。提交事务接纳同taskCycleId答案和唯一新Run；已接纳但未启动的created Run可重试启动，Worker中断则按确切physical call只读对账或在原用户上下文与租约下创建。终态沿既有钩子结束录制和观察owner；取消/停止/新任务/分叉/备份恢复不继承旧交互权力。密码通过页面私有封闭控件和两阶段状态确认处理，原值不经后台。
+会话交互由 [UserInputService](../apps/extension/src/features/agent/user-input.ts) 及 [UserInputCard](../apps/extension/src/features/chat/UserInputCard.tsx) 共用有类型的 notice 消息，不增加独立会话存储。创建后 Core 结束本轮、拒绝同批次后续工具，Workflow 释放运行租约。提交事务接纳同 taskCycleId 答案和唯一新 Run；已接纳但未启动的 created Run 可重试启动，Worker 中断则按确切 physical call 只读对账或在原用户上下文与租约下创建。终态沿既有钩子结束录制和观察 owner；取消/停止/新任务/分叉/备份恢复不继承旧交互权力。密码等受保护字段由 Side Panel 私有封闭控件直接通过 [protected-fill](../apps/extension/src/platform/protected-fill.ts) 经 `chrome.tabs.sendMessage(..., { frameId, documentId })` 注入目标文档填表并立即擦除明文，同时支持跳转目标页填写，原值全程不经 Service Worker、IndexedDB 或 LLM 上下文。
 
 ## 工具与执行世界
 
@@ -97,6 +97,6 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 ## 当前工程边界
 
-源码按模块组织，但 `background.ts`、`workflow.ts`、`PageAgentApp.tsx` 仍分别有数千行，不能写成“入口只含薄装配”。后续拆分优先保留现有合同；本轮未拆分这些大入口。
+源码按模块组织，原 5,900+ 行的 `PageAgentApp.tsx` 已收敛拆替为精简的 [PageOverlayApp.tsx](../apps/extension/src/app/PageOverlayApp.tsx)，完整对话与摘录能力集中在 `SidePanelApp` / `SidePanelChat` / `SidePanelClipsView`；但 `background.ts` 与 `workflow.ts` 仍各有数千行，不能写成“入口只含薄装配”，后续拆分优先保留现有合同。
 
 Rich text 使用 `react-markdown` + `remark-gfm`，包含安全表格容器及链接/图片 URL 守卫；未接入 `rehype-raw`/`rehype-sanitize`，原始 HTML 不作为可执行标记渲染。演示步骤录制和录制v3已实现；TaskOutcome按用户声明条件独立读取证据，历史结果进入ZIP/分析/回放，Skill加载版本与核验Run关联。rrweb/视频及通用外部写入对账仍属后续增强。见 [对齐缺口](alignment.md) 与 [Kimi 路线](research/kimi.md)。

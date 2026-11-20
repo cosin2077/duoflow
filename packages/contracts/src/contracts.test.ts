@@ -847,6 +847,8 @@ describe("shared contracts", () => {
       uiMode: "full",
       miniAnswerExpanded: true,
       miniHudOpen: true,
+      fabEnabled: true,
+      attachActivePageByDefault: true,
       starterTemplates: [
         { label: "总结这个页面", prompt: "总结当前页面" },
         { label: "帮我填写表单", prompt: "帮我填写表单" },

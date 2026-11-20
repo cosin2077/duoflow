@@ -103,18 +103,18 @@ describe("registerBrowserEntrypoints", () => {
     });
   });
 
-  it("opens Side Panel synchronously from open-side-panel command when tab is provided and falls back to tabs.query", async () => {
-    const { onCommand, queryTabs, sendMessage, sidePanelOpen } = harness();
+  it("opens Side Panel synchronously from open-side-panel and toggle-agent commands when tab is provided and falls back to tabs.query", async () => {
+    const { onCommand, queryTabs, sidePanelOpen } = harness();
     onCommand.emit("open-side-panel", { id: 12 });
     expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 12 });
     expect(queryTabs).not.toHaveBeenCalled();
 
-    onCommand.emit("toggle-agent");
-    onCommand.emit("open-side-panel");
+    onCommand.emit("toggle-agent", { id: 14 });
+    expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 14 });
+    expect(queryTabs).not.toHaveBeenCalled();
 
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
-    expect(sendMessage).toHaveBeenCalledWith(5, { type: "web-assist.shell.toggle" });
-    expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 5 });
+    onCommand.emit("open-side-panel");
+    await vi.waitFor(() => expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 5 }));
   });
 
   it("opens Side Panel synchronously on Ask menu click and records prioritized compose_context intents", async () => {

@@ -14,7 +14,10 @@ import type {
 import { DEFAULT_STARTER_TEMPLATES } from "@web-assist/contracts";
 import {
   ArrowRightLeft,
+  Bookmark,
+  Camera,
   Code2,
+  ExternalLink,
   FileJson,
   History,
   Link2,
@@ -119,7 +122,10 @@ export interface ChatShellProps {
   onManageStarterTemplates?: (() => void) | undefined;
   onDismissPage?: ((trigger: HTMLButtonElement) => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
+  onOpenClips?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
+  onOpenInNewTab?: (() => void) | undefined;
+  onCaptureRegion?: (() => void) | undefined;
   extensionPaused?: boolean | undefined;
   onResumeExtension?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
@@ -425,7 +431,10 @@ export function ChatShell({
   onManageStarterTemplates,
   onDismissPage,
   onOpenTasks,
+  onOpenClips,
   onOpenPageSource,
+  onOpenInNewTab,
+  onCaptureRegion,
   extensionPaused = false,
   onResumeExtension,
   starterTemplates,
@@ -869,10 +878,32 @@ export function ChatShell({
             </span>
           </SidePanelButton>
         ) : null}
+        {sidepanel && onOpenClips ? (
+          <SidePanelButton type="button" aria-label="摘录与高亮" onClick={onOpenClips}>
+            <Bookmark aria-hidden="true" size={16} />
+            摘录与高亮
+          </SidePanelButton>
+        ) : null}
         {sidepanel && onOpenPageSource ? (
           <SidePanelButton type="button" aria-label="页面源码" onClick={onOpenPageSource}>
             <Code2 aria-hidden="true" size={16} />
             页面源码
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onCaptureRegion ? (
+          <SidePanelButton type="button" aria-label="框选网页截图" onClick={onCaptureRegion}>
+            <Camera aria-hidden="true" size={16} />
+            框选截图
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onOpenInNewTab ? (
+          <SidePanelButton
+            type="button"
+            aria-label="在新标签页查看完整视图"
+            onClick={onOpenInNewTab}
+          >
+            <ExternalLink aria-hidden="true" size={16} />
+            宽屏只读视图
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenSettings ? (

@@ -1652,6 +1652,64 @@ export class AgentWorkflow {
     return this.listConversationSnapshots(tabId);
   }
 
+  /**
+   * Lightweight status summary for minimal in-page FAB and extension badge.
+   * Never loads full conversation transcripts or message bodies.
+   */
+  async getStatusSummary(tabId?: number): Promise<{
+    activeCount: number;
+    approvalCount: number;
+    uncertainCount: number;
+    attentionRunId?: AgentRun["id"];
+    tabActiveCount: number;
+    tabStatus?: AgentRun["status"];
+  }> {
+    const runs = await this.options.supervisor.listRuns();
+    const activeStatuses = new Set<AgentRun["status"]>([
+      "running",
+      "waiting_model",
+      "waiting_tool",
+      "waiting_document",
+    ]);
+    let activeCount = 0;
+    let approvalCount = 0;
+    let uncertainCount = 0;
+    let tabActiveCount = 0;
+    let tabStatus: AgentRun["status"] | undefined;
+    let attentionRunId: AgentRun["id"] | undefined;
+    const latestByConversation = new Map<string, AgentRun>();
+    for (const run of runs) {
+      if (!latestByConversation.has(run.conversationId)) {
+        latestByConversation.set(run.conversationId, run);
+      }
+    }
+    for (const run of latestByConversation.values()) {
+      const isActive = activeStatuses.has(run.status);
+      const isApproval = run.activity?.phase === "approval";
+      if (isActive) activeCount += 1;
+      if (isApproval) {
+        approvalCount += 1;
+        attentionRunId ??= run.id;
+      }
+      if (run.status === "uncertain") {
+        uncertainCount += 1;
+        if (!attentionRunId) attentionRunId = run.id;
+      }
+      if (tabId !== undefined && run.target?.tabId === tabId) {
+        if (isActive) tabActiveCount += 1;
+        if (tabStatus === undefined) tabStatus = run.status;
+      }
+    }
+    return {
+      activeCount,
+      approvalCount,
+      uncertainCount,
+      ...(attentionRunId === undefined ? {} : { attentionRunId }),
+      tabActiveCount,
+      ...(tabStatus === undefined ? {} : { tabStatus }),
+    };
+  }
+
   async listConversationSnapshots(tabId?: number): Promise<AgentSessionSnapshot[]> {
     const seenConversations = new Set<string>();
     const runs = (await this.options.supervisor.listRuns()).filter((run) => {
