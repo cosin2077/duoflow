@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createContext, Script } from "node:vm";
 import { AgentRunSchema, type ConversationActivityPhase, createId } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import {
   operationPointerPresentation,
   selectOperationPointerActivity,
@@ -11,28 +11,29 @@ import {
 
 const fixed = "8dcf9eecec288abcf55e9ce8f3055e094d0535aa";
 const source = (
-  await readUpstreamFile("userscript/tampermonkey.web-assist.js", undefined, fixed)
-).toString("utf8");
+  await tryReadUpstreamFile("userscript/tampermonkey.web-assist.js", undefined, fixed)
+)?.toString("utf8");
 function region(from: string, to: string) {
+  if (!source) throw Error("fixed upstream region unavailable");
   const start = source.indexOf(from),
     end = source.indexOf(to, start + from.length);
   if (start < 0 || end <= start) throw Error("fixed upstream region unavailable");
   return source.slice(start, end);
 }
-const labels = `${region("  const CONVERSATION_ACTIVITY_LABELS = {", "\n  };")}\n  };`;
-const derive = region(
-  "  function deriveConversationActivity(",
-  "  function sanitizeTaskErrorMessage(",
-);
-const present = region(
-  "  function agentOperationPointerActivityPresentation(",
-  "  function syncAgentOperationPointerActivity(",
-);
-const fixedRegion = labels + derive + present;
+const fixedRegion = source
+  ? `${region("  const CONVERSATION_ACTIVITY_LABELS = {", "\n  };")}\n  };` +
+    region("  function deriveConversationActivity(", "  function sanitizeTaskErrorMessage(") +
+    region(
+      "  function agentOperationPointerActivityPresentation(",
+      "  function syncAgentOperationPointerActivity(",
+    )
+  : "";
 const context = createContext({});
-new Script(
-  `${fixedRegion}\nglobalThis.presentation=agentOperationPointerActivityPresentation`,
-).runInContext(context);
+if (source) {
+  new Script(
+    `${fixedRegion}\nglobalThis.presentation=agentOperationPointerActivityPresentation`,
+  ).runInContext(context);
+}
 const oracle = context.presentation as (state: unknown) => Record<string, unknown>;
 const phases: ConversationActivityPhase[] = [
   "queued",
@@ -67,7 +68,7 @@ function run(status = "running", phase?: ConversationActivityPhase, detail = "")
     ...(phase ? { activity: { phase, detail, startedAt: 1 } } : {}),
   });
 }
-describe("fixed 0.78.13 pointer state", () => {
+describe.skipIf(!source)("fixed 0.78.13 pointer state", () => {
   it("pins the actual upstream functions and labels", () => {
     expect(createHash("sha256").update(fixedRegion).digest("hex")).toBe(
       "4a0eb5a3d5e9991badbbf508f0d80c6546a6a310cdb881f5cdf39ac8681f90ad",

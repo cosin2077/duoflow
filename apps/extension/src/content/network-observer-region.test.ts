@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import {
   installPageNetworkObserver,
   NetworkObserver,
@@ -9,10 +9,11 @@ import {
 } from "./network-observer";
 
 const source = (
-  await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
-).toString("utf8");
-const region = source.split("\n").slice(27981, 28311).join("\n");
+  await tryReadUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
+)?.toString("utf8");
+const region = source ? source.split("\n").slice(27981, 28311).join("\n") : "";
 function upstreamFunction(name: string) {
+  if (!source) throw new Error(`Pinned helper ${name} missing`);
   const start = source.indexOf(`  function ${name}(`);
   const end = source.indexOf("\n  }", start);
   if (start < 0 || end < 0) throw new Error(`Pinned helper ${name} missing`);
@@ -378,7 +379,7 @@ function record(
   } as unknown as MutationRecord;
 }
 
-describe("remaining complete pinned network region behaviors", () => {
+describe.skipIf(!source)("remaining complete pinned network region behaviors", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { installPageConsoleCapture } from "./page-console-capture";
 import {
   PAGE_CONSOLE_CAPTURE_CHANNEL,
@@ -10,9 +10,9 @@ import {
 } from "./page-console-channel";
 
 const source = (
-  await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
-).toString("utf8");
-const region = source.split("\n").slice(29863, 29893).join("\n");
+  await tryReadUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
+)?.toString("utf8");
+const region = source ? source.split("\n").slice(29863, 29893).join("\n") : "";
 const expectedHash = "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f";
 const levels = ["log", "info", "warn", "error", "debug"] as const;
 type Level = (typeof levels)[number];
@@ -176,7 +176,7 @@ const cases: Array<{ label: string; values(): unknown[] }> = [
   { label: "mixed args", values: () => ["multiple", { ready: true }, [1, 2], undefined] },
 ];
 
-describe("complete pinned console capture region", () => {
+describe.skipIf(!source)("complete pinned console capture region", () => {
   afterEach(() => vi.useRealTimers());
   it("checks the exact complete upstream region fingerprint", () =>
     expect(createHash("sha256").update(region).digest("hex")).toBe(expectedHash));

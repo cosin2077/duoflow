@@ -1,23 +1,24 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { NetworkObserver } from "./network-observer";
 
 const source = (
-  await readUpstreamFile(
+  await tryReadUpstreamFile(
     "userscript/tampermonkey.web-assist.js",
     process.cwd(),
     "8dcf9eecec288abcf55e9ce8f3055e094d0535aa",
   )
-).toString("utf8");
+)?.toString("utf8");
 function functionSource(name: string) {
+  if (!source) throw Error(`Fixed latest helper ${name} missing`);
   const start = source.indexOf(`  function ${name}(`),
     end = source.indexOf("\n  }", start);
   if (start < 0 || end < 0) throw Error(`Fixed latest helper ${name} missing`);
   return source.slice(start, end + 4);
 }
-const observerSource = functionSource("installNetObserver");
+const observerSource = source ? functionSource("installNetObserver") : "";
 function harness(kind: "upstream" | "native") {
   const fixtureDocument = document.implementation.createHTMLDocument("latest DOM privacy");
   const rows: Array<{ type: string; summary?: string; text?: string }> = [];
@@ -112,7 +113,7 @@ function mutation(target: Node, addedNodes: Node[] = []): MutationRecord {
     removedNodes: [],
   } as unknown as MutationRecord;
 }
-describe("fixed 0.78.13 network DOM privacy", () => {
+describe.skipIf(!source)("fixed 0.78.13 network DOM privacy", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();

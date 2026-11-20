@@ -1,12 +1,14 @@
 import { runInNewContext } from "node:vm";
 import type { ToolOutputTrust } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 import * as promptMessages from "./tool-output";
 import { projectToolOutput, weakerToolOutputTrust } from "./tool-output";
 
-const upstreamSource = (await readUpstreamFile()).toString("utf8");
+// 没有上游 git 仓库时（例如公仓）为 undefined：只有与上游差分的用例会跳过，
+// 本地投影与信封用例仍照常运行。
+const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8");
 
 function extractFunction(source: string, name: string): string {
   const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
@@ -36,8 +38,9 @@ function extractFunction(source: string, name: string): string {
   throw new Error(`上游函数 ${name} 括号未闭合`);
 }
 
-const upstreamProjectFileToolResult = runInNewContext(
-  `(() => {
+const upstreamProjectFileToolResult = upstreamSource
+  ? (runInNewContext(
+      `(() => {
     // 上游 f481192 把落盘/投影预览预算提到 6 KiB / 1500 tokens（此前 1 KiB / 256）。
     // 这里用同一组常量跑上游实现，差分才继续有意义。
     const TOOL_RESULT_PREVIEW_BYTES = 6 * 1024;
@@ -55,8 +58,9 @@ const upstreamProjectFileToolResult = runInNewContext(
     ${extractFunction(upstreamSource, "toolResultSemanticProjection")}
     return ${extractFunction(upstreamSource, "projectFileToolResult")};
   })()`,
-  { TextEncoder },
-) as (value: Record<string, unknown>) => Record<string, unknown>;
+      { TextEncoder },
+    ) as (value: Record<string, unknown>) => Record<string, unknown>)
+  : undefined;
 
 const externalSources: ToolOutputTrust[] = [
   "page",
@@ -285,8 +289,11 @@ describe("projectToolOutput", () => {
       },
     ],
   ] as Array<[string, Record<string, unknown>]>)(
-    "matches current userscript when it %s",
+    upstreamSource
+      ? "matches current userscript when it %s"
+      : "skips upstream comparison when it %s",
     (_name, value) => {
+      if (!upstreamProjectFileToolResult) return; // 无上游：跳过差分，其余用例照常
       const envelope = JSON.parse(
         projectToolOutput({
           tool: "create_file",

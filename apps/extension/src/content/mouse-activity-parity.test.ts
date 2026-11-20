@@ -2,10 +2,10 @@ import { webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { type MouseActivitySnapshot, MouseActivityTracker } from "./mouse-activity";
 
-const upstreamSource = (await readUpstreamFile()).toString("utf8");
+const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 const upstreamStartupMarker = "\n  // ---------- J. 启动 ----------";
 
 interface UpstreamMouseActivityApi {
@@ -136,7 +136,7 @@ function dispatch(
   );
 }
 
-describe("MouseActivityTracker 上游行为差分", () => {
+describe.skipIf(!upstreamSource)("MouseActivityTracker 上游行为差分", () => {
   let close: (() => void) | undefined;
 
   afterEach(() => {

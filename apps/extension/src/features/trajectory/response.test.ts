@@ -1,24 +1,29 @@
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { createResponseAccumulator } from "./response";
 
 const source = (
-  await readUpstreamFile(
+  await tryReadUpstreamFile(
     "userscript/tampermonkey.web-assist.js",
     process.cwd(),
     "8dcf9eecec288abcf55e9ce8f3055e094d0535aa",
   )
-).toString("utf8");
-const start = source.indexOf("  function createTrajectoryResponseAccumulator("),
-  end = source.indexOf("\n  }", start) + 4;
-const original = source.slice(start, end);
-if (start < 0 || end < 4) throw Error("Pinned accumulator missing");
-const oracle = vm.runInNewContext(`${original};createTrajectoryResponseAccumulator`) as () => {
+)?.toString("utf8");
+let original = "";
+if (source) {
+  const start = source.indexOf("  function createTrajectoryResponseAccumulator(");
+  const end = source.indexOf("\n  }", start) + 4;
+  if (start < 0 || end < 4) throw Error("Pinned accumulator missing");
+  original = source.slice(start, end);
+}
+const oracle = (
+  source ? vm.runInNewContext(`${original};createTrajectoryResponseAccumulator`) : undefined
+) as () => {
   add(value: unknown): void;
   snapshot(): unknown;
 };
-describe("fixed upstream response aggregation", () => {
+describe.skipIf(!source)("fixed upstream response aggregation", () => {
   it.each(
     [
       [

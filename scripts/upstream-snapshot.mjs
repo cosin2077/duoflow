@@ -46,6 +46,28 @@ export async function readUpstreamFile(
   return stdout;
 }
 
+/**
+ * 无上游时返回 `undefined` 而不是抛错，供参数化差分的测试文件在顶层调用：
+ *
+ * ```ts
+ * const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8");
+ * describe.skipIf(!upstreamSource)("… against upstream", () => { … });
+ * ```
+ *
+ * 本仓库自包含；公仓默认没有上游 git 仓库，这些差分测试应整份跳过而不是让整份文件加载失败。
+ */
+export async function tryReadUpstreamFile(
+  file = CLIENT_PATH,
+  root = process.cwd(),
+  commit = UPSTREAM_COMMIT,
+) {
+  try {
+    return await readUpstreamFile(file, root, commit);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readPinnedUpstreamSnapshot(root = process.cwd()) {
   const repository = await upstreamRepository(root);
   const { stdout } = await exec(

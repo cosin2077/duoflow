@@ -78,7 +78,7 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 | 格式 | 用途 | 加密/互操作 |
 | --- | --- | --- |
-| Portable Backup v6 | 扩展本地导出、旧 Drive Backup、Companion Backup | PBKDF2 + AES-GCM；排除凭据；可迁移 v2–v5 |
+| Portable Backup schemaVersion 7 | 扩展本地导出、旧 Drive Backup、Companion Backup | PBKDF2 + AES-GCM 口令包 version 1；排除凭据；只读写当前格式 |
 | Archive v5 | Userscript / Extension / Server / Drive 分块归档 | manifest、内容 hash、闭包校验、分页；不是 Portable 密文，不承诺内容对存储端不可见 |
 
 实现分别位于 [backup/types](../apps/extension/src/features/backup/types.ts)、[backup/archive](../apps/extension/src/features/backup/archive.ts) 和 [extension-archive](../apps/extension/src/features/backup/extension-archive.ts)。模型设置的业务投影与凭据分离，真实跨客户端双向恢复仍待验收。

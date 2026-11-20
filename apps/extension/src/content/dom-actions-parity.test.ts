@@ -2,10 +2,10 @@ import { webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { ContentPageExecutor } from "./executor";
 
-const source = (await readUpstreamFile()).toString("utf8");
+const source = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 const marker = source.indexOf("\n  // ---------- J. 启动 ----------");
 interface OracleWindow {
   document: Document;
@@ -87,7 +87,7 @@ GLOBAL.__domOracle = { snapshot:()=>TOOL_IMPL.page_snapshot({},{}), tool:(name,a
   close.push(() => executor.dispose());
   return { oracle: window.__domOracle, native: executor, upstreamDocument: window.document };
 }
-describe("fixed upstream DOM actions differential", () => {
+describe.skipIf(!source)("fixed upstream DOM actions differential", () => {
   it("produces the same input/select/check DOM effects and rejects passwords", async () => {
     const h = harness();
     await h.oracle.snapshot();

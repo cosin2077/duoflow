@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import { createId, ToolCallSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { ToolRegistry } from "../tools/registry";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 
-const source = (await readUpstreamFile()).toString("utf8");
+const source = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 const region = source.split("\n").slice(30102, 30226).join("\n");
 const hash = "7907bf56e27bc6dee13c94d8d5609f7dd2e84e4ebc7bf20308307ae00486dd83";
 type Site = "wuji" | "u3c3" | "sukebei";
@@ -129,7 +129,7 @@ function fixture(site: Site, rows = row(site, "Fixture release")): FetchText {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("complete fixed 0.83.0 magnet-search region", () => {
+describe.skipIf(!source)("complete fixed 0.83.0 magnet-search region", () => {
   it("executes the complete pinned 124-line region including size parsing and diagnostic arguments", () => {
     expect(createHash("sha256").update(region).digest("hex")).toBe(hash);
     const oracle = upstream(fixture("wuji"));

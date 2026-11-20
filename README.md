@@ -66,7 +66,7 @@ node scripts/install-companion.mjs \
 
 ### 备份与 Drive
 
-本地/旧 Drive/Companion 的 Portable Backup v6 使用口令加密；Archive v5 是另一套分块互操作协议，不能把二者混称为“全部加密备份”。旧 Drive 备份申请 `drive.file`；Apps 的 Drive 全盘管理在用户选择后申请 `drive`。详见 [数据架构](docs/architecture.md) 和 [权限边界](docs/security.md)。
+本地/旧 Drive/Companion 的 Portable Backup（schemaVersion 7，口令包 version 1）使用口令加密；Archive version 5 是另一套分块互操作协议，不能把二者混称为“全部加密备份”。旧 Drive 备份申请 `drive.file`；Apps 的 Drive 全盘管理在用户选择后申请 `drive`。详见 [数据架构](docs/architecture.md) 和 [权限边界](docs/security.md)。
 
 ## 检查入口
 

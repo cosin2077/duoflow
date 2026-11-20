@@ -2,12 +2,10 @@ import "fake-indexeddb/auto";
 
 import {
   AnnotationIdSchema,
-  AnnotationRecordSchema,
   createId,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
 } from "@web-assist/contracts";
-import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
@@ -349,35 +347,6 @@ describe("PageAnnotationService", () => {
     expect(replayed).toMatchObject({ operationId: undone.operationId, replayed: true });
   });
 
-  it("imports legacy annotation rows once into the V3 authority table", async () => {
-    const database = createDatabase();
-    const legacy = AnnotationRecordSchema.parse({
-      id: createId("annotation"),
-      pageKey: "https://example.test/article",
-      anchor: { exact: "Example", prefix: "", suffix: "", start: 0, end: 7 },
-      color: "red",
-      note: "legacy note",
-      createdAt: 1,
-      updatedAt: 2,
-    });
-    await database.annotations.put(legacy);
-    const repository = new PageAnnotationRepository(database);
-
-    const first = await repository.list({ pageUrl: context.pageUrl });
-    const second = await repository.list({ pageUrl: context.pageUrl });
-
-    expect(first.items).toHaveLength(1);
-    expect(first.items[0]).toMatchObject({
-      schemaVersion: 3,
-      id: legacy.id,
-      presentation: { style: "note", color: "auto" },
-      content: { sections: [{ markdown: "legacy note" }] },
-      provenance: { source: "legacy", importedFrom: "annotations" },
-    });
-    expect(second.items).toHaveLength(1);
-    expect(await database.pageAnnotations.count()).toBe(1);
-  });
-
   it("lists annotations by oldest update first with a stable id tie-breaker", async () => {
     const database = createDatabase();
     const repository = new PageAnnotationRepository(database);
@@ -433,33 +402,6 @@ describe("PageAnnotationService", () => {
     ).rejects.toMatchObject({
       code: "INVALID_MESSAGE",
       message: "Annotation cursor is invalid",
-    });
-  });
-
-  it("migrates legacy rows while upgrading the shared database to version 20", async () => {
-    const name = `annotation-v3-migration-${crypto.randomUUID()}`;
-    const legacyDatabase = new Dexie(name);
-    legacyDatabase.version(19).stores({ annotations: "id,pageKey,updatedAt" });
-    const legacy = AnnotationRecordSchema.parse({
-      id: createId("annotation"),
-      pageKey: "https://example.test/article",
-      anchor: { exact: "Example", prefix: "", suffix: "", start: 0, end: 7 },
-      color: "green",
-      createdAt: 1,
-      updatedAt: 2,
-    });
-    await legacyDatabase.table("annotations").put(legacy);
-    legacyDatabase.close();
-
-    const database = createDatabase(name);
-    await database.open();
-
-    expect(await database.pageAnnotations.get(legacy.id)).toMatchObject({
-      schemaVersion: 3,
-      id: legacy.id,
-      presentation: { style: "highlight", color: "green" },
-      revision: 1,
-      provenance: { source: "legacy", importedFrom: "annotations" },
     });
   });
 

@@ -6,32 +6,38 @@ import {
   validateToolParameterSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { validateFunctionSource } from "./tool-validation";
 
 const source = (
-  await readUpstreamFile(
+  await tryReadUpstreamFile(
     "userscript/tampermonkey.web-assist.js",
     process.cwd(),
     "8dcf9eecec288abcf55e9ce8f3055e094d0535aa",
   )
-).toString("utf8");
+)?.toString("utf8");
 function fixedFunction(name: string) {
+  if (!source) throw Error(`Pinned ${name} missing`);
   const start = source.indexOf(`  function ${name}(`);
   const end = source.indexOf("\n  }", start) + 4;
   if (start < 0 || end < 4) throw Error(`Pinned ${name} missing`);
   return source.slice(start, end);
 }
-const start = source.indexOf("  const TOOL_SCHEMA_TYPES =");
-const end = source.indexOf("\n  function customToolDef(", start);
-const region = source.slice(start, end);
-const parserStart = source.indexOf("  const JS_SYNTAX_PARSER =");
-const parserEnd = source.indexOf("  function parseJavaScriptSyntax", parserStart);
-const oracle = vm.runInNewContext(
-  `${source.slice(parserStart, parserEnd)}\n${fixedFunction("parseJavaScriptSyntax")}\n${["isAppsRecord", "hasAppsOwn", "isAppsJsonValue", "appsJsonIdentity"].map(fixedFunction).join("\n")}\n${region}\n({schema: validateToolParameterSchema, arguments: validateToolArguments, syntax: source=>parseJavaScriptSyntax(source,{functionExpression:true})})`,
-  {
-    extensionError: (code: string, message: string) => Object.assign(new Error(message), { code }),
-  },
+const start = source ? source.indexOf("  const TOOL_SCHEMA_TYPES =") : -1;
+const end = source ? source.indexOf("\n  function customToolDef(", start) : -1;
+const region = source ? source.slice(start, end) : "";
+const parserStart = source ? source.indexOf("  const JS_SYNTAX_PARSER =") : -1;
+const parserEnd = source ? source.indexOf("  function parseJavaScriptSyntax", parserStart) : -1;
+const oracle = (
+  source
+    ? vm.runInNewContext(
+        `${source.slice(parserStart, parserEnd)}\n${fixedFunction("parseJavaScriptSyntax")}\n${["isAppsRecord", "hasAppsOwn", "isAppsJsonValue", "appsJsonIdentity"].map(fixedFunction).join("\n")}\n${region}\n({schema: validateToolParameterSchema, arguments: validateToolArguments, syntax: source=>parseJavaScriptSyntax(source,{functionExpression:true})})`,
+        {
+          extensionError: (code: string, message: string) =>
+            Object.assign(new Error(message), { code }),
+        },
+      )
+    : undefined
 ) as {
   schema(schema: unknown): void;
   arguments(args: unknown, schema: Record<string, unknown>): void;
@@ -53,7 +59,7 @@ function root(schema: unknown): Record<string, unknown> {
     additionalProperties: false,
   };
 }
-describe("fixed 0.78.13 Script and Tool validation", () => {
+describe.skipIf(!source)("fixed 0.78.13 Script and Tool validation", () => {
   it("pins the entire shared schema validation source", () =>
     expect(createHash("sha256").update(region).digest("hex")).toBe(
       "bbb6f1a918ef7bc8e9a3776e1943689e91be7cdb1ca2a991fb68149b9e4a6380",

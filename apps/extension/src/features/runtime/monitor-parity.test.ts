@@ -2,30 +2,11 @@ import { runInNewContext } from "node:vm";
 import type { MonitorCondition, MonitorObservation } from "@web-assist/contracts";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { evaluateMonitorCondition } from "./monitor-condition";
 
-const source = (await readUpstreamFile()).toString("utf8");
-const ast = ts.createSourceFile(
-  "upstream.js",
-  source,
-  ts.ScriptTarget.Latest,
-  true,
-  ts.ScriptKind.JS,
-);
-let factory = "";
-const find = (node: ts.Node) => {
-  if (ts.isFunctionDeclaration(node) && node.name?.text === "createMonitorRuntime")
-    factory = node.getText(ast);
-  else ts.forEachChild(node, find);
-};
-find(ast);
-const boundary = factory.indexOf("    async function requireTask(");
-if (boundary < 0) throw new Error("monitor helper boundary missing");
-const upstream = runInNewContext(
-  `${factory.slice(0, boundary)} return { parseNumber, compareNumericCondition, matches }; } createMonitorRuntime({getUrl:()=>"https://example.test"});`,
-  { URL, document: null },
-) as {
+const source = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
+let upstream = {} as {
   parseNumber(value: string): number | null;
   matches(
     condition: MonitorCondition,
@@ -33,6 +14,28 @@ const upstream = runInNewContext(
     baseline?: { value: string | number | boolean },
   ): boolean;
 };
+if (source) {
+  const ast = ts.createSourceFile(
+    "upstream.js",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  let factory = "";
+  const find = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "createMonitorRuntime")
+      factory = node.getText(ast);
+    else ts.forEachChild(node, find);
+  };
+  find(ast);
+  const boundary = factory.indexOf("    async function requireTask(");
+  if (boundary < 0) throw new Error("monitor helper boundary missing");
+  upstream = runInNewContext(
+    `${factory.slice(0, boundary)} return { parseNumber, compareNumericCondition, matches }; } createMonitorRuntime({getUrl:()=>"https://example.test"});`,
+    { URL, document: null },
+  ) as typeof upstream;
+}
 const observation = (text: string): MonitorObservation => ({
   at: 1,
   url: "https://example.test",
@@ -42,7 +45,7 @@ const observation = (text: string): MonitorObservation => ({
   clickable: false,
   text,
 });
-describe("fixed upstream monitor condition differential", () => {
+describe.skipIf(!source)("fixed upstream monitor condition differential", () => {
   it.each([
     [{ kind: "number", op: "gte", value: 100 }, "100", "90"],
     [{ kind: "number", op: "lt", value: -1 }, "-2", "0"],

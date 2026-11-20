@@ -40,7 +40,7 @@ describe("DriveView", () => {
         archiveList: vi.fn(async () => [
           {
             id: "snapshot_test",
-            version: 4 as const,
+            version: 5 as const,
             createdAt: 1,
             sites: 0,
             counts: { conversations: 0, annotations: 0, attachments: 0, tasks: 0 },

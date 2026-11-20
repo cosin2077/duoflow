@@ -660,7 +660,7 @@ describe("extension archive", () => {
       100,
       { agentStorage },
     );
-    expect(bundle.manifest.agentStorage).toBeUndefined();
+    expect(bundle.manifest).not.toHaveProperty("agentStorage");
     const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
       bundle.chunks.get(hash),
     );
@@ -770,74 +770,7 @@ describe("extension archive", () => {
     ).rejects.toThrow("CORRUPT_METADATA");
   });
 
-  it("converts legacy annotations and translations into V3 records on restore", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
-    databases.push(database);
-    const chunks = new Map<string, string>();
-    const globals = await createArchivePart(
-      { settings: {}, siteData: {}, globalStore: {} },
-      chunks,
-    );
-    const site = await createArchivePart(
-      {
-        origin: "https://legacy.example",
-        convData: { conversations: {} },
-        inlineConversations: [],
-        runtimeTasks: [],
-        annotations: JSON.stringify([
-          {
-            id: "old-highlight",
-            pageKey: "https://legacy.example/article#fragment",
-            text: "旧高亮",
-            color: "green",
-            note: "旧注释",
-          },
-        ]),
-        translations: JSON.stringify([
-          {
-            id: "old-translation",
-            pageKey: "https://legacy.example/article",
-            text: "原文",
-            translation: "译文",
-            explanation: "解释",
-          },
-        ]),
-      },
-      chunks,
-    );
-    const manifest = {
-      app: "web-assist-archive" as const,
-      version: 2 as const,
-      id: `snapshot_${"f".repeat(32)}`,
-      createdAt: 1,
-      device: { id: `device_${"f".repeat(32)}`, name: "Fixture" },
-      globals,
-      agentStorage: await createArchivePart({ version: 1, files: [] }, chunks),
-      sites: [
-        {
-          origin: "https://legacy.example",
-          revision: "e".repeat(32),
-          updatedAt: 1,
-          data: site,
-          counts: { conversations: 0, annotations: 1, translations: 1, attachments: 0, tasks: 0 },
-        },
-      ],
-      coverage: { knownOrigins: ["https://legacy.example"], missingOrigins: [], limitations: [] },
-    };
-    const settingsStore = {
-      getSnapshot: async () => settings,
-      replaceSnapshot: async (value: typeof settings) => value,
-    };
-    await restoreExtensionArchive(database, settingsStore, { manifest, chunks });
-    const records = await database.pageAnnotations.toArray();
-    expect(records).toHaveLength(2);
-    expect(
-      records.map((record) => record.content?.sections?.map((section) => section.markdown)),
-    ).toEqual(expect.arrayContaining([["旧注释"], ["译文", "解释"]]));
-    expect(await database.annotations.count()).toBe(0);
-  });
-
-  it("restores the flat upstream v4 globals contract", async () => {
+  it("restores the flat upstream globals contract", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const chunks = new Map<string, string>();
@@ -902,7 +835,7 @@ describe("extension archive", () => {
     );
     const manifest = {
       app: "web-assist-archive" as const,
-      version: 4 as const,
+      version: 5 as const,
       id: `snapshot_${"1".repeat(32)}`,
       createdAt: 1,
       device: { id: `device_${"1".repeat(32)}`, name: "Userscript" },
@@ -967,7 +900,7 @@ describe("extension archive", () => {
     );
     const manifest = {
       app: "web-assist-archive" as const,
-      version: 4 as const,
+      version: 5 as const,
       id: `snapshot_${"3".repeat(32)}`,
       createdAt: 3,
       device: { id: `device_${"3".repeat(32)}`, name: "Third party" },
@@ -1025,7 +958,7 @@ describe("extension archive", () => {
     );
     const manifest = {
       app: "web-assist-archive" as const,
-      version: 4 as const,
+      version: 5 as const,
       id: `snapshot_${"4".repeat(32)}`,
       createdAt: 4,
       device: { id: `device_${"4".repeat(32)}`, name: "Third party" },
@@ -1073,7 +1006,7 @@ describe("extension archive", () => {
     );
     const manifest = {
       app: "web-assist-archive" as const,
-      version: 4 as const,
+      version: 5 as const,
       id: `snapshot_${"2".repeat(32)}`,
       createdAt: 2,
       device: { id: `device_${"2".repeat(32)}`, name: "Userscript" },

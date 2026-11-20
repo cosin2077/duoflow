@@ -1,7 +1,7 @@
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 
 import {
   ArchiveManifestSchema,
@@ -61,17 +61,22 @@ async function bundle() {
   return { manifest, chunks };
 }
 
-describe("archive v1 integrity", () => {
-  it("requires the Agent Home part for archive v2", async () => {
+describe("archive integrity", () => {
+  it("accepts only archive version 5", async () => {
     const { manifest } = await bundle();
-    expect(ArchiveManifestSchema.safeParse({ ...manifest, version: 2 }).success).toBe(false);
+    expect(manifest.version).toBe(5);
+    expect(ArchiveManifestSchema.safeParse({ ...manifest, version: 4 }).success).toBe(false);
   });
 
   it("passes the frozen upstream Client validator with the same manifest and chunks", async () => {
+    const raw = await tryReadUpstreamFile(
+      undefined,
+      undefined,
+      "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8",
+    );
+    if (!raw) return;
     const { manifest, chunks } = await bundle();
-    const source = (
-      await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
-    ).toString("utf8");
+    const source = raw.toString("utf8");
     const start = source.indexOf("  function normalizePageAnnotationArchive(");
     const end = source.indexOf("  function createArchiveTransfer(", start);
     const byteStart = source.indexOf("  function serializedGmValueBytes(");
@@ -192,7 +197,6 @@ describe("archive v1 integrity", () => {
       {
         origin: "https://other.test",
         convData: { conversations: {} },
-        inlineConversations: [],
         runtimeTasks: [],
       },
       chunks,
@@ -204,7 +208,6 @@ describe("archive v1 integrity", () => {
       {
         origin: "https://example.test",
         convData: { conversations: { one: { id: "two", messages: [] } } },
-        inlineConversations: [],
         runtimeTasks: [],
       },
       chunks,
@@ -214,7 +217,7 @@ describe("archive v1 integrity", () => {
     ).rejects.toThrow();
   });
 
-  it("requires archive v4 anchor bindings and rejects embedded messages", async () => {
+  it("rejects anchor bindings that embed messages", async () => {
     const { manifest, chunks } = await bundle();
     const site = manifest.sites[0];
     if (!site) throw new Error("Missing fixture site");
@@ -235,7 +238,7 @@ describe("archive v1 integrity", () => {
     ).rejects.toThrow();
   });
 
-  it("rejects the legacy inlineConversations field in archive v4", async () => {
+  it("rejects the inlineConversations field", async () => {
     const { manifest, chunks } = await bundle();
     const site = manifest.sites[0];
     if (!site) throw new Error("Missing fixture site");

@@ -1,4 +1,4 @@
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { webcrypto } from "node:crypto";
@@ -13,7 +13,7 @@ import { AgentSupervisor } from "../supervisor/supervisor";
 import { FileSystemService } from "./file-system";
 import { AgentWorkflow } from "./workflow";
 
-const upstreamSource = (await readUpstreamFile()).toString("utf8");
+const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 const upstreamStartupMarker = "\n  // ---------- J. 启动 ----------";
 
 interface UpstreamForkApi {
@@ -371,7 +371,7 @@ async function runUpstreamFork(versioned: boolean) {
   }
 }
 
-describe("upstream and MV3 fork behavior oracle", () => {
+describe.skipIf(!upstreamSource)("upstream and MV3 fork behavior oracle", () => {
   it("matches common FileSystem operations against the current upstream", async () => {
     const harness = createUpstreamForkHarness();
     const database = createDatabase();

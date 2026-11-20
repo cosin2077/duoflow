@@ -25,7 +25,7 @@
 
 | 数据通道 | 实际保护 |
 | --- | --- |
-| Portable Backup v6 | 用户口令、PBKDF2-SHA-256、AES-256-GCM；默认 310,000 次 KDF；排除模型/搜索/服务凭据和授权事实 |
+| Portable Backup schemaVersion 7 | 用户口令、PBKDF2-SHA-256、AES-256-GCM；默认 310,000 次 KDF；排除模型/搜索/服务凭据和授权事实 |
 | Archive v5 | 内容 hash、分块/manifest/闭包校验与恢复回滚；不是端到端加密 Portable 包 |
 | 旧 Drive Backup | `drive.file`，上传前加密；自动备份口令只保留浏览器 session |
 | Apps Drive | 用户选择 limited/full 后分别申请 `drive.file` / `drive`，全盘权限对应 `drive.all_files` |

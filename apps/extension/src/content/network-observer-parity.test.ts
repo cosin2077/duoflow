@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { installPageNetworkObserver, PAGE_OBSERVER_CHANNEL } from "./network-observer";
 
 const source = (
-  await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
-).toString("utf8");
-const region = source.split("\n").slice(27981, 28311).join("\n");
+  await tryReadUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
+)?.toString("utf8");
+const region = source ? source.split("\n").slice(27981, 28311).join("\n") : "";
 interface Row {
   type: string;
   phase?: string;
@@ -83,7 +83,7 @@ function normalize(rows: Row[]) {
     headers: row.headers ?? {},
   }));
 }
-describe("fixed complete network observer source and request contract", () => {
+describe.skipIf(!source)("fixed complete network observer source and request contract", () => {
   it("pins the entire 330-line region before reading its behavior", () =>
     expect(createHash("sha256").update(region).digest("hex")).toBe(
       "02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62",
