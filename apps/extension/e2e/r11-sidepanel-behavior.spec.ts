@@ -1,15 +1,12 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
-import { reviewRoot } from "./helpers/r11-visual";
 
 test.use({ deviceScaleFactor: 2 });
 
 test("R11 Meta+Enter steers the real active run while Enter persists a queued instruction", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
@@ -40,7 +37,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   await input.press("Enter");
   await expect(panel.getByText("R11 快捷键验证运行中", { exact: true })).toBeVisible();
   await input.fill("优先检查校验逻辑");
-  await expect(panel.getByRole("radio", { name: "排队", exact: true })).toBeChecked();
+  await expect(panel.getByRole("button", { name: "排队发送", exact: true })).toBeEnabled();
   await input.press("Meta+Enter");
   await expect(input).toHaveValue("");
   await expect(panel.getByText("已插话，下一步生效", { exact: true })).toBeVisible();
@@ -85,9 +82,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   expect(await trustedRpc(panel, "agent.queue.list", { runId: params.runId })).toEqual([
     expect.objectContaining({ content: "随后整理必填项", position: 0 }),
   ]);
-  const directory = resolve(reviewRoot, "behavior");
-  await mkdir(directory, { recursive: true });
-  await panel.screenshot({ path: resolve(directory, "keyboard-steer-and-queue.png") });
+  await panel.screenshot({ path: testInfo.outputPath("keyboard-steer-and-queue.png") });
   await panel.getByRole("button", { name: "停止任务", exact: true }).click();
   await panel
     .getByRole("alertdialog", { name: "停止当前任务？" })
@@ -96,10 +91,10 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
 });
 
-test("R11 real stream keeps the queue toolbar stable, persists queue items, and stops", async ({
+test("R11 real stream keeps the primary composer control stable, persists queued items, and stops", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000);
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.bringToFront();
@@ -171,20 +166,20 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   await input.fill("R11 检查页面表单校验");
   await input.press("Enter");
   await expect(panel.getByText("正在检查表单校验逻辑", { exact: true })).toBeVisible();
-  const sendMode = panel.getByRole("radiogroup", { name: "运行中发送方式" });
-  await expect(sendMode).toBeVisible();
-  const send = panel.locator(".wa-send-button");
-  await expect(send).toHaveCount(0);
-  const stop = panel.getByRole("button", { name: "停止任务", exact: true });
+  const composer = panel.locator(".wa-composer");
+  const primary = composer.locator(".wa-send-button, .wa-composer-stop");
+  const queueSend = composer.getByRole("button", { name: "排队发送", exact: true });
+  const steerSend = composer.getByRole("button", { name: "插话发送", exact: true });
+  const stop = composer.getByRole("button", { name: "停止任务", exact: true });
   const assertToolbarGeometry = async () => {
-    const geometry = await panel.locator(".wa-composer").evaluate((root) => {
+    const geometry = await composer.evaluate((root) => {
       const card = root.querySelector(".wa-composer-card");
       const toolbar = root.querySelector(".wa-composer-toolbar");
       if (!card || !toolbar) throw new Error("Composer card or toolbar is missing");
       const cardBounds = card.getBoundingClientRect();
       const controls = [
         ...root.querySelectorAll<HTMLElement>(
-          ".wa-attach-button, .wa-deep-research-toggle, .wa-permission-control button, .wa-r11-queue-mode button, .wa-r11-queue-mode-compact, .wa-composer-stop, .wa-send-button",
+          ".wa-attach-button, .wa-composer-page-context, .wa-permission-control button, .wa-composer-stop, .wa-send-button",
         ),
       ]
         .filter((element) => {
@@ -229,39 +224,32 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
       }
     }
   };
-  await assertToolbarGeometry();
-  await input.fill("顺便整理必填项");
-  await expect(sendMode).toBeVisible();
-  await expect(send).toBeVisible();
-  await expect(send).toBeEnabled();
-  await assertToolbarGeometry();
   for (const width of [280, 320, 360, 400]) {
     await panel.setViewportSize({ width, height: 820 });
-    const compactMode = panel.locator(".wa-r11-queue-mode-compact");
-    await expect
-      .poll(async () =>
-        sendMode
-          .isVisible()
-          .then(Boolean)
-          .catch(() => false)
-          .then((visible) => visible || compactMode.isVisible()),
-      )
-      .toBe(true);
+    await input.fill("");
+    await expect(stop).toBeEnabled();
+    await expect(primary).toHaveCount(1);
+    await assertToolbarGeometry();
+    await input.fill("顺便整理必填项");
+    await expect(queueSend).toBeEnabled();
+    await expect(primary).toHaveCount(1);
     await assertToolbarGeometry();
   }
-  await panel.setViewportSize({ width: 400, height: 820 });
-  await input.press("Enter");
+  await panel.keyboard.down("Control");
+  await expect(steerSend).toBeEnabled();
+  await expect(primary).toHaveCount(1);
+  await assertToolbarGeometry();
+  await panel.keyboard.up("Control");
+  await queueSend.click();
   const queue = panel.getByRole("region", { name: "排队中的指令" });
   await expect(queue.getByRole("listitem")).toHaveCount(1);
   await expect(queue).toContainText("顺便整理必填项");
   await expect(input).toHaveValue("");
-  await expect(send).toHaveCount(0);
-  await expect(sendMode).toBeVisible();
+  await expect(stop).toBeEnabled();
+  await expect(primary).toHaveCount(1);
   await assertToolbarGeometry();
-  const directory = resolve(reviewRoot, "behavior");
-  await mkdir(directory, { recursive: true });
   await panel.screenshot({
-    path: resolve(directory, "real-stream-queued.png"),
+    path: testInfo.outputPath("real-stream-queued.png"),
     animations: "disabled",
   });
   await panel.reload();

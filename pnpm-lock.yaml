@@ -51,6 +51,9 @@ importers:
       '@web-assist/agent-core':
         specifier: workspace:^
         version: link:../../packages/agent-core
+      '@web-assist/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
       '@web-assist/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -184,6 +187,10 @@ importers:
         version: 7.0.2
 
   apps/website:
+    dependencies:
+      '@web-assist/brand':
+        specifier: workspace:*
+        version: link:../../packages/brand
     devDependencies:
       '@types/node':
         specifier: 24.10.1
@@ -211,8 +218,20 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
+  packages/brand:
+    devDependencies:
+      '@types/node':
+        specifier: 24.10.1
+        version: 24.10.1
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
+
   packages/contracts:
     dependencies:
+      '@web-assist/brand':
+        specifier: workspace:*
+        version: link:../brand
       zod:
         specifier: 4.6.6
         version: 4.6.6

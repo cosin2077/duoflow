@@ -82,11 +82,12 @@ test("live agent reads a randomized identifier from a long page", async ({
     const url = `${server.origin}/cases/${caseId}`;
     await extension.page.goto(url);
     await extension.page.bringToFront();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
+    const side = await extension.openExtensionPage("sidepanel.html");
+    const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
+    await input.fill(prompt);
     stage = "run";
     const startedAt = performance.now();
-    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await input.press("Enter");
     try {
       await expect
         .poll(

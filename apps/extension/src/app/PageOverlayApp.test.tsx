@@ -2,7 +2,13 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PRODUCT_NAME } from "@web-assist/brand";
-import { AnnotationRecordSchema, createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  AnnotationRecordSchema,
+  createId,
+  PageAnnotationRecordSchema,
+  ResearchAnchorRecordSchema,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishShellCommand } from "../content/shell-command-bus";
 import type { AgentSource, AgentStatusSummary } from "../features/agent/source";
@@ -367,6 +373,142 @@ describe("PageOverlayApp", () => {
       expect(scrollIntoView).toHaveBeenCalled();
     } finally {
       Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  it("sends explain kind for Chinese selections and enforces single active reading card (#13, #21)", async () => {
+    const article = document.createElement("p");
+    article.textContent = "这是一段需要解释的中文术语";
+    document.body.append(article);
+    const research = createResearchSource({
+      complete: vi.fn(async () => ({
+        kind: "explanation" as const,
+        explanation: "中文术语的释义内容。",
+        text: "释义：中文术语的释义内容。",
+        model: "translation-model",
+      })),
+    });
+    const user = userEvent.setup();
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={research}
+        publicSettingsSource={createPublicSettingsSource()}
+        openSidePanel={vi.fn(async () => ({ ok: true }))}
+      />,
+    );
+
+    const selectAll = () => {
+      const text = article.firstChild as Text;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      fireEvent.pointerUp(document);
+    };
+
+    // First select Chinese text and click 解释: must send kind="explain" & save kind="explanation"
+    selectAll();
+    await user.click(await screen.findByRole("button", { name: "解释" }));
+    expect(await screen.findByRole("dialog", { name: "解释" })).toBeInTheDocument();
+    expect(research.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "explain",
+        text: "这是一段需要解释的中文术语",
+      }),
+    );
+    await waitFor(() =>
+      expect(research.createResearchAnchor).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "explanation",
+        }),
+      ),
+    );
+
+    // Since TranslationCard is non-modal, selecting again and clicking 注释 must open AnnotationEditor and dismiss 解释
+    selectAll();
+    await user.click(await screen.findByRole("button", { name: "注释" }));
+    expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "解释" })).not.toBeInTheDocument();
+  });
+
+  it("arbitrates overlapping V3 and Research anchors into one card with a unified candidate switcher (#2, #3)", async () => {
+    const { PageAnnotationRenderer } = await import("../features/research/annotation-renderer");
+    const article = document.createElement("p");
+    article.textContent = "Alpha shared overlap text Omega";
+    document.body.append(article);
+    const translationAnchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "translation",
+      pageKey: location.href,
+      anchor: {
+        exact: "shared overlap",
+        prefix: "Alpha ",
+        suffix: " text Omega",
+        start: 6,
+        end: 20,
+      },
+      content: "共享重叠译文",
+      translation: "共享重叠译文",
+      model: "translation-model",
+      targetLanguage: "zh-CN",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const v3Record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: location.href,
+      target: {
+        kind: "text",
+        anchor: { exact: "Alpha shared overlap text", prefix: "", suffix: " Omega", startHint: 0 },
+      },
+      presentation: { style: "note", color: "yellow" },
+      purpose: "note",
+      content: { sections: [{ title: "注释", markdown: "重叠笔记" }] },
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const research = createResearchSource({
+      listResearchAnchors: vi.fn(async () => [translationAnchor]),
+      listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [translationAnchor] })),
+    });
+    const v3Renderer = new PageAnnotationRenderer(undefined, document, false);
+    const user = userEvent.setup();
+    try {
+      v3Renderer.render([v3Record], document.body);
+      render(
+        <PageOverlayApp
+          agentSource={createAgentSource()}
+          researchSource={research}
+          publicSettingsSource={createPublicSettingsSource()}
+          openSidePanel={vi.fn(async () => ({ ok: true }))}
+        />,
+      );
+      await waitFor(() =>
+        expect(document.querySelector("mark[data-web-assist-research]")).toBeTruthy(),
+      );
+      const researchMark = document.querySelector<HTMLElement>("mark[data-web-assist-research]");
+      if (!researchMark) throw new Error("Expected research mark");
+      fireEvent.click(researchMark);
+
+      const switcher = await screen.findByRole("group", { name: "重叠标注目标" });
+      const v3Pill = Array.from(switcher.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("注释"),
+      );
+      if (!v3Pill) throw new Error("V3 overlap candidate pill missing");
+      await user.click(v3Pill);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument(),
+      );
+      const openedV3Card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      expect(openedV3Card?.hidden).toBe(false);
+      expect(openedV3Card?.shadowRoot?.textContent).toContain("重叠笔记");
+    } finally {
+      v3Renderer.dispose();
     }
   });
 });

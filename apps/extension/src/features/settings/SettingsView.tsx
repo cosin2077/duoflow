@@ -1207,8 +1207,8 @@ export function SettingsView({
           <SettingsGroup title="通用偏好">
             {generalPreferenceSwitches}
             <SettingsRow
-              title="网页面板快捷键"
-              description={`打开或收起网页中的 ${PRODUCT_NAME} 面板`}
+              title="打开侧栏快捷键"
+              description={`在网页中快速唤起 ${PRODUCT_NAME} 侧边栏`}
             >
               <kbd>{settings.shortcuts.panel}</kbd>
             </SettingsRow>
@@ -1218,7 +1218,28 @@ export function SettingsView({
             </details>
           </SettingsGroup>
         </section>
-      ) : null}
+      ) : (
+        <div className="wa-general-preferences" data-settings-category="interaction">
+          <SettingsGroup title="界面与上下文偏好">
+            <SettingsSwitchRow
+              label="显示页内状态浮标"
+              description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"
+              checked={settings.agent.fabEnabled}
+              disabled={!settingsLoaded}
+              onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
+            />
+            <SettingsSwitchRow
+              label="默认附带当前页上下文"
+              description="侧栏发送消息时默认读取当前普通网页，也可随时在侧栏临时关闭"
+              checked={settings.agent.attachActivePageByDefault}
+              disabled={!settingsLoaded}
+              onChange={(attachActivePageByDefault) =>
+                saveChatPreference({ attachActivePageByDefault })
+              }
+            />
+          </SettingsGroup>
+        </div>
+      )}
       {!referenceLayout && shortcutsContent}
       <ConversationExportView
         agent={settings.agent}

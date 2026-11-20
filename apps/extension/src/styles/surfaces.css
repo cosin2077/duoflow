@@ -6373,12 +6373,8 @@ body,
   top: 5px;
   right: 0;
 }
-.wa-chat-shell.is-sidepanel .wa-r9-history-day {
-  margin: var(--wa-sm) var(--wa-md) 4px;
-  color: var(--wa-ink-faint);
-  font-size: var(--wa-font-sm);
-  font-weight: 500;
-}
+/* The history day header (`.wa-r9-history-day`) is styled in
+   features/chat/sidepanel-menus.css, which every ChatShell renderer imports. */
 .wa-chat-shell.is-sidepanel .wa-chat-header .wa-target-chip {
   display: none;
 }

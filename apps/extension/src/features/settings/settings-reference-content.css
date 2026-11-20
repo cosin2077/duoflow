@@ -320,11 +320,18 @@
   line-height: 1.4;
   padding: 0;
 }
+/* Search's visually hidden radios retain their 1px box. */
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   .wa-form-grid
   > .wa-field
-  :is(input, textarea, .wa-field-control, .wa-secret-input, .wa-secret-textarea) {
+  :is(
+    input:where(:not([type="radio"], [type="checkbox"])),
+    textarea,
+    .wa-field-control,
+    .wa-secret-input,
+    .wa-secret-textarea
+  ) {
   width: 100%;
   max-width: none;
   min-width: 0;

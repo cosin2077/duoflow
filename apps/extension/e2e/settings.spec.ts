@@ -211,10 +211,10 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
     await expect(options.getByRole("button", { name: /同步配置|从 Server 恢复/ })).toHaveCount(0);
 
     await options.getByText("编辑快捷键与标注", { exact: true }).click();
-    await options.getByLabel("面板快捷键").fill("alt+z");
-    await options.getByLabel("面板快捷键").blur();
+    await options.getByLabel("打开侧栏快捷键").fill("alt+z");
+    await options.getByLabel("打开侧栏快捷键").blur();
     await expect(options.getByText("所有更改已保存")).toBeVisible();
-    await expect(options.getByLabel("面板快捷键")).toHaveValue("alt+z");
+    await expect(options.getByLabel("打开侧栏快捷键")).toHaveValue("alt+z");
   } finally {
     await options.close();
   }

@@ -10,7 +10,7 @@ import {
   type ShortcutSettings,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ShellCommandDetail, subscribeShellCommands } from "../content/shell-command-bus";
 import {
   type OperationPointerSessionSource,
@@ -60,6 +60,18 @@ import {
   type ResearchPopoverPosition,
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
+import {
+  type CollectOverlapDetail,
+  isOverlapClickHandled,
+  markOverlapClickHandled,
+  mergeOverlapCandidates,
+  type OpenOverlapDetail,
+  type OverlapCandidate,
+  WEB_ASSIST_COLLECT_OVERLAP_EVENT,
+  WEB_ASSIST_DISMISS_V3_CARD_EVENT,
+  WEB_ASSIST_OPEN_OVERLAP_EVENT,
+  WEB_ASSIST_V3_CARD_OPENED_EVENT,
+} from "../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { isChineseSelection } from "../features/research/selection-language";
@@ -70,6 +82,7 @@ import { chromeResearchSource, type ResearchSource } from "../features/research/
 import { TranslationCard } from "../features/research/TranslationCard";
 import {
   createTextQuote,
+  createTextQuoteSegments,
   findExactPageAnnotationMatches,
   resolveTextQuote,
 } from "../features/research/text-quote";
@@ -103,6 +116,7 @@ function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
 interface SelectionState {
   text: string;
   anchor: TextQuoteAnchor;
+  segments?: TextQuoteAnchor[];
   range: Range;
   position: ResearchPopoverPosition;
   toolbarPosition: ResearchPopoverPosition;
@@ -113,6 +127,7 @@ interface TranslationCardState {
   selectedText: string;
   anchor?: TextQuoteAnchor;
   range?: Range;
+  researchAnchorId?: ResearchAnchorRecord["id"];
   result?: string;
   readingAid?: ReadingAidResult;
   error?: string;
@@ -251,6 +266,7 @@ export function PageOverlayApp({
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
     createDefaultLauncher(viewport()),
   );
+  const [pageViewportWidth, setPageViewportWidth] = useState(() => viewport().width);
   const [statusSummary, setStatusSummary] = useState<AgentStatusSummary>();
   const [toasts, setToasts] = useState<PageToast[]>([]);
   const [selection, setSelection] = useState<SelectionState>();
@@ -263,6 +279,7 @@ export function PageOverlayApp({
     AnnotationRecord[]
   >([]);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
+  const [overlapCandidates, setOverlapCandidates] = useState<OverlapCandidate[]>([]);
   const translationAbortRef = useRef<AbortController | undefined>(undefined);
   const [holdArmed, setHoldArmed] = useState(false);
   const [selectionSpeech, setSelectionSpeech] = useState<{
@@ -281,6 +298,47 @@ export function PageOverlayApp({
     scope: typeof location === "undefined" ? "page" : location.href,
     start: ttsSource,
   });
+
+  const dismissV3AnnotationCard = useCallback(() => {
+    document.dispatchEvent(new CustomEvent(WEB_ASSIST_DISMISS_V3_CARD_EVENT));
+  }, []);
+
+  const closeTranslationCard = useCallback(() => {
+    translationAbortRef.current?.abort();
+    setTranslationCard(undefined);
+    setOverlapCandidates([]);
+  }, []);
+
+  const dismissOtherReadingCards = useCallback(
+    (
+      keep: "translation" | "annotation" | "none",
+      options?: { preserveOverlap?: boolean; dismissV3?: boolean },
+    ) => {
+      if (options?.dismissV3 !== false) dismissV3AnnotationCard();
+      if (keep !== "translation") {
+        translationAbortRef.current?.abort();
+        setTranslationCard(undefined);
+      }
+      if (keep !== "annotation") {
+        setEditingAnnotation(undefined);
+        setManagingAnnotationId(undefined);
+        setManagingAnnotationCandidates([]);
+      }
+      if (!options?.preserveOverlap) setOverlapCandidates([]);
+    },
+    [dismissV3AnnotationCard],
+  );
+
+  // A reading card can be replaced without unmounting, including by a card with the same text.
+  const translationIdentity =
+    translationCard?.anchor ?? translationCard?.range ?? translationCard?.selectedText;
+  const previousTranslationIdentity = useRef(translationIdentity);
+  useLayoutEffect(() => {
+    if (previousTranslationIdentity.current !== translationIdentity) {
+      previousTranslationIdentity.current = translationIdentity;
+      if (speechPlayback.state?.id === "translation-card") speechPlayback.stop();
+    }
+  }, [speechPlayback, translationIdentity]);
 
   const pushPageToast = useCallback((kind: PageToast["kind"], title: string) => {
     const toast: PageToast = {
@@ -381,9 +439,13 @@ export function PageOverlayApp({
 
   useEffect(() => {
     void refreshResearchData();
+    const onPageShow = () => void refreshResearchData();
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
   }, [refreshResearchData]);
 
-  // Paint persisted highlights & reading-aid anchors on the page.
+  // Paint persisted highlights (non-Chrome test harnesses only; Chrome renders V3 annotations in executor)
+  // and reading-aid anchors on the page.
   const annotationRenderer = useMemo(
     () => createBrowserAnnotationRenderer(shortcuts.highlightEngine),
     [shortcuts.highlightEngine],
@@ -391,25 +453,34 @@ export function PageOverlayApp({
   const researchAnchorRenderer = useMemo(() => new ResearchAnchorRenderer(), []);
 
   useEffect(() => {
-    if (!extensionEnabled || !document.body) {
+    // Chrome renders canonical V3 page annotations through executor.ts's PageAnnotationRenderer.
+    // Rendering legacy MarkAnnotationRenderer alongside it would double-wrap host DOM nodes.
+    if (!extensionEnabled || !document.body || research === chromeResearchSource) {
       annotationRenderer.clear();
-      researchAnchorRenderer.clear();
       return;
     }
     annotationRenderer.render(annotations, document.body);
+    return () => annotationRenderer.clear();
+  }, [annotationRenderer, annotations, extensionEnabled, research]);
+
+  useEffect(() => {
+    if (!extensionEnabled || !document.body) {
+      researchAnchorRenderer.clear();
+      return;
+    }
     researchAnchorRenderer.render(
       researchAnchors.filter((item) => item.kind !== "agent"),
       document.body,
     );
-    return () => {
-      annotationRenderer.clear();
-      researchAnchorRenderer.clear();
-    };
-  }, [annotationRenderer, annotations, extensionEnabled, researchAnchorRenderer, researchAnchors]);
+    return () => researchAnchorRenderer.clear();
+  }, [extensionEnabled, researchAnchorRenderer, researchAnchors]);
 
-  // Selection toolbar tracking.
+  // Selection toolbar tracking (respects per-site hostSelectionBySite).
   useEffect(() => {
-    if (!extensionEnabled) {
+    const selectionBlocked =
+      !extensionEnabled ||
+      (typeof location !== "undefined" && Boolean(shortcuts.hostSelectionBySite[location.host]));
+    if (selectionBlocked) {
       setSelection(undefined);
       selectionRef.current = undefined;
       return;
@@ -459,9 +530,16 @@ export function PageOverlayApp({
                 width: 0,
               };
         const anchor = createTextQuote(trimmed);
+        let segments: TextQuoteAnchor[] | undefined;
+        try {
+          segments = createTextQuoteSegments(trimmed);
+        } catch {
+          segments = [anchor];
+        }
         const next: SelectionState = {
           text,
           anchor,
+          ...(segments ? { segments } : {}),
           range: trimmed.cloneRange(),
           position: positionResearchPopover(bounds, window.innerWidth),
           toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
@@ -476,17 +554,67 @@ export function PageOverlayApp({
         // Ignore detached ranges during rapid DOM updates.
       }
     };
-    const onPointerUp = (event: Event) => updateSelection(event);
+    const isInsideOwnUi = (event: Event): boolean => {
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      for (const node of path) {
+        if (
+          node instanceof Element &&
+          (node.hasAttribute("data-web-assist-owned") || node.hasAttribute("data-web-assist-root"))
+        ) {
+          return true;
+        }
+      }
+      const target = event.target;
+      return (
+        target instanceof Element &&
+        Boolean(target.closest("[data-web-assist-root], [data-web-assist-owned]"))
+      );
+    };
+    let interactingWithOwnUi = false;
+    const onPointerDown = (event: Event) => {
+      interactingWithOwnUi = isInsideOwnUi(event);
+    };
+    const onPointerUp = (event: Event) => {
+      if (isInsideOwnUi(event)) {
+        window.setTimeout(() => {
+          interactingWithOwnUi = false;
+        }, 0);
+        return;
+      }
+      interactingWithOwnUi = false;
+      updateSelection(event);
+    };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.shiftKey || event.key === "Shift") updateSelection(event);
     };
+    const onSelectionChange = () => {
+      if (interactingWithOwnUi) return;
+      const active = document.activeElement;
+      if (
+        active instanceof Element &&
+        active.closest("[data-web-assist-root], [data-web-assist-owned]")
+      ) {
+        return;
+      }
+      const current = document.getSelection();
+      if (!current || current.rangeCount === 0 || current.isCollapsed) {
+        if (selectionRef.current) {
+          selectionRef.current = undefined;
+          setSelection(undefined);
+        }
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("selectionchange", onSelectionChange);
     return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("selectionchange", onSelectionChange);
     };
-  }, [extensionEnabled]);
+  }, [extensionEnabled, shortcuts.hostSelectionBySite]);
 
   const dismissSelection = useCallback(() => {
     selectionRef.current = undefined;
@@ -507,12 +635,21 @@ export function PageOverlayApp({
           ? findExactPageAnnotationMatches(pageRecords, current.range, document.body)
           : [];
         if (matches.length === 0) {
-          const created = await research.createAnnotation({
-            pageUrl: location.href,
-            anchor: current.anchor,
-            color: shortcuts.highlightColor,
-          });
-          setAnnotations((list) => [...list, created]);
+          const segments = current.segments?.length ? current.segments : [current.anchor];
+          if (segments.length > 1 && typeof research.createAnnotationBatch === "function") {
+            const created = await research.createAnnotationBatch({
+              pageUrl: location.href,
+              items: segments.map((anchor) => ({ anchor, color: shortcuts.highlightColor })),
+            });
+            setAnnotations((list) => [...list, ...created]);
+          } else {
+            const created = await research.createAnnotation({
+              pageUrl: location.href,
+              anchor: current.anchor,
+              color: shortcuts.highlightColor,
+            });
+            setAnnotations((list) => [...list, created]);
+          }
           return;
         }
         if (matches.length === 1) {
@@ -562,6 +699,7 @@ export function PageOverlayApp({
       range?: Range;
       kind?: "translation" | "explanation";
     }) => {
+      dismissOtherReadingCards("translation");
       translationAbortRef.current?.abort();
       const controller = new AbortController();
       translationAbortRef.current = controller;
@@ -572,7 +710,7 @@ export function PageOverlayApp({
         selectedText: input.text,
         ...(input.anchor ? { anchor: input.anchor } : {}),
         ...(input.range ? { range: input.range } : {}),
-        position: input.position,
+        position: { ...input.position, placement: "bottom", alignment: "left" },
         loading: true,
       });
       const context = input.range ? readingAidContextFromRange(input.range) : undefined;
@@ -596,7 +734,7 @@ export function PageOverlayApp({
             request,
             (partial) => {
               setTranslationCard((current) =>
-                current && current.selectedText === input.text
+                current && !controller.signal.aborted && translationAbortRef.current === controller
                   ? { ...current, result: partial }
                   : current,
               );
@@ -617,7 +755,7 @@ export function PageOverlayApp({
                 }
               : undefined;
           setTranslationCard((current) =>
-            current && current.selectedText === input.text
+            current && !controller.signal.aborted && translationAbortRef.current === controller
               ? {
                   ...current,
                   loading: false,
@@ -651,16 +789,34 @@ export function PageOverlayApp({
                     model: finished.model,
                     ...readingFields,
                   };
-            void research
-              .createResearchAnchor(payload)
-              .then(() => refreshResearchData())
+            void Promise.resolve(research.createResearchAnchor(payload))
+              .then((persisted) => {
+                const refreshedRange =
+                  input.anchor && document.body
+                    ? resolveTextQuote(input.anchor, document.body)
+                    : undefined;
+                if (persisted?.id) {
+                  setTranslationCard((current) =>
+                    current &&
+                    !controller.signal.aborted &&
+                    translationAbortRef.current === controller
+                      ? {
+                          ...current,
+                          researchAnchorId: persisted.id,
+                          ...(refreshedRange ? { range: refreshedRange } : {}),
+                        }
+                      : current,
+                  );
+                }
+                return refreshResearchData();
+              })
               .catch(() => undefined);
           }
         })
         .catch((cause: unknown) => {
           if (controller.signal.aborted) return;
           setTranslationCard((current) =>
-            current && current.selectedText === input.text
+            current && !controller.signal.aborted && translationAbortRef.current === controller
               ? {
                   ...current,
                   loading: false,
@@ -670,8 +826,255 @@ export function PageOverlayApp({
           );
         });
     },
-    [refreshResearchData, research],
+    [dismissOtherReadingCards, refreshResearchData, research],
   );
+
+  // Open a saved translation/explanation anchor card (with optional overlap preservation).
+  const openSavedReadingAnchor = useCallback(
+    (
+      record: ResearchAnchorRecord,
+      x: number,
+      y: number,
+      options?: { preserveOverlap?: boolean },
+    ) => {
+      if (record.kind !== "translation" && record.kind !== "explanation") return;
+      translationAbortRef.current?.abort();
+      dismissOtherReadingCards("translation", {
+        preserveOverlap: Boolean(options?.preserveOverlap),
+      });
+      const readingAid: ReadingAidResult | undefined =
+        record.translation || record.explanation
+          ? {
+              kind: record.kind,
+              ...(record.translation ? { translation: record.translation } : {}),
+              ...(record.explanation ? { explanation: record.explanation } : {}),
+              sources: record.sources,
+            }
+          : undefined;
+      const textResult = record.content ?? record.translation ?? record.explanation;
+      const range = document.body ? resolveTextQuote(record.anchor, document.body) : undefined;
+      setTranslationCard({
+        kind: record.kind,
+        selectedText: record.anchor.exact,
+        anchor: record.anchor,
+        researchAnchorId: record.id,
+        ...(range ? { range } : {}),
+        ...(textResult !== undefined ? { result: textResult } : {}),
+        ...(readingAid ? { readingAid } : {}),
+        loading: false,
+        position: { x, y, placement: "bottom", alignment: "left" },
+      });
+    },
+    [dismissOtherReadingCards],
+  );
+
+  const revealResearchAnchorById = useCallback(
+    (id: string): boolean => {
+      const record = researchAnchors.find((item) => item.id === id);
+      if (!record || (record.kind !== "translation" && record.kind !== "explanation")) return false;
+      const range = document.body ? resolveTextQuote(record.anchor, document.body) : undefined;
+      const bounds =
+        range && typeof range.getBoundingClientRect === "function"
+          ? range.getBoundingClientRect()
+          : { left: window.innerWidth / 2 - 120, bottom: 120 };
+      openSavedReadingAnchor(record, bounds.left, bounds.bottom + 8);
+      return true;
+    },
+    [openSavedReadingAnchor, researchAnchors],
+  );
+
+  // Unified overlap arbitration between V3 annotations (executor.ts) and Research reading anchors.
+  const collectResearchOverlapCandidates = useCallback(
+    (target: Element | null, clientX?: number, clientY?: number): OverlapCandidate[] => {
+      const byId = new Map<string, OverlapCandidate>();
+      const x = Number(clientX);
+      const y = Number(clientY);
+      const hasPoint = Number.isFinite(x) && Number.isFinite(y);
+      const marks = document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]");
+      for (const mark of marks) {
+        const id = mark.dataset.webAssistResearch;
+        if (!id || byId.has(id)) continue;
+        let matched = Boolean(target && (mark === target || mark.contains(target)));
+        if (!matched) {
+          const rects = [...(mark.getClientRects?.() ?? [])];
+          const boxes = (rects.length > 0 ? rects : [mark.getBoundingClientRect()]).filter(
+            (rect) => rect.width > 0 || rect.height > 0,
+          );
+          if (hasPoint && boxes.length > 0) {
+            matched = boxes.some(
+              (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
+            );
+          } else if (target?.contains(mark)) {
+            matched = true;
+          }
+        }
+        if (!matched) continue;
+        const record = researchAnchors.find((candidate) => candidate.id === id);
+        if (!record || record.kind === "agent") continue;
+        byId.set(id, {
+          id: record.id,
+          source: "research",
+          kind: record.kind,
+          exact: record.anchor.exact,
+          span: record.anchor.exact.length || Number.MAX_SAFE_INTEGER,
+          start: record.anchor.start ?? 0,
+        });
+      }
+      return [...byId.values()];
+    },
+    [researchAnchors],
+  );
+
+  const selectOverlapCandidate = useCallback(
+    (
+      candidate: OverlapCandidate,
+      allCandidates: readonly OverlapCandidate[],
+      x: number,
+      y: number,
+    ) => {
+      if (candidate.source === "research") {
+        const record = researchAnchors.find((item) => item.id === candidate.id);
+        if (!record) return;
+        setOverlapCandidates(allCandidates.length > 1 ? [...allCandidates] : []);
+        openSavedReadingAnchor(record, x, y, { preserveOverlap: true });
+        return;
+      }
+      dismissOtherReadingCards("none", { dismissV3: false });
+      const detail: OpenOverlapDetail = {
+        active: candidate,
+        candidates: allCandidates,
+        x,
+        y,
+      };
+      document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+    },
+    [dismissOtherReadingCards, openSavedReadingAnchor, researchAnchors],
+  );
+
+  const liveOverlapCandidates = useMemo(() => {
+    if (overlapCandidates.length <= 1) return [];
+    const researchIds = new Set<string>(researchAnchors.map((record) => record.id));
+    const filtered = overlapCandidates.filter(
+      (item) => item.source === "v3" || researchIds.has(item.id),
+    );
+    return filtered.length > 1 ? filtered : [];
+  }, [overlapCandidates, researchAnchors]);
+
+  const openResearchAnchorIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (translationCard?.researchAnchorId) ids.add(translationCard.researchAnchorId);
+    return ids;
+  }, [translationCard?.researchAnchorId]);
+
+  useEffect(() => {
+    const onCollectOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as CollectOverlapDetail;
+      const matched = collectResearchOverlapCandidates(
+        detail.target,
+        detail.clientX,
+        detail.clientY,
+      );
+      for (const candidate of matched) {
+        if (
+          !detail.researchCandidates.some(
+            (existing) => existing.source === candidate.source && existing.id === candidate.id,
+          )
+        ) {
+          detail.researchCandidates.push(candidate);
+        }
+      }
+    };
+    const onOpenOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as OpenOverlapDetail;
+      if (detail.active.source === "research") {
+        const record = researchAnchors.find((item) => item.id === detail.active.id);
+        if (!record) return;
+        setOverlapCandidates(detail.candidates.length > 1 ? [...detail.candidates] : []);
+        openSavedReadingAnchor(record, detail.x, detail.y, { preserveOverlap: true });
+        return;
+      }
+      dismissOtherReadingCards("none", { dismissV3: false });
+    };
+    const onV3CardOpened = () => {
+      dismissOtherReadingCards("none", { dismissV3: false });
+    };
+    const onResearchMarkClick = (event: MouseEvent) => {
+      const currentSelection = document.getSelection();
+      if (currentSelection && !currentSelection.isCollapsed && currentSelection.toString().trim()) {
+        return;
+      }
+      const target =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")
+          : null;
+      if (!target) return;
+      if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
+      const id = target.dataset.webAssistResearch;
+      if (!id) return;
+      const clickTarget = event.target instanceof Element ? event.target : target;
+      const researchCandidates = collectResearchOverlapCandidates(
+        clickTarget,
+        event.clientX,
+        event.clientY,
+      );
+      if (!researchCandidates.some((candidate) => candidate.id === id)) {
+        const direct = researchAnchors.find((candidate) => candidate.id === id);
+        if (direct && direct.kind !== "agent") {
+          researchCandidates.push({
+            id: direct.id,
+            source: "research",
+            kind: direct.kind,
+            exact: direct.anchor.exact,
+            span: direct.anchor.exact.length || Number.MAX_SAFE_INTEGER,
+            start: direct.anchor.start ?? 0,
+          });
+        }
+      }
+      const detail: CollectOverlapDetail = {
+        target: clickTarget,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        v3Candidates: [],
+        researchCandidates,
+      };
+      document.dispatchEvent(new CustomEvent(WEB_ASSIST_COLLECT_OVERLAP_EVENT, { detail }));
+      const merged = mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
+      if (merged.length > 1 && merged[0]) {
+        const bounds = target.getBoundingClientRect();
+        selectOverlapCandidate(merged[0], merged, bounds.left, bounds.bottom + 8);
+        event.preventDefault();
+        return;
+      }
+      if (!revealResearchAnchorById(id)) return;
+      event.preventDefault();
+    };
+    const onResearchAnchorReveal = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as { id?: unknown; revealed?: unknown };
+      if (typeof detail.id === "string") detail.revealed = revealResearchAnchorById(detail.id);
+    };
+    document.addEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+    document.addEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+    document.addEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
+    document.addEventListener("click", onResearchMarkClick);
+    window.addEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+    return () => {
+      document.removeEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+      document.removeEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+      document.removeEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
+      document.removeEventListener("click", onResearchMarkClick);
+      window.removeEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+    };
+  }, [
+    collectResearchOverlapCandidates,
+    dismissOtherReadingCards,
+    openSavedReadingAnchor,
+    researchAnchors,
+    revealResearchAnchorById,
+    selectOverlapCandidate,
+  ]);
 
   // Hold-to-Explain gesture.
   useEffect(() => {
@@ -883,7 +1286,19 @@ export function PageOverlayApp({
     if (!extensionEnabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
-      if (matchesShortcut(event, shortcuts.screenshot)) {
+      const isTextEntry = event
+        .composedPath()
+        .some(
+          (target) =>
+            target instanceof HTMLElement &&
+            (target.isContentEditable || target.matches("input, textarea, select")),
+        );
+      if (!isTextEntry && matchesShortcut(event, shortcuts.panel)) {
+        event.preventDefault();
+        void triggerOpenSidePanel();
+        return;
+      }
+      if (!isTextEntry && matchesShortcut(event, shortcuts.screenshot)) {
         event.preventDefault();
         void beginRegionCapture();
         return;
@@ -908,13 +1323,19 @@ export function PageOverlayApp({
     dismissSelection,
     extensionEnabled,
     runTranslation,
+    shortcuts.panel,
     shortcuts.screenshot,
     shortcuts.translate,
+    triggerOpenSidePanel,
   ]);
 
-  // Keep launcher inside viewport on resize.
+  // Keep launcher inside viewport & track viewport width on resize.
   useEffect(() => {
-    const onResize = () => setLauncher((current) => clampLauncher(current, viewport()));
+    const onResize = () => {
+      const next = viewport();
+      setPageViewportWidth(next.width);
+      setLauncher((current) => clampLauncher(current, next));
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -947,6 +1368,7 @@ export function PageOverlayApp({
           onAnnotate={() => {
             const current = selection;
             dismissSelection();
+            dismissOtherReadingCards("annotation");
             setEditingAnnotation(current);
           }}
           onTranslate={() => {
@@ -990,7 +1412,15 @@ export function PageOverlayApp({
       ) : null}
 
       {selectionSpeech && speechPlayback.state?.id === selectionSpeech.id ? (
-        <SelectionBar ariaLabel="选区朗读" position={selectionSpeech.position}>
+        <SelectionBar
+          ariaLabel="选区朗读"
+          className="wa-selection-speech"
+          focusPrimary
+          position={selectionSpeech.position}
+        >
+          <span className="wa-selection-speech-text" title={selectionSpeech.text}>
+            {selectionSpeech.text}
+          </span>
           <SpeechPlaybackButtons
             phase={speechPlayback.state.phase}
             errorMessage={speechPlayback.state.errorMessage}
@@ -1014,13 +1444,26 @@ export function PageOverlayApp({
           onSave={async ({ color, note }) => {
             const target = editingAnnotation;
             try {
-              const created = await research.createAnnotation({
-                pageUrl: location.href,
-                anchor: target.anchor,
-                color,
-                ...(note ? { note } : {}),
-              });
-              setAnnotations((list) => [...list, created]);
+              const segments = target.segments?.length ? target.segments : [target.anchor];
+              if (segments.length > 1 && typeof research.createAnnotationBatch === "function") {
+                const created = await research.createAnnotationBatch({
+                  pageUrl: location.href,
+                  items: segments.map((anchor) => ({
+                    anchor,
+                    color,
+                    ...(note ? { note } : {}),
+                  })),
+                });
+                setAnnotations((list) => [...list, ...created]);
+              } else {
+                const created = await research.createAnnotation({
+                  pageUrl: location.href,
+                  anchor: target.anchor,
+                  color,
+                  ...(note ? { note } : {}),
+                });
+                setAnnotations((list) => [...list, created]);
+              }
               setEditingAnnotation(undefined);
             } catch {
               pushPageToast("error", "批注保存失败，请重新选择文本后重试");
@@ -1042,12 +1485,19 @@ export function PageOverlayApp({
           loading={translationCard.loading}
           position={translationCard.position}
           speechPlayback={speechPlayback}
+          overlapCandidates={liveOverlapCandidates}
+          activeOverlapId={translationCard.researchAnchorId}
+          onSelectOverlap={(candidate) =>
+            selectOverlapCandidate(
+              candidate,
+              liveOverlapCandidates,
+              translationCard.position.x,
+              translationCard.position.y,
+            )
+          }
           {...(translationCard.size !== undefined ? { size: translationCard.size } : {})}
           {...(translationCard.range !== undefined ? { anchorRange: translationCard.range } : {})}
-          onClose={() => {
-            translationAbortRef.current?.abort();
-            setTranslationCard(undefined);
-          }}
+          onClose={closeTranslationCard}
           onCancel={() => {
             translationAbortRef.current?.abort();
             setTranslationCard((current) => (current ? { ...current, loading: false } : undefined));
@@ -1064,7 +1514,7 @@ export function PageOverlayApp({
           }}
           onPromote={(resultText) => {
             const current = translationCard;
-            setTranslationCard(undefined);
+            closeTranslationCard();
             void triggerOpenSidePanel(
               {
                 view: "chat",
@@ -1094,32 +1544,12 @@ export function PageOverlayApp({
 
       <ResearchAnchorIcons
         records={researchAnchors.filter((item) => item.kind !== "agent")}
-        onOpen={(record, pos) => {
-          if (record.kind === "translation" || record.kind === "explanation") {
-            const readingAid: ReadingAidResult | undefined =
-              record.translation || record.explanation
-                ? {
-                    kind: record.kind,
-                    ...(record.translation ? { translation: record.translation } : {}),
-                    ...(record.explanation ? { explanation: record.explanation } : {}),
-                    sources: record.sources,
-                  }
-                : undefined;
-            const textResult = record.content ?? record.translation ?? record.explanation;
-            setTranslationCard({
-              kind: record.kind,
-              selectedText: record.anchor.exact,
-              anchor: record.anchor,
-              ...(textResult !== undefined ? { result: textResult } : {}),
-              ...(readingAid ? { readingAid } : {}),
-              loading: false,
-              position: positionResearchPopover(
-                { left: pos.x, top: pos.y, bottom: pos.y + 20, width: 24 },
-                window.innerWidth,
-              ),
-            });
-          }
-        }}
+        openAnchorIds={openResearchAnchorIds}
+        hideIcons={
+          pageViewportWidth < 520 &&
+          Boolean(translationCard || editingAnnotation || managingAnnotationId)
+        }
+        onOpen={(record, pos) => openSavedReadingAnchor(record, pos.x, pos.y)}
         onDelete={async () => false}
       />
 

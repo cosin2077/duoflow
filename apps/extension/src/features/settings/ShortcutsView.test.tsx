@@ -12,23 +12,24 @@ afterEach(cleanup);
 const baseSettings = ShortcutSettingsSchema.parse({});
 
 describe("ShortcutsView browser commands [WA-012]", () => {
-  it("saves a configurable page maximize shortcut through the normal settings path", async () => {
+  it("saves the side panel shortcut and keeps the retired field for older backups", async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();
     render(
       <ShortcutsView
-        settings={baseSettings}
+        settings={{ ...baseSettings, maximizePanel: "ctrl+shift+m" }}
         onSave={onSave}
         commandsSource={{ getAll: async () => [] }}
       />,
     );
-    const shortcut = screen.getByRole("textbox", { name: "页面最大化快捷键" });
-    expect(shortcut).toHaveValue("alt+shift+m");
+    expect(screen.queryByRole("textbox", { name: "页面最大化快捷键" })).not.toBeInTheDocument();
+    const shortcut = screen.getByRole("textbox", { name: "打开侧栏快捷键" });
+    expect(shortcut).toHaveValue("x");
     await user.clear(shortcut);
-    await user.type(shortcut, "ctrl+shift+m");
+    await user.type(shortcut, "ctrl+shift+x");
     await user.tab();
     expect(onSave).toHaveBeenLastCalledWith(
-      expect.objectContaining({ maximizePanel: "ctrl+shift+m" }),
+      expect.objectContaining({ panel: "ctrl+shift+x", maximizePanel: "ctrl+shift+m" }),
     );
   });
   it("shows current Chrome command bindings and links to chrome://extensions/shortcuts", async () => {
