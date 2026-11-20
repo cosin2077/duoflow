@@ -529,7 +529,7 @@ describe("PageAnnotationService", () => {
       renderer.render([record], document.body);
       const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
       if (!mark) throw new Error("annotation mark not rendered");
-      expect(mark.style.backgroundColor).toBe("rgb(246, 201, 69)");
+      expect(mark.style.backgroundColor).toBe("rgba(250, 204, 21, 0.38)");
 
       renderer.setHighlightEngine("highlight");
       expect(mark.style.backgroundColor).toBe("transparent");
@@ -544,7 +544,7 @@ describe("PageAnnotationService", () => {
 
       renderer.setHighlightEngine("mark");
       expect(mark.isConnected).toBe(true);
-      expect(mark.style.backgroundColor).toBe("rgb(246, 201, 69)");
+      expect(mark.style.backgroundColor).toBe("rgba(250, 204, 21, 0.38)");
       expect(highlights.size).toBe(0);
 
       renderer.setHighlightEngine("highlight");
@@ -555,7 +555,7 @@ describe("PageAnnotationService", () => {
       vi.stubGlobal("Highlight", undefined);
       renderer.render([record], document.body);
       expect(document.querySelector<HTMLElement>("mark")?.style.backgroundColor).toBe(
-        "rgb(246, 201, 69)",
+        "rgba(250, 204, 21, 0.38)",
       );
       expect(highlights.size).toBe(0);
     } finally {
@@ -1163,5 +1163,178 @@ describe("PageAnnotationService", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("危险链接");
     expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+  });
+
+  it("renders partially overlapping annotations (A-B and B-C) without dropping the second record (#1)", () => {
+    document.body.innerHTML = "<article><p>Alpha Bravo Charlie Delta</p></article>";
+    const first = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/overlap",
+      target: { kind: "text", anchor: { exact: "Alpha Bravo", startHint: 0 } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const second = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/overlap",
+      target: { kind: "text", anchor: { exact: "Bravo Charlie", startHint: 6 } },
+      presentation: { style: "note", color: "blue" },
+      purpose: "note",
+      content: { sections: [{ title: "注释", markdown: "重叠批注" }] },
+      revision: 1,
+      createdAt: 2,
+      updatedAt: 2,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      const results = renderer.render([first, second], document.body);
+      expect(results.map((r) => r.status)).toEqual(["rendered", "rendered"]);
+      expect(
+        document.querySelectorAll(`mark[data-web-assist-annotation-v3="${first.id}"]`).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        document.querySelectorAll(`mark[data-web-assist-annotation-v3="${second.id}"]`).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(document.body.textContent).toBe("Alpha Bravo Charlie Delta");
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("keeps inline text marks draggable without tabIndex=0 and adapts highlight contrast on dark pages (#6, #7)", () => {
+    document.body.innerHTML =
+      '<article style="color: rgb(241, 245, 249); background: rgb(15, 23, 42);"><p>Dark contrast text</p></article>';
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/dark",
+      target: { kind: "text", anchor: { exact: "Dark contrast" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      renderer.render([record], document.body);
+      const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+      expect(mark).not.toBeNull();
+      expect(mark?.hasAttribute("tabindex")).toBe(false);
+      expect(mark?.style.userSelect).toBe("text");
+      expect(mark?.style.backgroundColor).toBe("rgba(250, 204, 21, 0.28)");
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("does not include a distant nested inner mark when clicking non-overlapping outer text with pointer coordinates", () => {
+    document.body.innerHTML = "<article><p>Outer head inner tail</p></article>";
+    const outer = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/outer-tail",
+      target: { kind: "text", anchor: { exact: "Outer head inner tail" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const inner = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/outer-tail",
+      target: { kind: "text", anchor: { exact: "inner" } },
+      presentation: { style: "note", color: "blue" },
+      purpose: "note",
+      content: { sections: [{ title: "注释", markdown: "内层注释" }] },
+      revision: 1,
+      createdAt: 2,
+      updatedAt: 2,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      renderer.render([outer, inner], document.body);
+      const outerMark = document.querySelector<HTMLElement>(
+        `mark[data-web-assist-annotation-v3="${outer.id}"]`,
+      );
+      const innerMark = document.querySelector<HTMLElement>(
+        `mark[data-web-assist-annotation-v3="${inner.id}"]`,
+      );
+      if (!outerMark || !innerMark) throw new Error("marks missing");
+      vi.spyOn(outerMark, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 200, 20));
+      vi.spyOn(innerMark, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 10, 40, 20));
+      outerMark.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 25, clientY: 18 }));
+      const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      expect(card?.hidden).toBe(false);
+      // Only the outer highlight should match at x=25 (not the inner note at x=120..160).
+      expect(card?.shadowRoot?.querySelectorAll(".targets button.target").length ?? 0).toBe(0);
+      expect(card?.shadowRoot?.textContent).not.toContain("内层注释");
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("discovers overlapping candidates on later fragments of cross-element annotations (#4)", () => {
+    document.body.innerHTML =
+      "<article><p>Start <strong>bold part</strong> and <em>italic tail</em> end</p></article>";
+    const outer = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/cross",
+      target: { kind: "text", anchor: { exact: "bold part and italic tail" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const inner = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/cross",
+      target: { kind: "text", anchor: { exact: "italic tail" } },
+      presentation: { style: "note", color: "green" },
+      purpose: "note",
+      content: { sections: [{ title: "注释", markdown: "尾部注释" }] },
+      revision: 1,
+      createdAt: 2,
+      updatedAt: 2,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    try {
+      renderer.render([outer, inner], document.body);
+      const innerMarks = document.querySelectorAll<HTMLElement>(
+        `mark[data-web-assist-annotation-v3="${inner.id}"]`,
+      );
+      expect(innerMarks.length).toBeGreaterThanOrEqual(1);
+      innerMarks[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      expect(card?.hidden).toBe(false);
+      const targetButtons = card?.shadowRoot?.querySelectorAll(".targets button.target") ?? [];
+      expect(targetButtons.length).toBe(2);
+    } finally {
+      renderer.dispose();
+    }
   });
 });

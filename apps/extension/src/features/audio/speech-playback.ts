@@ -130,7 +130,21 @@ export function startSpeechPlayback(
       release(false);
       handlers.onEnd();
     };
-    utterance.onerror = () => fail(new Error("Browser speech synthesis failed"));
+    utterance.onerror = (event) => {
+      const code = event?.error;
+      const noVoices = (speech.getVoices?.() ?? []).length === 0;
+      const voiceUnavailable =
+        code === "voice-unavailable" ||
+        code === "language-unavailable" ||
+        (noVoices && code !== "not-allowed" && code !== "interrupted" && code !== "canceled");
+      fail(
+        new Error(
+          voiceUnavailable
+            ? "朗读失败，请重试（未检测到可用浏览器语音）"
+            : "Browser speech synthesis failed",
+        ),
+      );
+    };
     signal.addEventListener("abort", stop, { once: true });
     armWatchdog();
     speech.speak(utterance);

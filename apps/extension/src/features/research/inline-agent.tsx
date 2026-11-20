@@ -29,6 +29,8 @@ import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
+import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardAttachmentFiles } from "../chat/AttachmentTray";
@@ -54,7 +56,8 @@ import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocompl
 import { dismissToast, type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import { forwardPageNotification } from "../notifications/sidepanel-notifications";
 import type { ResearchPopoverPosition } from "./floating-position";
-import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
+import type { OverlapCandidate } from "./overlap-candidates";
+import { OverlapCandidateBar, ResearchCardHeader, useResearchCardPosition } from "./research-card";
 import { explanationHeading, isChineseSelection } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
@@ -121,6 +124,10 @@ export function InlineAgentCard({
   onDownloadArtifact,
   onCompact,
   onNewConversation,
+  speechPlayback,
+  overlapCandidates,
+  activeOverlapId,
+  onSelectOverlap,
   stopping = false,
   onClose,
 }: {
@@ -170,6 +177,10 @@ export function InlineAgentCard({
   onDownloadArtifact?: ((id: string) => void) | undefined;
   onCompact?: ComposerProps["onCompact"] | undefined;
   onNewConversation?: (() => void) | undefined;
+  speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
+  overlapCandidates?: readonly OverlapCandidate[] | undefined;
+  activeOverlapId?: string | undefined;
+  onSelectOverlap?: ((candidate: OverlapCandidate) => void) | undefined;
   stopping?: boolean;
   onClose(): void;
 }) {
@@ -245,9 +256,38 @@ export function InlineAgentCard({
     onFiles: addFiles,
     onFeedback: setNotice,
   });
-  const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
+  // Non-modal floating card: `modal: false` ensures siblings (FAB / host controls) are never
+  // marked `inert`, while `trapFocus: true` keeps Tab cycling accessible when focus is inside.
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea", {
+    modal: false,
+    trapFocus: true,
+  });
   const movedByUser = useRef(false);
   const cardPosition = useResearchCardPosition(dialogRef, position, anchorRange, movedByUser);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const previousModeRef = useRef(mode);
+  useEffect(() => {
+    const finishedAnswer = previousModeRef.current !== "answer" && mode === "answer";
+    previousModeRef.current = mode;
+    if (!finishedAnswer) return;
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const scrollHost =
+      container.querySelector<HTMLElement>(".wa-message-scroll, .wa-message-list") ?? container;
+    const assistantMessages = scrollHost.querySelectorAll<HTMLElement>(".wa-message-assistant");
+    const latest = assistantMessages.item(assistantMessages.length - 1);
+    if (!latest) return;
+    // When a newly completed answer is taller than the inline viewport, reveal its opening lines
+    // instead of clipping the first sentence off the top edge.
+    const hostRect = scrollHost.getBoundingClientRect();
+    const latestRect = latest.getBoundingClientRect();
+    if (latestRect.top < hostRect.top) {
+      scrollHost.scrollTop = Math.max(
+        0,
+        scrollHost.scrollTop + (latestRect.top - hostRect.top) - 6,
+      );
+    }
+  }, [mode]);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -330,6 +370,8 @@ export function InlineAgentCard({
     | {
         startX: number;
         startY: number;
+        left: number;
+        top: number;
         width: number;
         height: number;
         pointerId: number;
@@ -356,16 +398,24 @@ export function InlineAgentCard({
       }
       const resize = resizeRef.current;
       if (resize) {
+        // The grip sits on the bottom-left corner: dragging left widens the card and shifts `left`
+        // leftward so the right edge stays anchored; dragging right narrows it.
+        movedByUser.current = true;
         const minWidth = Math.min(320, Math.max(0, window.innerWidth - 16));
         const minHeight = Math.min(280, Math.max(0, window.innerHeight - 16));
+        const rightEdge = resize.left + resize.width;
+        const cssMaxWidth = Math.min(640, Math.max(minWidth, window.innerWidth - 16));
+        const maxWidth = Math.min(cssMaxWidth, Math.max(minWidth, rightEdge - 8));
         const width = Math.min(
-          Math.max(minWidth, resize.width + event.clientX - resize.startX),
-          Math.max(minWidth, window.innerWidth - 16),
+          Math.max(minWidth, resize.width - (event.clientX - resize.startX)),
+          maxWidth,
         );
         const height = Math.min(
           Math.max(minHeight, resize.height + event.clientY - resize.startY),
-          Math.max(minHeight, window.innerHeight - 16),
+          Math.max(minHeight, window.innerHeight - resize.top - 8),
         );
+        const nextLeft = Math.max(8, rightEdge - width);
+        onPositionChange?.({ x: nextLeft, y: resize.top, placement: "bottom", alignment: "left" });
         onSizeChange?.({ width, height });
       }
     };
@@ -502,7 +552,6 @@ export function InlineAgentCard({
       className={`wa-research-card wa-inline-agent${compactQuestion ? " is-question" : ""} is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
       role="dialog"
       aria-label="Inline Agent"
-      aria-modal="true"
       style={{
         ...cardPosition,
         ...(size ? { width: size.width, height: size.height } : {}),
@@ -533,23 +582,25 @@ export function InlineAgentCard({
       >
         {response ? (
           <>
-            <button
-              type="button"
-              aria-label={copied ? "已复制" : "复制回答"}
-              data-tip={copied ? "已复制" : "复制回答"}
-              onClick={() =>
-                void copyText(response).then((ok) => {
-                  setCopied(ok);
-                  if (ok) window.setTimeout(() => setCopied(false), 1_500);
-                })
-              }
-            >
-              {copied ? (
-                <Check aria-hidden="true" size={15} />
-              ) : (
-                <Copy aria-hidden="true" size={15} />
-              )}
-            </button>
+            {!messages?.length ? (
+              <button
+                type="button"
+                aria-label={copied ? "已复制" : "复制回答"}
+                data-tip={copied ? "已复制" : "复制回答"}
+                onClick={() =>
+                  void copyText(response).then((ok) => {
+                    setCopied(ok);
+                    if (ok) window.setTimeout(() => setCopied(false), 1_500);
+                  })
+                }
+              >
+                {copied ? (
+                  <Check aria-hidden="true" size={15} />
+                ) : (
+                  <Copy aria-hidden="true" size={15} />
+                )}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="打开主会话"
@@ -561,6 +612,12 @@ export function InlineAgentCard({
           </>
         ) : null}
       </ResearchCardHeader>
+      <OverlapCandidateBar
+        candidates={overlapCandidates}
+        activeId={activeOverlapId}
+        activeSource="research"
+        onSelect={onSelectOverlap}
+      />
       <ToastViewport
         toasts={toasts}
         onDismiss={dismissInlineToast}
@@ -581,8 +638,10 @@ export function InlineAgentCard({
           resizeRef.current = {
             startX: event.clientX,
             startY: event.clientY,
-            width: size?.width ?? rect.width,
-            height: size?.height ?? rect.height,
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
             pointerId: event.pointerId,
             target: event.currentTarget,
           };
@@ -593,13 +652,14 @@ export function InlineAgentCard({
         {selectedText}
       </p>
       {messages && messages.length > 0 ? (
-        <div className="wa-inline-messages">
+        <div ref={messagesContainerRef} className="wa-inline-messages">
           <MessageList
             onLoadArtifact={onLoadArtifact}
             onPreviewArtifact={onPreviewArtifact}
             onDownloadArtifact={onDownloadArtifact}
             onUserInputChange={onUserInputChange}
             messages={messages}
+            speechPlayback={speechPlayback}
             compactionFeedback={compactionFeedback}
             onRetryCompact={(mode) => void compact(mode)}
             followRequest={followRequest}
@@ -889,6 +949,10 @@ export function TranslationCard({
   position,
   size,
   anchorRange,
+  speechPlayback,
+  overlapCandidates,
+  activeOverlapId,
+  onSelectOverlap,
   onClose,
   onPromote,
   onRetry,
@@ -905,6 +969,10 @@ export function TranslationCard({
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
   anchorRange?: Range;
+  speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
+  overlapCandidates?: readonly OverlapCandidate[] | undefined;
+  activeOverlapId?: string | undefined;
+  onSelectOverlap?: ((candidate: OverlapCandidate) => void) | undefined;
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
@@ -913,6 +981,7 @@ export function TranslationCard({
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
   const label = kind === "explanation" || isChineseSelection(selectedText) ? "解释" : "翻译";
+  const [copied, setCopied] = useState(false);
   const [loadingSeconds, setLoadingSeconds] = useState(0);
   useEffect(() => {
     if (!loading) {
@@ -1080,6 +1149,44 @@ export function TranslationCard({
             <Square aria-hidden="true" size={13} />
           </button>
         ) : null}
+        {sections.length > 0 && !loading && promotedResult.trim() ? (
+          <>
+            <button
+              type="button"
+              aria-label={copied ? "已复制" : `复制${label}`}
+              data-tip={copied ? "已复制" : `复制${label}`}
+              onClick={() =>
+                void copyText(promotedResult).then((ok) => {
+                  setCopied(ok);
+                  if (ok) window.setTimeout(() => setCopied(false), 1_500);
+                })
+              }
+            >
+              {copied ? (
+                <Check aria-hidden="true" size={15} />
+              ) : (
+                <Copy aria-hidden="true" size={15} />
+              )}
+            </button>
+            {speechPlayback ? (
+              <SpeechPlaybackButtons
+                idleLabel={`朗读${label}`}
+                phase={
+                  speechPlayback.state?.id === "translation-card"
+                    ? speechPlayback.state.phase
+                    : undefined
+                }
+                errorMessage={
+                  speechPlayback.state?.id === "translation-card"
+                    ? speechPlayback.state.errorMessage
+                    : undefined
+                }
+                onToggle={() => speechPlayback.toggle("translation-card", promotedResult)}
+                onStop={speechPlayback.stop}
+              />
+            ) : null}
+          </>
+        ) : null}
         {onRetry ? (
           <button
             type="button"
@@ -1092,6 +1199,12 @@ export function TranslationCard({
           </button>
         ) : null}
       </ResearchCardHeader>
+      <OverlapCandidateBar
+        candidates={overlapCandidates}
+        activeId={activeOverlapId}
+        activeSource="research"
+        onSelect={onSelectOverlap}
+      />
       <div className="wa-xlate-body" aria-busy={loading}>
         {loading ? (
           <p className="wa-xlate-status" role="status">

@@ -11,6 +11,7 @@ export type SpeechPhase = "loading" | "playing" | "playing-stop-only" | "paused"
 interface PlaybackState {
   id: string;
   phase: SpeechPhase;
+  errorMessage?: string | undefined;
 }
 
 interface ActiveSpeech {
@@ -90,10 +91,14 @@ export function useSpeechPlayback({
       onEnd: () => {
         if (active.current === request) stop();
       },
-      onError: () => {
+      onError: (error) => {
         if (active.current !== request) return;
         cancel();
-        setState({ id, phase: "error" });
+        const detail =
+          error instanceof Error && error.message.includes("未检测到可用浏览器语音")
+            ? error.message
+            : undefined;
+        setState({ id, phase: "error", ...(detail ? { errorMessage: detail } : {}) });
       },
     };
     try {
