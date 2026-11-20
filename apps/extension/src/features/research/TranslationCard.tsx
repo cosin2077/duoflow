@@ -1,10 +1,14 @@
 import type { ReadingAidResult } from "@web-assist/contracts";
-import { ArrowUpRight, RotateCw, Square } from "lucide-react";
+import { ArrowUpRight, Check, Copy, RotateCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
+import type { SpeechPlaybackController } from "../audio/use-speech-playback";
+import { copyText } from "../chat/conversation-download";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import type { ResearchPopoverPosition } from "./floating-position";
-import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
+import type { OverlapCandidate } from "./overlap-candidates";
+import { OverlapCandidateBar, ResearchCardHeader, useResearchCardPosition } from "./research-card";
 import { explanationHeading, isChineseSelection } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
@@ -18,6 +22,10 @@ export function TranslationCard({
   position,
   size,
   anchorRange,
+  speechPlayback,
+  overlapCandidates,
+  activeOverlapId,
+  onSelectOverlap,
   onClose,
   onPromote,
   onRetry,
@@ -34,6 +42,10 @@ export function TranslationCard({
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
   anchorRange?: Range;
+  speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
+  overlapCandidates?: readonly OverlapCandidate[] | undefined;
+  activeOverlapId?: string | undefined;
+  onSelectOverlap?: ((candidate: OverlapCandidate) => void) | undefined;
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
@@ -42,6 +54,7 @@ export function TranslationCard({
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
   const label = kind === "explanation" || isChineseSelection(selectedText) ? "解释" : "翻译";
+  const [copied, setCopied] = useState(false);
   const [loadingSeconds, setLoadingSeconds] = useState(0);
   useEffect(() => {
     if (!loading) {
@@ -208,6 +221,44 @@ export function TranslationCard({
             <Square aria-hidden="true" size={13} />
           </button>
         ) : null}
+        {sections.length > 0 && !loading && promotedResult.trim() ? (
+          <>
+            <button
+              type="button"
+              aria-label={copied ? "已复制" : `复制${label}`}
+              data-tip={copied ? "已复制" : `复制${label}`}
+              onClick={() =>
+                void copyText(promotedResult).then((ok) => {
+                  setCopied(ok);
+                  if (ok) window.setTimeout(() => setCopied(false), 1_500);
+                })
+              }
+            >
+              {copied ? (
+                <Check aria-hidden="true" size={15} />
+              ) : (
+                <Copy aria-hidden="true" size={15} />
+              )}
+            </button>
+            {speechPlayback ? (
+              <SpeechPlaybackButtons
+                idleLabel={`朗读${label}`}
+                phase={
+                  speechPlayback.state?.id === "translation-card"
+                    ? speechPlayback.state.phase
+                    : undefined
+                }
+                errorMessage={
+                  speechPlayback.state?.id === "translation-card"
+                    ? speechPlayback.state.errorMessage
+                    : undefined
+                }
+                onToggle={() => speechPlayback.toggle("translation-card", promotedResult)}
+                onStop={speechPlayback.stop}
+              />
+            ) : null}
+          </>
+        ) : null}
         {onRetry ? (
           <button
             type="button"
@@ -220,6 +271,12 @@ export function TranslationCard({
           </button>
         ) : null}
       </ResearchCardHeader>
+      <OverlapCandidateBar
+        candidates={overlapCandidates}
+        activeId={activeOverlapId}
+        activeSource="research"
+        onSelect={onSelectOverlap}
+      />
       <div className="wa-xlate-body" aria-busy={loading}>
         {loading ? (
           <p className="wa-xlate-status" role="status">

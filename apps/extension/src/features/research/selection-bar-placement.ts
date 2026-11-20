@@ -25,10 +25,11 @@ export interface SelectionBarFit {
 export function fitSelectionBar(
   preferred: { x: number; y: number; placement: "top" | "bottom" },
   selection: { left: number; top: number; bottom: number; width: number; lineHeight?: number },
-  viewport: { width: number; height: number },
+  viewport: { width: number; height: number; topInset?: number },
   bar: { width: number; height: number },
 ): SelectionBarFit {
   const gap = SELECTION_BAR_EDGE_GAP;
+  const topGap = Math.max(gap, (viewport.topInset ?? 0) + 6);
   const selectionGap = SELECTION_BAR_SELECTION_GAP;
   const height = Math.max(0, bar.height);
   const maxX = Math.max(gap, viewport.width - bar.width - gap);
@@ -36,9 +37,12 @@ export function fitSelectionBar(
 
   // top 方式：工具条底边在选区上边之上；bottom 方式：顶边在选区下边之下。
   const clampTopY = (bottomEdge: number) =>
-    Math.min(Math.max(bottomEdge, gap + height), Math.max(gap + height, viewport.height - gap));
+    Math.min(
+      Math.max(bottomEdge, topGap + height),
+      Math.max(topGap + height, viewport.height - gap),
+    );
   const clampBottomY = (topEdge: number) =>
-    Math.min(Math.max(topEdge, gap), Math.max(gap, viewport.height - height - gap));
+    Math.min(Math.max(topEdge, topGap), Math.max(topGap, viewport.height - height - gap));
 
   const above: SelectionBarFit = {
     x,
@@ -52,10 +56,10 @@ export function fitSelectionBar(
   };
 
   const fitsAbove =
-    selection.top - selectionGap - height >= gap &&
+    selection.top - selectionGap - height >= topGap &&
     selection.top - selectionGap <= viewport.height - gap;
   const fitsBelow =
-    selection.bottom + (selection.lineHeight ?? 0) + selectionGap >= gap &&
+    selection.bottom + (selection.lineHeight ?? 0) + selectionGap >= topGap &&
     selection.bottom + (selection.lineHeight ?? 0) + selectionGap + height <= viewport.height - gap;
 
   if (preferred.placement === "top" && fitsAbove) return above;

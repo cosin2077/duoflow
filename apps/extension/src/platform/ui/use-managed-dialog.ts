@@ -146,6 +146,9 @@ export function useManagedDialog<T extends HTMLElement>(
         return;
       }
       if (event.key !== "Tab" || !trapFocus) return;
+      const current = deepActiveElement(ownerDocument);
+      // A non-modal dialog (e.g. InlineAgentCard) must not steal Shift+Tab from outside host UI.
+      if (!modal && (!current || !dialog.contains(current))) return;
       const focusables = getFocusableElements(dialog);
       if (focusables.length === 0) {
         event.preventDefault();
@@ -155,7 +158,6 @@ export function useManagedDialog<T extends HTMLElement>(
       }
       const first = focusables[0];
       const last = focusables.at(-1);
-      const current = deepActiveElement(ownerDocument);
       if (event.shiftKey && (current === first || !current || !dialog.contains(current))) {
         event.preventDefault();
         last?.focus({ preventScroll: true });

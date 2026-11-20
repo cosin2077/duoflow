@@ -993,6 +993,7 @@ export function PageOverlayApp({
         <SelectionBar ariaLabel="选区朗读" position={selectionSpeech.position}>
           <SpeechPlaybackButtons
             phase={speechPlayback.state.phase}
+            errorMessage={speechPlayback.state.errorMessage}
             idleLabel={speechPlayback.state.phase === "error" ? "重试朗读" : "朗读"}
             onToggle={() => speechPlayback.toggle(selectionSpeech.id, selectionSpeech.text)}
             onStop={() => {
@@ -1040,6 +1041,7 @@ export function PageOverlayApp({
           {...(translationCard.error !== undefined ? { error: translationCard.error } : {})}
           loading={translationCard.loading}
           position={translationCard.position}
+          speechPlayback={speechPlayback}
           {...(translationCard.size !== undefined ? { size: translationCard.size } : {})}
           {...(translationCard.range !== undefined ? { anchorRange: translationCard.range } : {})}
           onClose={() => {

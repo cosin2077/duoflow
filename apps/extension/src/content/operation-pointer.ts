@@ -1119,6 +1119,13 @@ export function createAgentOperationPointer(
       }
       if (!root.classList.contains("is-visible")) return;
       clearTimer(hideTimer);
+      // Explicit idle clear (e.g. after closing an Inline Agent card) should dismiss immediately
+      // instead of rewriting the lingering pill to "Agent · 待机" for another 4 seconds.
+      if (activity.phase === "idle") {
+        hideTimer = undefined;
+        hideNow();
+        return;
+      }
       // R8 #6: a pointer sitting on the mini HUD is in the way the moment the run ends;
       // fade it out quickly instead of lingering for the usual idle window.
       const overHud = root.classList.contains("is-hud-overlap");

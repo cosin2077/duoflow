@@ -419,4 +419,72 @@ describe("ResearchAnchorIcons", () => {
       });
     }
   });
+
+  it("filters off-screen anchors, suppresses open anchor hover strip, and dismisses on outside pointerdown (#18, #20)", () => {
+    const article = document.createElement("article");
+    article.textContent = "目标文本";
+    document.body.append(article);
+    const original = Range.prototype.getBoundingClientRect;
+    const agent = record("agent");
+
+    try {
+      // Off-screen anchor above viewport must NOT pile up at top: 8px.
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ left: 40, top: -120, right: 120, bottom: -90, width: 80, height: 30 }),
+      });
+      const { rerender } = render(
+        <ResearchAnchorIcons
+          records={[agent]}
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "打开已保存 Inline 对话" })).toBeNull();
+
+      // Bring anchor into viewport, verify hideIcons hides it, then verify openAnchorIds suppresses hover strip.
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ left: 40, top: 60, right: 120, bottom: 82, width: 80, height: 22 }),
+      });
+      rerender(
+        <ResearchAnchorIcons
+          records={[agent]}
+          hideIcons
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "打开已保存 Inline 对话" })).toBeNull();
+
+      rerender(
+        <ResearchAnchorIcons
+          records={[agent]}
+          openAnchorIds={new Set([agent.id])}
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      fireEvent.mouseEnter(screen.getByRole("button", { name: "打开已保存 Inline 对话" }));
+      expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).toBeNull();
+
+      // When not open, hover opens the strip and an outside pointerdown dismisses it cleanly.
+      rerender(
+        <ResearchAnchorIcons
+          records={[agent]}
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      fireEvent.mouseEnter(screen.getByRole("button", { name: "打开已保存 Inline 对话" }));
+      expect(screen.getByRole("button", { name: "继续对话：目标文本" })).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).toBeNull();
+    } finally {
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
 });

@@ -5,8 +5,58 @@ import type {
   ResearchAnchorRecord,
 } from "@web-assist/contracts";
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
+import {
+  type CollectOverlapDetail,
+  isOverlapClickHandled,
+  markOverlapClickHandled,
+  mergeOverlapCandidates,
+  type OpenOverlapDetail,
+  type OverlapCandidate,
+  overlapCandidateLabel,
+  WEB_ASSIST_COLLECT_OVERLAP_EVENT,
+  WEB_ASSIST_DISMISS_V3_CARD_EVENT,
+  WEB_ASSIST_OPEN_OVERLAP_EVENT,
+  WEB_ASSIST_V3_CARD_OPENED_EVENT,
+} from "./overlap-candidates";
 import { appendSafeMarkdown } from "./safe-markdown";
 import { normalizeQuoteText, resolveTextQuote } from "./text-quote";
+
+/** Estimate whether an element's rendered text ink is light (typical on dark host pages). */
+function hasLightHostInk(element: Element | null): boolean {
+  if (!element) return false;
+  const view = element.ownerDocument?.defaultView;
+  if (!view?.getComputedStyle) return false;
+  const raw = view.getComputedStyle(element).color;
+  if (!raw) return false;
+  const rgbMatch = raw.match(/rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)/iu);
+  if (rgbMatch) {
+    const r = Number(rgbMatch[1]) / 255;
+    const g = Number(rgbMatch[2]) / 255;
+    const b = Number(rgbMatch[3]) / 255;
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return Number.isFinite(luminance) && luminance > 0.55;
+  }
+  // Modern Chromium preserves oklch()/oklab()/lab() in computed colors (e.g. Tailwind v4).
+  const okMatch = raw.match(/(?:oklch|oklab)\(\s*([\d.]+)(%?)/iu);
+  if (okMatch) {
+    const lightness = Number(okMatch[1]);
+    const normalized = okMatch[2] === "%" ? lightness / 100 : lightness;
+    return Number.isFinite(normalized) && normalized > 0.65;
+  }
+  const labMatch = raw.match(/\blab\(\s*([\d.]+)(%?)/iu);
+  if (labMatch) {
+    const lightness = Number(labMatch[1]);
+    return Number.isFinite(lightness) && lightness > 65;
+  }
+  return false;
+}
+
+function hasOpenResearchCard(document: Document): boolean {
+  for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root],.wa-root")) {
+    if (host.shadowRoot?.querySelector(".wa-research-card")) return true;
+  }
+  return Boolean(document.querySelector(".wa-research-card"));
+}
 
 interface HighlightRegistry {
   set(name: string, highlight: unknown): void;
@@ -130,17 +180,36 @@ export class ResearchAnchorRenderer {
         const pending =
           (record.kind === "translation" || record.kind === "explanation") &&
           (record.model === "pending" || record.content?.startsWith("正在"));
+        const hostEl =
+          range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+            ? (range.commonAncestorContainer as Element)
+            : range.commonAncestorContainer.parentElement;
+        const lightInk = hasLightHostInk(hostEl);
+        const lineStyle = pending
+          ? "dashed"
+          : record.kind === "agent"
+            ? "dotted"
+            : record.kind === "explanation"
+              ? "dashed"
+              : "solid";
+        const lineColor =
+          record.kind === "agent"
+            ? lightInk
+              ? "#4ade80"
+              : "#15803d"
+            : record.kind === "explanation"
+              ? lightInk
+                ? "#c4b5fd"
+                : "#7c3aed"
+              : lightInk
+                ? "#a5b4fc"
+                : "#5747ee";
         mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}`;
         mark.style.backgroundColor = "transparent";
         mark.style.color = "inherit";
-        mark.style.textDecoration = `${pending ? "dashed" : "dotted"} underline 1px ${
-          record.kind === "agent"
-            ? "#278747"
-            : record.kind === "explanation"
-              ? "#8366ba"
-              : "#6658c8"
-        }`;
-        mark.style.textUnderlineOffset = "0.16em";
+        mark.style.textDecoration = `${lineStyle} underline 1.5px ${lineColor}`;
+        mark.style.textUnderlineOffset = "0.2em";
+        mark.style.textDecorationSkipInk = "none";
         mark.dataset.webAssistResearch = record.id;
         mark.title =
           record.kind === "translation"
@@ -276,7 +345,12 @@ function hasBlockingWebAssistUi(document: Document): boolean {
   for (let index = 0; index < roots.length; index += 1) {
     const root = roots[index];
     if (!root) continue;
-    if (root.querySelector(".wa-selection-toolbar,[aria-modal='true']")) return true;
+    if (
+      root.querySelector(
+        "#wa-sel-bar,.wa-sel-bar:not(.wa-selection-speech),.wa-selection-toolbar,[aria-modal='true']",
+      )
+    )
+      return true;
     for (const host of root.querySelectorAll<HTMLElement>("[data-web-assist-root],.wa-root")) {
       if (host.shadowRoot && !roots.includes(host.shadowRoot)) roots.push(host.shadowRoot);
     }
@@ -290,6 +364,7 @@ class PageAnnotationCard {
   private anchor: HTMLElement | undefined;
   private records: PageAnnotationRecord[] = [];
   private candidates: PageAnnotationRecord[] = [];
+  private externalCandidates: OverlapCandidate[] = [];
   private activeCandidateId = "";
   private readonly statuses = new Map<string, string>();
   private readonly busy = new Set<string>();
@@ -320,6 +395,11 @@ class PageAnnotationCard {
     private readonly onSelectCandidate?: (
       record: PageAnnotationRecord,
       candidates: readonly PageAnnotationRecord[],
+      externalCandidates: readonly OverlapCandidate[],
+    ) => void,
+    private readonly onSelectExternalCandidate?: (
+      candidate: OverlapCandidate,
+      allCandidates: readonly OverlapCandidate[],
     ) => void,
   ) {}
 
@@ -336,6 +416,7 @@ class PageAnnotationCard {
     anchor: HTMLElement,
     pin: boolean,
     candidates: readonly PageAnnotationRecord[] = records,
+    externalCandidates: readonly OverlapCandidate[] = [],
   ): void {
     const wasVisible = this.visible;
     this.cancelHide();
@@ -351,6 +432,7 @@ class PageAnnotationCard {
     }
     this.records = [...records];
     this.candidates = [...candidates];
+    this.externalCandidates = [...externalCandidates];
     this.activeCandidateId =
       candidates.find((candidate) => records.some((record) => record.id === candidate.id))?.id ??
       records[0]?.id ??
@@ -369,6 +451,7 @@ class PageAnnotationCard {
     pin: boolean,
     candidates: readonly PageAnnotationRecord[],
     event?: { clientX?: number; clientY?: number },
+    externalCandidates: readonly OverlapCandidate[] = [],
   ): void {
     if (this.isUiLocked() || (!pin && event !== undefined && this.shouldSuppressHover(event)))
       return;
@@ -391,7 +474,7 @@ class PageAnnotationCard {
       if (this.visible && this.pinned && recordKey === currentKey) {
         this.dismiss(true);
       } else {
-        this.show(records, anchor, true, candidates);
+        this.show(records, anchor, true, candidates, externalCandidates);
       }
       return;
     }
@@ -421,7 +504,7 @@ class PageAnnotationCard {
       this.hoverTimer = undefined;
       this.hoverCandidateKey = "";
       if (this.isUiLocked() || this.pinned) return;
-      this.show(records, anchor, false, candidates);
+      this.show(records, anchor, false, candidates, externalCandidates);
     }, delay);
   }
 
@@ -557,6 +640,7 @@ class PageAnnotationCard {
     this.anchor = undefined;
     this.records = [];
     this.candidates = [];
+    this.externalCandidates = [];
     this.activeCandidateId = "";
     this.statuses.clear();
     this.busy.clear();
@@ -615,17 +699,28 @@ class PageAnnotationCard {
       blockquote{margin:6px 0;padding-left:8px;border-left:2px solid var(--line);color:var(--secondary)}
       ul{margin:4px 0;padding-left:19px}
       a{color:var(--accent);text-decoration:underline;overflow-wrap:anywhere}
-      button.action{margin-top:7px;border:1px solid var(--line);border-radius:7px;background:var(--muted);color:var(--ink);padding:4px 8px;font:inherit;cursor:pointer}
+      button.action{margin-top:7px;border:1px solid var(--line);border-radius:7px;background:var(--muted);color:var(--ink);padding:4px 10px;font:inherit;cursor:pointer}
       button.action:hover{background:var(--tint);border-color:var(--accent)}
+      button.action.is-primary{border-color:var(--accent);background:var(--accent);color:#fff;font-weight:500}
+      button.action.is-primary:hover{filter:brightness(1.06);background:var(--accent);border-color:var(--accent)}
+      button.action.is-danger{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger);font-weight:500}
+      button.action.is-danger:hover{background:color-mix(in srgb,var(--danger) 20%,transparent);border-color:var(--danger)}
       button{transition:background-color 140ms cubic-bezier(.16,1,.3,1),border-color 140ms cubic-bezier(.16,1,.3,1),color 140ms cubic-bezier(.16,1,.3,1)}
       @media (prefers-reduced-motion:reduce){button{transition:none}}
       button.action:disabled{cursor:wait;opacity:.65}
-      .actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:8px}
+      .actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin-top:8px}
       .actions button{margin-top:0}
-      .actions button.secondary{padding-inline:5px;border-color:transparent;background:transparent;color:var(--secondary)}
+      .actions button.secondary{padding-inline:6px;border-color:transparent;background:transparent;color:var(--secondary)}
       .actions button.secondary:hover{background:var(--muted);color:var(--danger)}
+      .confirm-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 9px;border:1px solid color-mix(in srgb,var(--danger) 32%,var(--line));border-radius:8px;background:color-mix(in srgb,var(--danger) 6%,var(--muted))}
+      .confirm-bar span{font-size:12px;color:var(--ink)}
+      .confirm-bar-actions{display:flex;align-items:center;gap:6px}
+      .confirm-bar-actions button{margin-top:0}
       .colors{display:flex;align-items:center;gap:9px;margin-right:4px}
-      .edit-form textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--muted);color:var(--ink);font:inherit}
+      .edit-form{margin-top:8px}
+      .edit-form textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--muted);color:var(--ink);font:inherit;resize:vertical}
+      .edit-form-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px}
+      .edit-form-actions button{margin-top:0}
       button.swatch{width:20px;height:20px;padding:0;border:1px solid rgba(15,23,42,.28);border-radius:50%;background:var(--swatch);cursor:pointer}
       button.swatch[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:2px}
       button.swatch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -787,7 +882,34 @@ class PageAnnotationCard {
     header.append(title, close);
     this.panel.replaceChildren(header);
 
-    if (this.candidates.length > 1) {
+    const hasMergedTargets = this.externalCandidates.length > 1;
+    if (hasMergedTargets) {
+      const targets = this.document.createElement("div");
+      targets.className = "targets";
+      targets.setAttribute("role", "group");
+      targets.setAttribute("aria-label", "重叠标注目标");
+      const activeId = this.activeCandidateId;
+      for (const item of this.externalCandidates) {
+        const selector = this.document.createElement("button");
+        selector.className = "action target";
+        selector.type = "button";
+        selector.dataset.waAnnotationTarget = item.id;
+        selector.dataset.waOverlapSource = item.source;
+        const isActive = item.source === "v3" && item.id === activeId;
+        selector.setAttribute("aria-pressed", String(isActive));
+        selector.textContent = overlapCandidateLabel(item);
+        selector.addEventListener("click", () => {
+          if (item.source === "v3") {
+            const match = this.candidates.find((candidate) => candidate.id === item.id);
+            if (match) this.onSelectCandidate?.(match, this.candidates, this.externalCandidates);
+          } else {
+            this.onSelectExternalCandidate?.(item, this.externalCandidates);
+          }
+        });
+        targets.append(selector);
+      }
+      this.panel.append(targets);
+    } else if (this.candidates.length > 1) {
       const targets = this.document.createElement("div");
       targets.className = "targets";
       targets.setAttribute("role", "group");
@@ -814,7 +936,7 @@ class PageAnnotationCard {
         const preview = exact.length > 36 ? `${exact.slice(0, 35)}…` : exact;
         selector.textContent = `${kind} · ${preview}`;
         selector.addEventListener("click", () =>
-          this.onSelectCandidate?.(candidate, this.candidates),
+          this.onSelectCandidate?.(candidate, this.candidates, this.externalCandidates),
         );
         targets.append(selector);
       }
@@ -956,7 +1078,10 @@ class PageAnnotationCard {
       }
       button.addEventListener("click", (event) => {
         if (this.requireTrustedActions && !event.isTrusted) return;
+        this.statuses.delete(record.id);
         if (action === "note") {
+          this.deleteConfirmationId = undefined;
+          this.removeNoteConfirmationId = undefined;
           const noteSections = record.content?.sections?.filter((item) =>
             /^(注释|note)$/i.test(item.title ?? ""),
           );
@@ -973,6 +1098,8 @@ class PageAnnotationCard {
         } else if (action === "delete") {
           if (this.deleteConfirmationId === record.id) void this.mutateRecords(affected, action);
           else {
+            this.editing = undefined;
+            this.removeNoteConfirmationId = undefined;
             this.deleteConfirmationId = record.id;
             this.render();
           }
@@ -980,6 +1107,8 @@ class PageAnnotationCard {
           if (this.removeNoteConfirmationId === record.id) {
             void this.mutateRecords(affected, action, value);
           } else {
+            this.editing = undefined;
+            this.deleteConfirmationId = undefined;
             this.removeNoteConfirmationId = record.id;
             this.render();
           }
@@ -988,41 +1117,25 @@ class PageAnnotationCard {
         }
       });
       if (action === "delete" || action === "removeNote") {
-        button.classList.toggle(
-          "secondary",
-          this.deleteConfirmationId !== record.id && this.removeNoteConfirmationId !== record.id,
-        );
+        button.classList.add("secondary");
       }
       actions.append(button);
     };
 
+    const confirmingDelete = this.deleteConfirmationId === record.id;
+    const confirmingRemoveNote = this.removeNoteConfirmationId === record.id;
+
     if (isReadingAid(record)) {
-      actionButton(
-        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
-        "delete",
-        group,
-      );
+      if (!confirmingDelete) actionButton("删除标注", "delete", group);
     } else if (record.presentation.style === "note" || record.purpose === "note") {
       actionButton("编辑", "note");
-      actionButton(
-        this.removeNoteConfirmationId === record.id ? "确认移除注释" : "移除注释",
-        "removeNote",
-        group,
-      );
-      actionButton(
-        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
-        "delete",
-        group,
-      );
+      if (!confirmingRemoveNote) actionButton("移除注释", "removeNote", group);
+      if (!confirmingDelete) actionButton("删除标注", "delete", group);
     } else if (record.presentation.style === "highlight") {
       actionButton("添加注释", "note", group);
-      actionButton(
-        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
-        "delete",
-        group,
-      );
+      if (!confirmingDelete) actionButton("删除标注", "delete", group);
     } else {
-      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除标注", "delete");
+      if (!confirmingDelete) actionButton("删除标注", "delete");
     }
     if (
       !isReadingAid(record) &&
@@ -1059,35 +1172,57 @@ class PageAnnotationCard {
       }
       actions.prepend(palette);
     }
-    if (this.deleteConfirmationId === record.id) {
-      actions.setAttribute("aria-label", "确认删除这条标注");
+    section.append(actions);
+
+    if (confirmingDelete || confirmingRemoveNote) {
+      const bar = this.document.createElement("div");
+      bar.className = "confirm-bar";
+      bar.setAttribute("role", "group");
+      bar.setAttribute(
+        "aria-label",
+        confirmingDelete ? "确认删除这条标注" : "确认移除注释并保留标注",
+      );
+      const prompt = this.document.createElement("span");
+      prompt.textContent = confirmingDelete ? "删除这条标注？" : "移除注释并保留高亮？";
+      const barActions = this.document.createElement("div");
+      barActions.className = "confirm-bar-actions";
+
       const cancel = this.document.createElement("button");
       cancel.className = "action";
       cancel.type = "button";
       cancel.textContent = "取消";
-      cancel.dataset.cancelAnnotationDelete = record.id;
+      if (confirmingDelete) cancel.dataset.cancelAnnotationDelete = record.id;
+      else cancel.dataset.cancelAnnotationNoteRemoval = record.id;
       cancel.addEventListener("click", (event) => {
         if (this.requireTrustedActions && !event.isTrusted) return;
+        this.statuses.delete(record.id);
         this.deleteConfirmationId = undefined;
-        this.render();
-      });
-      actions.append(cancel);
-    }
-    if (this.removeNoteConfirmationId === record.id) {
-      actions.setAttribute("aria-label", "确认移除注释并保留标注");
-      const cancel = this.document.createElement("button");
-      cancel.className = "action";
-      cancel.type = "button";
-      cancel.textContent = "取消";
-      cancel.dataset.cancelAnnotationNoteRemoval = record.id;
-      cancel.addEventListener("click", (event) => {
-        if (this.requireTrustedActions && !event.isTrusted) return;
         this.removeNoteConfirmationId = undefined;
         this.render();
       });
-      actions.append(cancel);
+
+      const confirm = this.document.createElement("button");
+      confirm.className = "action is-danger";
+      confirm.type = "button";
+      confirm.disabled = this.busy.has(record.id);
+      if (confirmingDelete) {
+        confirm.textContent = "确认删除";
+        confirm.dataset.confirmAnnotationDelete = record.id;
+        confirm.addEventListener("click", (event) => {
+          if (this.requireTrustedActions && !event.isTrusted) return;
+          void this.mutateRecords(group, "delete");
+        });
+      } else {
+        confirm.textContent = "确认移除注释";
+        confirm.addEventListener("click", (event) => {
+          if (this.requireTrustedActions && !event.isTrusted) return;
+          void this.mutateRecords(group, "removeNote");
+        });
+      }
+      barActions.append(cancel, confirm);
+      bar.append(prompt, barActions);
+      section.append(bar);
     }
-    section.append(actions);
 
     if (this.editing?.recordId !== record.id) return;
     const form = this.document.createElement("form");
@@ -1097,8 +1232,10 @@ class PageAnnotationCard {
     textarea.maxLength = 16_384;
     textarea.rows = 3;
     textarea.setAttribute("aria-label", "标注注释");
+    const formActions = this.document.createElement("div");
+    formActions.className = "edit-form-actions";
     const save = this.document.createElement("button");
-    save.className = "action";
+    save.className = "action is-primary";
     save.type = "submit";
     save.textContent = "保存注释";
     const cancel = this.document.createElement("button");
@@ -1106,6 +1243,7 @@ class PageAnnotationCard {
     cancel.type = "button";
     cancel.textContent = "取消";
     cancel.addEventListener("click", () => {
+      this.statuses.delete(record.id);
       this.editing = undefined;
       this.render();
     });
@@ -1121,7 +1259,8 @@ class PageAnnotationCard {
       this.editing = { recordId: record.id, value: note };
       void this.mutateRecords(group, "note", note);
     });
-    form.append(textarea, save, cancel);
+    formActions.append(cancel, save);
+    form.append(textarea, formActions);
     section.append(form);
   }
 
@@ -1356,8 +1495,86 @@ export class PageAnnotationRenderer {
       refreshAndStore,
       requireTrustedActions,
       () => this.interactionLocked || this.isExternalUiLocked(),
-      (record, candidates) => this.selectCandidate(record, candidates),
+      (record, candidates, externalCandidates) =>
+        this.selectCandidate(record, candidates, externalCandidates),
+      (candidate, allCandidates) => this.selectExternalCandidate(candidate, allCandidates),
     );
+    this.installOverlapBridge();
+  }
+
+  private readonly bridgeDisposers: Array<() => void> = [];
+
+  private installOverlapBridge(): void {
+    const onCollectOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as CollectOverlapDetail;
+      const target = detail.target instanceof HTMLElement ? detail.target : null;
+      const v3Trigger = target?.closest<HTMLElement>("[data-web-assist-annotation-v3]") ?? null;
+      const matched = this.findCandidatesAtPoint(v3Trigger, {
+        ...(detail.clientX === undefined ? {} : { clientX: detail.clientX }),
+        ...(detail.clientY === undefined ? {} : { clientY: detail.clientY }),
+      });
+      for (const candidate of matched) {
+        detail.v3Candidates.push(this.toOverlapCandidate(candidate));
+      }
+    };
+    const onOpenOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as OpenOverlapDetail;
+      if (detail.active.source !== "v3") {
+        this.card.dismiss(true);
+        return;
+      }
+      const record = this.records.get(detail.active.id);
+      const anchor = this.findBestRenderedAnchor([detail.active.id], detail.x, detail.y);
+      if (!record || !anchor) return;
+      const v3Candidates = detail.candidates
+        .filter((item) => item.source === "v3")
+        .map((item) => this.records.get(item.id))
+        .filter((item): item is PageAnnotationRecord => item !== undefined);
+      const group = record.groupId
+        ? [...this.records.values()].filter((candidate) => candidate.groupId === record.groupId)
+        : [record];
+      this.card.show(
+        group,
+        anchor,
+        true,
+        v3Candidates.length > 0 ? v3Candidates : [record],
+        detail.candidates,
+      );
+    };
+    const onDismissV3Card = () => {
+      this.card.dismiss(true);
+    };
+    this.document.addEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+    this.document.addEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+    this.document.addEventListener(WEB_ASSIST_DISMISS_V3_CARD_EVENT, onDismissV3Card);
+    this.bridgeDisposers.push(() => {
+      this.document.removeEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+      this.document.removeEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+      this.document.removeEventListener(WEB_ASSIST_DISMISS_V3_CARD_EVENT, onDismissV3Card);
+    });
+  }
+
+  private toOverlapCandidate(record: PageAnnotationRecord): OverlapCandidate {
+    const kind: OverlapCandidate["kind"] =
+      record.presentation.style === "note" || record.purpose === "note"
+        ? "note"
+        : record.purpose === "translation"
+          ? "translation"
+          : record.purpose === "explanation"
+            ? "explanation"
+            : "highlight";
+    const exact =
+      record.target.kind === "text" ? record.target.anchor.exact : record.content?.title || "标注";
+    return {
+      id: record.id,
+      source: "v3",
+      kind,
+      exact,
+      span: this.recordSpan(record),
+      start: this.recordStart(record),
+    };
   }
 
   setHighlightEngine(engine: HighlightEngine): void {
@@ -1373,7 +1590,9 @@ export class PageAnnotationRenderer {
       const record = this.records.get(mark.dataset.webAssistAnnotationV3 ?? "");
       if (record?.presentation.style !== "highlight") continue;
       const color = record.presentation.color === "auto" ? "yellow" : record.presentation.color;
-      mark.style.backgroundColor = native ? "transparent" : this.color(color);
+      mark.style.backgroundColor = native
+        ? "transparent"
+        : this.highlightBackground(color, hasLightHostInk(mark.parentElement ?? mark));
       if (!native) continue;
       // The canonical mark remains the click/focus target. The native range only paints it.
       const range = this.document.createRange();
@@ -1424,7 +1643,7 @@ export class PageAnnotationRenderer {
   ): PageAnnotationRenderResult[] {
     this.clear();
     const results: PageAnnotationRenderResult[] = [];
-    const text: Array<{ record: PageAnnotationRecord; range: Range }> = [];
+    const textEntries: Array<{ record: PageAnnotationRecord; initialRange: Range }> = [];
     for (const record of records) {
       if (record.tombstone) continue;
       this.records.set(record.id, record);
@@ -1448,24 +1667,40 @@ export class PageAnnotationRenderer {
         }
         element.dataset.webAssistAnnotationV3 = record.id;
         element.style.outline = `2px solid ${this.color(record.presentation.color)}`;
-        this.attachInteractions(element, record);
+        this.attachInteractions(element, record, true);
         results.push({ id: record.id, status: "rendered" });
         continue;
       }
-      const range = v3Range(record, root);
-      if (!range) {
+      const initialRange = v3Range(record, root);
+      if (!initialRange) {
         results.push({ id: record.id, status: "unresolved", reason: "text_not_found" });
         continue;
       }
-      text.push({ record, range });
+      textEntries.push({ record, initialRange });
     }
-    text.sort((left, right) => right.range.compareBoundaryPoints(Range.START_TO_START, left.range));
-    for (const { record, range } of text) {
+    // Sort by document start position descending before any DOM mutation, then resolve each
+    // record's live Range immediately before wrapping so splitText() from later overlapping
+    // annotations never truncates an earlier annotation's Range endpoints.
+    textEntries.sort(
+      (left, right) =>
+        right.initialRange.compareBoundaryPoints(Range.START_TO_START, left.initialRange) ||
+        right.initialRange.compareBoundaryPoints(Range.END_TO_END, left.initialRange),
+    );
+    const orderedRecords = textEntries.map((entry) => entry.record);
+    for (const record of orderedRecords) {
       try {
+        const liveRange = v3Range(record, root);
+        if (!liveRange) {
+          results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
+          continue;
+        }
         const mark = (root.ownerDocument ?? root).createElement("mark");
         mark.dataset.webAssistAnnotationV3 = record.id;
         mark.dataset.webAssistAnnotationStyle = record.presentation.style;
         mark.style.color = "inherit";
+        mark.style.userSelect = "text";
+        mark.style.borderRadius = "2px";
+        mark.style.boxDecorationBreak = "clone";
         const color = this.color(record.presentation.color);
         if (record.presentation.style === "underline") {
           mark.style.backgroundColor = "transparent";
@@ -1475,13 +1710,13 @@ export class PageAnnotationRenderer {
           mark.style.backgroundColor = "transparent";
           mark.style.borderBottom = `2px dotted ${color}`;
         }
-        const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
+        const wrapped = wrapTextRange(liveRange, () => mark.cloneNode(false) as HTMLElement);
         if (!wrapped.resolved) {
           results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
           continue;
         }
         this.marks.push(...wrapped.marks);
-        for (const fragment of wrapped.marks) this.attachInteractions(fragment, record);
+        for (const fragment of wrapped.marks) this.attachInteractions(fragment, record, false);
         results.push({ id: record.id, status: "rendered" });
       } catch {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
@@ -1515,6 +1750,11 @@ export class PageAnnotationRenderer {
       this.reconcileTimer = undefined;
     }
     this.clearVisuals();
+  }
+
+  dispose(): void {
+    this.clear();
+    for (const dispose of this.bridgeDisposers.splice(0)) dispose();
   }
 
   private clearVisuals(): void {
@@ -1551,19 +1791,23 @@ export class PageAnnotationRenderer {
 
   private renderedTargetsStillPresent(): boolean {
     if (this.unresolvedIds.size > 0) return false;
+    const allElements = [
+      ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
+    ];
     for (const id of this.renderedIds) {
       const record = this.records.get(id);
       if (!record || record.tombstone) continue;
-      const target = [
-        ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
-      ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === id);
-      if (!target?.isConnected) return false;
-      if (
-        record.target.kind === "text" &&
-        normalizeQuoteText(target.textContent ?? "") !==
-          normalizeQuoteText(record.target.anchor.exact)
-      )
-        return false;
+      const fragments = allElements.filter(
+        (candidate) => candidate.dataset.webAssistAnnotationV3 === id && candidate.isConnected,
+      );
+      if (fragments.length === 0) return false;
+      if (record.target.kind === "text") {
+        // Concatenate text across all split fragments (e.g., cross-element or partially overlapped marks)
+        // so valid multi-fragment annotations do not trigger false auto-recovery reconciles.
+        const combined = fragments.map((fragment) => fragment.textContent ?? "").join("");
+        if (normalizeQuoteText(combined) !== normalizeQuoteText(record.target.anchor.exact))
+          return false;
+      }
     }
     return true;
   }
@@ -1645,23 +1889,98 @@ export class PageAnnotationRenderer {
   private selectCandidate(
     record: PageAnnotationRecord,
     candidates: readonly PageAnnotationRecord[],
+    externalCandidates: readonly OverlapCandidate[] = [],
   ): void {
     const anchor = this.findRenderedAnchor([record.id]);
     if (!anchor) return;
     const group = record.groupId
       ? [...this.records.values()].filter((candidate) => candidate.groupId === record.groupId)
       : [record];
-    this.card.show(group, anchor, true, candidates);
+    this.card.show(group, anchor, true, candidates, externalCandidates);
   }
 
-  private attachInteractions(element: HTMLElement, record: PageAnnotationRecord): void {
+  private selectExternalCandidate(
+    candidate: OverlapCandidate,
+    allCandidates: readonly OverlapCandidate[],
+  ): void {
+    const anchorRect = this.card.currentAnchor?.getBoundingClientRect();
+    this.card.dismiss(true);
+    const detail: OpenOverlapDetail = {
+      active: candidate,
+      candidates: allCandidates,
+      x: anchorRect?.left ?? 16,
+      y: (anchorRect?.bottom ?? 16) + 8,
+    };
+    this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+  }
+
+  private collectExternalOverlap(
+    target: Element | null,
+    v3Candidates: readonly PageAnnotationRecord[],
+    event?: { clientX?: number; clientY?: number },
+  ): OverlapCandidate[] {
+    const detail: CollectOverlapDetail = {
+      target,
+      ...(event?.clientX === undefined ? {} : { clientX: event.clientX }),
+      ...(event?.clientY === undefined ? {} : { clientY: event.clientY }),
+      v3Candidates: v3Candidates.map((candidate) => this.toOverlapCandidate(candidate)),
+      researchCandidates: [],
+    };
+    this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_COLLECT_OVERLAP_EVENT, { detail }));
+    if (detail.researchCandidates.length === 0) return [];
+    return mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
+  }
+
+  private attachInteractions(
+    element: HTMLElement,
+    record: PageAnnotationRecord,
+    allowTabIndex = false,
+  ): void {
     const nativeInteractive = element.matches(
       "a[href],button,input,select,textarea,[role='button'],[contenteditable='true']",
     );
     if (!element.hasAttribute("title")) element.title = "查看标注详情";
-    if (!nativeInteractive && !element.hasAttribute("tabindex")) element.tabIndex = 0;
+    // Only set tabIndex on element-outline annotations; setting tabIndex=0 on inline text <mark>
+    // makes Chromium swallow pointer drag-selection starting from the mark's left edge.
+    if (allowTabIndex && !nativeInteractive && !element.hasAttribute("tabindex"))
+      element.tabIndex = 0;
     const show = (pin: boolean, event?: PointerEvent | MouseEvent) => {
       const candidates = this.findCandidates(element, record, event);
+      if (pin) {
+        const merged = this.collectExternalOverlap(
+          event?.target instanceof Element ? event.target : element,
+          candidates,
+          event,
+        );
+        if (merged.length > 1) {
+          const top = merged[0];
+          if (top && top.source === "research") {
+            const bounds = element.getBoundingClientRect();
+            this.card.dismiss(true);
+            const detail: OpenOverlapDetail = {
+              active: top,
+              candidates: merged,
+              x: bounds.left,
+              y: bounds.bottom + 8,
+            };
+            this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+            return;
+          }
+          const active =
+            (top ? candidates.find((candidate) => candidate.id === top.id) : undefined) ??
+            candidates[0] ??
+            record;
+          const grouped = active.groupId
+            ? [...this.records.values()].filter((candidate) => candidate.groupId === active.groupId)
+            : [active];
+          const anchor =
+            active.id === record.id ? element : (this.findRenderedAnchor([active.id]) ?? element);
+          this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_V3_CARD_OPENED_EVENT));
+          this.card.scheduleShow(grouped, anchor, true, candidates, event, merged);
+          return;
+        }
+        this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_V3_CARD_OPENED_EVENT));
+      }
       const active = candidates[0] ?? record;
       const grouped = active.groupId
         ? [...this.records.values()].filter((candidate) => candidate.groupId === active.groupId)
@@ -1676,7 +1995,8 @@ export class PageAnnotationRenderer {
         event.pointerType === "touch" ||
         record.purpose === "highlight" ||
         record.purpose === "note" ||
-        this.isInteractionLocked()
+        this.isInteractionLocked() ||
+        hasOpenResearchCard(this.document)
       )
         return;
       if (!this.card.isPinned) show(false, event);
@@ -1694,6 +2014,8 @@ export class PageAnnotationRenderer {
       )
         return;
       if (event.detail > 0 && this.document.getSelection()?.isCollapsed === false) return;
+      if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
+      if (!nativeInteractive && element.closest("a[href]")) event.preventDefault();
       show(true, event);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1736,46 +2058,67 @@ export class PageAnnotationRenderer {
     );
   }
 
-  private findCandidates(
-    trigger: HTMLElement,
-    record: PageAnnotationRecord,
+  private findCandidatesAtPoint(
+    trigger: HTMLElement | null,
     event?: { clientX?: number; clientY?: number },
   ): PageAnnotationRecord[] {
     const candidates = new Map<string, PageAnnotationRecord>();
     const x = Number(event?.clientX);
     const y = Number(event?.clientY);
-    for (const record of this.records.values()) {
-      const anchor = this.findRenderedAnchor([record.id]);
-      if (!anchor) continue;
-      const rect = anchor.getBoundingClientRect();
-      const containsPointer =
-        Number.isFinite(x) &&
-        Number.isFinite(y) &&
-        (rect.width > 0 || rect.height > 0) &&
-        x >= rect.left &&
-        x <= rect.right &&
-        y >= rect.top &&
-        y <= rect.bottom;
-      if (
-        anchor === trigger ||
-        trigger.contains(anchor) ||
-        anchor.contains(trigger) ||
-        containsPointer
-      ) {
-        const key = record.groupId ? `group:${record.groupId}` : `id:${record.id}`;
+    const hasPoint = Number.isFinite(x) && Number.isFinite(y);
+    for (const candidateRecord of this.records.values()) {
+      const anchors = this.findRenderedAnchors([candidateRecord.id]);
+      if (anchors.length === 0) continue;
+      const matched = anchors.some((anchor) => {
+        if (trigger && (anchor === trigger || anchor.contains(trigger))) return true;
+        const rects = [...(anchor.getClientRects?.() ?? [])];
+        const boxes = (rects.length > 0 ? rects : [anchor.getBoundingClientRect()]).filter(
+          (rect) => rect.width > 0 || rect.height > 0,
+        );
+        if (hasPoint && boxes.length > 0) {
+          return boxes.some(
+            (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
+          );
+        }
+        return Boolean(trigger && trigger.contains(anchor));
+      });
+      if (matched) {
+        const key = candidateRecord.groupId
+          ? `group:${candidateRecord.groupId}`
+          : `id:${candidateRecord.id}`;
         const previous = candidates.get(key);
-        if (!previous || this.recordSpan(record) < this.recordSpan(previous))
-          candidates.set(key, record);
+        if (!previous || this.recordSpan(candidateRecord) < this.recordSpan(previous))
+          candidates.set(key, candidateRecord);
       }
     }
-    const triggerKey = record.groupId ? `group:${record.groupId}` : `id:${record.id}`;
-    if (!candidates.has(triggerKey)) candidates.set(triggerKey, record);
     return [...candidates.values()].sort(
       (left, right) =>
         this.recordSpan(left) - this.recordSpan(right) ||
         this.recordStart(left) - this.recordStart(right) ||
         left.id.localeCompare(right.id),
     );
+  }
+
+  private findCandidates(
+    trigger: HTMLElement,
+    record: PageAnnotationRecord,
+    event?: { clientX?: number; clientY?: number },
+  ): PageAnnotationRecord[] {
+    const list = this.findCandidatesAtPoint(trigger, event);
+    const triggerKey = record.groupId ? `group:${record.groupId}` : `id:${record.id}`;
+    const hasTrigger = list.some(
+      (item) => (item.groupId ? `group:${item.groupId}` : `id:${item.id}`) === triggerKey,
+    );
+    if (!hasTrigger) {
+      list.push(record);
+      list.sort(
+        (left, right) =>
+          this.recordSpan(left) - this.recordSpan(right) ||
+          this.recordStart(left) - this.recordStart(right) ||
+          left.id.localeCompare(right.id),
+      );
+    }
+    return list;
   }
 
   private recordSpan(record: PageAnnotationRecord): number {
@@ -1787,22 +2130,87 @@ export class PageAnnotationRenderer {
     return record.target.kind === "text" ? (record.target.anchor.startHint ?? 0) : 0;
   }
 
-  private findRenderedAnchor(ids: readonly string[]): HTMLElement | undefined {
+  private findRenderedAnchors(ids: readonly string[]): HTMLElement[] {
     const candidates = this.document.querySelectorAll<HTMLElement>(
       "[data-web-assist-annotation-v3]",
     );
-    return [...candidates].find((candidate) =>
+    return [...candidates].filter((candidate) =>
       ids.includes(candidate.dataset.webAssistAnnotationV3 ?? ""),
     );
   }
 
+  private findRenderedAnchor(ids: readonly string[]): HTMLElement | undefined {
+    return this.findRenderedAnchors(ids)[0];
+  }
+
+  private findBestRenderedAnchor(
+    ids: readonly string[],
+    x?: number,
+    y?: number,
+  ): HTMLElement | undefined {
+    const anchors = this.findRenderedAnchors(ids);
+    if (anchors.length <= 1) return anchors[0];
+    const view = this.document.defaultView;
+    const viewportHeight = view?.innerHeight ?? Number.POSITIVE_INFINITY;
+    const viewportWidth = view?.innerWidth ?? Number.POSITIVE_INFINITY;
+    const visible = anchors.filter((anchor) => {
+      const rect = anchor.getBoundingClientRect();
+      return (
+        (rect.width > 0 || rect.height > 0) &&
+        rect.bottom > 0 &&
+        rect.top < viewportHeight &&
+        rect.right > 0 &&
+        rect.left < viewportWidth
+      );
+    });
+    const pool = visible.length > 0 ? visible : anchors;
+    if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return pool[0];
+    }
+    let best = pool[0];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const candidate of pool) {
+      const rect = candidate.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const distance = Math.hypot(cx - x, cy - y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = candidate;
+      }
+    }
+    return best;
+  }
+
+  private highlightBackground(
+    color: PageAnnotationRecord["presentation"]["color"],
+    lightInk: boolean,
+  ): string {
+    if (lightInk) {
+      return {
+        auto: "rgba(250, 204, 21, 0.28)",
+        yellow: "rgba(250, 204, 21, 0.28)",
+        green: "rgba(74, 222, 128, 0.26)",
+        blue: "rgba(96, 165, 250, 0.28)",
+        pink: "rgba(244, 114, 182, 0.28)",
+      }[color];
+    }
+    return {
+      auto: "rgba(250, 204, 21, 0.38)",
+      yellow: "rgba(250, 204, 21, 0.38)",
+      green: "rgba(74, 222, 128, 0.32)",
+      blue: "rgba(96, 165, 250, 0.32)",
+      pink: "rgba(244, 114, 182, 0.32)",
+    }[color];
+  }
+
   private color(color: PageAnnotationRecord["presentation"]["color"]): string {
     return {
-      auto: "#f6c945",
-      yellow: "#f6c945",
-      green: "#42b883",
-      blue: "#4c8bf5",
-      pink: "#ec6fa9",
+      auto: "#eab308",
+      yellow: "#eab308",
+      green: "#22c55e",
+      blue: "#38bdf8",
+      pink: "#ec4899",
     }[color];
   }
 }
