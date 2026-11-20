@@ -159,10 +159,8 @@
 }
 /* Sticky date band: the row clock alone cannot say which day a conversation belongs to once the
    matching header scrolls away, so the header rides along the top of the list. Each day is its own
-   group, which is what stops one day's header from parking on top of the next day's. */
-.wa-chat-shell.is-sidepanel .wa-r9-history-group {
-  display: block;
-}
+   group (`.wa-r9-history-group`), which is what stops one day's header from parking on top of the
+   next day's — the group's bottom edge carries the pinned header away with it. */
 .wa-chat-shell.is-sidepanel .wa-r9-history-day {
   position: sticky;
   z-index: 1;

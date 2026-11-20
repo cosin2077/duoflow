@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const menusCss = readFileSync(
-  resolve(__dirname, "sidepanel-menus.css"),
-  "utf8",
-).replace(/\/\*[\s\S]*?\*\//g, "");
+const menusCss = readFileSync(resolve(__dirname, "sidepanel-menus.css"), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
 const surfacesCss = readFileSync(resolve(__dirname, "../../styles/surfaces.css"), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",
@@ -31,8 +31,7 @@ describe("side panel history date cues", () => {
   });
 
   it("pins the day header inside its own group and gives it an opaque band", () => {
-    const listCss = menusCss;
-    const dayRule = listCss.match(
+    const dayRule = menusCss.match(
       /\.wa-chat-shell\.is-sidepanel \.wa-r9-history-day\s*\{([^}]*)\}/,
     );
     expect(dayRule?.[1]).toMatch(/position:\s*sticky/);
@@ -40,7 +39,6 @@ describe("side panel history date cues", () => {
     expect(dayRule?.[1]).toMatch(/background:\s*var\(--wa-paper-raised\)/);
     // The strong header ink is what makes the band read as a separator, not body text.
     expect(dayRule?.[1]).toMatch(/color:\s*var\(--wa-ink\)/);
-    expect(listCss).toMatch(/\.wa-r9-history-group\s*\{/);
     // The old loose rule in surfaces.css set the faint colour at a larger size; if it comes back it
     // silently re-dims the header.
     expect(surfacesCss).not.toMatch(/\.wa-r9-history-day\s*\{/);
