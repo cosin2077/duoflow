@@ -1,9 +1,0 @@
-{
-  "format": "web-assist-build",
-  "version": "0.86.3",
-  "buildId": "0655b30a8b3986e5",
-  "bundleHash": "0655b30a8b3986e51407b33c5c0bf31581b671d4a7f51099906e09a9da4163f2",
-  "sourceCommit": "9de7708d1a2243e29d13f56e47220ffa3c668dd9",
-  "sourceDirty": false,
-  "builtAt": "2026-11-12T04:28:43.136Z"
-}

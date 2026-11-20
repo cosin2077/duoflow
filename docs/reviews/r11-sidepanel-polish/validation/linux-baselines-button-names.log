@@ -1,4 +1,0 @@
-=== Web Assist Accessible Button Names Audit (WP8-B) ===
-
-Scanned 89 files, 364 <button> elements.
-✅ All buttons have an accessible name (aria-label, title, or visible text).

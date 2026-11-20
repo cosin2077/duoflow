@@ -1,9 +1,0 @@
-
-Running 2 tests using 1 worker
-
-(node:1164761) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
-(Use `node --trace-warnings ...` to show where the warning was created)
-  ✓  1 e2e/r11-sidepanel-behavior.spec.ts:9:1 › R11 Meta+Enter steers the real active run while Enter persists a queued instruction (9.6s)
-  ✓  2 e2e/r11-sidepanel-behavior.spec.ts:98:1 › R11 real stream, conditional queue toolbar, persisted queue and stop (8.1s)
-
-  2 passed (18.9s)

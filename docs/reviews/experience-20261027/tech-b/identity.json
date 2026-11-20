@@ -1,7 +1,0 @@
-{
-  "agentId": "2b5f1e04-6118-405d-a5cd-27333282959a",
-  "provider": "codex",
-  "model": "gpt-6.1-sol",
-  "effort": "high",
-  "source": "Paseo list_agents live metadata 2026-10-27 UTC; upstream gateway actual physical model not independently inspectable"
-}

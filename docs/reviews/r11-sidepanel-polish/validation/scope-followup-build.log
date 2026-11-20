@@ -1,106 +1,0 @@
-
-> @web-assist/extension@0.83.0 build /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension
-> wxt build && node scripts/build-info.mjs
-
-
-WXT 0.21.4
-ℹ Building chrome-mv3 for production with Vite 7.3.7
-[?25l⠋ Preparing...[K⠋ [1/7] background[K⠙ [1/7] background[K⠹ [1/7] background[K⠸ [1/7] background[K⠼ [1/7] background[K⠴ [1/7] background[K⠦ [1/7] background[K⠧ [1/7] background[K../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-⠇ [1/7] background[K⠏ [1/7] background[K⠋ [1/7] background[K⠙ [1/7] background[K⠹ [1/7] background[K⠸ [1/7] background[K⠼ [1/7] background[K⠴ [1/7] background[K⠦ [1/7] background[K⠧ [1/7] background[K⠇ [1/7] background[K⠏ [1/7] background[K⠋ [1/7] background[K⠙ [1/7] background[K⠹ [1/7] background[K⠸ [1/7] background[K⠼ [1/7] background[K⠴ [1/7] background[K⠦ [1/7] background[K⠦ [2/7] console-capture[K⠦ [3/7] content[K⠧ [3/7] content[K⠇ [3/7] content[K⠏ [3/7] content[K⠋ [3/7] content[K../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-⠙ [3/7] content[K⠹ [3/7] content[K⠸ [3/7] content[K⠼ [3/7] content[K⠴ [3/7] content[K⠦ [3/7] content[K⠧ [3/7] content[K⠇ [3/7] content[K⠏ [3/7] content[K⠋ [3/7] content[K⠙ [3/7] content[K⠹ [3/7] content[K⠸ [3/7] content[K⠼ [3/7] content[K⠴ [3/7] content[K⠦ [3/7] content[K⠧ [3/7] content[K⠇ [3/7] content[K⠏ [3/7] content[K⠋ [3/7] content[K⠙ [3/7] content[K⠹ [3/7] content[K⠸ [3/7] content[K⠼ [3/7] content[K⠼ [4/7] frame[K⠴ [4/7] frame[K⠦ [4/7] frame[K⠧ [4/7] frame[K../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-⠇ [4/7] frame[K⠏ [4/7] frame[K⠋ [4/7] frame[K⠙ [4/7] frame[K⠹ [4/7] frame[K⠸ [4/7] frame[K⠼ [4/7] frame[K⠴ [4/7] frame[K⠦ [4/7] frame[K⠦ [5/7] network-capture[K⠧ [5/7] network-capture[K⠧ [6/7] offscreen, options, sidepanel, welcome[K⠇ [6/7] offscreen, options, sidepanel, welcome[K⠏ [6/7] offscreen, options, sidepanel, welcome[K⠋ [6/7] offscreen, options, sidepanel, welcome[K⠙ [6/7] offscreen, options, sidepanel, welcome[K⠹ [6/7] offscreen, options, sidepanel, welcome[K⠸ [6/7] offscreen, options, sidepanel, welcome[K⠼ [6/7] offscreen, options, sidepanel, welcome[K⠴ [6/7] offscreen, options, sidepanel, welcome[K⠦ [6/7] offscreen, options, sidepanel, welcome[K⠧ [6/7] offscreen, options, sidepanel, welcome[K⠇ [6/7] offscreen, options, sidepanel, welcome[K../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-⠏ [6/7] offscreen, options, sidepanel, welcome[K⠋ [6/7] offscreen, options, sidepanel, welcome[K⠙ [6/7] offscreen, options, sidepanel, welcome[K⠹ [6/7] offscreen, options, sidepanel, welcome[K⠸ [6/7] offscreen, options, sidepanel, welcome[K⠼ [6/7] offscreen, options, sidepanel, welcome[K⠴ [6/7] offscreen, options, sidepanel, welcome[K⠦ [6/7] offscreen, options, sidepanel, welcome[K⠧ [6/7] offscreen, options, sidepanel, welcome[K⠇ [6/7] offscreen, options, sidepanel, welcome[K⠏ [6/7] offscreen, options, sidepanel, welcome[K
-(!) Some chunks are larger than 500 kB after minification. Consider:
-- Using dynamic import() to code-split the application
-- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-⠏ [7/7] page-tools[K⠋ [7/7] page-tools[K⠙ [7/7] page-tools[K⠹ [7/7] page-tools[K../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
-⠸ [7/7] page-tools[K[K[?25h[K[?25h✔ Built extension in 18.8 s
-  ├─ .output/chrome-mv3/manifest.json                             1.82 kB  
-  ├─ .output/chrome-mv3/offscreen.html                            399 B    
-  ├─ .output/chrome-mv3/options.html                              783 B    
-  ├─ .output/chrome-mv3/sidepanel.html                            802 B    
-  ├─ .output/chrome-mv3/welcome.html                              572 B    
-  ├─ .output/chrome-mv3/background.js                             2.15 MB  
-  ├─ .output/chrome-mv3/chunks/_commonjsHelpers-BfsS0aZT.js       174.33 kB
-  ├─ .output/chrome-mv3/chunks/database-KWfMeUBM.js               106.28 kB
-  ├─ .output/chrome-mv3/chunks/offscreen-BdlJgDn1.js              1.64 kB  
-  ├─ .output/chrome-mv3/chunks/options-CrVfU4Ao.js                419 B    
-  ├─ .output/chrome-mv3/chunks/sidepanel-D2qWNfM3.js              490.06 kB
-  ├─ .output/chrome-mv3/chunks/source-D3XF0wg7.js                 209.04 kB
-  ├─ .output/chrome-mv3/chunks/surfaces-DeUxWTs-.js               807.07 kB
-  ├─ .output/chrome-mv3/chunks/welcome-BkAdo9x1.js                7.31 kB  
-  ├─ .output/chrome-mv3/content-scripts/console-capture.js        2.77 kB  
-  ├─ .output/chrome-mv3/content-scripts/content.js                1.87 MB  
-  ├─ .output/chrome-mv3/content-scripts/frame.js                  937.45 kB
-  ├─ .output/chrome-mv3/content-scripts/network-capture.js        14.68 kB 
-  ├─ .output/chrome-mv3/page-tools.js                             189.92 kB
-  ├─ .output/chrome-mv3/vendor/html2canvas-pro-2.3.9.min.js       249.07 kB
-  ├─ .output/chrome-mv3/assets/sidepanel-CQQmyPt8.css             17.72 kB 
-  ├─ .output/chrome-mv3/assets/surfaces-DyR8EMq3.css              300.27 kB
-  ├─ .output/chrome-mv3/assets/welcome-DTl0YFQj.css               2.04 kB  
-  ├─ .output/chrome-mv3/content-scripts/content.css               18.59 kB 
-  ├─ .output/chrome-mv3/icons/icon-128.png                        9.11 kB  
-  ├─ .output/chrome-mv3/icons/icon-16.png                         654 B    
-  ├─ .output/chrome-mv3/icons/icon-32.png                         1.49 kB  
-  ├─ .output/chrome-mv3/icons/icon-48.png                         2.42 kB  
-  ├─ .output/chrome-mv3/icons/web-assist-logo.png                 9.11 kB  
-  └─ .output/chrome-mv3/vendor/html2canvas-pro-2.3.9.LICENSE.txt  1.11 kB  
-Σ Total size: 7.58 MB                                           
-✔ Finished in 18.9 s
-Build 0.83.0 · 90cd78d91ca1fa44 · 25e76c6194a0
