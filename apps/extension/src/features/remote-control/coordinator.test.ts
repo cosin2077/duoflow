@@ -938,4 +938,291 @@ describe("RemoteControlCoordinator", () => {
       database.close();
     }
   });
+
+  it("forwards activity, tool, and incremental assistant transcript deltas to transport.emitDelta", async () => {
+    const database = new WebAssistDatabase(`remote-delta-${crypto.randomUUID()}`);
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const clientId = "extension-id:client-1";
+    const runId = createId("run");
+    const conversationId = createId("conversation");
+    const messageId = createId("message");
+    const run = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "running",
+      target: {
+        tabId: 7,
+        frameId: 0,
+        documentId: "doc-1",
+        url: "https://example.com/",
+      },
+      revision: 1,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.runs.put(run);
+    await database.messages.put({
+      id: messageId,
+      conversationId,
+      role: "assistant",
+      content: "第一段",
+      status: "streaming",
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+
+    const task = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "delta-task",
+      idempotencyKey: "delta-key",
+      action: "agent.run",
+      target: {
+        clientId,
+        tabId: "7",
+        host: "example.com",
+        conversation: { mode: "id", id: conversationId },
+      },
+      input: { text: "流式输出", url: "" },
+      resolvedClientId: clientId,
+      resolvedTabId: "7",
+      resolvedConvId: conversationId,
+      status: "running",
+      blockedReason: "",
+      claim: null,
+      execution: {
+        id: "execution-1",
+        phase: "running",
+        origin: "https://example.com",
+        navigation: null,
+        clientId,
+        tabId: "7",
+        convId: conversationId,
+        acceptedAt: 1,
+        lastEventAt: 2,
+        lastSequence: 1,
+        lastEventHash: "hash",
+      },
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 2,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+      claimToken: "claim-1",
+      executionToken: "exec-delta-token",
+    });
+    const repository = new RemoteControlTaskRepository(database);
+    await repository.prepare(
+      { ...task, status: "claimed", executionToken: undefined },
+      runId,
+      false,
+    );
+    await repository.receive(task);
+    await repository.claimExecution(task.taskId);
+
+    const emitted: Array<{ taskId: string; token: string; delta: Record<string, unknown> }> = [];
+    let snapshotListener: ((r: typeof run, event: Record<string, unknown>) => void) | undefined;
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 7,
+      frameId: 0,
+      documentId: "doc-1",
+      url: "https://example.com/",
+      registeredAt: 1,
+    });
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        remoteControl: {
+          enabled: true,
+          acknowledgedAt: 1,
+          clientName: "Chrome Ext",
+          connectionFingerprint: await remoteControlConnectionFingerprint(server),
+        },
+      },
+      services: { server },
+    });
+
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: {
+        get: async (key) => ({ [key]: clientId }),
+        set: async () => undefined,
+      },
+      loadSettings: async () => snapshot,
+      remoteTasks: repository,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => run,
+        transition: async () => run,
+        subscribeSnapshots: (listener) => {
+          snapshotListener = listener as never;
+          return () => undefined;
+        },
+      }),
+      loadWorkflow: async () => ({ recoverRun: async () => undefined }) as never,
+      tabs: {
+        create: async () => ({ id: 7 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Example" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: () => ({
+        start: async () => undefined,
+        stop: () => undefined,
+        report: async () => 1,
+        release: () => undefined,
+        recoverAcceptance: async () => task,
+        heartbeat: async () => undefined,
+        pull: async () => undefined,
+        emitDelta: (taskId, token, delta) => {
+          emitted.push({ taskId, token, delta });
+        },
+      }),
+    });
+
+    try {
+      coordinator.start();
+      await vi.waitFor(() => {
+        expect(snapshotListener).toBeDefined();
+        expect(coordinator.isStarted()).toBe(true);
+      });
+
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 2,
+        type: "activity_changed",
+        payload: { phase: "tool", detail: "page_snapshot" },
+        createdAt: 2,
+      });
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 3,
+        type: "transcript_updated",
+        payload: { messageId },
+        createdAt: 3,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(2);
+      });
+
+      await database.messages.update(messageId, { content: "第一段，第二段" });
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 4,
+        type: "transcript_updated",
+        payload: { messageId },
+        createdAt: 4,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(3);
+      });
+
+      expect(emitted[0]).toEqual({
+        taskId: "delta-task",
+        token: "exec-delta-token",
+        delta: {
+          kind: "tool",
+          text: "page_snapshot",
+          detail: { phase: "tool", detail: "page_snapshot" },
+        },
+      });
+      expect(emitted[1]).toEqual({
+        taskId: "delta-task",
+        token: "exec-delta-token",
+        delta: { kind: "text", text: "第一段", detail: { messageId } },
+      });
+      expect(emitted[2]).toEqual({
+        taskId: "delta-task",
+        token: "exec-delta-token",
+        delta: { kind: "text", text: "，第二段", detail: { messageId } },
+      });
+    } finally {
+      database.close();
+    }
+  });
+
+  it("bounds conversations.get RPC response within the WebSocket payload budget", async () => {
+    const database = new WebAssistDatabase(`remote-rpc-bound-${crypto.randomUUID()}`);
+    const conversationId = createId("conversation");
+    const messages = Array.from({ length: 12 }, (_, idx) => ({
+      id: createId("message"),
+      conversationId,
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `msg-${idx}-${"x".repeat(30 * 1024)}`,
+      status: "complete",
+      createdAt: idx + 1,
+      updatedAt: idx + 1,
+    }));
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents: new DocumentRegistry(),
+      extensionId: "extension-id",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 1 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: () =>
+        ({
+          get: async () => ({
+            conversation: {
+              id: conversationId,
+              title: "Large Conv",
+              siteOrigin: "https://example.com",
+              createdAt: 1,
+              updatedAt: 12,
+            },
+            messages,
+          }),
+        }) as never,
+    });
+
+    try {
+      const rpc = (
+        coordinator as unknown as {
+          handleClientRpc(
+            method: "conversations.list" | "conversations.get",
+            params: Record<string, unknown>,
+          ): Promise<Record<string, unknown>>;
+        }
+      ).handleClientRpc("conversations.get", { convId: conversationId });
+      const result = await rpc;
+      const serializedBytes = new TextEncoder().encode(JSON.stringify(result)).byteLength;
+
+      expect(result.truncated).toBe(true);
+      expect(result.totalMessages).toBe(12);
+      expect(Array.isArray(result.messages)).toBe(true);
+      expect((result.messages as Array<{ content: string }>).at(-1)?.content).toContain("msg-11-");
+      expect(serializedBytes).toBeLessThan(200 * 1024);
+    } finally {
+      database.close();
+    }
+  });
 });

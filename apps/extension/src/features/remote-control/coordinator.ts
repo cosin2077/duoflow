@@ -1,8 +1,11 @@
 import {
+  type AgentRun,
   ConversationIdSchema,
+  MessageIdSchema,
   type RemoteEndpoint,
   type RemotePublicTask,
   type RemoteTask,
+  type RunEvent,
   type RunId,
   type SettingsSnapshot,
 } from "@web-assist/contracts";
@@ -85,6 +88,11 @@ interface RemoteControlTransport {
   removeTab?(tabId: number, documentId?: string): void;
   prepareNavigation?(task: RemoteTask, url: string): Promise<RemoteTask>;
   resumeExecution?(task: RemoteTask, endpoint: RemoteEndpoint): Promise<RemoteTask>;
+  emitDelta?(
+    taskId: string,
+    executionToken: string,
+    delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
+  ): void;
 }
 
 interface RemoteControlTabs {
@@ -132,6 +140,7 @@ export class RemoteControlCoordinator {
   private readonly executor: RemoteTaskExecutor;
   private transport: RemoteControlTransport | undefined;
   private readonly recoveredExecutions = new Map<string, AbortController>();
+  private readonly deltaOffsets = new Map<string, number>();
   private pendingRecoveryTaskIds = new Set<string>();
   private pendingRecoveryPromise: Promise<void> | undefined;
   private generation = 0;
@@ -162,7 +171,8 @@ export class RemoteControlCoordinator {
     void this.reconcile().catch((error: unknown) => this.report("remote-control:reconcile", error));
     void this.options.supervisor
       .then((supervisor) =>
-        supervisor.subscribeSnapshots((run) => {
+        supervisor.subscribeSnapshots((run, event) => {
+          void this.forwardRunDelta(run, event).catch(() => undefined);
           void reportRecoveredRunTerminal(run, {
             listRecoverable: () => this.options.remoteTasks.listRecoverable(),
             reportTerminal: (taskId, status, payload) =>
@@ -444,6 +454,7 @@ export class RemoteControlCoordinator {
       const previous = this.transport;
       this.transport = undefined;
       this.pendingRecoveryTaskIds.clear();
+      this.deltaOffsets.clear();
       previous?.stop();
       for (const controller of this.recoveredExecutions.values()) controller.abort();
       this.recoveredExecutions.clear();
@@ -895,6 +906,50 @@ export class RemoteControlCoordinator {
         updatedAt: number;
       }>;
     };
+    const limit =
+      typeof params.limit === "number" && Number.isFinite(params.limit)
+        ? Math.min(500, Math.max(1, Math.floor(params.limit)))
+        : 100;
+    const allMessages = (typed.messages ?? []).map((msg) => ({
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      status: msg.status ?? "complete",
+      createdAt: msg.createdAt,
+      updatedAt: msg.updatedAt,
+    }));
+    const totalMessages = allMessages.length;
+    const sliced = allMessages.slice(-limit);
+    const MAX_RPC_MESSAGES_BYTES = 192 * 1024;
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const bounded: typeof allMessages = [];
+    let usedBytes = 0;
+    let truncated = totalMessages > sliced.length;
+
+    for (let i = sliced.length - 1; i >= 0; i -= 1) {
+      const msg = sliced[i];
+      if (!msg) continue;
+      const serializedBytes = encoder.encode(JSON.stringify(msg)).byteLength;
+      if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
+        bounded.push(msg);
+        usedBytes += serializedBytes;
+        continue;
+      }
+      truncated = true;
+      if (bounded.length === 0) {
+        const overheadBytes = encoder.encode(JSON.stringify({ ...msg, content: "" })).byteLength;
+        const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
+        const contentBytes = encoder.encode(msg.content);
+        const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
+          stream: true,
+        });
+        bounded.push({ ...msg, content: trimmedContent });
+      }
+      break;
+    }
+    bounded.reverse();
+
     return {
       conversation: {
         id: typed.conversation.id,
@@ -903,15 +958,94 @@ export class RemoteControlCoordinator {
         createdAt: typed.conversation.createdAt,
         updatedAt: typed.conversation.updatedAt,
       },
-      messages: (typed.messages ?? []).map((msg) => ({
-        id: msg.id,
-        role: msg.role,
-        content: msg.content,
-        status: msg.status ?? "complete",
-        createdAt: msg.createdAt,
-        updatedAt: msg.updatedAt,
-      })),
+      messages: bounded,
+      totalMessages,
+      truncated,
     };
+  }
+
+  private async forwardRunDelta(run: AgentRun, event?: RunEvent): Promise<void> {
+    const emitDelta = this.transport?.emitDelta?.bind(this.transport);
+    if (!emitDelta || !event) return;
+    if (
+      event.type !== "activity_changed" &&
+      event.type !== "tool_dispatched" &&
+      event.type !== "tool_committed" &&
+      event.type !== "transcript_updated"
+    ) {
+      return;
+    }
+    const records = await this.options.remoteTasks.listRecoverable();
+    const matching = records.filter(
+      ({ task, runId, executionStatus }) =>
+        (task.action === "agent.run" || task.action === "tab.open_run") &&
+        runId === run.id &&
+        executionStatus === "executing" &&
+        Boolean(task.executionToken),
+    );
+    if (matching.length === 0) return;
+
+    if (event.type === "activity_changed") {
+      const phase = typeof event.payload.phase === "string" ? event.payload.phase : "";
+      const detail = typeof event.payload.detail === "string" ? event.payload.detail : "";
+      if (!phase) return;
+      const delta =
+        phase === "tool"
+          ? {
+              kind: "tool" as const,
+              ...(detail ? { text: detail.slice(0, 16 * 1024) } : {}),
+              detail: { phase, detail },
+            }
+          : {
+              kind: "status" as const,
+              text: (detail || phase).slice(0, 16 * 1024),
+              detail: { phase, detail },
+            };
+      for (const { task } of matching) {
+        if (task.executionToken) emitDelta(task.taskId, task.executionToken, delta);
+      }
+      return;
+    }
+
+    if (event.type === "tool_dispatched" || event.type === "tool_committed") {
+      const delta = {
+        kind: "tool" as const,
+        detail: { event: event.type, ...event.payload },
+      };
+      for (const { task } of matching) {
+        if (task.executionToken) emitDelta(task.taskId, task.executionToken, delta);
+      }
+      return;
+    }
+
+    const parsedMessageId = MessageIdSchema.safeParse(event.payload.messageId);
+    if (!parsedMessageId.success) return;
+    const messageId = parsedMessageId.data;
+    const message = await this.options.database.messages.get(messageId);
+    if (message?.role !== "assistant" || typeof message.content !== "string") return;
+    const MAX_DELTA_CHARS = 16 * 1024;
+    for (const { task } of matching) {
+      if (!task.executionToken) continue;
+      const key = `${task.taskId}:${messageId}`;
+      const previousOffset = this.deltaOffsets.get(key) ?? 0;
+      if (message.content.length <= previousOffset) continue;
+      const appended = message.content.slice(previousOffset);
+      this.deltaOffsets.set(key, message.content.length);
+      for (let offset = 0; offset < appended.length; offset += MAX_DELTA_CHARS) {
+        emitDelta(task.taskId, task.executionToken, {
+          kind: "text",
+          text: appended.slice(offset, offset + MAX_DELTA_CHARS),
+          detail: { messageId },
+        });
+      }
+    }
+  }
+
+  private clearDeltaOffsets(taskId: string): void {
+    const prefix = `${taskId}:`;
+    for (const key of this.deltaOffsets.keys()) {
+      if (key.startsWith(prefix)) this.deltaOffsets.delete(key);
+    }
   }
 
   private async extractLatestAssistantResult(convId: string): Promise<string> {
@@ -1071,5 +1205,6 @@ export class RemoteControlCoordinator {
     await this.options.remoteTasks.acknowledgeTerminal(pending.id);
     this.transport.release(pending.taskId);
     this.preparedTargets.delete(pending.taskId);
+    this.clearDeltaOffsets(pending.taskId);
   }
 }

@@ -275,4 +275,118 @@ describe("RemoteControlWsClient", () => {
     expect(calledUrls.some((u) => u.endsWith("/remote-control/pull"))).toBe(true);
     client.stop();
   });
+
+  it("keeps scheduling exponential backoff reconnects when a reconnect attempt fails", async () => {
+    vi.useFakeTimers();
+    try {
+      let ticketAttempts = 0;
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url.endsWith("/remote-control/ws-ticket")) {
+          ticketAttempts += 1;
+          return new Response("Service Unavailable", { status: 503 });
+        }
+        if (url.endsWith("/remote-control/pull")) {
+          return new Response(
+            JSON.stringify({ ok: true, task: null, claimToken: "", cancelCommands: [] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      });
+
+      const client = new RemoteControlWsClient({
+        clientId: "ext:client-1",
+        settings: async () => SETTINGS,
+        endpoints: async () => [makeEndpoint()],
+        persistClaim: async () => undefined,
+        prepareTarget: async () => ({ tabId: "101", convId: "conv-1" }),
+        openTarget: async () => undefined,
+        openingTaskId: () => "",
+        clearOpeningTaskId: async () => undefined,
+        commitAcceptance: async () => undefined,
+        discardPrepared: async () => undefined,
+        allocateSequence: async () => 1,
+        execute: async () => undefined,
+        fetch: fetchMock as unknown as typeof fetch,
+      });
+
+      await client.start();
+      expect(ticketAttempts).toBe(1);
+
+      // 1st retry after 1s
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(ticketAttempts).toBe(2);
+
+      // 2nd retry after 2s (proves scheduleReconnect re-arms after failure)
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(ticketAttempts).toBe(3);
+
+      client.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores task.dispatch when claimed tabId is no longer open instead of falling back to another tab", async () => {
+    const ws = new MockWebSocket();
+    const prepareTarget = vi.fn(async () => ({ tabId: "202", convId: "conv-1" }));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/remote-control/ws-ticket")) {
+        return new Response(
+          JSON.stringify({ ok: true, ticket: "wst_456", expiresAt: Date.now() + 30_000 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const order: string[] = [];
+    const client = new RemoteControlWsClient({
+      clientId: "ext:client-1",
+      settings: async () => SETTINGS,
+      endpoints: async () => [makeEndpoint("202")],
+      persistClaim: async () => undefined,
+      prepareTarget,
+      openTarget: async () => undefined,
+      openingTaskId: () => "",
+      clearOpeningTaskId: async () => undefined,
+      commitAcceptance: async () => undefined,
+      discardPrepared: async () => undefined,
+      allocateSequence: async () => 1,
+      execute: async () => undefined,
+      fetch: fetchMock as unknown as typeof fetch,
+      createWebSocket: () => {
+        order.push("ws.connect");
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+    });
+
+    const startPromise = client.start(async () => {
+      order.push("beforePull");
+    });
+    await vi.waitFor(() => {
+      expect(ws.sent.some((m) => m.type === "client.hello")).toBe(true);
+    });
+    const hello = ws.sent.find((m) => m.type === "client.hello");
+    ws.emitMessage({
+      type: "ack",
+      requestId: hello?.requestId,
+      ok: true,
+      data: { clientId: "ext:client-1", count: 1 },
+    });
+    await startPromise;
+
+    // beforePull must execute before WS connect / client.hello
+    expect(order).toEqual(["beforePull", "ws.connect"]);
+
+    // Dispatch task claimed for closed tab 101 while only tab 202 is open
+    const task = makeTask("rt_closed_tab");
+    ws.emitMessage({ type: "task.dispatch", task, claimToken: "claim-closed" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(prepareTarget).not.toHaveBeenCalled();
+    expect(ws.sent.some((m) => m.type === "task.accept")).toBe(false);
+    client.stop();
+  });
 });
