@@ -40,6 +40,7 @@ OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授�
 - HTML 产物默认安全预览；显式运行预览在无同源权限的 sandbox 中执行内联脚本，限制网络、表单、子 frame 和 Worker。
 - 浏览器直连抓取路径限制公网 IP literal；域名抓取需要具备 DNS/IP 验证的 Server/Companion transport。Server 逐跳校验与 IP pinning 防止重定向/重绑定进入私网。
 - Server 没有鉴权时只允许 localhost/127.0.0.1/::1 监听；远程监听拒绝无鉴权启动。多用户鉴权时数据按租户隔离，显式无效/空鉴权文件不能降级为匿名服务。
+- Remote Control WebSocket（`/remote-control/ws`）不在 URL Query 中携带长期静态 Token，浏览器扩展先经带鉴权 Header 的 `POST /remote-control/ws-ticket` 换取 30s 一次性短效票据再升级连接；WS 连接与双向 RPC 严格绑定认证租户与 `clientId`。
 - Server 文件操作保护鉴权/环境文件并校验路径与符号链接；VPS 执行默认关闭，使用硬规则、judge 和一次性审批，root 运行受互锁限制。
 - Companion 只访问命名允许目录；动态工具通过固定可执行文件与参数、JSON stdin 调用，不走 shell。卸载宿主不删除用户文件根和备份。
 
