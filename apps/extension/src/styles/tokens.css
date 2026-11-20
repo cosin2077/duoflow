@@ -1124,6 +1124,19 @@
   font-weight: 600;
   opacity: 0.78;
 }
+.wa-message-user.wa-message-background-task {
+  align-items: flex-start;
+  margin-left: 0;
+}
+.wa-message-user.wa-message-background-task .wa-message-bubble {
+  max-width: 100%;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink);
+}
+.wa-message-user.wa-message-background-task .wa-message-actions {
+  justify-content: flex-start;
+}
 .wa-message-content-inner p {
   margin: 0 0 var(--wa-sm);
 }

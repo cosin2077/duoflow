@@ -106,16 +106,23 @@ interface RenderMessage {
 function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[] {
   const projected: RenderMessage[] = [];
   for (const message of messages) {
-    const previous = projected.at(-1);
     const providerCallId = message.toolResult?.toolCallId;
-    if (
-      message.role === "tool" &&
-      providerCallId !== undefined &&
-      previous?.message.role === "assistant" &&
-      previous.message.toolCalls?.some(({ id }) => id === providerCallId)
-    ) {
-      previous.toolResults.push(message);
-      continue;
+    if (message.role === "tool" && providerCallId !== undefined) {
+      let owner: RenderMessage | undefined;
+      for (let index = projected.length - 1; index >= 0; index -= 1) {
+        const candidate = projected[index];
+        if (
+          candidate?.message.role === "assistant" &&
+          candidate.message.toolCalls?.some(({ id }) => id === providerCallId)
+        ) {
+          owner = candidate;
+          break;
+        }
+      }
+      if (owner) {
+        owner.toolResults.push(message);
+        continue;
+      }
     }
     projected.push({ message, toolResults: [] });
   }
@@ -136,7 +143,10 @@ interface ReplyPresentation {
   stepsByBarId: ReadonlyMap<string, CanonicalMessage[]>;
 }
 
-function deriveReplyPresentation(messages: CanonicalMessage[]): ReplyPresentation {
+function deriveReplyPresentation(
+  messages: CanonicalMessage[],
+  streamingAssistantId?: string,
+): ReplyPresentation {
   const speakerIds = new Set<string>();
   const stepsByBarId = new Map<string, CanonicalMessage[]>();
   let steps: CanonicalMessage[] = [];
@@ -144,7 +154,11 @@ function deriveReplyPresentation(messages: CanonicalMessage[]): ReplyPresentatio
     const last = steps.at(-1);
     if (!last) return;
     speakerIds.add(steps[0]!.id);
-    if (steps.some((step) => step.content.trim())) {
+    const activeReply =
+      streamingAssistantId !== undefined &&
+      last.runOutcome === undefined &&
+      steps.some((step) => step.id === streamingAssistantId);
+    if (!activeReply && steps.some((step) => step.content.trim())) {
       stepsByBarId.set(last.id, steps);
     }
     steps = [];
@@ -468,7 +482,13 @@ export function MessageList({
     () => [...messages].reverse().find((message) => message.role === "user" && message.content),
     [messages],
   );
-  const replyPresentation = useMemo(() => deriveReplyPresentation(messages), [messages]);
+  const streamingAssistantId = streaming
+    ? messages.findLast((message) => message.role === "assistant")?.id
+    : undefined;
+  const replyPresentation = useMemo(
+    () => deriveReplyPresentation(messages, streamingAssistantId),
+    [messages, streamingAssistantId],
+  );
   const speakingId = speechPlayback?.state?.id;
   const stopSpeech = speechPlayback?.stop;
   useEffect(() => {
@@ -498,9 +518,6 @@ export function MessageList({
   const arrivalTimer = useRef<number | undefined>(undefined);
   const detachedStreamingMessage = useRef(false);
   const latestMessage = messages.at(-1);
-  const streamingAssistantId = streaming
-    ? messages.findLast((message) => message.role === "assistant")?.id
-    : undefined;
   const transcriptKey = `${messages[0]?.id ?? "empty"}:${latestMessage?.id ?? "empty"}:${messages.length}`;
   const [renderWindow, setRenderWindow] = useState({
     key: transcriptKey,
@@ -1072,7 +1089,8 @@ export function MessageList({
                         </div>
                       ) : null}
                     </div>
-                    {message.role === "assistant" && !replySteps ? null : (
+                    {message.role === "tool" ||
+                    (message.role === "assistant" && !replySteps) ? null : (
                       <fieldset className="wa-message-actions" aria-label="消息操作">
                         {message.role === "user" &&
                         message.kind !== "background-tab-outcome" &&
@@ -1150,7 +1168,7 @@ export function MessageList({
                             onStop={speechPlayback.stop}
                           />
                         ) : null}
-                        {onRegenerate ? (
+                        {onRegenerate && message.kind !== "background-tab-outcome" ? (
                           <button
                             type="button"
                             aria-label="重新生成这条回复"

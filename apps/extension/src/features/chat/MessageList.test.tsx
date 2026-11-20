@@ -301,12 +301,13 @@ describe("message list actions", () => {
 
 describe("reply-level actions", () => {
   function parseStep(
-    role: "user" | "assistant" | "system",
+    role: "user" | "assistant" | "system" | "tool",
     content: string,
     extra: Record<string, unknown> = {},
   ) {
     return CanonicalMessageSchema.parse({
-      ...message(role, content),
+      ...message(role === "tool" ? "assistant" : role, content),
+      role,
       ...extra,
     });
   }
@@ -485,5 +486,76 @@ describe("reply-level actions", () => {
     });
     await userEvent.setup().click(screen.getByRole("button", { name: "朗读这条消息" }));
     expect(toggle).toHaveBeenCalledExactlyOnceWith(round1.id, "先查一下");
+  });
+
+  it("hides the assistant reply action bar while the current reply is still running", () => {
+    const runningStep = parseStep("assistant", "我来在后台标签页打开 Google 并搜索。", {
+      toolCalls: [{ id: "open-1", name: "open_tab", arguments: { url: "https://google.com" } }],
+    });
+    const view = renderList([message("user", "后台打开 google"), runningStep], {
+      streaming: true,
+      onRegenerate: vi.fn(),
+      onFork: vi.fn(),
+    });
+    expect(view.container.querySelector(".wa-message-assistant .wa-message-actions")).toBeNull();
+
+    view.rerender(
+      <MessageList
+        messages={[message("user", "后台打开 google"), runningStep]}
+        streaming={false}
+        onRegenerate={vi.fn()}
+        onFork={vi.fn()}
+      />,
+    );
+    expect(
+      view.container.querySelector(".wa-message-assistant .wa-message-actions"),
+    ).not.toBeNull();
+  });
+
+  it("folds tool results across interleaved background outcomes and omits actions on tool rows", () => {
+    const step = parseStep("assistant", "我来在后台打开 Google。", {
+      toolCalls: [
+        {
+          id: "open-1",
+          name: "open_tab",
+          arguments: { url: "https://www.google.com", instruction: "搜索哈基米", wait: true },
+        },
+      ],
+    });
+    const background = parseStep("user", "后台任务完成 · `www.google.com`：结果", {
+      kind: "background-tab-outcome",
+    });
+    const toolResult = parseStep("tool", '{"status":"completed"}', {
+      toolResult: {
+        toolCallId: "open-1",
+        name: "open_tab",
+        status: "completed",
+        outputTrust: "cross-tab",
+        result: '{"status":"completed"}',
+      },
+    });
+    const orphanTool = parseStep("tool", '{"status":"orphan"}', {
+      toolResult: {
+        toolCallId: "missing-call",
+        name: "open_tab",
+        status: "completed",
+        outputTrust: "cross-tab",
+        result: '{"status":"orphan"}',
+      },
+    });
+    const view = renderList(
+      [message("user", "后台打开 google"), step, background, toolResult, orphanTool],
+      { onRegenerate: vi.fn() },
+    );
+
+    const standaloneToolRows = view.container.querySelectorAll(".wa-message-tool");
+    expect(standaloneToolRows).toHaveLength(1);
+    expect(standaloneToolRows[0]?.querySelector(".wa-message-actions")).toBeNull();
+
+    const bgRow = view.container.querySelector(".wa-message-background-task");
+    expect(bgRow).not.toBeNull();
+    expect(
+      within(bgRow as HTMLElement).queryByRole("button", { name: "重新生成这条回复" }),
+    ).toBeNull();
   });
 });
