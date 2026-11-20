@@ -26,7 +26,6 @@ import {
   ArtifactIdSchema,
   CanonicalMessageSchema,
   ConversationIdSchema,
-  convertLegacyAnnotationRecord,
   MessageIdSchema,
   QueuedInstructionIdSchema,
   RunIdSchema,
@@ -300,26 +299,6 @@ export interface TrajectoryPayloadRecord {
   rawBytes?: number;
 }
 
-interface LegacyToolVariableRecord {
-  id: string;
-  runId: AgentRun["id"];
-  key: string;
-  value: unknown;
-  updatedAt: number;
-}
-
-export const LifecycleHookStateRecordSchema = z
-  .object({
-    conversationId: z.string().min(1).max(200),
-    name: z.string().max(256),
-    value: z.unknown(),
-    savedAt: StorageTimestampSchema,
-    size: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export type LifecycleHookStateRecord = z.infer<typeof LifecycleHookStateRecordSchema>;
-
 export const PageSourceIndexRecordSchema = z
   .object({
     resourceId: z.string().min(1),
@@ -498,7 +477,10 @@ export class WebAssistDatabase extends Dexie {
 
   constructor(name = "web-assist") {
     super(name);
-    this.version(1).stores({
+    // Beta has no released database. Declare only the current store map.
+    // Dexie diffs this against an already-open profile and adds missing tables;
+    // historical upgrade callbacks are not replayed.
+    this.version(28).stores({
       runs: "id,status,updatedAt",
       runEvents: "id,runId,[runId+sequence],createdAt",
       conversations: "id,updatedAt",
@@ -509,168 +491,47 @@ export class WebAssistDatabase extends Dexie {
       artifactBlobs: "sha256,size",
       annotations: "id,pageKey,updatedAt",
       memories: "id,scope,site,updatedAt",
-      toolVariables: "id,runId,[runId+key],updatedAt",
+      toolVariables: "id,conversationId,[conversationId+key],updatedAt",
       globalState: "key,updatedAt",
-      crossPageMailbox: "id,channel,runId,status,createdAt",
-      skills: "name,site,updatedAt",
-    });
-    this.version(2).stores({
-      queuedInstructions: "id,conversationId,[conversationId+position],updatedAt",
-    });
-    this.version(3).stores({
+      crossPageMailbox: "id,sourceRunId,targetTabId,targetHost,status,createdAt,expiresAt",
       skills: "id,name,scope,site,updatedAt",
-    });
-    this.version(4).stores({
+      queuedInstructions: "id,conversationId,[conversationId+position],updatedAt",
       researchAnchors: "id,pageKey,kind,conversationId,updatedAt",
-    });
-    this.version(5).stores({
       queueClaims: "conversationId,instructionId,claimId,ownerRunId,claimedAt",
-    });
-    this.version(6).stores({
       runtimeTasks: "id,pluginId,conversationId,nextRunAt,enabled,updatedAt",
-    });
-    this.version(7).stores({
       runtimePlugins: "id,enabled,updatedAt",
-    });
-    this.version(8).stores({
-      backgroundTabTasks: "id,childRunId,tabId,status,updatedAt",
-    });
-    this.version(9)
-      .stores({
-        backgroundTabTasks: "id,childRunId,tabId,status,delivery,updatedAt",
-      })
-      .upgrade((transaction) =>
-        transaction.table("backgroundTabTasks").toCollection().modify({
-          instruction: "恢复中的后台任务",
-          delivery: "pending",
-          deliveryClaim: undefined,
-        }),
-      );
-    this.version(10).stores({
+      backgroundTabTasks: "id,childRunId,tabId,status,delivery,updatedAt",
       runtimeEvents: "id,type,correlationId,scopeKey,[scopeKey+sequence],createdAt",
-    });
-    this.version(11).stores({
       modelCapabilities: "key,vision,updatedAt",
-    });
-    this.version(12).stores({
       remoteTasks: "id,task.status,updatedAt",
       remoteOutbox: "id,taskId,createdAt",
-    });
-    this.version(13).stores({
       pageSourceResources: "id,tabId,documentId,kind,url,capturedAt",
       pageSourceIndexes: "resourceId,tabId,documentId",
       pageSourceOverlays: "id,tabId,documentId,origin,kind,persistent,enabled,updatedAt",
-    });
-    this.version(14).stores({
       conversationDrafts: "conversationId,updatedAt",
-    });
-    this.version(15).stores({
       conversationAutomationStates: "conversationId,frozen,updatedAt",
-    });
-    this.version(16)
-      .stores({
-        crossPageMailbox: "id,sourceRunId,targetTabId,status,createdAt,expiresAt",
-      })
-      .upgrade((transaction) => transaction.table("crossPageMailbox").clear());
-    this.version(17).stores({
-      crossPageMailbox: "id,sourceRunId,targetTabId,targetHost,status,createdAt,expiresAt",
-    });
-    this.version(18).stores({
       conversationLeases: "conversationId,owner,expiresAt",
-    });
-    this.version(19).stores({
       restoreSnapshots: "id,createdAt",
-    });
-    this.version(20)
-      .stores({
-        pageAnnotations: "id,pageKey,updatedAt,[pageKey+updatedAt]",
-        annotationOperations: "operationId,requestKey,pageKey,createdAt",
-      })
-      .upgrade(async (transaction) => {
-        const legacy = (await transaction.table<AnnotationRecord>("annotations").toArray()).map(
-          convertLegacyAnnotationRecord,
-        );
-        if (legacy.length > 0) {
-          await transaction.table<PageAnnotationRecord>("pageAnnotations").bulkPut(legacy);
-        }
-      });
-    this.version(21).stores({
+      pageAnnotations: "id,pageKey,updatedAt,[pageKey+updatedAt]",
+      annotationOperations: "operationId,requestKey,pageKey,createdAt",
       fileSystemEntries:
         "[workspaceId+path],workspaceId,[workspaceId+updatedAt],[workspaceId+currentFileRef]",
       fileSystemVersions:
         "[workspaceId+versionId],workspaceId,[workspaceId+fileRef],[workspaceId+fileId]",
       fileSystemChunks: "[workspaceId+versionId+chunkIndex],[workspaceId+versionId]",
       fileSystemOperations: "[workspaceId+operationId],workspaceId,createdAt",
-    });
-    this.version(22).stores({
       lifecycleHookRuntimeGrants: "token,expiresAt",
       lifecycleHookFileStages: "id,token,expiresAt,status",
       lifecycleHookFileChunks: "[streamId+sequence],streamId",
-    });
-    this.version(23).stores({
-      lifecycleHookStates: "[conversationId+name],conversationId,savedAt",
-    });
-    this.version(24)
-      .stores({
-        toolVariables: "id,conversationId,[conversationId+key],updatedAt",
-        lifecycleHookStates: null,
-      })
-      .upgrade(async (transaction) => {
-        // Fold Run-scoped variables and Hook state into the owning conversation.
-        const [runs, variables, hookStates] = await Promise.all([
-          transaction.table<Pick<AgentRun, "id" | "conversationId">>("runs").toArray(),
-          transaction.table<LegacyToolVariableRecord>("toolVariables").toArray(),
-          transaction.table<LifecycleHookStateRecord>("lifecycleHookStates").toArray(),
-        ]);
-        const conversationByRun = new Map<string, string>(
-          runs.map((run) => [run.id, run.conversationId] as const),
-        );
-        const merged = new Map<string, ToolVariableRecord>();
-        const add = (record: ToolVariableRecord) => {
-          const current = merged.get(record.id);
-          if (current === undefined || record.updatedAt > current.updatedAt) {
-            merged.set(record.id, record);
-          }
-        };
-
-        for (const variable of variables) {
-          const conversationId = conversationByRun.get(variable.runId) ?? variable.runId;
-          add({
-            id: toolVariableRecordId(conversationId, variable.key),
-            conversationId,
-            key: variable.key,
-            value: variable.value,
-            updatedAt: variable.updatedAt,
-          });
-        }
-        for (const state of hookStates) {
-          add({
-            id: toolVariableRecordId(state.conversationId, state.name),
-            conversationId: state.conversationId,
-            key: state.name,
-            value: state.value,
-            updatedAt: state.savedAt,
-          });
-        }
-
-        const variableTable = transaction.table<ToolVariableRecord>("toolVariables");
-        await variableTable.clear();
-        if (merged.size > 0) await variableTable.bulkPut([...merged.values()]);
-      });
-    this.version(25).stores({
       subAgentRuns:
         "id,&[ownerConversationId+toolCallId],ownerConversationId,runId,status,updatedAt",
-    });
-    this.version(26).stores({
       trajectoryTraces:
         "id,traceId,scope,storageOrigin,rootOrigin,conversationId,status,startedAt,updatedAt,[scope+storageOrigin+updatedAt]",
       trajectoryEvents:
         "id,traceRecordId,traceId,scope,storageOrigin,origin,runId,[traceRecordId+sequence],[scope+storageOrigin+timestamp]",
       trajectoryPayloads: "id,traceRecordId,hash",
-    });
-    this.version(27).stores({
       pendingDownloads: "id,createdAt,downloadId",
+      reflectionLogs: "id,createdAt",
     });
-    this.version(28).stores({ reflectionLogs: "id,createdAt" });
   }
 }

@@ -63,7 +63,6 @@ function uniqueReferences(manifest: ArchiveManifest): string[] {
             ? []
             : [fileSystem.catalog, ...fileSystem.contents].flatMap((part) => part.chunks)),
         ]),
-        ...(manifest.agentStorage?.chunks ?? []),
       ].map(({ hash }) => hash),
     ),
   ];
@@ -109,7 +108,6 @@ export async function uploadArchive(
           ? []
           : [fileSystem.catalog, ...fileSystem.contents].flatMap((item) => item.chunks)),
       ]),
-      ...(manifest.agentStorage?.chunks ?? []),
     ].find((ref) => ref.hash === hash);
     if (
       typeof data !== "string" ||

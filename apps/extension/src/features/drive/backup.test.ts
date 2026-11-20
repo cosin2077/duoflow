@@ -63,7 +63,7 @@ describe("DriveBackupService", () => {
     const globals = await createArchivePart({ settings: {}, siteData: {}, memo: null }, chunks);
     const manifest = {
       app: "web-assist-archive" as const,
-      version: 4 as const,
+      version: 5 as const,
       id: `snapshot_${"a".repeat(32)}`,
       createdAt: 1,
       device: { id: `device_${"b".repeat(32)}`, name: "Test" },

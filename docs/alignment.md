@@ -47,7 +47,7 @@
 | FileSystem与共享状态 | 原件版本/fileRef、读写搜索、具体回执、跨页消息、变量、global_store/memo和授权子代理读取。 | 不同资源域有独立授权；远程业务没有通用可自动对账协议。 |
 | 轨迹与导出 | 请求定义/有序引用、去重/gzip、页面观测、完整请求、ZIP与离线展开、分析/回放/独立结果关联。 | rrweb/video等研究方案属于后续增强，不当作既有上游功能缺失。 |
 | Google与Drive Apps | OAuth/PKCE、账号/连接、能力作用域、13个Drive操作、分页/内容、写入日志和对账。 | 本轮修正trash/restore强制审批、审批前连接/子代理资源范围校验；prepare在审批前冻结参数/目标/期望版本/摘要，绑定Run/Call与连接epoch；审批可跨Worker恢复，执行只用原准备结果并检查租约，不重放已派发操作。Google本轮仅检查逻辑。 |
-| 备份与Archive | Portable Backup v6、Archive v5、加密本地/旧Drive备份、Server/Companion归档、冲突和恢复。 | 外部真实恢复未验；协议不同，不能混称“所有备份全部加密”。 |
+| 备份与Archive | Portable Backup schemaVersion 7、Archive version 5、加密本地/旧Drive备份、Server/Companion归档、冲突和恢复。 | 外部真实恢复未验；协议不同，不能混称“所有备份全部加密”。 |
 | Server | 0.23.0抓取、文件、远程任务、TTS、OAuth broker/VPS，38模块已迁移并保留原生安全差异。 | 远程运行需配置鉴权；Server为可选组件。 |
 | Companion | Native Messaging、本地受控目录、文件/进程/TTS、归档和动态工具。 | OS/外部运行环境尚待验收，不影响浏览器内主体功能。 |
 | 设置与配置 | 分类/搜索/密度/高级设置、Provider/站点覆盖、扩展编辑器、服务连接、权限、自动保存、脱敏导出。 | 配置、扩展管理和破坏性Apps操作继续强制审批，模型不能自我放权。 |

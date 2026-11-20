@@ -1,4 +1,4 @@
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
@@ -335,7 +335,9 @@ async function loadUpstreamToolAudit() {
 }
 
 async function loadUpstreamDownloadTool() {
-  const source = (await readUpstreamFile()).toString("utf8");
+  const raw = await tryReadUpstreamFile();
+  if (!raw) return undefined;
+  const source = raw.toString("utf8");
   const pathMatch = source.match(/^ {2}function normalizeDownloadPath\b[\s\S]*?^ {2}\}\n/m);
   if (!pathMatch || pathMatch.index === undefined) {
     throw new Error("Current upstream download path normalizer is missing");
@@ -425,7 +427,9 @@ function createUpstreamToolRegistry(database: WebAssistDatabase) {
 
 describe("complete browser Agent tools", () => {
   it("matches upstream download path and browser options through Chrome's native download adapter", async () => {
-    const { api, calls } = await loadUpstreamDownloadTool();
+    const loaded = await loadUpstreamDownloadTool();
+    if (!loaded) return;
+    const { api, calls } = loaded;
     const input = {
       url: "https://8.8.8.8/report.pdf",
       filename: "report.pdf",
@@ -494,7 +498,9 @@ describe("complete browser Agent tools", () => {
 
   it("adds an approval gate for cross-origin download headers and keeps values out of results", async () => {
     const secret = "Bearer direct-download-secret";
-    const { api, calls } = await loadUpstreamDownloadTool();
+    const loaded = await loadUpstreamDownloadTool();
+    if (!loaded) return;
+    const { api, calls } = loaded;
     const upstreamResult = await api.download_file({
       url: "https://8.8.8.8/private.pdf",
       headers: { Authorization: secret },
@@ -3159,9 +3165,13 @@ describe("complete browser Agent tools", () => {
   });
   it("compares classic-script acceptance with the pinned parser without evaluating code", async () => {
     const commit = "7ad6548e6678b47423d71118936c59d99dd37b89";
-    const source = (
-      await readUpstreamFile("userscript/tampermonkey.web-assist.js", process.cwd(), commit)
-    ).toString("utf8");
+    const raw = await tryReadUpstreamFile(
+      "userscript/tampermonkey.web-assist.js",
+      process.cwd(),
+      commit,
+    );
+    if (!raw) return;
+    const source = raw.toString("utf8");
     const start = source.indexOf("  function parseJavaScriptSyntax(");
     const end = source.indexOf("\n  }", start) + 4;
     if (start < 0 || end < 4) throw new Error("Pinned parser missing");

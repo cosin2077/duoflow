@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import {
   installPageNetworkObserver,
   type NetworkObservation,
@@ -10,17 +10,21 @@ import {
 import { PageTrajectoryObserver } from "./trajectory-observer";
 
 const source = (
-  await readUpstreamFile(
+  await tryReadUpstreamFile(
     "userscript/tampermonkey.web-assist.js",
     process.cwd(),
     "8dcf9eecec288abcf55e9ce8f3055e094d0535aa",
   )
-).toString("utf8");
-const start = source.indexOf("  // ---------- D2.5. 网络/DOM"),
-  end = source.indexOf("  // ---------- D2. DOM 编辑工具辅助", start);
-if (start < 0 || end < start) throw Error("Fixed latest network region missing");
-const region = source.slice(start, end);
+)?.toString("utf8");
+let region = "";
+if (source) {
+  const start = source.indexOf("  // ---------- D2.5. 网络/DOM");
+  const end = source.indexOf("  // ---------- D2. DOM 编辑工具辅助", start);
+  if (start < 0 || end < start) throw Error("Fixed latest network region missing");
+  region = source.slice(start, end);
+}
 function functionSource(name: string) {
+  if (!source) throw Error(`Fixed latest ${name} missing`);
   const start = source.indexOf(`  function ${name}(`),
     end = source.indexOf("\n  }", start);
   if (start < 0 || end < start) throw Error(`Fixed latest ${name} missing`);
@@ -261,7 +265,7 @@ function normalized(rows: Row[]) {
     error: data.error,
   }));
 }
-describe("fixed latest network metrics and capture timing", () => {
+describe.skipIf(!source)("fixed latest network metrics and capture timing", () => {
   it("pins the complete 367-line region, actual observer and capture adapter", () => {
     expect(createHash("sha256").update(region).digest("hex")).toBe(
       "203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687",

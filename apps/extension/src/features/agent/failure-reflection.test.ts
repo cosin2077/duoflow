@@ -1,4 +1,4 @@
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { runInNewContext } from "node:vm";
@@ -16,7 +16,7 @@ import { WebAssistDatabase } from "../../platform/storage/database";
 import { MemoryService } from "../research/memory";
 import { createFailureReflector } from "./failure-reflection";
 
-const upstreamSource = (await readUpstreamFile()).toString("utf8");
+const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 
 function extractFunction(source: string, name: string): string {
   const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
@@ -45,11 +45,15 @@ function extractFunction(source: string, name: string): string {
   throw new Error(`上游函数 ${name} 括号未闭合`);
 }
 
-const upstreamShouldReflectOnFailure = runInNewContext(
-  `(${extractFunction(upstreamSource, "shouldReflectOnFailure")})`,
+const upstreamShouldReflectOnFailure = (
+  upstreamSource
+    ? runInNewContext(`(${extractFunction(upstreamSource, "shouldReflectOnFailure")})`)
+    : () => false
 ) as (errorMessage: unknown) => boolean;
-const upstreamFormatRecentApiMessages = runInNewContext(
-  `(${extractFunction(upstreamSource, "formatRecentApiMessages")})`,
+const upstreamFormatRecentApiMessages = (
+  upstreamSource
+    ? runInNewContext(`(${extractFunction(upstreamSource, "formatRecentApiMessages")})`)
+    : () => ""
 ) as (messages: Array<Record<string, unknown>>, limit: number, maxChars?: number) => string;
 
 const databases: WebAssistDatabase[] = [];
@@ -110,7 +114,7 @@ function providerReturning(content: string): ModelProvider {
   };
 }
 
-describe("failure reflection", () => {
+describe.skipIf(!upstreamSource)("failure reflection", () => {
   it("skips reflection while disabled and for transient failures", async () => {
     const { database, run, messages } = fixture();
     const createProvider = vi.fn(() =>

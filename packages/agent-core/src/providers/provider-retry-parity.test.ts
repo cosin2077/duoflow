@@ -9,7 +9,7 @@ import {
   resolveProviderMaxOutputTokens,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { computeModelRetryDelayMs } from "../agent/run-agent";
 import {
   isContextWindowExceededError,
@@ -19,7 +19,7 @@ import {
   providerHttpError,
 } from "./errors";
 
-const upstreamSource = (await readUpstreamFile()).toString("utf8");
+const upstreamSource = (await tryReadUpstreamFile())?.toString("utf8") ?? "";
 
 function extractFunction(source: string, name: string): string {
   const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
@@ -58,6 +58,7 @@ function extractFunction(source: string, name: string): string {
 }
 
 function loadUpstreamFunction(name: string): (...args: never[]) => unknown {
+  if (!upstreamSource) return () => undefined;
   return runInNewContext(`(${extractFunction(upstreamSource, name)})`, { Math }) as (
     ...args: never[]
   ) => unknown;
@@ -67,9 +68,12 @@ const upstreamParseRetryAfterMs = loadUpstreamFunction("parseRetryAfterMs") as (
   value: string,
   now: number,
 ) => number | null;
-const upstreamCreateHttpStatusError = runInNewContext(
-  `(${extractFunction(upstreamSource, "createHttpStatusError")})`,
-  { parseRetryAfterMs: upstreamParseRetryAfterMs },
+const upstreamCreateHttpStatusError = (
+  upstreamSource
+    ? runInNewContext(`(${extractFunction(upstreamSource, "createHttpStatusError")})`, {
+        parseRetryAfterMs: upstreamParseRetryAfterMs,
+      })
+    : () => new Error("upstream unavailable")
 ) as (
   status: number,
   body: string,
@@ -88,16 +92,20 @@ const upstreamComputeRetryDelay = loadUpstreamFunction("computeRetryDelay") as (
   error: Record<string, unknown>,
 ) => number;
 
-const upstreamContext = runInNewContext(
-  `${["flattenProviderErrorText", "isContextWindowExceededError", "parseContextWindowUsage", "normalizeContextWindowValue", "contextWindowModelKey", "normalizeContextWindowByModel", "resolveContextWindow", "normalizeMaxOutputTokens", "resolveMaxOutputTokens", "resolveContextCompactionThreshold", "resolveContextInputLimit", "contextCalibrationKey", "normalizeContextCalibrationMap", "resolveContextCalibrationFactor", "recordContextOverflowCalibration"].map((name) => extractFunction(upstreamSource, name)).join("\n")}\n({isContextWindowExceededError, parseContextWindowUsage, recordContextOverflowCalibration, resolveContextInputLimit, resolveContextCompactionThreshold})`,
-  {
-    Error,
-    DEFAULT_CONTEXT_WINDOW: 1000000,
-    UNKNOWN_MODEL_CONTEXT_WINDOW: 1000000,
-    DEFAULT_MAX_OUTPUT_TOKENS: 60000,
-    COMPACT_RATIO: 0.8,
-    chatSettings: {},
-  },
+const upstreamContext = (
+  upstreamSource
+    ? runInNewContext(
+        `${["flattenProviderErrorText", "isContextWindowExceededError", "parseContextWindowUsage", "normalizeContextWindowValue", "contextWindowModelKey", "normalizeContextWindowByModel", "resolveContextWindow", "normalizeMaxOutputTokens", "resolveMaxOutputTokens", "resolveContextCompactionThreshold", "resolveContextInputLimit", "contextCalibrationKey", "normalizeContextCalibrationMap", "resolveContextCalibrationFactor", "recordContextOverflowCalibration"].map((name) => extractFunction(upstreamSource, name)).join("\n")}\n({isContextWindowExceededError, parseContextWindowUsage, recordContextOverflowCalibration, resolveContextInputLimit, resolveContextCompactionThreshold})`,
+        {
+          Error,
+          DEFAULT_CONTEXT_WINDOW: 1000000,
+          UNKNOWN_MODEL_CONTEXT_WINDOW: 1000000,
+          DEFAULT_MAX_OUTPUT_TOKENS: 60000,
+          COMPACT_RATIO: 0.8,
+          chatSettings: {},
+        },
+      )
+    : {}
 ) as {
   isContextWindowExceededError(error: unknown): boolean;
   resolveContextInputLimit(window: number, output?: number): number;
@@ -114,7 +122,7 @@ const upstreamContext = runInNewContext(
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("provider retry behavior against the current userscript", () => {
+describe.skipIf(!upstreamSource)("provider retry behavior against the current userscript", () => {
   it.each([
     ["90", 1_700_000_000_000],
     ["1.25", 1_700_000_000_000],
@@ -164,7 +172,7 @@ describe("provider retry behavior against the current userscript", () => {
   });
 });
 
-describe("context-overflow recovery against pinned userscript", () => {
+describe.skipIf(!upstreamSource)("context-overflow recovery against pinned userscript", () => {
   it.each([
     new Error("Prompt exceeds max length"),
     new Error("input exceeds the maximum length"),
@@ -241,7 +249,7 @@ describe("context-overflow recovery against pinned userscript", () => {
   );
 });
 
-describe("active upstream soft and hard context gates", () => {
+describe.skipIf(!upstreamSource)("active upstream soft and hard context gates", () => {
   it.each([
     [16384, undefined],
     [128000, 60000],

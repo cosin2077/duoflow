@@ -2,7 +2,6 @@ import { PRODUCT_NAME } from "@web-assist/brand";
 import {
   type AgentStorageCatalogFile,
   AgentStorageCatalogSchema,
-  AnnotationIdSchema,
   type CanonicalMessage,
   CanonicalMessageSchema,
   type Conversation,
@@ -256,186 +255,25 @@ function decodeArtifactText(data: string): string {
   }
 }
 
-function legacyArray(value: unknown, field: string): Array<Record<string, unknown>> {
-  if (value === undefined || value === null) return [];
-  let parsed: unknown = value;
-  if (typeof value === "string") {
-    try {
-      parsed = JSON.parse(value) as unknown;
-    } catch {
-      throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 不是有效 JSON`);
-    }
-  }
-  if (!Array.isArray(parsed))
-    throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 必须是数组`);
-  return parsed.map((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 含有无效记录`);
-    }
-    return item as Record<string, unknown>;
-  });
-}
-
-async function stableLegacyAnnotationId(source: string, legacyId: string, index: number) {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", encoder.encode(`${source}\0${legacyId}\0${index}`)),
-  );
-  const byte6 = digest[6];
-  const byte8 = digest[8];
-  if (byte6 === undefined || byte8 === undefined)
-    throw domainError("INTERNAL", "旧归档标注 ID 摘要长度异常");
-  digest[6] = (byte6 & 0x0f) | 0x40;
-  digest[8] = (byte8 & 0x3f) | 0x80;
-  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return AnnotationIdSchema.parse(
-    `annotation_${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`,
-  );
-}
-
-function legacyPageKey(value: unknown, origin: string): string {
-  const candidate = typeof value === "string" && value.trim() ? value : `${origin}/`;
-  try {
-    const url = new URL(candidate, `${origin}/`);
-    url.hash = "";
-    return url.href;
-  } catch {
-    throw domainError("INVALID_CONFIGURATION", "旧归档标注 pageKey 无效");
-  }
-}
-
-function boundedTime(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
-}
-
-async function convertLegacySiteAnnotations(
+function activeAnnotationsForSite(
   data: Record<string, unknown>,
   origin: string,
-): Promise<PageAnnotationRecord[]> {
-  const entries = [
-    ...legacyArray(data.annotations, "annotations").map((value, index) => ({
-      source: "wa_annotations",
-      value,
-      index,
-    })),
-    ...legacyArray(data.translations, "translations").map((value, index) => ({
-      source: "wa_translations",
-      value,
-      index,
-    })),
-  ];
-  const result: PageAnnotationRecord[] = [];
-  for (const { source, value, index } of entries) {
-    const legacyId = String(value.id ?? index);
-    const exact = String(value.text ?? value.exact ?? "").trim();
-    if (!exact) throw domainError("INVALID_CONFIGURATION", `旧归档标注缺少原文：${legacyId}`);
-    const createdAt = boundedTime(value.createdAt ?? value.ts, Date.now());
-    const updatedAt = boundedTime(value.updatedAt ?? value.ts, createdAt);
-    const translation = source === "wa_translations";
-    const note = typeof value.note === "string" ? value.note : "";
-    const sections = translation
-      ? [
-          typeof value.translation === "string" || typeof value.result === "string"
-            ? { title: "译文", markdown: String(value.translation ?? value.result) }
-            : undefined,
-          typeof value.explanation === "string"
-            ? { title: "释义", markdown: value.explanation }
-            : undefined,
-        ].filter((item): item is { title: string; markdown: string } => item !== undefined)
-      : note
-        ? [{ title: "注释", markdown: note }]
-        : [];
-    const sources = Array.isArray(value.sources)
-      ? value.sources
-          .flatMap((item) => {
-            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-            const url = String((item as Record<string, unknown>).url ?? "");
-            if (!/^https?:\/\//iu.test(url)) return [];
-            return [
-              {
-                ...(typeof (item as Record<string, unknown>).title === "string"
-                  ? { title: String((item as Record<string, unknown>).title).slice(0, 200) }
-                  : {}),
-                url,
-              },
-            ];
-          })
-          .slice(0, 5)
-      : [];
-    const content =
-      sections.length || sources.length
-        ? {
-            ...(sections.length ? { sections } : {}),
-            ...(sources.length ? { sources } : {}),
-          }
-        : undefined;
-    const start = typeof value.startHint === "number" ? value.startHint : value.start;
-    const end = typeof value.endHint === "number" ? value.endHint : value.end;
-    const anchor = {
-      exact,
-      prefix: String(value.before ?? value.prefix ?? "").slice(-512),
-      suffix: String(value.after ?? value.suffix ?? "").slice(0, 512),
-      ...(typeof start === "number" && Number.isSafeInteger(start) && start >= 0
-        ? { startHint: start }
-        : {}),
-      ...(typeof end === "number" && Number.isSafeInteger(end) && end > 0 ? { endHint: end } : {}),
-    };
-    const id = await stableLegacyAnnotationId(source, legacyId, index);
-    result.push(
-      PageAnnotationRecordSchema.parse({
-        schemaVersion: 3,
-        id,
-        pageKey: legacyPageKey(value.url ?? value.pageKey, origin),
-        target: { kind: "text", anchor },
-        presentation: {
-          style: translation || note ? "note" : "highlight",
-          color:
-            value.color === "green" || value.color === "blue" || value.color === "pink"
-              ? value.color
-              : value.color === "yellow"
-                ? "yellow"
-                : "auto",
-        },
-        ...(content === undefined ? {} : { content }),
-        purpose: translation
-          ? value.kind === "explanation"
-            ? "explanation"
-            : "translation"
-          : note
-            ? "note"
-            : "highlight",
-        revision: 1,
-        createdAt,
-        updatedAt,
-        provenance: { source: "legacy", importedFrom: source, importedId: legacyId },
-        tombstone: false,
-      }),
-    );
+): PageAnnotationRecord[] {
+  if (
+    !data.annotationsV3 ||
+    typeof data.annotationsV3 !== "object" ||
+    Array.isArray(data.annotationsV3)
+  ) {
+    throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
   }
-  return result;
-}
-
-async function activeAnnotationsForSite(
-  data: Record<string, unknown>,
-  origin: string,
-): Promise<PageAnnotationRecord[]> {
-  if (data.annotationsV3 !== undefined) {
-    if (
-      !data.annotationsV3 ||
-      typeof data.annotationsV3 !== "object" ||
-      Array.isArray(data.annotationsV3)
-    ) {
-      throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
-    }
-    const input = data.annotationsV3 as { schemaVersion?: unknown; annotations?: unknown };
-    if (input.schemaVersion !== 3 || !Array.isArray(input.annotations)) {
-      throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
-    }
-    return input.annotations
-      .map((annotation) => PageAnnotationRecordSchema.parse(annotation))
-      .filter((annotation) => !annotation.tombstone)
-      .filter((annotation) => originOf(annotation.pageKey) === origin);
+  const input = data.annotationsV3 as { schemaVersion?: unknown; annotations?: unknown };
+  if (input.schemaVersion !== 3 || !Array.isArray(input.annotations)) {
+    throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
   }
-  return convertLegacySiteAnnotations(data, origin);
+  return input.annotations
+    .map((annotation) => PageAnnotationRecordSchema.parse(annotation))
+    .filter((annotation) => !annotation.tombstone)
+    .filter((annotation) => originOf(annotation.pageKey) === origin);
 }
 
 function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
@@ -738,7 +576,6 @@ export async function restoreExtensionArchiveSideEffects(
 }
 
 function agentStorageCatalogForArchive(validated: ValidatedExtensionArchive): unknown {
-  if (validated.agentStorage !== undefined) return validated.agentStorage;
   const globalStore = plainRecord(validated.globals.globalStore);
   return globalStore?.agentStorageCatalog;
 }
@@ -974,8 +811,7 @@ export async function createExtensionArchive(
         .filter((annotation) => originOf(annotation.pageKey) === origin),
       artifacts,
     );
-    const allCounts = archiveSiteCounts(siteData as Parameters<typeof archiveSiteCounts>[0]);
-    const { translations: _translations, ...counts } = allCounts;
+    const counts = archiveSiteCounts(siteData as Parameters<typeof archiveSiteCounts>[0]);
     const data = await createArchivePart(siteData, chunks, {
       maxBytes: ARCHIVE_HISTORY_MAX_BYTES,
       maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS,
@@ -1091,7 +927,7 @@ async function restoreExtensionArchiveUnlocked(
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
       ? (globalStore as Record<string, unknown>).portableBackup
       : undefined;
-  let agentStorageCatalog = validated.agentStorage;
+  let agentStorageCatalog: unknown;
   if (portable) {
     const restored = PortableBackupSchema.parse(portable);
     const current = await settings.getSnapshot();
@@ -1165,14 +1001,10 @@ async function restoreExtensionArchiveUnlocked(
       await restoreLocalAgentStorageCatalog(database, files);
     }
   }
-  const restoredAnnotations = (
-    await Promise.all(
-      validated.sites.map(async ({ data }) =>
-        activeAnnotationsForSite(data as unknown as Record<string, unknown>, data.origin),
-      ),
-    )
-  ).flat();
-  if (validated.manifest.version >= 2 || restoredAnnotations.length > 0) {
+  const restoredAnnotations = validated.sites.flatMap(({ data }) =>
+    activeAnnotationsForSite(data as unknown as Record<string, unknown>, data.origin),
+  );
+  if (restoredAnnotations.length > 0) {
     await database.transaction(
       "rw",
       database.annotations,

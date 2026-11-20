@@ -76,14 +76,13 @@ export const chromeDriveSource: DriveSource = {
           .object({
             id: z.string().min(1),
             sourceId: z.string().min(1).optional(),
-            version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+            version: z.literal(5),
             createdAt: z.number().int().nonnegative(),
             sites: z.number().int().nonnegative(),
             counts: z
               .object({
                 conversations: z.number().int().nonnegative(),
                 annotations: z.number().int().nonnegative(),
-                translations: z.number().int().nonnegative().optional(),
                 attachments: z.number().int().nonnegative(),
                 tasks: z.number().int().nonnegative(),
               })

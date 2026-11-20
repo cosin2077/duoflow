@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { createRequire } from "node:module";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, describe, expect, it } from "vitest";
-import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
+import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { appendSafeMarkdown } from "../research/safe-markdown";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -12,23 +12,27 @@ const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
     options: { runScripts: string; url: string },
   ) => { window: Window & { eval(source: string): void; close(): void } };
 };
-const source = (await readUpstreamFile()).toString("utf8");
-const marker = source.indexOf("\n  // ---------- I. UI / DOM / CSS ----------");
-if (marker < 0) throw new Error("Upstream Markdown boundary is missing");
-const upstream = new JSDOM("<!doctype html><body></body>", {
-  runScripts: "outside-only",
-  url: "https://example.test/",
-});
-Object.assign(upstream.window, {
-  unsafeWindow: upstream.window,
-  GM_getValue: (_key: string, fallback: unknown) => fallback,
-  GM_listValues: () => [],
-  GM_setValue: () => {},
-  GM_xmlhttpRequest: () => ({ abort() {} }),
-});
-upstream.window.eval(`${source.slice(0, marker)}\nGLOBAL.__render = renderMarkdown;\n})();`);
-const renderUpstream = (upstream.window as unknown as { __render(text: string): string }).__render;
-afterAll(() => upstream.window.close());
+const source = (await tryReadUpstreamFile())?.toString("utf8");
+let upstream: { window: Window & { eval(source: string): void; close(): void } } | undefined;
+let renderUpstream: (text: string) => string = () => "";
+if (source) {
+  const marker = source.indexOf("\n  // ---------- I. UI / DOM / CSS ----------");
+  if (marker < 0) throw new Error("Upstream Markdown boundary is missing");
+  upstream = new JSDOM("<!doctype html><body></body>", {
+    runScripts: "outside-only",
+    url: "https://example.test/",
+  });
+  Object.assign(upstream.window, {
+    unsafeWindow: upstream.window,
+    GM_getValue: (_key: string, fallback: unknown) => fallback,
+    GM_listValues: () => [],
+    GM_setValue: () => {},
+    GM_xmlhttpRequest: () => ({ abort() {} }),
+  });
+  upstream.window.eval(`${source.slice(0, marker)}\nGLOBAL.__render = renderMarkdown;\n})();`);
+  renderUpstream = (upstream.window as unknown as { __render(text: string): string }).__render;
+}
+afterAll(() => upstream?.window.close());
 
 const cases = [
   [
@@ -71,7 +75,7 @@ function structure(html: string) {
     ]),
   };
 }
-describe("committed upstream Markdown behavior", () => {
+describe.skipIf(!source)("committed upstream Markdown behavior", () => {
   it.each(cases)("matches %s across Main, Inline and reading cards", (_name, text) => {
     const expected = structure(renderUpstream(text));
     const chat = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);

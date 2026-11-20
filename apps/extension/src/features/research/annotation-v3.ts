@@ -1,7 +1,6 @@
 import {
   ANNOTATION_SCHEMA_VERSION,
   AnnotationIdSchema,
-  convertLegacyAnnotationRecord,
   createId,
   domainError,
   type PageAnnotationChange,
@@ -255,8 +254,6 @@ function commitResult(
 }
 
 export class PageAnnotationRepository {
-  private readonly importedPages = new Set<string>();
-
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly now: () => number = Date.now,
@@ -271,7 +268,6 @@ export class PageAnnotationRepository {
     includeTombstones?: boolean;
   }): Promise<{ items: PageAnnotationRecord[]; nextCursor: string | null }> {
     const pageKey = normalizePageKey(input.pageUrl);
-    await this.importLegacyPage(pageKey);
     const limit = Math.min(100, Math.max(1, input.limit ?? 50));
     const records = (await this.database.pageAnnotations.where("pageKey").equals(pageKey).toArray())
       .map((record) => PageAnnotationRecordSchema.parse(record))
@@ -317,12 +313,6 @@ export class PageAnnotationRepository {
 
   async listSite(pageUrl: string): Promise<PageAnnotationRecord[]> {
     const origin = new URL(normalizePageKey(pageUrl)).origin;
-    const legacyPages = new Set(
-      (await this.database.annotations.toArray())
-        .filter((record) => originOfPageKey(record.pageKey) === origin)
-        .map((record) => record.pageKey),
-    );
-    for (const key of legacyPages) await this.importLegacyPage(key);
     return (await this.database.pageAnnotations.toArray())
       .map((record) => PageAnnotationRecordSchema.parse(record))
       .filter((record) => !record.tombstone && originOfPageKey(record.pageKey) === origin)
@@ -330,7 +320,6 @@ export class PageAnnotationRepository {
   }
 
   async get(id: string, pageUrl?: string): Promise<PageAnnotationRecord | undefined> {
-    if (pageUrl !== undefined) await this.importLegacyPage(normalizePageKey(pageUrl));
     const stored = await this.database.pageAnnotations.get(AnnotationIdSchema.parse(id));
     if (!stored) return undefined;
     const record = PageAnnotationRecordSchema.parse(stored);
@@ -349,7 +338,6 @@ export class PageAnnotationRepository {
   ): Promise<{ readyItems: CheckedChange[]; failedItems: AnnotationBatchFailure[] }> {
     const changes = PageAnnotationChangesSchema.parse(changesInput);
     const pageKey = normalizePageKey(context.pageUrl);
-    await this.importLegacyPage(pageKey);
     const timestamp = this.now();
     const readyItems: CheckedChange[] = [];
     const failedItems: AnnotationBatchFailure[] = [];
@@ -407,7 +395,6 @@ export class PageAnnotationRepository {
   }): Promise<AnnotationCommitResult> {
     input.context.signal?.throwIfAborted();
     const pageKey = normalizePageKey(input.context.pageUrl);
-    await this.importLegacyPage(pageKey);
     const existing = await this.database.annotationOperations
       .where("requestKey")
       .equals(input.requestKey)
@@ -644,31 +631,6 @@ export class PageAnnotationRepository {
     if (bytesOf(originRecords) + bytesOf([...originOperations, operation]) > MAX_ORIGIN_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "Origin annotation storage exceeds 10 MiB");
     }
-  }
-
-  private async importLegacyPage(pageKey: string): Promise<void> {
-    if (this.importedPages.has(pageKey)) return;
-    const legacy = await this.database.annotations.where("pageKey").equals(pageKey).toArray();
-    if (legacy.length > 0) {
-      await this.database.transaction(
-        "rw",
-        this.database.annotations,
-        this.database.pageAnnotations,
-        async () => {
-          const existing = new Set(
-            (await this.database.pageAnnotations.bulkGet(legacy.map((record) => record.id)))
-              .filter((record): record is PageAnnotationRecord => record !== undefined)
-              .map((record) => record.id),
-          );
-          const missing = legacy
-            .filter((record) => !existing.has(record.id))
-            .map(convertLegacyAnnotationRecord);
-          if (missing.length > 0) await this.database.pageAnnotations.bulkPut(missing);
-          await this.database.annotations.bulkDelete(legacy.map((record) => record.id));
-        },
-      );
-    }
-    this.importedPages.add(pageKey);
   }
 
   private async trimOperations(
