@@ -1,50 +1,85 @@
 ::highlight(web-assist-yellow) {
   color: inherit;
-  background: oklch(88% 0.16 92 / 0.72);
+  background: oklch(86% 0.16 92 / 0.36);
 }
 
 ::highlight(web-assist-pink) {
   color: inherit;
-  background: oklch(86% 0.09 354 / 0.68);
+  background: oklch(84% 0.11 354 / 0.34);
 }
 
 ::highlight(web-assist-red) {
   color: inherit;
-  background: oklch(78% 0.14 25 / 0.58);
+  background: oklch(76% 0.14 25 / 0.32);
 }
 
 ::highlight(web-assist-blue) {
   color: inherit;
-  background: oklch(78% 0.11 245 / 0.55);
+  background: oklch(78% 0.12 245 / 0.32);
 }
 
 ::highlight(web-assist-green) {
   color: inherit;
-  background: oklch(80% 0.13 150 / 0.55);
+  background: oklch(80% 0.14 150 / 0.32);
 }
 
 mark[data-web-assist-highlight] {
   color: inherit;
+  border-radius: 2px;
+  box-decoration-break: clone;
 }
 
 mark[data-web-assist-highlight="yellow"] {
-  background: oklch(88% 0.16 92 / 0.72);
+  background: oklch(86% 0.16 92 / 0.36);
 }
 
 mark[data-web-assist-highlight="pink"] {
-  background: oklch(86% 0.09 354 / 0.68);
+  background: oklch(84% 0.11 354 / 0.34);
 }
 
 mark[data-web-assist-highlight="red"] {
-  background: oklch(78% 0.14 25 / 0.58);
+  background: oklch(76% 0.14 25 / 0.32);
 }
 
 mark[data-web-assist-highlight="blue"] {
-  background: oklch(78% 0.11 245 / 0.55);
+  background: oklch(78% 0.12 245 / 0.32);
 }
 
 mark[data-web-assist-highlight="green"] {
-  background: oklch(80% 0.13 150 / 0.55);
+  background: oklch(80% 0.14 150 / 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  ::highlight(web-assist-yellow) {
+    background: oklch(78% 0.15 92 / 0.28);
+  }
+  ::highlight(web-assist-pink) {
+    background: oklch(76% 0.12 354 / 0.28);
+  }
+  ::highlight(web-assist-red) {
+    background: oklch(70% 0.14 25 / 0.28);
+  }
+  ::highlight(web-assist-blue) {
+    background: oklch(72% 0.12 245 / 0.28);
+  }
+  ::highlight(web-assist-green) {
+    background: oklch(74% 0.14 150 / 0.28);
+  }
+  mark[data-web-assist-highlight="yellow"] {
+    background: oklch(78% 0.15 92 / 0.28);
+  }
+  mark[data-web-assist-highlight="pink"] {
+    background: oklch(76% 0.12 354 / 0.28);
+  }
+  mark[data-web-assist-highlight="red"] {
+    background: oklch(70% 0.14 25 / 0.28);
+  }
+  mark[data-web-assist-highlight="blue"] {
+    background: oklch(72% 0.12 245 / 0.28);
+  }
+  mark[data-web-assist-highlight="green"] {
+    background: oklch(74% 0.14 150 / 0.28);
+  }
 }
 
 .wa-table-scroll {

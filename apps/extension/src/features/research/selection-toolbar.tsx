@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { stickyTopHeaderClearance } from "./research-card";
 import { fitSelectionBar } from "./selection-bar-placement";
 import { translationActionLabel } from "./selection-language";
 
@@ -186,7 +187,11 @@ export function SelectionBar({
       ? fitSelectionBar(
           position,
           selectionRect,
-          { width: view.innerWidth, height: view.innerHeight },
+          {
+            width: view.innerWidth,
+            height: view.innerHeight,
+            topInset: stickyTopHeaderClearance(view.document),
+          },
           barSize,
         )
       : undefined;
@@ -235,7 +240,13 @@ export function SelectionBar({
         event.preventDefault();
         (buttons[next] as HTMLButtonElement | undefined)?.focus({ preventScroll: true });
       }}
-      onPointerDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        // Keep the live host selection intact across toolbar gaps/padding; only allow selecting
+        // text inside the speech preview span itself.
+        if (!(event.target as Element | null)?.closest(".wa-selection-speech-text")) {
+          event.preventDefault();
+        }
+      }}
     >
       {children}
     </div>

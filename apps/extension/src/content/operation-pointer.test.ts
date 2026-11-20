@@ -825,4 +825,27 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.dispose();
     }
   });
+
+  it("hides immediately instead of flashing Agent 待机 when explicitly cleared (#22b)", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      pointer.initialize();
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 模型正在生成回复",
+        active: true,
+        canPause: true,
+        surface: "inline",
+      });
+      pointer.setAgentActivity({
+        phase: "idle",
+        label: "Agent · 待机",
+        active: false,
+        canPause: false,
+      });
+      expect(pointer.root.style.opacity).toBe("0");
+    } finally {
+      pointer.dispose();
+    }
+  });
 });

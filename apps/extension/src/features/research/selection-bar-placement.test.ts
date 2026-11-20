@@ -94,4 +94,16 @@ describe("selection toolbar placement", () => {
     expect(fit.x).toBeGreaterThanOrEqual(SELECTION_BAR_EDGE_GAP);
     expect(fit.x + bar.width).toBeLessThanOrEqual(small.width - SELECTION_BAR_EDGE_GAP);
   });
+
+  it("flips below a sticky top header when topInset leaves no room above the selection (#24)", () => {
+    const fit = fitSelectionBar(
+      { x: 200, y: 62, placement: "top" },
+      { left: 200, top: 70, bottom: 92, width: 180, lineHeight: 22 },
+      { width: 1200, height: 800, topInset: 56 },
+      bar,
+    );
+
+    expect(fit.placement).toBe("bottom");
+    expect(topEdge(fit, bar.height)).toBeGreaterThanOrEqual(92);
+  });
 });

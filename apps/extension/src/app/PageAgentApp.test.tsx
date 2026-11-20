@@ -5616,3 +5616,133 @@ it("shows one contained handoff status when the side panel owns page typing", as
   expect(screen.getAllByRole("status")).toEqual([card]);
   expect(within(card).getByRole("button", { name: "在页面输入" })).toBeInTheDocument();
 });
+
+it("sends explain kind for Chinese selections and enforces single active reading card (#13, #21)", async () => {
+  const article = document.createElement("p");
+  article.textContent = "这是一段需要解释的中文术语";
+  document.body.append(article);
+  const research = researchSource({
+    complete: vi.fn(async () => ({
+      kind: "explanation" as const,
+      explanation: "中文术语的释义内容。",
+      text: "释义：中文术语的释义内容。",
+      model: "translation-model",
+    })),
+  });
+  const user = userEvent.setup();
+  try {
+    render(<PageAgentApp researchSource={research} />);
+    const select = () => {
+      const text = article.firstChild;
+      if (!(text instanceof Text)) throw new Error("fixture");
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      fireEvent.pointerUp(document);
+    };
+
+    // First open InlineAgentCard on the selection.
+    select();
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
+    expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toBeInTheDocument();
+
+    // Now re-select and click 解释: must close InlineAgentCard and send kind="explain".
+    select();
+    await user.click(await screen.findByRole("button", { name: "解释" }));
+    expect(await screen.findByRole("dialog", { name: "解释" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument();
+    expect(research.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "explain",
+        text: "这是一段需要解释的中文术语",
+      }),
+    );
+    expect(research.createResearchAnchor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "explanation",
+      }),
+    );
+  } finally {
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  }
+});
+
+it("arbitrates overlapping V3 and Research anchors into one card with a unified candidate switcher (#2, #3)", async () => {
+  const { PageAnnotationRenderer } = await import("../features/research/annotation-renderer");
+  const { PageAnnotationRecordSchema } = await import("@web-assist/contracts");
+  const article = document.createElement("p");
+  article.textContent = "Alpha shared overlap text Omega";
+  document.body.append(article);
+  const translationAnchor = ResearchAnchorRecordSchema.parse({
+    id: createId("research"),
+    kind: "translation",
+    pageKey: location.href,
+    anchor: { exact: "shared overlap", prefix: "Alpha ", suffix: " text Omega", start: 6, end: 20 },
+    content: "共享重叠译文",
+    translation: "共享重叠译文",
+    model: "translation-model",
+    targetLanguage: "zh-CN",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const v3Record = PageAnnotationRecordSchema.parse({
+    schemaVersion: 3,
+    id: createId("annotation"),
+    pageKey: location.href,
+    target: {
+      kind: "text",
+      anchor: { exact: "Alpha shared overlap text", prefix: "", suffix: " Omega", startHint: 0 },
+    },
+    presentation: { style: "note", color: "yellow" },
+    purpose: "note",
+    content: { sections: [{ title: "注释", markdown: "重叠笔记" }] },
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    provenance: { source: "user" },
+    tombstone: false,
+  });
+  const research = researchSource({
+    listResearchAnchors: vi.fn(async () => [translationAnchor]),
+    listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [translationAnchor] })),
+  });
+  const v3Renderer = new PageAnnotationRenderer(undefined, document, false);
+  const user = userEvent.setup();
+  try {
+    v3Renderer.render([v3Record], document.body);
+    render(<PageAgentApp researchSource={research} />);
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
+    );
+
+    const researchMark = document.querySelector<HTMLElement>("mark[data-web-assist-research]");
+    expect(researchMark).not.toBeNull();
+    researchMark?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    // Smaller-span translation opens FIRST with a unified switcher showing BOTH items; V3 card stays hidden.
+    const translationDialog = await screen.findByRole("dialog", { name: "翻译" });
+    expect(translationDialog).toBeInTheDocument();
+    const v3Card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    expect(v3Card === null || v3Card.hidden).toBe(true);
+    const switcher = within(translationDialog).getByRole("group", { name: "重叠标注目标" });
+    const pills = within(switcher).getAllByRole("button");
+    expect(pills).toHaveLength(2);
+
+    // Click the V3 pill to switch cleanly to the V3 annotation card while closing TranslationCard.
+    const v3Pill = pills.find((btn) => btn.textContent?.includes("注释"));
+    if (!v3Pill) throw new Error("V3 overlap candidate pill missing");
+    await user.click(v3Pill);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument(),
+    );
+    const openedV3Card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    expect(openedV3Card?.hidden).toBe(false);
+    expect(openedV3Card?.shadowRoot?.textContent).toContain("重叠笔记");
+  } finally {
+    v3Renderer.dispose();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  }
+});

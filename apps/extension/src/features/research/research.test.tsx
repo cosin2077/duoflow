@@ -19,6 +19,7 @@ import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { deepActiveElement, getFocusableElements } from "../../platform/ui/ui-root";
 import type { ArtifactSource } from "../artifacts/source";
+import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { createMemoryConversationDraftSource } from "../chat/draft-source";
 import type { SearchProvider } from "../search/provider";
@@ -2748,5 +2749,98 @@ describe("SelectionToolbar", () => {
 
     expect(await screen.findByText("批注保存失败，请重新选择文本后重试")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+  });
+
+  it("exposes copy and speech controls on TranslationCard header (#14)", () => {
+    const toggle = vi.fn();
+    const stop = vi.fn();
+    render(
+      <TranslationCard
+        kind="translation"
+        selectedText="Hello world"
+        result="你好，世界"
+        position={{ x: 100, y: 120, placement: "bottom", alignment: "left" }}
+        speechPlayback={{
+          state: undefined,
+          toggle,
+          stop,
+        }}
+        onPromote={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "复制翻译" })).toBeInTheDocument();
+    const speak = screen.getByRole("button", { name: "朗读翻译" });
+    fireEvent.click(speak);
+    expect(toggle).toHaveBeenCalledWith("translation-card", "你好，世界");
+  });
+
+  it("keeps InlineAgentCard non-modal so sibling controls remain interactive and widens leftward on bottom-left resize (#15, #21)", () => {
+    const onSizeChange = vi.fn();
+    const onPositionChange = vi.fn();
+    render(
+      <div>
+        <button type="button">页面浮球</button>
+        <DraftInlineAgentCard
+          mode="question"
+          selectedText="目标文本"
+          position={{ x: 240, y: 120, placement: "bottom", alignment: "left" }}
+          onAsk={() => undefined}
+          onPromote={() => undefined}
+          onSizeChange={onSizeChange}
+          onPositionChange={onPositionChange}
+          onClose={() => undefined}
+        />
+      </div>,
+    );
+
+    const fab = screen.getByRole("button", { name: "页面浮球" });
+    const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
+    expect(dialog).not.toHaveAttribute("aria-modal");
+    expect(Boolean(fab.inert)).toBe(false);
+    expect(fab.hasAttribute("inert")).toBe(false);
+
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(new DOMRect(240, 120, 340, 300));
+    const grip = screen.getByRole("button", { name: "调整 Inline Agent 大小" });
+    fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 240, clientY: 420 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 180, clientY: 460 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 180, clientY: 460 });
+
+    expect(onSizeChange).toHaveBeenCalledWith({ width: 400, height: 340 });
+    expect(onPositionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 180, y: 120, placement: "bottom", alignment: "left" }),
+    );
+
+    // Non-modal card must not hijack Shift+Tab when focus is outside on the host page.
+    fab.focus();
+    const shiftTab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(fab);
+  });
+
+  it("shows a descriptive speech error with a dismiss button (#23)", () => {
+    const onStop = vi.fn();
+    render(
+      <SpeechPlaybackButtons
+        idleLabel="重试朗读"
+        phase="error"
+        errorMessage="朗读失败，请重试（未检测到可用浏览器语音）"
+        onToggle={vi.fn()}
+        onStop={onStop}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "朗读失败，请重试（未检测到可用浏览器语音）",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关闭朗读提示" }));
+    expect(onStop).toHaveBeenCalledOnce();
   });
 });

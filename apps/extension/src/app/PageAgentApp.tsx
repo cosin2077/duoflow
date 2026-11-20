@@ -137,6 +137,18 @@ import {
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
+import {
+  type CollectOverlapDetail,
+  isOverlapClickHandled,
+  markOverlapClickHandled,
+  mergeOverlapCandidates,
+  type OpenOverlapDetail,
+  type OverlapCandidate,
+  WEB_ASSIST_COLLECT_OVERLAP_EVENT,
+  WEB_ASSIST_DISMISS_V3_CARD_EVENT,
+  WEB_ASSIST_OPEN_OVERLAP_EVENT,
+  WEB_ASSIST_V3_CARD_OPENED_EVENT,
+} from "../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { isChineseSelection } from "../features/research/selection-language";
@@ -281,11 +293,13 @@ async function createAnnotationsForSelection(
   input: {
     pageUrl: string;
     range: Range;
+    segments?: readonly TextQuoteAnchor[];
     color: Parameters<ResearchSource["createAnnotation"]>[0]["color"];
     note?: string;
   },
 ): Promise<AnnotationRecord[]> {
-  const items = createTextQuoteSegments(input.range).map((anchor) => ({
+  const anchors = input.segments?.length ? input.segments : createTextQuoteSegments(input.range);
+  const items = anchors.map((anchor) => ({
     anchor,
     color: input.color,
     ...(input.note === undefined ? {} : { note: input.note }),
@@ -356,6 +370,7 @@ function createQueueActionHandlers(
 interface SelectionState {
   range: Range;
   anchor: TextQuoteAnchor;
+  segments?: TextQuoteAnchor[];
   text: string;
   position: ResearchPopoverPosition;
   toolbarPosition: ResearchPopoverPosition;
@@ -883,14 +898,6 @@ export function PageAgentApp({
     start: ttsSource,
   });
   const { state: speechState, stop: stopSpeech } = speechPlayback;
-  useLayoutEffect(() => {
-    if (
-      speechState &&
-      speechState.id !== "selection" &&
-      (!open || (uiMode !== "full" && !expandedForApproval))
-    )
-      stopSpeech();
-  }, [expandedForApproval, open, speechState, stopSpeech, uiMode]);
   useEffect(() => {
     if (speechState?.id !== "selection") setSpokenSelection(undefined);
   }, [speechState]);
@@ -1008,11 +1015,16 @@ export function PageAgentApp({
     AnnotationRecord[]
   >([]);
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
+  const [overlapCandidates, setOverlapCandidates] = useState<OverlapCandidate[]>([]);
   const inlineViewVersion = useRef(0);
   const inlineStarts = useRef(new Set<ConversationId>());
+  const dismissV3AnnotationCard = useCallback(() => {
+    document.dispatchEvent(new CustomEvent(WEB_ASSIST_DISMISS_V3_CARD_EVENT));
+  }, []);
   const closeInlineAgent = useCallback(() => {
     inlineViewVersion.current += 1;
     setInlineAgent(undefined);
+    setOverlapCandidates([]);
   }, []);
   const dismissSelectionToolbar = useCallback(() => {
     selectionRef.current = undefined;
@@ -1033,7 +1045,45 @@ export function PageAgentApp({
   const closeTranslationCard = useCallback(() => {
     visibleTranslationTask.current = undefined;
     setTranslationCard(undefined);
+    setOverlapCandidates([]);
   }, []);
+  const dismissOtherReadingCards = useCallback(
+    (
+      keep: "translation" | "inline" | "annotation" | "none",
+      options?: { preserveOverlap?: boolean; dismissV3?: boolean },
+    ) => {
+      if (options?.dismissV3 !== false) dismissV3AnnotationCard();
+      if (keep !== "translation") {
+        visibleTranslationTask.current = undefined;
+        setTranslationCard(undefined);
+      }
+      if (keep !== "inline") {
+        inlineViewVersion.current += 1;
+        setInlineAgent(undefined);
+      }
+      if (keep !== "annotation") {
+        annotationOperationMarker.current?.clear();
+        annotationOperationMarker.current = undefined;
+        setEditingAnnotation(false);
+        setEditingAnnotationSelection(undefined);
+        setEditingPageAnnotation(undefined);
+      }
+      if (!options?.preserveOverlap) setOverlapCandidates([]);
+    },
+    [dismissV3AnnotationCard],
+  );
+  useLayoutEffect(() => {
+    if (!speechState || speechState.id === "selection") return;
+    if (speechState.id === "translation-card") {
+      if (!translationCard) stopSpeech();
+      return;
+    }
+    const spokenByInline =
+      Boolean(inlineAgent) &&
+      (inlineAgent?.session?.messages?.some((message) => message.id === speechState.id) ?? false);
+    if (spokenByInline) return;
+    if (!open || (uiMode !== "full" && !expandedForApproval)) stopSpeech();
+  }, [expandedForApproval, inlineAgent, open, speechState, stopSpeech, translationCard, uiMode]);
   const cancelTranslationTask = useCallback((taskId: number | undefined) => {
     if (taskId === undefined) return;
     translationTaskControllers.current
@@ -1525,11 +1575,16 @@ export function PageAgentApp({
     }
   }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode, pageUiState]);
   const highlightRange = useCallback(
-    (range: Range, existingMarker?: ReturnType<typeof beginSelectionOperationMarker>) => {
+    (
+      range: Range,
+      existingMarker?: ReturnType<typeof beginSelectionOperationMarker>,
+      segments?: readonly TextQuoteAnchor[],
+    ) => {
       const operationMarker = existingMarker ?? beginSelectionOperationMarker(range, "highlight");
       void createAnnotationsForSelection(source, {
         pageUrl: location.href,
         range,
+        ...(segments?.length ? { segments } : {}),
         color: shortcuts.highlightColor,
       })
         .then((created) => {
@@ -1548,9 +1603,15 @@ export function PageAgentApp({
       const pageUrl = window.location.href;
       let frozenRange: Range;
       let selectionAnchor: TextQuoteAnchor;
+      let frozenSegments: TextQuoteAnchor[];
       try {
         frozenRange = range.cloneRange();
         selectionAnchor = createTextQuote(frozenRange);
+        try {
+          frozenSegments = createTextQuoteSegments(frozenRange);
+        } catch {
+          frozenSegments = [selectionAnchor];
+        }
       } catch (error: unknown) {
         pushPageToast("error", visibleError(error, "无法定位选中文本"));
         return;
@@ -1562,10 +1623,11 @@ export function PageAgentApp({
           : { left: 0, top: 0, bottom: 0, width: 0 };
       const frozenSelection: SelectionState =
         previousSelection && sameSelectionAnchor(previousSelection.anchor, selectionAnchor)
-          ? { ...previousSelection, range: frozenRange }
+          ? { ...previousSelection, range: frozenRange, segments: frozenSegments }
           : {
               range: frozenRange,
               anchor: selectionAnchor,
+              segments: frozenSegments,
               text: selectionAnchor.exact,
               position: positionResearchPopover(bounds, window.innerWidth),
               toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
@@ -1598,9 +1660,10 @@ export function PageAgentApp({
           if (action === "highlight") {
             clearSelectionIfCurrent();
             markerHandedOff = true;
-            highlightRange(frozenRange, operationMarker);
+            highlightRange(frozenRange, operationMarker, frozenSegments);
           } else {
             clearSelectionIfCurrent();
+            dismissOtherReadingCards("annotation");
             annotationOperationMarker.current?.clear();
             annotationOperationMarker.current = operationMarker;
             markerHandedOff = true;
@@ -1624,6 +1687,7 @@ export function PageAgentApp({
             (record.purpose === "note" || record.presentation.style === "note"
               ? sections.map((section) => section.markdown).join("\n\n")
               : "");
+          dismissOtherReadingCards("annotation");
           setEditingPageAnnotation({
             record,
             text: record.target.anchor.exact,
@@ -1676,7 +1740,7 @@ export function PageAgentApp({
         if (!markerHandedOff) operationMarker?.clear();
       }
     },
-    [highlightRange, pushPageToast, shortcuts.highlightColor, source],
+    [dismissOtherReadingCards, highlightRange, pushPageToast, shortcuts.highlightColor, source],
   );
   const observeLiveRun = useCallback(
     (run: AgentSessionSnapshot["run"], eventType?: RunEventType) => {
@@ -2507,9 +2571,16 @@ export function PageAgentApp({
             const pendingRecord = persisted;
             publishReadingAidRecord(pendingRecord);
             if (isVisible()) {
+              const refreshedRange = current.anchor
+                ? resolveTextQuote(current.anchor, document.body)
+                : undefined;
               setTranslationCard((active) =>
                 isVisible() && matchesTranslationTarget(active, current, pendingRecord.id)
-                  ? { ...active, researchAnchorId: pendingRecord.id }
+                  ? {
+                      ...active,
+                      researchAnchorId: pendingRecord.id,
+                      ...(refreshedRange ? { range: refreshedRange } : {}),
+                    }
                   : active,
               );
             }
@@ -2593,6 +2664,9 @@ export function PageAgentApp({
           const completedRecord = persisted;
           if (completedRecord) publishReadingAidRecord(completedRecord);
           if (isVisible()) {
+            const refreshedRange = current.anchor
+              ? resolveTextQuote(current.anchor, document.body)
+              : undefined;
             setTranslationCard((active) => {
               if (!isVisible() || !matchesTranslationTarget(active, current, persisted?.id))
                 return active;
@@ -2601,6 +2675,7 @@ export function PageAgentApp({
                 kind: completedKind,
                 mode: "answer" as const,
                 response: text,
+                ...(refreshedRange ? { range: refreshedRange } : {}),
                 ...(readingAid === undefined ? {} : { readingAid }),
                 ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
               };
@@ -2694,11 +2769,12 @@ export function PageAgentApp({
         anchor,
         range: holdSelection.range,
       };
+      dismissOtherReadingCards("translation");
       setTranslationCard(current);
       completeTranslation({ kind: "explain", text: anchor.exact, pageUrl: location.href }, current);
       setSelection(undefined);
     },
-    [completeTranslation, source.completeStreaming],
+    [completeTranslation, dismissOtherReadingCards, source.completeStreaming],
   );
 
   useEffect(() => {
@@ -3646,7 +3722,9 @@ export function PageAgentApp({
       if (matchesShortcut(event, shortcuts.translate)) {
         event.preventDefault();
         event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
+        const explain = isChineseSelection(selection.text);
         const current: TranslationCardState = {
+          kind: explain ? "explanation" : "translation",
           mode: "loading",
           cancelable: source.completeStreaming !== undefined,
           selectedText: selection.text,
@@ -3654,14 +3732,21 @@ export function PageAgentApp({
           anchor: selection.anchor,
           range: selection.range,
         };
+        dismissOtherReadingCards("translation");
         setTranslationCard(current);
         completeTranslation(
-          {
-            kind: "translate",
-            text: selection.text,
-            targetLanguage: "zh-CN",
-            pageUrl: location.href,
-          },
+          explain
+            ? {
+                kind: "explain",
+                text: selection.text,
+                pageUrl: location.href,
+              }
+            : {
+                kind: "translate",
+                text: selection.text,
+                targetLanguage: "zh-CN",
+                pageUrl: location.href,
+              },
           current,
         );
         setSelection(undefined);
@@ -3685,6 +3770,7 @@ export function PageAgentApp({
   }, [
     beginRegionCapture,
     completeTranslation,
+    dismissOtherReadingCards,
     source.completeStreaming,
     handleSelectedAnnotation,
     selection,
@@ -3737,21 +3823,30 @@ export function PageAgentApp({
         return;
       }
       if (type === "web-assist.shell.translate-selection") {
+        const explain = isChineseSelection(selectionText);
         const current: TranslationCardState = {
+          kind: explain ? "explanation" : "translation",
           mode: "loading",
           selectedText: selectionText,
           position,
           ...(anchor === undefined ? {} : { anchor }),
           ...(range === undefined ? {} : { range }),
         };
+        dismissOtherReadingCards("translation");
         setTranslationCard(current);
         completeTranslation(
-          {
-            kind: "translate",
-            text: selectionText,
-            targetLanguage: "zh-CN",
-            pageUrl: location.href,
-          },
+          explain
+            ? {
+                kind: "explain",
+                text: selectionText,
+                pageUrl: location.href,
+              }
+            : {
+                kind: "translate",
+                text: selectionText,
+                targetLanguage: "zh-CN",
+                pageUrl: location.href,
+              },
           current,
         );
         setSelection(undefined);
@@ -3763,6 +3858,7 @@ export function PageAgentApp({
     return subscribeShellCommands(handleShellCommand);
   }, [
     completeTranslation,
+    dismissOtherReadingCards,
     handleSelectedAnnotation,
     openSurface,
     pushPageToast,
@@ -3806,9 +3902,17 @@ export function PageAgentApp({
         )
       : undefined;
   const openResearchAnchor = useCallback(
-    (record: ResearchAnchorRecord, x: number, y: number) => {
+    (
+      record: ResearchAnchorRecord,
+      x: number,
+      y: number,
+      options?: { preserveOverlap?: boolean },
+    ) => {
       const position = { x, y, placement: "bottom" as const, alignment: "left" as const };
       if (record.kind === "translation" || record.kind === "explanation") {
+        dismissOtherReadingCards("translation", {
+          preserveOverlap: Boolean(options?.preserveOverlap),
+        });
         const taskId = readingAidTasks.current.get(
           readingAidTaskKey(record.pageKey, record.anchor),
         );
@@ -3836,6 +3940,9 @@ export function PageAgentApp({
         pushPageToast("error", "未找到这段 Inline 对话，请重新加载页面后重试");
         return;
       }
+      dismissOtherReadingCards("inline", {
+        preserveOverlap: Boolean(options?.preserveOverlap),
+      });
       inlineViewVersion.current += 1;
       const range = resolveTextQuote(record.anchor, document.body);
       setInlineAgent(
@@ -3853,7 +3960,13 @@ export function PageAgentApp({
         ),
       );
     },
-    [conversations, pushPageToast, bindTranslationTask, source.completeStreaming],
+    [
+      conversations,
+      dismissOtherReadingCards,
+      pushPageToast,
+      bindTranslationTask,
+      source.completeStreaming,
+    ],
   );
   const revealResearchAnchorById = useCallback(
     (id: string): boolean => {
@@ -3889,6 +4002,7 @@ export function PageAgentApp({
           )
         : undefined;
       const openQuestion = () => {
+        dismissOtherReadingCards("inline");
         setInlineAgent({
           mode: "question",
           selectedText: current.text,
@@ -3944,6 +4058,7 @@ export function PageAgentApp({
             return;
           }
           dismissSelectionToolbar();
+          dismissOtherReadingCards("inline");
           setInlineAgent(
             inlineStateFromSnapshot(
               {
@@ -3966,6 +4081,7 @@ export function PageAgentApp({
     [
       browserAgentSource,
       conversations,
+      dismissOtherReadingCards,
       dismissSelectionToolbar,
       pushPageToast,
       researchAnchors,
@@ -4210,7 +4326,120 @@ export function PageAgentApp({
     };
   }, [browserExtensionSource, visibleConversationIds]);
 
+  const collectResearchOverlapCandidates = useCallback(
+    (target: Element | null, clientX?: number, clientY?: number): OverlapCandidate[] => {
+      const byId = new Map<string, OverlapCandidate>();
+      const x = Number(clientX);
+      const y = Number(clientY);
+      const hasPoint = Number.isFinite(x) && Number.isFinite(y);
+      const marks = document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]");
+      for (const mark of marks) {
+        const id = mark.dataset.webAssistResearch;
+        if (!id || byId.has(id)) continue;
+        let matched = Boolean(target && (mark === target || mark.contains(target)));
+        if (!matched) {
+          const rects = [...(mark.getClientRects?.() ?? [])];
+          const boxes = (rects.length > 0 ? rects : [mark.getBoundingClientRect()]).filter(
+            (rect) => rect.width > 0 || rect.height > 0,
+          );
+          if (hasPoint && boxes.length > 0) {
+            matched = boxes.some(
+              (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
+            );
+          } else if (target && target.contains(mark)) {
+            matched = true;
+          }
+        }
+        if (!matched) continue;
+        const record = researchAnchors.find((candidate) => candidate.id === id);
+        if (!record) continue;
+        byId.set(id, {
+          id: record.id,
+          source: "research",
+          kind: record.kind,
+          exact: record.anchor.exact,
+          span: record.anchor.exact.length || Number.MAX_SAFE_INTEGER,
+          start: record.anchor.start ?? 0,
+        });
+      }
+      return [...byId.values()];
+    },
+    [researchAnchors],
+  );
+  const selectOverlapCandidate = useCallback(
+    (
+      candidate: OverlapCandidate,
+      allCandidates: readonly OverlapCandidate[],
+      x: number,
+      y: number,
+    ) => {
+      if (candidate.source === "research") {
+        const record = researchAnchors.find((item) => item.id === candidate.id);
+        if (!record) return;
+        setOverlapCandidates(allCandidates.length > 1 ? [...allCandidates] : []);
+        openResearchAnchor(record, x, y, { preserveOverlap: true });
+        return;
+      }
+      dismissOtherReadingCards("none", { dismissV3: false });
+      const detail: OpenOverlapDetail = {
+        active: candidate,
+        candidates: allCandidates,
+        x,
+        y,
+      };
+      document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+    },
+    [dismissOtherReadingCards, openResearchAnchor, researchAnchors],
+  );
+  const liveOverlapCandidates = useMemo(() => {
+    if (overlapCandidates.length <= 1) return [];
+    const researchIds = new Set<string>(researchAnchors.map((record) => record.id));
+    const filtered = overlapCandidates.filter(
+      (item) => item.source === "v3" || researchIds.has(item.id),
+    );
+    return filtered.length > 1 ? filtered : [];
+  }, [overlapCandidates, researchAnchors]);
+  const openResearchAnchorIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (translationCard?.researchAnchorId) ids.add(translationCard.researchAnchorId);
+    if (visibleInlineAgent?.researchAnchorId) ids.add(visibleInlineAgent.researchAnchorId);
+    return ids;
+  }, [translationCard?.researchAnchorId, visibleInlineAgent?.researchAnchorId]);
+
   useEffect(() => {
+    const onCollectOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as CollectOverlapDetail;
+      const matched = collectResearchOverlapCandidates(
+        detail.target,
+        detail.clientX,
+        detail.clientY,
+      );
+      for (const candidate of matched) {
+        if (
+          !detail.researchCandidates.some(
+            (existing) => existing.source === candidate.source && existing.id === candidate.id,
+          )
+        ) {
+          detail.researchCandidates.push(candidate);
+        }
+      }
+    };
+    const onOpenOverlap = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as OpenOverlapDetail;
+      if (detail.active.source === "research") {
+        const record = researchAnchors.find((item) => item.id === detail.active.id);
+        if (!record) return;
+        setOverlapCandidates(detail.candidates.length > 1 ? [...detail.candidates] : []);
+        openResearchAnchor(record, detail.x, detail.y, { preserveOverlap: true });
+        return;
+      }
+      dismissOtherReadingCards("none", { dismissV3: false });
+    };
+    const onV3CardOpened = () => {
+      dismissOtherReadingCards("none", { dismissV3: false });
+    };
     const onResearchMarkClick = (event: MouseEvent) => {
       // Dragging a new selection across an existing highlight ends with a click whose target is
       // one of its <mark> elements. Treating that as "open the saved anchor" would swallow the
@@ -4222,8 +4451,44 @@ export function PageAgentApp({
           ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")
           : null;
       if (!target) return;
+      if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
       const id = target.dataset.webAssistResearch;
-      if (!id || !revealResearchAnchorById(id)) return;
+      if (!id) return;
+      const clickTarget = event.target instanceof Element ? event.target : target;
+      const researchCandidates = collectResearchOverlapCandidates(
+        clickTarget,
+        event.clientX,
+        event.clientY,
+      );
+      if (!researchCandidates.some((candidate) => candidate.id === id)) {
+        const direct = researchAnchors.find((candidate) => candidate.id === id);
+        if (direct) {
+          researchCandidates.push({
+            id: direct.id,
+            source: "research",
+            kind: direct.kind,
+            exact: direct.anchor.exact,
+            span: direct.anchor.exact.length || Number.MAX_SAFE_INTEGER,
+            start: direct.anchor.start ?? 0,
+          });
+        }
+      }
+      const detail: CollectOverlapDetail = {
+        target: clickTarget,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        v3Candidates: [],
+        researchCandidates,
+      };
+      document.dispatchEvent(new CustomEvent(WEB_ASSIST_COLLECT_OVERLAP_EVENT, { detail }));
+      const merged = mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
+      if (merged.length > 1 && merged[0]) {
+        const bounds = target.getBoundingClientRect();
+        selectOverlapCandidate(merged[0], merged, bounds.left, bounds.bottom + 8);
+        event.preventDefault();
+        return;
+      }
+      if (!revealResearchAnchorById(id)) return;
       event.preventDefault();
     };
     const onResearchAnchorReveal = (event: Event) => {
@@ -4232,13 +4497,26 @@ export function PageAgentApp({
       const detail = event.detail as { id?: unknown; revealed?: unknown };
       if (typeof detail.id === "string") detail.revealed = revealResearchAnchorById(detail.id);
     };
+    document.addEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+    document.addEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+    document.addEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
     document.addEventListener("click", onResearchMarkClick);
     window.addEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
     return () => {
+      document.removeEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+      document.removeEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
+      document.removeEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
       document.removeEventListener("click", onResearchMarkClick);
       window.removeEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
     };
-  }, [revealResearchAnchorById]);
+  }, [
+    collectResearchOverlapCandidates,
+    dismissOtherReadingCards,
+    openResearchAnchor,
+    researchAnchors,
+    revealResearchAnchorById,
+    selectOverlapCandidate,
+  ]);
 
   const runCaptureAction = (
     region: NormalizedCaptureRegion,
@@ -5232,6 +5510,17 @@ export function PageAgentApp({
       ) : null}
       <ResearchAnchorIcons
         records={researchAnchors}
+        openAnchorIds={openResearchAnchorIds}
+        hideIcons={
+          pageViewportWidth < 520 &&
+          Boolean(
+            open ||
+              translationCard ||
+              visibleInlineAgent ||
+              editingAnnotation ||
+              editingPageAnnotation,
+          )
+        }
         onOpen={(record, position) => openResearchAnchor(record, position.x, position.y)}
         onDelete={deleteResearchAnchor}
       />
@@ -5248,22 +5537,35 @@ export function PageAgentApp({
           onHighlight={() => void handleSelectedAnnotation(selection.range, "highlight")}
           onAnnotate={() => void handleSelectedAnnotation(selection.range, "note")}
           onTranslate={() => {
+            const explain = isChineseSelection(selection.text);
             const current: TranslationCardState = {
+              kind: explain ? "explanation" : "translation",
               mode: "loading",
               cancelable: source.completeStreaming !== undefined,
               selectedText: selection.text,
-              position: selection.position,
+              position: {
+                ...selection.position,
+                placement: "bottom",
+                alignment: "left",
+              },
               anchor: selection.anchor,
               range: selection.range,
             };
+            dismissOtherReadingCards("translation");
             setTranslationCard(current);
             completeTranslation(
-              {
-                kind: "translate",
-                text: selection.text,
-                targetLanguage: "zh-CN",
-                pageUrl: location.href,
-              },
+              explain
+                ? {
+                    kind: "explain",
+                    text: selection.text,
+                    pageUrl: location.href,
+                  }
+                : {
+                    kind: "translate",
+                    text: selection.text,
+                    targetLanguage: "zh-CN",
+                    pageUrl: location.href,
+                  },
               current,
             );
             dismissSelectionToolbar();
@@ -5278,9 +5580,13 @@ export function PageAgentApp({
       ) : null}
       {spokenSelection && speechState?.id === "selection" ? (
         <SelectionBar ariaLabel="选区朗读" className="wa-selection-speech" focusPrimary>
+          <span className="wa-selection-speech-text" title={spokenSelection}>
+            {spokenSelection}
+          </span>
           <SpeechPlaybackButtons
             idleLabel="重试朗读"
             phase={speechState.phase}
+            errorMessage={speechState.errorMessage}
             onToggle={() => speechPlayback.toggle("selection", spokenSelection)}
             onStop={stopSpeech}
           />
@@ -5303,6 +5609,9 @@ export function PageAgentApp({
             return createAnnotationsForSelection(source, {
               pageUrl: location.href,
               range: editingAnnotationSelection.range,
+              ...(editingAnnotationSelection.segments?.length
+                ? { segments: editingAnnotationSelection.segments }
+                : {}),
               color,
               ...(note === undefined ? {} : { note }),
             })
@@ -5314,7 +5623,9 @@ export function PageAgentApp({
                 setEditingAnnotation(false);
                 setEditingAnnotationSelection(undefined);
               })
-              .catch(() => pushPageToast("error", "批注保存失败，请重新选择文本后重试"))
+              .catch((error: unknown) =>
+                pushPageToast("error", visibleError(error, "批注保存失败，请重新选择文本后重试")),
+              )
               .finally(() => {
                 annotationOperationMarker.current?.clear();
                 annotationOperationMarker.current = undefined;
@@ -5445,6 +5756,17 @@ export function PageAgentApp({
             );
             closeTranslationCard();
           }}
+          speechPlayback={canReadSelection ? speechPlayback : undefined}
+          overlapCandidates={liveOverlapCandidates}
+          activeOverlapId={translationCard.researchAnchorId}
+          onSelectOverlap={(candidate) =>
+            selectOverlapCandidate(
+              candidate,
+              liveOverlapCandidates,
+              translationCard.position.x,
+              translationCard.position.y,
+            )
+          }
           onClose={closeTranslationCard}
         />
       ) : null}
@@ -5804,6 +6126,17 @@ export function PageAgentApp({
             visibleInlineAgent.session
               ? stoppingRunIds.has(visibleInlineAgent.session.run.id)
               : false
+          }
+          speechPlayback={canReadSelection ? speechPlayback : undefined}
+          overlapCandidates={liveOverlapCandidates}
+          activeOverlapId={visibleInlineAgent.researchAnchorId}
+          onSelectOverlap={(candidate) =>
+            selectOverlapCandidate(
+              candidate,
+              liveOverlapCandidates,
+              visibleInlineAgent.position.x,
+              visibleInlineAgent.position.y,
+            )
           }
           onClose={closeInlineAgent}
         />

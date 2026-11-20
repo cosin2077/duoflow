@@ -12,10 +12,13 @@ import {
 import { createPortal } from "react-dom";
 
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
+import { stickyTopHeaderClearance } from "./research-card";
 import { isChineseSelection } from "./selection-language";
 import { resolveTextQuote } from "./text-quote";
 
-export const RESEARCH_ANCHOR_LAYER_Z_INDEX = 2147483647;
+// Stay above regular page content while yielding to Web Assist's own cards, popovers, and toasts
+// (which sit at 2147483600–2147483647), so anchor icons never cover close buttons or toast actions.
+export const RESEARCH_ANCHOR_LAYER_Z_INDEX = 2147482000;
 
 interface PositionedAnchor {
   record: ResearchAnchorRecord;
@@ -23,7 +26,6 @@ interface PositionedAnchor {
   top: number;
   actionLeft: number;
   actionTop: number;
-  actionWidth: number;
   anchorX: number;
   anchorY: number;
 }
@@ -47,10 +49,14 @@ function labelFor(record: ResearchAnchorRecord): string {
 
 export function ResearchAnchorIcons({
   records,
+  openAnchorIds,
+  hideIcons = false,
   onOpen,
   onDelete,
 }: {
   records: readonly ResearchAnchorRecord[];
+  openAnchorIds?: ReadonlySet<string> | undefined;
+  hideIcons?: boolean | undefined;
   onOpen(record: ResearchAnchorRecord, position: { x: number; y: number }): void;
   onDelete(record: Extract<ResearchAnchorRecord, { kind: "agent" }>): Promise<boolean>;
 }) {
@@ -64,62 +70,124 @@ export function ResearchAnchorIcons({
   const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
   const positions = useMemo<PositionedAnchor[]>(() => {
     void revision;
+    if (hideIcons) return [];
     const next: PositionedAnchor[] = [];
     let previousBottom = 0;
+    const topClearance = stickyTopHeaderClearance(document);
+    const minTop = topClearance + 8;
+    const isVisibleInViewport = (rect: {
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+      width: number;
+      height: number;
+    }) =>
+      (rect.width > 0 || rect.height > 0) &&
+      rect.bottom > topClearance &&
+      rect.top < window.innerHeight &&
+      rect.right > 0 &&
+      rect.left < window.innerWidth;
+    const resolvedTargets: Array<{ record: ResearchAnchorRecord; target: DOMRect }> = [];
     for (const record of records) {
       const range = resolveTextQuote(record.anchor, document.body);
       if (!range) continue;
       let rects: DOMRect[] = [];
       try {
-        rects = [...(range.getClientRects?.() ?? [])].filter(
-          (rect) =>
-            rect.width > 0 &&
-            rect.height > 0 &&
-            rect.bottom > 0 &&
-            rect.top < window.innerHeight &&
-            rect.right > 0 &&
-            rect.left < window.innerWidth,
-        );
+        rects = [...(range.getClientRects?.() ?? [])].filter(isVisibleInViewport);
       } catch {
         rects = [];
       }
       if (rects.length === 0) {
         try {
           const rect = range.getBoundingClientRect?.();
-          if (rect && (rect.width > 0 || rect.height > 0)) rects = [rect];
+          if (rect && isVisibleInViewport(rect)) rects = [rect];
         } catch {
           rects = [];
         }
       }
       const target = rects.at(-1);
+      // Do not pin off-screen anchors to the top-right corner of the viewport.
       if (!target) continue;
-      const top = Math.max(8, target.top, previousBottom ? previousBottom + 6 : 8);
-      const actionWidth = Math.min(224, Math.max(0, window.innerWidth - 82));
+      resolvedTargets.push({ record, target });
+    }
+    // Sort by vertical position ascending before spacing icons so a lower anchor earlier in
+    // `records` cannot push higher visible anchors below the viewport.
+    resolvedTargets.sort((left, right) => left.target.top - right.target.top);
+    for (const { record, target } of resolvedTargets) {
+      const top = Math.max(minTop, target.top, previousBottom ? previousBottom + 6 : minTop);
+      if (top > window.innerHeight - 38) continue;
+      const estimatedWidth = Math.min(240, Math.max(0, window.innerWidth - 16));
       const actionLeft = Math.max(
         8,
         Math.min(
-          target.left + target.width / 2 - actionWidth / 2,
-          window.innerWidth - actionWidth - 8,
+          target.left + target.width / 2 - estimatedWidth / 2,
+          Math.max(8, window.innerWidth - estimatedWidth - 8),
         ),
       );
       const actionTop = Math.max(
-        8,
-        Math.min(target.top >= 42 ? target.top - 36 : target.bottom + 4, window.innerHeight - 38),
+        minTop,
+        Math.min(
+          target.top >= topClearance + 42 ? target.top - 36 : target.bottom + 4,
+          window.innerHeight - 38,
+        ),
       );
       previousBottom = top + 30;
       next.push({
         record,
         left: Math.max(8, window.innerWidth - 38),
-        top: Math.min(top, Math.max(8, window.innerHeight - 38)),
+        top: Math.min(top, Math.max(minTop, window.innerHeight - 38)),
         actionLeft,
         actionTop,
-        actionWidth,
         anchorX: target.left + target.width / 2,
         anchorY: target.bottom,
       });
     }
     return next;
-  }, [records, revision]);
+  }, [hideIcons, records, revision]);
+
+  // Dismiss any active hover bar immediately when its card opens, when the user clicks/drags
+  // outside the anchor toolbar, or when a new text selection begins elsewhere on the page.
+  useEffect(() => {
+    if (activeId && openAnchorIds?.has(activeId)) {
+      setActiveId(undefined);
+      setConfirmationId(undefined);
+      setDeleteErrorId(undefined);
+    }
+  }, [activeId, openAnchorIds]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (deletingId === activeId) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const inControl =
+        target?.closest<HTMLElement>("[data-web-assist-anchor-control]")?.dataset
+          .webAssistAnchorControl === activeId;
+      const inMark =
+        target?.closest<HTMLElement>("mark[data-web-assist-research]")?.dataset
+          .webAssistResearch === activeId;
+      if (inControl || inMark) return;
+      if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = undefined;
+      setConfirmationId(undefined);
+      setDeleteErrorId(undefined);
+      setActiveId(undefined);
+    };
+    const dismissOnSelection = () => {
+      if (confirmationId === activeId || deletingId === activeId) return;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed) {
+        setActiveId(undefined);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("selectionchange", dismissOnSelection);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("selectionchange", dismissOnSelection);
+    };
+  }, [activeId, confirmationId, deletingId]);
 
   useEffect(() => {
     const agentIds = new Set<string>(
@@ -132,7 +200,7 @@ export function ResearchAnchorIcons({
     };
     const handleMouseOver = (event: MouseEvent) => {
       const id = anchorFromTarget(event.target)?.dataset.webAssistResearch;
-      if (!id || !agentIds.has(id)) return;
+      if (!id || !agentIds.has(id) || openAnchorIds?.has(id)) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
       setActiveId(id);
@@ -167,7 +235,7 @@ export function ResearchAnchorIcons({
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
     };
-  }, [confirmationId, deletingId, records]);
+  }, [confirmationId, deletingId, openAnchorIds, records]);
 
   useEffect(() => {
     let frame = 0;
@@ -209,245 +277,256 @@ export function ResearchAnchorIcons({
         overflow: "visible",
       }}
     >
-      {positions.map(
-        ({ record, left, top, actionLeft, actionTop, actionWidth, anchorX, anchorY }) => {
-          const agentRecord = record.kind === "agent" ? record : undefined;
-          const isAgent = agentRecord !== undefined;
-          const active = isAgent && activeId === record.id;
-          const confirming = isAgent && confirmationId === record.id;
-          const deleting = isAgent && deletingId === record.id;
-          const hasDeleteError = isAgent && deleteErrorId === record.id;
-          const activateActions = () => {
-            if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+      {positions.map(({ record, left, top, actionLeft, actionTop, anchorX, anchorY }) => {
+        const agentRecord = record.kind === "agent" ? record : undefined;
+        const isAgent = agentRecord !== undefined;
+        const isCardOpen = openAnchorIds?.has(record.id) ?? false;
+        const active = isAgent && !isCardOpen && activeId === record.id;
+        const confirming = isAgent && confirmationId === record.id;
+        const deleting = isAgent && deletingId === record.id;
+        const hasDeleteError = isAgent && deleteErrorId === record.id;
+        const activateActions = () => {
+          if (isCardOpen) return;
+          if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+          hoverCloseTimer.current = undefined;
+          if (isAgent) setActiveId(record.id);
+        };
+        const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+          if (
+            event.relatedTarget instanceof Node &&
+            event.currentTarget.contains(event.relatedTarget)
+          )
+            return;
+          if (confirming || deleting) return;
+          const control = event.currentTarget;
+          if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+          hoverCloseTimer.current = window.setTimeout(() => {
             hoverCloseTimer.current = undefined;
-            if (isAgent) setActiveId(record.id);
-          };
-          const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-            if (
-              event.relatedTarget instanceof Node &&
-              event.currentTarget.contains(event.relatedTarget)
-            )
-              return;
-            if (confirming || deleting) return;
-            const control = event.currentTarget;
-            if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
-            hoverCloseTimer.current = window.setTimeout(() => {
-              hoverCloseTimer.current = undefined;
-              if (!control.contains(document.activeElement))
-                setActiveId((current) => (current === record.id ? undefined : current));
-            }, HOVER_DISMISS_DELAY_MS);
-          };
-          const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-            if (event.key === "Escape" && confirming && !deleting) {
-              event.preventDefault();
-              setConfirmationId(undefined);
-              setDeleteErrorId(undefined);
-              window.requestAnimationFrame(() => deleteButtons.current.get(record.id)?.focus());
-              return;
-            }
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            const activeButton =
-              event.target instanceof Element
-                ? event.target.closest<HTMLButtonElement>("button")
-                : null;
-            if (!activeButton) return;
-            const buttons = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
-            ].filter((button) => !button.disabled);
-            const index = buttons.indexOf(activeButton);
-            if (index < 0 || buttons.length < 2) return;
+            if (!control.contains(document.activeElement))
+              setActiveId((current) => (current === record.id ? undefined : current));
+          }, HOVER_DISMISS_DELAY_MS);
+        };
+        const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.key === "Escape" && confirming && !deleting) {
             event.preventDefault();
-            const direction = event.key === "ArrowRight" ? 1 : -1;
-            buttons[(index + direction + buttons.length) % buttons.length]?.focus();
-          };
-          const cancelDelete = () => {
             setConfirmationId(undefined);
             setDeleteErrorId(undefined);
-            setActiveId(record.id);
             window.requestAnimationFrame(() => deleteButtons.current.get(record.id)?.focus());
-          };
-          const continueConversation = () => {
-            if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
-            hoverCloseTimer.current = undefined;
-            setActiveId((current) => (current === record.id ? undefined : current));
-            onOpen(record, { x: anchorX, y: anchorY });
-          };
-          const confirmDelete = async () => {
-            if (!agentRecord || deleting) return;
-            setDeletingId(record.id);
-            setDeleteErrorId(undefined);
-            try {
-              const deleted = await onDelete(agentRecord);
-              if (deleted) {
-                setConfirmationId(undefined);
-                setActiveId(undefined);
-              } else {
-                setDeleteErrorId(record.id);
-              }
-            } catch {
+            return;
+          }
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          const activeButton =
+            event.target instanceof Element
+              ? event.target.closest<HTMLButtonElement>("button")
+              : null;
+          if (!activeButton) return;
+          const buttons = [
+            ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
+          ].filter((button) => !button.disabled);
+          const index = buttons.indexOf(activeButton);
+          if (index < 0 || buttons.length < 2) return;
+          event.preventDefault();
+          const direction = event.key === "ArrowRight" ? 1 : -1;
+          buttons[(index + direction + buttons.length) % buttons.length]?.focus();
+        };
+        const cancelDelete = () => {
+          setConfirmationId(undefined);
+          setDeleteErrorId(undefined);
+          setActiveId(record.id);
+          window.requestAnimationFrame(() => deleteButtons.current.get(record.id)?.focus());
+        };
+        const continueConversation = () => {
+          if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+          hoverCloseTimer.current = undefined;
+          setActiveId((current) => (current === record.id ? undefined : current));
+          onOpen(record, { x: anchorX, y: anchorY });
+        };
+        const confirmDelete = async () => {
+          if (!agentRecord || deleting) return;
+          setDeletingId(record.id);
+          setDeleteErrorId(undefined);
+          try {
+            const deleted = await onDelete(agentRecord);
+            if (deleted) {
+              setConfirmationId(undefined);
+              setActiveId(undefined);
+            } else {
               setDeleteErrorId(record.id);
-            } finally {
-              setDeletingId(undefined);
             }
-          };
+          } catch {
+            setDeleteErrorId(record.id);
+          } finally {
+            setDeletingId(undefined);
+          }
+        };
 
-          return (
-            <div
-              key={record.id}
-              role="toolbar"
-              aria-label={`网页锚点操作：${record.anchor.exact.slice(0, 40)}`}
-              aria-orientation="horizontal"
-              data-web-assist-anchor-control={record.id}
-              onMouseEnter={activateActions}
-              onMouseLeave={(event) => {
-                if (event.currentTarget.contains(document.activeElement)) return;
-                if (confirming || deleting) return;
-                const control = event.currentTarget;
-                if (hoverCloseTimer.current !== undefined)
-                  window.clearTimeout(hoverCloseTimer.current);
-                hoverCloseTimer.current = window.setTimeout(() => {
-                  hoverCloseTimer.current = undefined;
-                  if (!control.contains(document.activeElement))
-                    setActiveId((current) => (current === record.id ? undefined : current));
-                }, HOVER_DISMISS_DELAY_MS);
-              }}
-              onFocusCapture={activateActions}
-              onBlurCapture={onBlur}
-              onKeyDownCapture={onKeyDown}
-              style={{
-                position: "fixed",
-                left,
-                top,
-                width: 30,
-                height: 30,
-                zIndex: RESEARCH_ANCHOR_LAYER_Z_INDEX,
-                pointerEvents: active ? "auto" : "none",
-              }}
-            >
-              {active ? (
-                <div
-                  style={{
-                    position: "fixed",
-                    top: actionTop,
-                    left: actionLeft,
-                    width: actionWidth,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "flex-end",
-                    gap: 4,
-                    boxSizing: "border-box",
-                    padding: 4,
-                    border: `1px solid ${anchorPalette.line}`,
-                    borderRadius: 8,
-                    background: anchorPalette.paper,
-                    boxShadow: "0 3px 12px rgba(15,23,42,.16)",
-                    color: anchorPalette.ink,
-                    colorScheme: "light dark",
-                    pointerEvents: "auto",
-                  }}
-                >
-                  {confirming ? (
-                    <div
-                      role="alertdialog"
-                      aria-label="删除 Inline 对话"
-                      style={{
-                        width: "100%",
-                        display: "grid",
-                        gridTemplateColumns: "1fr auto auto",
-                        alignItems: "center",
-                        gap: 4,
-                      }}
-                    >
-                      <span style={{ fontSize: 12 }}>删除这段对话及全部记录？</span>
-                      <button
-                        ref={(element) => {
-                          if (element) confirmButtons.current.set(record.id, element);
-                          else confirmButtons.current.delete(record.id);
-                        }}
-                        type="button"
-                        disabled={deleting}
-                        onClick={() => void confirmDelete()}
-                        style={actionButtonStyle}
-                      >
-                        {deleting ? "正在删除" : "确认删除"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deleting}
-                        onClick={cancelDelete}
-                        style={actionButtonStyle}
-                      >
-                        取消
-                      </button>
-                      {hasDeleteError ? (
-                        <span role="alert" style={{ gridColumn: "1 / -1", fontSize: 12 }}>
-                          删除失败；锚点和会话仍保留，请重试。
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        aria-label={`继续对话：${record.anchor.exact.slice(0, 40)}`}
-                        onClick={continueConversation}
-                        style={actionButtonStyle}
-                      >
-                        <MessageSquareText aria-hidden="true" size={14} />
-                        <span>继续对话</span>
-                      </button>
-                      <button
-                        ref={(element) => {
-                          if (element) deleteButtons.current.set(record.id, element);
-                          else deleteButtons.current.delete(record.id);
-                        }}
-                        type="button"
-                        aria-label={`删除对话：${record.anchor.exact.slice(0, 40)}`}
-                        onClick={() => {
-                          setDeleteErrorId(undefined);
-                          setConfirmationId(record.id);
-                        }}
-                        style={actionButtonStyle}
-                      >
-                        <Trash2 aria-hidden="true" size={14} />
-                        <span>删除对话</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                data-web-assist-anchor-icon={record.id}
-                aria-label={labelFor(record)}
-                data-tip={labelFor(record)}
-                onClick={() => onOpen(record, { x: left, y: top })}
-                onMouseEnter={activateActions}
-                onFocus={activateActions}
+        return (
+          <div
+            key={record.id}
+            role="toolbar"
+            aria-label={`网页锚点操作：${record.anchor.exact.slice(0, 40)}`}
+            aria-orientation="horizontal"
+            data-web-assist-anchor-control={record.id}
+            onMouseEnter={activateActions}
+            onMouseLeave={(event) => {
+              if (event.currentTarget.contains(document.activeElement)) return;
+              if (confirming || deleting) return;
+              const control = event.currentTarget;
+              if (hoverCloseTimer.current !== undefined)
+                window.clearTimeout(hoverCloseTimer.current);
+              hoverCloseTimer.current = window.setTimeout(() => {
+                hoverCloseTimer.current = undefined;
+                if (!control.contains(document.activeElement))
+                  setActiveId((current) => (current === record.id ? undefined : current));
+              }, HOVER_DISMISS_DELAY_MS);
+            }}
+            onFocusCapture={activateActions}
+            onBlurCapture={onBlur}
+            onKeyDownCapture={onKeyDown}
+            style={{
+              position: "fixed",
+              left,
+              top,
+              width: 30,
+              height: 30,
+              zIndex: RESEARCH_ANCHOR_LAYER_Z_INDEX,
+              pointerEvents: active ? "auto" : "none",
+            }}
+          >
+            {active ? (
+              <div
                 style={{
-                  width: 30,
-                  height: 30,
-                  display: "grid",
-                  placeItems: "center",
-                  flex: "0 0 30px",
-                  padding: 0,
+                  position: "fixed",
+                  top: actionTop,
+                  left: Math.max(
+                    8,
+                    Math.min(
+                      actionLeft,
+                      Math.max(8, window.innerWidth - (confirming ? 340 : 240) - 8),
+                    ),
+                  ),
+                  width: "max-content",
+                  maxWidth: "min(340px, calc(100vw - 16px))",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  boxSizing: "border-box",
+                  padding: "4px 6px",
                   border: `1px solid ${anchorPalette.line}`,
                   borderRadius: 8,
                   background: anchorPalette.paper,
+                  boxShadow: "0 4px 14px rgba(15,23,42,.16)",
                   color: anchorPalette.ink,
                   colorScheme: "light dark",
-                  cursor: "pointer",
                   pointerEvents: "auto",
-                  boxSizing: "border-box",
-                  lineHeight: 1,
                 }}
               >
-                {iconFor(record)}
-              </button>
-            </div>
-          );
-        },
-      )}
+                {confirming ? (
+                  <div
+                    role="alertdialog"
+                    aria-label="删除 Inline 对话"
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <span style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+                      删除这段对话及全部记录？
+                    </span>
+                    <button
+                      ref={(element) => {
+                        if (element) confirmButtons.current.set(record.id, element);
+                        else confirmButtons.current.delete(record.id);
+                      }}
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => void confirmDelete()}
+                      style={dangerActionButtonStyle}
+                    >
+                      {deleting ? "正在删除" : "确认删除"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={cancelDelete}
+                      style={secondaryActionButtonStyle}
+                    >
+                      取消
+                    </button>
+                    {hasDeleteError ? (
+                      <span
+                        role="alert"
+                        style={{ flexBasis: "100%", fontSize: 12, color: anchorPalette.danger }}
+                      >
+                        删除失败；锚点和会话仍保留，请重试。
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={`继续对话：${record.anchor.exact.slice(0, 40)}`}
+                      onClick={continueConversation}
+                      style={actionButtonStyle}
+                    >
+                      <MessageSquareText aria-hidden="true" size={14} />
+                      <span>继续对话</span>
+                    </button>
+                    <button
+                      ref={(element) => {
+                        if (element) deleteButtons.current.set(record.id, element);
+                        else deleteButtons.current.delete(record.id);
+                      }}
+                      type="button"
+                      aria-label={`删除对话：${record.anchor.exact.slice(0, 40)}`}
+                      onClick={() => {
+                        setDeleteErrorId(undefined);
+                        setConfirmationId(record.id);
+                      }}
+                      style={actionButtonStyle}
+                    >
+                      <Trash2 aria-hidden="true" size={14} />
+                      <span>删除对话</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              data-web-assist-anchor-icon={record.id}
+              aria-label={labelFor(record)}
+              data-tip={labelFor(record)}
+              onClick={() => onOpen(record, { x: left, y: top })}
+              onMouseEnter={activateActions}
+              onFocus={activateActions}
+              style={{
+                width: 30,
+                height: 30,
+                display: "grid",
+                placeItems: "center",
+                flex: "0 0 30px",
+                padding: 0,
+                border: `1px solid ${anchorPalette.line}`,
+                borderRadius: 8,
+                background: anchorPalette.paper,
+                color: anchorPalette.ink,
+                colorScheme: "light dark",
+                cursor: "pointer",
+                pointerEvents: "auto",
+                boxSizing: "border-box",
+                lineHeight: 1,
+              }}
+            >
+              {iconFor(record)}
+            </button>
+          </div>
+        );
+      })}
     </div>,
     document.body,
   );
@@ -455,8 +534,12 @@ export function ResearchAnchorIcons({
 
 const anchorPalette = {
   paper: "light-dark(#fdfdff, #222534)",
+  muted: "light-dark(#f3f4f8, #2b2f42)",
   ink: "light-dark(#363c51, #dce0ef)",
   line: "light-dark(#dfe2eb, #454a61)",
+  danger: "light-dark(#b91c1c, #fca5a5)",
+  dangerLine: "light-dark(#dc2626, #f87171)",
+  dangerBg: "light-dark(#fef2f2, rgba(239, 68, 68, 0.18))",
 };
 
 const actionButtonStyle = {
@@ -465,7 +548,7 @@ const actionButtonStyle = {
   alignItems: "center",
   justifyContent: "center",
   gap: 4,
-  padding: "3px 7px",
+  padding: "3px 8px",
   border: 0,
   borderRadius: 6,
   background: "transparent",
@@ -473,4 +556,18 @@ const actionButtonStyle = {
   fontSize: 12,
   whiteSpace: "nowrap" as const,
   cursor: "pointer",
+};
+
+const secondaryActionButtonStyle = {
+  ...actionButtonStyle,
+  border: `1px solid ${anchorPalette.line}`,
+  background: anchorPalette.muted,
+};
+
+const dangerActionButtonStyle = {
+  ...actionButtonStyle,
+  border: `1px solid ${anchorPalette.dangerLine}`,
+  background: anchorPalette.dangerBg,
+  color: anchorPalette.danger,
+  fontWeight: 500,
 };
