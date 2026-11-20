@@ -906,7 +906,7 @@ describe("SidePanelChat", () => {
       expect(snippet).toBeVisible();
 
       await user.click(within(drawer).getByRole("button", { name: "会话操作：历史会话标题" }));
-      await user.click(screen.getByRole("menuitem", { name: "管理会话 历史会话标题 的执行轨迹" }));
+      await user.click(screen.getByRole("menuitem", { name: "管理会话" }));
       expect(openSettings).toHaveBeenCalledExactlyOnceWith({
         focus: "trajectory",
         conversationId: saved.conversation.id,

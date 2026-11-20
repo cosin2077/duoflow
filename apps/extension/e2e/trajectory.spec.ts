@@ -266,10 +266,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
     await extension.page.getByRole("button", { name: "工作台" }).click();
     const row = extension.page.locator(".wa-conversation-row").first();
     await row.getByRole("button", { name: /会话操作/ }).click();
-    await extension.page
-      .getByRole("menuitem", { name: /导出会话 .* 的最新请求/ })
-      .first()
-      .click();
+    await extension.page.getByRole("menuitem", { name: "导出会话" }).first().click();
     const path = await completedBackgroundDownload(extension, "-llm-request.json");
     const exported = JSON.parse(await readFile(path, "utf8"));
     expect(exported.body).toEqual(providerServer.modelRequestBodies.at(-1)?.body);
@@ -322,7 +319,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
     const before = await worker.evaluate(async () => (await chrome.downloads.search({})).length);
     await extension.page.getByRole("button", { name: "工作台" }).click();
     await row.getByRole("button", { name: /会话操作/ }).click();
-    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    await extension.page.getByRole("menuitem", { name: "导出会话" }).click();
     await expect(extension.page.locator(".wa-trajectory-menu-status")).toContainText(
       /最新.*(未被保存|缺少)/,
     );
@@ -443,7 +440,7 @@ test("retains actual image bytes in request JSON and deduplicated ZIP assets", a
     await extension.page.getByRole("button", { name: "工作台" }).click();
     const row = extension.page.locator(".wa-conversation-row").first();
     await row.getByRole("button", { name: /会话操作/ }).click();
-    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    await extension.page.getByRole("menuitem", { name: "导出会话" }).click();
     const requestPath = await completedBackgroundDownload(extension, "-llm-request.json");
     const exported = JSON.parse(await readFile(requestPath, "utf8"));
     expect(exported.body).toEqual(providerServer.modelRequestBodies.at(-1)?.body);
@@ -508,7 +505,7 @@ test("captures a failed main request and its terminal reflection before closing 
     await extension.page.getByRole("button", { name: "工作台" }).click();
     const row = extension.page.locator(".wa-conversation-row").first();
     await row.getByRole("button", { name: /会话操作/ }).click();
-    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    await extension.page.getByRole("menuitem", { name: "导出会话" }).click();
     const requestPath = await completedBackgroundDownload(extension, "-llm-request.json");
     expect(JSON.parse(await readFile(requestPath, "utf8")).body).toEqual(
       providerServer.modelRequestBodies.at(-1)?.body,

@@ -2975,14 +2975,10 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
     expect(screen.getByRole("button", { name: "会话操作：表单填写" })).not.toHaveAttribute("title");
-    expect(
-      screen.getByRole("menuitem", { name: "查看会话 表单填写 的最新请求" }),
-    ).not.toHaveAttribute("title");
-    const exportRequest = screen.getByRole("menuitem", {
-      name: "导出会话 表单填写 的最新请求",
-    });
+    expect(screen.getByRole("menuitem", { name: "导出会话" })).not.toHaveAttribute("title");
+    const exportRequest = screen.getByRole("menuitem", { name: "导出会话" });
     expect(exportRequest).not.toHaveAttribute("data-tip");
-    expect(exportRequest).toHaveTextContent("导出会话 表单填写 的最新请求");
+    expect(exportRequest).toHaveTextContent("导出会话");
     await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
     expect(screen.getByRole("button", { name: "保存会话名称" })).toHaveAttribute(
       "data-tip",
