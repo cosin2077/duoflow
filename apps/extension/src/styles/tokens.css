@@ -3918,14 +3918,15 @@ label.wa-attach-button:focus-within {
 }
 .wa-page-toast-progress {
   position: absolute;
-  z-index: -1;
-  inset: 0;
+  z-index: 1;
+  inset: auto 0 0 0;
+  height: 2.5px;
   pointer-events: none;
 }
 .wa-page-toast-progress i {
   display: block;
   height: 100%;
-  background: color-mix(in srgb, var(--wa-toast-tint) 12%, transparent);
+  background: color-mix(in srgb, var(--wa-toast-tint) 60%, transparent);
   transform-origin: left;
   animation: wa-toast-countdown var(--wa-toast-duration) linear var(--wa-toast-elapsed) forwards;
 }
@@ -4638,17 +4639,35 @@ mark.wa-research-text.is-pending {
   height: 12px;
   flex: none;
 }
+.wa-selection-speech-text {
+  max-width: min(14rem, 42vw);
+  padding-inline: var(--wa-xs);
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wa-selection-speech .wa-message-speak {
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 30px;
+  min-height: 30px;
   justify-content: center;
 }
 .wa-speech-error {
   color: var(--wa-error-ink);
   font-size: var(--wa-font-xs);
+  white-space: nowrap;
 }
 .wa-selection-speech .wa-speech-error {
-  margin-inline-end: var(--wa-xs);
+  margin-inline-end: 0;
+}
+.wa-research-card-actions .wa-speech-error {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-speech-dismiss {
+  color: var(--wa-ink-soft);
 }
 .wa-root
   .wa-message-speak:is(
@@ -4699,13 +4718,20 @@ mark.wa-research-text.is-pending {
 .wa-root .wa-annotation-editor > .wa-research-card-header {
   margin: calc(-1 * var(--wa-md)) calc(-1 * var(--wa-md)) 0;
 }
-.wa-annotation-editor > p {
+.wa-annotation-editor > p.wa-annotation-excerpt {
   margin: 0;
   overflow: hidden;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wa-annotation-editor > p[role="alert"] {
+  margin: 0;
+  color: var(--wa-error-ink);
+  font-size: var(--wa-font-xs);
+  line-height: 1.45;
+  white-space: normal;
 }
 .wa-annotation-editor textarea {
   width: 100%;
@@ -4770,33 +4796,81 @@ mark.wa-research-text.is-pending {
 }
 .wa-swatch {
   appearance: none;
+  -webkit-appearance: none;
   width: 1.5rem;
   height: 1.5rem;
-  border: 2px solid transparent;
+  border: 2px solid color-mix(in srgb, var(--wa-ink) 16%, transparent);
   border-radius: var(--wa-radius-round);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.wa-swatch:hover {
+  transform: scale(1.08);
 }
 .wa-swatch:checked {
   border-color: var(--wa-ink);
   box-shadow: var(--wa-shadow-swatch-ring);
 }
+.wa-swatch:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+}
 .wa-swatch-yellow {
-  background: oklch(82% 0.16 92);
+  background: #eab308;
+}
+.wa-swatch-green {
+  background: #22c55e;
+}
+.wa-swatch-blue {
+  background: #38bdf8;
 }
 .wa-swatch-pink {
-  background: oklch(74% 0.13 354);
+  background: #ec4899;
 }
 .wa-swatch-red {
   background: oklch(62% 0.19 25);
 }
-.wa-swatch-blue {
-  background: oklch(60% 0.15 245);
+.wa-overlap-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+  padding: 0.45rem var(--wa-md);
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper);
 }
-.wa-swatch-green {
-  background: oklch(62% 0.15 150);
+.wa-root .wa-overlap-target {
+  max-width: 100%;
+  min-height: 1.65rem;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-2xs);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-root .wa-overlap-target:hover {
+  background: var(--wa-accent-soft);
+}
+.wa-root .wa-overlap-target[aria-pressed="true"] {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+  font-weight: 600;
 }
 .wa-inline-agent {
   display: flex;
-  width: min(20rem, var(--wa-research-width));
+  width: min(26.25rem, var(--wa-research-width));
   min-width: min(20rem, var(--wa-research-width));
   max-width: min(40rem, var(--wa-research-width));
   max-height: min(40rem, var(--wa-research-height));
@@ -4804,6 +4878,9 @@ mark.wa-research-text.is-pending {
   overflow: hidden;
   padding: 0;
   flex-direction: column;
+}
+.wa-inline-agent.is-question {
+  width: min(21.5rem, var(--wa-research-width));
 }
 .wa-inline-agent.is-bottom.is-left,
 .wa-xlate-card.is-bottom.is-left {
@@ -4824,6 +4901,7 @@ mark.wa-research-text.is-pending {
   cursor: move;
 }
 .wa-inline-agent header {
+  flex: none;
   min-height: 2.25rem;
   border-bottom: 1px solid var(--wa-line);
   padding: var(--wa-sm) 0.55rem var(--wa-sm) var(--wa-md);
@@ -4871,6 +4949,7 @@ mark.wa-research-text.is-pending {
   margin-inline: var(--wa-md);
 }
 .wa-inline-selection {
+  flex: none;
   margin: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--wa-accent) 20%, var(--wa-line));
   padding: var(--wa-sm) var(--wa-md);
@@ -4881,6 +4960,7 @@ mark.wa-research-text.is-pending {
   white-space: nowrap;
 }
 .wa-inline-agent form {
+  flex: none;
   position: relative;
   margin-top: auto;
   border-top: 1px solid var(--wa-line);
@@ -4934,11 +5014,22 @@ mark.wa-research-text.is-pending {
   margin: 0;
   white-space: nowrap;
 }
+.wa-inline-agent .wa-inline-more,
 .wa-inline-agent .wa-inline-attach-action,
 .wa-inline-agent .wa-research-mode-toggle,
 .wa-inline-agent .wa-inline-submit {
   min-width: 2rem;
   min-height: 2rem;
+  border-radius: var(--wa-radius-sm);
+}
+.wa-inline-agent .wa-inline-more,
+.wa-inline-agent .wa-inline-attach-action {
+  border: 1px solid transparent;
+}
+.wa-inline-agent .wa-inline-more:hover,
+.wa-inline-agent .wa-inline-attach-action:hover {
+  border-color: var(--wa-line);
+  background: var(--wa-paper-muted);
 }
 .wa-inline-agent .wa-inline-attach-action {
   align-self: center;
@@ -4969,6 +5060,13 @@ mark.wa-research-text.is-pending {
   border: 1px solid var(--wa-accent);
   color: white;
   background: var(--wa-accent);
+}
+.wa-inline-agent .wa-inline-submit:disabled {
+  border-color: var(--wa-line);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 .wa-inline-agent .wa-icon-button {
   position: relative;
@@ -5051,9 +5149,9 @@ mark.wa-research-text.is-pending {
   color: var(--wa-error-ink);
 }
 .wa-inline-messages {
-  flex: 1;
-  min-height: 8rem;
-  max-height: 18rem;
+  flex: 1 1 0;
+  min-height: 4.5rem;
+  max-height: 22rem;
   overflow: hidden;
   border-block: 1px solid var(--wa-line);
   container-type: inline-size;
@@ -5186,10 +5284,13 @@ mark.wa-research-text.is-pending {
   background: transparent;
 }
 .wa-inline-messages .wa-message-scroll {
-  max-height: 18rem;
+  height: 100%;
+  max-height: 22rem;
 }
 .wa-inline-messages .wa-message-scroll-wrap {
-  max-height: 18rem;
+  height: 100%;
+  min-height: 0;
+  max-height: 22rem;
 }
 .wa-annotation-manager,
 .wa-artifact-dialog {
@@ -6365,6 +6466,17 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   background: var(--wa-accent);
   box-shadow: none;
 }
+.wa-root
+  .wa-inline-agent
+  .wa-submit-group:has(> .wa-inline-submit:disabled):not(:has(> .wa-stop-button)) {
+  background: var(--wa-paper-muted);
+  border: 1px solid var(--wa-line);
+}
+.wa-root .wa-inline-agent .wa-submit-group > .wa-inline-submit:disabled:not(.wa-submit-status) {
+  color: var(--wa-ink-soft);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
 .wa-root .wa-inline-agent .wa-submit-group:focus-within {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
@@ -7251,9 +7363,15 @@ summary[data-tip]:focus-visible::after {
   bottom: calc(100% + 4px);
 }
 /* Composer controls sit above the send hint: place their labels upward. */
-.wa-composer :is(button, label, summary)[data-tip]::after {
+.wa-composer :is(button, label, summary)[data-tip]::after,
+.wa-inline-composer-actions :is(button, label, summary)[data-tip]::after {
   top: auto;
   bottom: calc(100% + 4px);
+}
+.wa-inline-composer-actions > :last-child[data-tip]::after {
+  right: 0;
+  left: auto;
+  transform: none;
 }
 /* The Mini HUD composer sits on the bottom edge of the viewport, so a downward tip
    ("展开答案区") would be clipped. Always open its tips upward. */
@@ -7375,7 +7493,7 @@ summary[data-tip]:focus-visible::after {
   opacity: 0.5;
   cursor: not-allowed;
 }
-:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]) {
+:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]:not(.wa-swatch)) {
   appearance: none;
   -webkit-appearance: none;
   display: inline-grid;
@@ -7392,10 +7510,11 @@ summary[data-tip]:focus-visible::after {
   color: var(--wa-on-accent);
   cursor: pointer;
 }
-:is(.wa-root, .wa-settings-view) input[type="radio"] {
+:is(.wa-root, .wa-settings-view) input[type="radio"]:not(.wa-swatch) {
   border-radius: var(--wa-radius-round);
 }
-:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):checked {
+:is(.wa-root, .wa-settings-view)
+  input:is([type="checkbox"], [type="radio"]:not(.wa-swatch)):checked {
   border-color: var(--wa-accent);
   background: var(--wa-accent);
 }
@@ -7407,18 +7526,20 @@ summary[data-tip]:focus-visible::after {
   border-bottom: 2px solid;
   transform: rotate(-45deg) translateY(-1px);
 }
-:is(.wa-root, .wa-settings-view) input[type="radio"]:checked::after {
+:is(.wa-root, .wa-settings-view) input[type="radio"]:not(.wa-swatch):checked::after {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: var(--wa-radius-round);
   background: currentColor;
 }
-:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):focus-visible {
+:is(.wa-root, .wa-settings-view)
+  input:is([type="checkbox"], [type="radio"]:not(.wa-swatch)):focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
 }
-:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):disabled {
+:is(.wa-root, .wa-settings-view)
+  input:is([type="checkbox"], [type="radio"]:not(.wa-swatch)):disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

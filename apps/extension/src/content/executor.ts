@@ -628,7 +628,7 @@ export class ContentPageExecutor {
     this.mouseActivity.dispose();
     this.network.dispose();
     this.researchAnchorRenderer.clear();
-    this.pageAnnotationRenderer.clear();
+    this.pageAnnotationRenderer.dispose();
     this.pageAnnotations.clear();
     this.pendingPageAnnotationReconcile = undefined;
     this.researchAnchors.clear();

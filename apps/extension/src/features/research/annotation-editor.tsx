@@ -6,9 +6,9 @@ import { ResearchCardHeader, useResearchCardPosition } from "./research-card";
 
 const swatches: { color: AnnotationColor; label: string }[] = [
   { color: "yellow", label: "黄色批注" },
-  { color: "pink", label: "粉色批注" },
-  { color: "blue", label: "蓝色批注" },
   { color: "green", label: "绿色批注" },
+  { color: "blue", label: "蓝色批注" },
+  { color: "pink", label: "粉色批注" },
 ];
 
 export function AnnotationEditor({

@@ -220,7 +220,7 @@ test("sidepanel keeps notifications clear of the composer at 320, 360 and 600 in
   }
 });
 
-test("timed notifications paint the whole card and close normally", async ({
+test("timed notifications render a slim bottom progress bar and close normally", async ({
   extension,
   providerServer,
 }, testInfo) => {
@@ -231,9 +231,19 @@ test("timed notifications paint the whole card and close normally", async ({
   const toast = page.locator(".wa-page-toast").filter({ hasText: "背景进度" });
   const fill = toast.locator(".wa-page-toast-progress");
   await expect(fill).toBeVisible();
-  const [card, progress] = await Promise.all([toast.boundingBox(), fill.boundingBox()]);
-  expect(card && progress && progress.width >= card.width - 2).toBe(true);
-  expect(card && progress && progress.height >= card.height - 2).toBe(true);
+  const geometry = await toast.evaluate((cardEl) => {
+    const fillEl = cardEl.querySelector(".wa-page-toast-progress");
+    const card = cardEl.getBoundingClientRect();
+    const progress = fillEl?.getBoundingClientRect();
+    return progress
+      ? {
+          widthOk: progress.width >= card.width - 2,
+          heightOk: progress.height >= 2 && progress.height <= 4,
+          bottomOk: Math.abs(progress.bottom - card.bottom) <= 2,
+        }
+      : null;
+  });
+  expect(geometry).toEqual({ widthOk: true, heightOk: true, bottomOk: true });
   await toast.hover();
   await expect(fill.locator("i")).toHaveCSS("animation-play-state", "paused");
   await page.screenshot({ path: testInfo.outputPath("notification-background.png") });

@@ -1,4 +1,4 @@
-import { LoaderCircle, Pause, Play, Square } from "lucide-react";
+import { LoaderCircle, Pause, Play, Square, X } from "lucide-react";
 import { useRef } from "react";
 import type { SpeechPhase } from "./use-speech-playback";
 
@@ -11,11 +11,13 @@ const playbackButtons = {
 
 export function SpeechPlaybackButtons({
   phase,
+  errorMessage,
   onToggle,
   onStop,
   idleLabel = "朗读这条消息",
 }: {
   phase: SpeechPhase | undefined;
+  errorMessage?: string | undefined;
   onToggle(): void;
   onStop(): void;
   idleLabel?: string;
@@ -54,9 +56,20 @@ export function SpeechPlaybackButtons({
         </button>
       ) : null}
       {phase === "error" ? (
-        <span className="wa-speech-error" role="status">
-          朗读失败，请重试
-        </span>
+        <>
+          <span className="wa-speech-error" role="status">
+            {errorMessage || "朗读失败，请重试"}
+          </span>
+          <button
+            className="wa-message-speak wa-speech-dismiss"
+            type="button"
+            aria-label="关闭朗读提示"
+            data-tip="关闭"
+            onClick={onStop}
+          >
+            <X aria-hidden="true" size={13} />
+          </button>
+        </>
       ) : null}
     </>
   );

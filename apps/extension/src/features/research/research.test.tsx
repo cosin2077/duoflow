@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { PageOverlayApp } from "../../app/PageOverlayApp";
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SearchProvider } from "../search/provider";
 import { AnnotationManager } from "./AnnotationManager";
 import { AnnotationEditor } from "./annotation-editor";
@@ -2127,5 +2128,49 @@ describe("SelectionToolbar", () => {
 
     expect(await screen.findByText("批注保存失败，请重新选择文本后重试")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+  });
+
+  it("exposes copy and speech controls on TranslationCard header (#14)", () => {
+    const toggle = vi.fn();
+    const stop = vi.fn();
+    render(
+      <TranslationCard
+        kind="translation"
+        selectedText="Hello world"
+        result="你好，世界"
+        position={{ x: 100, y: 120, placement: "bottom", alignment: "left" }}
+        speechPlayback={{
+          state: undefined,
+          toggle,
+          stop,
+        }}
+        onPromote={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "复制翻译" })).toBeInTheDocument();
+    const speak = screen.getByRole("button", { name: "朗读翻译" });
+    fireEvent.click(speak);
+    expect(toggle).toHaveBeenCalledWith("translation-card", "你好，世界");
+  });
+
+  it("shows a descriptive speech error with a dismiss button (#23)", () => {
+    const onStop = vi.fn();
+    render(
+      <SpeechPlaybackButtons
+        idleLabel="重试朗读"
+        phase="error"
+        errorMessage="朗读失败，请重试（未检测到可用浏览器语音）"
+        onToggle={vi.fn()}
+        onStop={onStop}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "朗读失败，请重试（未检测到可用浏览器语音）",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关闭朗读提示" }));
+    expect(onStop).toHaveBeenCalledOnce();
   });
 });
