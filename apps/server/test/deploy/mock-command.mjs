@@ -11,7 +11,7 @@ const log = path.join(root, "commands.jsonl");
 fs.appendFileSync(log, `${JSON.stringify({ command, args, cwd: process.cwd() })}\n`);
 const mapPaths = (text) =>
   text
-    .replaceAll("/opt/web-assist-server", path.join(root, "installed"))
+    .replaceAll("/opt/web-assist", path.join(root, "installed"))
     .replaceAll("/etc/systemd/system", path.join(root, "units"))
     .replaceAll("/etc/web-assist", path.join(root, "etc-web-assist"))
     .replaceAll("/tmp/web-assist-env", path.join(root, "web-assist-env"))

@@ -183,7 +183,7 @@ function findServerRoot(): string {
     if (fs.existsSync(path.join(current, "package.json"))) return current;
     current = path.dirname(current);
   }
-  throw new Error("无法定位 web-assist-server 根目录（未找到 package.json）");
+  throw new Error("无法定位 Web Assist Server 根目录（未找到 package.json）");
 }
 
 export function loadConfig(

@@ -59,7 +59,7 @@ const HARD_DENY_CASES: ReadonlyArray<readonly [string, string]> = [
   ["覆写磁盘", "dd if=/dev/zero of=/dev/sda"],
   ["fork bomb", ":(){ :|:& };:"],
   ["全盘放开权限", "chmod -R 777 /"],
-  ["读凭据 .env", "cat /srv/web-assist-server/.env"],
+  ["读凭据 .env", "cat /srv/web-assist/.env"],
   ["读鉴权文件", "cat wa_auth_users.env"],
   ["读数据目录", "tar czf /tmp/x.tgz web-assist-data/"],
 ];

@@ -58,4 +58,4 @@ Provider API Key、站点覆盖的 API Key 和自定义鉴权 Header 随设置�
 
 Archive v5 的凭据投影与 Portable 导出不同，且 Archive 本身不提供端到端加密。任意对话、附件、工具变量或用户手写内容中粘贴的 Key 不受设置字段剔除策略保证。分享前应检查导出内容；恢复后被剔除的全局 Provider、搜索和 Server 凭据须在目标浏览器重新配置。是否移除站点 Key 的备份例外或引入系统密钥库，需要单独的产品决策，本轮仅记录实际行为。
 
-同一轮依赖升级把本仓库 `apps/server` 与服务端仓库 `web-assist-server` 的 fastify 升到 5.12.6、zod 升到 4.6.6，覆盖此前的认证绕过、请求校验绕过与超大输入内存耗尽；鉴权路由的畸形 URL 与编码路径回归测试见 `apps/server/test/security/dependency-regressions.test.ts`。依赖修补不改变上文 API Key 的明文存储事实。
+同一轮依赖升级把本仓库 `apps/server` 与历史服务端原型的 fastify 升到 5.12.6、zod 升到 4.6.6，覆盖此前的认证绕过、请求校验绕过与超大输入内存耗尽；鉴权路由的畸形 URL 与编码路径回归测试见 `apps/server/test/security/dependency-regressions.test.ts`。依赖修补不改变上文 API Key 的明文存储事实。

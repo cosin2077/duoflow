@@ -1,6 +1,14 @@
 import { PRODUCT_NAME } from "@web-assist/brand";
 export type Locale = "zh" | "en";
 
+/**
+ * 站点公开域名与联系邮箱由环境变量注入，源码里不留私有域名/邮箱。
+ * 生成静态站点时（`src/generate.ts`，Node 直跑 TS）读取；缺省用占位值，
+ * 正式发布时用 `WA_SITE_ORIGIN` / `WA_SITE_CONTACT` 覆盖。
+ */
+export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://example.com").replace(/\/+$/u, "");
+export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "hello@example.com";
+
 export function escapeHtml(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {
@@ -71,7 +79,7 @@ export function header(locale: Locale, page = ""): string {
           <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="product-menu" data-menu="product-menu">${en ? "Product" : "产品"}${chevron}</button><div class="nav-panel" id="product-menu" hidden><div class="nav-panel-main"><span class="nav-caption">${en ? "YOUR IN-PAGE AI ASSISTANT" : "页面旁的 AI 助手"}</span>${productLinks.map(([name, target, title, description]) => `<a class="nav-feature" href="${home}#${target}">${icon(name)}<span><strong>${title}</strong><small>${description}</small></span>${arrow}</a>`).join("")}</div><div class="nav-panel-aside"><span class="nav-caption">${en ? "MAKE IT YOURS" : "按你的方式工作"}</span><a href="${home}#control">${en ? "Models & permissions" : "模型与权限"}</a><a href="${home}#workflow">${en ? "First conversation" : "开始第一段对话"}</a><a href="${home}#demo">${en ? "Try the interface" : "体验交互演示"}${arrow}</a></div></div></div>
           <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="resources-menu" data-menu="resources-menu">${en ? "Resources" : "资源"}${chevron}</button><div class="nav-panel nav-resources" id="resources-menu" hidden><span class="nav-caption">${en ? "GET TO KNOW WEB ASSIST" : "了解 WEB ASSIST"}</span><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}${arrow}</a><a href="${home}#faq">${en ? "Common questions" : "常见问题"}${arrow}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}${arrow}</a><a href="/tos/">${en ? "Terms of service" : "服务条款（英文）"}${arrow}</a></div></div>
           <a href="${home}#control">${en ? "Your control" : "自主掌控"}</a>
-          <a href="mailto:swiftmatrixo2@example.test">${en ? "Contact" : "联系我们"}</a>
+          <a href="mailto:${SITE_CONTACT}">${en ? "Contact" : "联系我们"}</a>
           <div class="nav-actions"><a class="language-link" href="${alternative}" lang="${en ? "zh-CN" : "en"}" aria-label="${en ? "切换到中文" : "Switch to English"}">${en ? "中文" : "EN"}</a>
           <a class="button button-small" href="${pathFor(locale, "install")}">${en ? "Get started" : "开始使用"}</a></div>
         </nav>
@@ -86,7 +94,7 @@ export function footer(locale: Locale): string {
     <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>${PRODUCT_NAME}</span></a><p>${en ? "Your AI assistant.<br>Right beside the page." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
     <div class="footer-links"><div><span>${en ? "Explore" : "探索产品"}</span><a href="${home}#product">${en ? "Capabilities" : "产品能力"}</a><a href="${home}#demo">${en ? "Interactive demo" : "交互演示"}</a><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}</a></div>
     <div><span>${en ? "Resources" : "了解更多"}</span><a href="${home}#faq">${en ? "Common questions" : "常见问题"}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}</a><a href="/tos/">${en ? "Terms of service" : "服务条款（英文）"}</a></div>
-    <div><span>${en ? "Say hello" : "联系团队"}</span><a href="mailto:swiftmatrixo2@example.test">${en ? "Get in touch" : "邮件联系"}${arrow}</a><span class="footer-contact">swiftmatrixo2@example.test</span></div></div></div>
+    <div><span>${en ? "Say hello" : "联系团队"}</span><a href="mailto:${SITE_CONTACT}">${en ? "Get in touch" : "邮件联系"}${arrow}</a><span class="footer-contact">${SITE_CONTACT}</span></div></div></div>
     <div class="footer-bottom"><span>© 2026 ${PRODUCT_NAME}</span><span>${en ? "Built for the way you work." : "为你的工作方式而生。"}</span><a href="#top">${en ? "Back to top" : "返回顶部"}<span aria-hidden="true">↑</span></a></div>
   </div></footer>`;
 }
@@ -103,7 +111,7 @@ export interface Page {
 }
 
 export function document(page: Page): string {
-  const origin = "https://wa.example.test";
+  const origin = SITE_ORIGIN;
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
   const language = page.locale === "zh" ? "zh-CN" : "en";

@@ -7,11 +7,11 @@ Wants=network-online.target
 Type=simple
 User=web-assist
 Group=web-assist
-WorkingDirectory=/opt/web-assist-server/source
+WorkingDirectory=/opt/web-assist/source
 LoadCredential=auth-users:/etc/web-assist/wa_auth_users.env
 ExecStartPre=+/usr/bin/test -s /etc/web-assist/wa_auth_users.env
 ExecStartPre=+/bin/sh -c '[ "$(/usr/bin/stat -c "%%u:%%g:%%a" /etc/web-assist/wa_auth_users.env)" = "0:0:600" ]'
-ExecStart=/usr/bin/node /opt/web-assist-server/source/dist/main.js --port 8787 --root /var/lib/web-assist --auth-file %d/auth-users
+ExecStart=/usr/bin/node /opt/web-assist/source/dist/main.js --port 8787 --root /var/lib/web-assist --auth-file %d/auth-users
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=15s

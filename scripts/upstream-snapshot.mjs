@@ -15,6 +15,10 @@ export function upstreamGitPath(descriptor) {
 }
 
 export async function upstreamRepository(root = process.cwd()) {
+  // 本仓库自包含；这里只在显式运行对齐审计（audit:upstream* / Oracle 测试）时，
+  // 按固定提交号读取外部上游 git 仓库。默认仍按历史习惯找相邻目录，可用
+  // WEB_ASSIST_UPSTREAM_REPO 覆盖到任意检出位置。
+  if (process.env.WEB_ASSIST_UPSTREAM_REPO) return path.resolve(process.env.WEB_ASSIST_UPSTREAM_REPO);
   const { stdout } = await exec(
     "git",
     ["rev-parse", "--path-format=absolute", "--git-common-dir"],

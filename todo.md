@@ -45,7 +45,7 @@
   - 旧 `8c89e1a` 的 light-480 send-x `387.41` 历史帧未能还原；当前稳定采样值 `391` 检查通过。（该值原因已在[收尾报告第 10 节](docs/validation/r2-0864-closeout-20261112.md)确认为宽度过渡中间采样。）
 - R2 全范围仍未完成；上述延期项不计为本次 0.86.3 集成收尾已完成。
 
-目标：全面对齐 `../web-assist-server`，完善 Chrome 扩展的独立可用性。当前固定 **Client 0.83.0 / Server 0.23.0，7ad6548**。实现合同见[对齐清单](docs/alignment.md)，原生差异见[upgrade](upgrade.md)，唯一当前验证记录见[qa](qa.md)。
+目标：全面对齐油猴上游基线（Client 0.83.0 / Server 0.23.0），完善 Chrome 扩展的独立可用性。本仓库已自包含，不再依赖任何相邻仓库。当前固定 **Client 0.83.0 / Server 0.23.0，7ad6548**。实现合同见[对齐清单](docs/alignment.md)，原生差异见[upgrade](upgrade.md)，唯一当前验证记录见[qa](qa.md)。
 
 ## 本轮已实施
 

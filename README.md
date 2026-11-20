@@ -2,7 +2,9 @@
 
 源码版本 0.90.0，以油猴 Client 0.83.0 / Server 0.23.0 为对齐基准并持续原生演进；公网分发版本以安装页为准。
 
-基于 `../web-assist-server` 演进的 Chrome Manifest V3 扩展：保留上游网页 Agent 的产品能力，用浏览器级任务、原生 Side Panel、原生权限、跨页存储、WebSocket 远控与 CDP 扩展能力。
+一个 Chrome Manifest V3 扩展（含可选的独立 Node.js Server 与 Native Companion）：保留上游油猴网页 Agent 的产品能力，用浏览器级任务、原生 Side Panel、原生权限、跨页存储、WebSocket 远控与 CDP 扩展能力。
+
+**上游与解耦说明：** 本项目派生自一个油猴脚本（userscript）时代的原型，最初与独立的服务端仓库联合开发；现已**彻底解耦**——本仓库自包含全部扩展、Server、Companion 与脚本代码，不依赖任何相邻仓库即可构建、测试和运行。历史文档中的 `../web-assist-server` 等相对路径指的正是这个已合并/退役的原型位置，仅作为历史记录保留，不再是运行或构建依赖。
 
 **当前阶段（2026-11-20，0.90.0）：** 已全面收敛至 **原生 Side Panel 唯一主对话界面 + 极简 `PageOverlayApp` 页内浮层**（移除了早期油猴妥协留下的 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`），支持纯对话无绑定模式、侧栏受保护敏感字段直填，以及基于 Per-Client WebSocket 复用通道 / SSE / 会话 RPC 的 Remote Control。基础聊天与页面操作不要求启动 Server 或 Companion。模块对齐与剩余边界见[功能清单](docs/alignment.md)，原生演进见[upgrade](upgrade.md)，最近验证见[qa](qa.md)。
 
@@ -17,15 +19,9 @@ pnpm --filter @web-assist/extension build
 
 在 `chrome://extensions` 开启开发者模式，加载 `apps/extension/.output/chrome-mv3`。工具栏按钮打开 Side Panel；在设置中添加模型地址、模型名和凭据，再打开普通 HTTP(S) 页面使用页面 Agent。开发模式运行 `pnpm --filter @web-assist/extension dev`。
 
-真实 LLM 线上测试可使用以下 OpenAI-compatible 配置：
+模型支持 OpenAI-compatible、Anthropic、Gemini，填任意兼容端点即可；基础聊天、网页读取和操作不要求启动 Server 或 Companion。搜索需要配置搜索服务。默认在 `<all_urls>` 的受支持页面注入，Chrome 内部页面和商店页面受浏览器限制；`file://` 另需允许文件网址访问。
 
-```text
-https://run-aigate.ioplus.tech/openai/v1
-aigate
-web-assist-real-llm-test:123
-```
-
-模型支持 OpenAI-compatible、Anthropic、Gemini；基础聊天、网页读取和操作不要求启动 Server 或 Companion。搜索需要配置搜索服务。默认在 `<all_urls>` 的受支持页面注入，Chrome 内部页面和商店页面受浏览器限制；`file://` 另需允许文件网址访问。
+> 本地联调若需要一组固定模型端点，请把 `api_base`、模型名与凭据写进未跟踪的本地文件（例如 `.env.local`，已在 `.gitignore` 里），不要提交到仓库或写进 README。
 
 Enhanced Page Control、脚本执行、远程控制和本机能力按设置启用。使用用户脚本还需在扩展详情中打开“允许用户脚本”。中断自动恢复默认关闭；用户停止的会话保持冻结，不确定写入不会自动重放。
 
@@ -86,7 +82,7 @@ pnpm audit:source-ledger:progress
 pnpm audit:server-parity
 ```
 
-浏览器测试另需 `pnpm --filter @web-assist/extension exec playwright install chromium`，然后运行 `pnpm test:e2e`。对齐检查及部分 Oracle 测试依赖相邻的 `../web-assist-server`；生产构建不依赖它。严格账本检查 `pnpm audit:source-ledger` 只有证据缺口清零后才应通过。
+浏览器测试另需 `pnpm --filter @web-assist/extension exec playwright install chromium`，然后运行 `pnpm test:e2e`。`audit:upstream*` / `audit:server-parity` / `audit:source-ledger` 是对着历史油猴上游（固定提交 `7ad6548`）做对账的开发期工具，需要本机存在上游 git 仓库才能运行；构建、单测与本仓库自身的 e2e 都不依赖它。
 
 ## 文档
 
@@ -96,8 +92,12 @@ pnpm audit:server-parity
 - [当前待办](todo.md)、[原生增强](upgrade.md)、[验证记录](qa.md)
 - [Kimi 研究与后续路线](docs/research/kimi.md)
 
-唯一当前上游为 `../web-assist-server`；仓库内不再保留上游脚本快照。
+本仓库自包含、可独立构建；不再保留上游脚本快照，`scripts/upstream-snapshot.mjs` 等对账工具只在显式运行对齐审计时按固定提交号读取外部上游 git 仓库。
 
 ### 端到端测试浏览器
 
 扩展 e2e 使用 Playwright `channel: "chromium"`，需要完整 Chromium（支持加载 MV3 扩展），不能仅安装 chromium-headless-shell。首次运行前执行 `pnpm --filter @web-assist/extension exec playwright install chromium`。
+
+## 许可证
+
+本项目以 [MIT License](LICENSE) 开源。详见仓库根目录的 `LICENSE` 文件。

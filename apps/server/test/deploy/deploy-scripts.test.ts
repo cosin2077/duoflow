@@ -44,7 +44,7 @@ async function harness(t: TestContext, serverSubdir = "apps/server") {
   await git("config", "user.email", "deploy@example.invalid");
   await mkdir(path.join(author, serverSubdir, "deploy/systemd"), { recursive: true });
   await writeFile(
-    path.join(author, serverSubdir, "deploy/systemd/web-assist-server.service"),
+    path.join(author, serverSubdir, "deploy/systemd/web-assist.service"),
     "[Service]\nWorkingDirectory=@@SERVER_DIR@@\nLoadCredential=auth-users:/etc/web-assist/wa_auth_users.env\nExecStart=@@NODE_BIN@@ @@SERVER_DIR@@/dist/main.js\n",
   );
   await writeFile(path.join(author, "package.json"), '{"packageManager":"pnpm@9.15.9"}\n');
@@ -172,7 +172,7 @@ test("首次部署启用开机自启并启动服务", async (t) => {
     await readFile(path.join(h.root, "etc-web-assist/wa_auth_users.env"), "utf8"),
     "operator|operator-pass|operator-token\n",
   );
-  const unit = await readFile(path.join(h.root, "units/web-assist-server.service"), "utf8");
+  const unit = await readFile(path.join(h.root, "units/web-assist.service"), "utf8");
   assert.ok(unit.includes(`WorkingDirectory=${h.deployed}`));
   assert.doesNotMatch(unit, /@@(?:SERVER_DIR|NODE_BIN)@@/);
   assert.match(unit, /LoadCredential=auth-users:\/etc\/web-assist\/wa_auth_users\.env/);
@@ -310,7 +310,7 @@ test("远端没有全局 pnpm 时通过 Corepack 执行安装和构建", async (
 test("自定义 Server 子目录会渲染到 systemd 工作目录和入口", async (t) => {
   const h = await harness(t, "services/server");
   await h.run();
-  const unit = await readFile(path.join(h.root, "units/web-assist-server.service"), "utf8");
+  const unit = await readFile(path.join(h.root, "units/web-assist.service"), "utf8");
   assert.ok(unit.includes(`WorkingDirectory=${h.deployed}`));
   assert.ok(unit.includes(`${h.deployed}/dist/main.js`));
   assert.doesNotMatch(unit, /apps\/server/);
