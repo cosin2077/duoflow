@@ -1142,31 +1142,35 @@ export function SettingsView({
             </span>
           </header>
         )}
-        <ProviderForm
-          referenceLayout={referenceLayout}
-          {...(profile === undefined ? {} : { profile })}
-          agent={settings.agent}
-          onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
-          search={settings.services.search}
-          onSearchSave={(search) => saveServices({ search })}
-          onConversationCount={() => settingsSource.countConversations()}
-          resetSignal={formResetRevision}
-          {...(siteKey === undefined ? {} : { siteKey })}
-          {...(siteOverride === undefined ? {} : { siteOverride })}
-          onSiteOverrideChange={(nextOverride, effectiveProfile) =>
-            commitProvider(effectiveProfile, nextOverride)
-          }
-          onPendingSiteDraftChange={(pending) =>
-            setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
-          }
-          onAgentChange={(agent) => {
-            const next = agent;
-            save({ ...settings, agent: next }, persistAgent(next));
-          }}
-          onSave={(nextProfile, options) => {
-            return saveProviderProfile(nextProfile, options);
-          }}
-        />
+        {settingsLoaded ? (
+          <ProviderForm
+            referenceLayout={referenceLayout}
+            {...(profile === undefined ? {} : { profile })}
+            agent={settings.agent}
+            onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
+            search={settings.services.search}
+            onSearchSave={(search) => saveServices({ search })}
+            onConversationCount={() => settingsSource.countConversations()}
+            resetSignal={formResetRevision}
+            {...(siteKey === undefined ? {} : { siteKey })}
+            {...(siteOverride === undefined ? {} : { siteOverride })}
+            onSiteOverrideChange={(nextOverride, effectiveProfile) =>
+              commitProvider(effectiveProfile, nextOverride)
+            }
+            onPendingSiteDraftChange={(pending) =>
+              setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
+            }
+            onAgentChange={(agent) => {
+              const next = agent;
+              save({ ...settings, agent: next }, persistAgent(next));
+            }}
+            onSave={(nextProfile, options) => {
+              return saveProviderProfile(nextProfile, options);
+            }}
+          />
+        ) : (
+          <p className="wa-settings-loading">正在读取模型配置…</p>
+        )}
       </section>
       {referenceLayout && <ReferenceCommandsView />}
       {referenceLayout ? (
@@ -1310,21 +1314,23 @@ export function SettingsView({
           save({ ...settingsRef.current, agent: next }, persistAgent(next));
         }}
       />
-      <ExtensionsView
-        settings={settings.extensions}
-        {...(siteOrigin === undefined ? {} : { siteOrigin })}
-        {...(initialExtensionSection === undefined
-          ? {}
-          : { initialSection: initialExtensionSection })}
-        resetSignal={formResetRevision}
-        {...(siteKey === undefined ? {} : { siteKey })}
-        onSave={(extensions) =>
-          save(
-            { ...settings, extensions },
-            settingsSource.saveExtensions(extensions, settings.extensions),
-          )
-        }
-      />
+      {settingsLoaded ? (
+        <ExtensionsView
+          settings={settings.extensions}
+          {...(siteOrigin === undefined ? {} : { siteOrigin })}
+          {...(initialExtensionSection === undefined
+            ? {}
+            : { initialSection: initialExtensionSection })}
+          resetSignal={formResetRevision}
+          {...(siteKey === undefined ? {} : { siteKey })}
+          onSave={(extensions) =>
+            save(
+              { ...settings, extensions },
+              settingsSource.saveExtensions(extensions, settings.extensions),
+            )
+          }
+        />
+      ) : null}
       <SettingsSection
         className="wa-settings-section"
         aria-labelledby="services-title"
