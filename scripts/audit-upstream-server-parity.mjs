@@ -183,6 +183,29 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "上游把超时与输出超限都写成 truncated=true + exit:-1，调用方无法区分。truncated 保留以兼容旧调用方；reason 仅在主动终止时出现。",
   },
+  "server/remote-control/endpoint-registry": {
+    testPaths: [
+      "apps/server/test/remote-control/ws-integration.test.mjs",
+      "apps/server/test/remote-control/cancellation.test.ts",
+    ],
+    requiredLocalEvidence: ["upsert(endpoint: RemoteEndpoint)", "touchClient(clientId: string)"],
+    nativeUpgrade:
+      "0.90.0 的 Remote Control WebSocket 复用通道需要两条入口：`upsert` 让客户端经 WS 建连时直接注册/更新端点（无需先走 HTTP pull），`touchClient` 让心跳能刷新该客户端下所有端点的存活时间，避免 90s TTL 把正在活跃的长连接误回收。原有 pull 路径与 TTL 语义不变。",
+    reviewNotes:
+      "上游只提供 poll 驱动的端点生命周期，WS 模式下没有这两条入口就会退化成「建连即等 TTL」。ws-integration.test.mjs 覆盖 WS 建连、心跳续期与端点移除；HTTP pull 路径仍由现有用例覆盖。",
+  },
+  "server/http/routes/remote-control-routes": {
+    testPaths: ["apps/server/test/remote-control/ws-integration.test.mjs"],
+    requiredLocalEvidence: [
+      "remote-control/ws-ticket",
+      "remote-control/tasks/:taskId/stream",
+      "clients/:clientId/conversations",
+    ],
+    nativeUpgrade:
+      "新增三个路由支撑 WebSocket 化后的 Remote Control：`POST …/ws-ticket` 签发 30s 一次性票据（避免长期静态 Token 出现在 WS URL query 中）、`GET …/tasks/:taskId/stream` 提供 SSE 状态与增量推送、`GET …/clients/:clientId/conversations` 与其 `/:convId` 变体经 WS `rpc.call` 按需查询扩展本地会话。原 pull / cancel / handoff 等路由保持不变。",
+    reviewNotes:
+      "ws-integration.test.mjs 覆盖票据鉴权、任务实时派发与 result 回传、SSE 流以及 rpc 会话查询；HTTP pull 仍作为 WS 不可用时的降级路径由既有用例覆盖。",
+  },
 };
 const SERVER_RUNTIME_ALIASES = {
   "server/vps/exec-gateway": { childEvents: "child" },

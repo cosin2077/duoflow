@@ -4592,7 +4592,7 @@
       "endLine": 361,
       "sourceSha256": "f24d92e28a56a30ac1deb2ff53a1f966faba0c74adeb7b79f06fac14729b14d2",
       "domain": "server-http",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "BuildAppOptions",
         "METRICS_RATE_LIMIT_MAX",
@@ -4605,12 +4605,13 @@
         "apps/server/src/app.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/legacy/security.test.mjs",
+        "apps/server/test/fetch/fetch-client-abort.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "错误响应前排空未读完的请求体（上限 8 MiB），避免 bodyLimit 超限时 socket 被 RST，客户端只能拿到 fetch failed / EPIPE 而看不到 413；允许测试在真实 HTTP/auth 路由内注入抓取传输以验证调用断连取消。",
+      "reviewNotes": "Fastify 在 bodyLimit 触发后移除解析器监听并立即回包，此时客户端仍在写。security.test.mjs 断言超限上传必须收到干净 413 而非连接错误。fetch-client-abort.test.ts 经真实回环 HTTP client close 验证取消进入 fetch gateway。"
     },
     {
       "file": "server/auth/auth-tenant",
@@ -4646,23 +4647,20 @@
       "endLine": 6,
       "sourceSha256": "465dd283f32a0f63427da939cc0fc94ad3310c0cbbb2e9acf416cbc613f7dbb8",
       "domain": "server-branding",
-      "status": "native-upgrade-verified",
+      "status": "source-verified",
       "upstreamSymbols": [
         "WEB_ASSIST_LOGO_DATA_URL"
       ],
       "extensionPaths": [
-        "apps/extension/public/icons/icon-128.png",
-        "apps/extension/src/features/notifications/run-notifications.ts",
-        "apps/extension/src/features/notifications/brand-mark.svg",
-        "scripts/sync-branding.mjs"
+        "apps/server/src/branding/logo.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/notifications/run-notifications.test.ts"
+        "scripts/audit-upstream-server-parity.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": "Native 不内联 base64 Data URL：桌面通知使用 runtime.getURL('icons/icon-128.png') 引用打包资产（run-notifications.ts、native-tools.ts、lifecycle-hook-runtime.ts），UI 内品牌标记由 sync-branding 从品牌 SVG 生成 brand-mark.svg，品牌一致性由 pnpm branding:check 的同步检查与 retired-branding 审计守门。",
-      "reviewNotes": "上游 src/branding/logo.ts 第 1-6 行为纯常量模块：import 时 readFileSync 读取 assets/web-assist-icon.png（128px，与 userscript 安装图标共用），拼成 base64 PNG Data URL 供通知等复用。该模块无分支、无失败/取消/恢复路径，因此验收断言落在图标尺寸与通知图标引用：新增单测断言 notifications.create 的 iconUrl 为 packaging 的 icons/icon-128.png，并用 PNG 解码验证该资产确为 128x128；run-notifications 21/21 通过。差异：原生以扩展打包资产 URL 取代 Worker 内联 Data URL，避免把整段 base64 常驻后台上下文；128px 尺寸与上游一致。"
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/config/config",
@@ -4741,23 +4739,17 @@
         "resolvePublicAddresses"
       ],
       "extensionPaths": [
-        "apps/server/src/fetch/fetch-gateway.ts",
-        "apps/server/src/http/routes/fetch-file-routes.ts",
-        "apps/server/src/app.ts",
-        "apps/extension/src/features/server/magnet-fetch.ts"
+        "apps/server/src/fetch/fetch-gateway.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs",
         "apps/server/test/fetch/fetch-gateway.test.ts",
         "apps/server/test/fetch/fetch-client-abort.test.ts",
-        "apps/server/test/security/fetch-security.test.ts",
-        "apps/server/test/security/fetch-redirect.test.ts",
         "apps/extension/src/features/server/magnet-fetch-http.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "fetchOne/fetchBatch接受AbortSignal；DNS deadline等待可提前取消，Node HTTP(S) request通过signal销毁，redirect前与catch返回前检查取消。Fastify /fetch和/fetch-batch监听reply close及request aborted并向gateway传signal。注入fetchOnce仅作为可控测试seam，生产默认仍用fetchHttpOnce。",
-      "reviewNotes": "Server AST相对上游的受审差异由scripts/audit-upstream-server-parity锁定；本轮附加差异是传输取消和fetchOnce测试注入。fetch-client-abort.test.ts经真实loopback HTTP socket断开验证route AbortSignal；网关/SSRF/redirect测试与扩展磁力Server集成通过。该验收覆盖Server模块完整313行及固定来源差异，不宣称公网服务部署或索引可用性。"
+      "nativeUpgrade": "fetchOne/fetchBatch 接收可选 AbortSignal；DNS 等待与 Node HTTP(S) request 均可取消，并在 redirect 循环与失败回退前再次检查取消。fetchOnce 注入仅为确定性回归测试 seam。",
+      "reviewNotes": "生产请求仍固定公用 fetchHttpOnce；接口断连由 fetch-file-routes 的 reply close/request aborted 驱动 signal。真实路由断连用例与确定性网关用例覆盖取消和顺序。磁力适配器有效读取上限为200 KiB（Server cap），每次Server请求显式16s（共享Client默认8s），在Agent 20s总预算内容忍慢索引；Server UA为web-assist-server/版本。"
     },
     {
       "file": "server/files/file-workspace",
@@ -4766,7 +4758,7 @@
       "endLine": 129,
       "sourceSha256": "c3a22685c3e1dc3c3ac9f4ec10114ba2834e1cabf7b14fc64c2316c9f3d106af",
       "domain": "server-files",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "FileWorkspace"
       ],
@@ -4774,12 +4766,12 @@
         "apps/server/src/files/file-workspace.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/files/file-workspace.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "read 支持 offset/length 分页并返回按码点对齐的 nextOffset，使超过单次读取上限的文件可被完整读回。",
+      "reviewNotes": "上游 read 固定从头读 MAX_BYTES 且 FileReadBodySchema 无分页参数，写读上限不对称造成事实上的数据丢失。file-workspace.test.ts 覆盖分页往返、跨分页多字节边界与参数越界。"
     },
     {
       "file": "server/http/archive-contracts",
@@ -4788,7 +4780,7 @@
       "endLine": 355,
       "sourceSha256": "ebd8793bf5ee225aa623f875f8b7b2ec3b8b13c345a0280e3b3e4204abe3357f",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "ArchiveChunkCheckBodySchema",
         "ArchiveChunkCheckResponseSchema",
@@ -4825,12 +4817,12 @@
         "apps/server/src/http/archive-contracts.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/http/openapi-contract.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "补充 Archive v5 chunk 的编码说明：data 是原始 UTF-8 文本明文而非 base64，chunk hash 对应其 UTF-8 字节。",
+      "reviewNotes": "运行时 schema 值未改；仅补充 OpenAPI 描述，减少集成者按 base64 发送后得到 hash mismatch 的试错。openapi-contract.test.ts 锁定文档。"
     },
     {
       "file": "server/http/content-contracts",
@@ -4865,7 +4857,7 @@
       "endLine": 282,
       "sourceSha256": "5250ca22aee2bef2521dc146a89784cdae531dbd6b8cfa6fa3e4c31d6e0f4776",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "ErrorResponseSchema",
         "FetchBatchBodySchema",
@@ -4914,12 +4906,14 @@
         "apps/server/src/http/contracts.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/files/file-workspace.test.ts",
+        "apps/server/test/remote-control/task-coordinator.test.ts",
+        "apps/server/test/http/remote-control-contract-parity.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "fs/read 增加 offset/length/nextOffset 分页（nextOffset 按完整码点对齐）、TTS text 上限与 voice 形状校验、VPS exec 结果区分 timeout/output_limit。",
+      "reviewNotes": "上游读侧硬截断 500 KiB 且无分页参数，写入 0.5–2 MiB 的文件永远读不回来（数据丢失）。本地补齐分页并把续读偏移按码点对齐，避免多字节字符被切断。TTS 侧上游把任意 text/voice 直接拼进单条 SSML，本地加上限与形状校验。remote-control-contract-parity.test.ts 锁定契约包与 server 手写 schema 不再漂移。"
     },
     {
       "file": "server/http/openapi",
@@ -5018,7 +5012,7 @@
       "endLine": 60,
       "sourceSha256": "c1515a279ac347a4b9585aa2e0896bed6ff054a5e35622e7e37a29370c1f25b0",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "registerFetchFileRoutes"
       ],
@@ -5026,12 +5020,13 @@
         "apps/server/src/http/routes/fetch-file-routes.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/files/file-workspace.test.ts",
+        "apps/server/test/fetch/fetch-client-abort.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "fs/read 路由透传 offset/length 分页参数；/fetch 与 /fetch-batch 将请求体断连传播为下游 AbortSignal，并清理断连监听。",
+      "reviewNotes": "分页语义由 file-workspace.read 实现并测试；fetch-client-abort.test.ts 使用真实 loopback HTTP socket 中断验证 onRequest disconnect 会取消抓取层；路由 signal 在成功和失败路径均移除监听。"
     },
     {
       "file": "server/http/routes/health-routes",
@@ -5040,7 +5035,7 @@
       "endLine": 108,
       "sourceSha256": "50c0b03f00bc326a5610f3af6eec02dd37458727bed17069bbc447aea867180e",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "registerHealthRoutes"
       ],
@@ -5048,12 +5043,12 @@
         "apps/server/src/http/routes/health-routes.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/reliability/metrics-readiness.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "/health/ready 按租户聚合探测结果：单租户 remote 故障只记日志，不再让全局探针 503。",
+      "reviewNotes": "原实现对所有配置用户 await 且用 Promise.all 短路，任一租户异常即全局不可用。metrics-readiness.test.ts 覆盖聚合语义。"
     },
     {
       "file": "server/http/routes/remote-control-routes",
@@ -5062,7 +5057,7 @@
       "endLine": 199,
       "sourceSha256": "971ef17415994abf0c16298280fb7d95b119df72189c85e13cbe692eed609339",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "registerRemoteControlRoutes"
       ],
@@ -5070,12 +5065,12 @@
         "apps/server/src/http/routes/remote-control-routes.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/remote-control/ws-integration.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "新增三个路由支撑 WebSocket 化后的 Remote Control：`POST …/ws-ticket` 签发 30s 一次性票据（避免长期静态 Token 出现在 WS URL query 中）、`GET …/tasks/:taskId/stream` 提供 SSE 状态与增量推送、`GET …/clients/:clientId/conversations` 与其 `/:convId` 变体经 WS `rpc.call` 按需查询扩展本地会话。原 pull / cancel / handoff 等路由保持不变。",
+      "reviewNotes": "ws-integration.test.mjs 覆盖票据鉴权、任务实时派发与 result 回传、SSE 流以及 rpc 会话查询；HTTP pull 仍作为 WS 不可用时的降级路径由既有用例覆盖。"
     },
     {
       "file": "server/http/routes/tts-routes",
@@ -5084,7 +5079,7 @@
       "endLine": 39,
       "sourceSha256": "9e71bc736d4579436119e40adf441008fe0249813af77d0e66b8fa6f97e8b0e6",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "registerTtsRoutes"
       ],
@@ -5092,12 +5087,12 @@
         "apps/server/src/http/routes/tts-routes.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/tts/edge-tts-adapter.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "合成失败时返回固定文案，上游错误细节只写服务端日志（附 requestId），不再把 ws/上游原文回显给客户端。",
+      "reviewNotes": "上游 catch 里直接 errorMessage(error) 回显，可能泄露上游与连接细节。行为改动仅在错误文案，成功路径不变。"
     },
     {
       "file": "server/http/routes/vps-routes",
@@ -5173,7 +5168,7 @@
       "endLine": 122,
       "sourceSha256": "fd575d22efca2a9b3d6cf99c6530b00b85c59b1cd7fb031c63b5b4fd7c64c4b8",
       "domain": "server-remote",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "EndpointRegistry",
         "createEndpointRegistry"
@@ -5182,12 +5177,13 @@
         "apps/server/src/remote-control/endpoint-registry.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/remote-control/ws-integration.test.mjs",
+        "apps/server/test/remote-control/cancellation.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "0.90.0 的 Remote Control WebSocket 复用通道需要两条入口：`upsert` 让客户端经 WS 建连时直接注册/更新端点（无需先走 HTTP pull），`touchClient` 让心跳能刷新该客户端下所有端点的存活时间，避免 90s TTL 把正在活跃的长连接误回收。原有 pull 路径与 TTL 语义不变。",
+      "reviewNotes": "上游只提供 poll 驱动的端点生命周期，WS 模式下没有这两条入口就会退化成「建连即等 TTL」。ws-integration.test.mjs 覆盖 WS 建连、心跳续期与端点移除；HTTP pull 路径仍由现有用例覆盖。"
     },
     {
       "file": "server/remote-control/json-task-repository",
@@ -5196,7 +5192,7 @@
       "endLine": 144,
       "sourceSha256": "6efbc005c3e5c3417cb58a6aa0a526f3cf3b0dce89759d4d2be510ce8fa97662",
       "domain": "server-remote",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "JsonRemoteTaskRepository",
         "JsonRemoteTaskRepositoryOptions"
@@ -5205,12 +5201,12 @@
         "apps/server/src/remote-control/json-task-repository.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/remote-control/json-task-repository.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "loadAll 逐文件容错：损坏或文件名不匹配的 task 文件隔离进 .corrupt/ 并告警，不再阻塞启动。",
+      "reviewNotes": "原实现遇到单个坏文件即抛 AppError，配合 initializePromise 缓存 rejection 会让该租户 remote-control 恒 500 并拖垮全局 readiness。"
     },
     {
       "file": "server/remote-control/model",
@@ -5254,7 +5250,7 @@
       "endLine": 837,
       "sourceSha256": "0da7a7245d44bf78c5e2bbb2d2992d1b36e9b46db81bb906ac296b7149043004",
       "domain": "server-remote",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "RemoteTaskStats",
         "RemoteTaskStore",
@@ -5266,12 +5262,12 @@
         "apps/server/src/remote-control/task-coordinator.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/remote-control/task-coordinator.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "initialize 不缓存 rejection 以便瞬时 IO 失败后自愈；sweep 先判定后 clone 并移出请求路径；终态任务按 finishedAt 从旧到新淘汰。",
+      "reviewNotes": "原实现每次请求都全量 structuredClone 所有任务，且 initializePromise 会永久缓存 rejection。task-coordinator.test.ts 覆盖自愈、终态上限与零克隆路径。"
     },
     {
       "file": "server/remote-control/task-repository",
@@ -5362,7 +5358,7 @@
       "endLine": 879,
       "sourceSha256": "667d294b255addcde4c6caeaad5501494ec33b1f91737e76955b0bf03d60c5c4",
       "domain": "server-storage",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "ArchiveDeleteResult",
         "ArchiveRepository",
@@ -5372,12 +5368,12 @@
         "apps/server/src/storage/archive-repository.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/storage/archive-repository.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "FileSystem catalog 中自称 origin 派生的 workspaceId 必须与所属 site.origin 一致，否则拒绝快照。",
+      "reviewNotes": "上游把 origin 传入 #validateFileSystem 后 void 掉，fileSystem 与站点来源没有任何绑定，同一份 catalog 可挂到任意 site。非 origin: 前缀的历史 workspace 不在此校验范围（服务端不按这些路径落盘，无穿越后果）。"
     },
     {
       "file": "server/storage/durable-file",
@@ -5410,7 +5406,7 @@
       "endLine": 233,
       "sourceSha256": "1b6c3706e99b5d1e876244ac75fd723a8eb3c13d1b3dff237fb64a41be1f7cdc",
       "domain": "server-storage",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "StoragePolicy",
         "StoragePolicyOptions",
@@ -5422,12 +5418,14 @@
         "apps/server/src/storage/storage-policy.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/storage/storage-policy.test.ts",
+        "apps/server/test/files/file-workspace.test.ts",
+        "apps/server/test/storage/archive-repository.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "受控写入用增量计数代替每次全树 readdir+lstat，并保留周期性全量对账；外部写入路径仍然强制重扫。",
+      "reviewNotes": "上游每次 #assertCanWriteMany 都递归整棵租户目录，archive 分块上传等于把 O(文件数) 乘以分块数。增量只覆盖经 StoragePolicy 的写入；reservation/子进程写入走 #rescanUsage，语义不变。storage-policy.test.ts 覆盖配额、磁盘下限、reservation 串行化与并发上传。"
     },
     {
       "file": "server/storage/tenant-storage",
@@ -5460,7 +5458,7 @@
       "endLine": 97,
       "sourceSha256": "b9a5282e830e27696470f7e8a54bc1827debabe6536379e24391b3fee18377d5",
       "domain": "server-tools",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "TOOL_DEFINITIONS",
         "serverToolDefinitions"
@@ -5469,12 +5467,12 @@
         "apps/server/src/tools.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/http/vps-routes.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "server_fs_write 不再向模型声明服务端未校验的 confirmed 参数；server_shell 描述改为实际默认目录 Server Workspace，并声明受保护路径检查只是启发式。",
+      "reviewNotes": "上游工具描述让模型以为默认在 Agent Home（~）执行、且 confirmed 是服务端闸门，两者都与实现不符。vps-routes.test.ts 已断言不得暴露 confirmed。"
     },
     {
       "file": "server/tts/edge-tts-adapter",
@@ -5586,7 +5584,7 @@
       "endLine": 498,
       "sourceSha256": "d8505baa96b8cf5aa3e1ea359e337fd41e398d5f2ea647018838438d9cac3e0d",
       "domain": "server",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "VpsCwdResolution",
         "VpsExecGateway",
@@ -5603,12 +5601,13 @@
         "apps/server/src/vps/exec-gateway.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "apps/server/test/security/vps-exec-limits.test.ts",
+        "apps/server/test/security/vps-exec-gateway.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "执行结果新增 reason: timeout|output_limit 区分终止原因；L1 受保护路径检查明确标注为降低误触的启发式而非安全边界。",
+      "reviewNotes": "上游把超时与输出超限都写成 truncated=true + exit:-1，调用方无法区分。truncated 保留以兼容旧调用方；reason 仅在主动终止时出现。"
     }
   ],
   "baselineCommit": "7ad6548e6678b47423d71118936c59d99dd37b89"
