@@ -57,6 +57,7 @@ const UNTARGETED_METHODS = new Set([
   "agent.approval.view",
   "agent.ui.visibility",
   "agent.history.list",
+  "agent.history.search",
   "agent.history.get",
   "agent.history.rename",
   "agent.history.delete",

@@ -59,7 +59,17 @@ interface AgentRouteWorkflow {
     environment?: StartAgentInput["environment"],
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
-  listConversationSnapshots?(): Promise<AgentSessionSnapshot[]>;
+  listConversationSnapshots?(
+    tabId?: number,
+    options?: { includeMessages?: boolean },
+  ): Promise<AgentSessionSnapshot[]>;
+  searchConversationHistory?(query: string): Promise<
+    Array<{
+      runId: AgentRun["id"];
+      messageId?: AgentSessionSnapshot["messages"][number]["id"] | undefined;
+      snippet: string;
+    }>
+  >;
   getStatusSummary?(tabId?: number): Promise<{
     activeCount: number;
     approvalCount: number;
@@ -1060,6 +1070,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           );
         }
         case "agent.history.list":
+        case "agent.history.search":
         case "agent.history.get":
         case "agent.history.rename":
         case "agent.history.delete": {
@@ -1069,7 +1080,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             EmptySchema.parse(request.params);
             if (!workflow.listConversationSnapshots)
               throw domainError("NOT_FOUND", "Conversation history is unavailable");
-            return success(request, await workflow.listConversationSnapshots());
+            return success(
+              request,
+              await workflow.listConversationSnapshots(undefined, { includeMessages: false }),
+            );
+          }
+          if (request.method === "agent.history.search") {
+            const { query } = z
+              .object({ query: z.string().max(400) })
+              .strict()
+              .parse(request.params);
+            if (!workflow.searchConversationHistory)
+              throw domainError("NOT_FOUND", "Conversation history search is unavailable");
+            return success(request, await workflow.searchConversationHistory(query));
           }
           const { runId } =
             request.method === "agent.history.rename"
@@ -1136,11 +1159,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           // provider profile, the runtime context (10s budget) and re-projects the whole
           // conversation. `agent.get` still serves the estimate on demand.
           if (unboundExtensionRequest) {
-            const history = (await workflow.listConversationSnapshots?.()) ?? [];
-            const latest = history
+            const history =
+              (await workflow.listConversationSnapshots?.(undefined, { includeMessages: false })) ??
+              [];
+            const latestSummary = history
               .filter(({ conversation }) => !conversation.ephemeralTask)
               .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt)[0];
-            return success(request, latest ?? null);
+            if (!latestSummary) return success(request, null);
+            const latest =
+              latestSummary.messages.length > 0
+                ? latestSummary
+                : ((await workflow.getSnapshot(latestSummary.run.id)) ?? latestSummary);
+            return success(request, latest);
           }
           const current = await workflow.findLatestForTab(requireTab(sender));
           if (current && current.run.target?.tabId !== requireTab(sender))

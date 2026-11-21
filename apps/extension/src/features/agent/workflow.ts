@@ -1715,7 +1715,10 @@ export class AgentWorkflow {
     };
   }
 
-  async listConversationSnapshots(tabId?: number): Promise<AgentSessionSnapshot[]> {
+  async listConversationSnapshots(
+    tabId?: number,
+    options?: { includeMessages?: boolean },
+  ): Promise<AgentSessionSnapshot[]> {
     const seenConversations = new Set<string>();
     const runs = (await this.options.supervisor.listRuns()).filter((run) => {
       if (
@@ -1726,11 +1729,71 @@ export class AgentWorkflow {
       seenConversations.add(run.conversationId);
       return true;
     });
+    if (options?.includeMessages === false) {
+      const storedConversations = await this.options.database.conversations.bulkGet(
+        runs.map((run) => run.conversationId),
+      );
+      const summaries: AgentSessionSnapshot[] = [];
+      for (let index = 0; index < runs.length; index += 1) {
+        const run = runs[index];
+        const rawConversation = storedConversations[index];
+        if (!run || !rawConversation) continue;
+        const parsed = ConversationSchema.safeParse(rawConversation);
+        if (!parsed.success || parsed.data.ephemeralTask === true) continue;
+        summaries.push({
+          run,
+          conversation: parsed.data,
+          messages: [],
+        });
+      }
+      return summaries;
+    }
     const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
     return snapshots.filter(
       (snapshot): snapshot is AgentSessionSnapshot =>
         snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
     );
+  }
+
+  async searchConversationHistory(
+    rawQuery: string,
+  ): Promise<
+    Array<{ runId: AgentRun["id"]; messageId?: CanonicalMessage["id"]; snippet: string }>
+  > {
+    const query = rawQuery.trim().toLocaleLowerCase();
+    if (!query) return [];
+    const summaries = await this.listConversationSnapshots(undefined, { includeMessages: false });
+    const hits: Array<{
+      runId: AgentRun["id"];
+      messageId?: CanonicalMessage["id"];
+      snippet: string;
+    }> = [];
+    for (const { run, conversation } of summaries) {
+      const titleMatch = [conversation.title, conversation.siteOrigin, run.target?.url].some(
+        (label) => label?.toLocaleLowerCase().includes(query),
+      );
+      if (titleMatch) {
+        hits.push({ runId: run.id, snippet: "" });
+        continue;
+      }
+      if (conversation.messageIds.length === 0) continue;
+      const storedMessages = await this.options.database.messages.bulkGet(conversation.messageIds);
+      for (const message of storedMessages) {
+        if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
+        const text = message.content.replace(/\s+/gu, " ").trim();
+        const matchIndex = text.toLocaleLowerCase().indexOf(query);
+        if (matchIndex < 0) continue;
+        const start = Math.max(0, matchIndex - 52);
+        const end = Math.min(text.length, matchIndex + query.length + 68);
+        hits.push({
+          runId: run.id,
+          messageId: message.id,
+          snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+        });
+        break;
+      }
+    }
+    return hits;
   }
 
   async respondToUserInput(

@@ -29,6 +29,12 @@ export interface AgentStatusSummary {
   tabStatus?: AgentRun["status"];
 }
 
+export interface HistorySearchHit {
+  runId: AgentRun["id"];
+  messageId?: CanonicalMessage["id"] | undefined;
+  snippet: string;
+}
+
 export interface AgentSource {
   getStatusSummary?(tabId?: number): Promise<AgentStatusSummary>;
   getTabId?(): Promise<number | undefined>;
@@ -37,6 +43,7 @@ export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
   listHistory?(): Promise<AgentSessionSnapshot[]>;
+  searchHistory?(query: string): Promise<HistorySearchHit[]>;
   getHistory?(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   renameHistory?(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   deleteHistory?(runId: AgentRun["id"]): Promise<void>;
@@ -234,6 +241,26 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     },
     list: () => listSnapshots("agent.list"),
     listHistory: () => listSnapshots("agent.history.list"),
+    async searchHistory(query) {
+      const entries = z
+        .array(
+          z
+            .object({
+              runId: z.string(),
+              messageId: z.string().optional(),
+              snippet: z.string(),
+            })
+            .strict(),
+        )
+        .parse(await client().call("agent.history.search", { query }));
+      return entries.map((entry) => ({
+        runId: entry.runId as AgentRun["id"],
+        ...(entry.messageId === undefined
+          ? {}
+          : { messageId: entry.messageId as CanonicalMessage["id"] }),
+        snippet: entry.snippet,
+      }));
+    },
     async getHistory(runId) {
       return parseOptionalSnapshot(await client().call("agent.history.get", { runId }));
     },
