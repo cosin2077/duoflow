@@ -106,6 +106,13 @@ interface RenderMessage {
 function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[] {
   const projected: RenderMessage[] = [];
   for (const message of messages) {
+    if (
+      message.role === "system" &&
+      message.kind !== "notice" &&
+      message.contextSummary === undefined
+    ) {
+      continue;
+    }
     const providerCallId = message.toolResult?.toolCallId;
     if (message.role === "tool" && providerCallId !== undefined) {
       let owner: RenderMessage | undefined;

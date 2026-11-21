@@ -766,13 +766,20 @@ export class ToolDispatcher {
         };
       }
       if (error instanceof RpcClientError) {
+        const transportUnresponsive =
+          error.code === "INTERNAL" ||
+          error.code === "INVALID_MESSAGE" ||
+          error.code === "TOOL_TIMEOUT" ||
+          !error.message.trim();
         return {
           ok: false,
           error: domainError(
             error.code,
             error.code === "STALE_TARGET"
               ? "页面文档已更新，请重新读取"
-              : "页面暂时没有响应（可能正在加载或跳转），稍后可重试",
+              : transportUnresponsive
+                ? "页面暂时没有响应（可能正在加载或跳转），稍后可重试"
+                : error.message,
             error.retryable,
           ),
         };

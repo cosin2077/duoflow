@@ -312,13 +312,16 @@ export function projectToolMessages(messages: readonly CanonicalMessage[]): Cano
   );
   return messages.map((message) => {
     if (message.role === "assistant" && message.incompleteReason) {
-      const { unexecutedToolCalls: _unexecuted, ...safe } = message;
-      return { ...safe, toolCalls: [], toolCallIds: [] };
+      const { unexecutedToolCalls: _unexecuted, toolCalls: _toolCalls, ...safe } = message;
+      return { ...safe, toolCallIds: [] };
     }
     if (message.role === "assistant" && message.toolCalls?.length) {
       const answered = message.toolCalls.filter((call) => answeredCallIds.has(call.id));
       if (answered.length !== message.toolCalls.length) {
-        return { ...message, toolCalls: answered, toolCallIds: [] };
+        const { toolCalls: _toolCalls, ...rest } = message;
+        return answered.length > 0
+          ? { ...rest, toolCalls: answered, toolCallIds: [] }
+          : { ...rest, toolCallIds: [] };
       }
     }
     const result = message.toolResult;
@@ -692,6 +695,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   };
 
   for (let turns = 1; turns <= maxTurns; turns += 1) {
+    let countedFailureKeyThisTurn = "";
     await verifyAuthority();
     if (options.steering?.hasPending()) {
       outputRecovery = undefined;
@@ -1358,16 +1362,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             errorCode: result.error?.code ?? "",
             errorMessage: result.error?.message ?? "",
           }).slice(0, 8192);
-          repeatedFailureCount = fingerprint === repeatedFailureKey ? repeatedFailureCount + 1 : 1;
-          repeatedFailureKey = fingerprint;
-          if (repeatedFailureCount === 3) {
-            noProgressWarning = true;
-          } else if (repeatedFailureCount > 3) {
-            noProgressStop = true;
+          if (fingerprint !== countedFailureKeyThisTurn) {
+            repeatedFailureCount =
+              fingerprint === repeatedFailureKey ? repeatedFailureCount + 1 : 1;
+            repeatedFailureKey = fingerprint;
+            countedFailureKeyThisTurn = fingerprint;
+            if (repeatedFailureCount === 3) {
+              noProgressWarning = true;
+            } else if (repeatedFailureCount > 3) {
+              noProgressStop = true;
+            }
           }
         } else if (result.ok) {
           repeatedFailureKey = "";
           repeatedFailureCount = 0;
+          countedFailureKeyThisTurn = "";
         }
       }
       if (noProgressStop) {

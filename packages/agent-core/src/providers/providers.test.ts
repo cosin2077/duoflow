@@ -1256,4 +1256,36 @@ describe("model provider adapters", () => {
     expect((error as Error).message).toContain("model does not support tools");
     expect((error as Error).message).toContain("invalid_request_error");
   });
+
+  it("omits tool_calls when an assistant message carries an empty toolCalls array", async () => {
+    let capturedBody: { messages?: Record<string, unknown>[] } | undefined;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: Record<string, unknown>[];
+      };
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: createId("conversation"),
+        role: "assistant",
+        content: "partial",
+        toolCalls: [],
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    ];
+    for await (const _event of provider.stream(
+      { messages, tools: [] },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(capturedBody?.messages?.[0]).not.toHaveProperty("tool_calls");
+  });
 });
