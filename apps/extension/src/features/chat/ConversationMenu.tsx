@@ -45,6 +45,7 @@ export interface ConversationListItem {
   updatedAt: number;
   activity?: ConversationActivityState;
   messages?: CanonicalMessage[];
+  hasMessages?: boolean;
   queueCount?: number;
   fileCount?: number;
   storageStatus?: "saved" | "dirty" | "saving";
@@ -61,6 +62,15 @@ export interface ConversationMenuProps {
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenHistory?: (() => void) | undefined;
+  onSearchHistory?:
+    | ((query: string) => Promise<
+        Array<{
+          runId: AgentRun["id"];
+          messageId?: CanonicalMessage["id"] | undefined;
+          snippet: string;
+        }>
+      >)
+    | undefined;
   historyStatus?: "loading" | "ready" | "error" | undefined;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
@@ -122,6 +132,7 @@ export const ConversationMenu = memo(function ConversationMenu({
   onOpenSettings,
   onOpenTasks,
   onOpenHistory,
+  onSearchHistory,
   historyStatus,
   conversations,
   activeRunId,
@@ -277,6 +288,37 @@ export const ConversationMenu = memo(function ConversationMenu({
 
     timer = setTimeout(() => {
       void (async () => {
+        if (onSearchHistory) {
+          try {
+            const remoteHits = await onSearchHistory(normalizedConversationQuery);
+            if (cancelled) return;
+            const candidatesByRunId = new Map(
+              candidates.map((conversation) => [conversation.runId, conversation]),
+            );
+            const matchedRunIds = new Set<string>();
+            for (const hit of remoteHits) {
+              const conversation = candidatesByRunId.get(hit.runId);
+              if (!conversation || matchedRunIds.has(hit.runId)) continue;
+              matchedRunIds.add(hit.runId);
+              results.push({
+                conversation,
+                ...(hit.messageId === undefined ? {} : { messageId: hit.messageId }),
+                snippet: hit.snippet,
+              });
+            }
+            if (!cancelled) {
+              setConversationSearchState({
+                query: normalizedConversationQuery,
+                results,
+                searching: false,
+              });
+            }
+            return;
+          } catch {
+            if (cancelled) return;
+            // Fall through to local metadata/message scan when remote search is unavailable.
+          }
+        }
         for (let index = 0; index < candidates.length; index++) {
           if (cancelled) return;
           const conversation = candidates[index];
@@ -331,7 +373,7 @@ export const ConversationMenu = memo(function ConversationMenu({
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [conversations, conversationStatus, normalizedConversationQuery, open, view]);
+  }, [conversations, conversationStatus, normalizedConversationQuery, onSearchHistory, open, view]);
 
   const visibleConversations = useMemo<ConversationSearchResult[]>(() => {
     if (!open) return [];
@@ -1292,10 +1334,14 @@ export function isEmptyDraftConversation(
   activeRunId?: string,
 ): boolean {
   if (conversation.runId === activeRunId) return false;
-  if (conversation.messages === undefined) return false;
   if (activeStatuses.includes(conversation.status)) return false;
   if ((conversation.queueCount ?? 0) > 0 || (conversation.fileCount ?? 0) > 0) return false;
-  return !conversation.messages.some((message) => message.role === "user");
+  if (conversation.messages !== undefined && conversation.messages.length > 0) {
+    return !conversation.messages.some((message) => message.role === "user");
+  }
+  if (conversation.hasMessages !== undefined) return !conversation.hasMessages;
+  if (conversation.messages === undefined) return false;
+  return true;
 }
 
 export function formatConversationClock(timestamp: number): string {

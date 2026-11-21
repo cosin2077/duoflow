@@ -1430,6 +1430,9 @@ describe("agent message routes", () => {
       start: vi.fn(),
       getSnapshot: vi.fn(async () => saved),
       listConversationSnapshots: vi.fn(async () => [saved]),
+      searchConversationHistory: vi.fn(async () => [
+        { runId: foreign.id, snippet: "命中的消息片段" },
+      ]),
       findLatestForTab: vi.fn(),
       steer: vi.fn(),
       stop: vi.fn(),
@@ -1465,6 +1468,16 @@ describe("agent message routes", () => {
       ok: true,
       value: [saved],
     });
+    expect(workflow.listConversationSnapshots).toHaveBeenCalledWith(undefined, {
+      includeMessages: false,
+    });
+    expect(
+      await handler(request("agent.history.search", { query: "命中" }), sidePanel),
+    ).toMatchObject({
+      ok: true,
+      value: [{ runId: foreign.id, snippet: "命中的消息片段" }],
+    });
+    expect(workflow.searchConversationHistory).toHaveBeenCalledWith("命中");
     expect(
       await handler(request("agent.history.get", { runId: foreign.id }), sidePanel),
     ).toMatchObject({

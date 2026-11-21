@@ -561,7 +561,8 @@ export function SidePanelChat({
         sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url),
         status: r.status,
         updatedAt: conversation.updatedAt,
-        messages,
+        hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
+        ...(messages.length > 0 ? { messages } : {}),
       })),
     [history],
   );
@@ -685,7 +686,9 @@ export function SidePanelChat({
    * entry the flush already holds a fresh snapshot for.
    */
   const replaceHistoryEntry = useCallback((snapshot: AgentSessionSnapshot) => {
-    setHistory((current) => mergeSnapshotIntoList(current, snapshot));
+    const summary: AgentSessionSnapshot =
+      snapshot.messages.length === 0 ? snapshot : { ...snapshot, messages: [] };
+    setHistory((current) => mergeSnapshotIntoList(current, summary));
   }, []);
 
   const runId = session?.run.id;
@@ -1698,6 +1701,7 @@ export function SidePanelChat({
         activity={session?.run.activity}
         conversations={conversationItems}
         onOpenConversationHistory={refreshHistory}
+        onSearchConversationHistory={historySource?.searchHistory}
         conversationHistoryStatus={historySource ? historyStatus : "ready"}
         onSelectConversation={(runId) => {
           if (editorStatus.current.busy || !historySource) return;
