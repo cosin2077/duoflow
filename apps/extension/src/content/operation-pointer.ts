@@ -221,10 +221,11 @@ function styleText(): string {
 :host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:50px!important;transform-origin:5px 3px!important;will-change:transform!important}
-/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. The
-   compact status pill stays (it carries pause/hide), but the large arrow and the viewport glow
-   would claim a target that does not exist. */
-:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 160ms ease,visibility 0s linear 160ms!important}
+/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Keep
+   the cursor arrow softly visible in the corner alongside the compact status pill, while hiding
+   the click ripple, target highlight, and viewport edge glow until an interactive tool targets
+   something on the page. */
+:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:.52!important;visibility:visible!important;transform:translate3d(0,0,0) scale(.94);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1)!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
@@ -240,36 +241,34 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:1.5px solid #818cf8!important;border-radius:50%!important;opacity:0;transform:scale(.18);transform-origin:center!important}
 :host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(129,140,248,.12),transparent 70%)!important}
 :host .wa-agent-operation-pointer__ring::after{border-color:#60a5fa!important}
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:36px!important;display:flex!important;align-items:center!important;gap:7px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(248px,calc(100vw - 24px))!important;padding:4px 7px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:10px!important;background:rgba(24,29,48,.94)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.16)!important;font-size:11px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:36px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(304px,calc(100vw - 24px))!important;padding:4px 6px 4px 8px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:10px!important;background:rgba(24,29,48,.94)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.16)!important;font-size:11px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
 :host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
-:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:190px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important}
+:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:210px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
 :host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.24)!important}
 :host .wa-agent-operation-pointer__pause:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__pause[hidden]{display:none!important}
-:host .wa-agent-operation-pointer__close{position:absolute!important;top:-6px!important;right:-6px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;width:16px!important;height:16px!important;padding:0!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:50%!important;background:rgba(24,29,48,.94)!important;color:#cbd5e1!important;box-shadow:0 1px 3px rgba(15,23,42,.12)!important;font:500 10px/1 sans-serif!important;cursor:pointer!important;opacity:0!important;pointer-events:none!important;transition:opacity 120ms ease,background 120ms ease!important}
-:host .wa-agent-operation-pointer__close::before{content:""!important;position:absolute!important;inset:-5px!important;border-radius:50%!important}
-:host .wa-agent-operation-pointer__status:hover .wa-agent-operation-pointer__close,
-:host .wa-agent-operation-pointer__status:focus-within .wa-agent-operation-pointer__close{opacity:1!important;pointer-events:auto!important}
-:host .wa-agent-operation-pointer__close svg{width:9px!important;height:9px!important;display:block!important}
-:host .wa-agent-operation-pointer__close:hover{background:#475569!important;color:#fff!important}
+:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.08)!important;color:#cbd5e1!important;font:500 13px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease!important}
+:host .wa-agent-operation-pointer__close svg{width:11px!important;height:11px!important;display:block!important}
+:host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.22)!important;color:#fff!important}
 :host .wa-agent-operation-pointer__close:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__close[hidden]{display:none!important}
 :host .wa-agent-operation-pointer__cursor.is-temporarily-hidden .wa-agent-operation-pointer__icon{visibility:hidden!important;opacity:0!important;transform:translate3d(0,4px,0) scale(.9);transition:opacity 140ms ease,transform 160ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ring{visibility:hidden!important;opacity:0!important}
 :host(.is-visible[data-temporary-close="1"]){opacity:1!important}
-:host([data-temporary-close="1"]) .wa-agent-operation-pointer__status{animation:wa-agent-operation-pointer-undo-enter 180ms cubic-bezier(.16,1,.3,1) both!important}
-:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:28px!important;padding:4px 8px!important;border:1px solid rgba(165,180,252,.3)!important;border-radius:7px!important;background:rgba(129,140,248,.14)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
-:host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.25)!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__status{padding-bottom:6px!important;animation:wa-agent-operation-pointer-undo-enter 180ms cubic-bezier(.16,1,.3,1) both!important}
+:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:24px!important;padding:2px 8px!important;border:1px solid rgba(165,180,252,.32)!important;border-radius:6px!important;background:rgba(129,140,248,.16)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
+:host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.28)!important}
 :host .wa-agent-operation-pointer__undo:focus-visible{outline:2px solid #c7d2fe!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__undo svg{display:block!important;width:13px!important;height:13px!important}
 :host .wa-agent-operation-pointer__countdown{display:block!important;flex:0 0 auto!important;min-width:18px!important;color:#94a3b8!important;font-size:10px!important;font-variant-numeric:tabular-nums!important;text-align:center!important}
-:host .wa-agent-operation-pointer__close-progress{position:absolute!important;left:5px!important;right:5px!important;bottom:0!important;height:2px!important;overflow:hidden!important;border-radius:2px!important;background:rgba(165,180,252,.08)!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__close-progress{position:absolute!important;left:8px!important;right:8px!important;bottom:2px!important;height:2px!important;overflow:hidden!important;border-radius:999px!important;background:rgba(165,180,252,.12)!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__close-progress::before{content:""!important;position:absolute!important;inset:0!important;background:linear-gradient(90deg,#818cf8,#c4b5fd)!important;transform-origin:left center!important;animation:wa-agent-operation-pointer-countdown 3s linear forwards!important}
+:host([data-temporary-close="1"].is-undo-paused) .wa-agent-operation-pointer__close-progress::before{animation-play-state:paused!important}
 :host .wa-agent-operation-pointer__undo[hidden],:host .wa-agent-operation-pointer__countdown[hidden],:host .wa-agent-operation-pointer__close-progress[hidden],:host .wa-agent-operation-pointer__agent[hidden]{display:none!important}
 @keyframes wa-agent-operation-pointer-undo-enter{from{opacity:.5;transform:translate3d(0,3px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 @keyframes wa-agent-operation-pointer-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
-@media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__close{opacity:1!important;pointer-events:auto!important}:host .wa-agent-operation-pointer__close::before{inset:-8px!important}:host .wa-agent-operation-pointer__undo{min-height:32px!important}}
+@media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__close{width:26px!important;height:26px!important}:host .wa-agent-operation-pointer__undo{min-height:28px!important}}
 :host(.is-visible[data-phase="waiting"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
 :host([data-phase="success"]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
 :host([data-phase="error"]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
@@ -493,6 +492,9 @@ export function createAgentOperationPointer(
   let countdownTimer: ReturnType<typeof setInterval> | undefined;
   let closeGeneration = 0;
   let closeCommitting = false;
+  let closeRemainingMs = 0;
+  let closeDeadline = 0;
+  let closePaused = false;
   let position = readPosition(window) ?? defaultPosition(window);
   /**
    * True while the pointer is being placed without an element to follow (initialize, a restored
@@ -507,7 +509,7 @@ export function createAgentOperationPointer(
     const padding = 8;
     status.style.setProperty(
       "max-width",
-      `${Math.max(1, Math.min(260, width - 2 * padding))}px`,
+      `${Math.max(1, Math.min(304, width - 2 * padding))}px`,
       "important",
     );
     const rect = status.getBoundingClientRect();
@@ -808,8 +810,12 @@ export function createAgentOperationPointer(
     if (countdownTimer) clearInterval(countdownTimer);
     countdownTimer = undefined;
     closeTimer = undefined;
+    closeRemainingMs = 0;
+    closeDeadline = 0;
+    closePaused = false;
     temporaryClosed = false;
     root.removeAttribute("data-temporary-close");
+    root.classList.remove("is-undo-paused");
     cursor.classList.remove("is-temporarily-hidden");
     svg.style.removeProperty("display");
     undoButton.hidden = true;
@@ -821,6 +827,77 @@ export function createAgentOperationPointer(
     if (enabled) reveal();
     if (restoreFocus) closeButton.focus({ preventScroll: true });
   };
+  const commitClose = (generation: number) => {
+    closeTimer = undefined;
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = undefined;
+    closePaused = false;
+    root.classList.remove("is-undo-paused");
+    if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled) return;
+    closeCommitting = true;
+    undoButton.disabled = true;
+    countdown.hidden = true;
+    closeProgress.hidden = true;
+    statusText.textContent = "正在保存隐藏设置";
+    layoutStatus();
+    void Promise.resolve()
+      .then(() => {
+        if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled)
+          return false;
+        return options.onHideCommit?.() ?? true;
+      })
+      .then((accepted) => {
+        if (disposed || generation !== closeGeneration) return;
+        closeCommitting = false;
+        if (!accepted) {
+          cancelTemporaryClose();
+          return;
+        }
+        enabled = false;
+        root.classList.remove("is-visible", "is-clicking");
+        setTimeout(
+          () => {
+            if (disposed || generation !== closeGeneration) return;
+            hideNow();
+          },
+          reducedMotion ? 0 : 160,
+        );
+      })
+      .catch(() => {
+        if (!disposed && generation === closeGeneration) {
+          closeCommitting = false;
+          cancelTemporaryClose();
+        }
+      });
+  };
+  const startCloseCountdown = (generation: number, durationMs: number) => {
+    closeRemainingMs = Math.max(0, durationMs);
+    closeDeadline = performance.now() + closeRemainingMs;
+    closePaused = false;
+    root.classList.remove("is-undo-paused");
+    countdown.textContent = `${Math.max(1, Math.ceil(closeRemainingMs / 1000))}s`;
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      const remaining = Math.max(0, closeDeadline - performance.now());
+      countdown.textContent = `${Math.max(0, Math.ceil(remaining / 1000))}s`;
+    }, 200);
+    if (closeTimer) clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => commitClose(generation), closeRemainingMs);
+  };
+  status.addEventListener("pointerenter", () => {
+    if (disposed || !temporaryClosed || closeCommitting || closePaused) return;
+    closePaused = true;
+    closeRemainingMs = Math.max(200, closeDeadline - performance.now());
+    if (closeTimer) clearTimeout(closeTimer);
+    if (countdownTimer) clearInterval(countdownTimer);
+    closeTimer = undefined;
+    countdownTimer = undefined;
+    root.classList.add("is-undo-paused");
+  });
+  status.addEventListener("pointerleave", () => {
+    if (disposed || !temporaryClosed || closeCommitting || !closePaused) return;
+    startCloseCountdown(closeGeneration, closeRemainingMs);
+  });
   pauseButton.addEventListener("click", (event) => {
     if (
       !event.isTrusted ||
@@ -843,7 +920,7 @@ export function createAgentOperationPointer(
     event.stopPropagation();
     temporaryClosed = true;
     root.dataset.temporaryClose = "1";
-    root.classList.remove("is-clicking");
+    root.classList.remove("is-clicking", "is-undo-paused");
     cursor.classList.add("is-temporarily-hidden");
     const generation = ++closeGeneration;
     svg.style.setProperty("display", "none", "important");
@@ -854,54 +931,9 @@ export function createAgentOperationPointer(
     undoButton.disabled = false;
     countdown.hidden = false;
     closeProgress.hidden = false;
-    countdown.textContent = "3s";
-    const deadline = performance.now() + 3000;
-    countdownTimer = setInterval(() => {
-      countdown.textContent = `${Math.max(0, Math.ceil((deadline - performance.now()) / 1000))}s`;
-    }, 200);
-    statusText.textContent = "操作指针已隐藏";
+    statusText.textContent = "指针已关闭（设置可重开）";
     layoutStatus();
-    closeTimer = setTimeout(() => {
-      closeTimer = undefined;
-      if (countdownTimer) clearInterval(countdownTimer);
-      countdownTimer = undefined;
-      if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled) return;
-      closeCommitting = true;
-      undoButton.disabled = true;
-      countdown.hidden = true;
-      closeProgress.hidden = true;
-      statusText.textContent = "正在保存隐藏设置";
-      layoutStatus();
-      void Promise.resolve()
-        .then(() => {
-          if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled)
-            return false;
-          return options.onHideCommit?.() ?? true;
-        })
-        .then((accepted) => {
-          if (disposed || generation !== closeGeneration) return;
-          closeCommitting = false;
-          if (!accepted) {
-            cancelTemporaryClose();
-            return;
-          }
-          enabled = false;
-          root.classList.remove("is-visible", "is-clicking");
-          setTimeout(
-            () => {
-              if (disposed || generation !== closeGeneration) return;
-              hideNow();
-            },
-            reducedMotion ? 0 : 160,
-          );
-        })
-        .catch(() => {
-          if (!disposed && generation === closeGeneration) {
-            closeCommitting = false;
-            cancelTemporaryClose();
-          }
-        });
-    }, 3000);
+    startCloseCountdown(generation, 3000);
   });
   undoButton.addEventListener("click", (event) => {
     if (event.isTrusted && !disposed && temporaryClosed && !closeCommitting) {
@@ -909,6 +941,7 @@ export function createAgentOperationPointer(
       cancelTemporaryClose();
     }
   });
+  placeCursor(position.x, position.y);
   renderActivity();
 
   const clearTimer = (timer: ReturnType<typeof setTimeout> | undefined) => {
@@ -950,13 +983,23 @@ export function createAgentOperationPointer(
     if (disposed || !enabled) return false;
     const position = readPosition(window) ?? defaultPosition(window);
     renderActivity();
-    return moveTo(position.x, position.y, true, "待机");
+    return moveTo(position.x, position.y, true, "待机", false);
   };
-  const moveTo = (x: number, y: number, persist = true, action?: string): boolean => {
+  const moveTo = (
+    x: number,
+    y: number,
+    persist = true,
+    action?: string,
+    activate = false,
+  ): boolean => {
     if (temporaryClosed) return false;
     if (disposed || !enabled || !finitePoint(x) || !finitePoint(y)) {
       hideNow();
       return false;
+    }
+    if (activate) {
+      relocating = false;
+      setPointerMode("interactive");
     }
     const clamped = clampPosition(x, y, window);
     position = clamped;
@@ -993,18 +1036,18 @@ export function createAgentOperationPointer(
     y = position.y;
     clearTimer(hideTimer);
     hideTimer = undefined;
-    // Idle, stopped, or finished runs have nothing to point at. Keep the overlay hidden
-    // instead of flashing it for a few seconds. A run that just ended still shows its
-    // final state briefly, then leaves.
+    // Idle, stopped, or finished runs have nothing to point at during initialize(), so keep the
+    // overlay hidden. Explicit interactive actions (click_at / showForElement / showForRect) still
+    // reveal briefly even if activity sync lags behind, then auto-hide after TERMINAL_HIDE_DELAY_MS.
     if (!activity.active) {
-      if (root.classList.contains("is-visible"))
+      if (activate || root.classList.contains("is-visible"))
         hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
       else hideNow();
     }
     if (action !== undefined) root.dataset.action = action;
     placeCursor(x, y);
     if (persist) savePosition(x, y, window);
-    if (!activity.active && !root.classList.contains("is-visible")) return true;
+    if (!activate && !activity.active && !root.classList.contains("is-visible")) return true;
     reveal();
     try {
       options.onActivity?.({ kind: "move", x, y });
@@ -1093,6 +1136,7 @@ export function createAgentOperationPointer(
       point?.y ?? rect.top + rect.height / 2,
       false,
       action,
+      true,
     );
     return moved && highlightRects([rect], action);
   };
@@ -1169,13 +1213,25 @@ export function createAgentOperationPointer(
       // Following a concrete element: the pointer stays beside it, even in the top-left prose.
       relocating = false;
       root.dataset.action = action;
-      const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, true, action);
+      const moved = moveTo(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+        true,
+        action,
+        true,
+      );
       if (moved) highlightElement(element, action);
       return moved;
     },
     highlightElement,
     pulse() {
       if (disposed || !enabled || temporaryClosed) return;
+      setPointerMode("interactive");
+      reveal();
+      if (!activity.active) {
+        clearTimer(hideTimer);
+        hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
+      }
       root.classList.remove("is-clicking");
       void ring.getBoundingClientRect();
       root.classList.add("is-clicking");

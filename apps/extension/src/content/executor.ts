@@ -734,8 +734,8 @@ export class ContentPageExecutor {
         onHideCommit: () => this.operationPointerActions.hide?.() ?? Promise.resolve(false),
         ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
       });
+      this.operationPointer.setAgentActivity(this.operationPointerActivity);
     }
-    this.operationPointer.setAgentActivity(this.operationPointerActivity);
     return this.operationPointer;
   }
 

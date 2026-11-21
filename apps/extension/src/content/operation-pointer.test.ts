@@ -848,4 +848,50 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.dispose();
     }
   });
+
+  it("promotes click_at (moveTo + pulse) to interactive mode and reveals even before activity syncs", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      expect(pointer.root.dataset.mode).toBe("passive");
+      expect(pointer.moveTo(220, 260)).toBe(true);
+      pointer.pulse();
+      expect(pointer.root.dataset.mode).toBe("interactive");
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(pointer.root.style.visibility).toBe("visible");
+    } finally {
+      pointer.dispose();
+    }
+  });
+
+  it("pauses the close undo countdown on hover and resumes when the pointer leaves", async () => {
+    vi.useFakeTimers();
+    const commit = vi.fn(async () => true);
+    const { pointer, click } = controlFixture({ onHideCommit: commit });
+    try {
+      pointer.initialize();
+      pointer.setAgentActivity({
+        phase: "requesting",
+        label: "Agent · 等待模型响应",
+        active: true,
+        canPause: true,
+      });
+      click("隐藏 Agent 操作指针");
+      const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__status",
+      );
+      expect(status?.textContent).toContain("指针已关闭");
+      vi.advanceTimersByTime(1000);
+      status?.dispatchEvent(new Event("pointerenter"));
+      expect(pointer.root.classList.contains("is-undo-paused")).toBe(true);
+      vi.advanceTimersByTime(5000);
+      expect(commit).not.toHaveBeenCalled();
+      status?.dispatchEvent(new Event("pointerleave"));
+      expect(pointer.root.classList.contains("is-undo-paused")).toBe(false);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(commit).toHaveBeenCalledOnce();
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
 });
