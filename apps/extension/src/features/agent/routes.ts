@@ -1245,7 +1245,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const target = await resolveOptionalTarget();
-          if (!unboundExtensionRequest && snapshot.run.target?.tabId !== target?.tabId) {
+          if (!trustedPage && snapshot.run.target?.tabId !== target?.tabId) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.rename") {
