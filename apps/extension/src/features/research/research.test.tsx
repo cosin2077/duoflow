@@ -2173,4 +2173,26 @@ describe("SelectionToolbar", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭朗读提示" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
+
+  it("closes TranslationCard on outside pointerdown without closing on inside clicks", () => {
+    const onClose = vi.fn();
+    render(
+      <div>
+        <button type="button">outside</button>
+        <TranslationCard
+          kind="translation"
+          selectedText="Hello world"
+          result="你好，世界"
+          position={{ x: 100, y: 120, placement: "bottom", alignment: "left" }}
+          onClose={onClose}
+        />
+      </div>,
+    );
+
+    fireEvent.pointerDown(screen.getByRole("dialog", { name: "翻译" }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "outside" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 });

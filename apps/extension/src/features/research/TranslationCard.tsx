@@ -124,6 +124,19 @@ export function TranslationCard({
   onPositionChangeRef.current = onPositionChange;
   const onSizeChangeRef = useRef(onSizeChange);
   onSizeChangeRef.current = onSizeChange;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const dismissOutside = (event: PointerEvent) => {
+      if (dragRef.current || resizeRef.current) return;
+      const node = cardRef.current;
+      if (!node || event.composedPath().includes(node)) return;
+      onCloseRef.current();
+    };
+    const doc = cardRef.current?.ownerDocument ?? document;
+    doc.addEventListener("pointerdown", dismissOutside, true);
+    return () => doc.removeEventListener("pointerdown", dismissOutside, true);
+  }, [cardRef]);
   useEffect(() => {
     const move = (event: PointerEvent) => {
       if (dragRef.current) {
