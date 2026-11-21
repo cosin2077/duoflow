@@ -2,6 +2,7 @@ import {
   type AgentCheckpoint,
   type AgentToolDispatcher,
   buildAgentStatusSnapshot,
+  buildOpenAiRequestBody,
   collectAgentWorkingSet,
   createAgentStatusMessage,
   estimateModelRequestTokens,
@@ -2769,6 +2770,91 @@ export class AgentWorkflow {
       }
     }
     return { run, ...aggregate, ...(usageContext ? { usageContext } : {}) };
+  }
+
+  async buildConversationRequestPreview(conversationIdInput: string): Promise<{
+    conversationId: Conversation["id"];
+    runId?: AgentRun["id"];
+    title: string;
+    model: string;
+    providerKind: string;
+    body: Record<string, unknown>;
+    messageCount: number;
+  }> {
+    const conversationId = ConversationIdSchema.parse(conversationIdInput);
+    const aggregate = await this.conversations.get(conversationId);
+    if (!aggregate) throw domainError("NOT_FOUND", "当前会话不存在");
+    const runs = await this.options.database.runs
+      .where("conversationId")
+      .equals(conversationId)
+      .toArray();
+    const latestRun = runs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const profile = ProviderProfileSchema.parse({
+      ...(await this.options.loadProviderProfile(undefined, latestRun?.target?.url)),
+      ...(aggregate.conversation.modelOverride
+        ? { model: aggregate.conversation.modelOverride }
+        : {}),
+    });
+    const contextWindow = resolveProviderContextWindow(profile);
+    const runtime = await this.options.loadRuntimeContext?.(
+      latestRun?.target?.url ?? "about:blank",
+      latestRun?.target,
+      { estimateOnly: true },
+    );
+    const preparedContext = buildRuntimeModelContext(
+      aggregate.conversation,
+      aggregate.messages,
+      latestRun?.researchMode === true,
+      this.options.tools,
+      runtime,
+      this.now(),
+      Boolean(latestRun?.target?.documentId),
+    );
+    const projected = projectModelContext(preparedContext.messages, {
+      contextWindow,
+      completeHistory: true,
+      calibrationFactor: resolveConversationContextCalibrationFactor(
+        aggregate.conversation,
+        profile,
+      ),
+      outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens),
+    });
+    const status = latestRun
+      ? buildAgentStatusSnapshot(await this.projectAgentStatus(latestRun, aggregate, 0, 0))
+      : undefined;
+    const canonical = projectToolMessages([
+      ...projected,
+      ...(status && Object.keys(status).length > 0
+        ? [createAgentStatusMessage(conversationId, status)]
+        : []),
+      ...preparedContext.transient,
+    ]);
+    const currentMessageId = aggregate.messages.findLast((message) => message.role === "user")?.id;
+    const preparedMessages = this.options.prepareModelMessages
+      ? await this.options.prepareModelMessages(canonical, {
+          profile,
+          sessionId: conversationId,
+          signal: AbortSignal.timeout(10_000),
+          estimateOnly: true,
+          ...(currentMessageId ? { currentMessageId } : {}),
+        })
+      : canonical;
+    const maxOutputTokens = resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens);
+    const body = buildOpenAiRequestBody(profile, {
+      messages: preparedMessages,
+      tools: preparedContext.tools,
+      maxOutputTokens,
+    });
+    const messageCount = Array.isArray(body.messages) ? body.messages.length : 0;
+    return {
+      conversationId,
+      ...(latestRun ? { runId: latestRun.id } : {}),
+      title: aggregate.conversation.title,
+      model: profile.model,
+      providerKind: profile.kind,
+      body,
+      messageCount,
+    };
   }
 
   async startTrajectoryRecording(runId: AgentRun["id"]): Promise<boolean> {
