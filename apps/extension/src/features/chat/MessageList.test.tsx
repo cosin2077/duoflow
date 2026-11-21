@@ -580,4 +580,34 @@ describe("reply-level actions", () => {
       screen.getByText("相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。"),
     ).toBeVisible();
   });
+
+  it("snaps to bottom again when streaming finishes and footer actions expand height", () => {
+    const userMsg = message("user", "分析页面");
+    const reply = message("assistant", "这是最终分析结果。");
+    const view = renderList([userMsg, reply], { streaming: true, onRegenerate: vi.fn() });
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    let scrollHeight = 600;
+    Object.defineProperty(boundary, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(boundary, "clientHeight", {
+      configurable: true,
+      get: () => 400,
+    });
+    boundary.scrollTop = 600;
+
+    // Streaming finishes and footer action bar increases scrollHeight while message object stays identical.
+    scrollHeight = 648;
+    view.rerender(
+      <MessageList
+        messages={[userMsg, reply]}
+        streaming={false}
+        onRegenerate={vi.fn()}
+        conversationKey="conv-1"
+      />,
+    );
+
+    expect(boundary.scrollTop).toBe(648);
+  });
 });
