@@ -1303,13 +1303,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               await workflow.forkConversation(parsedRun.runId, messageId, target),
             );
           }
-          if (routed.sender !== rawSender && target !== undefined) {
-            const savedPage = pageIdentity(snapshot.run.target?.url);
-            if (
-              savedPage !== undefined &&
-              (savedPage !== pageIdentity(target.url) ||
-                (liveTargetUrl !== undefined && savedPage !== pageIdentity(liveTargetUrl)))
-            )
+          if (routed.sender !== rawSender && target !== undefined && liveTargetUrl !== undefined) {
+            const boundPage = pageIdentity(target.url);
+            if (boundPage !== undefined && boundPage !== pageIdentity(liveTargetUrl))
               throw domainError("STALE_TARGET", "执行页面已变化，请重新确认目标");
           }
           const restart = RestartSchema.parse(request.params);

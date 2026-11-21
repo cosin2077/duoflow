@@ -92,7 +92,9 @@
   background: var(--wa-paper-muted);
   color: var(--wa-ink-soft);
 }
-.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-detach:hover:not(:disabled) {
+.wa-chat-shell.is-sidepanel
+  .wa-r9-page-context
+  .wa-target-attach-toggle.is-detach:hover:not(:disabled) {
   background: var(--wa-fill);
   color: var(--wa-ink);
 }
@@ -103,7 +105,9 @@
   color: var(--wa-accent-strong);
   font-weight: 500;
 }
-.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-attach:hover:not(:disabled) {
+.wa-chat-shell.is-sidepanel
+  .wa-r9-page-context
+  .wa-target-attach-toggle.is-attach:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--wa-accent) 55%, transparent);
   background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
 }
@@ -534,8 +538,10 @@
   /* Keep actions visible and in flow, including without hover or keyboard focus. */
   position: static;
   display: flex;
+  align-items: center;
+  gap: 2px;
   height: auto;
-  min-height: 36px;
+  min-height: 28px;
   overflow: visible;
   translate: none;
   margin: var(--wa-xs) 0 0;
@@ -544,13 +550,18 @@
   background: transparent;
   pointer-events: auto;
 }
-/* Message actions are the same control on both surfaces; only the side panel's outer chrome is
-   denser. 36px matches the page-chat row so tapping targets do not change size between surfaces. */
+/* Keep message action icons compact and restrained in the side panel. */
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 6px;
+}
+.wa-chat-shell.is-sidepanel .wa-message-actions button svg {
+  width: 14px;
+  height: 14px;
 }
 .wa-chat-shell.is-sidepanel .wa-message-content-toggle.is-expanded {
   position: relative;

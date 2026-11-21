@@ -151,6 +151,7 @@ describe("agent message routes", () => {
       steer: vi.fn(),
       stop: vi.fn(),
       continueDraft: vi.fn(async () => snapshot),
+      restartConversation: vi.fn(async () => snapshot),
     };
     const handler = createAgentMessageHandler({
       workflow: Promise.resolve(workflow),
@@ -218,6 +219,26 @@ describe("agent message routes", () => {
     });
     expect(workflow.continueDraft).toHaveBeenCalledTimes(2);
 
+    // Regenerating after the conversation navigated to a new page succeeds as long as the live
+    // tab still matches the resolved target document.
+    workflow.getSnapshot.mockResolvedValueOnce({
+      ...snapshot,
+      run: run(8),
+    });
+    const migratedRestart = await handler(
+      request("agent.restart", {
+        runId: previous.id,
+        targetTabId: 8,
+        messageId: createId("message"),
+        action: "regenerate",
+      }),
+      sender,
+    );
+    expect(migratedRestart).toMatchObject({ ok: true });
+    expect(workflow.restartConversation).toHaveBeenCalledTimes(1);
+
+    // If the live tab actually navigated away from the resolved document mid-flight, reject as stale.
+    liveTab = { url: "https://next.test/raced-away" };
     workflow.getSnapshot.mockResolvedValueOnce({
       ...snapshot,
       run: run(8),
@@ -232,7 +253,7 @@ describe("agent message routes", () => {
       sender,
     );
     expect(response).toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
-    expect(workflow.restartConversation).not.toHaveBeenCalled();
+    expect(workflow.restartConversation).toHaveBeenCalledTimes(1);
   });
 
   it("serves persisted create_file outputs from authorized run workspaces only", async () => {
