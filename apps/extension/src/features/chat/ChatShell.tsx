@@ -391,6 +391,62 @@ function FollowCard({
   );
 }
 
+interface DraftComposerSlotProps extends Omit<ComposerProps, "draft" | "attachments"> {
+  providerNotConfigured?: boolean | undefined;
+  onDraftReadyChange: (ready: boolean) => void;
+}
+
+/**
+ * Owns `useConversationDraftState` at the composer boundary so typing in the textarea does not
+ * re-render `ChatShell`, `MessageList`, or `ConversationMenu` on every keystroke.
+ */
+function DraftComposerSlot({
+  providerNotConfigured,
+  onDraftReadyChange,
+  draftController,
+  conversationId,
+  ...composerProps
+}: DraftComposerSlotProps) {
+  const {
+    view: draftView,
+    error: draftLoadError,
+    retry: retryDraft,
+  } = useConversationDraftState(draftController, conversationId);
+  const ready = Boolean(draftView);
+  useEffect(() => {
+    onDraftReadyChange(ready);
+  }, [ready, onDraftReadyChange]);
+  if (draftView && !providerNotConfigured) {
+    return (
+      <Composer
+        {...composerProps}
+        conversationId={conversationId}
+        draftController={draftController}
+        draft={draftView.draft}
+        attachments={draftView.attachments}
+      />
+    );
+  }
+  if (providerNotConfigured) return null;
+  return (
+    <div className="wa-composer wa-composer-loading">
+      <textarea
+        aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
+        disabled
+        placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+      />
+      <div role={draftLoadError ? "alert" : "status"}>
+        {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
+        {draftLoadError ? (
+          <button type="button" onClick={retryDraft}>
+            重新读取草稿
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function ChatShell({
   runStartedAt,
   variant = "page",
@@ -593,26 +649,22 @@ export function ChatShell({
     show: showActionNotice,
     dismiss: dismissActionNotice,
   } = useInlineNotice(conversationId);
-  const {
-    view: draftView,
-    error: draftLoadError,
-    retry: retryDraft,
-  } = useConversationDraftState(draftController, conversationId);
+  const [draftReady, setDraftReady] = useState(false);
   const fallbackStopInput = useRef<HTMLTextAreaElement>(null);
   const fallbackStop = useStopConfirmation({
     running:
-      (editorDisabled || providerNotConfigured || !draftView) &&
+      (editorDisabled || providerNotConfigured || !draftReady) &&
       (active.includes(status) || activity?.phase === "approval" || activity?.phase === "steering"),
     inputRef: fallbackStopInput,
     onConfirm: async () => {
-      const text = draftView?.draft.text;
+      const text = draftController.getCurrentText(conversationId);
       if (text && parseComposerSlashCommand(text)?.command.action === "stop")
         await draftController.clearCommand(conversationId, text);
       onStop?.();
     },
   });
   const handleStopClick = () => {
-    if (editorDisabled || providerNotConfigured || !draftView) fallbackStop.request();
+    if (editorDisabled || providerNotConfigured || !draftReady) fallbackStop.request();
     else setStopRequest((request) => request + 1);
   };
   const attachmentDrop = useAttachmentDrop({
@@ -1357,7 +1409,7 @@ export function ChatShell({
           <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />
         ) : null}
         <div hidden={providerNotConfigured}>
-          {draftView && !providerNotConfigured && sidepanel && targetChip ? (
+          {draftReady && !providerNotConfigured && sidepanel && targetChip ? (
             <div className="wa-r9-page-context">
               {targetChip}
               {sidebarChip}
@@ -1424,80 +1476,60 @@ export function ChatShell({
                 })}
               </div>
             ) : null}
-            {draftView && !providerNotConfigured ? (
-              <>
-                <Composer
-                  focusRequest={composerFocusRequest}
-                  contextReferences={contextReferences}
-                  onRemoveContextReference={onRemoveContextReference}
-                  onPreviewAttachment={onPreviewArtifact}
-                  disabled={Boolean(editorDisabled)}
-                  variant={sidepanel ? "sidepanel" : "page"}
-                  onLoadArtifact={onLoadArtifact}
-                  permission={permission}
-                  running={active.includes(status)}
-                  stopping={stopping}
-                  starting={starting}
-                  activityPhase={activity?.phase}
-                  conversationId={conversationId}
-                  draft={draftView.draft}
-                  attachments={draftView.attachments}
-                  draftController={draftController}
-                  onSend={handleSend}
-                  onListContextTabs={onListContextTabs}
-                  onReadContextTab={onReadContextTab}
-                  onQueue={onQueue}
-                  runningSendMode={runningSendMode}
-                  onSteer={onSteer}
-                  {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-                  {...(onModel === undefined ? {} : { onModel })}
-                  onNewConversation={onNewConversation}
-                  onCompact={handleCompact}
-                  onStop={editorTransferring ? undefined : onStop}
-                  stopRequest={stopRequest}
-                  compacting={compacting}
-                  historyMessageCount={messages.length}
-                  onCommandHelp={handleCommandHelp}
-                  onExport={(format) => {
-                    const base = exportFileBase(title ?? PRODUCT_NAME);
-                    const markdown = conversationMarkdown(title ?? PRODUCT_NAME, messages);
-                    if (format === "json") {
-                      void exportConversationPayload();
-                      return;
-                    } else if (format === "markdown")
-                      downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
-                    else {
-                      const escaped = markdown
-                        .replace(/&/gu, "&amp;")
-                        .replace(/</gu, "&lt;")
-                        .replace(/>/gu, "&gt;");
-                      downloadText(
-                        `${base}.html`,
-                        `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
-                        "text/html;charset=utf-8",
-                      );
-                    }
-                    pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
-                  }}
-                />
-              </>
-            ) : !providerNotConfigured ? (
-              <div className="wa-composer wa-composer-loading">
-                <textarea
-                  aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
-                  disabled
-                  placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
-                />
-                <div role={draftLoadError ? "alert" : "status"}>
-                  {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
-                  {draftLoadError ? (
-                    <button type="button" onClick={retryDraft}>
-                      重新读取草稿
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
+            <DraftComposerSlot
+              providerNotConfigured={providerNotConfigured}
+              onDraftReadyChange={setDraftReady}
+              focusRequest={composerFocusRequest}
+              contextReferences={contextReferences}
+              onRemoveContextReference={onRemoveContextReference}
+              onPreviewAttachment={onPreviewArtifact}
+              disabled={Boolean(editorDisabled)}
+              variant={sidepanel ? "sidepanel" : "page"}
+              onLoadArtifact={onLoadArtifact}
+              permission={permission}
+              running={active.includes(status)}
+              stopping={stopping}
+              starting={starting}
+              activityPhase={activity?.phase}
+              conversationId={conversationId}
+              draftController={draftController}
+              onSend={handleSend}
+              onListContextTabs={onListContextTabs}
+              onReadContextTab={onReadContextTab}
+              onQueue={onQueue}
+              runningSendMode={runningSendMode}
+              onSteer={onSteer}
+              {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+              {...(onModel === undefined ? {} : { onModel })}
+              onNewConversation={onNewConversation}
+              onCompact={handleCompact}
+              onStop={editorTransferring ? undefined : onStop}
+              stopRequest={stopRequest}
+              compacting={compacting}
+              historyMessageCount={messages.length}
+              onCommandHelp={handleCommandHelp}
+              onExport={(format) => {
+                const base = exportFileBase(title ?? PRODUCT_NAME);
+                const markdown = conversationMarkdown(title ?? PRODUCT_NAME, messages);
+                if (format === "json") {
+                  void exportConversationPayload();
+                  return;
+                } else if (format === "markdown")
+                  downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
+                else {
+                  const escaped = markdown
+                    .replace(/&/gu, "&amp;")
+                    .replace(/</gu, "&lt;")
+                    .replace(/>/gu, "&gt;");
+                  downloadText(
+                    `${base}.html`,
+                    `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
+                    "text/html;charset=utf-8",
+                  );
+                }
+                pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
+              }}
+            />
           </div>
         </div>
         {/* A follower sees the handoff card. The current editor keeps its disabled draft visible

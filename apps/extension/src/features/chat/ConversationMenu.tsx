@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -113,7 +113,7 @@ const activeStatuses: RunStatus[] = [
 ];
 const conversationListBatchSize = 100;
 
-export function ConversationMenu({
+export const ConversationMenu = memo(function ConversationMenu({
   sidepanel = false,
   triggerLabel = "工作台",
   closeRequest = 0,
@@ -333,104 +333,127 @@ export function ConversationMenu({
     };
   }, [conversations, conversationStatus, normalizedConversationQuery, open, view]);
 
-  const visibleConversations: ConversationSearchResult[] = normalizedConversationQuery
-    ? conversationSearchState.query === normalizedConversationQuery
-      ? conversationSearchState.results
-      : []
-    : conversations
-        .filter((conversation) => !isEmptyDraftConversation(conversation, activeRunId))
-        .filter(
-          (conversation) =>
-            conversationStatus === "all" ||
-            (conversationStatus === "running" && activeStatuses.includes(conversation.status)) ||
-            (conversationStatus === "completed" && conversation.status === "completed") ||
-            (conversationStatus === "unsaved" &&
-              (conversation.storageStatus === "dirty" || conversation.storageStatus === "saving")),
-        )
-        .map((conversation) => ({ conversation, snippet: "" }));
+  const visibleConversations = useMemo<ConversationSearchResult[]>(() => {
+    if (!open) return [];
+    return normalizedConversationQuery
+      ? conversationSearchState.query === normalizedConversationQuery
+        ? conversationSearchState.results
+        : []
+      : conversations
+          .filter((conversation) => !isEmptyDraftConversation(conversation, activeRunId))
+          .filter(
+            (conversation) =>
+              conversationStatus === "all" ||
+              (conversationStatus === "running" && activeStatuses.includes(conversation.status)) ||
+              (conversationStatus === "completed" && conversation.status === "completed") ||
+              (conversationStatus === "unsaved" &&
+                (conversation.storageStatus === "dirty" ||
+                  conversation.storageStatus === "saving")),
+          )
+          .map((conversation) => ({ conversation, snippet: "" }));
+  }, [
+    open,
+    normalizedConversationQuery,
+    conversationSearchState,
+    conversations,
+    activeRunId,
+    conversationStatus,
+  ]);
   const conversationSearchPending =
     normalizedConversationQuery &&
     (conversationSearchState.query !== normalizedConversationQuery ||
       conversationSearchState.searching);
-  const pagedConversations = visibleConversations.slice(0, conversationListLimit);
+  const pagedConversations = useMemo(
+    () => (open ? visibleConversations.slice(0, conversationListLimit) : []),
+    [open, visibleConversations, conversationListLimit],
+  );
   // Side panel history groups rows by calendar day so each header can stick inside its own group;
   // one sticky header at the top of the whole list would end up layered over the next day's.
-  const historyRenderGroups: Array<{
-    day: string | null;
-    items: typeof pagedConversations;
-  }> = [];
-  if (sidepanel) {
-    const dayNow = Date.now();
-    for (const item of pagedConversations) {
-      const day = formatConversationDay(item.conversation.updatedAt, dayNow);
-      const current = historyRenderGroups[historyRenderGroups.length - 1];
-      if (current?.day === day) current.items.push(item);
-      else historyRenderGroups.push({ day, items: [item] });
+  const historyRenderGroups = useMemo(() => {
+    const groups: Array<{
+      day: string | null;
+      items: typeof pagedConversations;
+    }> = [];
+    if (!open) return groups;
+    if (sidepanel) {
+      const dayNow = Date.now();
+      for (const item of pagedConversations) {
+        const day = formatConversationDay(item.conversation.updatedAt, dayNow);
+        const current = groups[groups.length - 1];
+        if (current?.day === day) current.items.push(item);
+        else groups.push({ day, items: [item] });
+      }
+    } else {
+      groups.push({ day: null, items: pagedConversations });
     }
-  } else {
-    historyRenderGroups.push({ day: null, items: pagedConversations });
-  }
-  const taskConversations = conversations.flatMap<TaskConversationItem>((conversation) => {
-    if (conversation.recoveryPending) {
-      return [
-        {
-          conversation,
-          recoveryPending: true,
-          taskError: undefined,
-          activity: undefined,
-        },
-      ];
-    }
-    if (conversation.taskError) {
-      return [
-        {
-          conversation,
-          recoveryPending: false,
-          taskError: conversation.taskError,
-          activity: undefined,
-        },
-      ];
-    }
-    if (conversation.activity) {
-      const activity = deriveConversationActivity({ activity: conversation.activity });
-      return activity.active
-        ? [{ conversation, activity, recoveryPending: false, taskError: undefined }]
-        : [];
-    }
-    if (activeStatuses.includes(conversation.status)) {
-      const phase =
-        conversation.status === "waiting_model"
-          ? "requesting"
-          : conversation.status === "waiting_tool"
-            ? "tool"
-            : conversation.status === "waiting_document"
-              ? "waiting"
-              : "streaming";
-      return [
-        {
-          conversation,
-          recoveryPending: false,
-          taskError: undefined,
-          activity: deriveConversationActivity({
-            activity: { phase, detail: "", startedAt: conversation.updatedAt },
-          }),
-        },
-      ];
-    }
-    if ((conversation.queueCount ?? 0) > 0) {
-      return [
-        {
-          conversation,
-          recoveryPending: false,
-          taskError: undefined,
-          activity: deriveConversationActivity({ queuedCount: conversation.queueCount ?? 0 }),
-        },
-      ];
-    }
-    return [];
-  });
-  const selectedConversation = conversations.find(
-    (conversation) => conversation.runId === activeRunId,
+    return groups;
+  }, [open, sidepanel, pagedConversations]);
+  const taskConversations = useMemo(() => {
+    if (!open) return [];
+    return conversations.flatMap<TaskConversationItem>((conversation) => {
+      if (conversation.recoveryPending) {
+        return [
+          {
+            conversation,
+            recoveryPending: true,
+            taskError: undefined,
+            activity: undefined,
+          },
+        ];
+      }
+      if (conversation.taskError) {
+        return [
+          {
+            conversation,
+            recoveryPending: false,
+            taskError: conversation.taskError,
+            activity: undefined,
+          },
+        ];
+      }
+      if (conversation.activity) {
+        const activity = deriveConversationActivity({ activity: conversation.activity });
+        return activity.active
+          ? [{ conversation, activity, recoveryPending: false, taskError: undefined }]
+          : [];
+      }
+      if (activeStatuses.includes(conversation.status)) {
+        const phase =
+          conversation.status === "waiting_model"
+            ? "requesting"
+            : conversation.status === "waiting_tool"
+              ? "tool"
+              : conversation.status === "waiting_document"
+                ? "waiting"
+                : "streaming";
+        return [
+          {
+            conversation,
+            recoveryPending: false,
+            taskError: undefined,
+            activity: deriveConversationActivity({
+              activity: { phase, detail: "", startedAt: conversation.updatedAt },
+            }),
+          },
+        ];
+      }
+      if ((conversation.queueCount ?? 0) > 0) {
+        return [
+          {
+            conversation,
+            recoveryPending: false,
+            taskError: undefined,
+            activity: deriveConversationActivity({ queuedCount: conversation.queueCount ?? 0 }),
+          },
+        ];
+      }
+      return [];
+    });
+  }, [open, conversations]);
+  const selectedConversation = useMemo(
+    () =>
+      open ? conversations.find((conversation) => conversation.runId === activeRunId) : undefined,
+    [open, conversations, activeRunId],
   );
   const selectedRunActive =
     selectedConversation !== undefined && activeStatuses.includes(selectedConversation.status);
@@ -1261,7 +1284,7 @@ export function ConversationMenu({
       ) : null}
     </div>
   );
-}
+});
 
 /** A never-used 新对话 (no user message, nothing queued, not running) is noise in history. */
 export function isEmptyDraftConversation(

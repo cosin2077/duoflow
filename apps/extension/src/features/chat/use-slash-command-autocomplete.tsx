@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -25,12 +26,17 @@ export function useSlashCommandAutocomplete(
   const [selection, setSelection] = useState({ value, start: value.length, end: value.length });
   const ghostRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const isSlashCandidate = value.startsWith("/");
   // React's select plugin cannot reliably see the focused textarea inside a shadow root.
   // Native selection events also cover mouse selections and programmatic caret restoration.
+  // Only track caret position while the input actually starts with "/" to avoid extra renders
+  // on every keystroke/click during normal typing.
   useEffect(() => {
+    if (!isSlashCandidate) return;
     const input = options.inputRef?.current;
     if (!input) return;
-    const sync = () =>
+    const sync = () => {
+      if (!input.value.startsWith("/")) return;
       setSelection((previous) => {
         const next = { value: input.value, start: input.selectionStart, end: input.selectionEnd };
         return previous.value === next.value &&
@@ -39,21 +45,25 @@ export function useSlashCommandAutocomplete(
           ? previous
           : next;
       });
+    };
     for (const event of ["select", "selectionchange", "keyup", "pointerup"])
       input.addEventListener(event, sync);
     return () => {
       for (const event of ["select", "selectionchange", "keyup", "pointerup"])
         input.removeEventListener(event, sync);
     };
-  }, [options.inputRef]);
+  }, [options.inputRef, isSlashCandidate]);
   const start = selection.value === value ? selection.start : value.length;
   const end = selection.value === value ? selection.end : value.length;
-  const beforeCursor = value.slice(0, start);
-  const query = /^\/([a-z0-9-]*)$/iu.exec(beforeCursor)?.[1]?.toLowerCase();
-  const visibleCommands = COMPOSER_SLASH_COMMANDS.filter(
-    (command) => !command.runningOnly || options.running,
+  const beforeCursor = isSlashCandidate ? value.slice(0, start) : "";
+  const query = isSlashCandidate
+    ? /^\/([a-z0-9-]*)$/iu.exec(beforeCursor)?.[1]?.toLowerCase()
+    : undefined;
+  const visibleCommands = useMemo(
+    () => COMPOSER_SLASH_COMMANDS.filter((command) => !command.runningOnly || options.running),
+    [options.running],
   );
-  const argumentMatch = /^\/([a-z0-9-]+)\s/iu.exec(value);
+  const argumentMatch = isSlashCandidate ? /^\/([a-z0-9-]+)\s/iu.exec(value) : null;
   const argumentCommand = argumentMatch
     ? visibleCommands.find(
         (command) =>
@@ -68,15 +78,18 @@ export function useSlashCommandAutocomplete(
     !composing &&
     dismissedValue !== value &&
     (query !== undefined || argumentCommand !== undefined);
-  const suggestions =
-    query !== undefined
-      ? visibleCommands.flatMap((command) => {
-          const name = [command.name, ...(command.aliases ?? [])].find((name) =>
-            name.slice(1).toLowerCase().startsWith(query),
-          );
-          return name ? [{ command, name }] : [];
-        })
-      : [];
+  const suggestions = useMemo(
+    () =>
+      query !== undefined
+        ? visibleCommands.flatMap((command) => {
+            const name = [command.name, ...(command.aliases ?? [])].find((name) =>
+              name.slice(1).toLowerCase().startsWith(query),
+            );
+            return name ? [{ command, name }] : [];
+          })
+        : [],
+    [query, visibleCommands],
+  );
   const selectedIndex = Math.min(activeIndex, Math.max(0, suggestions.length - 1));
   const selected = suggestions[selectedIndex];
   // biome-ignore lint/correctness/useExhaustiveDependencies: A new query starts at the first row.
@@ -189,7 +202,9 @@ export function useSlashCommandAutocomplete(
                 role="option"
                 tabIndex={-1}
                 aria-selected={index === selectedIndex}
-                onPointerMove={() => setActiveIndex(index)}
+                onMouseEnter={() =>
+                  setActiveIndex((current) => (current === index ? current : index))
+                }
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onComplete(command, name, false)}
               >
@@ -251,12 +266,17 @@ export function useSlashCommandAutocomplete(
           : `${listId}-arguments`
         : undefined,
       "aria-activedescendant": menuOpen && selected ? `${listId}-${selectedIndex}` : undefined,
-      onSelect: (event: { currentTarget: HTMLTextAreaElement }) =>
-        setSelection({
-          value: event.currentTarget.value,
-          start: event.currentTarget.selectionStart,
-          end: event.currentTarget.selectionEnd,
-        }),
+      onSelect: (event: { currentTarget: HTMLTextAreaElement }) => {
+        const nextValue = event.currentTarget.value;
+        if (!nextValue.startsWith("/")) return;
+        const nextStart = event.currentTarget.selectionStart;
+        const nextEnd = event.currentTarget.selectionEnd;
+        setSelection((previous) =>
+          previous.value === nextValue && previous.start === nextStart && previous.end === nextEnd
+            ? previous
+            : { value: nextValue, start: nextStart, end: nextEnd },
+        );
+      },
       onCompositionStart: () => setComposing(true),
       onCompositionEnd: () => setComposing(false),
     },
