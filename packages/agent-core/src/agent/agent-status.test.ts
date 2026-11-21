@@ -345,4 +345,28 @@ describe("agent status model projection", () => {
       "- URL：https://huggingface.co/Sentinel7/h3/tree/main/2834417/3446189",
     );
   });
+
+  it("surfaces background and discarded tab states in page_context", () => {
+    const background = formatAgentStatusForModel(
+      buildAgentStatusSnapshot({
+        pageContext: {
+          title: "X",
+          url: "https://x.com/home",
+          tabState: "background",
+        },
+      }),
+    );
+    expect(background).toContain("标签页状态：后台运行中");
+
+    const discarded = formatAgentStatusForModel(
+      buildAgentStatusSnapshot({
+        pageContext: {
+          title: "X",
+          url: "https://x.com/home",
+          tabState: "discarded",
+        },
+      }),
+    );
+    expect(discarded).toContain("标签页状态：已被浏览器休眠");
+  });
 });

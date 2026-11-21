@@ -772,6 +772,13 @@ export class ContentPageExecutor {
     if (signal.aborted) {
       throw abortError(signal);
     }
+    // Chrome pauses requestAnimationFrame in background tabs; avoid stalling 2.5s per click/scroll.
+    if (this.document.visibilityState === "hidden") {
+      if (!target.isConnected) {
+        throw new PageControlError("STALE_TARGET", "点击前页面目标已失效");
+      }
+      return;
+    }
     await new Promise<void>((resolve, reject) => {
       const started = view.performance.now();
       let previous: DOMRect | undefined;
@@ -962,10 +969,23 @@ export class ContentPageExecutor {
             "该按键可能提交表单或发送内容，需要用户批准后执行",
           );
         }
-        this.showOperationPointer(target, "按键");
+        const keyCombo = command.modifiers?.length
+          ? `${command.modifiers.map((mod) => mod.toUpperCase()).join("+")}+${command.key}`
+          : command.key;
+        const keyLabel = `⌨ ${keyCombo}`;
+        if (command.index !== undefined) {
+          this.showOperationPointer(target, keyLabel, true);
+        } else {
+          const pointer = this.getOperationPointer();
+          pointer?.setAction(keyLabel);
+          pointer?.pulse();
+        }
         try {
           pressElementKey(target, command.key, command.modifiers);
-          return { pressed: command.key };
+          return {
+            pressed: command.key,
+            ...(this.document.visibilityState === "hidden" ? { backgroundTab: true } : {}),
+          };
         } finally {
           this.hideOperationPointer();
         }
@@ -1111,8 +1131,23 @@ export class ContentPageExecutor {
         } else {
           this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
         }
-        if (command.index === undefined) this.getOperationPointer()?.setAction("滚动");
-        return { scrolled: true };
+        if (command.index === undefined) {
+          const scrollLabel =
+            command.direction === "top"
+              ? "⤒ 回到顶部"
+              : command.direction === "bottom"
+                ? "⤓ 滚到底部"
+                : command.direction === "up"
+                  ? "↑ 向上滚动"
+                  : command.direction === "down"
+                    ? "↓ 向下滚动"
+                    : "↕ 滚动页面";
+          this.getOperationPointer()?.setAction(scrollLabel);
+        }
+        return {
+          scrolled: true,
+          ...(this.document.visibilityState === "hidden" ? { backgroundTab: true } : {}),
+        };
       }
       case "getElementText":
         return { text: elementText(this.resolve(command.index, command.revision)) };

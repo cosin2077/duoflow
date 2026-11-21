@@ -2611,7 +2611,7 @@ export class AgentWorkflow {
 
   private async lookupTabInfo(
     tabId: number,
-  ): Promise<{ title?: string; url?: string } | undefined> {
+  ): Promise<{ title?: string; url?: string; active?: boolean; discarded?: boolean } | undefined> {
     if (this.options.getTabInfo) {
       try {
         return await this.options.getTabInfo(tabId);
@@ -2623,7 +2623,11 @@ export class AgentWorkflow {
       globalThis as {
         chrome?: {
           tabs?: {
-            get?: (id: number) => Promise<{ title?: string; url?: string } | undefined>;
+            get?: (
+              id: number,
+            ) => Promise<
+              { title?: string; url?: string; active?: boolean; discarded?: boolean } | undefined
+            >;
           };
         };
       }
@@ -2656,11 +2660,20 @@ export class AgentWorkflow {
     const notebook = aggregate?.conversation.agentStatus;
     const cycle = aggregate ? currentTaskCycleId(aggregate.messages) : undefined;
     const boundUrl = tabInfo?.url || run.target?.url;
+    const tabState =
+      tabInfo?.discarded === true
+        ? ("discarded" as const)
+        : tabInfo?.active === false
+          ? ("background" as const)
+          : tabInfo?.active === true
+            ? ("active" as const)
+            : undefined;
     const pageContext =
       boundUrl && boundUrl !== "about:blank"
         ? {
             url: boundUrl,
             ...(tabInfo?.title?.trim() ? { title: tabInfo.title.trim() } : {}),
+            ...(tabState ? { tabState } : {}),
           }
         : undefined;
     return {
