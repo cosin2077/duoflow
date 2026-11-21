@@ -1277,13 +1277,16 @@
   font-weight: 700;
 }
 .wa-tool-source {
-  padding: 0.08rem var(--wa-sm);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
   background: var(--wa-paper-raised);
-  color: var(--wa-ink-muted);
+  color: var(--wa-ink-soft);
   font-size: var(--wa-font-2xs);
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1.2;
 }
 .wa-tool-result pre {
   max-height: 12rem;

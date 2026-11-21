@@ -1827,4 +1827,64 @@ describe("agent message routes", () => {
     expect(getStatusSummary).toHaveBeenCalledWith(7);
     expect(workflow.getSnapshot).not.toHaveBeenCalled();
   });
+
+  it("allows Side Panel to toggle message collapse across tabs while still blocking untrusted cross-tab callers", async () => {
+    const runId = createId("run");
+    const messageId = createId("message");
+    const snapshot = {
+      run: { id: runId, target: { tabId: 7, frameId: 0, url: "https://origin-a.test/" } },
+      conversation: { id: createId("conversation"), title: "会话" },
+      messages: [],
+    };
+    const setMessageCollapsed = vi.fn(async () => snapshot);
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      setMessageCollapsed,
+    };
+    const documents = {
+      get: vi.fn((tabId: number) => ({
+        tabId,
+        frameId: 0,
+        documentId: `doc-${tabId}`,
+        url: `https://tab-${tabId}.test/`,
+        navigationEpoch: 1,
+        registeredAt: 1,
+      })),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow as never),
+      documents: documents as never,
+      extensionId: "extension-id",
+    });
+
+    // Side Panel viewing a run from tab 7 while active browser tab is 99 must succeed.
+    const sidepanelRes = await handler(
+      request("agent.message.collapse", { runId, messageId, collapsed: false, targetTabId: 99 }),
+      {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      },
+    );
+    expect(sidepanelRes).toMatchObject({ ok: true });
+    expect(setMessageCollapsed).toHaveBeenCalledWith(runId, messageId, false);
+
+    // Untrusted page content script on tab 99 must still be blocked from mutating tab 7's run.
+    const untrustedRes = await handler(
+      request("agent.message.collapse", { runId, messageId, collapsed: true }),
+      {
+        id: "extension-id",
+        url: "https://tab-99.test/",
+        tab: { id: 99 },
+      },
+    );
+    expect(untrustedRes).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED", message: "Run belongs to another tab" },
+    });
+  });
 });
