@@ -277,6 +277,7 @@ const PageTextSchema = z
     textRef: z.string().min(1).optional(),
     elementRef: z.string().min(1).optional(),
     maxChars: z.number().int().min(1).max(32_000).optional(),
+    includeBlocks: z.boolean().default(false),
     output: z
       .object({
         path: z.string().trim().min(1).max(1_024),
@@ -1446,6 +1447,11 @@ export function registerPageTools(
           textRef: { type: "string", minLength: 1 },
           cursor: { type: "string", minLength: 1 },
           maxChars: { type: "integer", minimum: 1, maximum: 32_000, default: 12_000 },
+          includeBlocks: {
+            type: "boolean",
+            default: false,
+            description: "默认仅返回紧凑正文 text；仅在需要逐块 textRef 做精确定位或标注时传 true",
+          },
           output: {
             type: "object",
             properties: {

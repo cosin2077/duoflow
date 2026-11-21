@@ -39,7 +39,7 @@ export const PageContentReadSchema = z
     snapshotRef: z.string().min(1),
     documentId: z.string().min(1),
     pageKey: z.string().min(1),
-    blocks: PageContentBlockSchema.array().max(50_000),
+    blocks: PageContentBlockSchema.array().max(50_000).optional(),
     text: z.string(),
     nextCursor: z.string().min(1).nullable(),
     returnedChars: z.number().int().nonnegative(),

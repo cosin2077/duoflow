@@ -325,6 +325,7 @@ export class PageContentService {
     textRef?: string | undefined;
     elementRef?: string | undefined;
     maxChars?: number | undefined;
+    includeBlocks?: boolean | undefined;
     ownerConvId?: string | undefined;
     pageKey?: string | undefined;
     authorizedResourceRefs?: readonly string[] | undefined;
@@ -560,7 +561,7 @@ export class PageContentService {
         snapshotRef: snapshot.ref,
         documentId: snapshot.documentId,
         pageKey: snapshot.pageKey,
-        blocks: payload.blocks,
+        ...(input.includeBlocks === false ? {} : { blocks: payload.blocks }),
         text: payload.blocks.map((block) => block.text).join("\n\n"),
         nextCursor,
         returnedChars: payload.returnedChars,

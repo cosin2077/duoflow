@@ -15,9 +15,9 @@ export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 64 * 1024 * 1024;
 const MAX_ORIGIN_BYTES = 128 * 1024 * 1024;
 const MAX_PATH = 1_024;
-const DEFAULT_TOOL_OUTPUT_TOKENS = 2_000;
-const MAX_TOOL_OUTPUT_TOKENS = 8_000;
-const DEFAULT_READ_BYTES = 32 * 1024;
+const DEFAULT_TOOL_OUTPUT_TOKENS = 6_000;
+const MAX_TOOL_OUTPUT_TOKENS = 16_000;
+const DEFAULT_READ_BYTES = 64 * 1024;
 const MAX_READ_BYTES = 8 * 1024 * 1024;
 
 function toolOutputTokenBudget(value: unknown): number {
@@ -1149,7 +1149,7 @@ export class FileSystemService {
             )
               throw fsError("cursor_stale", "read cursor 已失效");
             offset = typeof cursor.offset === "number" ? cursor.offset : 0;
-            range = {};
+            range = raw.range?.limit !== undefined ? { limit: raw.range.limit } : {};
           } else if (range.startLine !== undefined || range.endLine !== undefined) {
             const startLine = range.startLine ?? 1;
             const endLine = range.endLine ?? startLine;
@@ -1171,7 +1171,7 @@ export class FileSystemService {
           }
           if (!Number.isSafeInteger(offset) || offset < 0 || offset > content.length)
             throw fsError("range_invalid", "UTF-16 offset 无效");
-          const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 8_000));
+          const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
           const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
           const requestedBytes = Number(raw.maxBytes);
           const maxBytes =

@@ -12,12 +12,11 @@ import type { ArtifactService } from "./service";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_OBSERVATION_CHARS = 200_000;
-const TOOL_RESULT_EXTERNALIZE_BYTES = 8 * 1024;
-const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_000;
-// 预览预算接近内联预算（2000 tokens）：中等长度的落盘结果靠预览即可直接使用，
-// 避免为 4~6KB 的内容再花 2-3 轮 file_system read 读回。
-const TOOL_RESULT_PREVIEW_BYTES = 6 * 1024;
-const TOOL_RESULT_PREVIEW_TOKENS = 1_500;
+const TOOL_RESULT_EXTERNALIZE_BYTES = 16 * 1024;
+const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_800;
+// 预览预算尽量覆盖中等长度落盘结果，减少不必要的 file_system read 往返。
+const TOOL_RESULT_PREVIEW_BYTES = 10 * 1024;
+const TOOL_RESULT_PREVIEW_TOKENS = 2_400;
 const RESULT_SEMANTIC_KEYS = [
   "ok",
   "error",
@@ -238,7 +237,7 @@ function fileProjection(
           fileRef: saved.fileRef,
           revision: saved.revision,
           readHint:
-            '完整内容已落盘；用 file_system read 分段读取（action:"read"，path 见上），续读只传返回的 nextCursor 即可',
+            '完整内容已落盘；可用 file_system read 分段读取（action:"read"，path 见上，续读只传 nextCursor），或用 action:"search" 按关键词定位',
         }),
     ...(storageError === undefined ? {} : { storageError: storageError.slice(0, 512) }),
   };
@@ -408,11 +407,15 @@ async function externalizeOrdinaryToolResult(
         ...(context.signal === undefined ? {} : { signal: context.signal }),
         ...(context.target === undefined ? {} : { target: context.target }),
       };
+      const spilledContent =
+        extension === "json" && parsedJson && typeof parsed !== "string"
+          ? JSON.stringify(parsed, null, 2)
+          : payload;
       const written = await dependencies.fileSystem.execute(
         {
           action: "write",
           path,
-          content: payload,
+          content: spilledContent,
           contentType: extension === "json" ? "application/json" : "text/plain",
           mode: "create",
         },

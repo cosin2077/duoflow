@@ -764,12 +764,12 @@ describe("bounded ordinary tool results", () => {
     });
     expect(receipt.fileRef).toBeTruthy();
     expect(receipt.bytes).toBeGreaterThan(12_000);
-    // 预览预算提到 6 KiB / 1500 tokens：中等落盘结果靠预览即可直接用，不必再读回。
+    // 预览预算提到 10 KiB / 2400 tokens：中等落盘结果靠预览即可直接用，不必再读回。
     expect(receipt.preview.length).toBeGreaterThan(5_000);
-    expect(new TextEncoder().encode(receipt.preview).byteLength).toBeLessThanOrEqual(6 * 1024);
+    expect(new TextEncoder().encode(receipt.preview).byteLength).toBeLessThanOrEqual(10 * 1024);
     expect(receipt.readHint).toContain("file_system read");
     expect(receipt.readHint).toContain("nextCursor");
-    expect(result.observation.length).toBeLessThan(10_000);
+    expect(result.observation.length).toBeLessThan(14_000);
     expect(budget.consumed).toBeGreaterThan(0);
     expect(budget.remaining).toBeLessThan(8_000);
 
@@ -785,7 +785,8 @@ describe("bounded ordinary tool results", () => {
       { workspaceId: `origin:https://fixture.test:conversation:${conversationId}` },
     )) as { content: string; complete: boolean };
     expect(stored.complete).toBe(true);
-    expect(stored.content).toBe(JSON.stringify(JSON.parse(observation)));
+    expect(JSON.parse(stored.content)).toEqual(JSON.parse(observation));
+    expect(stored.content).toContain("\n");
   });
 
   it("preserves nested data URLs in ordinary results and externalizes them when oversized", async () => {
@@ -833,7 +834,7 @@ describe("bounded ordinary tool results", () => {
       { workspaceId: "origin:https://fixture.test:conversation:conversation-nested-data-url" },
     )) as { content: string; complete: boolean };
     expect(stored.complete).toBe(true);
-    expect(stored.content).toBe(JSON.stringify(JSON.parse(largeObservation)));
+    expect(JSON.parse(stored.content)).toEqual(JSON.parse(largeObservation));
   });
 
   it("keeps a successful durable fileRef when the shared round budget cannot carry a preview", async () => {
