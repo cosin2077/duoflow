@@ -1584,8 +1584,7 @@ describe("AgentWorkflow", () => {
 
     expect(requests[0]?.sessionId).toBe(started.conversation.id);
     expect(requests[1]).toEqual({
-      sessionId: started.conversation.id,
-      maxOutputTokens: 96,
+      maxOutputTokens: 512,
       messages: [
         {
           role: "system",

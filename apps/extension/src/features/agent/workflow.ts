@@ -5385,13 +5385,12 @@ export class AgentWorkflow {
       try {
         for await (const event of provider.stream(
           {
-            sessionId: initial.conversation.id,
             messages: [
               { role: "system", content: CONVERSATION_TITLE_PROMPT },
               { role: "user", content: excerpt },
             ],
             tools: [],
-            maxOutputTokens: 96,
+            maxOutputTokens: 512,
           },
           requestSignal,
         )) {

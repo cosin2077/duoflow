@@ -16,8 +16,9 @@
 
 ## 改完即提交
 
-本仓库每次改完代码，在同一轮收尾时提交、并入 `main`、推到 `origin/main`。不要等用户提醒。
+本仓库每次改完代码，在同一轮收尾时更新对应版本号、提交、并入 `main`、推到 `origin/main`。不要等用户提醒。
 
+- **版本同步**：每次有代码改动时，必须同步递增对应包的版本号（例如改动扩展代码时，同步更新 `apps/extension/package.json` 的 `version` 与 `apps/extension/src/version.ts` 的 `WEB_ASSIST_VERSION`），避免新构建与旧版本混淆。
 - 已在 `main`：先提交，再 `git pull` 并入远端 `main`，然后 `git push origin HEAD`。
 - 在功能分支：提交后合并进 `main`，再推 `origin/main`。
 - 只提交本轮改动。别人留在工作区、与本轮无关的未提交文件不要带上。
