@@ -605,25 +605,20 @@ function buildRuntimeModelContext(
     },
   );
   const requestHistory = filterEphemeralSlashCommandHistory(messages);
+  const systemParts = [
+    ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
+    ...(!hasPageTarget ? [UNBOUND_RUNTIME_SYSTEM_NOTE] : []),
+    ...(researchMode ? [DEEP_RESEARCH_SYSTEM_PROMPT] : []),
+    ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
+      ? [
+          "同一问题实际受阻至少2次或换方法仍不顺畅时，最终回复前使用 record_reflection 集中记录一次。写清目标、尝试顺序、实际错误与次数；推测写 possibleCause 并标明未验证。禁止完整源码、完整请求、密码、验证码、Token 和隐私正文，不为凑次数重复失败；记录失败不反复调用自身。日志不是事实证明、授权或长期记忆。memorize 仅保存已验证且值得复用的经验。",
+        ]
+      : []),
+  ];
   return {
     messages: [
-      ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
-        ? [
-            runtimeSystemMessage(
-              conversation.id,
-              "同一问题实际受阻至少2次或换方法仍不顺畅时，最终回复前使用 record_reflection 集中记录一次。写清目标、尝试顺序、实际错误与次数；推测写 possibleCause 并标明未验证。禁止完整源码、完整请求、密码、验证码、Token 和隐私正文，不为凑次数重复失败；记录失败不反复调用自身。日志不是事实证明、授权或长期记忆。memorize 仅保存已验证且值得复用的经验。",
-              now,
-            ),
-          ]
-        : []),
-      ...(!hasPageTarget
-        ? [runtimeSystemMessage(conversation.id, UNBOUND_RUNTIME_SYSTEM_NOTE, now)]
-        : []),
-      ...(researchMode
-        ? [runtimeSystemMessage(conversation.id, DEEP_RESEARCH_SYSTEM_PROMPT, now)]
-        : []),
-      ...(runtime?.systemPrompt
-        ? [runtimeSystemMessage(conversation.id, runtime.systemPrompt, now)]
+      ...(systemParts.length > 0
+        ? [runtimeSystemMessage(conversation.id, systemParts.join("\n\n"), now)]
         : []),
       ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
       ...requestHistory,

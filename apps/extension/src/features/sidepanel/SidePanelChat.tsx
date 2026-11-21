@@ -647,6 +647,15 @@ export function SidePanelChat({
       const previous = browsedTabRef.current;
       browsedTabRef.current = next;
       setBrowsedTab(next);
+      if (
+        next &&
+        targetRef.current?.id === next.id &&
+        targetRef.current.url !== next.url &&
+        !isTargetLocked(sessionRef.current)
+      ) {
+        targetRef.current = next;
+        setTab(next);
+      }
       if (!sameTab(previous, next)) setPageNotice();
     });
   }, [tabs, setPageNotice]);
@@ -1264,7 +1273,7 @@ export function SidePanelChat({
         const destinationSource =
           destination === undefined
             ? (historySource ?? boundSource)
-            : moving && !agentSource
+            : !agentSource && (moving || !tabReadable)
               ? createChromeAgentSource(destination.id)
               : boundSource;
         const started = await destinationSource.start(
@@ -1315,7 +1324,15 @@ export function SidePanelChat({
         setStartingUnbound(false);
       }
     },
-    [agentSource, draftController, historySource, source, rememberRun, replaceHistoryEntry],
+    [
+      agentSource,
+      draftController,
+      historySource,
+      source,
+      rememberRun,
+      replaceHistoryEntry,
+      tabReadable,
+    ],
   );
 
   const onSend = useCallback(
