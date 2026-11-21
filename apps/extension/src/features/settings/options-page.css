@@ -1484,8 +1484,9 @@
 }
 .wa-settings-options .wa-provider-form .wa-secret-textarea textarea {
   box-sizing: border-box;
-  min-height: 116px !important;
-  height: 116px !important;
+  min-height: 116px;
+  height: 116px;
+  padding-inline-end: 40px;
   border-radius: var(--wa-radius-md);
   font-family: var(--wa-font-mono);
   white-space: pre;
