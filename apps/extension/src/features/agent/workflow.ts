@@ -2785,8 +2785,7 @@ export class AgentWorkflow {
     const aggregate = await this.conversations.get(conversationId);
     if (!aggregate) throw domainError("NOT_FOUND", "当前会话不存在");
     const runs = await this.options.database.runs
-      .where("conversationId")
-      .equals(conversationId)
+      .filter((run) => run.conversationId === conversationId)
       .toArray();
     const latestRun = runs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const profile = ProviderProfileSchema.parse({
