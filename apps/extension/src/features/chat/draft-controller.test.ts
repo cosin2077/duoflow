@@ -326,4 +326,41 @@ describe("ConversationDraftController", () => {
       artifactIds: attachmentView.draft.artifactIds,
     });
   });
+
+  it("coalesces debounced setText calls into a single update and skips artifacts.list() for text-only edits", async () => {
+    const { source, artifactSource, controller } = setup();
+    const conversationId = createId("conversation");
+    const listSpy = vi.spyOn(artifactSource, "list");
+    const updateSpy = vi.spyOn(source, "update");
+
+    await controller.load(conversationId);
+    expect(listSpy).not.toHaveBeenCalled();
+
+    const p1 = controller.setText(conversationId, "/", { debounceMs: 40 });
+    const p2 = controller.setText(conversationId, "/s", { debounceMs: 40 });
+    const p3 = controller.setText(conversationId, "/summarize", { debounceMs: 40 });
+    expect(controller.getCurrentText(conversationId)).toBe("/summarize");
+    expect(controller.hasPendingChanges(conversationId)).toBe(true);
+
+    const [v1, v2, v3] = await Promise.all([p1, p2, p3]);
+    expect(v1.draft.text).toBe("/summarize");
+    expect(v2.draft.text).toBe("/summarize");
+    expect(v3.draft.text).toBe("/summarize");
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending debounced setText when prepareSubmission runs immediately", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.load(conversationId);
+    const updateSpy = vi.spyOn(source, "update");
+
+    const debounced = controller.setText(conversationId, "/summarize", { debounceMs: 250 });
+    const prepared = await controller.prepareSubmission(conversationId, "总结当前页面");
+
+    await expect(debounced).resolves.toMatchObject({ draft: { text: "总结当前页面" } });
+    expect(prepared.draft.text).toBe("总结当前页面");
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
 });

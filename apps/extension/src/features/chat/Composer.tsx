@@ -904,7 +904,7 @@ function ComposerSession({
               if (value.endsWith("@") && !contextOpen) openContextTabs();
               else if (!value.endsWith("@") && contextOpen) closeContextTabs();
               void draftController
-                .setText(conversationId, value)
+                .setText(conversationId, value, { debounceMs: 250 })
                 .catch((error: unknown) =>
                   setNotice(error instanceof Error ? error.message : "无法保存草稿"),
                 );

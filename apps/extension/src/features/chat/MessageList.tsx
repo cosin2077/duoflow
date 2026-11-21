@@ -593,11 +593,14 @@ export function MessageList({
       ? configuredVisibleCount
       : Math.max(configuredVisibleCount, transcript.length - targetIndex);
   const visibleStart = Math.max(0, transcript.length - visibleCount);
-  const visibleMessages = [
-    ...(leadingSummary ? [leadingSummary] : []),
-    ...transcript.slice(visibleStart),
-  ];
-  const renderedMessages = projectMessagesForDisplay(visibleMessages);
+  const visibleMessages = useMemo(
+    () => [...(leadingSummary ? [leadingSummary] : []), ...transcript.slice(visibleStart)],
+    [leadingSummary, transcript, visibleStart],
+  );
+  const renderedMessages = useMemo(
+    () => projectMessagesForDisplay(visibleMessages),
+    [visibleMessages],
+  );
 
   let activeScrollState = conversationScrollStates.current.get(conversationKey);
   if (!activeScrollState) {
@@ -641,7 +644,7 @@ export function MessageList({
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     if (toast) observer?.observe(toast);
     return () => observer?.disconnect();
-  });
+  }, [compactionFeedback?.status, latestMessage?.contextSummary, isFollowing]);
   const activityProjection = useMemo(
     () =>
       deriveConversationActivity(

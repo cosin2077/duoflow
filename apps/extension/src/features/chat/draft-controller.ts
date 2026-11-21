@@ -22,12 +22,29 @@ export interface ConversationDraftView {
 
 type DraftViewListener = (view: ConversationDraftView) => void;
 
+interface PendingTextSave {
+  timer: ReturnType<typeof setTimeout>;
+  revision: number;
+  text: string;
+  promise: Promise<ConversationDraftView>;
+  resolve: (view: ConversationDraftView) => void;
+  reject: (error: unknown) => void;
+}
+
+function isStaleDraftError(error: unknown): boolean {
+  if (error && typeof error === "object" && "code" in error && error.code === "STALE_TARGET") {
+    return true;
+  }
+  return error instanceof Error && /stale/iu.test(error.message);
+}
+
 export class ConversationDraftController {
   private readonly views = new Map<ConversationId, ConversationDraftView>();
   private readonly listeners = new Map<ConversationId, Set<DraftViewListener>>();
   private readonly mutations = new Map<ConversationId, Promise<void>>();
   private readonly writeErrors = new Map<ConversationId, unknown>();
   private readonly optimisticText = new Map<ConversationId, { revision: number; text: string }>();
+  private readonly pendingTextSaves = new Map<ConversationId, PendingTextSave>();
   private optimisticRevision = 0;
 
   constructor(
@@ -35,24 +52,122 @@ export class ConversationDraftController {
     private readonly artifacts: Pick<ArtifactSource, "create" | "list">,
   ) {}
 
-  async load(conversationId: ConversationId): Promise<ConversationDraftView> {
-    const [draft, artifacts] = await Promise.all([
-      this.source.get(conversationId),
-      this.artifacts.list(),
-    ]);
-    return this.commitView(draft, artifacts);
+  getCurrentText(conversationId: ConversationId): string | undefined {
+    return (
+      this.optimisticText.get(conversationId)?.text ?? this.views.get(conversationId)?.draft.text
+    );
   }
 
-  setText(conversationId: ConversationId, text: string): Promise<ConversationDraftView> {
+  async load(conversationId: ConversationId): Promise<ConversationDraftView> {
+    const draft = await this.source.get(conversationId);
+    return this.refreshView(draft);
+  }
+
+  setText(
+    conversationId: ConversationId,
+    text: string,
+    options?: { debounceMs?: number },
+  ): Promise<ConversationDraftView> {
     const revision = ++this.optimisticRevision;
     this.optimisticText.set(conversationId, { revision, text });
     const current = this.views.get(conversationId);
     if (current !== undefined) {
       this.commitResolvedView({ ...current.draft, text }, current.attachments);
     }
-    return this.mutate(conversationId, async (draft) =>
-      this.source.update(conversationId, draft.revision, { text }),
-    ).then(
+    const debounceMs = options?.debounceMs ?? 0;
+    if (debounceMs > 0) {
+      const existing = this.pendingTextSaves.get(conversationId);
+      if (existing) {
+        clearTimeout(existing.timer);
+        existing.revision = revision;
+        existing.text = text;
+        existing.timer = setTimeout(() => {
+          this.dispatchPendingTextSave(conversationId, existing);
+        }, debounceMs);
+        return existing.promise;
+      }
+      let resolve!: (view: ConversationDraftView) => void;
+      let reject!: (error: unknown) => void;
+      const promise = new Promise<ConversationDraftView>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      const entry: PendingTextSave = {
+        timer: setTimeout(() => {
+          this.dispatchPendingTextSave(conversationId, entry);
+        }, debounceMs),
+        revision,
+        text,
+        promise,
+        resolve,
+        reject,
+      };
+      this.pendingTextSaves.set(conversationId, entry);
+      return promise;
+    }
+    const pending = this.takePendingTextSave(conversationId);
+    const savePromise = this.persistText(conversationId, revision, text);
+    if (pending) {
+      void savePromise.then(pending.resolve, pending.reject);
+    }
+    return savePromise;
+  }
+
+  private takePendingTextSave(conversationId: ConversationId): PendingTextSave | undefined {
+    const pending = this.pendingTextSaves.get(conversationId);
+    if (!pending) return undefined;
+    clearTimeout(pending.timer);
+    this.pendingTextSaves.delete(conversationId);
+    return pending;
+  }
+
+  private dispatchPendingTextSave(conversationId: ConversationId, entry: PendingTextSave): void {
+    if (this.pendingTextSaves.get(conversationId) !== entry) return;
+    this.pendingTextSaves.delete(conversationId);
+    void this.persistText(conversationId, entry.revision, entry.text).then(
+      entry.resolve,
+      entry.reject,
+    );
+  }
+
+  private flushPendingTextSaveToQueue(conversationId: ConversationId): void {
+    const pending = this.takePendingTextSave(conversationId);
+    if (!pending) return;
+    void this.persistText(conversationId, pending.revision, pending.text).then(
+      pending.resolve,
+      pending.reject,
+    );
+  }
+
+  private persistText(
+    conversationId: ConversationId,
+    revision: number,
+    text: string,
+  ): Promise<ConversationDraftView> {
+    return this.serialize(conversationId, async () => {
+      // Latest-wins coalescing: if newer typing arrived while earlier mutations ran, skip this
+      // obsolete intermediate write instead of queueing redundant RPCs.
+      const latest = this.optimisticText.get(conversationId);
+      if (latest !== undefined && latest.revision !== revision) {
+        const cached = this.views.get(conversationId);
+        if (cached !== undefined) return cached;
+      }
+      const cached = this.views.get(conversationId);
+      let updated: ConversationDraft;
+      if (cached !== undefined) {
+        try {
+          updated = await this.source.update(conversationId, cached.draft.revision, { text });
+        } catch (error) {
+          if (!isStaleDraftError(error)) throw error;
+          const fresh = await this.source.get(conversationId);
+          updated = await this.source.update(conversationId, fresh.revision, { text });
+        }
+      } else {
+        const current = await this.source.get(conversationId);
+        updated = await this.source.update(conversationId, current.revision, { text });
+      }
+      return this.refreshView(updated);
+    }).then(
       (view) => {
         if (this.optimisticText.get(conversationId)?.revision !== revision) return view;
         this.optimisticText.delete(conversationId);
@@ -72,6 +187,7 @@ export class ConversationDraftController {
     conversationId: ConversationId,
     submittedText: string,
   ): Promise<ConversationDraftView> {
+    this.flushPendingTextSaveToQueue(conversationId);
     return this.serialize(conversationId, async () => {
       const draft = await this.source.get(conversationId);
       const visible = this.optimisticText.get(conversationId)?.text ?? draft.text;
@@ -96,6 +212,7 @@ export class ConversationDraftController {
     conversationId: ConversationId,
     files: readonly File[],
   ): Promise<ConversationDraftView> {
+    this.flushPendingTextSaveToQueue(conversationId);
     return this.serialize(conversationId, async () => {
       const [current, artifacts] = await Promise.all([
         this.source.get(conversationId),
@@ -154,6 +271,7 @@ export class ConversationDraftController {
     conversationId: ConversationId,
     artifactId: ArtifactId,
   ): Promise<ConversationDraftView> {
+    this.flushPendingTextSaveToQueue(conversationId);
     return this.mutate(conversationId, async (current) => {
       if (current.artifactIds.includes(artifactId)) return current;
       return this.source.update(conversationId, current.revision, {
@@ -166,6 +284,7 @@ export class ConversationDraftController {
     conversationId: ConversationId,
     artifactId: ArtifactId,
   ): Promise<ConversationDraftView> {
+    this.flushPendingTextSaveToQueue(conversationId);
     return this.mutate(conversationId, async (current) =>
       this.source.update(conversationId, current.revision, {
         artifactIds: current.artifactIds.filter((id) => id !== artifactId),
@@ -174,8 +293,9 @@ export class ConversationDraftController {
   }
 
   prepareSubmission(conversationId: ConversationId, text: string): Promise<ConversationDraftView> {
+    const pending = this.takePendingTextSave(conversationId);
     const submitted = this.optimisticText.get(conversationId);
-    return this.serialize(conversationId, async () => {
+    const result = this.serialize(conversationId, async () => {
       const current = await this.source.get(conversationId);
       const draft =
         current.text === text
@@ -187,6 +307,10 @@ export class ConversationDraftController {
       // Send the saved command, while the UI may already project newer typing.
       return { ...view, draft };
     });
+    if (pending) {
+      void result.then(pending.resolve, pending.reject);
+    }
+    return result;
   }
 
   consume(
@@ -194,6 +318,7 @@ export class ConversationDraftController {
     expectedRevision: number,
     consumed: ConsumedConversationDraft,
   ): Promise<ConversationDraftView> {
+    this.flushPendingTextSaveToQueue(conversationId);
     return this.serialize(conversationId, async () => {
       const draft = await this.source.consume(conversationId, expectedRevision, consumed);
       return this.refreshView(draft);
@@ -213,12 +338,17 @@ export class ConversationDraftController {
   }
 
   hasPendingChanges(conversationId: ConversationId): boolean {
-    return this.mutations.has(conversationId) || this.optimisticText.has(conversationId);
+    return (
+      this.mutations.has(conversationId) ||
+      this.optimisticText.has(conversationId) ||
+      this.pendingTextSaves.has(conversationId)
+    );
   }
 
   /** Wait for queued text and attachment writes before handing a draft to another view. */
   async flush(conversationId: ConversationId): Promise<ConversationDraftView> {
     for (;;) {
+      this.flushPendingTextSaveToQueue(conversationId);
       while (this.mutations.has(conversationId)) {
         await this.mutations.get(conversationId);
       }
@@ -245,6 +375,26 @@ export class ConversationDraftController {
   }
 
   private async refreshView(draft: ConversationDraft): Promise<ConversationDraftView> {
+    if (draft.artifactIds.length === 0) {
+      return this.commitResolvedView(draft, []);
+    }
+    const existing = this.views.get(draft.conversationId);
+    if (existing !== undefined && existing.attachments.length > 0) {
+      const cachedById = new Map(existing.attachments.map((artifact) => [artifact.id, artifact]));
+      const resolved: StoredArtifact[] = [];
+      let allCached = true;
+      for (const id of draft.artifactIds) {
+        const artifact = cachedById.get(id);
+        if (artifact === undefined) {
+          allCached = false;
+          break;
+        }
+        resolved.push(artifact);
+      }
+      if (allCached) {
+        return this.commitResolvedView(draft, resolved);
+      }
+    }
     return this.commitView(draft, await this.artifacts.list());
   }
 
