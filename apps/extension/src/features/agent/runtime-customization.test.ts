@@ -135,6 +135,10 @@ describe("Agent runtime customization", () => {
       "跨源导航与 Service Worker 重启后仍保留完整 canonical history",
     );
     expect(runtime.systemPrompt).toContain("新建 Tab 是独立执行上下文");
+    expect(runtime.systemPrompt).toContain("Agent 状态栏");
+    expect(runtime.systemPrompt).toContain("<system-reminder>");
+    expect(runtime.systemPrompt).toContain("<agent_status");
+    expect(runtime.systemPrompt).toContain("<page_context>");
     expect(runtime.systemPrompt).toContain("全局要求：先列证据。");
     expect(runtime.systemPrompt).toContain("本站要求：引用标题。");
     expect(runtime.systemPrompt).not.toContain("<MEMORY>");

@@ -1709,15 +1709,11 @@ describe("runAgent", () => {
     for (const request of provider.requests) {
       expect(
         request.messages.filter(({ content }) => {
-          try {
-            const parsed = JSON.parse(String(content));
-            return (
-              parsed?.__wa_message?.source === "agent-status" &&
-              parsed?.__wa_message?.trust === "untrusted"
-            );
-          } catch {
-            return false;
-          }
+          const text = String(content);
+          return (
+            text.includes("<system-reminder>") &&
+            text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+          );
         }),
       ).toHaveLength(1);
     }
