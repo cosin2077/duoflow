@@ -740,7 +740,7 @@ export const MessageList = memo(function MessageList({
     snapToBottom();
     const raf = window.requestAnimationFrame(snapToBottom);
     return () => window.cancelAnimationFrame(raf);
-  }, [activeScrollState, isFollowing, latestMessage, streaming]);
+  }, [activeScrollState, latestMessage, streaming]);
 
   useEffect(() => {
     if (!progressKey || !activeScrollState.following) return;
