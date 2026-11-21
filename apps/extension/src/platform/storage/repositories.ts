@@ -347,17 +347,41 @@ export class ConversationRepository {
           .equals(conversation.id)
           .primaryKeys();
         const retainedMessageIds = new Set(conversation.messageIds);
-        await this.database.messages.bulkDelete(
-          obsoleteMessageIds.filter((id) => !retainedMessageIds.has(id)),
-        );
+        const idsToDelete = obsoleteMessageIds.filter((id) => !retainedMessageIds.has(id));
+        if (idsToDelete.length > 0) {
+          await this.database.messages.bulkDelete(idsToDelete);
+        }
         const storedMessages = await this.database.messages.bulkGet(messages.map(({ id }) => id));
-        const messagesWithUiState = messages.map((message, index) => {
+        const messagesToPut: CanonicalMessage[] = [];
+        for (let index = 0; index < messages.length; index += 1) {
+          const message = messages[index];
+          if (message === undefined) continue;
           const stored = storedMessages[index];
-          return stored?.collapsed === undefined
-            ? message
-            : CanonicalMessageSchema.parse({ ...message, collapsed: stored.collapsed });
-        });
-        await this.database.messages.bulkPut(messagesWithUiState);
+          const next =
+            stored?.collapsed === undefined || message.collapsed === stored.collapsed
+              ? message
+              : { ...message, collapsed: stored.collapsed };
+          if (
+            stored !== undefined &&
+            stored.updatedAt === next.updatedAt &&
+            stored.status === next.status &&
+            stored.content === next.content &&
+            stored.reasoning === next.reasoning &&
+            stored.collapsed === next.collapsed &&
+            stored.runOutcome === next.runOutcome &&
+            stored.incompleteReason === next.incompleteReason &&
+            stored.traceError === next.traceError &&
+            (stored.toolCalls?.length ?? 0) === (next.toolCalls?.length ?? 0) &&
+            stored.artifactIds.length === next.artifactIds.length &&
+            JSON.stringify(stored) === JSON.stringify(next)
+          ) {
+            continue;
+          }
+          messagesToPut.push(next);
+        }
+        if (messagesToPut.length > 0) {
+          await this.database.messages.bulkPut(messagesToPut);
+        }
         await this.database.conversations.put(persistedConversation);
       },
     );

@@ -85,6 +85,36 @@ function formatConversationProgressElapsed(elapsedMs: number): string {
   return `${seconds}秒`;
 }
 
+/**
+ * Owns the 1s elapsed-time ticker in isolation so `MessageList` does not re-render every second
+ * while an Agent run is active.
+ */
+function ConversationProgressElapsed({
+  startedAt,
+  runStartedAt,
+  compact,
+  label,
+}: {
+  startedAt: number;
+  runStartedAt?: number | undefined;
+  compact: boolean;
+  label: string;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const anchor = compact && runStartedAt !== undefined ? runStartedAt : startedAt;
+  useEffect(() => {
+    void anchor;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [anchor]);
+  return (
+    <time>
+      {label} {formatConversationProgressElapsed(Math.max(0, now - anchor))}
+    </time>
+  );
+}
+
 function shouldShowAssistantTrace(message: CanonicalMessage, streaming: boolean): boolean {
   return (
     streaming ||
@@ -432,7 +462,7 @@ export interface MessageListProps {
   activity?: ConversationActivityState | undefined;
 }
 
-export function MessageList({
+export const MessageList = memo(function MessageList({
   compact = false,
   footer,
   runStartedAt,
@@ -480,7 +510,6 @@ export function MessageList({
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [editError, setEditError] = useState<string>();
-  const [activityNow, setActivityNow] = useState(() => Date.now());
   const latestErrorNoticeId = useMemo(() => {
     const last = messages.at(-1);
     return last?.kind === "notice" && last.noticeLevel === "error" ? last.id : undefined;
@@ -647,15 +676,12 @@ export function MessageList({
   }, [compactionFeedback?.status, latestMessage?.contextSummary, isFollowing]);
   const activityProjection = useMemo(
     () =>
-      deriveConversationActivity(
-        {
-          ...(activity === undefined ? {} : { activity }),
-          streaming,
-          stopping,
-        },
-        activityNow,
-      ),
-    [activity, streaming, stopping, activityNow],
+      deriveConversationActivity({
+        ...(activity === undefined ? {} : { activity }),
+        streaming,
+        stopping,
+      }),
+    [activity, streaming, stopping],
   );
   const showConversationProgress =
     compactionFeedback?.status !== "pending" &&
@@ -676,12 +702,6 @@ export function MessageList({
   )
     ? "已等待"
     : "已用";
-
-  useEffect(() => {
-    if (!showConversationProgress || activityProjection.startedAt === 0) return;
-    const timer = window.setInterval(() => setActivityNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [showConversationProgress, activityProjection.startedAt]);
 
   useEffect(() => {
     window.clearTimeout(scrollButtonExitTimer.current);
@@ -708,14 +728,19 @@ export function MessageList({
     };
   }, [conversationKey]);
 
-  useEffect(() => {
-    if (!latestMessage || !isFollowing) return;
+  useLayoutEffect(() => {
+    if (!latestMessage || !activeScrollState.following) return;
     const boundary = scrollBoundaryRef.current;
-    if (boundary) {
+    if (!boundary) return;
+    const snapToBottom = () => {
+      if (!activeScrollState.following) return;
       boundary.scrollTop = boundary.scrollHeight;
       activeScrollState.scrollTop = boundary.scrollTop;
-    }
-  }, [activeScrollState, isFollowing, latestMessage]);
+    };
+    snapToBottom();
+    const raf = window.requestAnimationFrame(snapToBottom);
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeScrollState, isFollowing, latestMessage, streaming]);
 
   useEffect(() => {
     if (!progressKey || !activeScrollState.following) return;
@@ -906,7 +931,10 @@ export function MessageList({
                 // R3-A/Q4: editing or regenerating truncates everything after the message, so both
                 // need a finished run (userscript parity: "请先停止任务").
                 const editLocked = streaming || stopping;
-                const editorRemainingIndex = messages.findIndex((item) => item.id === message.id);
+                const isEditingThis = editingId === message.id;
+                const editorRemainingIndex = isEditingThis
+                  ? messages.findIndex((item) => item.id === message.id)
+                  : -1;
                 const editorRemaining =
                   editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
                 return message.contextSummary ? (
@@ -1253,14 +1281,12 @@ export function MessageList({
                     ) : null}
                   </span>
                   {activityProjection.startedAt > 0 ? (
-                    <time>
-                      {compact ? "· 已运行" : progressElapsedLabel}{" "}
-                      {formatConversationProgressElapsed(
-                        compact && runStartedAt !== undefined
-                          ? Math.max(0, activityNow - runStartedAt)
-                          : activityProjection.elapsedMs,
-                      )}
-                    </time>
+                    <ConversationProgressElapsed
+                      startedAt={activityProjection.startedAt}
+                      runStartedAt={runStartedAt}
+                      compact={compact}
+                      label={compact ? "· 已运行" : progressElapsedLabel}
+                    />
                   ) : null}
                   {onStop ? (
                     <button
@@ -1315,7 +1341,7 @@ export function MessageList({
       ) : null}
     </div>
   );
-}
+});
 
 function MessageArtifactPreview({
   artifactId,
