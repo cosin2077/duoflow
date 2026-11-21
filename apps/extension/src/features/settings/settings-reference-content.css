@@ -174,7 +174,7 @@
   margin: 0 10px 9px 32px;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-provider > .wa-form-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
   align-items: start;
   gap: 14px;
 }
@@ -187,6 +187,7 @@
   gap: 5px;
   padding: 0;
   border-top: 0;
+  border-bottom: 0;
   min-width: 0;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -361,6 +362,63 @@
   .wa-ref-provider
   .wa-field
   > .wa-secret-input {
+  max-width: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-field.wa-search-settings {
+  border-bottom: 0;
+  padding: 4px 0 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-field.wa-search-settings
+  > .wa-search-controls,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-search-details
+  > :is(input, .wa-secret-input, .wa-secret-textarea) {
+  width: 100%;
+  max-width: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-search-details
+  .wa-secret-textarea
+  textarea {
+  height: 76px;
+  min-height: 76px;
+  padding-inline-end: 40px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(
+    .wa-set-group-box
+      > :is(
+        .wa-set-row,
+        .wa-set-field,
+        .wa-capability-row,
+        .wa-capability-mode,
+        .wa-switch-line,
+        .wa-toggle-row
+      ),
+    .wa-settings-about-facts > div,
+    [data-settings-section="shortcuts"] .wa-shortcuts-layout > div:not(.wa-r11-quick),
+    .wa-settings-section > .wa-settings-mode-fieldset,
+    .wa-service-stack .wa-field,
+    .wa-data-service :is(.wa-field, .wa-set-field)
+  ):last-child {
+  border-bottom: 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-service-stack .wa-field, .wa-data-service .wa-set-field)
+  > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker, .wa-server-grid),
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  .wa-field
+  > label
+  > :is(input, .wa-secret-input, .wa-custom-select) {
   max-width: none;
 }
 
