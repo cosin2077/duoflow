@@ -115,11 +115,14 @@ export class ToolDiscoveryService {
   private binding(context: ToolExecutionContext): { key: string; binding: string } {
     if (
       !context.parentRunId ||
-      !context.target?.documentId ||
       (context.surface ?? "agent") !== "agent" ||
       ["runtime", "subagent", "translation", "page-ui"].includes(context.source ?? "user")
-    )
-      throw domainError("PERMISSION_DENIED", "工具发现仅供绑定当前文档的主 Agent 使用");
+    ) {
+      throw domainError("PERMISSION_DENIED", "工具发现仅供主会话 Agent 使用");
+    }
+    if (!context.target?.documentId) {
+      throw domainError("PERMISSION_DENIED", "当前对话未绑定网页文档，无法使用工具发现");
+    }
     return {
       key: `tool-discovery:${context.parentRunId}`,
       binding: JSON.stringify([

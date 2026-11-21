@@ -555,6 +555,10 @@ export function filterEphemeralSlashCommandHistory(
 
 const UNBOUND_EXCLUDED_EXECUTORS = new Set(["content", "cdp", "page", "user-script"]);
 const UNBOUND_EXCLUDED_TOOLS = new Set([
+  "navigate",
+  "go_back",
+  "search_tools",
+  "call_tool",
   "verify_html",
   "verify_js",
   "manage_skill_recording",
@@ -565,7 +569,7 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "browser_capture_visible",
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
-  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。";
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。若用户要求查看、截图或操作当前网页，直接提醒用户开启输入框上方的「附带当前页」（或切换到普通网页）即可，不要声称自己没有截图或网页能力。";
 
 export function filterToolsForContextScope(
   tools: readonly ToolDefinition[],

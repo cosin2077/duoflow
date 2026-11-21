@@ -14,7 +14,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@web-assist/contracts";
-import { CircleAlert, Globe, X } from "lucide-react";
+import { CircleAlert, Globe, Link2, X } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -1361,8 +1361,34 @@ export function SidePanelChat({
   );
 
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
+  const [pendingSteers, setPendingSteers] = useState<
+    Array<{ id: string; runId: AgentRun["id"]; text: string; baseUserCount: number }>
+  >([]);
   const queueRunId = session?.run.id;
   const queueVersion = session?.run.updatedAt;
+  const sessionStatus = session?.run.status;
+  const sessionMessages = session?.messages;
+  useEffect(() => {
+    setPendingSteers((current) => {
+      if (current.length === 0) return current;
+      if (
+        !queueRunId ||
+        !sessionStatus ||
+        !["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
+          sessionStatus,
+        )
+      ) {
+        return [];
+      }
+      const userMessages = (sessionMessages ?? []).filter((m) => m.role === "user");
+      const next = current.filter((item) => {
+        if (item.runId !== queueRunId) return false;
+        const addedAfter = userMessages.slice(item.baseUserCount);
+        return !addedAfter.some((m) => m.content.trim() === item.text.trim());
+      });
+      return next.length === current.length ? current : next;
+    });
+  }, [queueRunId, sessionStatus, sessionMessages]);
   const reloadQueue = useCallback(() => {
     if (!queueRunId || !activeSource) {
       setQueued([]);
@@ -1417,11 +1443,22 @@ export function SidePanelChat({
     const report = (operation: Promise<boolean>) =>
       operation
         .then((accepted) => {
-          if (accepted && kind === "steer")
+          if (accepted && kind === "steer") {
+            const trimmed = message.trim();
+            if (trimmed) {
+              const baseUserCount = (sessionRef.current?.messages ?? []).filter(
+                (m) => m.role === "user",
+              ).length;
+              setPendingSteers((current) => [
+                ...current,
+                { id: createId("message"), runId, text: trimmed, baseUserCount },
+              ]);
+            }
             toastPush.current?.({
               kind: "success",
               title: "已插话，下一步生效",
             });
+          }
           return accepted;
         })
         .catch((cause: unknown) => {
@@ -1600,7 +1637,7 @@ export function SidePanelChat({
             {!taskPage && !lockedUnboundTask && displayedPage?.url && !displayedPageUnavailable ? (
               <button
                 type="button"
-                className="wa-target-chip"
+                className={`wa-target-attach-toggle ${attachCurrentPage ? "is-detach" : "is-attach"}`}
                 aria-label={attachCurrentPage ? "取消附带当前页" : "重新附带当前页"}
                 title={attachCurrentPage ? "切换为纯对话（不读取当前页）" : "附带当前页上下文"}
                 disabled={editorStatus.current.busy}
@@ -1609,7 +1646,14 @@ export function SidePanelChat({
                   setAttachCurrentPage((current) => !current);
                 }}
               >
-                {attachCurrentPage ? <X aria-hidden="true" size={12} /> : "附带当前页"}
+                {attachCurrentPage ? (
+                  <X aria-hidden="true" size={12} />
+                ) : (
+                  <>
+                    <Link2 aria-hidden="true" size={12} />
+                    <span>附带当前页</span>
+                  </>
+                )}
               </button>
             ) : null}
             {pageNotice ? (
@@ -1855,7 +1899,22 @@ export function SidePanelChat({
           session && activeSource ? (message) => sendRunInstruction(message, "steer") : undefined
         }
         queuedInstructions={queued}
-        onSteerQueued={(id) => queueAction((runId, s) => s.steerQueued(runId, id))}
+        pendingSteers={pendingSteers}
+        onSteerQueued={(id) => {
+          const item = queued.find((entry) => entry.id === id);
+          return queueAction(async (runId, s) => {
+            await s.steerQueued(runId, id);
+            if (item?.content.trim()) {
+              const baseUserCount = (sessionRef.current?.messages ?? []).filter(
+                (m) => m.role === "user",
+              ).length;
+              setPendingSteers((current) => [
+                ...current,
+                { id: createId("message"), runId, text: item.content.trim(), baseUserCount },
+              ]);
+            }
+          });
+        }}
         onUpdateQueued={(id, content, researchMode) =>
           queueAction((runId, s) => s.updateQueued(runId, id, content, researchMode))
         }

@@ -26,6 +26,7 @@ import {
   PenLine,
   Plus,
   Settings,
+  Zap,
 } from "lucide-react";
 import {
   type PointerEventHandler,
@@ -178,6 +179,7 @@ export interface ChatShellProps {
   contextReferences?: readonly ComposerContextReference[] | undefined;
   onRemoveContextReference?: ((id: string) => void) | undefined;
   queuedInstructions?: QueuedInstruction[];
+  pendingSteers?: readonly { id: string; text: string }[];
   onQueue?: ComposerProps["onQueue"];
   runningSendMode?: "queue" | "steer";
   onSteer?: ComposerProps["onSteer"];
@@ -474,6 +476,7 @@ export function ChatShell({
   contextReferences,
   onRemoveContextReference,
   queuedInstructions = [],
+  pendingSteers = [],
   onQueue,
   runningSendMode = "queue",
   onSteer,
@@ -1354,6 +1357,12 @@ export function ChatShell({
           <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />
         ) : null}
         <div hidden={providerNotConfigured}>
+          {draftView && !providerNotConfigured && sidepanel && targetChip ? (
+            <div className="wa-r9-page-context">
+              {targetChip}
+              {sidebarChip}
+            </div>
+          ) : null}
           <div hidden={editorDisabled}>
             <MessageQueue
               stopped={status === "failed" || status === "aborted"}
@@ -1368,6 +1377,19 @@ export function ChatShell({
               onRemove={onRemoveQueued}
               onReorder={onReorderQueue}
             />
+            {pendingSteers.length > 0 && active.includes(status) ? (
+              <div className="wa-pending-steer-tray" role="status" aria-label="待生效插话">
+                <div className="wa-pending-steer-head">
+                  <Zap aria-hidden="true" size={12} />
+                  <span>已插话 · 下一步生效</span>
+                </div>
+                <ul className="wa-pending-steer-list">
+                  {pendingSteers.map((item) => (
+                    <li key={item.id}>{item.text}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
           {editorTransferring ? (
             <div className="wa-editor-transfer-status" role="status" aria-label="正在切换输入位置">
@@ -1404,12 +1426,6 @@ export function ChatShell({
             ) : null}
             {draftView && !providerNotConfigured ? (
               <>
-                {sidepanel && targetChip ? (
-                  <div className="wa-r9-page-context">
-                    {targetChip}
-                    {sidebarChip}
-                  </div>
-                ) : null}
                 <Composer
                   focusRequest={composerFocusRequest}
                   contextReferences={contextReferences}

@@ -10132,6 +10132,10 @@ describe("AgentWorkflow", () => {
     const tools = [
       tool("get_page_structure", "page", "content"),
       tool("cdp_click", "browser", "cdp"),
+      tool("navigate", "browser", "background"),
+      tool("go_back", "browser", "background"),
+      tool("search_tools", "local", "background"),
+      tool("call_tool", "local", "background"),
       tool("verify_html", "browser", "background"),
       tool("cross_page", "browser", "background"),
       tool("browser_capture_visible", "browser", "background"),

@@ -729,10 +729,10 @@ export function ConversationMenu({
                   </button>
                 ))}
               </fieldset>
-              {selectedRunActive && onStartTrajectoryRecording ? (
+              {!sidepanel && selectedRunActive && onStartTrajectoryRecording ? (
                 <button
                   type="button"
-                  className="wa-trajectory-record"
+                  className="wa-trajectory-record-btn"
                   disabled={
                     trajectoryBusy !== undefined ||
                     trajectoryRecordingRunId === selectedConversation?.runId

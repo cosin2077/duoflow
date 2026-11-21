@@ -705,3 +705,95 @@
   font-weight: 400;
   color: var(--wa-ink-faint);
 }
+.wa-source-workspace .wa-source-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wa-source-workspace .wa-source-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid color-mix(in srgb, var(--wa-danger) 24%, transparent);
+  border-radius: var(--wa-radius-field);
+  background: color-mix(in srgb, var(--wa-danger) 8%, var(--wa-paper));
+  color: var(--wa-danger);
+  font-size: var(--wa-font-xs);
+  line-height: 1.5;
+}
+.wa-source-workspace .wa-source-error-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.wa-source-workspace .wa-source-error-copy strong {
+  font-weight: 600;
+}
+.wa-source-workspace .wa-source-retry-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-danger) 32%, transparent);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+  color: var(--wa-danger);
+  font: inherit;
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-source-workspace .wa-source-retry-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wa-danger) 10%, var(--wa-paper));
+}
+.wa-source-workspace .wa-source-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wa-xs);
+  padding: var(--wa-lg) var(--wa-md);
+  border: 1px dashed var(--wa-line);
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+  text-align: center;
+}
+.wa-source-workspace .wa-source-empty-card p {
+  margin: 0;
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+  color: var(--wa-ink);
+}
+.wa-source-workspace .wa-source-empty-card span {
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+  line-height: 1.5;
+}
+.wa-source-workspace .wa-source-empty-card .wa-source-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--wa-xs);
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-accent);
+  color: #fff;
+  font: inherit;
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-source-workspace .wa-source-empty-card .wa-source-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wa-source-workspace .wa-source-overlay-editor > button:disabled {
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-faint);
+  border: 1px solid var(--wa-line-subtle);
+  opacity: 1;
+  cursor: not-allowed;
+}

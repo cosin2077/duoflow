@@ -28,12 +28,14 @@
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, auto) auto minmax(0, 1fr);
+  align-items: center;
   padding: 0 var(--wa-md) var(--wa-xs);
   gap: var(--wa-xs) var(--wa-space-6);
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-sync-viewer-chip {
-  grid-area: 1 / 2;
+  grid-area: 1 / 3;
+  justify-self: end;
   margin: 0;
   cursor: default;
 }
@@ -53,6 +55,7 @@
   display: inline-flex;
   flex: none;
   width: auto;
+  min-width: 0;
   height: var(--wa-size-tool);
   max-width: 100%;
   padding: 0 var(--wa-sm);
@@ -62,6 +65,55 @@
   color: var(--wa-ink-soft);
   background: var(--wa-paper-muted);
   font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle {
+  grid-area: 1 / 2;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: var(--wa-size-tool);
+  border-radius: var(--wa-radius-sm);
+  font: inherit;
+  font-size: var(--wa-font-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-detach {
+  width: var(--wa-size-tool);
+  padding: 0;
+  border: 0;
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-detach:hover:not(:disabled) {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-attach {
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 32%, transparent);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+  font-weight: 500;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle.is-attach:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--wa-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 1px;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-attach-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .wa-target-favicon {
   display: inline-flex;
@@ -219,31 +271,42 @@
   border: 0;
   gap: 0;
 }
-/* The queue tray belongs to the composer card, so it shares the composer's side gutters instead
-   of spanning the full slot width that the global `.wa-chat-shell .wa-message-queue` rule gives it.
-   That rule sets `width: 100%`, which must be released here or the margins push it past the slot. */
+/* The queue tray sits directly above the composer card (below the page-context bar) as a complete
+   rounded card aligned to the composer's horizontal gutters. */
 .wa-chat-shell.is-sidepanel .wa-message-queue {
   width: auto;
-  margin-inline: var(--wa-md);
+  margin: 0 var(--wa-md) var(--wa-xs);
   border: 1px solid var(--wa-line-subtle);
-  border-bottom: 0;
-  border-radius: var(--wa-radius-field) var(--wa-radius-field) 0 0;
-}
-/* With the target chip between the tray and the card, the tray is no longer glued to the card and
-   has to close on its own instead of looking cut off. */
-.wa-chat-shell.is-sidepanel
-  .wa-chat-composer-slot:has(> .wa-chat-composer-content > .wa-r9-page-context)
-  .wa-message-queue {
-  border-bottom: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-field);
 }
-/* The chip row already opens with its own top padding; keep the gap to the closed tray equal. */
-.wa-chat-shell.is-sidepanel
-  .wa-chat-composer-slot:has(> .wa-chat-composer-content > .wa-r9-page-context)
-  .wa-message-queue
-  + .wa-chat-composer-content
-  > .wa-r9-page-context {
-  padding-top: var(--wa-sm);
+.wa-chat-shell.is-sidepanel .wa-pending-steer-tray {
+  margin: 0 var(--wa-md) var(--wa-xs);
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 24%, transparent);
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-accent-soft);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--wa-accent-strong);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-list li {
+  color: var(--wa-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card {
   padding: var(--wa-sm) var(--wa-sm) var(--wa-sm) var(--wa-md);

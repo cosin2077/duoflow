@@ -1,4 +1,5 @@
 import {
+  DomainErrorSchema,
   domainError,
   PageSourceReadRequestSchema,
   PageSourceSearchQuerySchema,
@@ -7,6 +8,15 @@ import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { PageSourceWorkspaceApi } from "./source";
+
+function toPageSourceDomainError(error: unknown): never {
+  if (DomainErrorSchema.safeParse(error).success) throw error;
+  const message =
+    error instanceof Error && error.message.trim()
+      ? error.message.trim()
+      : "页面源码操作失败";
+  throw domainError("INTERNAL", message);
+}
 
 const TabIdSchema = z.number().int().nonnegative();
 const TabRequestSchema = z.object({ tabId: TabIdSchema }).strict();
@@ -56,48 +66,83 @@ export function registerPageSourceRoutes<T extends RpcRouter>(
   };
   return router
     .register("page.source.capture", TabRequestSchema, async ({ tabId }) => {
-      await authorize();
-      const document = await requireDocument(tabId);
-      return workspace.capture({ tabId, documentId: document.documentId });
+      try {
+        await authorize();
+        const document = await requireDocument(tabId);
+        return await workspace.capture({ tabId, documentId: document.documentId });
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.list", ListRequestSchema, async ({ tabId, documentId }) => {
-      await authorize();
-      return workspace.list({ tabId, ...(documentId === undefined ? {} : { documentId }) });
+      try {
+        await authorize();
+        return await workspace.list({
+          tabId,
+          ...(documentId === undefined ? {} : { documentId }),
+        });
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.search", PageSourceSearchQuerySchema, async (input) => {
-      await authorize();
-      return workspace.search(input);
+      try {
+        await authorize();
+        return await workspace.search(input);
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.read", PageSourceReadRequestSchema, async (input) => {
-      await authorize();
-      return workspace.read(input);
+      try {
+        await authorize();
+        return await workspace.read(input);
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.overlay.apply", OverlayApplySchema, async (input) => {
-      await authorize();
-      const document = await requireDocument(input.tabId);
-      return workspace.applyOverlay({
-        tabId: input.tabId,
-        kind: input.kind,
-        code: input.code,
-        persistent: input.persistent,
-        documentId: document.documentId,
-        url: document.url,
-        ...(input.urlPattern === undefined ? {} : { urlPattern: input.urlPattern }),
-      });
+      try {
+        await authorize();
+        const document = await requireDocument(input.tabId);
+        return await workspace.applyOverlay({
+          tabId: input.tabId,
+          kind: input.kind,
+          code: input.code,
+          persistent: input.persistent,
+          documentId: document.documentId,
+          url: document.url,
+          ...(input.urlPattern === undefined ? {} : { urlPattern: input.urlPattern }),
+        });
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.overlay.remove", OverlayIdSchema, async ({ id }) => {
-      await authorize();
-      return workspace.removeOverlay(id);
+      try {
+        await authorize();
+        return await workspace.removeOverlay(id);
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.overlay.list", OverlayListSchema, async ({ tabId, origin }) => {
-      await authorize();
-      return workspace.listOverlays({
-        ...(tabId === undefined ? {} : { tabId }),
-        ...(origin === undefined ? {} : { origin }),
-      });
+      try {
+        await authorize();
+        return await workspace.listOverlays({
+          ...(tabId === undefined ? {} : { tabId }),
+          ...(origin === undefined ? {} : { origin }),
+        });
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     })
     .register("page.source.overlay.toggle", OverlayToggleSchema, async ({ id, enabled }) => {
-      await authorize();
-      return workspace.setOverlayEnabled(id, enabled);
+      try {
+        await authorize();
+        return await workspace.setOverlayEnabled(id, enabled);
+      } catch (error) {
+        toPageSourceDomainError(error);
+      }
     });
 }
