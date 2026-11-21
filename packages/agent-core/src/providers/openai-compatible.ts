@@ -222,6 +222,37 @@ function providerErrorFromRawText(
   return { found: false };
 }
 
+export function buildOpenAiRequestBody(
+  profile: { model: string },
+  request: ModelRequest,
+  outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens",
+): Record<string, unknown> {
+  return {
+    model: profile.model,
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(request.thinking === false ? { thinking: { type: "disabled" } } : {}),
+    messages: request.messages.map(openAiMessage),
+    ...(request.tools.length === 0
+      ? {}
+      : {
+          tools: request.tools.map((tool) => ({
+            type: "function",
+            function: {
+              name: tool.name,
+              description: tool.description,
+              parameters: sanitizeToolSchema(tool.parameters),
+            },
+          })),
+        }),
+    ...(request.maxOutputTokens === undefined
+      ? {}
+      : { [outputTokenParameter]: request.maxOutputTokens }),
+    ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+    ...(request.responseFormat === undefined ? {} : { response_format: request.responseFormat }),
+  };
+}
+
 export class OpenAiCompatibleProvider implements ModelProvider {
   readonly profile;
   private outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens";
@@ -253,32 +284,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             ...commonHeaders(this.profile, sessionId),
             authorization: `Bearer ${apiKey}`,
           },
-          body: JSON.stringify({
-            model: this.profile.model,
-            stream: true,
-            stream_options: { include_usage: true },
-            ...(request.thinking === false ? { thinking: { type: "disabled" } } : {}),
-            messages: request.messages.map(openAiMessage),
-            ...(request.tools.length === 0
-              ? {}
-              : {
-                  tools: request.tools.map((tool) => ({
-                    type: "function",
-                    function: {
-                      name: tool.name,
-                      description: tool.description,
-                      parameters: sanitizeToolSchema(tool.parameters),
-                    },
-                  })),
-                }),
-            ...(request.maxOutputTokens === undefined
-              ? {}
-              : { [outputTokenParameter]: request.maxOutputTokens }),
-            ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
-            ...(request.responseFormat === undefined
-              ? {}
-              : { response_format: request.responseFormat }),
-          }),
+          body: JSON.stringify(buildOpenAiRequestBody(this.profile, request, outputTokenParameter)),
         },
         [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
         observeHttp,

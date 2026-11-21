@@ -439,7 +439,7 @@ describe("Agent operation pointer", () => {
         pointer.root.shadowRoot
           ?.querySelector(".wa-agent-operation-pointer__cursor")
           ?.getAttribute("style"),
-      ).toContain(`translate3d(-3px, ${window.innerHeight - 2}px`);
+      ).toContain(`translate3d(-5px, ${window.innerHeight - 3}px`);
     } finally {
       pointer.dispose();
     }
@@ -464,7 +464,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(117px, 78px");
+    ).toContain("translate3d(115px, 77px");
 
     pointer.dispose();
     expect(document.getElementById("webassist-agent-pointer")).toBeNull();
@@ -488,7 +488,7 @@ describe("Agent operation pointer", () => {
     expect(
       pointer.root.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")
         ?.style.transform,
-    ).toContain("translate3d(297px, 188px");
+    ).toContain("translate3d(295px, 187px");
     const marker = pointer.root.shadowRoot?.querySelector<HTMLElement>(
       ".wa-agent-operation-pointer__highlight-rect",
     );
@@ -571,7 +571,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(177px, 88px");
+    ).toContain("translate3d(175px, 87px");
 
     pointer.setEnabled(false);
     expect(pointer.root.classList.contains("is-visible")).toBe(false);
@@ -915,16 +915,17 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(1);
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-dot")).toHaveLength(2);
 
-      const badge = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge");
-      expect(badge?.hidden).toBe(false);
-      expect(badge?.textContent).toBe("输入");
+      const statusText = shadow?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__status-text",
+      );
+      expect(shadow?.querySelector(".wa-agent-operation-pointer__badge")).toBeNull();
+      expect(statusText?.textContent).toBe("Agent · 输入");
 
       pointer.setAction("⌨ j");
-      expect(badge?.hidden).toBe(false);
-      expect(badge?.textContent).toBe("⌨ j");
+      expect(statusText?.textContent).toBe("Agent · ⌨ j");
 
-      vi.advanceTimersByTime(1200);
-      expect(badge?.hidden).toBe(true);
+      vi.advanceTimersByTime(1300);
+      expect(statusText?.textContent).toBe("Agent · 执行操作");
 
       vi.advanceTimersByTime(1500);
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(0);

@@ -533,11 +533,11 @@ export function ChatShell({
     }
     try {
       await onExportLatestRequest(activeRunId);
-      pushChatToast({ kind: "success", title: "已导出上一轮 LLM 请求和返回" });
+      pushChatToast({ kind: "success", title: "已导出当前会话的 LLM 请求" });
     } catch (error) {
       pushChatToast({
         kind: "error",
-        title: error instanceof Error ? error.message : "无法导出 LLM 请求和返回",
+        title: error instanceof Error ? error.message : "无法导出当前会话的 LLM 请求",
       });
     }
   };

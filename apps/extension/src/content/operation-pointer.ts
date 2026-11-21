@@ -47,13 +47,13 @@ const TERMINAL_HIDE_DELAY_MS = 3_000;
  * pill (drawn at the pointer plus a fixed gap) stays clear of both.
  */
 const POINTER_EDGE = 8;
-const POINTER_STATUS_GAP_X = 18;
-const POINTER_STATUS_GAP_Y = 30;
-const POINTER_HOTSPOT_X = 3;
-const POINTER_HOTSPOT_Y = 2;
+const POINTER_STATUS_GAP_X = 22;
+const POINTER_STATUS_GAP_Y = 38;
+const POINTER_HOTSPOT_X = 5;
+const POINTER_HOTSPOT_Y = 3;
 const TRAIL_MAX_NODES = 14;
 const TRAIL_TTL_MS = 2_200;
-const BADGE_TTL_MS = 1_100;
+const ACTION_STATUS_TTL_MS = 1_200;
 /** The page's own text starts at the very top of the viewport; the pill must not join it there. */
 const POINTER_HEADING_BAND = 80;
 const LAUNCHER_SIZE = 64;
@@ -74,8 +74,10 @@ function viewportSize(window: Window): { width: number; height: number } {
 
 function defaultPosition(window: Window): { x: number; y: number } {
   const { width, height } = viewportSize(window);
+  // Leave enough horizontal room to the right of the cursor for the status pill so the cursor
+  // naturally sits at the top-left of the pill rather than flipping to its right side.
   return {
-    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_X - 96),
+    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_X - 248),
     y: Math.max(POINTER_EDGE, height - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_Y - 44),
   };
 }
@@ -229,12 +231,12 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.68)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
-:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:28px!important;height:32px!important;transform-origin:3px 2px!important;will-change:transform!important}
+:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:36px!important;height:40px!important;transform-origin:5px 3px!important;will-change:transform!important}
 /* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Keep
    the cursor arrow softly visible in the corner alongside the compact status pill, while hiding
    the click ripple, target highlight, and viewport edge glow until an interactive tool targets
    something on the page. */
-:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:.52!important;visibility:visible!important;transform:translate3d(0,0,0) scale(.94);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1)!important}
+:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:.56!important;visibility:visible!important;transform:translate3d(0,0,0) scale(.94);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1)!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
@@ -244,15 +246,13 @@ function styleText(): string {
 /* reduced-motion 已有全局 transition:none 规则,data-reduced-motion 下淡出退化为立即隐藏。 */
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__icon{transition:none!important;opacity:0!important;visibility:hidden!important}
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__ring{transition:none!important;opacity:0!important}
-:host .wa-agent-operation-pointer__icon{display:block!important;width:28px!important;height:32px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:3px 2px!important;filter:drop-shadow(0 1px 1px rgba(15,23,42,.16)) drop-shadow(0 3px 4px rgba(15,23,42,.18))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
-:host .wa-agent-operation-pointer__badge{position:absolute!important;left:20px!important;top:-18px!important;display:inline-flex!important;align-items:center!important;max-width:160px!important;padding:2px 7px!important;border:1px solid rgba(165,180,252,.36)!important;border-radius:999px!important;background:rgba(20,24,42,.92)!important;color:#e0e7ff!important;box-shadow:0 2px 8px rgba(15,23,42,.22)!important;font-size:10px!important;font-weight:600!important;line-height:14px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;pointer-events:none!important;animation:wa-agent-operation-pointer-badge-in 160ms cubic-bezier(.16,1,.3,1) both!important}
-:host .wa-agent-operation-pointer__badge[hidden]{display:none!important}
-:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3px!important;stroke-linejoin:round!important}
-:host .wa-agent-operation-pointer__ring{position:absolute!important;width:44px!important;height:44px!important;pointer-events:none!important}
-:host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:1.5px solid #818cf8!important;border-radius:50%!important;opacity:0;transform:scale(.18);transform-origin:center!important}
-:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(129,140,248,.12),transparent 70%)!important}
-:host .wa-agent-operation-pointer__ring::after{border-color:#60a5fa!important}
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:18px!important;top:30px!important;display:flex!important;align-items:center!important;gap:5px!important;box-sizing:border-box!important;min-height:26px!important;max-width:min(280px,calc(100vw - 24px))!important;padding:3px 5px 3px 8px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:999px!important;background:rgba(20,24,42,.9)!important;backdrop-filter:blur(8px)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.18)!important;font-size:11px!important;font-weight:500!important;line-height:16px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
+:host .wa-agent-operation-pointer__icon{display:block!important;width:36px!important;height:40px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 2px 6px rgba(99,102,241,.28)) drop-shadow(0 4px 10px rgba(15,23,42,.18))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3.2px!important;stroke-linejoin:round!important;stroke-linecap:round!important}
+:host .wa-agent-operation-pointer__ring{position:absolute!important;width:52px!important;height:52px!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:2px solid #60a5fa!important;border-radius:50%!important;opacity:0;transform:scale(.22);transform-origin:center!important}
+:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.16),transparent 68%)!important}
+:host .wa-agent-operation-pointer__ring::after{border-color:#818cf8!important}
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:38px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:28px!important;max-width:min(288px,calc(100vw - 24px))!important;padding:4px 6px 4px 10px!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:999px!important;background:rgba(22,24,38,.86)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 6px 20px rgba(15,23,42,.22),0 1px 3px rgba(15,23,42,.14)!important;font-size:11.5px!important;font-weight:500!important;line-height:17px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
 :host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
 :host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:210px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
 :host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
@@ -331,7 +331,6 @@ function createPointerRoot(document: Document): {
   root: HTMLElement;
   trail: SVGSVGElement;
   cursor: HTMLElement;
-  badge: HTMLElement;
   ring: HTMLElement;
   highlight: HTMLElement;
   shadow: ShadowRoot;
@@ -374,18 +373,14 @@ function createPointerRoot(document: Document): {
 
   const cursor = document.createElement("div");
   cursor.className = "wa-agent-operation-pointer__cursor";
-  const badge = document.createElement("span");
-  badge.className = "wa-agent-operation-pointer__badge";
-  badge.setAttribute("aria-hidden", "true");
-  badge.hidden = true;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("wa-agent-operation-pointer__icon");
   svg.setAttribute("viewBox", "0 0 44 50");
   svg.setAttribute("aria-hidden", "true");
   const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
   for (const [id, colors] of [
-    ["wa-agent-pointer-gradient", ["#60a5fa", "#6366f1", "#a78bfa"]],
-    ["wa-agent-pointer-fill", ["#ffffff", "#eef2ff"]],
+    ["wa-agent-pointer-gradient", ["#38bdf8", "#6366f1", "#8b5cf6"]],
+    ["wa-agent-pointer-fill", ["#ffffff", "#f5f7ff"]],
   ] as const) {
     const gradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
     gradient.id = id;
@@ -402,11 +397,15 @@ function createPointerRoot(document: Document): {
   svg.append(defs);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.classList.add("wa-agent-operation-pointer__glyph");
-  path.setAttribute("d", "M5 3 L5 36 L14 27 L22.5 43 L29 39.5 L20.5 23.5 L37 23.5 Z");
+  path.setAttribute(
+    "d",
+    "M6.5 4.2 C5.6 3.5 4.5 4.1 4.5 5.3 L4.5 34.8 C4.5 36.1 6.0 36.8 7.0 35.9 L14.4 29.2 L20.9 42.4 C21.4 43.4 22.6 43.8 23.6 43.3 L28.2 40.9 C29.2 40.4 29.6 39.2 29.1 38.2 L22.6 25.2 L35.2 24.4 C36.5 24.3 37.1 22.7 36.1 21.8 Z",
+  );
   path.setAttribute("fill", "#ffffff");
   path.setAttribute("stroke", "url(#wa-agent-pointer-gradient)");
-  path.setAttribute("stroke-width", "2.8");
+  path.setAttribute("stroke-width", "3.2");
   path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-linecap", "round");
   svg.append(path);
   const ring = document.createElement("span");
   ring.className = "wa-agent-operation-pointer__ring";
@@ -447,7 +446,7 @@ function createPointerRoot(document: Document): {
   closeProgress.hidden = true;
   closeProgress.setAttribute("aria-hidden", "true");
   status.append(agent, statusText, pauseButton, closeButton, countdown, undoButton, closeProgress);
-  cursor.append(svg, badge);
+  cursor.append(svg);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
   highlight.dataset.webAssistOwned = "web-assist";
@@ -459,7 +458,6 @@ function createPointerRoot(document: Document): {
     root,
     trail,
     cursor,
-    badge,
     ring,
     highlight,
     shadow,
@@ -486,7 +484,8 @@ export function createAgentOperationPointer(
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
-  let badgeTimer: ReturnType<typeof setTimeout> | undefined;
+  let actionStatusTimer: ReturnType<typeof setTimeout> | undefined;
+  let transientActionLabel: string | undefined;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
   let highlightRemoveTimer: ReturnType<typeof setTimeout> | undefined;
   const trailTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -497,7 +496,6 @@ export function createAgentOperationPointer(
     root,
     trail,
     cursor,
-    badge,
     ring,
     highlight,
     shadow,
@@ -546,6 +544,13 @@ export function createAgentOperationPointer(
     const rect = status.getBoundingClientRect();
     const statusWidth = rect.width || 260;
     const statusHeight = rect.height || 44;
+    if (relocating && position.x + POINTER_STATUS_GAP_X + statusWidth > width - padding) {
+      const shiftedX = Math.max(padding, width - padding - statusWidth - POINTER_STATUS_GAP_X);
+      if (shiftedX < position.x) {
+        position = { x: shiftedX, y: position.y };
+        placeCursor(position.x, position.y);
+      }
+    }
     const preferredX =
       position.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
         ? position.x + POINTER_STATUS_GAP_X
@@ -789,24 +794,28 @@ export function createAgentOperationPointer(
     lastTrailPoint = undefined;
     trail.replaceChildren();
   };
-  const clearBadge = () => {
-    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
-    badgeTimer = undefined;
-    badge.hidden = true;
-    badge.textContent = "";
+  const clearActionStatus = () => {
+    if (actionStatusTimer !== undefined) clearTimeout(actionStatusTimer);
+    actionStatusTimer = undefined;
+    transientActionLabel = undefined;
   };
-  const showActionBadge = (label: string | undefined) => {
+  const showActionStatus = (label: string | undefined) => {
     const text = label?.trim() ?? "";
     if (!text || text === "待机" || disposed || !enabled || temporaryClosed) return;
-    badge.textContent = text;
-    badge.hidden = false;
-    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
-    badgeTimer = setTimeout(
+    transientActionLabel = `Agent · ${text}`;
+    statusText.textContent = transientActionLabel;
+    layoutStatus();
+    if (actionStatusTimer !== undefined) clearTimeout(actionStatusTimer);
+    actionStatusTimer = setTimeout(
       () => {
-        badgeTimer = undefined;
-        badge.hidden = true;
+        actionStatusTimer = undefined;
+        transientActionLabel = undefined;
+        if (!disposed && !temporaryClosed) {
+          statusText.textContent = activity.label;
+          layoutStatus();
+        }
       },
-      Math.round(BADGE_TTL_MS * paceFactor()),
+      Math.round(ACTION_STATUS_TTL_MS * paceFactor()),
     );
   };
   const recordTrailStep = (x: number, y: number) => {
@@ -855,8 +864,8 @@ export function createAgentOperationPointer(
   const placeCursor = (x: number, y: number) => {
     cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
     cursor.style.transform = `translate3d(${Math.round((x - POINTER_HOTSPOT_X) * 100) / 100}px, ${Math.round((y - POINTER_HOTSPOT_Y) * 100) / 100}px, 0)`;
-    ring.style.setProperty("left", `${x - 22}px`, "important");
-    ring.style.setProperty("top", `${y - 22}px`, "important");
+    ring.style.setProperty("left", `${x - 26}px`, "important");
+    ring.style.setProperty("top", `${y - 26}px`, "important");
   };
   const reveal = () => {
     root.classList.add("is-visible");
@@ -898,7 +907,7 @@ export function createAgentOperationPointer(
     root.dataset.agentActive = String(activity.active);
     root.dataset.phase = "agent";
     root.classList.toggle("is-operating", activity.active);
-    statusText.textContent = activity.label;
+    statusText.textContent = transientActionLabel ?? activity.label;
     pauseButton.hidden = !activity.active || !activity.canPause || !options.onPause;
     pauseButton.disabled = activity.phase === "stopping";
     layoutStatus();
@@ -1026,7 +1035,7 @@ export function createAgentOperationPointer(
     svg.style.setProperty("display", "none", "important");
     highlight.replaceChildren();
     clearTrail();
-    clearBadge();
+    clearActionStatus();
     pauseButton.hidden = true;
     closeButton.hidden = true;
     undoButton.hidden = false;
@@ -1074,7 +1083,7 @@ export function createAgentOperationPointer(
     clearTimer(hideTimer);
     clearTimer(pulseTimer);
     clearTrail();
-    clearBadge();
+    clearActionStatus();
     removeHighlight(true);
     hideTimer = undefined;
     pulseTimer = undefined;
@@ -1151,7 +1160,7 @@ export function createAgentOperationPointer(
     if (action !== undefined) root.dataset.action = action;
     if (activate) {
       recordTrailStep(x, y);
-      showActionBadge(action);
+      showActionStatus(action);
     }
     placeCursor(x, y);
     if (persist) savePosition(x, y, window);
@@ -1255,6 +1264,7 @@ export function createAgentOperationPointer(
     initialize,
     setAgentActivity(value) {
       activity = { ...value };
+      clearActionStatus();
       if (disposed || temporaryClosed) return;
       renderActivity();
       if (!enabled) return;
@@ -1310,7 +1320,7 @@ export function createAgentOperationPointer(
       setPointerMode("interactive");
       root.dataset.action = action;
       removeHighlight(true);
-      showActionBadge(action);
+      showActionStatus(action);
       if (activity.active) reveal();
     },
     moveTo: (x, y) => moveTo(x, y),
@@ -1368,7 +1378,7 @@ export function createAgentOperationPointer(
       clearTimer(pulseTimer);
       clearTimer(closeTimer);
       clearTrail();
-      clearBadge();
+      clearActionStatus();
       if (countdownTimer) clearInterval(countdownTimer);
       ++closeGeneration;
       clearHighlightTimers();

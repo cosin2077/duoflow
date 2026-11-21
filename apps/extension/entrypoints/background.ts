@@ -3029,39 +3029,64 @@ export default defineBackground(() => {
       return { downloadId, traceCount: records.length };
     },
     previewLatestRequest: async ({ conversationId }) => {
-      const latest = await (await trajectoryRecorder).latestRequest(conversationId);
-      return { record: latest.record, messageCount: latest.messageCount };
+      const rebuilt = await (await workflow).buildConversationRequestPreview(conversationId);
+      const recorded = await (await trajectoryRecorder)
+        .latestRequest(conversationId)
+        .catch(() => undefined);
+      return {
+        record: {
+          timestamp: new Date().toISOString(),
+          source: "rebuilt-on-demand",
+          conversationId: rebuilt.conversationId,
+          ...(rebuilt.runId ? { runId: rebuilt.runId } : {}),
+          requestId: recorded?.record.requestId ?? `rebuilt_${Date.now()}`,
+          model: rebuilt.model,
+          providerKind: rebuilt.providerKind,
+          body: rebuilt.body,
+          ...(recorded?.record.response ? { response: recorded.record.response } : {}),
+        },
+        messageCount: rebuilt.messageCount,
+      };
     },
     exportLatestRequest: async ({ conversationId, title }) => {
+      const rebuilt = await (await workflow).buildConversationRequestPreview(conversationId);
       const recorder = await trajectoryRecorder;
-      const latest = await recorder.latestRequest(conversationId);
-      if (!latest.record.response)
-        throw domainError(
-          "INVALID_CONFIGURATION",
-          "最新请求的完整返回尚未记录；请在设置中启用 LLM 请求记录并完成一轮对话",
-        );
-      const recordedResponse = latest.record.response as Record<string, unknown>;
-      const captured = recordedResponse.response as Record<string, unknown> | undefined;
-      const capture = captured?.capture as Record<string, unknown> | undefined;
-      if (!captured || recordedResponse.truncated === true || capture?.complete !== true)
-        throw domainError("INVALID_MESSAGE", "最新 LLM 返回记录不完整，无法导出完整 JSON");
+      const recorded = await recorder.latestRequest(conversationId).catch(() => undefined);
+      const recordedResponse =
+        recorded?.record.response && typeof recorded.record.response === "object"
+          ? (recorded.record.response as Record<string, unknown>)
+          : undefined;
       const stem =
-        title
+        (title || rebuilt.title)
           .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
           .trim()
           .slice(0, 80) || "conversation";
-      const context = nextRequestContext(
-        latest.record.body as Record<string, unknown>,
-        recordedResponse,
-      );
+      const context =
+        recorded && recordedResponse
+          ? nextRequestContext(recorded.record.body as Record<string, unknown>, recordedResponse)
+          : undefined;
+      const requestId = `rebuilt_${Date.now()}`;
       const blob = new Blob(
         [
           JSON.stringify(
             {
-              schemaVersion: 1,
-              note: "nextRequestContext 是下一轮请求中已知的上下文前缀；工具结果、新用户输入及运行时设置会在实际发送时补入。",
-              ...latest.record,
-              ...(context ? { nextRequestContext: context } : {}),
+              schemaVersion: 2,
+              source: "rebuilt-on-demand",
+              timestamp: new Date().toISOString(),
+              conversationId: rebuilt.conversationId,
+              ...(rebuilt.runId ? { runId: rebuilt.runId } : {}),
+              requestId,
+              model: rebuilt.model,
+              providerKind: rebuilt.providerKind,
+              body: rebuilt.body,
+              ...(recorded
+                ? {
+                    lastRecordedExchange: {
+                      ...recorded.record,
+                      ...(context ? { nextRequestContext: context } : {}),
+                    },
+                  }
+                : {}),
             },
             null,
             2,
@@ -3071,11 +3096,11 @@ export default defineBackground(() => {
           type: "application/json;charset=utf-8",
         },
       );
-      const downloadId = await persistentDownloads.download(blob, `${stem}-llm-exchange.json`);
+      const downloadId = await persistentDownloads.download(blob, `${stem}-llm-request.json`);
       return {
         downloadId,
-        messageCount: latest.messageCount,
-        requestId: String(latest.record.requestId),
+        messageCount: rebuilt.messageCount,
+        requestId,
       };
     },
     recoverDocument: recoverRegisteredDocument,
