@@ -81,11 +81,11 @@ describe("R6 slash acceptance 1–6", () => {
     const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "/" } });
     const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(11);
+    expect(options).toHaveLength(12);
     expect(
       options.slice(0, 5).map((row) => row.querySelector(".wa-slash-name")?.textContent),
     ).toEqual(["/help", "/export", "/compact", "/super-compact", "/model"]);
-    expect(screen.getByText("11 个命令")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText("12 个命令")).toHaveAttribute("aria-live", "polite");
     fireEvent.pointerMove(options[2]!);
     expect(screen.getAllByRole("option", { selected: true })).toEqual([options[2]]);
     fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -96,7 +96,7 @@ describe("R6 slash acceptance 1–6", () => {
     fireEvent.keyDown(input, { key: "ArrowUp" });
     fireEvent.keyDown(input, { key: "ArrowUp" });
     fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(options[10]).toHaveAttribute("aria-selected", "true");
+    expect(options[11]).toHaveAttribute("aria-selected", "true");
   });
 
   it("completes the matching alias, shows parameter guidance and only matches the first token", () => {
@@ -128,7 +128,7 @@ describe("R6 slash acceptance 1–6", () => {
     expect(input).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("only includes stop while running and reports 12 commands", () => {
+  it("only includes stop while running and reports 13 commands", () => {
     const { rerender } = render(<SlashHarness />);
     const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "/st" } });
@@ -136,7 +136,7 @@ describe("R6 slash acceptance 1–6", () => {
     rerender(<SlashHarness running />);
     expect(screen.getByRole("option")).toHaveTextContent("/stop");
     fireEvent.change(input, { target: { value: "/" } });
-    expect(screen.getByText("12 个命令")).toBeVisible();
+    expect(screen.getByText("13 个命令")).toBeVisible();
   });
 });
 

@@ -3,6 +3,7 @@ import {
   type AnnotationRecord,
   AnnotationRecordSchema,
   type ConversationId,
+  ConversationIdSchema,
   type PageAnnotationRecord,
   type ReadingAidResult,
   type ResearchAnchorRecord,
@@ -12,6 +13,10 @@ import {
 } from "@web-assist/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ShellCommandDetail, subscribeShellCommands } from "../content/shell-command-bus";
+import {
+  SKILL_RECORDING_FINISH_EVENT,
+  type SkillRecordingFinishDetail,
+} from "../content/skill-recording-bar";
 import {
   type OperationPointerSessionSource,
   selectOperationPointerActivity,
@@ -431,6 +436,23 @@ export function PageOverlayApp({
       }
     });
   }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);
+
+  useEffect(() => {
+    if (!agent) return;
+    const onFinish = (event: Event) => {
+      const detail = (event as CustomEvent<SkillRecordingFinishDetail>).detail;
+      if (!detail || typeof detail.conversationId !== "string") return;
+      const parsedId = ConversationIdSchema.safeParse(detail.conversationId);
+      if (!parsedId.success) return;
+      const goalNote = detail.goal?.trim() ? `，目标：${detail.goal.trim()}` : "";
+      const prompt = `我已完成页面操作演示（共记录 ${detail.stepCount} 步${goalNote}）。请立即调用 manage_skill_recording（action: "stop"）保存演示记录，然后整理成一个可复用的 skill。`;
+      void agent
+        .start(prompt, undefined, undefined, undefined, parsedId.data)
+        .catch(() => undefined);
+    };
+    window.addEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
+    return () => window.removeEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
+  }, [agent]);
 
   // Load persisted annotations & reading-aid anchors for the current URL.
   const refreshResearchData = useCallback(async () => {
