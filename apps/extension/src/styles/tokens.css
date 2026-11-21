@@ -2166,9 +2166,13 @@
   overflow: hidden;
 }
 /* R11: the sidebar composer adds its own 12px side inset, so `inset-inline: 0` on the
-   slash menu hugs the form box and ends up wider than the input card. Match the card. */
-.wa-chat-shell.is-sidepanel .wa-composer .wa-slash {
+   slash menu and stop confirm bar hugs the form box and ends up wider than the input card.
+   Match the card. */
+.wa-chat-shell.is-sidepanel .wa-composer .wa-slash,
+.wa-chat-shell.is-sidepanel .wa-composer .wa-stop-confirm {
   inset-inline: var(--wa-md);
+}
+.wa-chat-shell.is-sidepanel .wa-composer .wa-slash {
   bottom: calc(100% + var(--wa-md) + 8px);
 }
 .wa-slash-list {
@@ -2356,6 +2360,23 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  transform-origin: bottom center;
+  animation: wa-stop-confirm-in var(--wa-dur-base) var(--wa-ease-out) both;
+}
+@keyframes wa-stop-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-stop-confirm {
+    animation: none;
+  }
 }
 .wa-stop-confirm > svg {
   flex: none;
@@ -4495,14 +4516,24 @@ mark.wa-research-text.is-pending {
   gap: var(--wa-xs);
 }
 .wa-root .wa-research-card-actions > button {
-  display: inline-grid;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
   min-height: 2rem;
-  place-items: center;
+  padding: 0;
+  margin: 0;
+  line-height: 0;
   border: 0;
   border-radius: var(--wa-radius-sm);
   color: var(--wa-ink-soft);
   background: transparent;
+}
+.wa-root .wa-research-card-actions > button > svg {
+  display: block;
+  flex: none;
 }
 .wa-root .wa-research-card-actions > button:not(:disabled):is(:hover, :focus-visible) {
   color: var(--wa-ink);
@@ -6956,10 +6987,15 @@ button.is-copied {
 }
 .wa-table-scroll th,
 .wa-table-scroll td {
-  min-width: 4em;
-  padding: 0.3rem var(--wa-sm);
-  overflow-wrap: anywhere;
+  min-width: 5.5em;
+  padding: 0.35rem var(--wa-sm);
+  overflow-wrap: break-word;
+  word-break: normal;
   vertical-align: top;
+}
+.wa-table-scroll th:first-child,
+.wa-table-scroll td:first-child {
+  min-width: 2.2em;
 }
 .wa-execution-trace-detail.is-live {
   max-height: 8.5rem;

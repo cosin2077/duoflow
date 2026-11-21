@@ -314,7 +314,9 @@ export function Trace({
       )}
       <div id={bodyId} className="wa-execution-trace-body" hidden={collapsed}>
         {normalizedReasoning ? (
-          <div className={`wa-execution-trace-step${openSteps.has("reasoning") ? " is-open" : ""}`}>
+          <div
+            className={`wa-execution-trace-step is-reasoning${openSteps.has("reasoning") ? " is-open" : ""}`}
+          >
             <button
               type="button"
               className="wa-execution-trace-step-toggle"
@@ -326,8 +328,13 @@ export function Trace({
                 <Sparkles />
               </span>
               <span className="wa-execution-trace-summary" title={normalizedReasoning}>
-                {firstSentence(normalizedReasoning)}
+                {openSteps.has("reasoning") ? "思考过程" : firstSentence(normalizedReasoning)}
               </span>
+              {traceDurationMs !== undefined ? (
+                <span className="wa-execution-trace-time">
+                  {`${Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1)))}s`}
+                </span>
+              ) : null}
             </button>
             <div
               ref={reasoningTail}
@@ -413,7 +420,7 @@ export function Trace({
           const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
           return (
             <div
-              className={`wa-execution-trace-step${open ? " is-open" : ""}`}
+              className={`wa-execution-trace-step is-tool${open ? " is-open" : ""}`}
               data-status={callStatus}
               key={call.id}
             >
