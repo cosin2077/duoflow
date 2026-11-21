@@ -13,13 +13,25 @@ export type ReconnectScheduler = (
   attempt: number,
 ) => (() => void) | { cancel: () => void; abandoned?: boolean };
 
+export type RunSnapshotPreFilter = (rawRun: { id?: unknown; conversationId?: unknown }) => boolean;
+
+function passesPreFilter(message: unknown, preFilter: RunSnapshotPreFilter | undefined): boolean {
+  if (!preFilter) return true;
+  if (!message || typeof message !== "object" || !("run" in message)) return true;
+  const rawRun = (message as { run?: unknown }).run;
+  if (!rawRun || typeof rawRun !== "object") return true;
+  return preFilter(rawRun as { id?: unknown; conversationId?: unknown });
+}
+
 export function subscribeRunSnapshots(
   connect: RuntimePortConnector,
   listener: (run: AgentRun, eventType?: RunEventType) => void,
+  preFilter?: RunSnapshotPreFilter,
 ): () => void {
   const port = connect();
   let connected = true;
   const handleMessage = (message: unknown) => {
+    if (!passesPreFilter(message, preFilter)) return;
     const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
     if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
   };
@@ -55,6 +67,7 @@ export function subscribeReconnectingRunSnapshots(
   connect: RuntimePortConnector,
   listener: (run: AgentRun, eventType?: RunEventType) => void,
   schedule: ReconnectScheduler = scheduleReconnect,
+  preFilter?: RunSnapshotPreFilter,
 ): () => void {
   let active = true;
   let attempts = 0;
@@ -91,6 +104,7 @@ export function subscribeReconnectingRunSnapshots(
     }
     let connected = true;
     const handleMessage = (message: unknown) => {
+      if (!passesPreFilter(message, preFilter)) return;
       const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
       if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
     };
@@ -144,9 +158,12 @@ export function subscribeReconnectingRunSnapshots(
 
 export function subscribeChromeRunSnapshots(
   listener: (run: AgentRun, eventType?: RunEventType) => void,
+  preFilter?: RunSnapshotPreFilter,
 ): () => void {
   return subscribeReconnectingRunSnapshots(
     () => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }),
     listener,
+    scheduleReconnect,
+    preFilter,
   );
 }

@@ -13,7 +13,10 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
+import {
+  type RunSnapshotPreFilter,
+  subscribeChromeRunSnapshots,
+} from "../../platform/messaging/streams";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
@@ -126,7 +129,10 @@ export interface AgentSource {
     decision: "approve" | "reject",
     selection?: ApprovalSelection,
   ): Promise<void>;
-  subscribe(listener: (run: AgentRun, eventType?: RunEventType) => void): () => void;
+  subscribe(
+    listener: (run: AgentRun, eventType?: RunEventType) => void,
+    preFilter?: RunSnapshotPreFilter,
+  ): () => void;
 }
 
 function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined {

@@ -4,7 +4,7 @@ import type {
   ConversationActivityState,
 } from "@web-assist/contracts";
 import { Box, Check, ChevronDown, CircleAlert, LoaderCircle, Sparkles, Square } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
   firstSentence,
@@ -57,7 +57,73 @@ function failureSummary(raw: string | undefined, fallback = "工具执行失败"
   return safeErrorMessage(text, fallback).slice(0, 240);
 }
 
-export function Trace({
+function areToolCallsEqual(
+  a: readonly CanonicalToolCall[] | undefined,
+  b: readonly CanonicalToolCall[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      !left ||
+      !right ||
+      left.id !== right.id ||
+      left.status !== right.status ||
+      left.durationMs !== right.durationMs ||
+      left.name !== right.name
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areToolResultsEqual(
+  a: readonly CanonicalMessage[] | undefined,
+  b: readonly CanonicalMessage[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      !left ||
+      !right ||
+      left.id !== right.id ||
+      left.updatedAt !== right.updatedAt ||
+      left.status !== right.status ||
+      left.toolResult?.status !== right.toolResult?.status ||
+      left.toolResult?.result !== right.toolResult?.result
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areTracePropsEqual(prev: TraceProps, next: TraceProps): boolean {
+  return (
+    prev.compact === next.compact &&
+    prev.reasoning === next.reasoning &&
+    prev.runOutcome === next.runOutcome &&
+    prev.incompleteReason === next.incompleteReason &&
+    prev.traceError === next.traceError &&
+    prev.traceDurationMs === next.traceDurationMs &&
+    prev.runDurationMs === next.runDurationMs &&
+    prev.streaming === next.streaming &&
+    prev.thinking === next.thinking &&
+    prev.activity?.phase === next.activity?.phase &&
+    prev.activity?.detail === next.activity?.detail &&
+    prev.activity?.startedAt === next.activity?.startedAt &&
+    areToolCallsEqual(prev.toolCalls, next.toolCalls) &&
+    areToolResultsEqual(prev.toolResults, next.toolResults)
+  );
+}
+
+export const Trace = memo(function Trace({
   compact = false,
   reasoning,
   toolCalls = [],
@@ -454,13 +520,17 @@ export function Trace({
                 </div>
               ) : null}
               <div className="wa-execution-trace-detail" hidden={!open}>
-                <div className="wa-execution-trace-label">参数</div>
-                <pre className="wa-execution-trace-code">{JSON.stringify(call.arguments)}</pre>
-                <div className="wa-execution-trace-label">
-                  返回结果
-                  {source ? <span className="wa-tool-source">{source}</span> : null}
-                </div>
-                <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>
+                {open ? (
+                  <>
+                    <div className="wa-execution-trace-label">参数</div>
+                    <pre className="wa-execution-trace-code">{JSON.stringify(call.arguments)}</pre>
+                    <div className="wa-execution-trace-label">
+                      返回结果
+                      {source ? <span className="wa-tool-source">{source}</span> : null}
+                    </div>
+                    <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>
+                  </>
+                ) : null}
               </div>
             </div>
           );
@@ -473,4 +543,4 @@ export function Trace({
       </div>
     </div>
   );
-}
+}, areTracePropsEqual);

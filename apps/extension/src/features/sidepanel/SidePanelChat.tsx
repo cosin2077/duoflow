@@ -932,19 +932,23 @@ export function SidePanelChat({
         })
         .catch(() => undefined);
     };
-    const unsubscribe = streamSource.subscribe((run) => {
-      const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
-      if (run.conversationId !== activeConversationId) return;
-      if (
-        run.target?.tabId !== undefined &&
-        tabRef.current?.id !== undefined &&
-        run.target.tabId !== tabRef.current.id &&
-        run.conversationId !== sessionRef.current?.conversation.id
-      )
-        return;
-      pendingRun = run;
-      timer ??= setTimeout(flush, 120);
-    });
+    const unsubscribe = streamSource.subscribe(
+      (run) => {
+        const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
+        if (run.conversationId !== activeConversationId) return;
+        if (
+          run.target?.tabId !== undefined &&
+          tabRef.current?.id !== undefined &&
+          run.target.tabId !== tabRef.current.id &&
+          run.conversationId !== sessionRef.current?.conversation.id
+        )
+          return;
+        pendingRun = run;
+        timer ??= setTimeout(flush, 120);
+      },
+      (rawRun) =>
+        rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current),
+    );
     return () => {
       if (timer) clearTimeout(timer);
       unsubscribe();
