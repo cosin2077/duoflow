@@ -25,8 +25,8 @@ const fileRangeSchema = z
   .strict();
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MODEL_READ_MIN_TOKENS = 64;
-const MODEL_READ_DEFAULT_TOKENS = 2_000;
-const MODEL_READ_MAX_TOKENS = 8_000;
+const MODEL_READ_DEFAULT_TOKENS = 6_000;
+const MODEL_READ_MAX_TOKENS = 16_000;
 
 const fileSourceRefSchema = z
   .object({
@@ -93,7 +93,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
         .max(8 * 1024 * 1024)
         .optional(),
       maxMs: z.number().int().min(1).max(1_000).optional(),
-      maxOutputTokens: z.number().int().min(1).max(8_000).optional(),
+      maxOutputTokens: z.number().int().min(1).max(16_000).optional(),
       encoding: z.enum(["utf-8", "utf8"]).optional(),
     })
     .strict(),
@@ -112,7 +112,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
         .max(8 * 1024 * 1024)
         .optional(),
       maxMs: z.number().int().min(1).max(1_000).optional(),
-      maxOutputTokens: z.number().int().min(1).max(8_000).optional(),
+      maxOutputTokens: z.number().int().min(1).max(16_000).optional(),
     })
     .strict(),
   z
@@ -273,10 +273,14 @@ const fileSystemParameters = objectParameters(
     range: {
       type: "object",
       properties: {
-        offset: { type: "integer", minimum: 0 },
-        limit: { type: "integer", minimum: 1 },
-        startLine: { type: "integer", minimum: 1 },
-        endLine: { type: "integer", minimum: 1 },
+        offset: { type: "integer", minimum: 0, description: "UTF-16 字符偏移量（非行号）" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          description: "UTF-16 字符数上限（不是行数）；按行读取请使用 startLine/endLine",
+        },
+        startLine: { type: "integer", minimum: 1, description: "起始行号（从 1 开始）" },
+        endLine: { type: "integer", minimum: 1, description: "结束行号（含）" },
       },
       additionalProperties: false,
     },
@@ -284,7 +288,7 @@ const fileSystemParameters = objectParameters(
     recursive: { type: "boolean" },
     maxBytes: { type: "integer", minimum: 1, maximum: 8 * 1024 * 1024 },
     maxMs: { type: "integer", minimum: 1, maximum: 1_000 },
-    maxOutputTokens: { type: "integer", minimum: 1, maximum: 8_000 },
+    maxOutputTokens: { type: "integer", minimum: 1, maximum: 16_000 },
     encoding: { type: "string", enum: ["utf-8", "utf8"] },
     maxChars: { type: "integer", minimum: 1, maximum: 64_000 },
     query: { type: "string", minLength: 1, maxLength: 8_192 },

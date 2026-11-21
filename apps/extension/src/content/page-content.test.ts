@@ -331,7 +331,7 @@ describe("PageContentService", () => {
     });
     expect(snapshot.ok).toBe(true);
     if (!snapshot.ok) return;
-    const firstRef = snapshot.blocks[0]?.textRef;
+    const firstRef = snapshot.blocks?.[0]?.textRef;
     expect(firstRef).toBeTruthy();
     if (!firstRef) return;
     const resolved = service.resolve({
@@ -385,7 +385,7 @@ describe("PageContentService", () => {
     });
     expect(snapshot.ok).toBe(true);
     if (!snapshot.ok) return;
-    const textRef = snapshot.blocks[0]?.textRef;
+    const textRef = snapshot.blocks?.[0]?.textRef;
     expect(textRef).toBeTruthy();
     if (!textRef) return;
     const first = service.read({
@@ -415,7 +415,7 @@ describe("PageContentService", () => {
     });
     expect(snapshot.ok).toBe(true);
     if (!snapshot.ok) return;
-    const textRef = snapshot.blocks[0]?.textRef;
+    const textRef = snapshot.blocks?.[0]?.textRef;
     expect(textRef).toBeTruthy();
     if (!textRef) return;
 
@@ -522,7 +522,7 @@ describe("PageContentService", () => {
       blocks: [{ text: "首段原文" }, { text: "动态加载的新段落" }],
     });
     if (!refreshed.ok) return;
-    const addedRef = refreshed.blocks.find((block) => block.text === "动态加载的新段落")?.textRef;
+    const addedRef = refreshed.blocks?.find((block) => block.text === "动态加载的新段落")?.textRef;
     if (!addedRef) throw new Error("refreshed block textRef missing");
     expect(
       service.read({
