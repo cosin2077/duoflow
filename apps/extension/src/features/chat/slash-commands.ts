@@ -14,6 +14,7 @@ export interface ComposerSlashCommand {
     | "explain"
     | "research"
     | "summarize"
+    | "record"
     | "new"
     | "attach"
     | "stop";
@@ -70,6 +71,14 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
     description: "总结当前页面内容，由 Agent 执行",
     action: "summarize",
   },
+  {
+    name: "/record",
+    aliases: ["/demo"],
+    acceptsArgs: true,
+    usage: "[任务目标]",
+    description: "演示操作给 Agent，完成后整理成可复用 Skill",
+    action: "record",
+  },
   { name: "/new", description: "新建会话", action: "new" },
   { name: "/attach", description: "选择并添加附件", action: "attach" },
   { name: "/stop", description: "停止当前任务", action: "stop", runningOnly: true },
@@ -108,6 +117,11 @@ export function expandComposerSlashPrompt(text: string): string {
     return args
       ? `请总结当前页面的主要内容，并按要点简洁说明。补充要求：${args}`
       : "请总结当前页面的主要内容，并按要点简洁说明。";
+  }
+  if (command.action === "record") {
+    return args
+      ? `请立即调用 manage_skill_recording（action: "start"，goal: ${JSON.stringify(args)}）开始录制我在当前页面的操作演示。开始后简要告知我即可，等我演示完成并点击页面上的「完成并生成 Skill」后再整理成可复用的 skill。`
+      : '请立即调用 manage_skill_recording（action: "start"）开始录制我在当前页面的操作演示。开始后简要告知我即可，等我演示完成并点击页面上的「完成并生成 Skill」后再整理成可复用的 skill。';
   }
   if (command.action === "explain") {
     const match = /^(术语|梗|\d+)$/u.exec(args);

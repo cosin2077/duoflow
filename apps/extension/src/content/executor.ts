@@ -62,6 +62,12 @@ import {
   verifyInSandbox,
 } from "./sandbox-verifier";
 import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
+import {
+  createSkillRecordingBar,
+  SKILL_RECORDING_FINISH_EVENT,
+  type SkillRecordingBar,
+  type SkillRecordingFinishDetail,
+} from "./skill-recording-bar";
 
 interface ClickOutcome {
   clicked: true;
@@ -568,6 +574,7 @@ export class ContentPageExecutor {
   })();
   private operationPointerPace: "normal" | "demo" = "normal";
   private skillRecording: SkillRecordingController | undefined;
+  private skillRecordingBar: SkillRecordingBar | undefined;
   private skillRecordingConversationId: string | undefined;
   private readonly releasePageUi: () => void;
 
@@ -643,6 +650,8 @@ export class ContentPageExecutor {
     this.clearFrameOperationPointerTimer();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
+    this.skillRecordingBar?.dispose();
+    this.skillRecordingBar = undefined;
     this.skillRecording?.dispose();
     this.skillRecording = undefined;
   }
@@ -1897,13 +1906,39 @@ export class ContentPageExecutor {
       const view = this.document.defaultView;
       if (!view) throw new PageControlError("PERMISSION_DENIED", "当前文档不支持演示录制");
       try {
+        this.skillRecordingBar = createSkillRecordingBar({
+          document: this.document,
+          onPause: () => {
+            this.skillRecording?.pause();
+          },
+          onResume: () => {
+            this.skillRecording?.resume();
+          },
+          onFinish: (state) => {
+            this.skillRecording?.pause();
+            const detail: SkillRecordingFinishDetail = {
+              conversationId: state.conversationId,
+              recordingId: state.id,
+              goal: state.goal,
+              stepCount: state.steps.length,
+            };
+            view.dispatchEvent(new CustomEvent(SKILL_RECORDING_FINISH_EVENT, { detail }));
+          },
+          onCancel: () => {
+            this.skillRecording?.cancel();
+          },
+        });
         this.skillRecording = createSkillRecordingController({
           document: this.document,
           window: view,
           storage: view.sessionStorage,
           getActiveConversationId: () => this.skillRecordingConversationId,
+          onChange: (state) => this.skillRecordingBar?.update(state),
         });
+        this.skillRecordingBar.update(this.skillRecording.state());
       } catch {
+        this.skillRecordingBar?.dispose();
+        this.skillRecordingBar = undefined;
         throw new PageControlError("PERMISSION_DENIED", "当前文档无法访问录制状态存储");
       }
     }
