@@ -403,6 +403,17 @@ export function PageOverlayApp({
       .catch(() => undefined);
   }, [agent]);
 
+  const hideOperationPointer = useCallback(async () => {
+    if (!settings?.patch) return false;
+    try {
+      await settings.patch({ capabilities: { agentOperationPointerEnabled: false } });
+      window.dispatchEvent(new CustomEvent("web-assist:settings-changed"));
+      return true;
+    } catch {
+      return false;
+    }
+  }, [settings]);
+
   useEffect(() => {
     if (!agent) return;
     refreshStatusSummary();
@@ -412,10 +423,11 @@ export function PageOverlayApp({
         const activity = selectOperationPointerActivity({ main: run });
         operationPointerSource.update(activity, {
           pause: () => void agent.stop(run.id).catch(() => undefined),
+          hide: hideOperationPointer,
         });
       }
     });
-  }, [agent, operationPointerSource, refreshStatusSummary]);
+  }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);
 
   // Load persisted annotations & reading-aid anchors for the current URL.
   const refreshResearchData = useCallback(async () => {
