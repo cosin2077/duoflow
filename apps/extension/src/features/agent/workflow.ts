@@ -665,6 +665,7 @@ export interface AgentWorkflowOptions {
     systemPrompt?: string;
     tools?: ToolDefinition[];
   }>;
+  getTabInfo?(tabId: number): Promise<{ title?: string; url?: string } | undefined>;
   createProvider(profile: ProviderProfile): ModelProvider;
   prepareModelMessages?(
     messages: CanonicalMessage[],
@@ -2604,6 +2605,33 @@ export class AgentWorkflow {
     await this.enforceConversationLimit(settings.maxConversations, protectedConversationId);
   }
 
+  private async lookupTabInfo(
+    tabId: number,
+  ): Promise<{ title?: string; url?: string } | undefined> {
+    if (this.options.getTabInfo) {
+      try {
+        return await this.options.getTabInfo(tabId);
+      } catch {
+        return undefined;
+      }
+    }
+    const get = (
+      globalThis as {
+        chrome?: {
+          tabs?: {
+            get?: (id: number) => Promise<{ title?: string; url?: string } | undefined>;
+          };
+        };
+      }
+    ).chrome?.tabs?.get;
+    if (typeof get !== "function") return undefined;
+    try {
+      return await get(tabId);
+    } catch {
+      return undefined;
+    }
+  }
+
   private async projectAgentStatus(
     run: AgentRun,
     aggregate: { conversation: Conversation; messages: CanonicalMessage[] } | undefined,
@@ -2611,15 +2639,26 @@ export class AgentWorkflow {
     toolCalls: number,
     maxIterations = RUNTIME_TURN_SAFETY_LIMIT,
   ) {
-    const [queued, persistedToolCalls] = await Promise.all([
+    const [queued, persistedToolCalls, tabInfo] = await Promise.all([
       this.queue.listPending(run.conversationId),
       this.options.database.toolCalls.where("runId").equals(run.id).toArray(),
+      run.target?.tabId !== undefined && run.target.url
+        ? this.lookupTabInfo(run.target.tabId)
+        : Promise.resolve(undefined),
     ]);
     const sharedUpdates = aggregate
       ? await this.sharedStore.projectDirectoryUpdates(aggregate.conversation)
       : [];
     const notebook = aggregate?.conversation.agentStatus;
     const cycle = aggregate ? currentTaskCycleId(aggregate.messages) : undefined;
+    const boundUrl = tabInfo?.url || run.target?.url;
+    const pageContext =
+      boundUrl && boundUrl !== "about:blank"
+        ? {
+            url: boundUrl,
+            ...(tabInfo?.title?.trim() ? { title: tabInfo.title.trim() } : {}),
+          }
+        : undefined;
     return {
       ...(notebook ? { notebook } : {}),
       ...(cycle ? { currentTaskCycleId: cycle } : {}),
@@ -2631,6 +2670,7 @@ export class AgentWorkflow {
       toolCalls: Math.max(toolCalls, persistedToolCalls.length),
       ...(sharedUpdates.length ? { sharedUpdates } : {}),
       ...(aggregate ? { workingSet: collectAgentWorkingSet(aggregate.messages) } : {}),
+      ...(pageContext ? { pageContext } : {}),
       ...agentStatusToolFacts(persistedToolCalls),
     };
   }

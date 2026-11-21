@@ -8,12 +8,17 @@ import {
   normalizeAgentStatusNotebook,
 } from "@web-assist/contracts";
 
-import { stringifyUntrustedEnvelope } from "./prompt-envelope";
-
 export const AGENT_STATUS_MAX_CHARS = 3_200;
 const AGENT_STATUS_SHARED_STORE_MAX_CHARS = 700;
 const AGENT_STATUS_WORKING_SET_MAX_FILES = 8;
 const AGENT_STATUS_WORKING_SET_MAX_TOKENS = 512;
+
+export interface AgentStatusPageContext {
+  url?: string;
+  host?: string;
+  path?: string;
+  title?: string;
+}
 
 export interface AgentStatusWorkingFile {
   fileRef: string;
@@ -38,6 +43,7 @@ export interface AgentStatusRuntimeFacts {
   lastToolStatus?: string;
   sharedUpdates?: string[];
   workingSet?: AgentStatusWorkingFile[];
+  pageContext?: AgentStatusPageContext;
 }
 
 export interface AgentStatusProjectionInput extends AgentStatusRuntimeFacts {
@@ -68,6 +74,7 @@ export interface AgentStatusSnapshot {
   stopReason?: string;
   sharedUpdates?: string[];
   workingSet?: AgentStatusWorkingFile[];
+  pageContext?: AgentStatusPageContext;
 }
 
 function statusText(value: unknown, max: number): string {
@@ -254,8 +261,34 @@ export function collectAgentWorkingSet(
   return [...references.values()];
 }
 
+function pageContextFromInput(
+  value: AgentStatusPageContext | undefined,
+): AgentStatusPageContext | undefined {
+  if (!value) return undefined;
+  const url = statusText(value.url, 500);
+  const title = statusText(value.title, 200);
+  let host = statusText(value.host, 160);
+  let path = statusText(value.path, 240);
+  if (url && (!host || !path)) {
+    try {
+      const parsed = new URL(url);
+      if (!host && parsed.host) host = statusText(parsed.host, 160);
+      if (!path && parsed.pathname) path = statusText(parsed.pathname, 240);
+    } catch {
+      /* Ignore malformed URLs and keep raw url text. */
+    }
+  }
+  const pageContext: AgentStatusPageContext = {
+    ...(title ? { title } : {}),
+    ...(url ? { url } : {}),
+    ...(!url && host ? { host } : {}),
+    ...(!url && path ? { path } : {}),
+  };
+  return Object.keys(pageContext).length > 0 ? pageContext : undefined;
+}
+
 function snapshotLength(snapshot: AgentStatusSnapshot): number {
-  return stringifyUntrustedEnvelope("agent-status", snapshot, { ephemeral: true }).length;
+  return formatAgentStatusForModel(snapshot, Number.POSITIVE_INFINITY).length;
 }
 
 export function buildAgentStatusSnapshot(
@@ -316,6 +349,8 @@ export function buildAgentStatusSnapshot(
   if (sharedUpdates.length > 0) snapshot.sharedUpdates = sharedUpdates;
   const workingSet = workingSetFromInput(input.workingSet);
   if (workingSet.length > 0) snapshot.workingSet = workingSet;
+  const pageContext = pageContextFromInput(input.pageContext);
+  if (pageContext) snapshot.pageContext = pageContext;
 
   while (snapshotLength(snapshot) > AGENT_STATUS_MAX_CHARS) {
     if (snapshot.recent !== undefined && snapshot.recent.length > 0) {
@@ -383,7 +418,10 @@ export function escapeAgentStatusXml(value: unknown): string {
     .replaceAll("'", "&apos;");
 }
 
-export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string {
+export function formatAgentStatusForModel(
+  snapshot: AgentStatusSnapshot,
+  maxChars = AGENT_STATUS_MAX_CHARS,
+): string {
   const lines: string[] = [];
   const wrap = (body: string) =>
     [
@@ -398,7 +436,7 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
   let bodyLength = 0;
   const addLine = (line: string): boolean => {
     const nextLength = bodyLength === 0 ? line.length : bodyLength + 1 + line.length;
-    if (nextLength + wrap("").length > AGENT_STATUS_MAX_CHARS) return false;
+    if (nextLength + wrap("").length > maxChars) return false;
     lines.push(line);
     bodyLength = nextLength;
     return true;
@@ -452,6 +490,31 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
     Object.entries(snapshot.counters ?? {}),
     ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
   );
+  if (snapshot.pageContext) {
+    const pageLines: string[] = [];
+    if (snapshot.pageContext.title) {
+      pageLines.push(`- 标题：${escapeAgentStatusXml(snapshot.pageContext.title)}`);
+    }
+    if (snapshot.pageContext.url) {
+      pageLines.push(`- URL：${escapeAgentStatusXml(snapshot.pageContext.url)}`);
+    } else {
+      if (snapshot.pageContext.host) {
+        pageLines.push(`- Host：${escapeAgentStatusXml(snapshot.pageContext.host)}`);
+      }
+      if (snapshot.pageContext.path) {
+        pageLines.push(`- 路径：${escapeAgentStatusXml(snapshot.pageContext.path)}`);
+      }
+    }
+    if (pageLines.length > 0) {
+      const block = [
+        '<page_context source="page" trust="untrusted">',
+        "## 当前页面",
+        ...pageLines,
+        "</page_context>",
+      ].join("\n");
+      addLine(block);
+    }
+  }
   return wrap(lines.join("\n"));
 }
 
@@ -471,7 +534,7 @@ export function createAgentStatusMessage(
     id: createId("message"),
     conversationId,
     role: "user",
-    content: stringifyUntrustedEnvelope("agent-status", snapshot, { ephemeral: true }),
+    content: formatAgentStatusForModel(snapshot),
     promptEnvelope,
     createdAt: now,
     updatedAt: now,

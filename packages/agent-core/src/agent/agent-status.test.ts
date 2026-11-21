@@ -47,6 +47,9 @@ describe("agent status model projection", () => {
     const snapshot = buildAgentStatusSnapshot({
       notebook: {
         revision: 7,
+        taskCycleId: "cycle-budget",
+        goal: repeated("goal", 180),
+        completionCriteria: repeated("criteria", 180),
         focus: repeated("focus", 220),
         todo: Array.from({ length: 8 }, (_, index) => ({
           id: repeated(String(index + 1), 80),
@@ -58,6 +61,11 @@ describe("agent status model projection", () => {
           Array.from({ length: 8 }, (_, index) => [repeated(String(index + 1), 60), 1_000_000]),
         ),
         updatedAt: 10,
+      },
+      currentTaskCycleId: "cycle-budget",
+      pageContext: {
+        title: repeated("title", 200),
+        url: `https://example.test/${repeated("path", 450)}`,
       },
       phase: repeated("phase", 80),
       detail: repeated("detail", 160),
@@ -105,7 +113,8 @@ describe("agent status model projection", () => {
       stopReason: "Waiting for user input",
     });
     const message = createAgentStatusMessage(createId("conversation"), current, 1);
-    expect(JSON.parse(message.content).payload).toMatchObject({ goal: "Finish current task" });
+    expect(message.content).toContain("<system-reminder>");
+    expect(message.content).toContain("任务目标：Finish current task");
     expect(message.promptEnvelope).toMatchObject({ trust: "untrusted", meta: { ephemeral: true } });
 
     const nextTask = buildAgentStatusSnapshot({ notebook, currentTaskCycleId: "message-next" });
@@ -141,13 +150,12 @@ describe("agent status model projection", () => {
 
     const message = createAgentStatusMessage(createId("conversation"), snapshot, 1);
     expect(message.content.length).toBeLessThanOrEqual(3_200);
-    expect(JSON.parse(message.content)).toMatchObject({
-      __wa_message: {
-        kind: "data",
-        source: "agent-status",
-        trust: "untrusted",
-        ephemeral: true,
-      },
+    expect(message.content).toBe(formatted);
+    expect(message.promptEnvelope).toMatchObject({
+      kind: "data",
+      source: "agent-status",
+      trust: "untrusted",
+      meta: { ephemeral: true },
       payload: { focus: "<script>alert('x')</script> & \"quoted\"" },
     });
   });
@@ -298,18 +306,24 @@ describe("agent status model projection", () => {
     expect(formatted).toContain('trust="untrusted"');
   });
 
-  it("creates a transient message without putting status into a transcript", () => {
+  it("creates a transient message wrapped in system-reminder without putting status into a transcript", () => {
     const conversationId = createId("conversation");
     const message = createAgentStatusMessage(
       conversationId,
-      buildAgentStatusSnapshot({ phase: "tool", detail: "page_snapshot" }),
+      buildAgentStatusSnapshot({
+        phase: "tool",
+        detail: "page_snapshot",
+        pageContext: {
+          title: "Sentinel7/h3 at main · Hugging Face",
+          url: "https://huggingface.co/Sentinel7/h3/tree/main/2834417/3446189",
+        },
+      }),
       12,
     );
 
     expect(message).toMatchObject({
       conversationId,
       role: "user",
-      content: expect.stringContaining('"source":"agent-status"'),
       promptEnvelope: {
         kind: "data",
         source: "agent-status",
@@ -319,14 +333,16 @@ describe("agent status model projection", () => {
       createdAt: 12,
       updatedAt: 12,
     });
-    expect(JSON.parse(message.content)).toMatchObject({
-      __wa_message: {
-        kind: "data",
-        source: "agent-status",
-        trust: "untrusted",
-        ephemeral: true,
-      },
-      payload: { phase: "tool", detail: "page_snapshot" },
-    });
+    expect(message.content).toContain("<system-reminder>");
+    expect(message.content).toContain(
+      '<agent_status source="agent-status" trust="untrusted" ephemeral="true">',
+    );
+    expect(message.content).toContain("当前阶段：tool");
+    expect(message.content).toContain("阶段详情：page_snapshot");
+    expect(message.content).toContain('<page_context source="page" trust="untrusted">');
+    expect(message.content).toContain("- 标题：Sentinel7/h3 at main · Hugging Face");
+    expect(message.content).toContain(
+      "- URL：https://huggingface.co/Sentinel7/h3/tree/main/2834417/3446189",
+    );
   });
 });

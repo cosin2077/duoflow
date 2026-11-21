@@ -63,10 +63,18 @@ describe("WideTabReadOnlyView", () => {
       getHistory: vi.fn(async () => snapshot),
     } as unknown as AgentSource;
 
-    render(<WideTabReadOnlyView initialRunId={run.id} agentSource={source} />);
+    const { container } = render(
+      <WideTabReadOnlyView initialRunId={run.id} agentSource={source} />,
+    );
 
     expect(await screen.findByText("这是宽屏只读视图展示的完整架构分析结论。")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("宽屏只读视图");
+    expect(container.querySelector("main")).toHaveClass(
+      "wa-root",
+      "wa-chat-shell",
+      "is-sidepanel",
+      "wa-wide-readonly-root",
+    );
     expect(screen.queryByRole("combobox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
   });
 });

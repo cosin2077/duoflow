@@ -3114,15 +3114,18 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
 
     const statusMessage = requests[0]?.messages.find((message) => {
-      try {
-        return JSON.parse(String(message.content)).__wa_message?.source === "agent-status";
-      } catch {
-        return false;
-      }
+      const text = String(message.content);
+      return (
+        text.includes("<system-reminder>") &&
+        text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+      );
     });
-    expect(JSON.parse(String(statusMessage?.content))).toMatchObject({
-      payload: { phase: "requesting", detail: "等待模型响应" },
-    });
+    expect(String(statusMessage?.content)).toContain("当前阶段：requesting");
+    expect(String(statusMessage?.content)).toContain("阶段详情：等待模型响应");
+    expect(String(statusMessage?.content)).toContain(
+      '<page_context source="page" trust="untrusted">',
+    );
+    expect(String(statusMessage?.content)).toContain(`URL：${target().url}`);
     expect(requests[0]?.messages.at(-1)?.content).toContain("外部更新的关注点");
     expect(requests[0]?.messages.at(-1)?.content).toContain("验证结果");
     const snapshot = await workflow.getSnapshot(started.run.id);
@@ -3236,21 +3239,17 @@ describe("AgentWorkflow", () => {
     );
 
     const statusMessage = requests[1]?.messages.find((message) => {
-      try {
-        return JSON.parse(String(message.content)).__wa_message?.source === "agent-status";
-      } catch {
-        return false;
-      }
+      const text = String(message.content);
+      return (
+        text.includes("<system-reminder>") &&
+        text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+      );
     });
-    expect(JSON.parse(String(statusMessage?.content))).toMatchObject({
-      __wa_message: { source: "agent-status", trust: "untrusted" },
-      payload: {
-        toolCalls: 1,
-        tools: { page_snapshot: 1 },
-        lastTool: "page_snapshot",
-        lastToolStatus: "completed",
-      },
-    });
+    const statusText = String(statusMessage?.content);
+    expect(statusText).toContain("工具调用数：1");
+    expect(statusText).toContain("- page_snapshot：1");
+    expect(statusText).toContain("最近工具：page_snapshot");
+    expect(statusText).toContain("最近工具状态：completed");
   });
 
   it("keeps notebook metadata on continuation and resets it on a new branch", async () => {
