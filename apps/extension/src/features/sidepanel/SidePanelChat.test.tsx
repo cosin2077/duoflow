@@ -2110,8 +2110,13 @@ describe("SidePanelChat P1 agent-centric flows", () => {
 
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
     const detachButton = await screen.findByRole("button", { name: "取消附带当前页" });
+    expect(detachButton).toHaveClass("wa-target-attach-toggle", "is-detach");
+    expect(detachButton).not.toHaveClass("wa-target-chip");
     await user.click(detachButton);
-    expect(await screen.findByRole("button", { name: "重新附带当前页" })).toBeVisible();
+    const reattachButton = await screen.findByRole("button", { name: "重新附带当前页" });
+    expect(reattachButton).toBeVisible();
+    expect(reattachButton).toHaveClass("wa-target-attach-toggle", "is-attach");
+    expect(reattachButton).not.toHaveClass("wa-target-chip");
 
     const input = screen.getByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "纯对话提问{Enter}");

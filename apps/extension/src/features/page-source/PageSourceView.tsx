@@ -19,14 +19,20 @@ function errorMessage(error: unknown): {
   needsPermission: boolean;
 } {
   const value = error as { code?: string; message?: string };
+  const raw = value.message ?? "";
+  const needsPermission =
+    value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(raw);
+  const message = needsPermission
+    ? "页面源码权限未开启"
+    : /The RPC handler failed/iu.test(raw)
+      ? "读取页面源码失败，请确认当前标签页已加载完成或点击重试"
+      : /no bound document/iu.test(raw)
+        ? "当前标签页尚未绑定文档，请刷新页面后重试"
+        : raw || "页面源码操作失败";
   return {
-    message:
-      value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? "")
-        ? "页面源码权限未开启"
-        : value.message || "页面源码操作失败",
+    message,
     protected: value.code === "PROTECTED_TARGET",
-    needsPermission:
-      value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? ""),
+    needsPermission,
   };
 }
 
@@ -107,21 +113,23 @@ export function PageSourceView({
   const [persistent, setPersistent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof errorMessage>>();
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   // pageSourceEnabled 只在开启/关闭页面源码权限时变化；虽然 effect 内部不读取它，但它变化时
   // 必须重新读取资源（权限刚开启的页面此前是空的），所以刻意保留在依赖数组里。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the page-source permission toggles
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the page-source permission toggles or user retries
   useEffect(() => {
     let active = true;
     void source
       .activeTab()
       .then(async (current) => {
+        if (!active) return;
+        setTab(current);
         const [stored, storedOverlays] = await Promise.all([
           source.list(current.id),
           source.listOverlays(current.id),
         ]);
         if (!active) return;
-        setTab(current);
         setResources(stored);
         setOverlays(storedOverlays);
         setError(undefined);
@@ -130,7 +138,7 @@ export function PageSourceView({
     return () => {
       active = false;
     };
-  }, [source, pageSourceEnabled]);
+  }, [source, pageSourceEnabled, reloadNonce]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -229,9 +237,21 @@ export function PageSourceView({
         </div>
       ) : error ? (
         <div className="wa-source-error" role="alert">
-          <strong>{error.message}</strong>
-          {error.protected ? (
-            <span>仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。</span>
+          <div className="wa-source-error-copy">
+            <strong>{error.message}</strong>
+            {error.protected ? (
+              <span>仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。</span>
+            ) : null}
+          </div>
+          {!error.protected ? (
+            <button
+              type="button"
+              className="wa-source-retry-btn"
+              disabled={busy}
+              onClick={() => setReloadNonce((n) => n + 1)}
+            >
+              重试
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -253,7 +273,7 @@ export function PageSourceView({
               aria-label="搜索页面源码"
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder="搜索 URL、文本或标识符"
+              placeholder="搜索 URL 或源码内容"
             />
             <button
               type="submit"
@@ -344,58 +364,82 @@ export function PageSourceView({
                   </button>
                 ))}
               </section>
-              {resources.length === 0 ? <p>尚未采集当前页面。</p> : null}
+              {resources.length === 0 ? (
+                <div className="wa-source-empty-card">
+                  <p>尚未采集当前页面。</p>
+                  <span>点击下方按钮采集当前标签页的 HTML、脚本与样式资源。</span>
+                  <button
+                    type="button"
+                    className="wa-source-primary-btn"
+                    disabled={busy || !tab}
+                    onClick={() =>
+                      tab &&
+                      void run(async () => {
+                        const captured = await source.capture(tab.id);
+                        setResources(captured);
+                        setHits([]);
+                        setSelected(undefined);
+                      })
+                    }
+                  >
+                    <RefreshCw aria-hidden="true" size={14} />
+                    <span>立即采集</span>
+                  </button>
+                </div>
+              ) : null}
             </nav>
 
-            <section className="wa-source-reader" aria-label="源码查看器">
-              {selected ? (
-                <>
-                  <header>
-                    <span>源码查看器 · {resourceName(selected.resource)}</span>
-                  </header>
-                  {selected.resource.sourceMapUrl ? (
-                    <p>
-                      关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
-                      <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
-                    </p>
-                  ) : null}
-                  <pre className="wa-r11-code">
-                    {selected.text.split("\n").map((line, index) => (
+            {resources.length > 0 || selected ? (
+              <section className="wa-source-reader" aria-label="源码查看器">
+                {selected ? (
+                  <>
+                    <header>
+                      <span>源码查看器 · {resourceName(selected.resource)}</span>
+                    </header>
+                    {selected.resource.sourceMapUrl ? (
+                      <p>
+                        关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
+                        <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
+                      </p>
+                    ) : null}
+                    <pre className="wa-r11-code">
+                      {selected.text.split("\n").map((line, index) => (
+                        <button
+                          type="button"
+                          aria-label={`选择第 ${selected.startLine + index} 行`}
+                          aria-pressed={selected.startLine + index === highlightLine}
+                          onClick={() => setHighlightLine(selected.startLine + index)}
+                          className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
+                          // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
+                          key={selected.startLine + index}
+                        >
+                          <span aria-hidden="true" className="wa-r11-line-number">
+                            {selected.startLine + index}
+                          </span>
+                          <code>{line || " "}</code>
+                        </button>
+                      ))}
+                    </pre>
+                    {selected.truncated ? (
+                      <p className="wa-source-truncated" role="status">
+                        当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
+                      </p>
+                    ) : null}
+                    {selected.hasMore ? (
                       <button
                         type="button"
-                        aria-label={`选择第 ${selected.startLine + index} 行`}
-                        aria-pressed={selected.startLine + index === highlightLine}
-                        onClick={() => setHighlightLine(selected.startLine + index)}
-                        className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
-                        // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
-                        key={selected.startLine + index}
+                        disabled={busy}
+                        onClick={() => void read(selected.resource.id, selected.endLine + 1)}
                       >
-                        <span aria-hidden="true" className="wa-r11-line-number">
-                          {selected.startLine + index}
-                        </span>
-                        <code>{line || " "}</code>
+                        {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
                       </button>
-                    ))}
-                  </pre>
-                  {selected.truncated ? (
-                    <p className="wa-source-truncated" role="status">
-                      当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
-                    </p>
-                  ) : null}
-                  {selected.hasMore ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void read(selected.resource.id, selected.endLine + 1)}
-                    >
-                      {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <p>选择资源查看按行读取的源码片段。</p>
-              )}
-            </section>
+                    ) : null}
+                  </>
+                ) : (
+                  <p>选择资源查看按行读取的源码片段。</p>
+                )}
+              </section>
+            ) : null}
           </div>
 
           <section className="wa-source-overlays" aria-labelledby="source-overlays-title">

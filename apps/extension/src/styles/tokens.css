@@ -7150,7 +7150,7 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .is-completed.wa-conversation-state-dot {
   background: #10b981;
 }
-.wa-conversation-popover.is-workbench .wa-trajectory-record {
+.wa-conversation-popover.is-workbench .wa-trajectory-record-btn {
   display: inline-flex;
   width: fit-content;
   min-height: 27px;
@@ -7163,7 +7163,7 @@ button.is-copied {
   background: var(--wa-accent-soft);
   font-size: 11px;
 }
-.wa-conversation-popover.is-workbench .wa-trajectory-record:disabled {
+.wa-conversation-popover.is-workbench .wa-trajectory-record-btn:disabled {
   opacity: 0.55;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-list {
