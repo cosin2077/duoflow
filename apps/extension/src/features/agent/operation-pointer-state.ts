@@ -10,6 +10,7 @@ export type OperationPointerActivity = {
   canPause: boolean;
 };
 export interface OperationPointerSessionSource {
+  readonly documentId?: string;
   update(
     activity: OperationPointerActivity,
     actions: { pause?: () => void; hide?: () => Promise<boolean> },

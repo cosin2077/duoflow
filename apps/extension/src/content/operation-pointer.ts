@@ -801,7 +801,8 @@ export function createAgentOperationPointer(
   };
   const showActionStatus = (label: string | undefined) => {
     const text = label?.trim() ?? "";
-    if (!text || text === "待机" || disposed || !enabled || temporaryClosed) return;
+    if (!text || text === "待机" || !activity.active || disposed || !enabled || temporaryClosed)
+      return;
     transientActionLabel = `Agent · ${text}`;
     statusText.textContent = transientActionLabel;
     layoutStatus();
