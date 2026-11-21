@@ -18,6 +18,7 @@ export interface AgentStatusPageContext {
   host?: string;
   path?: string;
   title?: string;
+  tabState?: "active" | "background" | "discarded";
 }
 
 export interface AgentStatusWorkingFile {
@@ -278,11 +279,16 @@ function pageContextFromInput(
       /* Ignore malformed URLs and keep raw url text. */
     }
   }
+  const tabState =
+    value.tabState === "active" || value.tabState === "background" || value.tabState === "discarded"
+      ? value.tabState
+      : undefined;
   const pageContext: AgentStatusPageContext = {
     ...(title ? { title } : {}),
     ...(url ? { url } : {}),
     ...(!url && host ? { host } : {}),
     ...(!url && path ? { path } : {}),
+    ...(tabState ? { tabState } : {}),
   };
   return Object.keys(pageContext).length > 0 ? pageContext : undefined;
 }
@@ -504,6 +510,13 @@ export function formatAgentStatusForModel(
       if (snapshot.pageContext.path) {
         pageLines.push(`- 路径：${escapeAgentStatusXml(snapshot.pageContext.path)}`);
       }
+    }
+    if (snapshot.pageContext.tabState === "background") {
+      pageLines.push(
+        "- 标签页状态：后台运行中（用户正在浏览其他标签页；优先使用 DOM 读取、滚动或无焦点交互，避免依赖前台键盘焦点或截图）",
+      );
+    } else if (snapshot.pageContext.tabState === "discarded") {
+      pageLines.push("- 标签页状态：已被浏览器休眠（内容脚本可能暂停，需等待重载或提示用户切回）");
     }
     if (pageLines.length > 0) {
       const block = [

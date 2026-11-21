@@ -439,7 +439,7 @@ describe("Agent operation pointer", () => {
         pointer.root.shadowRoot
           ?.querySelector(".wa-agent-operation-pointer__cursor")
           ?.getAttribute("style"),
-      ).toContain(`translate3d(-5px, ${window.innerHeight - 3}px`);
+      ).toContain(`translate3d(-3px, ${window.innerHeight - 2}px`);
     } finally {
       pointer.dispose();
     }
@@ -464,7 +464,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(115px, 77px");
+    ).toContain("translate3d(117px, 78px");
 
     pointer.dispose();
     expect(document.getElementById("webassist-agent-pointer")).toBeNull();
@@ -488,7 +488,7 @@ describe("Agent operation pointer", () => {
     expect(
       pointer.root.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")
         ?.style.transform,
-    ).toContain("translate3d(295px, 187px");
+    ).toContain("translate3d(297px, 188px");
     const marker = pointer.root.shadowRoot?.querySelector<HTMLElement>(
       ".wa-agent-operation-pointer__highlight-rect",
     );
@@ -571,7 +571,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(175px, 87px");
+    ).toContain("translate3d(177px, 88px");
 
     pointer.setEnabled(false);
     expect(pointer.root.classList.contains("is-visible")).toBe(false);
@@ -889,6 +889,46 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(pointer.root.classList.contains("is-undo-paused")).toBe(false);
       await vi.advanceTimersByTimeAsync(2500);
       expect(commit).toHaveBeenCalledOnce();
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("draws fading trajectory trails between interactive targets and flashes action badges", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+    });
+    try {
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行操作",
+        active: true,
+        canPause: false,
+      });
+      pointer.showForRect({ left: 100, top: 120, width: 40, height: 24 }, "点击");
+      pointer.showForRect({ left: 320, top: 260, width: 40, height: 24 }, "输入");
+      const shadow = pointer.root.shadowRoot;
+      expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(1);
+      expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-dot")).toHaveLength(2);
+
+      const badge = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge");
+      expect(badge?.hidden).toBe(false);
+      expect(badge?.textContent).toBe("输入");
+
+      pointer.setAction("⌨ j");
+      expect(badge?.hidden).toBe(false);
+      expect(badge?.textContent).toBe("⌨ j");
+
+      vi.advanceTimersByTime(1200);
+      expect(badge?.hidden).toBe(true);
+
+      vi.advanceTimersByTime(1500);
+      expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(0);
+      expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-dot")).toHaveLength(0);
     } finally {
       pointer.dispose();
       vi.useRealTimers();

@@ -2566,4 +2566,40 @@ describe("ContentPageExecutor", () => {
       segments: [{ element: 'button "Tracked action"' }],
     });
   });
+
+  it("avoids rAF stalls on background tabs and reports backgroundTab on key/scroll actions", async () => {
+    document.body.innerHTML = '<button id="bg-btn">Background Action</button>';
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+    const executor = new ContentPageExecutor(document, "document-1");
+    try {
+      const snapshot = executor.snapshot();
+      await executor.execute({
+        type: "scroll",
+        index: 1,
+        revision: snapshot.revision,
+      });
+      expect(rafSpy).not.toHaveBeenCalled();
+
+      await expect(
+        executor.execute({ type: "pressKey", key: "j", modifiers: [], commitApproved: false }),
+      ).resolves.toMatchObject({ pressed: "j", backgroundTab: true });
+
+      await expect(executor.execute({ type: "scroll", direction: "down" })).resolves.toMatchObject({
+        scrolled: true,
+        backgroundTab: true,
+      });
+    } finally {
+      rafSpy.mockRestore();
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility);
+      } else {
+        Reflect.deleteProperty(document, "visibilityState");
+      }
+    }
+  });
 });

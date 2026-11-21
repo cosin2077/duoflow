@@ -47,8 +47,13 @@ const TERMINAL_HIDE_DELAY_MS = 3_000;
  * pill (drawn at the pointer plus a fixed gap) stays clear of both.
  */
 const POINTER_EDGE = 8;
-const POINTER_STATUS_GAP_X = 23;
-const POINTER_STATUS_GAP_Y = 48;
+const POINTER_STATUS_GAP_X = 18;
+const POINTER_STATUS_GAP_Y = 30;
+const POINTER_HOTSPOT_X = 3;
+const POINTER_HOTSPOT_Y = 2;
+const TRAIL_MAX_NODES = 14;
+const TRAIL_TTL_MS = 2_200;
+const BADGE_TTL_MS = 1_100;
 /** The page's own text starts at the very top of the viewport; the pill must not join it there. */
 const POINTER_HEADING_BAND = 80;
 const LAUNCHER_SIZE = 64;
@@ -220,7 +225,11 @@ function styleText(): string {
 :host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
 :host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
-:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:50px!important;transform-origin:5px 3px!important;will-change:transform!important}
+:host .wa-agent-operation-pointer__trail{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.68)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
+:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:28px!important;height:32px!important;transform-origin:3px 2px!important;will-change:transform!important}
 /* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Keep
    the cursor arrow softly visible in the corner alongside the compact status pill, while hiding
    the click ripple, target highlight, and viewport edge glow until an interactive tool targets
@@ -235,13 +244,15 @@ function styleText(): string {
 /* reduced-motion 已有全局 transition:none 规则,data-reduced-motion 下淡出退化为立即隐藏。 */
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__icon{transition:none!important;opacity:0!important;visibility:hidden!important}
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__ring{transition:none!important;opacity:0!important}
-:host .wa-agent-operation-pointer__icon{display:block!important;width:44px!important;height:50px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 1px 1px rgba(15,23,42,.12)) drop-shadow(0 4px 5px rgba(15,23,42,.16))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
-:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:2.8px!important;stroke-linejoin:round!important}
-:host .wa-agent-operation-pointer__ring{position:absolute!important;width:48px!important;height:48px!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__icon{display:block!important;width:28px!important;height:32px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:3px 2px!important;filter:drop-shadow(0 1px 1px rgba(15,23,42,.16)) drop-shadow(0 3px 4px rgba(15,23,42,.18))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host .wa-agent-operation-pointer__badge{position:absolute!important;left:20px!important;top:-18px!important;display:inline-flex!important;align-items:center!important;max-width:160px!important;padding:2px 7px!important;border:1px solid rgba(165,180,252,.36)!important;border-radius:999px!important;background:rgba(20,24,42,.92)!important;color:#e0e7ff!important;box-shadow:0 2px 8px rgba(15,23,42,.22)!important;font-size:10px!important;font-weight:600!important;line-height:14px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;pointer-events:none!important;animation:wa-agent-operation-pointer-badge-in 160ms cubic-bezier(.16,1,.3,1) both!important}
+:host .wa-agent-operation-pointer__badge[hidden]{display:none!important}
+:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3px!important;stroke-linejoin:round!important}
+:host .wa-agent-operation-pointer__ring{position:absolute!important;width:44px!important;height:44px!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:1.5px solid #818cf8!important;border-radius:50%!important;opacity:0;transform:scale(.18);transform-origin:center!important}
 :host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(129,140,248,.12),transparent 70%)!important}
 :host .wa-agent-operation-pointer__ring::after{border-color:#60a5fa!important}
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:36px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(304px,calc(100vw - 24px))!important;padding:4px 6px 4px 8px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:10px!important;background:rgba(24,29,48,.94)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.16)!important;font-size:11px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:18px!important;top:30px!important;display:flex!important;align-items:center!important;gap:5px!important;box-sizing:border-box!important;min-height:26px!important;max-width:min(280px,calc(100vw - 24px))!important;padding:3px 5px 3px 8px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:999px!important;background:rgba(20,24,42,.9)!important;backdrop-filter:blur(8px)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.18)!important;font-size:11px!important;font-weight:500!important;line-height:16px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
 :host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
 :host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:210px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
 :host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
@@ -292,6 +303,9 @@ function styleText(): string {
 @keyframes wa-agent-operation-pointer-ripple{0%{opacity:.65;transform:scale(.18)}100%{opacity:0;transform:scale(1.65)}}
 @keyframes wa-agent-operation-pointer-flow{from{transform:translate3d(-2%,0,0) scale(.98)}to{transform:translate3d(2%,1%,0) scale(1.04)}}
 @keyframes wa-agent-operation-pointer-breathe{from{opacity:.58}to{opacity:1}}
+@keyframes wa-agent-operation-pointer-trail-fade{0%{opacity:.85}75%{opacity:.38}100%{opacity:0}}
+@keyframes wa-agent-operation-pointer-dot-fade{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(.6)}}
+@keyframes wa-agent-operation-pointer-badge-in{from{opacity:0;transform:translate3d(0,3px,0) scale(.94)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
 /* Higher specificity keeps reduced motion above every operation-phase animation. */
 :host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]),:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::before,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
 :host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
@@ -315,7 +329,9 @@ function installStyle(document: Document, parent: ShadowRoot): HTMLStyleElement 
 
 function createPointerRoot(document: Document): {
   root: HTMLElement;
+  trail: SVGSVGElement;
   cursor: HTMLElement;
+  badge: HTMLElement;
   ring: HTMLElement;
   highlight: HTMLElement;
   shadow: ShadowRoot;
@@ -352,8 +368,16 @@ function createPointerRoot(document: Document): {
   ambient.className = "wa-agent-operation-pointer__ambient";
   ambient.setAttribute("aria-hidden", "true");
 
+  const trail = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  trail.classList.add("wa-agent-operation-pointer__trail");
+  trail.setAttribute("aria-hidden", "true");
+
   const cursor = document.createElement("div");
   cursor.className = "wa-agent-operation-pointer__cursor";
+  const badge = document.createElement("span");
+  badge.className = "wa-agent-operation-pointer__badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.hidden = true;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("wa-agent-operation-pointer__icon");
   svg.setAttribute("viewBox", "0 0 44 50");
@@ -423,17 +447,19 @@ function createPointerRoot(document: Document): {
   closeProgress.hidden = true;
   closeProgress.setAttribute("aria-hidden", "true");
   status.append(agent, statusText, pauseButton, closeButton, countdown, undoButton, closeProgress);
-  cursor.append(svg);
+  cursor.append(svg, badge);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
   highlight.dataset.webAssistOwned = "web-assist";
   highlight.dataset.webAssistSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
-  shadow.append(ambient, highlight, ring, cursor, status);
+  shadow.append(ambient, trail, highlight, ring, cursor, status);
   (document.documentElement ?? document.body)?.append(root);
   return {
     root,
+    trail,
     cursor,
+    badge,
     ring,
     highlight,
     shadow,
@@ -460,13 +486,18 @@ export function createAgentOperationPointer(
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+  let badgeTimer: ReturnType<typeof setTimeout> | undefined;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
   let highlightRemoveTimer: ReturnType<typeof setTimeout> | undefined;
+  const trailTimers = new Set<ReturnType<typeof setTimeout>>();
+  let lastTrailPoint: { x: number; y: number } | undefined;
   let pace: "normal" | "demo" = options.pace === "demo" ? "demo" : "normal";
   const paceFactor = () => (pace === "demo" ? 1.8 : 1);
   const {
     root,
+    trail,
     cursor,
+    badge,
     ring,
     highlight,
     shadow,
@@ -516,13 +547,13 @@ export function createAgentOperationPointer(
     const statusWidth = rect.width || 260;
     const statusHeight = rect.height || 44;
     const preferredX =
-      position.x + 23 + statusWidth <= width - padding
-        ? position.x + 23
-        : position.x - statusWidth - 16;
+      position.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
+        ? position.x + POINTER_STATUS_GAP_X
+        : position.x - statusWidth - 14;
     const preferredY =
-      position.y + 48 + statusHeight <= height - padding
-        ? position.y + 48
-        : position.y - statusHeight - 16;
+      position.y + POINTER_STATUS_GAP_Y + statusHeight <= height - padding
+        ? position.y + POINTER_STATUS_GAP_Y
+        : position.y - statusHeight - 14;
     let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
     let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
     // The top-left of the viewport belongs to the page: its heading and the prose right under
@@ -752,11 +783,80 @@ export function createAgentOperationPointer(
     hostObserver.observe(document.documentElement, { childList: true });
     panelObservers.push(hostObserver);
   }
+  const clearTrail = () => {
+    for (const timer of trailTimers) clearTimeout(timer);
+    trailTimers.clear();
+    lastTrailPoint = undefined;
+    trail.replaceChildren();
+  };
+  const clearBadge = () => {
+    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
+    badgeTimer = undefined;
+    badge.hidden = true;
+    badge.textContent = "";
+  };
+  const showActionBadge = (label: string | undefined) => {
+    const text = label?.trim() ?? "";
+    if (!text || text === "待机" || disposed || !enabled || temporaryClosed) return;
+    badge.textContent = text;
+    badge.hidden = false;
+    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(
+      () => {
+        badgeTimer = undefined;
+        badge.hidden = true;
+      },
+      Math.round(BADGE_TTL_MS * paceFactor()),
+    );
+  };
+  const recordTrailStep = (x: number, y: number) => {
+    if (disposed || !enabled || temporaryClosed || reducedMotion) return;
+    const ttl = Math.round(TRAIL_TTL_MS * paceFactor());
+    const created: SVGElement[] = [];
+    if (lastTrailPoint) {
+      const dx = x - lastTrailPoint.x;
+      const dy = y - lastTrailPoint.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= 12) {
+        const midX = (lastTrailPoint.x + x) / 2;
+        const midY = (lastTrailPoint.y + y) / 2;
+        const arc = Math.min(28, dist * 0.14);
+        const ctrlX = midX - (dy / dist) * arc;
+        const ctrlY = midY + (dx / dist) * arc;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.classList.add("wa-agent-operation-pointer__trail-path");
+        path.style.setProperty("--wa-pointer-trail-duration", `${ttl}ms`);
+        path.setAttribute(
+          "d",
+          `M ${lastTrailPoint.x.toFixed(1)} ${lastTrailPoint.y.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`,
+        );
+        trail.append(path);
+        created.push(path);
+      }
+    }
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.classList.add("wa-agent-operation-pointer__trail-dot");
+    dot.style.setProperty("--wa-pointer-trail-duration", `${ttl}ms`);
+    dot.setAttribute("cx", x.toFixed(1));
+    dot.setAttribute("cy", y.toFixed(1));
+    dot.setAttribute("r", "3");
+    trail.append(dot);
+    created.push(dot);
+    lastTrailPoint = { x, y };
+    while (trail.childNodes.length > TRAIL_MAX_NODES) {
+      trail.firstChild?.remove();
+    }
+    const timer = setTimeout(() => {
+      trailTimers.delete(timer);
+      for (const node of created) node.remove();
+    }, ttl + 40);
+    trailTimers.add(timer);
+  };
   const placeCursor = (x: number, y: number) => {
     cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
-    cursor.style.transform = `translate3d(${Math.round((x - 5) * 100) / 100}px, ${Math.round((y - 3) * 100) / 100}px, 0)`;
-    ring.style.setProperty("left", `${x - 24}px`, "important");
-    ring.style.setProperty("top", `${y - 24}px`, "important");
+    cursor.style.transform = `translate3d(${Math.round((x - POINTER_HOTSPOT_X) * 100) / 100}px, ${Math.round((y - POINTER_HOTSPOT_Y) * 100) / 100}px, 0)`;
+    ring.style.setProperty("left", `${x - 22}px`, "important");
+    ring.style.setProperty("top", `${y - 22}px`, "important");
   };
   const reveal = () => {
     root.classList.add("is-visible");
@@ -925,6 +1025,8 @@ export function createAgentOperationPointer(
     const generation = ++closeGeneration;
     svg.style.setProperty("display", "none", "important");
     highlight.replaceChildren();
+    clearTrail();
+    clearBadge();
     pauseButton.hidden = true;
     closeButton.hidden = true;
     undoButton.hidden = false;
@@ -971,6 +1073,8 @@ export function createAgentOperationPointer(
     if (disposed) return;
     clearTimer(hideTimer);
     clearTimer(pulseTimer);
+    clearTrail();
+    clearBadge();
     removeHighlight(true);
     hideTimer = undefined;
     pulseTimer = undefined;
@@ -1045,6 +1149,10 @@ export function createAgentOperationPointer(
       else hideNow();
     }
     if (action !== undefined) root.dataset.action = action;
+    if (activate) {
+      recordTrailStep(x, y);
+      showActionBadge(action);
+    }
     placeCursor(x, y);
     if (persist) savePosition(x, y, window);
     if (!activate && !activity.active && !root.classList.contains("is-visible")) return true;
@@ -1202,6 +1310,7 @@ export function createAgentOperationPointer(
       setPointerMode("interactive");
       root.dataset.action = action;
       removeHighlight(true);
+      showActionBadge(action);
       if (activity.active) reveal();
     },
     moveTo: (x, y) => moveTo(x, y),
@@ -1258,6 +1367,8 @@ export function createAgentOperationPointer(
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
       clearTimer(closeTimer);
+      clearTrail();
+      clearBadge();
       if (countdownTimer) clearInterval(countdownTimer);
       ++closeGeneration;
       clearHighlightTimers();

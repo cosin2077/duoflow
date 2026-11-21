@@ -303,40 +303,50 @@ function incompleteNotice(
 }
 
 export function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
-  // Any assistant call without a matching tool result is unserializable: OpenAI-compatible
-  // endpoints reject the whole request. Transcripts from older builds may still carry one.
+  // Any assistant call without a matching tool result — or any tool result whose parent assistant
+  // call was stripped (e.g. on an incomplete/aborted turn) — is unserializable on strict
+  // OpenAI-compatible servers. Keep both sides strictly paired.
   const answeredCallIds = new Set(
     messages.flatMap((message) =>
       message.role === "tool" && message.toolResult ? [message.toolResult.toolCallId] : [],
     ),
   );
-  return messages.map((message) => {
+  const survivingCallIds = new Set<string>();
+  const normalized = messages.map((message) => {
     if (message.role === "assistant" && message.incompleteReason) {
       const { unexecutedToolCalls: _unexecuted, toolCalls: _toolCalls, ...safe } = message;
       return { ...safe, toolCallIds: [] };
     }
     if (message.role === "assistant" && message.toolCalls?.length) {
       const answered = message.toolCalls.filter((call) => answeredCallIds.has(call.id));
+      for (const call of answered) survivingCallIds.add(call.id);
       if (answered.length !== message.toolCalls.length) {
         const { toolCalls: _toolCalls, ...rest } = message;
         return answered.length > 0
           ? { ...rest, toolCalls: answered, toolCallIds: [] }
           : { ...rest, toolCallIds: [] };
       }
+      return message;
     }
+    return message;
+  });
+  return normalized.flatMap((message) => {
     const result = message.toolResult;
-    if (message.role !== "tool" || result === undefined) return message;
+    if (message.role !== "tool" || result === undefined) return [message];
+    if (!survivingCallIds.has(result.toolCallId)) return [];
     const projected = projectToolOutput({
       tool: result.name,
       trust: result.outputTrust,
       observation: result.result,
       ...(result.observationTrust === undefined ? {} : { observedTrust: result.observationTrust }),
     });
-    return {
-      ...message,
-      content: projected,
-      toolResult: { ...result, result: projected },
-    };
+    return [
+      {
+        ...message,
+        content: projected,
+        toolResult: { ...result, result: projected },
+      },
+    ];
   });
 }
 

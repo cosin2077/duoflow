@@ -2103,6 +2103,54 @@ describe("runAgent", () => {
     expect(danglingToolCalls(projected)).toEqual([]);
   });
 
+  it("drops orphan tool results whose parent assistant tool calls were stripped on an incomplete turn", () => {
+    const conversationId = createId("conversation");
+    const strippedCall = "call-stripped-1";
+    const transcript = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "继续",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "尝试按下 j",
+        incompleteReason: "no_progress",
+        toolCalls: [{ id: strippedCall, name: "press_key", arguments: { key: "j" } }],
+        toolCallIds: [],
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: '{"ok":false}',
+        toolCallIds: [],
+        toolResult: {
+          toolCallId: strippedCall,
+          name: "press_key",
+          result: '{"ok":false}',
+          outputTrust: "page",
+          status: "failed",
+        },
+        createdAt: 3,
+        updatedAt: 3,
+      }),
+    ];
+
+    const projected = projectToolMessages(transcript);
+    expect(projected).toHaveLength(2);
+    expect(projected[1]?.role).toBe("assistant");
+    expect(projected[1]?.toolCalls).toBeUndefined();
+    expect(projected.some((message) => message.role === "tool")).toBe(false);
+  });
+
   it("allows more than 50 tool calls under the default run limit", async () => {
     const calls = Array.from({ length: 51 }, (_, index) => [
       { type: "tool-call" as const, id: `call-${index}`, name: "page_snapshot", arguments: {} },
