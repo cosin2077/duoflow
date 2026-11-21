@@ -420,6 +420,10 @@ export function PageOverlayApp({
     return agent.subscribe((run) => {
       refreshStatusSummary();
       if (operationPointerSource) {
+        const localDocumentId = operationPointerSource.documentId;
+        if (localDocumentId !== undefined && run.target?.documentId !== localDocumentId) {
+          return;
+        }
         const activity = selectOperationPointerActivity({ main: run });
         operationPointerSource.update(activity, {
           hide: hideOperationPointer,

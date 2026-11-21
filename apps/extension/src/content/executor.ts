@@ -542,24 +542,30 @@ export class ContentPageExecutor {
   private readonly relayFrameOperationPointer:
     | ((action: FrameOperationPointerAction) => void)
     | undefined;
-  readonly operationPointerSource: OperationPointerSessionSource = {
-    update: (activity, actions) => {
-      this.operationPointerActivity = { ...activity };
-      this.operationPointerActions = actions;
-      if (activity.active) this.clearFrameOperationPointerTimer();
-      this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
-    },
-    clear: () => {
-      this.operationPointerActions = {};
-      this.operationPointerActivity = {
-        phase: "idle",
-        label: "Agent · 待机",
-        active: false,
-        canPause: false,
-      };
-      this.operationPointer?.setAgentActivity(this.operationPointerActivity);
-    },
-  };
+  readonly operationPointerSource: OperationPointerSessionSource = (() => {
+    const getDocumentId = () => this.documentId;
+    return {
+      get documentId() {
+        return getDocumentId();
+      },
+      update: (activity, actions) => {
+        this.operationPointerActivity = { ...activity };
+        this.operationPointerActions = actions;
+        if (activity.active) this.clearFrameOperationPointerTimer();
+        this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
+      },
+      clear: () => {
+        this.operationPointerActions = {};
+        this.operationPointerActivity = {
+          phase: "idle",
+          label: "Agent · 待机",
+          active: false,
+          canPause: false,
+        };
+        this.operationPointer?.setAgentActivity(this.operationPointerActivity);
+      },
+    };
+  })();
   private operationPointerPace: "normal" | "demo" = "normal";
   private skillRecording: SkillRecordingController | undefined;
   private skillRecordingConversationId: string | undefined;
