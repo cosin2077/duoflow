@@ -525,6 +525,56 @@ describe("RPC tool error propagation", () => {
     });
     expect(JSON.stringify(outcome)).not.toContain("fixture-private");
   });
+
+  it("preserves domain RpcClientError messages while keeping generic fallback for transport failures", async () => {
+    const tool = definition("press_key", "reversible-write");
+    const domainRegistry = new ToolRegistry().register(tool, async () => {
+      throw new RpcClientError({
+        code: "PERMISSION_DENIED",
+        message: "后台标签页无法接收键盘焦点，请改用滚动或切换到该标签页",
+        retryable: false,
+      });
+    });
+    const domainDispatcher = new ToolDispatcher(domainRegistry, new GrantService(memoryStorage()));
+    await expect(
+      domainDispatcher.dispatch(await callFor(tool), {
+        site: "https://fixture.test",
+        mode: "autonomous",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "PERMISSION_DENIED",
+        message: "后台标签页无法接收键盘焦点，请改用滚动或切换到该标签页",
+        retryable: false,
+      },
+    });
+
+    const timeoutRegistry = new ToolRegistry().register(tool, async () => {
+      throw new RpcClientError({
+        code: "TOOL_TIMEOUT",
+        message: "raw timeout",
+        retryable: true,
+      });
+    });
+    const timeoutDispatcher = new ToolDispatcher(
+      timeoutRegistry,
+      new GrantService(memoryStorage()),
+    );
+    await expect(
+      timeoutDispatcher.dispatch(await callFor(tool), {
+        site: "https://fixture.test",
+        mode: "autonomous",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "TOOL_TIMEOUT",
+        message: "页面暂时没有响应（可能正在加载或跳转），稍后可重试",
+        retryable: true,
+      },
+    });
+  });
 });
 
 describe("tool timeout contracts", () => {

@@ -730,7 +730,6 @@ export class ContentPageExecutor {
         ...options,
         pace: this.operationPointerPace,
         onActivity: (data) => this.trajectoryObservers?.pointer(data),
-        onPause: () => this.operationPointerActions.pause?.(),
         onHideCommit: () => this.operationPointerActions.hide?.() ?? Promise.resolve(false),
         ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
       });

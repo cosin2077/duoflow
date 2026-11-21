@@ -166,7 +166,7 @@ function openAiMessage(message: ModelMessage): Record<string, unknown> {
     ...(message.role === "assistant" && message.reasoning
       ? { reasoning_content: message.reasoning }
       : {}),
-    ...(message.role === "assistant" && message.toolCalls
+    ...(message.role === "assistant" && message.toolCalls && message.toolCalls.length > 0
       ? {
           tool_calls: message.toolCalls.map((call) => ({
             id: call.id,

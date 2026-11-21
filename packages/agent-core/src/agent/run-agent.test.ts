@@ -442,6 +442,39 @@ describe("runAgent", () => {
     ]);
   });
 
+  it("counts identical failing calls at most once per turn so the model can recover", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "same-1", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "same-2", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "same-3", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "same-4", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "same-5", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "已切换到其他方案" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: false, error: domainError("INTERNAL", "same page error") };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.incompleteReason).toBeUndefined();
+    expect(result.toolCalls).toBe(5);
+    expect(result.messages.at(-1)?.content).toBe("已切换到其他方案");
+  });
+
   it("checkpoints one stable streaming assistant message before the model finishes", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];

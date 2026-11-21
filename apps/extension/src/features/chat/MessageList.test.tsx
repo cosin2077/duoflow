@@ -558,4 +558,26 @@ describe("reply-level actions", () => {
       within(bgRow as HTMLElement).queryByRole("button", { name: "重新生成这条回复" }),
     ).toBeNull();
   });
+
+  it("hides internal runtime system nudges while keeping notice banners visible", () => {
+    const internalSystem = message(
+      "system",
+      "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。",
+    );
+    const notice = parseStep(
+      "system",
+      "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
+      {
+        kind: "notice",
+        noticeLevel: "warn",
+      },
+    );
+    renderList([message("user", "继续"), internalSystem, notice]);
+    expect(
+      screen.queryByText("相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。"),
+    ).toBeNull();
+    expect(
+      screen.getByText("相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。"),
+    ).toBeVisible();
+  });
 });

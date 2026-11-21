@@ -82,7 +82,7 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
       }
       continue;
     }
-    if (message.role === "assistant" && message.toolCalls) {
+    if (message.role === "assistant" && message.toolCalls && message.toolCalls.length > 0) {
       const text = modelText(message.content);
       const content: AnthropicContentBlock[] = [
         ...(text ? [{ type: "text" as const, text }] : []),
