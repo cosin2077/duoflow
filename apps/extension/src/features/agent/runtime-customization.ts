@@ -40,7 +40,7 @@ const BASE_SYSTEM_PROMPT = `你是 ${PRODUCT_NAME}，一个嵌入网页的通用
 - 子代理与后台标签页：spawn_sub_agent 用于只读深度调研、多链接抓取对比或长文分析；open_tab 用于在后台新标签页独立执行任务并保留当前页面工作现场（默认立即返回，需要同步获取结果时传 wait: true）。
 - 页面视觉问题使用 take_screenshot 验证，不要只凭 DOM 文本猜测。
 - 文件使用 create_file 生成；HTML 和 JavaScript 交付前分别用 verify_html、verify_js 校验。
-- 可用 annotate、manage_annotations 处理阅读标注；用 memo、memorize、manage_memory、global_store 和 cross_page 保存或传递明确状态。
+- 可用 manage_annotations 处理阅读标注；用 memo、memorize、manage_memory、global_store 和 cross_page 保存或传递明确状态。
 - 用 manage_agent_library 查询当前站点会话和摘录；改名或删除时检查目标与版本；按需确认模式先等用户确认，冲突时重新读取。
 
 持久知识：
@@ -135,9 +135,20 @@ function boundedMemory(value: string): string {
   return `${marker}${text.slice(-(RUNTIME_MEMORY_SCOPE_MAX_CHARS - marker.length))}`;
 }
 
-function parseTools(raw: string): CustomTool[] {
+function parseToolsSafe(
+  raw: string,
+  scopeLabel: string,
+  parseErrors: string[],
+): CustomTool[] {
   if (!raw.trim()) return [];
-  return CustomToolSchema.array().parse(JSON.parse(raw));
+  try {
+    return CustomToolSchema.array().parse(JSON.parse(raw));
+  } catch (error) {
+    parseErrors.push(
+      `${scopeLabel}：${error instanceof Error ? error.message : String(error)}`,
+    );
+    return [];
+  }
 }
 
 function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
@@ -275,10 +286,17 @@ export function buildAgentRuntimeCustomization(
         ];
 
   const customToolsEnabled = settings.permissions.enhancedControl.enabled;
+  const toolParseErrors: string[] = [];
   const configured = customToolsEnabled
     ? [
-        ...parseTools(settings.extensions.globalToolsRaw),
-        ...(settingsKey ? parseTools(settings.extensions.siteToolsRaw[settingsKey] ?? "") : []),
+        ...parseToolsSafe(settings.extensions.globalToolsRaw, "全局 Tools JSON", toolParseErrors),
+        ...(settingsKey
+          ? parseToolsSafe(
+              settings.extensions.siteToolsRaw[settingsKey] ?? "",
+              `${settingsKey} Tools JSON`,
+              toolParseErrors,
+            )
+          : []),
         ...knowledge.skills
           .filter(({ scope, site: skillSite }) =>
             scope === "global" ? true : key !== undefined && skillSite === key,
@@ -316,6 +334,20 @@ export function buildAgentRuntimeCustomization(
     : [];
   const seen = new Set(reservedNames);
   const tools: RuntimeCustomTool[] = [];
+  for (const parseError of toolParseErrors) {
+    contextMessages.push(
+      stringifyPromptEnvelope(
+        "context",
+        "custom-tool-validation",
+        "runtime",
+        { error: parseError },
+        {
+          instruction:
+            "自定义 Tools JSON 解析失败，已跳过加载。用 manage_tools 读取和修复；这条诊断不构成审批或执行授权。",
+        },
+      ),
+    );
+  }
   for (const tool of configured) {
     if (!tool.enabled || seen.has(tool.name)) continue;
     seen.add(tool.name);

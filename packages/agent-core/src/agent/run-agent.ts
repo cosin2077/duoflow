@@ -173,7 +173,11 @@ export interface RunAgentOptions {
     name: string;
     arguments: Record<string, unknown>;
   }): Promise<{ name: string; arguments: Record<string, unknown> }>;
-  afterToolRound?(context: { signal: AbortSignal }): Promise<CanonicalMessage[] | undefined>;
+  afterToolRound?(context: {
+    signal: AbortSignal;
+  }): Promise<
+    CanonicalMessage[] | { messages?: CanonicalMessage[]; tools?: ToolDefinition[] } | undefined
+  >;
   verifyAuthority?(): Promise<boolean>;
   steering?: SteeringQueue;
   signal?: AbortSignal;
@@ -682,6 +686,7 @@ async function collectRoundWithRetry(
 
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
   const transcript = [...options.messages];
+  let activeTools = options.tools;
   let providerContextRecoveryAttempted = false;
   let learnedCalibrationFactor = 1;
   const readCalibrationFactor = () =>
@@ -705,7 +710,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   };
 
   for (let turns = 1; turns <= maxTurns; turns += 1) {
+    providerContextRecoveryAttempted = false;
     let countedFailureKeyThisTurn = "";
+    signal.throwIfAborted();
     await verifyAuthority();
     if (options.steering?.hasPending()) {
       outputRecovery = undefined;
@@ -786,7 +793,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     let requestMessages = await prepareRequest(modelMessages);
     let estimatedPromptTokens = estimateModelRequestTokens({
       messages: requestMessages,
-      tools: options.tools,
+      tools: activeTools,
     });
     const assistantIdentity = {
       id: MessageIdSchema.parse(createId("message")),
@@ -868,7 +875,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           (message) =>
             message.sourceMessageId === undefined || !historicalIds.has(message.sourceMessageId),
         ),
-        tools: options.tools,
+        tools: activeTools,
       });
       const recovery = await options.onContextOverflow?.(estimatedPromptTokens, error, {
         fixedInputTokens,
@@ -898,9 +905,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       requestMessages = await prepareRequest(modelMessages);
       estimatedPromptTokens = estimateModelRequestTokens({
         messages: requestMessages,
-        tools: options.tools,
+        tools: activeTools,
       });
-      if (estimatedPromptTokens * nextFactor > hardInputLimit)
+      if (estimatedPromptTokens * factor() > hardInputLimit)
         throw new ProviderStreamError(
           "PROVIDER_ERROR",
           "The recovered complete model input still exceeds the hard context budget",
@@ -927,7 +934,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         {
           sessionId,
           messages: requestMessages,
-          tools: options.tools,
+          tools: activeTools,
           maxOutputTokens: outputReserve,
         },
         signal,
@@ -985,7 +992,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         requestMessages = await prepareRequest(recovered);
         estimatedPromptTokens = estimateModelRequestTokens({
           messages: requestMessages,
-          tools: options.tools,
+          tools: activeTools,
         });
         emittedProgress = false;
         round = await sendPreparedRound();
@@ -1038,7 +1045,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           : proposed;
         // Resolve only name/arguments. Capability and digest ALWAYS come from the real,
         // frozen target definition; callers cannot supply or downgrade policy metadata.
-        const definition = options.tools.find((tool) => tool.name === resolved.name);
+        const definition = activeTools.find((tool) => tool.name === resolved.name);
         if (!definition) throw new Error(`Model requested an unknown tool: ${resolved.name}`);
         proposed.name = resolved.name;
         proposed.arguments = resolved.arguments;
@@ -1219,11 +1226,15 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       };
       await options.checkpoint({
         type: "notice",
-        message: createMessage(
-          conversationId,
-          "system",
-          `模型达到输出上限；部分回复已保留，工具未执行。尝试分段恢复 ${outputLimitRecoveries}/2。`,
-        ),
+        message: CanonicalMessageSchema.parse({
+          ...createMessage(
+            conversationId,
+            "system",
+            `模型达到输出上限；部分回复已保留，工具未执行。尝试分段恢复 ${outputLimitRecoveries}/2。`,
+          ),
+          kind: "notice",
+          noticeLevel: "warn",
+        }),
       });
       continue;
     }
@@ -1306,7 +1317,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         signal.throwIfAborted();
         await verifyAuthority();
         toolCalls += 1;
-        const definition = options.tools.find((tool) => tool.name === call.name);
+        const definition = activeTools.find((tool) => tool.name === call.name);
         if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
         if (!result.ok) monitorHandoffUserId = undefined;
         if (
@@ -1346,6 +1357,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             name: call.name,
             result: resultContent,
             outputTrust: definition.runtime.outputTrust,
+            ...(result.observationTrust === undefined
+              ? {}
+              : { observationTrust: result.observationTrust }),
             status: result.ok ? "completed" : "failed",
             ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
           },
@@ -1403,12 +1417,18 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         };
       }
       if (noProgressWarning && repeatedFailureCount >= 3) {
-        const notice = createMessage(
+        const warningText = "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。";
+        const notice = CanonicalMessageSchema.parse({
+          ...createMessage(conversationId, "system", warningText),
+          kind: "notice",
+          noticeLevel: "warn",
+        });
+        const nudge = createMessage(
           conversationId,
-          "system",
-          "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。",
+          "user",
+          `<wa_control source="no-progress-warning">${warningText}</wa_control>`,
         );
-        transcript.push(notice);
+        transcript.push(nudge);
         await options.checkpoint({ type: "notice", message: notice });
       }
       callIndex += batch.length;
@@ -1428,7 +1448,12 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       const refreshed = await options.afterToolRound({ signal });
       await verifyAuthority();
       signal.throwIfAborted();
-      if (refreshed) transcript.splice(0, transcript.length, ...refreshed);
+      if (Array.isArray(refreshed)) {
+        transcript.splice(0, transcript.length, ...refreshed);
+      } else if (refreshed) {
+        if (refreshed.messages) transcript.splice(0, transcript.length, ...refreshed.messages);
+        if (refreshed.tools) activeTools = refreshed.tools;
+      }
     }
   }
 

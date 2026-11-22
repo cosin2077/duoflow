@@ -626,12 +626,13 @@ function buildRuntimeModelContext(
         ? [runtimeSystemMessage(conversation.id, systemParts.join("\n\n"), now)]
         : []),
       ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
+      ...(runtime?.contextMessages ?? []).map((content) =>
+        runtimeContextMessage(conversation.id, content, now),
+      ),
       ...requestHistory,
     ],
     tools: [...scopedBaseTools, ...additionalTools],
-    transient: (runtime?.contextMessages ?? []).map((content) =>
-      userMessage(conversation.id, content, now),
-    ),
+    transient: [] as CanonicalMessage[],
   };
 }
 
@@ -3772,6 +3773,9 @@ export class AgentWorkflow {
     const active = this.active.get(runId);
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
     const instruction = await this.requireQueuedInstruction(runId, instructionId);
+    if (this.active.get(runId) !== active) {
+      throw domainError("NOT_FOUND", "The run is no longer active");
+    }
     this.recordTrajectory(runId, "user.steer_received", {
       instructionId,
       text: instruction.content,
@@ -5098,6 +5102,7 @@ export class AgentWorkflow {
         await this.toolCalls.save(
           ToolCallSchema.parse({
             ...((await this.options.toolCallProtection?.protect(call)) ?? call),
+            status: "planned",
             approvalContext: parsedServerShellApproval.data,
             updatedAt: this.now(),
           }),
@@ -5230,10 +5235,12 @@ export class AgentWorkflow {
           };
           break;
         }
-        const runtime = await this.options.loadRuntimeContext?.(
+        let runtime = await this.options.loadRuntimeContext?.(
           run.target?.url ?? "about:blank",
           run.target,
         );
+        let runtimeTargetUrl = run.target?.url ?? "about:blank";
+        let runtimeDocumentId = run.target?.documentId;
         // Recovery may enter here after tool results committed but before the round callback.
         const pendingCompaction = await this.runRequestedCompaction(
           initial.run.id,
@@ -5306,22 +5313,35 @@ export class AgentWorkflow {
           },
           afterToolRound: async ({ signal }) => {
             fileReadBudgetState = createToolFileReadBudgetState();
+            const latestRun = await currentRun();
+            const nextUrl = latestRun.target?.url ?? "about:blank";
+            const nextDocId = latestRun.target?.documentId;
+            let runtimeChanged = false;
+            if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
+              runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
+              runtimeTargetUrl = nextUrl;
+              runtimeDocumentId = nextDocId;
+              runtimeChanged = true;
+            }
             const compacted = await this.runRequestedCompaction(initial.run.id, signal);
-            if (!compacted) return undefined;
-            conversation = compacted.conversation;
-            setMessages(compacted.messages);
-            contextCalibrationByModel = ContextCalibrationMapSchema.parse(
-              conversation.stats?.contextCalibrationByModel ?? {},
-            );
-            return buildRuntimeModelContext(
+            if (!compacted && !runtimeChanged) return undefined;
+            if (compacted) {
+              conversation = compacted.conversation;
+              setMessages(compacted.messages);
+              contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+                conversation.stats?.contextCalibrationByModel ?? {},
+              );
+            }
+            const nextContext = buildRuntimeModelContext(
               conversation,
               messages,
               researchMode,
               this.options.tools,
               runtime,
               this.now(),
-              Boolean(run.target?.documentId),
-            ).messages;
+              Boolean(latestRun.target?.documentId),
+            );
+            return { messages: nextContext.messages, tools: nextContext.tools };
           },
           getContextCalibrationFactor,
           onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
@@ -5339,9 +5359,11 @@ export class AgentWorkflow {
                 message.kind !== "background-tab-outcome" &&
                 isCompactionContent(message),
             );
-            const through = snapshot.messages
-              .slice(0, latestUserIndex)
-              .findLast(isCompactionContent);
+            const through =
+              snapshot.messages.slice(0, latestUserIndex).findLast(isCompactionContent) ??
+              (latestUserIndex >= 0
+                ? snapshot.messages.slice(latestUserIndex + 1, -1).findLast(isCompactionContent)
+                : undefined);
             if (!through)
               return {
                 calibrationFactor: getContextCalibrationFactor(),

@@ -83,7 +83,7 @@ test("live agent reads a randomized identifier from a long page", async ({
     await extension.page.goto(url);
     await extension.page.bringToFront();
     const side = await extension.openExtensionPage("sidepanel.html");
-    const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
+    const input = side.locator("textarea[role='combobox']").first();
     await input.fill(prompt);
     stage = "run";
     const startedAt = performance.now();

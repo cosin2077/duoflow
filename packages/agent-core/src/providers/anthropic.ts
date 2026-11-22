@@ -96,7 +96,21 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
       mapped.push({ role: "assistant", content });
       continue;
     }
-    mapped.push({ role: message.role, content: anthropicContent(message.content) });
+    const mappedContent = anthropicContent(message.content);
+    const previous = mapped.at(-1);
+    if (message.role === "user" && previous?.role === "user") {
+      const prevBlocks: AnthropicContentBlock[] =
+        typeof previous.content === "string"
+          ? [{ type: "text", text: previous.content }]
+          : previous.content;
+      const nextBlocks: AnthropicContentBlock[] =
+        typeof mappedContent === "string"
+          ? [{ type: "text", text: mappedContent }]
+          : mappedContent;
+      previous.content = [...prevBlocks, ...nextBlocks];
+      continue;
+    }
+    mapped.push({ role: message.role, content: mappedContent });
   }
   return mapped;
 }
@@ -143,17 +157,53 @@ export class AnthropicProvider implements ModelProvider {
           max_tokens: request.maxOutputTokens ?? 4_096,
           ...(request.messages.some(({ role }) => role === "system")
             ? {
-                system: request.messages
-                  .filter(({ role }) => role === "system")
-                  .map(({ content }) => modelText(content))
-                  .join("\n\n"),
+                system: [
+                  {
+                    type: "text",
+                    text: request.messages
+                      .filter(({ role }) => role === "system")
+                      .map(({ content }) => modelText(content))
+                      .join("\n\n"),
+                    cache_control: { type: "ephemeral" },
+                  },
+                ],
               }
             : {}),
-          messages: anthropicRequestMessages(request.messages),
-          tools: request.tools.map((tool) => ({
+          messages: (() => {
+            const items = anthropicRequestMessages(request.messages);
+            // Place a prompt-cache breakpoint on the second-to-last message (last stable history
+            // message before the volatile tail / <agent_status>) when multi-turn history exists.
+            const breakpointIndex = items.length >= 2 ? items.length - 2 : -1;
+            if (breakpointIndex >= 0) {
+              const target = items[breakpointIndex];
+              if (target) {
+                if (typeof target.content === "string") {
+                  target.content = [
+                    {
+                      type: "text",
+                      text: target.content,
+                      cache_control: { type: "ephemeral" },
+                    } as AnthropicContentBlock,
+                  ];
+                } else if (target.content.length > 0) {
+                  const lastBlock = target.content[target.content.length - 1];
+                  if (lastBlock) {
+                    (lastBlock as AnthropicContentBlock & { cache_control?: unknown }).cache_control = {
+                      type: "ephemeral",
+                    };
+                  }
+                }
+              }
+            }
+            return items;
+          })(),
+          tools: request.tools.map((tool, index) => ({
             name: tool.name,
             description: tool.description,
             input_schema: tool.parameters,
+            ...(index === request.tools.length - 1
+              ? { cache_control: { type: "ephemeral" } }
+              : {}),
           })),
         }),
       },
