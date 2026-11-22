@@ -1,8 +1,13 @@
 import {
   type AgentEnvironmentContext,
+  type AgentHistorySearchHit,
+  AgentHistorySearchHitSchema,
   type AgentRun,
   type AgentSessionSnapshot,
   AgentSessionSnapshotSchema,
+  type AgentStatusSummary,
+  AgentStatusSummarySchema,
+  AgentTaskTitleEntrySchema,
   type CanonicalMessage,
   type QueuedInstruction,
   type QueuedInstructionId,
@@ -20,20 +25,8 @@ import {
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
-export interface AgentStatusSummary {
-  activeCount: number;
-  approvalCount: number;
-  uncertainCount: number;
-  attentionRunId?: AgentRun["id"];
-  tabActiveCount: number;
-  tabStatus?: AgentRun["status"];
-}
-
-export interface HistorySearchHit {
-  runId: AgentRun["id"];
-  messageId?: CanonicalMessage["id"] | undefined;
-  snippet: string;
-}
+export type { AgentStatusSummary };
+export type HistorySearchHit = AgentHistorySearchHit;
 
 export interface AgentSource {
   getStatusSummary?(tabId?: number): Promise<AgentStatusSummary>;
@@ -163,18 +156,9 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
   };
   return {
     async getStatusSummary(tabId) {
-      return z
-        .object({
-          activeCount: z.number().int().nonnegative(),
-          approvalCount: z.number().int().nonnegative(),
-          uncertainCount: z.number().int().nonnegative(),
-          attentionRunId: z.string().optional(),
-          tabActiveCount: z.number().int().nonnegative(),
-          tabStatus: z.string().optional(),
-        })
-        .parse(
-          await client().call("agent.status.summary", tabId === undefined ? {} : { tabId }),
-        ) as AgentStatusSummary;
+      return AgentStatusSummarySchema.parse(
+        await client().call("agent.status.summary", tabId === undefined ? {} : { tabId }),
+      );
     },
     async listContextTabs() {
       return z
@@ -232,34 +216,19 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     },
     async listTaskTitles() {
       const entries = z
-        .array(z.object({ runId: z.string(), title: z.string().optional() }).strict())
+        .array(AgentTaskTitleEntrySchema)
         .parse(await client().call("agent.task-titles", {}));
       return entries.map((entry) => ({
-        runId: entry.runId as AgentRun["id"],
+        runId: entry.runId,
         ...(entry.title === undefined ? {} : { title: entry.title }),
       }));
     },
     list: () => listSnapshots("agent.list"),
     listHistory: () => listSnapshots("agent.history.list"),
     async searchHistory(query) {
-      const entries = z
-        .array(
-          z
-            .object({
-              runId: z.string(),
-              messageId: z.string().optional(),
-              snippet: z.string(),
-            })
-            .strict(),
-        )
+      return z
+        .array(AgentHistorySearchHitSchema)
         .parse(await client().call("agent.history.search", { query }));
-      return entries.map((entry) => ({
-        runId: entry.runId as AgentRun["id"],
-        ...(entry.messageId === undefined
-          ? {}
-          : { messageId: entry.messageId as CanonicalMessage["id"] }),
-        snippet: entry.snippet,
-      }));
     },
     async getHistory(runId) {
       return parseOptionalSnapshot(await client().call("agent.history.get", { runId }));
