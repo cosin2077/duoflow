@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
@@ -410,6 +411,7 @@ export const ConversationMenu = memo(function ConversationMenu({
     () => (open ? visibleConversations.slice(0, conversationListLimit) : []),
     [open, visibleConversations, conversationListLimit],
   );
+  const { t, formatDay } = useI18n();
   // Side panel history groups rows by calendar day so each header can stick inside its own group;
   // one sticky header at the top of the whole list would end up layered over the next day's.
   const historyRenderGroups = useMemo(() => {
@@ -421,10 +423,7 @@ export const ConversationMenu = memo(function ConversationMenu({
     if (sidepanel) {
       const dayNow = Date.now();
       for (const item of pagedConversations) {
-        const day = formatConversationDay(
-          item.conversation.createdAt ?? item.conversation.updatedAt,
-          dayNow,
-        );
+        const day = formatDay(item.conversation.createdAt ?? item.conversation.updatedAt, dayNow);
         const current = groups[groups.length - 1];
         if (current?.day === day) current.items.push(item);
         else groups.push({ day, items: [item] });
@@ -433,7 +432,7 @@ export const ConversationMenu = memo(function ConversationMenu({
       groups.push({ day: null, items: pagedConversations });
     }
     return groups;
-  }, [open, sidepanel, pagedConversations]);
+  }, [formatDay, open, sidepanel, pagedConversations]);
   const taskConversations = useMemo(() => {
     if (!open) return [];
     return conversations.flatMap<TaskConversationItem>((conversation) => {
@@ -628,8 +627,8 @@ export const ConversationMenu = memo(function ConversationMenu({
                 <button
                   type="button"
                   className="wa-header-button"
-                  aria-label="新建会话"
-                  data-tip="新建会话"
+                  aria-label={t("chat.newConversation")}
+                  data-tip={t("chat.newConversation")}
                   onClick={() => {
                     setOpen(false);
                     onNewConversation?.();
@@ -639,20 +638,20 @@ export const ConversationMenu = memo(function ConversationMenu({
                 </button>
                 <ActionMenu label="更多历史操作">
                   {onOpenTasks ? (
-                    <button type="button" aria-label="任务" onClick={onOpenTasks}>
-                      任务
+                    <button type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
+                      {t("common.tasks")}
                     </button>
                   ) : null}
                   {onOpenSettings ? (
                     <button
                       type="button"
-                      aria-label="设置"
+                      aria-label={t("common.settings")}
                       onClick={() => {
                         setOpen(false);
                         onOpenSettings();
                       }}
                     >
-                      设置
+                      {t("common.settings")}
                     </button>
                   ) : null}
                 </ActionMenu>
