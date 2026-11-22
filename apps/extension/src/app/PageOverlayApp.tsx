@@ -93,6 +93,7 @@ import {
 } from "../features/research/text-quote";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
+import { useI18n } from "../platform/i18n/I18nContext";
 import { type OpenSidePanelResult, requestOpenSidePanel } from "../platform/open-side-panel";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
@@ -157,7 +158,10 @@ const DEFAULT_SHORTCUTS: ShortcutSettings = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
 }).shortcuts;
 
-function launcherStateFromSummary(summary: AgentStatusSummary | undefined): PageAgentLauncherState {
+function launcherStateFromSummary(
+  summary: AgentStatusSummary | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): PageAgentLauncherState {
   if (!summary) {
     return {
       state: "idle",
@@ -173,7 +177,7 @@ function launcherStateFromSummary(summary: AgentStatusSummary | undefined): Page
     return {
       state: "paused",
       phase: "attention",
-      label: summary.approvalCount > 0 ? "等待授权" : "结果待核对",
+      label: summary.approvalCount > 0 ? t("chat.waitingApproval") : t("fab.statusNeedsReview"),
       outcome: undefined,
       approvals: attention,
       busy: false,
@@ -183,7 +187,10 @@ function launcherStateFromSummary(summary: AgentStatusSummary | undefined): Page
     return {
       state: "running",
       phase: "working",
-      label: summary.tabActiveCount > 0 ? "正在处理当前页" : `${summary.activeCount} 个任务运行中`,
+      label:
+        summary.tabActiveCount > 0
+          ? t("fab.statusWorkingPage")
+          : t("fab.statusActiveCount", { count: summary.activeCount }),
       outcome: undefined,
       approvals: 0,
       busy: true,
@@ -254,6 +261,7 @@ export function PageOverlayApp({
   ttsSource,
   openSidePanel = requestOpenSidePanel,
 }: PageOverlayAppProps) {
+  const { t } = useI18n();
   const hasChrome = typeof chrome !== "undefined";
   const agent = agentSource ?? (hasChrome ? chromeAgentSource : undefined);
   const research = researchSource ?? chromeResearchSource;
@@ -1387,7 +1395,7 @@ export function PageOverlayApp({
 
   if (!extensionEnabled) return null;
 
-  const launcherStatus = launcherStateFromSummary(statusSummary);
+  const launcherStatus = launcherStateFromSummary(statusSummary, t);
 
   return (
     <div ref={rootRef} className="wa-root wa-page-overlay-root" data-web-assist-owned="">

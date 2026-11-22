@@ -1,6 +1,8 @@
 import type { RunMode } from "@web-assist/contracts";
+import type { MessageKey } from "@web-assist/i18n";
 import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { ActionMenu } from "./ActionMenu";
 
 export interface ConversationPermissionProps {
@@ -15,25 +17,35 @@ export interface ConversationPermissionProps {
 const options = [
   {
     mode: undefined,
-    label: "跟随全局设置",
-    description: "使用插件设置中的运行权限",
+    labelKey: "permission.followGlobal",
+    descKey: "permission.followGlobalDesc",
     Icon: Settings,
   },
-  { mode: "read_only", label: "只读", description: "仅允许读取，不修改页面或数据", Icon: Eye },
+  {
+    mode: "read_only",
+    labelKey: "permission.readOnly",
+    descKey: "permission.readOnlyDesc",
+    Icon: Eye,
+  },
   {
     mode: "guarded",
-    label: "按需确认",
-    description: "浏览与普通交互直接执行；提交、写入和代码需确认",
+    labelKey: "permission.guarded",
+    descKey: "permission.guardedDesc",
     Icon: Shield,
   },
   {
     mode: "autonomous",
-    label: "自动执行",
-    description: "允许主 Agent 自动执行提交、写入和代码；部分原生能力仍需确认",
+    labelKey: "permission.autonomous",
+    descKey: "permission.autonomousDesc",
     // Zap, not Play: the triangle read as a media "play/pause" control (R3-A/Q2).
     Icon: Zap,
   },
-] as const;
+] as const satisfies ReadonlyArray<{
+  mode: RunMode | undefined;
+  labelKey: MessageKey;
+  descKey: MessageKey;
+  Icon: typeof Settings;
+}>;
 export function ConversationPermission({
   mode,
   effectiveMode,
@@ -42,6 +54,7 @@ export function ConversationPermission({
   onChange,
   onSaving,
 }: ConversationPermissionProps) {
+  const { t } = useI18n();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const selected = options.find((option) => option.mode === mode) ?? options[0];
@@ -50,16 +63,22 @@ export function ConversationPermission({
       ? (options.find((option) => option.mode === effectiveMode) ?? undefined)
       : undefined;
   const TriggerIcon = selected.Icon;
-  const triggerText = mode === undefined ? "跟随全局" : selected.label;
-  const description = inherited
-    ? `跟随全局设置，当前生效：${inherited.label}。${inherited.description}`
-    : selected.description;
+  const selectedLabel = t(selected.labelKey);
+  const triggerText = mode === undefined ? t("permission.followGlobalShort") : selectedLabel;
+  const inheritedLabel = inherited ? t(inherited.labelKey) : undefined;
+  const description =
+    inherited && inheritedLabel
+      ? t("permission.inheritedDesc", {
+          label: inheritedLabel,
+          description: t(inherited.descKey),
+        })
+      : t(selected.descKey);
   return (
     <div className="wa-permission-control">
       <ActionMenu
         align="start"
-        label={`会话运行权限：${selected.label}`}
-        tooltip={inherited ? `跟随全局设置 · 当前：${inherited.label}` : false}
+        label={t("permission.menuLabel", { label: selectedLabel })}
+        tooltip={inheritedLabel ? t("permission.inheritedTip", { label: inheritedLabel }) : false}
         description={description}
         icon={
           <>
@@ -71,39 +90,43 @@ export function ConversationPermission({
         disabled={disabled || saving}
         disabledDescription={disabledDescription}
       >
-        {options.map((option) => (
-          <button
-            key={option.label}
-            type="button"
-            className="wa-permission-item"
-            role="menuitemradio"
-            aria-label={option.label}
-            aria-description={option.description}
-            aria-checked={option.mode === mode}
-            disabled={disabled || saving}
-            onClick={(event) => {
-              if (!event.nativeEvent.isTrusted || disabled || saving) return;
-              setSaving(true);
-              onSaving?.(true);
-              setError(undefined);
-              void onChange(option.mode)
-                .catch((cause: unknown) =>
-                  setError(cause instanceof Error ? cause.message : "权限保存失败"),
-                )
-                .finally(() => {
-                  setSaving(false);
-                  onSaving?.(false);
-                });
-            }}
-          >
-            <option.Icon aria-hidden="true" size={16} />
-            <span className="wa-permission-item-copy">
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
-            </span>
-            {option.mode === mode ? <Check aria-hidden="true" size={16} /> : null}
-          </button>
-        ))}
+        {options.map((option) => {
+          const optionLabel = t(option.labelKey);
+          const optionDesc = t(option.descKey);
+          return (
+            <button
+              key={option.labelKey}
+              type="button"
+              className="wa-permission-item"
+              role="menuitemradio"
+              aria-label={optionLabel}
+              aria-description={optionDesc}
+              aria-checked={option.mode === mode}
+              disabled={disabled || saving}
+              onClick={(event) => {
+                if (!event.nativeEvent.isTrusted || disabled || saving) return;
+                setSaving(true);
+                onSaving?.(true);
+                setError(undefined);
+                void onChange(option.mode)
+                  .catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : t("permission.saveError")),
+                  )
+                  .finally(() => {
+                    setSaving(false);
+                    onSaving?.(false);
+                  });
+              }}
+            >
+              <option.Icon aria-hidden="true" size={16} />
+              <span className="wa-permission-item-copy">
+                <strong>{optionLabel}</strong>
+                <small>{optionDesc}</small>
+              </span>
+              {option.mode === mode ? <Check aria-hidden="true" size={16} /> : null}
+            </button>
+          );
+        })}
       </ActionMenu>
       {error ? <span role="alert">{error}</span> : null}
     </div>
