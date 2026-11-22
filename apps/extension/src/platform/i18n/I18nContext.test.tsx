@@ -2,8 +2,13 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { createId, type RunId, type ToolCallId, ToolCallSchema } from "@web-assist/contracts";
+import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ActivityBar } from "../../features/chat/ActivityBar";
 import { ApprovalPrompt } from "../../features/chat/ApprovalPrompt";
+import { ConversationPermission } from "../../features/chat/ConversationPermission";
+import { StopConfirmBar } from "../../features/chat/StopConfirmBar";
+import { PageAgentFab } from "../../features/notifications/PageAgentFab";
 import { I18nProvider } from "./I18nContext";
 
 afterEach(cleanup);
@@ -55,5 +60,40 @@ describe("I18nProvider runtime locale switching", () => {
     expect(screen.getByText("Local data · Medium risk")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
     expect(screen.getByText("Allow")).toBeTruthy();
+  });
+
+  it("renders StopConfirmBar, ConversationPermission, ActivityBar, and PageAgentFab in en", () => {
+    const inputRef = createRef<HTMLTextAreaElement>();
+    render(
+      <I18nProvider preference="en">
+        <StopConfirmBar inputRef={inputRef} onCancel={vi.fn()} onConfirm={vi.fn()} />
+        <ConversationPermission mode="guarded" onChange={vi.fn(async () => {})} />
+        <ActivityBar status="running" />
+        <PageAgentFab
+          position={{ x: 24, y: 32 }}
+          status={{
+            state: "paused",
+            phase: "attention",
+            label: "Approval needed",
+            outcome: undefined,
+            approvals: 2,
+            busy: false,
+          }}
+          expanded={false}
+          hiddenTab={false}
+          holdReady={false}
+          onToggle={vi.fn()}
+          onTools={vi.fn()}
+          onPositionChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Stop current task?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep running" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop task" })).toBeTruthy();
+    expect(screen.getByText("Ask when needed")).toBeTruthy();
+    expect(screen.getByText("Generating reply")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Open Web Assist, Approval needed/u })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open custom tools settings" })).toBeTruthy();
   });
 });

@@ -34,6 +34,7 @@ import {
   useState,
 } from "react";
 import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
@@ -157,6 +158,7 @@ function ComposerSession({
   onExport,
   variant = "page",
 }: ComposerProps) {
+  const { t } = useI18n();
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
   const activePermission = permission ?? {
@@ -213,7 +215,7 @@ function ComposerSession({
       .catch((error: unknown) => {
         if (contextRequest.current !== request) return;
         closeContextTabs();
-        setNotice(error instanceof Error ? error.message : "无法列出页面");
+        setNotice(error instanceof Error ? error.message : t("composer.listPagesError"));
       })
       .finally(() => {
         if (contextRequest.current === request) setContextBusy(false);
@@ -224,7 +226,7 @@ function ComposerSession({
     const alreadyAttached = contextPages.some((page) => page.id === tab.id);
     if (!alreadyAttached && contextPages.length >= MAX_RELATED_PAGES) {
       closeContextTabs();
-      setNotice(`最多关联 ${MAX_RELATED_PAGES} 个页面`, "page-limit");
+      setNotice(t("composer.maxPagesLimit", { max: MAX_RELATED_PAGES }), "page-limit");
       return;
     }
     const request = ++contextRequest.current;
@@ -243,7 +245,7 @@ function ComposerSession({
       .catch((error: unknown) => {
         if (contextRequest.current !== request) return;
         closeContextTabs();
-        setNotice(error instanceof Error ? error.message : "无法读取关联页面");
+        setNotice(error instanceof Error ? error.message : t("composer.readPageError"));
       });
   };
   const stop = useStopConfirmation({
@@ -331,7 +333,11 @@ function ComposerSession({
   }, [contextOpen, closeContextTabs]);
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const steerMode = autoSteering || (running && runningSendMode === "steer");
-  const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
+  const sendLabel = active
+    ? steerMode
+      ? t("composer.steer")
+      : t("composer.queue")
+    : t("chat.sendCommand");
   /**
    * One primary control expresses the next send. While a run is active and the composer has
    * content, the button previews the delivery mode with its icon — 排队（ListPlus）or 插话
@@ -378,13 +384,13 @@ function ComposerSession({
     <button
       className="wa-send-button is-intent"
       type="button"
-      aria-label={intentMode === "steer" ? "插话发送" : "排队发送"}
+      aria-label={intentMode === "steer" ? t("composer.steerSend") : t("composer.queueSend")}
       data-tip={
         autoSteering
-          ? "插话发送"
+          ? t("composer.steerSend")
           : intentMode === "steer"
-            ? "插话发送 · 按住 Ctrl/⌘ 切换排队"
-            : "排队发送 · 按住 Ctrl/⌘ 切换插话"
+            ? t("composer.steerSendTip")
+            : t("composer.queueSendTip")
       }
       disabled={permissionSaving || disabled || pendingAttachments > 0}
       onClick={() =>
@@ -445,7 +451,7 @@ function ComposerSession({
             .setText(conversationId, completed)
             .then(() => submit(completed))
             .catch((error: unknown) =>
-              setNotice(error instanceof Error ? error.message : "无法保存草稿"),
+              setNotice(error instanceof Error ? error.message : t("composer.saveDraftError")),
             );
           return;
         }
@@ -459,12 +465,13 @@ function ComposerSession({
   );
   const submit = (liveText?: string, forceSteer = false) => {
     const message =
-      (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
+      (liveText ?? draft.text).trim() ||
+      (attachments.length > 0 ? t("composer.analyzeAttachments") : "");
     if (!message || disabled || locked || pendingAttachments > 0 || permissionSaving) return;
     setNotice();
     const parsed = parseComposerSlashCommand(message);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
-      setNotice(`${parsed.command.name} 不接受参数`);
+      setNotice(t("composer.cmdNoArgs", { name: parsed.command.name }));
       return;
     }
     if (parsed?.command.action === "help") {
@@ -474,23 +481,23 @@ function ComposerSession({
     }
     if (parsed?.command.action === "new") {
       if (attachments.length > 0) {
-        setNotice("请先发送或移除待发送附件，再新建会话", "attachments-pending");
+        setNotice(t("composer.cmdNewAttachmentsPending"), "attachments-pending");
         return;
       }
       void draftController.setText(conversationId, "");
-      if (!onNewConversation) setNotice("当前无法新建会话");
+      if (!onNewConversation) setNotice(t("composer.cmdNewUnavailable"));
       else onNewConversation();
       return;
     }
     if (parsed?.command.action === "attach") {
       void draftController.setText(conversationId, "");
       if (fileInput.current) fileInput.current.click();
-      else setNotice("当前无法选择附件");
+      else setNotice(t("composer.cmdAttachUnavailable"));
       return;
     }
     if (parsed?.command.action === "stop") {
       if (!running || !onStop) {
-        setNotice("当前没有正在运行的任务", "task-idle");
+        setNotice(t("composer.cmdStopIdle"), "task-idle");
         return;
       }
       stop.request();
@@ -498,15 +505,15 @@ function ComposerSession({
     }
     if (parsed?.command.action === "compact") {
       if (active) {
-        setNotice("请等待当前任务结束后再压缩会话", "task-active");
+        setNotice(t("composer.cmdCompactActive"), "task-active");
         return;
       }
       if (historyMessageCount < 3) {
-        setNotice("当前历史无需压缩", "short-history");
+        setNotice(t("composer.cmdCompactShort"), "short-history");
         return;
       }
       if (!onCompact) {
-        setNotice("当前无法压缩会话");
+        setNotice(t("composer.cmdCompactUnavailable"));
         return;
       }
       void draftController.setText(conversationId, "");
@@ -516,11 +523,11 @@ function ComposerSession({
     if (parsed?.command.action === "export") {
       const format = (parsed.args.toLowerCase() || "json") as string;
       if (!["json", "markdown", "md", "html"].includes(format)) {
-        setNotice("格式无效。请使用 /export json、/export markdown 或 /export html");
+        setNotice(t("composer.cmdExportInvalid"));
         return;
       }
       if (!onExport) {
-        setNotice("当前无法导出会话");
+        setNotice(t("composer.cmdExportUnavailable"));
         return;
       }
       onExport(format === "md" ? "markdown" : (format as "json" | "markdown" | "html"));
@@ -529,7 +536,7 @@ function ComposerSession({
     }
     if (parsed?.command.action === "model") {
       if (!onModel) {
-        setNotice("请先打开一个 Agent 会话，再设置模型");
+        setNotice(t("composer.cmdModelNeedSession"));
         return;
       }
       const command =
@@ -544,7 +551,7 @@ function ComposerSession({
           if (accepted === false) void draftController.setText(conversationId, message);
         })
         .catch((error: unknown) => {
-          setNotice(error instanceof Error ? error.message : "无法更新会话模型");
+          setNotice(error instanceof Error ? error.message : t("composer.cmdModelError"));
         });
       return;
     }
@@ -562,21 +569,21 @@ function ComposerSession({
           if (accepted === false) void draftController.setText(conversationId, message);
         })
         .catch((error: unknown) => {
-          setNotice(error instanceof Error ? error.message : "无法更新 Auto Steering 规则");
+          setNotice(error instanceof Error ? error.message : t("composer.cmdAutoSteerError"));
         });
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt") {
-      setNotice("请先启动一个 Agent 会话，再设置 Auto Steering 规则");
+      setNotice(t("composer.cmdAutoSteerNeedSession"));
       return;
     }
     if (parsed?.command.action === "research" && !parsed.args) {
-      setNotice("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      setNotice(t("composer.cmdResearchNeedTopic"));
       return;
     }
     const prompt = expandComposerSlashPrompt(message);
     if (!prompt) {
-      setNotice("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      setNotice(t("composer.cmdResearchNeedTopic"));
       return;
     }
     void (async () => {
@@ -610,7 +617,7 @@ function ComposerSession({
       }
       if (fileInput.current) fileInput.current.value = "";
     })().catch((error: unknown) =>
-      setNotice(error instanceof Error ? error.message : "无法更新草稿"),
+      setNotice(error instanceof Error ? error.message : t("composer.updateDraftError")),
     );
   };
   const addFiles = useCallback(
@@ -626,11 +633,11 @@ function ComposerSession({
           if (view.attachmentWarnings?.length) setNotice(view.attachmentWarnings.join("；"));
         })
         .catch((error: unknown) =>
-          setNotice(error instanceof Error ? error.message : "无法添加附件"),
+          setNotice(error instanceof Error ? error.message : t("composer.attachError")),
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
-    [conversationId, draftController, disabled, setNotice],
+    [conversationId, draftController, disabled, setNotice, t],
   );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
@@ -665,7 +672,7 @@ function ComposerSession({
     <button
       type="button"
       className="wa-composer-stop"
-      aria-label="停止任务"
+      aria-label={t("chat.stopTask")}
       disabled={stopping || disabled || stop.open}
       onClick={stop.request}
     >
@@ -687,7 +694,7 @@ function ComposerSession({
         className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
         type="submit"
         aria-label={sendLabel}
-        data-tip={active ? `${sendLabel}发送 · Ctrl/⌘+Enter 插话` : "发送"}
+        data-tip={active ? t("composer.activeSendTip", { label: sendLabel }) : t("chat.send")}
         aria-hidden={reserveSidepanelSendButton || undefined}
         tabIndex={reserveSidepanelSendButton ? -1 : undefined}
         disabled={
@@ -776,17 +783,20 @@ function ComposerSession({
             void stop
               .confirm()
               .catch((error: unknown) =>
-                setNotice(error instanceof Error ? error.message : "无法停止任务"),
+                setNotice(error instanceof Error ? error.message : t("chat.stopError")),
               )
           }
         />
       ) : null}
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
-        {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
+        {running ? t("composer.labelFollowup") : t("composer.label")}
       </label>
       {contextReferences.length > 0 ? (
-        <fieldset className="wa-composer-context-selected" aria-label="已引用上下文">
-          <legend className="wa-composer-context-label">引用上下文</legend>
+        <fieldset
+          className="wa-composer-context-selected"
+          aria-label={t("composer.contextRefsLabel")}
+        >
+          <legend className="wa-composer-context-label">{t("composer.contextRefsLegend")}</legend>
           <div className="wa-composer-context-chips">
             {contextReferences.map((refItem) => {
               const Icon =
@@ -804,7 +814,7 @@ function ComposerSession({
                   {onRemoveContextReference ? (
                     <button
                       type="button"
-                      aria-label={`移除引用上下文：${refItem.label}`}
+                      aria-label={t("composer.removeContextRef", { label: refItem.label })}
                       onClick={() => {
                         onRemoveContextReference(refItem.id);
                         composerInput.current?.focus();
@@ -820,8 +830,11 @@ function ComposerSession({
         </fieldset>
       ) : null}
       {contextPages.length > 0 ? (
-        <fieldset className="wa-composer-context-selected" aria-label="已关联页面">
-          <legend className="wa-composer-context-label">关联页面</legend>
+        <fieldset
+          className="wa-composer-context-selected"
+          aria-label={t("composer.relatedPagesLabel")}
+        >
+          <legend className="wa-composer-context-label">{t("composer.relatedPagesLegend")}</legend>
           <div className="wa-composer-context-chips">
             {contextPages.map((page) => (
               <span className="wa-composer-context-chip" key={page.id}>
@@ -829,7 +842,7 @@ function ComposerSession({
                 <span title={page.title}>{page.title}</span>
                 <button
                   type="button"
-                  aria-label={`移除关联页面：${page.title}`}
+                  aria-label={t("composer.removeRelatedPage", { title: page.title })}
                   onClick={() => {
                     setContextPages((pages) => pages.filter((item) => item.id !== page.id));
                   }}
@@ -853,7 +866,7 @@ function ComposerSession({
             void draftController
               .removeAttachment(conversationId, artifactId)
               .catch((error: unknown) =>
-                setNotice(error instanceof Error ? error.message : "无法移除附件"),
+                setNotice(error instanceof Error ? error.message : t("composer.removeAttachError")),
               );
           }}
         />
@@ -874,29 +887,29 @@ function ComposerSession({
             aria-describedby={contextOpen ? contextStatusId : undefined}
             ref={composerInput}
             id="wa-agent-composer"
-            aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
+            aria-label={running ? t("composer.labelFollowup") : t("composer.label")}
             disabled={disabled || permissionSaving}
             readOnly={stop.open || compacting}
             placeholder={
               compacting
-                ? "压缩完成后可继续对话"
+                ? t("composer.placeholderCompacting")
                 : stopping
-                  ? "正在停止，可先输入下一条"
+                  ? t("composer.placeholderStopping")
                   : startingRun
-                    ? "正在启动任务…"
+                    ? t("composer.placeholderStarting")
                     : variant === "sidepanel" && active
-                      ? "继续补充指令"
+                      ? t("composer.placeholderSidepanelActive")
                       : taskState === "approval"
-                        ? "先处理上方确认"
+                        ? t("composer.placeholderApproval")
                         : active
                           ? steerMode
-                            ? "补充指令，按所选方式发送"
+                            ? t("composer.placeholderSteer")
                             : variant === "sidepanel"
-                              ? "继续补充指令"
-                              : "补充指令，任务完成后发送"
+                              ? t("composer.placeholderSidepanelActive")
+                              : t("composer.placeholderQueue")
                           : variant === "sidepanel"
-                            ? "询问当前页面，或输入 / 使用命令"
-                            : "告诉我你想在这页面上做什么…"
+                            ? t("composer.placeholderSidepanelIdle")
+                            : t("composer.placeholderPageIdle")
             }
             rows={1}
             value={draft.text}
@@ -908,7 +921,7 @@ function ComposerSession({
               void draftController
                 .setText(conversationId, value, { debounceMs: 250 })
                 .catch((error: unknown) =>
-                  setNotice(error instanceof Error ? error.message : "无法保存草稿"),
+                  setNotice(error instanceof Error ? error.message : t("composer.saveDraftError")),
                 );
             }}
             onKeyDown={handleKeyDown}
@@ -924,22 +937,22 @@ function ComposerSession({
           <>
             <span className="wa-sr-only" id={contextStatusId} role="status">
               {contextBusy
-                ? "正在查找打开的页面"
+                ? t("composer.searchingPages")
                 : contextTabs.length > 0
-                  ? `找到 ${contextTabs.length} 个页面，使用方向键选择，回车关联`
-                  : "没有可关联的其他网页"}
+                  ? t("composer.foundPages", { count: contextTabs.length })
+                  : t("composer.noOtherPages")}
             </span>
             <div
               ref={contextMenu}
               id={contextListId}
               className="wa-composer-context-menu"
               role="listbox"
-              aria-label="选择关联页面"
+              aria-label={t("composer.selectRelatedPage")}
             >
               {contextBusy ? (
-                <span>正在查找打开的页面…</span>
+                <span>{t("composer.searchingPagesEllipsis")}</span>
               ) : contextTabs.length === 0 ? (
-                <span>没有可关联的其他网页</span>
+                <span>{t("composer.noOtherPages")}</span>
               ) : (
                 contextTabs.map((tab, index) => (
                   <button
@@ -964,14 +977,17 @@ function ComposerSession({
         ) : null}
         <div className="wa-composer-toolbar">
           <fieldset className="wa-composer-actions">
-            <legend className="wa-sr-only">消息发送选项</legend>
-            <label className="wa-icon-button wa-attach-button" data-tip="添加附件">
+            <legend className="wa-sr-only">{t("composer.sendOptions")}</legend>
+            <label
+              className="wa-icon-button wa-attach-button"
+              data-tip={t("composer.addAttachment")}
+            >
               <WebAssistIcon name="paperclip" aria-hidden="true" />
               <input
                 ref={fileInput}
                 type="file"
                 multiple
-                aria-label="添加附件"
+                aria-label={t("composer.addAttachment")}
                 disabled={disabled}
                 onChange={(event) => {
                   addFiles([...(event.currentTarget.files ?? [])]);
@@ -984,15 +1000,15 @@ function ComposerSession({
               ref={contextTrigger}
               type="button"
               className="wa-composer-page-context"
-              aria-label="关联其他页面"
-              aria-description={active ? "运行中的排队和插话暂不支持关联页面" : undefined}
+              aria-label={t("composer.linkOtherPages")}
+              aria-description={active ? t("composer.linkOtherPagesDisabledDesc") : undefined}
               aria-haspopup="listbox"
               aria-expanded={contextOpen}
               disabled={active || disabled || compacting}
               onClick={() => (contextOpen ? closeContextTabs() : openContextTabs())}
             >
               <Link2 size={15} aria-hidden="true" />
-              <span>@关联页面</span>
+              <span>{t("composer.linkOtherPagesButton")}</span>
             </button>
           ) : null}
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>

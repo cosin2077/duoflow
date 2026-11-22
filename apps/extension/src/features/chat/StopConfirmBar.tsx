@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 export function useStopConfirmation({
@@ -53,6 +54,7 @@ export function StopConfirmBar({
   onCancel(): void;
   onConfirm(): void;
 }) {
+  const { t } = useI18n();
   const titleId = useId();
   const descriptionId = useId();
   const bar = useManagedDialog<HTMLDivElement>(onCancel, "[data-stop-confirm]", {
@@ -78,15 +80,15 @@ export function StopConfirmBar({
     >
       <TriangleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
       <div className="wa-stop-confirm-text">
-        <strong id={titleId}>停止当前任务？</strong>
-        <span id={descriptionId}>已生成的内容会保留</span>
+        <strong id={titleId}>{t("stopConfirm.title")}</strong>
+        <span id={descriptionId}>{t("stopConfirm.description")}</span>
       </div>
       <div className="wa-stop-confirm-actions">
         <button type="button" onClick={onCancel}>
-          继续运行
+          {t("stopConfirm.continue")}
         </button>
         <button type="button" className="is-danger" data-stop-confirm onClick={onConfirm}>
-          确认停止
+          {t("stopConfirm.confirm")}
         </button>
       </div>
     </div>

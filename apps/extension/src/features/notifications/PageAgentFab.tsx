@@ -1,6 +1,7 @@
-import { openProduct, PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { Settings2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { clampLauncher, type LauncherPosition, snapLauncher } from "../chat/panel-geometry";
 import type { PageAgentLauncherState } from "./page-agent-launcher";
 import styles from "./page-agent-launcher.css?inline";
@@ -46,6 +47,7 @@ export function PageAgentFab({
   onTools(): void;
   onPositionChange(position: LauncherPosition): void;
 }) {
+  const { t, locale } = useI18n();
   const gradient = useId();
   const button = useRef<HTMLButtonElement>(null);
   const positionRef = useRef(position);
@@ -210,7 +212,16 @@ export function PageAgentFab({
         data-busy-cancellable
         aria-expanded={expanded}
         aria-label={
-          expanded ? `隐藏 ${PRODUCT_NAME}` : openProduct(status.label ? `，${status.label}` : "")
+          expanded
+            ? t("fab.hideProduct", { product: PRODUCT_NAME })
+            : t("fab.openProduct", {
+                product: PRODUCT_NAME,
+                suffix: status.label
+                  ? locale === "zh-CN"
+                    ? `，${status.label}`
+                    : `, ${status.label}`
+                  : "",
+              })
         }
         onPointerDown={(event) => {
           if (event.button !== 0 || drag.current) return;
@@ -276,13 +287,13 @@ export function PageAgentFab({
             <rect x="33.4" y="26" width="3.6" height="12" rx="1.6" />
           </g>
         </svg>
-        <span className="af-tip">{PRODUCT_NAME} · 点击打开，拖动可移动</span>
+        <span className="af-tip">{t("fab.tip", { product: PRODUCT_NAME })}</span>
       </button>
       <button
         className="af-tools"
         type="button"
-        aria-label="打开自定义工具设置"
-        data-tip="自定义工具"
+        aria-label={t("fab.customToolsLabel")}
+        data-tip={t("fab.customToolsTip")}
         onClick={onTools}
       >
         <Settings2 className="af-badge" aria-hidden="true" />
@@ -291,8 +302,8 @@ export function PageAgentFab({
         <span
           className="af-approval"
           role="status"
-          title={`有 ${status.approvals} 项操作等待你批准`}
-          aria-label={`有 ${status.approvals} 项待审批`}
+          title={t("fab.approvalsTitle", { count: status.approvals })}
+          aria-label={t("fab.approvalsAria", { count: status.approvals })}
         >
           {status.approvals > 9 ? "9+" : status.approvals}
         </span>

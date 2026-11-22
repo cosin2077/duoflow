@@ -37,6 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import {
@@ -277,6 +278,7 @@ function RunErrorBar({
   onOpenSettings?: (() => void) | undefined;
   onDismiss: () => void;
 }) {
+  const { t } = useI18n();
   const presented = presentError(error);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
@@ -288,7 +290,7 @@ function RunErrorBar({
         <button
           type="button"
           className="wa-error-dismiss"
-          aria-label="关闭错误提示"
+          aria-label={t("chat.errorDismiss")}
           onClick={onDismiss}
         >
           <WebAssistIcon name="x" aria-hidden="true" />
@@ -298,7 +300,7 @@ function RunErrorBar({
           <div className="wa-error-actions">
             {showSettings ? (
               <button type="button" onClick={onOpenSettings}>
-                打开模型设置
+                {t("chat.errorOpenModelSettings")}
               </button>
             ) : null}
             {showDetail ? (
@@ -307,7 +309,7 @@ function RunErrorBar({
                 aria-expanded={detailsOpen}
                 onClick={() => setDetailsOpen((open) => !open)}
               >
-                {detailsOpen ? "收起详情" : "详情"}
+                {detailsOpen ? t("chat.errorHideDetail") : t("chat.errorShowDetail")}
               </button>
             ) : null}
           </div>
@@ -342,20 +344,20 @@ function FollowCard({
   onRetry?: (() => void | Promise<void>) | undefined;
   onReconnect?: (() => void | Promise<void>) | undefined;
 }) {
-  const otherSurface = variant === "page" ? "侧栏" : "网页面板";
+  const { t } = useI18n();
+  const otherSurface = variant === "page" ? t("chat.surfaceSidebar") : t("chat.surfacePagePanel");
   const lost = connectionLost;
   const title = lost
-    ? `与${otherSurface}的连接已断开`
+    ? t("chat.followDisconnected", { surface: otherSurface })
     : busy
-      ? (notice ?? "正在接管输入…")
-      : `正在${otherSurface}中输入`;
+      ? (notice ?? t("chat.followTakingOver"))
+      : t("chat.followTypingIn", { surface: otherSurface });
   const description = lost
-    ? "草稿已保留在本地；重新连接后可以继续。"
+    ? t("chat.followLostDesc")
     : busy && notice
-      ? "正在读取会话记录，请稍候。"
-      : (notice ??
-        (busy ? "正在等待草稿保存和另一界面确认。" : "草稿会自动同步；回复与进度在这里实时显示。"));
-  const actionLabel = lost ? "重新连接" : continueLabel;
+      ? t("chat.followLoadingHistory")
+      : (notice ?? (busy ? t("chat.followWaitingSync") : t("chat.followLiveSync")));
+  const actionLabel = lost ? t("chat.followReconnect") : continueLabel;
   const action = lost ? onReconnect : onContinue;
   return (
     <section
@@ -383,7 +385,7 @@ function FollowCard({
       <div className="wa-handoff-actions">
         {onRetry ? (
           <button type="button" className="is-secondary" onClick={() => void onRetry()}>
-            重试确认
+            {t("chat.followRetryConfirm")}
           </button>
         ) : null}
         {action && actionLabel ? (
@@ -418,6 +420,7 @@ function DraftComposerSlot({
   conversationId,
   ...composerProps
 }: DraftComposerSlotProps) {
+  const { t } = useI18n();
   const {
     view: draftView,
     error: draftLoadError,
@@ -442,15 +445,17 @@ function DraftComposerSlot({
   return (
     <div className="wa-composer wa-composer-loading">
       <textarea
-        aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
+        aria-label={draftLoadError ? t("composer.label") : t("chat.draftLoadingLabel")}
         disabled
-        placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+        placeholder={
+          draftLoadError ? t("chat.draftLoadErrorPlaceholder") : t("chat.draftLoadingPlaceholder")
+        }
       />
       <div role={draftLoadError ? "alert" : "status"}>
-        {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
+        {draftLoadError ? t("chat.draftLoadErrorNotice") : t("chat.draftLoadingPlaceholder")}
         {draftLoadError ? (
           <button type="button" onClick={retryDraft}>
-            重新读取草稿
+            {t("chat.draftRetry")}
           </button>
         ) : null}
       </div>
@@ -464,7 +469,7 @@ export function ChatShell({
   targetChip,
   messages,
   status,
-  title = "当前页面",
+  title,
   error,
   recoveryPending = false,
   recoveryCanResume = true,
@@ -580,6 +585,8 @@ export function ChatShell({
   selectionText,
   onClearSelection,
 }: ChatShellProps) {
+  const { t } = useI18n();
+  const effectiveTitle = title ?? t("chat.currentPage");
   const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
   const sidePanelToast = useContext(SidePanelToastContext);
@@ -596,16 +603,16 @@ export function ChatShell({
   }, []);
   const exportConversationPayload = async () => {
     if (!activeRunId || !onExportLatestRequest) {
-      pushChatToast({ kind: "error", title: "当前会话没有可导出的 LLM 请求" });
+      pushChatToast({ kind: "error", title: t("chat.exportNoRequest") });
       return;
     }
     try {
       await onExportLatestRequest(activeRunId);
-      pushChatToast({ kind: "success", title: "已导出当前会话的 LLM 请求" });
+      pushChatToast({ kind: "success", title: t("chat.exportRequestSuccess") });
     } catch (error) {
       pushChatToast({
         kind: "error",
-        title: error instanceof Error ? error.message : "无法导出当前会话的 LLM 请求",
+        title: error instanceof Error ? error.message : t("chat.exportRequestError"),
       });
     }
   };
@@ -686,7 +693,7 @@ export function ChatShell({
   const attachmentDrop = useAttachmentDrop({
     onFeedback: showActionNotice,
     onFiles: async (files) => {
-      if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
+      if (editorDisabled) throw new Error(t("chat.dropNeedEditHere"));
       const view = await draftController.addFiles(conversationId, files);
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
@@ -698,13 +705,13 @@ export function ChatShell({
   const effectiveActivity = compacting
     ? {
         phase: "compacting" as const,
-        detail: "正在压缩上下文…",
+        detail: t("chat.compactingDetail"),
         startedAt: compactionFeedback.startedAt,
       }
     : awaitingApproval && activity?.phase !== "approval"
       ? {
           phase: "approval" as const,
-          detail: "等待授权",
+          detail: t("chat.waitingApproval"),
           startedAt: activity?.startedAt ?? Date.now(),
         }
       : activity;
@@ -730,7 +737,7 @@ export function ChatShell({
     void draftController
       .setText(conversationId, prompt)
       .then(({ draft }) => handleSend(draft))
-      .catch(() => showActionNotice("无法发送快捷指令"));
+      .catch(() => showActionNotice(t("chat.starterSendError")));
   };
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
@@ -786,7 +793,7 @@ export function ChatShell({
       sidepanel && targetChip ? (
         <span className="wa-sync-viewer-chip">
           <span aria-hidden="true" className="wa-sync-viewer-dot" />
-          页面同步查看中
+          {t("chat.syncViewingPage")}
         </span>
       ) : (
         <button
@@ -796,11 +803,11 @@ export function ChatShell({
           disabled={!onFocusPeer}
         >
           <span aria-hidden="true" className="wa-sync-viewer-dot" />
-          {sidepanel ? "页面同步查看中" : "侧栏同步查看中"}
+          {sidepanel ? t("chat.syncViewingPage") : t("chat.syncViewingSidebar")}
         </button>
       )
     ) : null;
-  const displayTitle = displayConversationTitle(title);
+  const displayTitle = displayConversationTitle(effectiveTitle);
   const [dismissedErrorKey, setDismissedErrorKey] = useState<string>();
   const errorKey = error ? `${activeRunId ?? "draft"}:${error}` : undefined;
   useEffect(() => {
@@ -813,8 +820,8 @@ export function ChatShell({
     <SidePanelButton
       type="button"
       className="wa-header-button"
-      aria-label="新建会话"
-      data-tip="新建会话"
+      aria-label={t("chat.newConversation")}
+      data-tip={t("chat.newConversation")}
       onClick={onNewConversation}
     >
       <Plus strokeWidth={1.8} size={17} aria-hidden="true" />
@@ -824,13 +831,13 @@ export function ChatShell({
   const dismissPageAction = onDismissPage ? (
     <button
       type="button"
-      aria-label={`关闭本页 ${PRODUCT_NAME}`}
+      aria-label={t("chat.closePageProduct", { product: PRODUCT_NAME })}
       onClick={() => {
         if (pageActionTrigger.current) onDismissPage(pageActionTrigger.current);
       }}
     >
       <WebAssistIcon name="x" aria-hidden="true" />
-      关闭本页 {PRODUCT_NAME}
+      {t("chat.closePageProduct", { product: PRODUCT_NAME })}
     </button>
   ) : null;
 
@@ -851,7 +858,7 @@ export function ChatShell({
       {newConversationButton}
       <ConversationMenu
         sidepanel={sidepanel}
-        triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
+        triggerLabel={sidepanel ? t("chat.openHistory") : t("chat.workbench")}
         closeRequest={libraryCloseRequest}
         openRequest={libraryOpenRequest}
         onNewConversation={onNewConversation}
@@ -901,8 +908,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label={docked ? "取消停靠" : "停靠面板"}
-          data-tip={docked ? "取消停靠" : "停靠面板"}
+          aria-label={docked ? t("chat.undockPanel") : t("chat.dockPanel")}
+          data-tip={docked ? t("chat.undockPanel") : t("chat.dockPanel")}
           aria-pressed={docked === true}
           onClick={onToggleDocked}
         >
@@ -913,8 +920,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label="打开设置"
-          data-tip="设置"
+          aria-label={t("chat.openSettings")}
+          data-tip={t("common.settings")}
           onClick={() => {
             setLibraryCloseRequest((current) => current + 1);
             onOpenSettings?.();
@@ -924,7 +931,7 @@ export function ChatShell({
         </button>
       ) : null}
       <ActionMenu
-        label="更多对话操作"
+        label={t("chat.moreActions")}
         compact={sidepanel}
         inline={!sidepanel && expandedHeader}
         triggerRef={!sidepanel && !expandedHeader ? pageActionTrigger : undefined}
@@ -933,65 +940,79 @@ export function ChatShell({
           <button
             type="button"
             className="wa-r1-compact-header-item wa-r1-compact-switch"
-            aria-label="切换到侧边栏"
+            aria-label={t("chat.switchToSidebar")}
             onClick={onTransferElsewhere}
           >
             <ArrowRightLeft aria-hidden="true" size={16} />
-            <span>切换到侧边栏</span>
+            <span>{t("chat.switchToSidebar")}</span>
           </button>
         ) : null}
         {!sidepanel ? (
           <button
             type="button"
             className="wa-r1-compact-header-item wa-r1-compact-history"
-            aria-label="历史会话"
+            aria-label={t("chat.history")}
             onClick={() => setLibraryOpenRequest((current) => current + 1)}
           >
             <History aria-hidden="true" size={16} />
-            <span>历史会话</span>
+            <span>{t("chat.history")}</span>
           </button>
         ) : null}
         {sidepanel && onOpenTasks ? (
-          <SidePanelButton type="button" aria-label="任务" onClick={onOpenTasks}>
+          <SidePanelButton type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
-            任务
+            {t("common.tasks")}
             <span className="wa-r9-menu-count">
-              {runningConversationCount > 0 ? `${runningConversationCount} 运行中` : ""}
+              {runningConversationCount > 0
+                ? t("chat.runningCount", { count: runningConversationCount })
+                : ""}
             </span>
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenClips ? (
-          <SidePanelButton type="button" aria-label="摘录与高亮" onClick={onOpenClips}>
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.clipsAndHighlights")}
+            onClick={onOpenClips}
+          >
             <Bookmark aria-hidden="true" size={16} />
-            摘录与高亮
+            {t("chat.clipsAndHighlights")}
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenPageSource ? (
-          <SidePanelButton type="button" aria-label="页面源码" onClick={onOpenPageSource}>
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.pageSource")}
+            onClick={onOpenPageSource}
+          >
             <Code2 aria-hidden="true" size={16} />
-            页面源码
+            {t("chat.pageSource")}
           </SidePanelButton>
         ) : null}
         {sidepanel && onCaptureRegion ? (
-          <SidePanelButton type="button" aria-label="框选网页截图" onClick={onCaptureRegion}>
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.captureRegionLabel")}
+            onClick={onCaptureRegion}
+          >
             <Camera aria-hidden="true" size={16} />
-            框选截图
+            {t("chat.captureRegion")}
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenInNewTab ? (
           <SidePanelButton
             type="button"
-            aria-label="在新标签页查看完整视图"
+            aria-label={t("chat.wideViewLabel")}
             onClick={onOpenInNewTab}
           >
             <ExternalLink aria-hidden="true" size={16} />
-            宽屏只读视图
+            {t("chat.wideView")}
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenSettings ? (
-          <SidePanelButton type="button" aria-label="设置" onClick={onOpenSettings}>
+          <SidePanelButton type="button" aria-label={t("common.settings")} onClick={onOpenSettings}>
             <Settings aria-hidden="true" size={16} />
-            设置
+            {t("common.settings")}
           </SidePanelButton>
         ) : null}
         {sidepanel && transferLabel && onTransferElsewhere ? (
@@ -1009,7 +1030,7 @@ export function ChatShell({
           <button
             type="button"
             className="wa-header-button"
-            aria-label={docked ? "取消停靠" : "停靠面板"}
+            aria-label={docked ? t("chat.undockPanel") : t("chat.dockPanel")}
             aria-pressed={docked === true}
             onClick={onToggleDocked}
           >
@@ -1019,7 +1040,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-r9-secondary-action"
-          aria-label="导出会话为 Markdown"
+          aria-label={t("chat.exportMarkdown")}
           disabled={messages.length === 0}
           onClick={() =>
             downloadText(
@@ -1034,7 +1055,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-r9-secondary-action"
-          aria-label="导出会话为 JSON"
+          aria-label={t("chat.exportJson")}
           disabled={messages.length === 0}
           onClick={() => void exportConversationPayload()}
         >
@@ -1044,7 +1065,7 @@ export function ChatShell({
           <button
             type="button"
             className="wa-r9-secondary-action"
-            aria-label="导出本会话轨迹"
+            aria-label={t("chat.exportTrajectory")}
             disabled={!activeRunId}
             onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
           >
@@ -1054,7 +1075,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-r9-secondary-action"
-          aria-label="打开文件工作区"
+          aria-label={t("chat.openFileWorkspace")}
           disabled={!activeRunId}
           onClick={() => {
             if (!activeRunId) return;
@@ -1068,7 +1089,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-r9-secondary-action"
-          aria-label="压缩上下文"
+          aria-label={t("chat.compactContext")}
           disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >
@@ -1078,7 +1099,7 @@ export function ChatShell({
           <button
             type="button"
             className="wa-header-button"
-            aria-label="打开设置"
+            aria-label={t("chat.openSettings")}
             onClick={() => {
               setLibraryCloseRequest((current) => current + 1);
               onOpenSettings?.();
@@ -1090,7 +1111,7 @@ export function ChatShell({
         {!sidepanel && !expandedHeader ? dismissPageAction : null}
       </ActionMenu>
       {!sidepanel && expandedHeader && dismissPageAction ? (
-        <ActionMenu label="更多页面操作" triggerRef={pageActionTrigger}>
+        <ActionMenu label={t("chat.morePageActions")} triggerRef={pageActionTrigger}>
           {dismissPageAction}
         </ActionMenu>
       ) : null}
@@ -1098,8 +1119,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label="最小化为迷你条"
-          data-tip="最小化"
+          aria-label={t("chat.minimizeToMini")}
+          data-tip={t("chat.minimize")}
           onClick={onSwitchToMiniHud}
         >
           <svg
@@ -1117,8 +1138,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
-          data-tip={maximized ? "恢复尺寸" : "最大化"}
+          aria-label={maximized ? t("chat.restoreSizeLabel") : t("chat.maximizePanel")}
+          data-tip={maximized ? t("chat.restoreSize") : t("chat.maximize")}
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
@@ -1129,8 +1150,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label={`关闭 ${PRODUCT_NAME}`}
-          data-tip="关闭"
+          aria-label={t("chat.closeProduct", { product: PRODUCT_NAME })}
+          data-tip={t("common.close")}
           onClick={onClose}
         >
           <WebAssistIcon name="x" aria-hidden="true" />
@@ -1141,7 +1162,7 @@ export function ChatShell({
   return (
     <section
       className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${showCompactStarters ? " has-compact-starters" : ""}`}
-      aria-label={`${PRODUCT_NAME} 对话`}
+      aria-label={t("chat.dialogLabel", { product: PRODUCT_NAME })}
       tabIndex={-1}
       style={{ outline: "none" }}
       {...attachmentDrop.handlers}
@@ -1181,7 +1202,7 @@ export function ChatShell({
         <button
           type="button"
           className="wa-sheet-handle"
-          aria-label="拖动调整面板高度"
+          aria-label={t("chat.dragSheetHandle")}
           onPointerDown={onSheetDrag}
         />
       ) : null}
@@ -1211,8 +1232,8 @@ export function ChatShell({
             {sidepanel ? (
               <button
                 type="button"
-                aria-label="会话标题：打开历史与重命名"
-                data-tip="打开历史"
+                aria-label={t("chat.titleOpenHistory")}
+                data-tip={t("chat.openHistoryShort")}
                 onClick={(event) => openSidePanelHistory(event.currentTarget)}
               >
                 <span className="wa-chat-title-text">{displayTitle}</span>
@@ -1229,24 +1250,24 @@ export function ChatShell({
             >
               <i aria-hidden="true" />
               {extensionPaused
-                ? "已暂停"
+                ? t("chat.paused")
                 : providerNotConfigured
-                  ? "未连接模型"
+                  ? t("chat.unconfigured")
                   : awaitingApproval
-                    ? "等待授权"
+                    ? t("chat.waitingApproval")
                     : recoveryPending
-                      ? "待恢复"
+                      ? t("chat.recoveryPending")
                       : active.includes(status)
-                        ? "运行中"
-                        : "就绪"}
+                        ? t("chat.running")
+                        : t("chat.ready")}
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"
-                  aria-label={`恢复 ${PRODUCT_NAME}`}
+                  aria-label={t("chat.resumeProduct", { product: PRODUCT_NAME })}
                   className="wa-r9-resume"
                   onClick={onResumeExtension}
                 >
-                  恢复
+                  {t("chat.resume")}
                 </SidePanelButton>
               ) : null}
             </span>
@@ -1268,13 +1289,15 @@ export function ChatShell({
 
       {selectionText ? (
         <div className="wa-selection-context-bar" role="status">
-          <span className="wa-selection-context-text">已选中：{selectionText}</span>
+          <span className="wa-selection-context-text">
+            {t("chat.selectedContext", { text: selectionText })}
+          </span>
           {onClearSelection ? (
             <button
               type="button"
               className="wa-selection-context-clear"
-              data-tip="清除选中上下文"
-              aria-label="清除选中上下文"
+              data-tip={t("chat.clearSelectionContext")}
+              aria-label={t("chat.clearSelectionContext")}
               onClick={onClearSelection}
             >
               <WebAssistIcon name="x" aria-hidden="true" />
@@ -1338,16 +1361,16 @@ export function ChatShell({
       {recoveryPending ? (
         <div className="wa-recovery-prompt" role="alert">
           <div>
-            <strong>检测到未完成任务</strong>
-            <span>上次运行已中断，可以从持久检查点继续。</span>
+            <strong>{t("chat.recoveryTitle")}</strong>
+            <span>{t("chat.recoveryDesc")}</span>
           </div>
           <div className="wa-recovery-actions">
             <button type="button" onClick={() => onResolveRecovery?.("discard")}>
-              放弃任务
+              {t("chat.recoveryDiscard")}
             </button>
             {recoveryCanResume ? (
               <button type="button" onClick={() => onResolveRecovery?.("resume")}>
-                继续任务
+                {t("chat.recoveryResume")}
               </button>
             ) : null}
           </div>
@@ -1364,24 +1387,24 @@ export function ChatShell({
       ) : null}
 
       {usage && usageLimits ? (
-        <div className="wa-usage-summary" role="status" aria-label="Agent 用量">
-          <span title="当前任务的模型请求轮次；继续执行和压缩不重置">
-            本次轮次{" "}
+        <div className="wa-usage-summary" role="status" aria-label={t("chat.usageLabel")}>
+          <span title={t("chat.usageTurnsTitle")}>
+            {t("chat.usageTurns")}{" "}
             {usage.taskUsage
               ? `${usage.taskUsage.turnsComplete ? "" : "≥"}${usage.taskUsage.turns}`
               : usage.hasTask
                 ? "—"
                 : "0"}
           </span>
-          <span title="当前模型上下文；~表示本地估算">
-            上下文{" "}
+          <span title={t("chat.usageContextTitle")}>
+            {t("chat.usageContext")}{" "}
             {usage.context?.tokens == null
               ? "—"
               : `${usage.context.estimated ? "~" : ""}${formatUsageTokens(usage.context.tokens)}`}
             /{formatUsageTokens(usage.context?.contextWindow ?? usageLimits.contextWindow)}
           </span>
-          <span title="当前任务主模型请求的已报告用量；≥表示不完整，—表示尚无数据">
-            本次用量{" "}
+          <span title={t("chat.usageTokensTitle")}>
+            {t("chat.usageTokens")}{" "}
             {usage.taskUsage
               ? usage.taskUsage.hasUsage ||
                 (usage.taskUsage.tokensComplete && !usage.taskUsage.pending)
@@ -1392,19 +1415,23 @@ export function ChatShell({
                 : "0 tok"}
           </span>
           {usage.taskUsage?.lastLatencyMs == null ? null : (
-            <span>上轮 {formatUsageLatency(usage.taskUsage.lastLatencyMs)}</span>
+            <span>
+              {t("chat.usageLastLatency", {
+                latency: formatUsageLatency(usage.taskUsage.lastLatencyMs),
+              })}
+            </span>
           )}
           <details className="wa-stats-details">
-            <summary>详情</summary>
+            <summary>{t("chat.usageDetails")}</summary>
             <div>
-              会话历史累计（已记录）：{usage.turns} 轮 · {formatUsageTokens(usage.totalTokens)} tok
+              {t("chat.usageCumulative", {
+                turns: usage.turns,
+                tokens: formatUsageTokens(usage.totalTokens),
+              })}
             </div>
-            <div>
-              本次用量统计主模型请求，不含摘要、命名和子 Agent。~ 为上下文估算；≥ 为已知用量下限；—
-              为暂无数据。
-            </div>
+            <div>{t("chat.usageFootnote")}</div>
             {usage.hasTask && !usage.taskUsage?.turnsComplete ? (
-              <div>旧记录缺少本任务的完整统计，仅显示更新后记录的数据。</div>
+              <div>{t("chat.usageLegacyNotice")}</div>
             ) : null}
           </details>
         </div>
@@ -1428,7 +1455,7 @@ export function ChatShell({
               void fallbackStop.confirm().catch((cause: unknown) =>
                 pushChatToast({
                   kind: "error",
-                  title: cause instanceof Error ? cause.message : "无法停止任务",
+                  title: cause instanceof Error ? cause.message : t("chat.stopError"),
                 }),
               )
             }
@@ -1461,10 +1488,14 @@ export function ChatShell({
               onReorder={onReorderQueue}
             />
             {pendingSteers.length > 0 && active.includes(status) ? (
-              <div className="wa-pending-steer-tray" role="status" aria-label="待生效插话">
+              <div
+                className="wa-pending-steer-tray"
+                role="status"
+                aria-label={t("chat.pendingSteerLabel")}
+              >
                 <div className="wa-pending-steer-head">
                   <Zap aria-hidden="true" size={12} />
-                  <span>已插话 · 下一步生效</span>
+                  <span>{t("chat.pendingSteerHeading")}</span>
                 </div>
                 <ul className="wa-pending-steer-list">
                   {pendingSteers.map((item) => (
@@ -1475,9 +1506,13 @@ export function ChatShell({
             ) : null}
           </div>
           {editorTransferring ? (
-            <div className="wa-editor-transfer-status" role="status" aria-label="正在切换输入位置">
+            <div
+              className="wa-editor-transfer-status"
+              role="status"
+              aria-label={t("chat.transferringLabel")}
+            >
               <LoaderCircle size={14} aria-hidden="true" />
-              <span>正在切换输入位置，当前草稿已锁定等待确认…</span>
+              <span>{t("chat.transferringNotice")}</span>
             </div>
           ) : null}
           <div
@@ -1558,7 +1593,7 @@ export function ChatShell({
                     "text/html;charset=utf-8",
                   );
                 }
-                pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
+                pushChatToast({ kind: "success", title: t("chat.exportSuccess", { format }) });
               }}
             />
           </div>

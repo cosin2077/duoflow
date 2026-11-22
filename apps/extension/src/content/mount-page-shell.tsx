@@ -4,6 +4,7 @@ import { PageOverlayApp } from "../app/PageOverlayApp";
 import { LifecycleHookToolApprovalOverlay } from "../features/agent/LifecycleHookToolApprovalOverlay";
 import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/lifecycle-hook-tool-approval-client";
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
+import { ChromeI18nProvider } from "../platform/i18n/I18nContext";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { UiRootProvider } from "../platform/ui/ui-root";
 import { applyPageShellMountTypography } from "./page-shell-anchor";
@@ -20,9 +21,13 @@ export function mountPageShell(
   const appRoot = createRoot(container);
   appRoot.render(
     createElement(
-      UiRootProvider,
-      { container },
-      createElement(PageOverlayApp, operationPointerSource ? { operationPointerSource } : {}),
+      ChromeI18nProvider,
+      null,
+      createElement(
+        UiRootProvider,
+        { container },
+        createElement(PageOverlayApp, operationPointerSource ? { operationPointerSource } : {}),
+      ),
     ),
   );
 
