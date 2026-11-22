@@ -4,7 +4,7 @@
 
 ## 工程与性能收敛
 
-- [ ] **样式 token 收敛**：`scripts/check-style-tokens.mjs` 的字号 / 圆角 / 阴影 / 间距阈值（当前 `MAX_RAW_FONT_SIZES = 12`、`MAX_RAW_RADII = 22`、`MAX_RAW_SHADOWS = 19`、spacing 46.9%）仅为防恶化基线，后续逐步收敛至 `--wa-*` 设计 token 并收紧门禁阈值。
+- [ ] **样式 token 进一步收敛（阴影与非标圆角）**：`scripts/check-style-tokens.mjs` 字号（≤6）、圆角（≤14）、间距（≥58%）已收紧；剩余 19 个原始 `box-shadow` 与少量非标圆角可在后续视觉统一时继续收敛。
 
 ## 验收与质量补齐
 

@@ -78,7 +78,7 @@
   justify-content: space-between;
   gap: var(--wa-sm);
   min-width: 0;
-  padding: 8px var(--wa-lg) 5px;
+  padding: var(--wa-sm) var(--wa-lg) 5px;
 }
 .wa-settings-sidepanel .wa-set-topbar-spacer {
   min-width: 0;
@@ -87,7 +87,7 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-back-workbench {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wa-xs);
   min-width: 0;
   min-height: 24px;
   padding: 0;
@@ -111,7 +111,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--wa-sm);
-  padding: 0 var(--wa-lg) 8px;
+  padding: 0 var(--wa-lg) var(--wa-sm);
   min-width: 0;
 }
 .wa-settings-sidepanel .wa-set-heading-row h1 {
@@ -190,7 +190,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--wa-xs);
   flex: none;
   min-width: 0;
   min-height: 24px;
@@ -241,7 +241,7 @@
   min-width: max-content;
   height: 28px;
   min-height: 28px;
-  padding: 0 6px;
+  padding: 0 var(--wa-space-6);
   margin: 0;
   border: 1px solid transparent;
   border-radius: calc(var(--wa-radius-lg) - 3px);
@@ -434,7 +434,7 @@
   [data-settings-section="quick-chat"]
   .wa-set-field:has(.wa-custom-select) {
   grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-  column-gap: 10px;
+  column-gap: var(--wa-space-10);
 }
 .wa-settings-view.wa-settings-sidepanel
   [data-settings-section="quick-chat"]
@@ -449,7 +449,7 @@
     [data-settings-section="quick-chat"]
     .wa-set-field:has(.wa-custom-select) {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 6px;
+    row-gap: var(--wa-space-6);
   }
   .wa-settings-view.wa-settings-sidepanel
     [data-settings-section="quick-chat"]
@@ -465,7 +465,7 @@
   .wa-set-body
   .wa-set-field:has(> .wa-sidepanel-execution-mode) {
   grid-template-columns: minmax(0, 1fr);
-  row-gap: 8px;
+  row-gap: var(--wa-sm);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-field-head > label {
   font-size: var(--wa-font-sm);

@@ -25,7 +25,7 @@
 
 mark[data-web-assist-highlight] {
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--wa-radius-underline);
   box-decoration-break: clone;
 }
 

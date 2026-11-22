@@ -104,7 +104,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border-radius: var(--wa-radius-round);
   background: var(--wa-warning-ink, #b45309);
 }
 .wa-target-run-indicator.is-spinning {
@@ -281,7 +281,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-pending-steer-tray {
   margin: 0 var(--wa-md) var(--wa-xs);
-  padding: 6px 10px;
+  padding: var(--wa-space-6) var(--wa-space-10);
   border: 1px solid color-mix(in srgb, var(--wa-accent) 24%, transparent);
   border-radius: var(--wa-radius-field);
   background: var(--wa-accent-soft);
@@ -297,7 +297,7 @@
   line-height: 1.4;
 }
 .wa-chat-shell.is-sidepanel .wa-pending-steer-list {
-  margin: 4px 0 0;
+  margin: var(--wa-xs) 0 0;
   padding: 0;
   list-style: none;
   display: grid;
@@ -323,7 +323,7 @@
   color: var(--wa-ink-faint);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-  gap: 6px;
+  gap: var(--wa-space-6);
   flex-wrap: nowrap;
   min-height: var(--wa-size-send);
   margin-left: 0;
@@ -623,8 +623,8 @@
 }
 .wa-chat-shell.is-sidepanel .wa-execution-trace.is-inline .wa-execution-trace-body {
   margin: var(--wa-xs) 0 var(--wa-sm);
-  padding: 6px 8px;
-  gap: 6px;
+  padding: var(--wa-space-6) var(--wa-sm);
+  gap: var(--wa-space-6);
   background: var(--wa-paper-muted);
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-md);
@@ -643,7 +643,7 @@
   font-weight: 500;
 }
 .wa-execution-trace-step.is-reasoning .wa-execution-trace-detail {
-  padding: 2px 8px 6px 32px;
+  padding: 2px var(--wa-sm) var(--wa-space-6) var(--wa-2xl);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
   line-height: 1.65;
@@ -660,7 +660,7 @@
 .wa-execution-trace-step.is-tool .wa-execution-trace-name {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px var(--wa-space-6);
   border-radius: var(--wa-radius-xs);
   background: var(--wa-fill);
   color: var(--wa-ink);
@@ -677,8 +677,8 @@
 .wa-execution-trace-step.is-tool .wa-execution-trace-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 8px 0 4px;
+  gap: var(--wa-space-6);
+  margin: var(--wa-sm) 0 var(--wa-xs);
   line-height: 1.4;
 }
 .wa-execution-trace-step.is-tool .wa-execution-trace-label:first-child {
@@ -751,7 +751,7 @@
   margin: 0;
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--wa-warning-ink-strong) 22%, var(--wa-line));
-  border-radius: 14px;
+  border-radius: var(--wa-panel-radius);
   background: var(--wa-paper-raised);
   color: var(--wa-ink);
   box-shadow: 0 2px 10px color-mix(in srgb, var(--wa-ink) 5%, transparent);
@@ -781,7 +781,7 @@
 .wa-approval-title > svg {
   flex: none;
   padding: var(--wa-xs);
-  border-radius: 7px;
+  border-radius: var(--wa-radius-segment);
   background: color-mix(in srgb, var(--wa-warning) 75%, transparent);
   color: var(--wa-warning-ink-strong);
 }
@@ -792,16 +792,16 @@
 .wa-approval-badge {
   flex: none;
   padding: 2px var(--wa-sm);
-  border-radius: 999px;
+  border-radius: var(--wa-radius-pill);
   background: var(--wa-warning);
   color: var(--wa-warning-ink-strong);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   font-weight: 600;
   white-space: nowrap;
 }
 .wa-chat-shell.is-sidepanel .wa-approval-action {
   display: block;
-  font-size: 14px;
+  font-size: var(--wa-font-md);
   font-weight: 650;
   line-height: 1.4;
   color: var(--wa-ink);
@@ -814,7 +814,7 @@
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper-muted);
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   font-weight: 500;
 }
 .wa-chat-shell.is-sidepanel .wa-approval-target {
@@ -859,7 +859,7 @@
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-error,
 .wa-approval-error {
   margin: 0;
-  padding: var(--wa-sm) 10px;
+  padding: var(--wa-sm) var(--wa-space-10);
   border: 1px solid color-mix(in srgb, var(--wa-error) 22%, var(--wa-line));
   border-radius: var(--wa-radius-md);
   background: color-mix(in srgb, var(--wa-error) 5%, var(--wa-paper-raised));
@@ -879,7 +879,7 @@
   min-height: 32px;
   padding: 0 14px;
   border: 1px solid var(--wa-line);
-  border-radius: 8px;
+  border-radius: var(--wa-radius-md);
   color: var(--wa-ink);
   background: var(--wa-paper);
   font-size: var(--wa-font-xs);
@@ -1016,7 +1016,7 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-tools {
-  padding: 4px var(--wa-md) 0;
+  padding: var(--wa-xs) var(--wa-md) 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-search {
   height: 36px;
@@ -1103,7 +1103,7 @@
 .wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-menu)
   > .wa-r1-compact-history
   + button {
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
   border-top: 1px solid var(--wa-line);
   border-radius: 0;
 }
@@ -1179,9 +1179,9 @@
   color: var(--wa-ink-soft);
 }
 .wa-chat-shell .wa-conversation-empty-state .wa-r9-empty-hint {
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
   color: var(--wa-ink-soft);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
 }
 .wa-page-root .wa-composer-actions {
   gap: calc(var(--wa-xs) / 2);
@@ -1250,7 +1250,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding-inline: 4px;
+  padding-inline: var(--wa-xs);
   border-radius: var(--wa-radius-sm);
   white-space: nowrap;
 }
@@ -1414,7 +1414,7 @@
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--wa-space-10);
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-chat-mark {
   margin-right: 0;
@@ -1441,9 +1441,9 @@
   letter-spacing: -0.025em;
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-empty-hint {
-  margin-top: 8px;
+  margin-top: var(--wa-sm);
   color: var(--wa-ink-soft);
-  font-size: 15px;
+  font-size: var(--wa-font-title);
   line-height: 1.6;
 }
 .wa-page-panel
@@ -1452,7 +1452,7 @@
   > .wa-r9-template-heading {
   margin: 44px 0 14px;
   color: var(--wa-ink);
-  font-size: 14px;
+  font-size: var(--wa-font-md);
   font-weight: 600;
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-heading button {
@@ -1461,7 +1461,7 @@
   justify-content: center;
   gap: 5px;
   color: var(--wa-accent);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 .wa-page-panel
@@ -1476,7 +1476,7 @@
   min-height: 80px;
   align-items: center;
   gap: 14px;
-  padding: 14px 16px;
+  padding: 14px var(--wa-lg);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-lg);
   background: var(--wa-paper-raised);
@@ -1497,12 +1497,12 @@
   background: var(--wa-accent-soft);
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button b {
-  font-size: 15px;
+  font-size: var(--wa-font-title);
   font-weight: 600;
   line-height: 1.5;
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button i {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   line-height: 1.5;
 }
 @container (min-width: 700px) {
@@ -1516,7 +1516,7 @@
     .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
     .wa-chat-header {
     min-height: 60px;
-    padding-inline: 16px;
+    padding-inline: var(--wa-lg);
   }
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-chat-mark,
   .wa-page-panel
@@ -1530,7 +1530,7 @@
     .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
     .wa-chat-header
     h1 {
-    font-size: 16px;
+    font-size: var(--wa-font-lg);
   }
 }
 @container (min-width: 520px) and (max-width: 699px) {
@@ -1554,7 +1554,7 @@
   }
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
     min-height: 66px;
-    padding: 10px 12px;
+    padding: var(--wa-space-10) var(--wa-md);
   }
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-composer {
     padding-left: env(safe-area-inset-left, 0px);
@@ -1564,13 +1564,13 @@
 @container (max-width: 520px) {
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
     min-height: 54px;
-    gap: 10px;
-    padding-block: 8px;
+    gap: var(--wa-space-10);
+    padding-block: var(--wa-sm);
   }
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button > svg {
     width: 34px;
     height: 34px;
-    padding: 8px;
+    padding: var(--wa-sm);
   }
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button i {
     display: none;
@@ -1579,7 +1579,7 @@
 @media (max-height: 620px) {
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
     justify-content: flex-start;
-    padding-block: 16px 24px;
+    padding-block: var(--wa-lg) var(--wa-xl);
   }
   .wa-page-panel
     .wa-chat-shell:not(.is-sidepanel)
@@ -1601,20 +1601,20 @@
       .wa-conversation-empty-state
       > .wa-r9-template-list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--wa-sm);
     }
     .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
       min-height: 48px;
-      gap: 6px;
-      padding: 6px 8px;
+      gap: var(--wa-space-6);
+      padding: var(--wa-space-6) var(--wa-sm);
     }
     .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button > svg {
       width: 28px;
       height: 28px;
-      padding: 6px;
+      padding: var(--wa-space-6);
     }
     .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button b {
-      font-size: 12px;
+      font-size: var(--wa-font-xs);
       line-height: 1.3;
     }
   }
@@ -1647,7 +1647,7 @@
     0 0 0 2px rgb(81 119 204 / 0.08);
 }
 .wa-chat-shell .wa-composer .wa-composer-toolbar {
-  gap: 8px;
+  gap: var(--wa-sm);
 }
 /* One pill surface for the composer's secondary controls, in idle and while a run is active.
    Scoping this to `:not(.is-active)` made every attachment and permission pill lose its surface
@@ -1675,9 +1675,9 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  font-size: 12px;
+  gap: var(--wa-space-6);
+  padding: 0 var(--wa-space-10);
+  font-size: var(--wa-font-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1704,7 +1704,7 @@
   height: 34px;
   min-height: 34px;
   gap: 5px;
-  padding-inline: 10px;
+  padding-inline: var(--wa-space-10);
 }
 .wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-permission-label,
 .wa-root.wa-page-root .wa-chat-shell .wa-composer .wa-composer-card .wa-r9-chevron {
@@ -1778,7 +1778,7 @@
     .wa-chat-shell.has-compact-starters .wa-compact-starters {
       display: flex;
       min-width: 0;
-      gap: 8px;
+      gap: var(--wa-sm);
       overflow-x: auto;
       overflow-y: hidden;
       overscroll-behavior-inline: contain;
@@ -1793,10 +1793,10 @@
       min-height: 34px;
       flex: none;
       align-items: center;
-      gap: 6px;
+      gap: var(--wa-space-6);
       border: 1px solid var(--wa-line);
-      border-radius: 999px;
-      padding: 0 12px;
+      border-radius: var(--wa-radius-pill);
+      padding: 0 var(--wa-md);
       color: var(--wa-ink);
       background: var(--wa-paper-raised);
       font: 500 12px / 1 var(--wa-font-body);
@@ -1813,12 +1813,12 @@
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state {
       min-height: 100%;
-      gap: 4px;
-      padding-block: 12px;
+      gap: var(--wa-xs);
+      padding-block: var(--wa-md);
     }
     .wa-chat-shell.is-sidepanel.has-compact-starters .wa-conversation-empty-state {
       justify-content: flex-end;
-      padding-bottom: 8px;
+      padding-bottom: var(--wa-sm);
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-title,
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-empty-hint,
@@ -1833,12 +1833,12 @@
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-hint-compact {
       display: block;
       color: var(--wa-ink-soft);
-      font-size: 12px;
+      font-size: var(--wa-font-xs);
       line-height: 1.4;
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-heading {
       justify-content: flex-end;
-      margin: 4px 0 0;
+      margin: var(--wa-xs) 0 0;
     }
   }
 }
@@ -1851,17 +1851,17 @@
       display: none;
     }
     .wa-chat-shell .wa-chat-composer-slot {
-      padding-bottom: 4px;
+      padding-bottom: var(--wa-xs);
     }
     .wa-chat-shell .wa-composer-card {
-      padding-top: 10px;
+      padding-top: var(--wa-space-10);
       padding-bottom: 7px;
     }
     .wa-chat-shell .wa-composer-card textarea {
       min-height: 32px;
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state {
-      padding-block: 4px;
+      padding-block: var(--wa-xs);
     }
   }
 }
@@ -1887,7 +1887,7 @@
   max-width: 860px;
   width: 100%;
   margin: 0 auto;
-  padding: 12px 24px 6px;
+  padding: var(--wa-md) var(--wa-xl) var(--wa-space-6);
   border-bottom: 0;
   min-height: 0;
 }
@@ -1910,8 +1910,8 @@
   display: inline-flex;
   align-items: center;
   height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
+  padding: 0 var(--wa-sm);
+  border-radius: var(--wa-radius-pill);
   background: var(--wa-paper-muted);
   border: 1px solid var(--wa-line-subtle);
   color: var(--wa-ink-soft);
@@ -1936,7 +1936,7 @@
   -webkit-appearance: none;
   height: 30px;
   max-width: 220px;
-  padding: 0 28px 0 10px;
+  padding: 0 28px 0 var(--wa-space-10);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper-muted);
@@ -1971,7 +1971,7 @@
   justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 var(--wa-space-10);
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-sm);
   background: transparent;
@@ -2002,7 +2002,7 @@
   max-width: 860px;
   width: 100%;
   margin: 0 auto;
-  padding: 0 24px 10px;
+  padding: 0 var(--wa-xl) var(--wa-space-10);
   font-size: var(--wa-font-xs);
   line-height: 1.5;
   color: var(--wa-ink-faint);
@@ -2016,5 +2016,5 @@
   max-width: 860px;
   width: 100%;
   margin: 0 auto;
-  padding: 12px 24px 40px;
+  padding: var(--wa-md) var(--wa-xl) 40px;
 }
