@@ -2030,8 +2030,9 @@ export class AgentWorkflow {
         "INVALID_MESSAGE",
         "模型名不能为空、不能包含控制字符，最多200个字符；恢复默认请用 /model --clear",
       );
-    const snapshot = await this.requireSnapshot(runId);
-    return this.conversationLease.run(snapshot.conversation.id, async () => {
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "Run not found");
+    return this.conversationLease.run(run.conversationId, async () => {
       const current = await this.requireSnapshot(runId);
       const conversation = ConversationSchema.parse({
         ...current.conversation,
@@ -2039,9 +2040,17 @@ export class AgentWorkflow {
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
-      await this.conversations.save(conversation, current.messages, {
-        expectedRevision: current.conversation.revision,
-      });
+      await this.options.database.transaction(
+        "rw",
+        this.options.database.conversations,
+        async () => {
+          const stored = await this.options.database.conversations.get(conversation.id);
+          if (!stored || stored.revision !== current.conversation.revision) {
+            throw domainError("STALE_TARGET", "会话状态已更新，请重试");
+          }
+          await this.options.database.conversations.put(conversation);
+        },
+      );
       return { ...current, conversation };
     });
   }
