@@ -1,4 +1,5 @@
 import type { SettingsSnapshot } from "@web-assist/contracts";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { AboutView } from "./AboutView";
 import { findActiveProvider } from "./model";
 import { SettingsGroup, SettingsRow } from "./SettingsDesign";
@@ -26,27 +27,36 @@ export function SettingsOverview({
   runtimeLabel: string;
   onNavigate(category: string): void;
 }) {
+  const { t } = useI18n();
   const provider = findActiveProvider(settings);
   const protocol =
     provider?.kind === "anthropic"
       ? "Anthropic"
       : provider?.kind === "gemini"
         ? "Gemini"
-        : "OpenAI 兼容";
+        : t("settings.protocol.openaiCompatible");
   return (
     <div className="wa-set-page" data-settings-section="status">
-      <SettingsGroup title="配置状态" id="configuration-status-title">
+      <SettingsGroup title={t("settings.status.title")} id="configuration-status-title">
         <SettingsRow
-          title="模型"
-          description={!loaded ? "读取中…" : provider ? `已配置 · ${protocol}` : "未配置"}
+          title={t("settings.status.model")}
+          description={
+            !loaded
+              ? t("common.loading")
+              : provider
+                ? `${t("settings.field.configured")} · ${protocol}`
+                : t("settings.field.notConfigured")
+          }
           success={Boolean(provider)}
           onClick={() => onNavigate("model")}
         >
-          <span className="wa-set-row-value">{provider?.model ?? "未配置"}</span>
+          <span className="wa-set-row-value">
+            {provider?.model ?? t("settings.field.notConfigured")}
+          </span>
         </SettingsRow>
         <SettingsRow
-          title="服务"
-          description="HTTP Server 或 Native Companion"
+          title={t("settings.status.service")}
+          description="HTTP Server / Native Companion"
           onClick={() => onNavigate("services")}
         >
           <span className="wa-set-row-value">
@@ -54,38 +64,49 @@ export function SettingsOverview({
               ? "HTTP Server"
               : settings.permissions.companion.enabled
                 ? "Native Companion"
-                : "可选"}
+                : t("settings.overview.optional")}
           </span>
         </SettingsRow>
         <SettingsRow
           title="Google Drive"
-          description="需连接托管授权 Server"
+          description={t("settings.status.driveNeedServer")}
           onClick={() => onNavigate("services")}
         >
           <span className="wa-set-row-value">
-            {settings.services.drive.clientId ? "已配置" : "未配置"}
+            {settings.services.drive.clientId
+              ? t("settings.field.configured")
+              : t("settings.field.notConfigured")}
           </span>
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title="快捷键">
-        <SettingsRow title="打开 / 关闭面板" onClick={() => onNavigate("interaction")}>
+      <SettingsGroup title={t("settings.overview.shortcuts")}>
+        <SettingsRow
+          title={t("settings.overview.togglePanel")}
+          onClick={() => onNavigate("interaction")}
+        >
           <Keys value={settings.shortcuts.panel} />
         </SettingsRow>
-        <SettingsRow title="选区截图" onClick={() => onNavigate("interaction")}>
+        <SettingsRow
+          title={t("settings.shortcuts.screenshotSuffix")}
+          onClick={() => onNavigate("interaction")}
+        >
           <Keys value={settings.shortcuts.screenshot} />
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title="执行">
-        <SettingsRow title="工具执行模式" onClick={() => onNavigate("agent")}>
+      <SettingsGroup title={t("settings.overview.execution")}>
+        <SettingsRow title={t("settings.permissions.execMode")} onClick={() => onNavigate("agent")}>
           <span className="wa-set-row-value">
             {settings.agent.executionMode === "guarded"
-              ? "按需确认"
+              ? t("permission.guarded")
               : settings.agent.executionMode === "read_only"
-                ? "只读"
-                : "自动执行"}
+                ? t("permission.readOnly")
+                : t("permission.autonomous")}
           </span>
         </SettingsRow>
-        <SettingsRow title="定时任务" onClick={() => onNavigate("tasks")}>
+        <SettingsRow
+          title={t("settings.overview.scheduledTasks")}
+          onClick={() => onNavigate("tasks")}
+        >
           <span className="wa-set-row-value">{runtimeLabel}</span>
         </SettingsRow>
       </SettingsGroup>

@@ -5,6 +5,7 @@ import type {
   PermissionSettings,
 } from "@web-assist/contracts";
 import { useId } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import type { PermissionAvailability, PermissionName } from "./permission-state";
 import {
@@ -16,13 +17,6 @@ import {
 } from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
 import safetyStyles from "./settings-safety-reference.css?inline";
-
-/**
- * 安全边界的既有事实说明。这里只复述产品现有行为（Chrome 注入范围 + 无域名白名单能力），
- * 不参与任何授权计算，也不新增审批行为。
- */
-const SAFETY_SCOPE_NOTE =
-  "当前没有域名白名单/黑名单的持久化与执行能力，因此这里不提供域名规则。页面自动化仍只在 Chrome 允许注入的 http/https 页面内运行；chrome://、扩展商店与其它扩展页不会被注入。";
 
 /** 矩阵卡内的次级小节标题（纯视觉分组，无 ARIA 语义负担）。 */
 function SafetySubgroupTitle({ children }: { children: string }) {
@@ -48,6 +42,7 @@ export function PermissionSwitch({
   showLabel?: boolean;
   onChange(enabled: boolean): void;
 }) {
+  const { locale, t } = useI18n();
   const sidepanel = useSettingsDesign();
   if (sidepanel)
     return (
@@ -70,7 +65,11 @@ export function PermissionSwitch({
           <small>{availability.reason}</small>
         ) : null}
         {permission.acknowledgedAt !== undefined ? (
-          <small>已确认于 {new Date(permission.acknowledgedAt).toLocaleString("zh-CN")}</small>
+          <small>
+            {t("settings.permissions.acknowledgedAt", {
+              time: new Date(permission.acknowledgedAt).toLocaleString(locale),
+            })}
+          </small>
         ) : null}
       </span>
       <input
@@ -175,14 +174,13 @@ export function PermissionsView({
   onPermissionChange(name: PermissionName, enabled: boolean): void;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const modeDescriptionId = useId();
   const changeExecutionMode = (executionMode: AgentBehaviorSettings["executionMode"]) => {
     if (
       executionMode === "autonomous" &&
-      !window.confirm(
-        "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
-      )
+      !window.confirm(t("settings.permissions.autonomousConfirm"))
     ) {
       return;
     }
@@ -193,35 +191,38 @@ export function PermissionsView({
       className="wa-settings-section"
       aria-labelledby="capabilities-title"
       data-settings-section="capabilities"
-      title="能力开关"
+      title={t("settings.permissions.title")}
       groupedChildren={sidepanel}
       heading={
         <header className={`wa-section-heading${sidepanel ? "" : " wa-sr-only"}`}>
           <WebAssistIcon name="puzzle" aria-hidden="true" />
-          <h2 id="capabilities-title">能力开关</h2>
+          <h2 id="capabilities-title">{t("settings.permissions.title")}</h2>
         </header>
       }
     >
       <div className="wa-capability-list wa-safety-stack">
-        <section className="wa-capability-subgroup" aria-label="执行与权限">
+        <section
+          className="wa-capability-subgroup"
+          aria-label={t("settings.permissions.execAndPerms")}
+        >
           <div className="wa-capability-group-title wa-safety-card-head">
-            <span>执行与权限</span>
+            <span>{t("settings.permissions.execAndPerms")}</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             {sidepanel ? (
               <SettingsField
-                label="工具执行模式"
+                label={t("settings.permissions.execMode")}
                 id="wa-permissionsview-1"
-                help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
+                help={t("settings.permissions.execModeHelp")}
               >
                 <div className="wa-sidepanel-execution-mode">
                   <fieldset id="wa-permissionsview-1" className="wa-sidepanel-execution-segments">
-                    <legend className="wa-sr-only">工具执行模式</legend>
+                    <legend className="wa-sr-only">{t("settings.permissions.execMode")}</legend>
                     {(
                       [
-                        ["read_only", "只读"],
-                        ["guarded", "按需确认"],
-                        ["autonomous", "自动执行"],
+                        ["read_only", t("permission.readOnly")],
+                        ["guarded", t("permission.guarded")],
+                        ["autonomous", t("permission.autonomous")],
                       ] as const
                     ).map(([value, label]) => (
                       <button
@@ -236,34 +237,39 @@ export function PermissionsView({
                   </fieldset>
                   <p className="wa-sidepanel-execution-help">
                     {agent.executionMode === "read_only" ? (
-                      "仅读取页面并回答，不执行页面写入或代码工具。"
+                      t("settings.permissions.readOnlyDesc")
                     ) : agent.executionMode === "guarded" ? (
                       <>
-                        <span className="wa-sidepanel-execution-recommendation">推荐</span>
-                        只读操作直接执行；提交、持久化写入和代码工具先确认。
+                        <span className="wa-sidepanel-execution-recommendation">
+                          {t("settings.permissions.recommended")}
+                        </span>
+                        {t("settings.permissions.guardedDesc")}
                       </>
                     ) : (
-                      "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。"
+                      t("settings.permissions.autonomousDesc")
                     )}
                   </p>
                 </div>
               </SettingsField>
             ) : (
-              <fieldset className="wa-execution-presets" aria-label="工具执行模式">
-                <legend>全局执行模式</legend>
+              <fieldset
+                className="wa-execution-presets"
+                aria-label={t("settings.permissions.execMode")}
+              >
+                <legend>{t("settings.permissions.globalExecMode")}</legend>
                 <div className="wa-execution-preset-grid">
                   {(
                     [
-                      ["read_only", "只读", "只读取页面并回答，不执行页面写入或代码工具。"],
                       [
-                        "guarded",
-                        "按需确认",
-                        "只读操作直接执行；提交、持久化写入和代码工具先确认。",
+                        "read_only",
+                        t("permission.readOnly"),
+                        t("settings.permissions.readOnlyDesc"),
                       ],
+                      ["guarded", t("permission.guarded"), t("settings.permissions.guardedDesc")],
                       [
                         "autonomous",
-                        "自动执行",
-                        "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。",
+                        t("permission.autonomous"),
+                        t("settings.permissions.autonomousDesc"),
                       ],
                     ] as const
                   ).map(([value, title, description]) => (
@@ -276,7 +282,9 @@ export function PermissionsView({
                       onClick={() => changeExecutionMode(value)}
                     >
                       <strong>{title}</strong>
-                      {value === "guarded" ? <small>推荐</small> : null}
+                      {value === "guarded" ? (
+                        <small>{t("settings.permissions.recommended")}</small>
+                      ) : null}
                       <span id={`${modeDescriptionId}-${value}`}>{description}</span>
                     </button>
                   ))}
@@ -285,43 +293,40 @@ export function PermissionsView({
             )}
             <CapabilityRow
               id="wa-full-access"
-              label="完全访问权限"
-              description="允许主 Agent 自动执行页面提交、持久化写入、代码工具及 Server 文件/命令等高风险操作；仍受硬性安全规则限制。"
-              riskNote="仅在本会话跟随全局且全局非只读时生效；会话单独选择自动执行不会启用此权限。"
+              label={t("settings.permissions.fullAccess")}
+              description={t("settings.permissions.fullAccessDesc")}
+              riskNote={t("settings.permissions.fullAccessRisk")}
               checked={agent.fullAccessEnabled}
               risk
               onChange={(fullAccessEnabled) => {
                 if (
                   fullAccessEnabled &&
-                  !window.confirm(
-                    "完全访问权限会让主 Agent 自动执行高风险操作，包括页面提交、持久化写入、代码工具、Server 文件与命令。确认启用？",
-                  )
+                  !window.confirm(t("settings.permissions.fullAccessConfirm"))
                 ) {
                   return;
                 }
                 onAgentChange({ ...agent, fullAccessEnabled });
               }}
             />
-            {sidepanel ? <small>跟随全局且非只读时生效。</small> : null}
+            {sidepanel ? <small>{t("settings.permissions.fullAccessSideNote")}</small> : null}
             <SettingsField
-              label={sidepanel ? "请求通道" : "LLM 请求通道"}
+              label={
+                sidepanel
+                  ? t("settings.permissions.transportShort")
+                  : t("settings.permissions.transport")
+              }
               id="wa-permissionsview-2"
               optionsTag="div"
               optionsClassName="wa-field wa-capability-mode wa-capability-transport"
               advanced
-              help={
-                <>
-                  固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
-                  CSP/SW 影响。
-                </>
-              }
+              help={t("settings.permissions.transportHelp")}
             >
               <div className="wa-capability-transport-control">
                 <SettingsSelect
                   id="wa-permissionsview-2"
-                  ariaLabel="LLM 请求通道"
+                  ariaLabel={t("settings.permissions.transport")}
                   value="fetch"
-                  options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
+                  options={[{ value: "fetch", label: t("settings.permissions.transportValue") }]}
                   disabled
                   onChange={() => undefined}
                 />
@@ -334,16 +339,19 @@ export function PermissionsView({
             </SettingsField>
           </div>
         </section>
-        <section className="wa-capability-subgroup" aria-label="工具权限矩阵">
+        <section
+          className="wa-capability-subgroup"
+          aria-label={t("settings.permissions.matrixTitle")}
+        >
           <div className="wa-capability-group-title wa-safety-card-head">
-            <span>工具权限矩阵</span>
+            <span>{t("settings.permissions.matrixTitle")}</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             <CapabilityRow
               id="wa-dom-tools"
-              label="启用 DOM 编辑工具组"
+              label={t("settings.permissions.domTools")}
               code="add_element / remove_element / set_style / inject_css"
-              description="允许 Agent 改动页面结构"
+              description={t("settings.permissions.domToolsDesc")}
               checked={capabilities.domToolsEnabled}
               advanced
               onChange={(domToolsEnabled) =>
@@ -352,11 +360,15 @@ export function PermissionsView({
             />
             <CapabilityRow
               id="wa-run-js"
-              label="启用 run_js 工具"
+              label={t("settings.permissions.runJs")}
               description={
                 !enhancedControlAvailability.available
-                  ? `不可用原因：${enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本"}`
-                  : "允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
+                  ? t("settings.permissions.runJsUnavailable", {
+                      reason:
+                        enhancedControlAvailability.reason ??
+                        t("settings.permissions.runJsDefaultReason"),
+                    })
+                  : t("settings.permissions.runJsDesc")
               }
               checked={permissions.enhancedControl.enabled}
               disabled={
@@ -366,11 +378,11 @@ export function PermissionsView({
               advanced
               onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
             />
-            <SafetySubgroupTitle>自动运行</SafetySubgroupTitle>
+            <SafetySubgroupTitle>{t("settings.permissions.groupAutoRun")}</SafetySubgroupTitle>
             <CapabilityRow
               id="wa-resume-pending"
-              label="刷新/重开后自动继续上次任务"
-              description="刷新页面或重新打开页面时，继续上一次未完成的任务（关闭时刷新后弹框确认）"
+              label={t("settings.permissions.resumeInterrupted")}
+              description={t("settings.permissions.resumeInterruptedDesc")}
               checked={agent.resumeInterruptedRuns}
               onChange={(resumeInterruptedRuns) =>
                 onAgentChange({ ...agent, resumeInterruptedRuns })
@@ -378,8 +390,8 @@ export function PermissionsView({
             />
             <CapabilityRow
               id="wa-cross-tab-auto-run"
-              label="允许跨 Tab Agent 自动运行"
-              description="开启后任何页面均可自动派发任务到本页；普通未读通知不受影响。"
+              label={t("settings.permissions.crossTabAutoRun")}
+              description={t("settings.permissions.crossTabAutoRunDesc")}
               checked={agent.crossTabAutoRun}
               riskLite
               advanced
@@ -387,34 +399,34 @@ export function PermissionsView({
             />
             <CapabilityRow
               id="wa-auto-steer"
-              label="启用 Auto Steering"
-              description="对话停止时（错误/正常结束/轮数上限等，用户主动停止除外），对照任务目标分析停止原因，判断是否自动模拟用户继续推进任务（可能自动推进，请谨慎开启）"
+              label={t("settings.permissions.autoSteer")}
+              description={t("settings.permissions.autoSteerDesc")}
               checked={agent.autoSteering}
               riskLite
               onChange={(autoSteering) => onAgentChange({ ...agent, autoSteering })}
             />
             <CapabilityRow
               id="wa-auto-steer-complete"
-              label="正常完成也判断"
-              description="默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务"
+              label={t("settings.permissions.autoSteerComplete")}
+              description={t("settings.permissions.autoSteerCompleteDesc")}
               checked={agent.autoSteerOnComplete}
               advanced
               onChange={(autoSteerOnComplete) => onAgentChange({ ...agent, autoSteerOnComplete })}
             />
             <CapabilityRow
               id="wa-reasoning-bank"
-              label="失败后自动总结经验"
-              description="请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆"
+              label={t("settings.permissions.reasoningBank")}
+              description={t("settings.permissions.reasoningBankDesc")}
               checked={agent.reasoningBankEnabled}
               riskLite
               advanced
               onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
             />
-            <SafetySubgroupTitle>请求与显示</SafetySubgroupTitle>
+            <SafetySubgroupTitle>{t("settings.permissions.groupDisplay")}</SafetySubgroupTitle>
             <CapabilityRow
               id="wa-usage-stats"
-              label="显示用量总览"
-              description="展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。"
+              label={t("settings.quick.showUsageStats")}
+              description={t("settings.permissions.usageStatsDesc")}
               checked={capabilities.showUsageStats}
               onChange={(showUsageStats) =>
                 onCapabilitiesChange({ ...capabilities, showUsageStats })
@@ -422,27 +434,27 @@ export function PermissionsView({
             />
             <CapabilityRow
               id="wa-agent-operation-pointer"
-              label="显示 Agent 操作指针"
-              description="显示 Agent 点击、输入、拖拽等页面操作的鼠标路径；关闭后不影响页面操作，仅隐藏视觉反馈"
+              label={t("settings.permissions.operationPointer")}
+              description={t("settings.permissions.operationPointerDesc")}
               checked={capabilities.agentOperationPointerEnabled}
               onChange={(agentOperationPointerEnabled) =>
                 onCapabilitiesChange({ ...capabilities, agentOperationPointerEnabled })
               }
             />
             <SettingsField
-              label="操作演示节奏"
+              label={t("settings.permissions.pointerPace")}
               id="wa-permissionsview-3"
               optionsTag="div"
               optionsClassName="wa-field wa-capability-mode wa-capability-pointer-pace"
-              help={<>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</>}
+              help={t("settings.permissions.pointerPaceHelp")}
             >
               <SettingsSelect
                 id="wa-permissionsview-3"
-                ariaLabel="操作演示节奏"
+                ariaLabel={t("settings.permissions.pointerPace")}
                 value={capabilities.agentOperationPointerPace}
                 options={[
-                  { value: "normal", label: "标准" },
-                  { value: "demo", label: "慢速演示" },
+                  { value: "normal", label: t("settings.permissions.pointerPaceNormal") },
+                  { value: "demo", label: t("settings.permissions.pointerPaceDemo") },
                 ]}
                 onChange={(value) =>
                   onCapabilitiesChange({
@@ -455,34 +467,29 @@ export function PermissionsView({
             </SettingsField>
           </div>
         </section>
-        <section className="wa-capability-subgroup" aria-label="适用范围">
+        <section
+          className="wa-capability-subgroup"
+          aria-label={t("settings.permissions.scopeTitle")}
+        >
           <div className="wa-capability-group-title wa-safety-card-head">
-            <span>适用范围</span>
+            <span>{t("settings.permissions.scopeTitle")}</span>
           </div>
           <div className="wa-capability-subgroup-card wa-set-group-box">
             <ul className="wa-safety-scope-list">
               <li>
-                <strong>可执行页面</strong>
-                <span>
-                  仅 http/https 普通网页可执行页面工具；chrome://、扩展商店与扩展自身页面由 Chrome
-                  拒绝注入。
-                </span>
+                <strong>{t("settings.permissions.scopePages")}</strong>
+                <span>{t("settings.permissions.scopePagesDesc")}</span>
               </li>
               <li>
-                <strong>确认范围</strong>
-                <span>
-                  按需确认只在页面提交、持久化写入、本地文件、用户脚本与对外写入前请求确认；子代理与翻译始终只读。
-                </span>
+                <strong>{t("settings.permissions.scopeConfirm")}</strong>
+                <span>{t("settings.permissions.scopeConfirmDesc")}</span>
               </li>
               <li>
-                <strong>不可绕过</strong>
-                <span>
-                  修改生命周期 Hook 始终需要确认。自动执行可以免去部分扩展管理和 Agent
-                  配置写入的确认。
-                </span>
+                <strong>{t("settings.permissions.scopeBypass")}</strong>
+                <span>{t("settings.permissions.scopeBypassDesc")}</span>
               </li>
             </ul>
-            <p className="wa-safety-scope-note">{SAFETY_SCOPE_NOTE}</p>
+            <p className="wa-safety-scope-note">{t("settings.permissions.scopeNote")}</p>
           </div>
         </section>
       </div>
@@ -504,20 +511,21 @@ export function NativePermissionsView({
   permissionAvailability,
   onPermissionChange,
 }: NativePermissionsViewProps) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   if (sidepanel)
     return (
-      <SettingsGroup title="Chrome 原生授权" section="native-permissions">
+      <SettingsGroup title={t("settings.permissions.nativeTitle")} section="native-permissions">
         <PermissionSwitch
-          label="增强页面控制"
-          description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
+          label={t("settings.permissions.enhancedControl")}
+          description={t("settings.permissions.enhancedControlDesc")}
           permission={permissions.enhancedControl}
           availability={permissionAvailability.enhancedControl}
           onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
         />
         <PermissionSwitch
           label="Native Companion"
-          description="连接本机 Companion，访问浏览器外的本地能力。"
+          description={t("settings.permissions.companionDescShort")}
           permission={permissions.companion}
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}
@@ -527,17 +535,17 @@ export function NativePermissionsView({
   return (
     <section className="wa-settings-section" data-settings-section="native-permissions">
       <details className="wa-capability-advanced">
-        <summary>Chrome 原生授权</summary>
+        <summary>{t("settings.permissions.nativeTitle")}</summary>
         <PermissionSwitch
-          label="增强页面控制"
-          description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
+          label={t("settings.permissions.enhancedControl")}
+          description={t("settings.permissions.enhancedControlDesc")}
           permission={permissions.enhancedControl}
           availability={permissionAvailability.enhancedControl}
           onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
         />
         <PermissionSwitch
           label="Native Companion"
-          description="允许扩展连接本机 Companion，以访问浏览器外的本地能力。"
+          description={t("settings.permissions.companionDesc")}
           permission={permissions.companion}
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}

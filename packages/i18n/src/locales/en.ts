@@ -941,6 +941,213 @@ export const en = {
   "settings.provider.profileName": "Profile name",
   "settings.provider.nativeAdvanced": "Chrome Provider advanced settings",
 
+  // Settings: PermissionsView (Agent & Safety + Native Permissions)
+  "settings.permissions.title": "Capabilities",
+  "settings.permissions.acknowledgedAt": "Confirmed on {time}",
+  "settings.permissions.execAndPerms": "Execution & permissions",
+  "settings.permissions.execMode": "Tool execution mode",
+  "settings.permissions.globalExecMode": "Global execution mode",
+  "settings.permissions.execModeHelp":
+    "Ask when needed prompts before submits, persistent writes, and code execution; subagents and translation are always read-only.",
+  "settings.permissions.recommended": "Recommended",
+  "settings.permissions.readOnlyDesc": "Read pages and reply only; no writes or code tools.",
+  "settings.permissions.guardedDesc":
+    "Read-only actions run directly; submits, persistent writes, and code tools ask first.",
+  "settings.permissions.autonomousDesc":
+    "Main Agent runs high-risk actions directly; hard safety rules still apply.",
+  "settings.permissions.autonomousConfirm":
+    "Autonomous mode lets the main Agent run page submits, persistent writes, and code tools without asking each time. Enable?",
+  "settings.permissions.fullAccess": "Full access",
+  "settings.permissions.fullAccessDesc":
+    "Allow the main Agent to automatically run page submits, persistent writes, code tools, and Server files/commands; hard safety rules still apply.",
+  "settings.permissions.fullAccessRisk":
+    "Applies only when this chat follows global settings and global mode is not read-only.",
+  "settings.permissions.fullAccessSideNote": "Applies when following global non-read-only mode.",
+  "settings.permissions.fullAccessConfirm":
+    "Full access lets the main Agent automatically run high-risk actions including page submits, persistent writes, code tools, and Server files/commands. Enable?",
+  "settings.permissions.transportShort": "Transport",
+  "settings.permissions.transport": "LLM request transport",
+  "settings.permissions.transportHelp":
+    "Always sent via extension background fetch (inspectable in Service Worker DevTools Network), unaffected by page CSP/SW.",
+  "settings.permissions.transportValue": "Extension background fetch (fixed)",
+  "settings.permissions.matrixTitle": "Tool permission matrix",
+  "settings.permissions.domTools": "Enable DOM editing tools",
+  "settings.permissions.domToolsDesc": "Allow Agent to modify page structure",
+  "settings.permissions.runJs": "Enable run_js tool",
+  "settings.permissions.runJsUnavailable": "Unavailable: {reason}",
+  "settings.permissions.runJsDefaultReason":
+    "Enable “Allow User Scripts” in Chrome extension details first",
+  "settings.permissions.runJsDesc":
+    "Allow Agent to execute arbitrary page JavaScript; powerful — enable with care",
+  "settings.permissions.groupAutoRun": "Automation",
+  "settings.permissions.resumeInterrupted": "Auto-resume interrupted tasks on reload",
+  "settings.permissions.resumeInterruptedDesc":
+    "Continue unfinished tasks after page reload/reopen (prompts if disabled)",
+  "settings.permissions.crossTabAutoRun": "Allow cross-tab Agent auto-run",
+  "settings.permissions.crossTabAutoRunDesc":
+    "Any page can dispatch tasks to this page automatically; regular notifications are unaffected.",
+  "settings.permissions.autoSteer": "Enable Auto Steering",
+  "settings.permissions.autoSteerDesc":
+    "When a run stops (except manual stop), analyze progress against the goal and optionally continue automatically (use with care)",
+  "settings.permissions.autoSteerComplete": "Evaluate normal completions too",
+  "settings.permissions.autoSteerCompleteDesc":
+    "Off by default to save a request. When enabled, evaluates normal completions to catch tasks claimed done prematurely",
+  "settings.permissions.reasoningBank": "Auto-summarize lessons after failure",
+  "settings.permissions.reasoningBankDesc":
+    "Distill a scoped lesson into long-term memory when a request fails for a transferable reason",
+  "settings.permissions.groupDisplay": "Requests & display",
+  "settings.permissions.usageStatsDesc":
+    "Show task turns, context size, token usage, and last turn latency (~ indicates estimate).",
+  "settings.permissions.operationPointer": "Show Agent action pointer",
+  "settings.permissions.operationPointerDesc":
+    "Show cursor path for Agent clicks, typing, and drags; disabling hides visuals only",
+  "settings.permissions.pointerPace": "Action demo pace",
+  "settings.permissions.pointerPaceHelp":
+    "Slow demo extends pointer movement and pauses — ideal for recording or live demos.",
+  "settings.permissions.pointerPaceNormal": "Normal",
+  "settings.permissions.pointerPaceDemo": "Slow demo",
+  "settings.permissions.scopeTitle": "Scope & boundaries",
+  "settings.permissions.scopePages": "Eligible pages",
+  "settings.permissions.scopePagesDesc":
+    "Page tools run on regular http/https pages only; Chrome blocks injection on chrome://, Web Store, and extension pages.",
+  "settings.permissions.scopeConfirm": "Confirmation scope",
+  "settings.permissions.scopeConfirmDesc":
+    "Ask when needed prompts before page submits, persistent writes, local files, user scripts, and external writes; subagents & translation are always read-only.",
+  "settings.permissions.scopeBypass": "Non-bypassable",
+  "settings.permissions.scopeBypassDesc":
+    "Lifecycle Hook edits always require approval. Autonomous mode can waive some extension management and Agent config approvals.",
+  "settings.permissions.scopeNote":
+    "Domain allowlist/denylist rules are not persisted or enforced yet, so no domain rules are shown here. Page automation runs only on Chrome-injectable http/https pages.",
+  "settings.permissions.nativeTitle": "Chrome native permissions",
+  "settings.permissions.enhancedControl": "Enhanced page control",
+  "settings.permissions.enhancedControlDesc":
+    "Allow Agent to run page scripts via Chrome User Scripts.",
+  "settings.permissions.companionDescShort":
+    "Connect to local Companion for native capabilities outside the browser.",
+  "settings.permissions.companionDesc":
+    "Allow the extension to connect to local Companion for capabilities outside the browser.",
+
+  // Settings: ShortcutsView
+  "settings.shortcuts.title": "Shortcuts & annotations",
+  "settings.shortcuts.panelLabel": "Open side panel shortcut",
+  "settings.shortcuts.panelPlaceholder": "x or ctrl+shift+x",
+  "settings.shortcuts.panelSuffix": "Open panel",
+  "settings.shortcuts.screenshotTitle": "Screenshot capture",
+  "settings.shortcuts.screenshotAria": "Screenshot shortcut",
+  "settings.shortcuts.screenshotSuffix": "Region capture",
+  "settings.shortcuts.screenshotModeAria": "Screenshot capture mode",
+  "settings.shortcuts.screenshotModePage": "In-page region",
+  "settings.shortcuts.screenshotModeScreen": "Screen level (requires share permission)",
+  "settings.shortcuts.selectionQuick": "Quick actions on selected text",
+  "settings.shortcuts.translate": "Translate",
+  "settings.shortcuts.translateAria": "Translate shortcut",
+  "settings.shortcuts.highlight": "Highlight",
+  "settings.shortcuts.highlightAria": "Highlight shortcut",
+  "settings.shortcuts.note": "Note",
+  "settings.shortcuts.noteAria": "Note shortcut",
+  "settings.shortcuts.browserTitle": "Browser shortcuts",
+  "settings.shortcuts.openAction": "Open extension popup/panel",
+  "settings.shortcuts.unset": "Not set",
+  "settings.shortcuts.browserNote":
+    "Suggested Chrome defaults: Alt+Shift+W (macOS: Command+Shift+Y) and Alt+Shift+A; side panel has no default. Actual bindings are managed by Chrome.",
+  "settings.shortcuts.browserEmpty":
+    "No browser-level shortcuts detected; Chrome leaves conflicting defaults blank and lets you set them in Chrome.",
+  "settings.shortcuts.browserReadError":
+    "Unable to read browser shortcuts; check chrome://extensions/shortcuts.",
+  "settings.shortcuts.editInChrome": "Edit shortcuts in Chrome",
+  "settings.shortcuts.editInChromeHint":
+    "Open chrome://extensions/shortcuts to view or change browser-level shortcuts.",
+  "settings.shortcuts.hostSelection": "Site handles its own text selection UI",
+  "settings.shortcuts.hostSelectionHint":
+    "Hide the extension selection bar and use the shortcuts above; useful for sites with built-in highlighters.",
+  "settings.shortcuts.holdToExplain": "Hold Alt/Option while selecting to explain",
+  "settings.shortcuts.holdToExplainDesc":
+    "Automatically translates or explains on mouse release; can be disabled per site if it conflicts.",
+  "settings.shortcuts.highlightEngine": "Highlight engine",
+  "settings.shortcuts.engineMark": "<mark> tag (best compatibility)",
+  "settings.shortcuts.engineCss": "CSS Highlight (browser native)",
+  "settings.shortcuts.highlightColor": "Highlight color",
+  "settings.shortcuts.noteColor": "Default note color",
+  "settings.shortcuts.colorYellow": "Soft yellow",
+  "settings.shortcuts.colorGreen": "Soft green",
+  "settings.shortcuts.colorBlue": "Soft blue",
+  "settings.shortcuts.colorPink": "Soft pink",
+
+  // Settings: DataSettingsView, ReflectionSettings, CompanionView, SettingsOverview
+  "settings.data.title": "Data & backup",
+  "settings.data.sideNote": "Encrypted backups store settings, chats, and artifacts.",
+  "settings.data.subtitle": "IndexedDB stores full chats, run logs, annotations, and artifacts.",
+  "settings.data.opFailed": "Data operation failed",
+  "settings.data.passphraseMin": "Backup passphrase must be at least 8 characters",
+  "settings.data.configTransferLabel":
+    "Lightweight config transfer (redacted JSON, no secrets or chats)",
+  "settings.data.noConfigFile": "No config file selected",
+  "settings.data.chooseConfig": "Choose config",
+  "settings.data.chooseConfigAria": "Choose redacted config file",
+  "settings.data.exportConfigUnsupported": "Config export is not supported here",
+  "settings.data.exportConfigDone": "Exported redacted config {size} · {fileName}",
+  "settings.data.exportConfigBtn": "Export config JSON",
+  "settings.data.importConfigUnsupported": "Config import is not supported here",
+  "settings.data.selectConfigFirst": "Select a redacted config file first",
+  "settings.data.importConfigDone":
+    "Imported config ({mode}): {profiles} model(s), {memories} memory(ies), {skills} skill(s); chats unchanged",
+  "settings.data.modeMerge": "merge",
+  "settings.data.modeReplace": "replace",
+  "settings.data.importConfigBtn": "Import config ({mode})",
+  "settings.data.switchModeBtn": "Switch to {mode} mode",
+  "settings.data.backupPasswordLabel":
+    "Full encrypted backup passphrase (includes chats & artifacts)",
+  "settings.data.backupPasswordShort": "Backup passphrase",
+  "settings.data.chooseBackupLabel": "Select encrypted backup file",
+  "settings.data.noFileSelected": "No file selected",
+  "settings.data.chooseFile": "Choose file",
+  "settings.data.exportBackupDone": "Exported {size} · {fileName}",
+  "settings.data.exportBackupBtn": "Export encrypted backup",
+  "settings.data.selectBackupFirst": "Select a backup file first",
+  "settings.data.importBackupDone": "Backup imported",
+  "settings.data.importBackupBtn": "Import backup",
+  "settings.data.checkStorageBtn": "Check storage usage",
+  "settings.data.exportDiagDone": "Exported diagnostics {size} · {fileName}",
+  "settings.data.exportDiagBtn": "Export redacted diagnostics",
+  "settings.reflection.title": "Reflection logs",
+  "settings.reflection.countInvalid": "Invalid reflection log count",
+  "settings.reflection.loadError": "Unable to read reflection logs",
+  "settings.reflection.exportError": "Export failed",
+  "settings.reflection.exporting": "Exporting…",
+  "settings.reflection.exportBtn": "Export reflections JSON",
+  "settings.reflection.desc1":
+    "Records goals, attempts, errors, and outcomes when the Agent gets stuck. Self-reported and not automatically added to long-term memory.",
+  "settings.reflection.desc2":
+    "Keeps the latest 200 entries locally (max 1 MiB); excluded from full backups.",
+  "settings.reflection.sideNote":
+    "Self-reported notes on stuck goals and outcomes; verify causes manually. Keeps up to 200 local entries (1 MiB), excluded from full backups.",
+  "settings.reflection.countLabel": "Entry count",
+  "settings.reflection.countValue": "{count} entries",
+  "settings.companion.connectError":
+    "Unable to connect to Native Companion; ensure the local service is installed and running",
+  "settings.companion.backupDone": "Encrypted backup saved ({bytes} bytes)",
+  "settings.companion.restoreDone": "Restored Companion backup",
+  "settings.companion.backupFailed": "Companion backup failed",
+  "settings.companion.restoreFailed": "Companion restore failed",
+  "settings.companion.connected": "Connected · {version}",
+  "settings.companion.disconnected": "Disconnected",
+  "settings.companion.standaloneHint": "Browser features work independently",
+  "settings.companion.recheckAria": "Recheck Companion",
+  "settings.companion.connectAria": "Connect Companion",
+  "settings.companion.connecting": "Connecting",
+  "settings.companion.recheck": "Recheck",
+  "settings.companion.connect": "Connect",
+  "settings.companion.passwordLabel": "Companion backup passphrase",
+  "settings.companion.backingUp": "Backing up",
+  "settings.companion.backupBtn": "Back up to Companion",
+  "settings.companion.restoring": "Restoring",
+  "settings.companion.restoreBtn": "Restore from Companion",
+  "settings.overview.shortcuts": "Shortcuts",
+  "settings.overview.togglePanel": "Toggle panel",
+  "settings.overview.execution": "Execution",
+  "settings.overview.scheduledTasks": "Scheduled tasks",
+  "settings.overview.optional": "Optional",
+
   // Structured errors
   "errors.staleRunConflict":
     "This chat already has an active or pending task. The latest state has been synced; please resolve or stop it first.",
