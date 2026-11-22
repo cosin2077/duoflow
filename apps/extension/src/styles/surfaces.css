@@ -2764,6 +2764,121 @@ input:focus-visible,
   font-size: var(--wa-font-2xs);
   line-height: 1.4;
 }
+.wa-memory-records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-xs);
+  margin-bottom: var(--wa-md);
+}
+.wa-memory-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wa-memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--wa-settings-border);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+}
+.wa-memory-card.is-inactive {
+  opacity: 0.65;
+}
+.wa-memory-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wa-memory-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wa-memory-card-title-row strong {
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-xs);
+}
+.wa-memory-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-memory-card-time {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+  margin-right: 4px;
+}
+.wa-memory-action-btn {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-memory-action-btn:hover {
+  color: var(--wa-settings-text);
+  background: var(--wa-settings-surface-soft);
+  border-color: var(--wa-settings-border);
+}
+.wa-memory-action-btn.is-danger:hover {
+  color: var(--wa-error-ink);
+  border-color: color-mix(in oklab, var(--wa-error) 35%, var(--wa-settings-border));
+}
+.wa-memory-card-preview {
+  margin: 0;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-memory-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wa-memory-card-body pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-settings-surface-soft);
+  color: var(--wa-settings-text);
+  font-family: var(--wa-font-sans);
+  font-size: var(--wa-font-xs);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow: auto;
+}
+.wa-memory-card-provenance {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+}
+.wa-memory-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wa-memory-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .wa-extension-block {
   scroll-margin-top: var(--wa-md);
 }
