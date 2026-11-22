@@ -1644,7 +1644,7 @@ export function SidePanelChat({
         onManageStarterTemplates={hasChrome ? () => openOptions("starter-templates") : undefined}
         editorDisabled={editorStatus.current.busy}
         editorBusy={editorStatus.current.busy}
-        editorNotice={changingTask ? "正在切换会话…" : undefined}
+        {...(changingTask ? { editorNotice: "正在切换会话…" } : {})}
         title={title}
         messages={messages}
         status={session?.run.status ?? "created"}

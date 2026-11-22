@@ -79,7 +79,25 @@ export function registerScriptTools(
             additionalProperties: false,
             properties: {
               ...LIFECYCLE_HOOK_JSON_SCHEMA.properties,
-              scope: { anyOf: [{ type: "string" }, { type: "object" }] },
+              description: {
+                ...LIFECYCLE_HOOK_JSON_SCHEMA.properties.description,
+                description: "仅用于 callable 脚本的函数说明（lifecycle 脚本请勿传此字段）",
+              },
+              parameters: {
+                ...LIFECYCLE_HOOK_JSON_SCHEMA.properties.parameters,
+                description:
+                  "仅用于 callable 脚本的参数 JSON Schema（根需 additionalProperties:false；lifecycle 脚本请勿传）",
+              },
+              scope: {
+                anyOf: [{ type: "string" }, { type: "object" }],
+                description:
+                  '作用域：全局生效请传 "global" 或 { "type": "global" }；单站点生效请传精确 http/https origin（如 "https://example.com"）或 { "type": "origin", "origin": "https://example.com" }，不要使用 <all_urls> 或通配符',
+              },
+              source: {
+                ...LIFECYCLE_HOOK_JSON_SCHEMA.properties.source,
+                description:
+                  "JS 函数表达式源码（不要写自执行 IIFE），例如 async ({ document, window, notify }) => { ... }",
+              },
             },
           },
           view: { type: "string", enum: ["metadata", "source", "definition"] },

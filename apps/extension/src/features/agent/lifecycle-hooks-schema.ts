@@ -55,12 +55,18 @@ const LifecycleHookAllowedToolNamesSchema = z
   })
   .default([]);
 
-export const LifecycleHookScopeSchema = z.union([
-  ExactOriginSchema,
-  z.literal("global"),
-  z.object({ type: z.literal("global") }).strict(),
-  z.object({ type: z.literal("origin"), origin: ExactOriginSchema }).strict(),
-]);
+export const LifecycleHookScopeSchema = z.union(
+  [
+    z.literal("global"),
+    ExactOriginSchema,
+    z.object({ type: z.literal("global") }).strict(),
+    z.object({ type: z.literal("origin"), origin: ExactOriginSchema }).strict(),
+  ],
+  {
+    error:
+      'scope 须为 "global"、{ type: "global" }、精确 http/https origin（如 "https://example.com"）或 { type: "origin", origin }',
+  },
+);
 
 export const LifecycleHookOptionsSchema = z
   .object({
