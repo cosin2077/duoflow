@@ -1,12 +1,9 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
 import {
-  type AgentEnvironmentContext,
   type AgentRun,
   type AgentSessionSnapshot,
   type ArtifactId,
   type ConversationDraft,
   type ConversationId,
-  ConversationIdSchema,
   createId,
   DEFAULT_STARTER_TEMPLATES,
   type QueuedInstruction,
@@ -39,7 +36,6 @@ import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import type { ComposerContextReference } from "../chat/Composer";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
-import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
@@ -56,38 +52,28 @@ import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
+import {
+  buildSendEnvironment,
+  contextReferenceFromIntent,
+  DraftFlushError,
+  DraftTaskCreationError,
+  errorText,
+  extensionPageLabel,
+  historySourceLabel,
+  isExtensionPageUrl,
+  isStaleRunConflictError,
+  isTargetLocked,
+  MAX_CONTEXT_REFERENCES,
+  newConversationId,
+  pageLabel,
+  RESUMABLE,
+  sameOrigin,
+  sameTab,
+  unavailablePageHint,
+} from "./sidepanel-chat-helpers";
 import { pageIdentity } from "./target-identity";
 
-const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
-
-function isTargetLocked(snapshot: AgentSessionSnapshot | undefined): boolean {
-  return (
-    !!snapshot &&
-    (!RESUMABLE.has(snapshot.run.status) ||
-      ["steering", "compacting", "stopping"].includes(snapshot.run.activity?.phase ?? ""))
-  );
-}
-
-function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined): boolean {
-  return a?.id === b?.id && a?.url === b?.url;
-}
-
-function sameOrigin(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b) return false;
-  try {
-    return new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
-}
-
-function historySourceLabel(rawUrl: string | undefined): string {
-  const trimmed = rawUrl?.trim();
-  if (!trimmed) return "纯对话";
-  const url = URL.parse(trimmed);
-  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return "纯对话";
-  return url.hostname || (url.protocol === "file:" ? "本地文件" : "纯对话");
-}
+export { extensionPageLabel, isExtensionPageUrl };
 
 async function isSavedPageAvailable(
   target: FollowedTab | undefined,
@@ -100,46 +86,6 @@ async function isSavedPageAvailable(
     return !!live && pageIdentity(live.url) === identity;
   }
   return browsed?.id === target.id && pageIdentity(browsed.url) === identity;
-}
-
-/**
- * `chrome-extension://` pages have a 32-char hostname that is the extension ID — showing it as a
- * site name is noise. The PDF viewer is an extension page too, but it has its own, more useful
- * explanation, so it keeps the generic path.
- */
-const PDF_VIEWER_EXTENSION_ID = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
-
-export function isExtensionPageUrl(rawUrl: string | undefined): boolean {
-  if (!rawUrl) return false;
-  try {
-    const url = new URL(rawUrl);
-    return url.protocol === "chrome-extension:" && url.hostname !== PDF_VIEWER_EXTENSION_ID;
-  } catch {
-    return false;
-  }
-}
-
-/** Friendly label for a page the Agent cannot run on; `undefined` means a readable page. */
-export function extensionPageLabel(
-  rawUrl: string | undefined,
-  ownExtensionId: string | undefined,
-): string | undefined {
-  if (!isExtensionPageUrl(rawUrl)) return undefined;
-  try {
-    const { hostname, pathname } = new URL(rawUrl ?? "");
-    if (ownExtensionId !== undefined && hostname === ownExtensionId) {
-      return pathname.endsWith("/options.html")
-        ? `${PRODUCT_NAME} 设置`
-        : `${PRODUCT_NAME} 扩展页面`;
-    }
-  } catch {
-    // Fall through to the generic label; an unparsable extension URL is still an extension page.
-  }
-  return "扩展页面";
-}
-
-function pageLabel(tab: FollowedTab | undefined): string {
-  return tab?.title?.trim() || tab?.url || "未命名页面";
 }
 
 /** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。
@@ -206,187 +152,11 @@ const chromePanelReadiness = {
   },
 };
 
-function newConversationId(): ConversationId {
-  return ConversationIdSchema.parse(createId("conversation"));
-}
-
 export type SidePanelChatRequest =
   | { kind: "new"; requestId: number }
   | { kind: "open"; requestId: number; run: AgentRun }
   | { kind: "focus_run"; requestId: number; runId: AgentRun["id"] }
   | { kind: "compose_context"; requestId: number; intent: ComposeContextSidePanelIntent };
-
-const MAX_CONTEXT_REFERENCES = 5;
-
-function truncateLabel(value: string, maxChars = 42): string {
-  const normalized = value.replace(/\s+/gu, " ").trim();
-  const chars = Array.from(normalized);
-  return chars.length > maxChars ? `${chars.slice(0, maxChars).join("")}…` : normalized;
-}
-
-function compactUrlLabel(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    const path = parsed.pathname === "/" ? "" : parsed.pathname;
-    return `${parsed.host}${path}` || rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
-
-function imageLabelFromUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    const segment = parsed.pathname.split("/").filter(Boolean).at(-1);
-    if (segment) return decodeURIComponent(segment);
-    return parsed.host || rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
-
-function contextReferenceFromIntent(
-  intent: ComposeContextSidePanelIntent,
-): ComposerContextReference {
-  const { context, sourceTitle, sourceUrl } = intent;
-  const sourceFields = {
-    ...(sourceTitle ? { sourceTitle } : {}),
-    ...(sourceUrl ? { sourceUrl } : {}),
-  };
-  if (context.kind === "selection") {
-    return {
-      id: intent.intentId,
-      kind: "selection",
-      label: `选中：${truncateLabel(context.text, 34)}`,
-      text: context.text,
-      ...sourceFields,
-    };
-  }
-  if (context.kind === "translation_followup") {
-    const modeLabel = context.mode === "explanation" ? "解释" : "译文";
-    return {
-      id: intent.intentId,
-      kind: "selection",
-      label: `${modeLabel}续聊：${truncateLabel(context.selectedText, 28)}`,
-      text: `原文：${context.selectedText}\n\n${modeLabel}：${context.resultText}`,
-      ...sourceFields,
-    };
-  }
-  if (context.kind === "image") {
-    return {
-      id: intent.intentId,
-      kind: "image",
-      label: `图片：${truncateLabel(imageLabelFromUrl(context.srcUrl), 34)}`,
-      url: context.srcUrl,
-      ...sourceFields,
-    };
-  }
-  if (context.kind === "link") {
-    return {
-      id: intent.intentId,
-      kind: "link",
-      label: `链接：${truncateLabel(context.label || compactUrlLabel(context.url), 34)}`,
-      url: context.url,
-      ...sourceFields,
-    };
-  }
-  return {
-    id: intent.intentId,
-    kind: "page",
-    label: `页面：${truncateLabel(sourceTitle || historySourceLabel(sourceUrl), 34)}`,
-    ...(sourceUrl ? { url: sourceUrl } : {}),
-    ...sourceFields,
-  };
-}
-
-function buildSendEnvironment(
-  relatedPages: Array<{ title: string; url: string; text: string }> | undefined,
-  references: readonly ComposerContextReference[],
-): AgentEnvironmentContext | undefined {
-  const selectionRef = references.find((item) => item.kind === "selection" && item.text?.trim());
-  const parsedSource = selectionRef?.sourceUrl ? URL.parse(selectionRef.sourceUrl) : null;
-  const environment: AgentEnvironmentContext = {
-    ...(relatedPages?.length ? { relatedPages } : {}),
-    ...(selectionRef?.text
-      ? {
-          selection: {
-            text: selectionRef.text,
-            ...(parsedSource?.host ? { sourceHost: parsedSource.host.slice(0, 180) } : {}),
-            ...(parsedSource?.pathname ? { sourcePath: parsedSource.pathname.slice(0, 600) } : {}),
-          },
-        }
-      : {}),
-    ...(references.length
-      ? {
-          references: references.slice(0, MAX_CONTEXT_REFERENCES).map((item) => ({
-            kind: item.kind,
-            label: item.label,
-            ...(item.text === undefined ? {} : { text: item.text }),
-            ...(item.url === undefined ? {} : { url: item.url }),
-            ...(item.sourceTitle === undefined ? {} : { sourceTitle: item.sourceTitle }),
-            ...(item.sourceUrl === undefined ? {} : { sourceUrl: item.sourceUrl }),
-          })),
-        }
-      : {}),
-  };
-  return Object.keys(environment).length > 0 ? environment : undefined;
-}
-
-function unavailablePageHint(rawUrl: string | undefined): string | undefined {
-  if (!rawUrl) return undefined;
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return undefined;
-  }
-  const next = "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。";
-  if (/\.pdf$/i.test(url.pathname) || url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai")
-    return `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
-  if (
-    url.hostname === "chromewebstore.google.com" ||
-    (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore"))
-  )
-    return `Chrome 扩展商店禁止扩展读取和操作页面。${next}`;
-  if (!["http:", "https:", "file:"].includes(url.protocol))
-    return `浏览器内部页不支持页面读取与操作。${next}`;
-  return undefined;
-}
-
-class DraftFlushError extends Error {
-  constructor(cause: unknown) {
-    super("Conversation draft flush failed", { cause });
-  }
-}
-
-class DraftTaskCreationError extends Error {
-  constructor(cause: unknown) {
-    super("Conversation task creation failed", { cause });
-  }
-}
-
-const STALE_RUN_CONFLICT_PATTERN =
-  /the conversation already has an active run|only an idle conversation can be continued|the active conversation cannot be changed/i;
-
-function isStaleRunConflictError(error: unknown): boolean {
-  return error instanceof Error && STALE_RUN_CONFLICT_PATTERN.test(error.message);
-}
-
-function errorText(error: unknown, fallback: string): string {
-  if (error instanceof DraftFlushError) return "草稿保存失败，已保留原目标和输入，请重试。";
-  if (error instanceof DraftTaskCreationError)
-    return "草稿已保存，但创建任务失败；原目标和草稿均已保留，请重试。";
-  const message = error instanceof Error ? error.message : "";
-  if (message.includes("The followed tab is not available"))
-    return "执行目标已关闭或不可用。输入已保留，请选择新的执行目标。";
-  if (/sender document is not registered|STALE_TARGET/i.test(message))
-    return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
-  if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
-  if (/no pending approval exists/i.test(message)) return "该权限请求已失效或已处理";
-  if (STALE_RUN_CONFLICT_PATTERN.test(message))
-    return "当前会话已有进行中或待确认的任务，已为你同步最新状态，请先处理或停止后再继续。";
-  return message || fallback;
-}
 
 export interface SidePanelChatProps {
   agentSource?: AgentSource | undefined;
@@ -2394,8 +2164,7 @@ export function SidePanelChat({
                 applySessionReceipt(updated);
                 toastPush.current?.({
                   kind: "success",
-                  title:
-                    command.kind === "clear" ? "已清除自动续跑规则" : "已更新自动续跑规则",
+                  title: command.kind === "clear" ? "已清除自动续跑规则" : "已更新自动续跑规则",
                 });
                 return true;
               }
