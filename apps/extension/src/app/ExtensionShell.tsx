@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@web-assist/brand";
 import { Bookmark, Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { SidePanelSubHeader } from "../features/sidepanel/SidePanelUI";
+import { useI18n } from "../platform/i18n/I18nContext";
 import { OptionsApp } from "./OptionsApp";
 import { SidePanelActionsContext } from "./sidepanel-header-context";
 
@@ -33,6 +34,7 @@ export function ExtensionShell({
   extensionPaused?: boolean;
   onResumeExtension?: () => void;
 }) {
+  const { t } = useI18n();
   const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [view, setViewState] = useState<ExtensionView>(
     defaultView === "chat" && !chat ? "runs" : defaultView,
@@ -57,19 +59,29 @@ export function ExtensionShell({
         <main className={`wa-root wa-extension-shell is-${view}`}>
           {view === "runs" || view === "source" || view === "clips" ? (
             <SidePanelSubHeader
-              title={view === "runs" ? "任务" : view === "clips" ? "摘录" : "页面源码"}
+              title={
+                view === "runs"
+                  ? t("common.tasks")
+                  : view === "clips"
+                    ? t("shell.clips")
+                    : t("chat.pageSource")
+              }
               onBack={() => setView("chat")}
               actions={view === "source" ? <div data-r11-source-actions /> : undefined}
             />
           ) : null}
-          <nav className="wa-extension-nav" aria-label={`${PRODUCT_NAME} 导航`} hidden>
+          <nav
+            className="wa-extension-nav"
+            aria-label={t("shell.navLabel", { product: PRODUCT_NAME })}
+            hidden
+          >
             {chat ? (
               <button
                 type="button"
                 aria-current={view === "chat" ? "page" : undefined}
                 className={view === "chat" ? "is-active" : undefined}
-                aria-label="对话"
-                data-tip="对话"
+                aria-label={t("shell.chat")}
+                data-tip={t("shell.chat")}
                 onClick={() => setView("chat")}
               >
                 <MessageSquare aria-hidden="true" size={15} />
@@ -79,8 +91,8 @@ export function ExtensionShell({
               type="button"
               aria-current={view === "settings" ? "page" : undefined}
               className={view === "settings" ? "is-active" : undefined}
-              aria-label="打开设置"
-              data-tip="设置"
+              aria-label={t("chat.openSettings")}
+              data-tip={t("common.settings")}
               onClick={() => setView("settings")}
             >
               <Settings aria-hidden="true" size={15} />
@@ -89,8 +101,8 @@ export function ExtensionShell({
               type="button"
               aria-current={view === "runs" ? "page" : undefined}
               className={view === "runs" ? "is-active" : undefined}
-              aria-label="任务"
-              data-tip="任务"
+              aria-label={t("common.tasks")}
+              data-tip={t("common.tasks")}
               onClick={() => setView("runs")}
             >
               <ListChecks aria-hidden="true" size={15} />
@@ -99,8 +111,8 @@ export function ExtensionShell({
               type="button"
               aria-current={view === "source" ? "page" : undefined}
               className={view === "source" ? "is-active" : undefined}
-              aria-label="源码"
-              data-tip="页面源码工作台"
+              aria-label={t("shell.source")}
+              data-tip={t("shell.sourceWorkbench")}
               onClick={() => setView("source")}
             >
               <Code2 aria-hidden="true" size={15} />
@@ -110,8 +122,8 @@ export function ExtensionShell({
                 type="button"
                 aria-current={view === "clips" ? "page" : undefined}
                 className={view === "clips" ? "is-active" : undefined}
-                aria-label="摘录"
-                data-tip="摘录与高亮"
+                aria-label={t("shell.clips")}
+                data-tip={t("chat.clipsAndHighlights")}
                 onClick={() => setView("clips")}
               >
                 <Bookmark aria-hidden="true" size={15} />
@@ -121,10 +133,10 @@ export function ExtensionShell({
               <button
                 type="button"
                 className="wa-paused-capsule"
-                aria-label={`${PRODUCT_NAME} 已暂停，点击开启`}
+                aria-label={t("shell.pausedAria", { product: PRODUCT_NAME })}
                 onClick={onResumeExtension}
               >
-                已暂停
+                {t("chat.paused")}
               </button>
             ) : null}
             <div

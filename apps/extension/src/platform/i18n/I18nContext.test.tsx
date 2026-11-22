@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { createId, type RunId, type ToolCallId, ToolCallSchema } from "@web-assist/contracts";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import { ApprovalPrompt } from "../../features/chat/ApprovalPrompt";
 import { ConversationPermission } from "../../features/chat/ConversationPermission";
 import { StopConfirmBar } from "../../features/chat/StopConfirmBar";
 import { PageAgentFab } from "../../features/notifications/PageAgentFab";
-import { I18nProvider } from "./I18nContext";
+import { ChromeI18nProvider, I18nProvider, useI18n } from "./I18nContext";
 
 afterEach(cleanup);
 
@@ -112,5 +112,46 @@ describe("I18nProvider runtime locale switching", () => {
       </I18nProvider>,
     );
     expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("updates ChromeI18nProvider immediately on web-assist.uiLocale.changed runtime broadcast", () => {
+    let messageListener: ((message: unknown) => void) | undefined;
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        id: "test-ext",
+        sendMessage: vi.fn(async () => ({})),
+        onMessage: {
+          addListener: vi.fn((fn: (message: unknown) => void) => {
+            messageListener = fn;
+          }),
+          removeListener: vi.fn(),
+        },
+      },
+      storage: {
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+    };
+    function Probe() {
+      const { t } = useI18n();
+      return <span>{t("chat.newConversation")}</span>;
+    }
+    try {
+      render(
+        <ChromeI18nProvider initialPreference="zh-CN">
+          <Probe />
+        </ChromeI18nProvider>,
+      );
+      expect(screen.getByText("新建会话")).toBeTruthy();
+      act(() => {
+        messageListener?.({ type: "web-assist.uiLocale.changed", uiLocale: "en" });
+      });
+      expect(screen.getByText("New chat")).toBeTruthy();
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    }
   });
 });
