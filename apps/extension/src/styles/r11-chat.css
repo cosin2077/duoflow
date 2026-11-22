@@ -765,7 +765,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-content {
   display: grid;
-  gap: 8px;
+  gap: var(--wa-sm);
 }
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact p {
   margin: 0;
@@ -776,15 +776,15 @@
 .wa-chat-shell.is-sidepanel .wa-approval-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--wa-font-sm);
   font-weight: 600;
   color: var(--wa-ink-soft);
 }
 .wa-approval-title > svg {
   flex: none;
-  padding: 4px;
+  padding: var(--wa-xs);
   border-radius: 7px;
   background: color-mix(in srgb, var(--wa-warning) 75%, transparent);
   color: var(--wa-warning-ink-strong);
@@ -795,7 +795,7 @@
 }
 .wa-approval-badge {
   flex: none;
-  padding: 2px 8px;
+  padding: 2px var(--wa-sm);
   border-radius: 999px;
   background: var(--wa-warning);
   color: var(--wa-warning-ink-strong);
@@ -814,8 +814,8 @@
   display: inline-flex;
   align-items: center;
   width: fit-content;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
   background: var(--wa-paper-muted);
   color: var(--wa-ink-soft);
   font-size: 11px;
@@ -864,9 +864,9 @@
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-error,
 .wa-approval-error {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--wa-sm) 10px;
   border: 1px solid color-mix(in srgb, var(--wa-error) 22%, var(--wa-line));
-  border-radius: 8px;
+  border-radius: var(--wa-radius-md);
   background: color-mix(in srgb, var(--wa-error) 5%, var(--wa-paper-raised));
   color: var(--wa-error-ink);
   font-size: var(--wa-font-xs);
@@ -875,9 +875,9 @@
 .wa-chat-shell.is-sidepanel .wa-approval-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-  padding-top: 10px;
+  gap: var(--wa-sm);
+  margin-top: var(--wa-xs);
+  padding-top: var(--wa-sm);
   border-top: 1px solid var(--wa-line-subtle);
 }
 .wa-chat-shell.is-sidepanel .wa-approval-actions > button {
@@ -1484,7 +1484,7 @@
   gap: 14px;
   padding: 14px 16px;
   border: 1px solid var(--wa-line);
-  border-radius: 14px;
+  border-radius: var(--wa-radius-lg);
   background: var(--wa-paper-raised);
 }
 .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button:hover,

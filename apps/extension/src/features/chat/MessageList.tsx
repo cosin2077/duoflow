@@ -767,6 +767,25 @@ export const MessageList = memo(function MessageList({
   }, [activeScrollState, latestMessage, streaming]);
 
   useEffect(() => {
+    const boundary = scrollBoundaryRef.current;
+    if (!boundary || typeof ResizeObserver === "undefined") return;
+    let lastWidth = boundary.clientWidth;
+    let lastHeight = boundary.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = boundary.clientWidth;
+      const nextHeight = boundary.clientHeight;
+      if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+      lastWidth = nextWidth;
+      lastHeight = nextHeight;
+      if (!activeScrollState.following) return;
+      boundary.scrollTop = boundary.scrollHeight;
+      activeScrollState.scrollTop = boundary.scrollTop;
+    });
+    observer.observe(boundary);
+    return () => observer.disconnect();
+  }, [activeScrollState]);
+
+  useEffect(() => {
     if (!progressKey || !activeScrollState.following) return;
     const boundary = scrollBoundaryRef.current;
     if (boundary) {

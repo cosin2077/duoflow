@@ -900,10 +900,12 @@ describe("SidePanelChat", () => {
       await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
       await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "独特线索");
       const drawer = screen.getByRole("dialog", { name: "历史会话" });
-      const snippet = await within(drawer).findByText(body, {
-        selector: ".wa-conversation-snippet",
-      });
+      const snippet = await within(drawer).findByText(
+        (_content, element) =>
+          element?.matches(".wa-conversation-snippet") === true && element.textContent === body,
+      );
       expect(snippet).toBeVisible();
+      expect(snippet.querySelector("mark")).toHaveTextContent("独特线索");
 
       await user.click(within(drawer).getByRole("button", { name: "会话操作：历史会话标题" }));
       await user.click(screen.getByRole("menuitem", { name: "管理会话" }));

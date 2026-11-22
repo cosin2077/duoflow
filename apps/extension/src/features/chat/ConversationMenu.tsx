@@ -335,10 +335,10 @@ export const ConversationMenu = memo(function ConversationMenu({
               const text = message.content.replace(/\s+/gu, " ").trim();
               const matchIndex = text.toLocaleLowerCase().indexOf(normalizedConversationQuery);
               if (matchIndex < 0) continue;
-              const start = Math.max(0, matchIndex - 52);
+              const start = Math.max(0, matchIndex - 14);
               const end = Math.min(
                 text.length,
-                matchIndex + normalizedConversationQuery.length + 68,
+                matchIndex + normalizedConversationQuery.length + 48,
               );
               results.push({
                 conversation,
@@ -952,7 +952,25 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   </span>
                                 </small>
                                 {snippet ? (
-                                  <small className="wa-conversation-snippet">{snippet}</small>
+                                  <small className="wa-conversation-snippet">
+                                    {(() => {
+                                      const matchIndex = normalizedConversationQuery
+                                        ? snippet
+                                            .toLocaleLowerCase()
+                                            .indexOf(normalizedConversationQuery)
+                                        : -1;
+                                      if (matchIndex < 0) return snippet;
+                                      const matchEnd =
+                                        matchIndex + normalizedConversationQuery.length;
+                                      return (
+                                        <>
+                                          {snippet.slice(0, matchIndex)}
+                                          <mark>{snippet.slice(matchIndex, matchEnd)}</mark>
+                                          {snippet.slice(matchEnd)}
+                                        </>
+                                      );
+                                    })()}
+                                  </small>
                                 ) : null}
                               </span>
                               {conversation.runId === activeRunId ? (

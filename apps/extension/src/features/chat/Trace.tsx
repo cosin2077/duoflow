@@ -3,7 +3,16 @@ import type {
   CanonicalToolCall,
   ConversationActivityState,
 } from "@web-assist/contracts";
-import { Box, Check, ChevronDown, CircleAlert, Clock, LoaderCircle, Sparkles, Square } from "lucide-react";
+import {
+  Box,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  LoaderCircle,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
