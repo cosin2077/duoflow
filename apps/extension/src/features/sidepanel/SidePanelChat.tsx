@@ -914,7 +914,8 @@ export function SidePanelChat({
       const version = currentReadVersion.current;
       const readVersion = ++snapshotReadVersion.current;
       const reader =
-        run.target === undefined && historySource?.getHistory
+        (run.target === undefined || run.target.tabId !== tabRef.current?.id) &&
+        historySource?.getHistory
           ? historySource.getHistory(run.id)
           : streamSource.get(run.id);
       void reader
@@ -1914,6 +1915,11 @@ export function SidePanelChat({
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          const rebindingToLiveTab =
+            !isUnboundRun &&
+            liveSameOrigin &&
+            liveTab?.id !== undefined &&
+            liveTab.id !== targetRef.current?.id;
           const editSource =
             !isUnboundRun &&
             liveSameOrigin &&
@@ -1929,6 +1935,13 @@ export function SidePanelChat({
           return editSource
             .restart(current.run.id, message.id, { action: "edit", prompt })
             .then((snapshot) => {
+              if (rebindingToLiveTab && liveTab) {
+                ++currentReadVersion.current;
+                targetRef.current = liveTab;
+                openedHistory.current = undefined;
+                setLoadRequest({ tabId: liveTab.id, empty: true });
+                setTab(liveTab);
+              }
               sessionRef.current = snapshot;
               setSession(snapshot);
               rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
@@ -1961,6 +1974,11 @@ export function SidePanelChat({
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          const rebindingToLiveTab =
+            !isUnboundRun &&
+            liveSameOrigin &&
+            liveTab?.id !== undefined &&
+            liveTab.id !== targetRef.current?.id;
           const regenSource =
             !isUnboundRun &&
             liveSameOrigin &&
@@ -1976,6 +1994,13 @@ export function SidePanelChat({
           return regenSource
             .restart(cur.run.id, message.id, { action: "regenerate" })
             .then((snapshot) => {
+              if (rebindingToLiveTab && liveTab) {
+                ++currentReadVersion.current;
+                targetRef.current = liveTab;
+                openedHistory.current = undefined;
+                setLoadRequest({ tabId: liveTab.id, empty: true });
+                setTab(liveTab);
+              }
               sessionRef.current = snapshot;
               setSession(snapshot);
               rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
