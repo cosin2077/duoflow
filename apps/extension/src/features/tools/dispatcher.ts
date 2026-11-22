@@ -205,6 +205,18 @@ export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall)
     // Leave time for that receipt to win before the outer dispatcher aborts the call.
     return definition.runtime.timeoutMs + OPEN_TAB_WAIT_TIMEOUT_GRACE_MS;
   }
+  if (call.name === "spawn_sub_agent") {
+    const args = call.arguments;
+    const raw =
+      args && typeof args === "object" && !Array.isArray(args)
+        ? (args as { timeout_sec?: unknown }).timeout_sec
+        : undefined;
+    const timeoutSec =
+      typeof raw === "number" && Number.isFinite(raw) && raw > 0
+        ? Math.min(3_600, Math.max(30, raw))
+        : 1_800;
+    return Math.ceil(timeoutSec * 1_000) + MODEL_PROCESSING_CLEANUP_GRACE_MS;
+  }
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;
   const args = call.arguments;
   const raw =

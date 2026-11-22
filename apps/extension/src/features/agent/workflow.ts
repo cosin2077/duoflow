@@ -1451,8 +1451,11 @@ export class AgentWorkflow {
     if (
       changedPage &&
       (snapshot.messages.some(
-        ({ userInput }) =>
-          userInput && ["pending", "filling", "submitted"].includes(userInput.status),
+        (message) =>
+          message.userInput &&
+          ["pending", "filling", "submitted"].includes(message.userInput.status) &&
+          !message.userInput.resumedRunId &&
+          message.id !== interaction?.id,
       ) ||
         (await this.queue.list(snapshot.conversation.id)).length > 0)
     ) {

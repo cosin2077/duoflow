@@ -883,12 +883,9 @@ export class FileSystemService {
     const ctx = contextValue(context);
     await this.options.assertWritable?.(ctx);
     assertSignal(ctx.signal);
-    const [entries, versions, chunks, operations] = await Promise.all([
-      this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).toArray(),
-      this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).toArray(),
-      this.database.fileSystemChunks.where("workspaceId").equals(ctx.workspaceId).toArray(),
-      this.database.fileSystemOperations.where("workspaceId").equals(ctx.workspaceId).toArray(),
-    ]);
+    let entryCount = 0;
+    let versionCount = 0;
+    let totalBytes = 0;
     await this.database.transaction(
       "rw",
       this.database.fileSystemEntries,
@@ -897,31 +894,27 @@ export class FileSystemService {
       this.database.fileSystemOperations,
       async () => {
         assertSignal(ctx.signal);
-        await this.database.fileSystemEntries.bulkDelete(
-          entries.map((entry) => [entry.workspaceId, entry.path] as [string, string]),
-        );
-        await this.database.fileSystemVersions.bulkDelete(
-          versions.map((version) => [version.workspaceId, version.versionId] as [string, string]),
-        );
-        await this.database.fileSystemChunks.bulkDelete(
-          chunks.map(
-            (chunk) =>
-              [chunk.workspaceId, chunk.versionId, chunk.chunkIndex] as [string, string, number],
-          ),
-        );
-        await this.database.fileSystemOperations.bulkDelete(
-          operations.map(
-            (operation) => [operation.workspaceId, operation.operationId] as [string, string],
-          ),
-        );
+        const [entries, versions] = await Promise.all([
+          this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).toArray(),
+          this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).toArray(),
+        ]);
+        entryCount = entries.length;
+        versionCount = versions.length;
+        totalBytes = versions.reduce((sum, version) => sum + version.bytes, 0);
+        await Promise.all([
+          this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).delete(),
+          this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).delete(),
+          this.database.fileSystemChunks.where("workspaceId").equals(ctx.workspaceId).delete(),
+          this.database.fileSystemOperations.where("workspaceId").equals(ctx.workspaceId).delete(),
+        ]);
       },
     );
     return {
       cleared: true,
       workspaceId: ctx.workspaceId,
-      entries: entries.length,
-      versions: versions.length,
-      bytes: versions.reduce((sum, version) => sum + version.bytes, 0),
+      entries: entryCount,
+      versions: versionCount,
+      bytes: totalBytes,
     };
   }
 
@@ -1542,8 +1535,8 @@ export class FileSystemService {
           if (timedOut) {
             complete = false;
             resumeIndex = index;
-            resumeOffset = lastMatchEnd;
-            resumeSkipThrough = lastMatchEnd;
+            resumeOffset = Math.max(startOffset, lastMatchEnd);
+            resumeSkipThrough = Math.max(previousEnd, lastMatchEnd);
             break;
           }
           if (bounded.end < content.length) {

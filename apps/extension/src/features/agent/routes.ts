@@ -326,11 +326,11 @@ function fileAccessOrigin(value: string | undefined): string | undefined {
   }
 }
 
-function fileContext(snapshot: AgentSessionSnapshot, operationId: string) {
+function fileContext(snapshot: AgentSessionSnapshot, operationId?: string) {
   return {
     workspaceId: fileWorkspaceId(snapshot.conversation.id, snapshot.run.target?.url),
     ownerConvId: snapshot.conversation.id,
-    operationId,
+    ...(operationId === undefined ? {} : { operationId }),
     source: "user" as const,
   };
 }
@@ -680,7 +680,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
                 ...(input.recursive === undefined ? {} : { recursive: input.recursive }),
               },
-              fileContext(snapshot, `ui:file-list:${input.runId}:${input.cursor || "first"}`),
+              fileContext(snapshot),
             ),
           );
         }
@@ -766,32 +766,20 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             .strict()
             .parse(request.params);
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
-          const result = await filesystem.readSource(
-            { kind: "file", fileRef: input.fileRef },
-            fileContext(snapshot, `ui:file-download:${input.fileRef}`),
+          const original = await filesystem.readOriginal(
+            { fileRef: input.fileRef },
+            fileContext(snapshot),
           );
-          const descriptor = await filesystem.execute(
-            { action: "stat", fileRef: input.fileRef },
-            fileContext(snapshot, `ui:file-stat:${input.fileRef}`),
-          );
-          const file =
-            descriptor && typeof descriptor === "object" && "file" in descriptor
-              ? descriptor.file
-              : undefined;
-          if (!file || typeof file !== "object") throw domainError("NOT_FOUND", "文件不存在");
-          const metadata = file as { path?: unknown; contentType?: unknown };
+          const file = original.file;
           if (options.downloadFile !== undefined) {
             const downloadId = await options.downloadFile({
-              filename: typeof metadata.path === "string" ? metadata.path : "web-assist-file",
-              mimeType:
-                typeof metadata.contentType === "string" && metadata.contentType
-                  ? metadata.contentType
-                  : "application/octet-stream",
-              bytes: result.data,
+              filename: file.path || "web-assist-file",
+              mimeType: file.contentType || "application/octet-stream",
+              bytes: original.bytes,
             });
             return success(request, { downloadId, file });
           }
-          return success(request, { data: base64(result.data), file });
+          return success(request, { data: base64(original.bytes), file });
         }
         case "agent.files.remove": {
           const input = FilesRemoveSchema.parse(request.params);
