@@ -96,4 +96,21 @@ describe("I18nProvider runtime locale switching", () => {
     expect(screen.getByRole("button", { name: /Open Web Assist, Approval needed/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open custom tools settings" })).toBeTruthy();
   });
+
+  it("syncs document.documentElement.lang only when syncDocumentLang is enabled", () => {
+    document.documentElement.lang = "zh-CN";
+    const { rerender } = render(
+      <I18nProvider preference="en">
+        <span>content</span>
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe("zh-CN");
+
+    rerender(
+      <I18nProvider preference="en" syncDocumentLang>
+        <span>extension page</span>
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe("en");
+  });
 });

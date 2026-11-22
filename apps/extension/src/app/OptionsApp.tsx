@@ -56,7 +56,7 @@ export function OptionsApp({
     surface === "options" ? readSiteContext(params?.get("siteOrigin")) : undefined;
   const trajectoryConversationId = params?.get("conversationId") ?? undefined;
   return (
-    <ChromeI18nProvider>
+    <ChromeI18nProvider syncDocumentLang>
       <SettingsView
         surface={surface}
         desktopOptionsLayout={desktopOptionsLayout}

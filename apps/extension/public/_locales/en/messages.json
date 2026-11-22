@@ -10,5 +10,17 @@
   "extDescription": {
     "message": "Your native Chrome AI assistant right beside the page: read, summarize, extract, and act.",
     "description": "Extension description shown in Chrome Web Store and Extensions page"
+  },
+  "cmdOpenSidePanel": {
+    "message": "Open Web Assist side panel",
+    "description": "Command description for _execute_action"
+  },
+  "cmdToggleAgent": {
+    "message": "Open Web Assist side panel (quick)",
+    "description": "Command description for toggle-agent"
+  },
+  "cmdOpenSidePanelDirect": {
+    "message": "Open Web Assist Side Panel",
+    "description": "Command description for open-side-panel"
   }
 }

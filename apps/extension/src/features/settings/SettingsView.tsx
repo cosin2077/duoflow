@@ -7,9 +7,12 @@ import {
   type ProviderSiteOverride,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
+  type UiLocalePreference,
 } from "@web-assist/contracts";
+import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@web-assist/i18n";
 import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
@@ -71,6 +74,7 @@ import {
   SettingsSwitchRow,
 } from "./SettingsDesign";
 import { SettingsHeader } from "./SettingsHeader";
+import { SettingsSelect } from "./SettingsSelect";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
 import { SidePanelSettingsLayout } from "./SidePanelSettingsLayout";
@@ -893,8 +897,28 @@ export function SettingsView({
     const agent = { ...current.agent, ...patch };
     save({ ...current, agent }, persistAgent(agent));
   };
+  const { t } = useI18n();
   const generalPreferenceSwitches = (
     <>
+      <SettingsRow
+        title={t("settings.language.label")}
+        description={t("settings.language.description")}
+      >
+        <SettingsSelect
+          id="wa-ui-locale"
+          ariaLabel={t("settings.language.label")}
+          value={settings.agent.uiLocale}
+          disabled={!settingsLoaded}
+          onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
+          options={[
+            { value: "system", label: t("settings.language.system") },
+            ...SUPPORTED_LOCALES.map((code) => ({
+              value: code,
+              label: LOCALE_METADATA[code].nativeLabel,
+            })),
+          ]}
+        />
+      </SettingsRow>
       <SettingsSwitchRow
         id="wa-extension-enabled"
         label={`启用 ${PRODUCT_NAME}`}
@@ -1224,6 +1248,25 @@ export function SettingsView({
       ) : (
         <div className="wa-general-preferences" data-settings-category="interaction">
           <SettingsGroup title="界面与上下文偏好">
+            <SettingsRow
+              title={t("settings.language.label")}
+              description={t("settings.language.description")}
+            >
+              <SettingsSelect
+                id="wa-ui-locale-compact"
+                ariaLabel={t("settings.language.label")}
+                value={settings.agent.uiLocale}
+                disabled={!settingsLoaded}
+                onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
+                options={[
+                  { value: "system", label: t("settings.language.system") },
+                  ...SUPPORTED_LOCALES.map((code) => ({
+                    value: code,
+                    label: LOCALE_METADATA[code].nativeLabel,
+                  })),
+                ]}
+              />
+            </SettingsRow>
             <SettingsSwitchRow
               label="显示页内状态浮标"
               description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"

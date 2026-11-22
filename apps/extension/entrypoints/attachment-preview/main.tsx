@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/artifacts/preview";
 import type { ResolvedArtifact } from "../../src/features/artifacts/service";
 import { chromeArtifactSource } from "../../src/features/artifacts/source";
+import { ChromeI18nProvider } from "../../src/platform/i18n/I18nContext";
 import { ensureOpenUiShadowRoot, UiRootProvider } from "../../src/platform/ui/ui-root";
 import styles from "../../src/styles/shared.css?inline";
 import "../../src/styles/shared.css";
@@ -42,7 +43,9 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Attachment preview root is missing");
 const mount = ensureOpenUiShadowRoot(host, [styles]);
 createRoot(mount).render(
-  <UiRootProvider container={mount}>
-    <AttachmentPreviewPage />
-  </UiRootProvider>,
+  <ChromeI18nProvider syncDocumentLang>
+    <UiRootProvider container={mount}>
+      <AttachmentPreviewPage />
+    </UiRootProvider>
+  </ChromeI18nProvider>,
 );

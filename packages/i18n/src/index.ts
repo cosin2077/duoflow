@@ -25,11 +25,32 @@ export const MESSAGE_CATALOGS: Record<SupportedLocale, MessageCatalog> = {
   en,
 };
 
-export type TranslationParams = Record<string, string | number>;
+type ExtractPlaceholderNames<S extends string> = S extends `${string}{${infer Param}}${infer Rest}`
+  ? Param | ExtractPlaceholderNames<Rest>
+  : never;
+
+export type StaticMessageKey = {
+  [K in MessageKey]: [ExtractPlaceholderNames<(typeof zhCN)[K]>] extends [never] ? K : never;
+}[MessageKey];
+
+export type ParameterizedMessageKey = Exclude<MessageKey, StaticMessageKey>;
+
+export type TranslationParams<K extends MessageKey = MessageKey> = [
+  ExtractPlaceholderNames<(typeof zhCN)[K]>,
+] extends [never]
+  ? Record<never, never>
+  : Record<ExtractPlaceholderNames<(typeof zhCN)[K]>, string | number>;
+
+type TranslateArgs<K extends MessageKey> = [ExtractPlaceholderNames<(typeof zhCN)[K]>] extends [
+  never,
+]
+  ? []
+  : [params: Record<ExtractPlaceholderNames<(typeof zhCN)[K]>, string | number>];
 
 /**
- * Resolves a user locale preference (`system | zh-CN | en`) and browser UI language
- * into a concrete supported locale. Unknown languages fall back to `"en"`.
+ * Resolves a user locale preference (`system | zh-CN | en | ...`) and browser UI language
+ * into a concrete supported locale using `LOCALE_METADATA[code].matchPrefixes`.
+ * Unknown languages fall back to `"en"`.
  */
 export function resolveLocale(
   preference: LocalePreference | undefined,
@@ -40,31 +61,35 @@ export function resolveLocale(
     return preference;
   }
   const normalized = (browserLanguage ?? "").trim().toLowerCase();
-  if (normalized.startsWith("zh")) return "zh-CN";
-  if (normalized.startsWith("en")) return "en";
+  if (normalized) {
+    for (const code of SUPPORTED_LOCALES) {
+      const prefixes = LOCALE_METADATA[code].matchPrefixes;
+      if (prefixes.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}-`))) {
+        return code;
+      }
+    }
+  }
   return fallback;
 }
 
-export function translate(
+export function translate<K extends MessageKey>(
   locale: SupportedLocale,
-  key: MessageKey,
-  params?: TranslationParams,
+  key: K,
+  ...args: TranslateArgs<K>
 ): string {
   const template = MESSAGE_CATALOGS[locale][key] ?? MESSAGE_CATALOGS["zh-CN"][key];
+  const params = args[0] as Record<string, string | number> | undefined;
   if (!params) return template;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) =>
     Object.hasOwn(params, name) ? String(params[name]) : match,
   );
 }
 
-export type Translator = (key: MessageKey, params?: TranslationParams) => string;
+export type Translator = <K extends MessageKey>(key: K, ...args: TranslateArgs<K>) => string;
 
 export function createTranslator(locale: SupportedLocale): Translator {
-  return (key, params) => translate(locale, key, params);
+  return (key, ...args) => translate(locale, key, ...args);
 }
-
-const ZH_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
-const EN_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 export function formatClock(timestamp: number): string {
   const date = new Date(timestamp);
@@ -78,14 +103,10 @@ export function formatDayLabel(
   now = Date.now(),
 ): string {
   const date = new Date(timestamp);
-  const day =
-    locale === "zh-CN"
-      ? `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
-      : new Intl.DateTimeFormat("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }).format(date);
+  const meta = LOCALE_METADATA[locale];
+  const day = new Intl.DateTimeFormat(meta.intlLocale, {
+    dateStyle: meta.dayDateStyle,
+  }).format(date);
   if (date.toDateString() === new Date(now).toDateString()) {
     return translate(locale, "history.today", { date: day });
   }
@@ -96,8 +117,7 @@ export function formatDayLabel(
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
   weekStart.setHours(0, 0, 0, 0);
   if (date.getTime() >= weekStart.getTime()) {
-    const weekday =
-      locale === "zh-CN" ? (ZH_WEEKDAYS[date.getDay()] ?? "") : (EN_WEEKDAYS[date.getDay()] ?? "");
+    const weekday = new Intl.DateTimeFormat(meta.intlLocale, { weekday: "short" }).format(date);
     return translate(locale, "history.weekday", { weekday, date: day });
   }
   return day;

@@ -4,7 +4,7 @@ import type {
   ConversationActivityState,
   RunStatus,
 } from "@web-assist/contracts";
-import type { MessageKey } from "@web-assist/i18n";
+import type { StaticMessageKey } from "@web-assist/i18n";
 import { Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -16,7 +16,7 @@ const activeStatuses = new Set<RunStatus>([
   "waiting_document",
 ]);
 
-const phaseLabelKey: Record<ConversationActivityPhase, MessageKey> = {
+const phaseLabelKey: Record<ConversationActivityPhase, StaticMessageKey> = {
   idle: "activity.phase.idle",
   queued: "activity.phase.queued",
   preparing: "activity.phase.preparing",
@@ -36,10 +36,10 @@ const phaseLabelKey: Record<ConversationActivityPhase, MessageKey> = {
 function fallbackActivity(
   status: RunStatus,
   now: number,
-  t: (key: MessageKey) => string,
+  t: (key: StaticMessageKey) => string,
 ): ConversationActivityState | undefined {
   const mapped: Partial<
-    Record<RunStatus, [Exclude<ConversationActivityState["phase"], "idle">, MessageKey]>
+    Record<RunStatus, [Exclude<ConversationActivityState["phase"], "idle">, StaticMessageKey]>
   > = {
     running: ["streaming", "activity.fallback.streaming"],
     waiting_model: ["requesting", "activity.fallback.requesting"],

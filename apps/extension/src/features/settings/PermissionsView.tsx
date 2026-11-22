@@ -3,11 +3,8 @@ import type {
   CapabilitySettings,
   PermissionDomain,
   PermissionSettings,
-  UiLocalePreference,
 } from "@web-assist/contracts";
-import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@web-assist/i18n";
 import { useId } from "react";
-import { useI18n } from "../../platform/i18n/I18nContext";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import type { PermissionAvailability, PermissionName } from "./permission-state";
 import {
@@ -510,7 +507,6 @@ export function NativePermissionsView({
   onAgentChange,
 }: NativePermissionsViewProps) {
   const sidepanel = useSettingsDesign();
-  const { t } = useI18n();
   if (sidepanel)
     return (
       <SettingsGroup title="Chrome 原生授权与通知" section="native-permissions">
@@ -528,25 +524,6 @@ export function NativePermissionsView({
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}
         />
-        <SettingsField
-          id="wa-ui-locale"
-          label={t("settings.language.label")}
-          help={t("settings.language.description")}
-        >
-          <SettingsSelect
-            id="wa-ui-locale"
-            ariaLabel={t("settings.language.label")}
-            value={agent.uiLocale}
-            onChange={(value) => onAgentChange({ ...agent, uiLocale: value as UiLocalePreference })}
-            options={[
-              { value: "system", label: t("settings.language.system") },
-              ...SUPPORTED_LOCALES.map((code) => ({
-                value: code,
-                label: LOCALE_METADATA[code].nativeLabel,
-              })),
-            ]}
-          />
-        </SettingsField>
         <SettingsSwitchRow
           id="wa-desktop-notifications"
           label="桌面运行通知"
@@ -574,25 +551,6 @@ export function NativePermissionsView({
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}
         />
-        <SettingsField
-          id="wa-ui-locale-options"
-          label={t("settings.language.label")}
-          help={t("settings.language.description")}
-        >
-          <SettingsSelect
-            id="wa-ui-locale-options"
-            ariaLabel={t("settings.language.label")}
-            value={agent.uiLocale}
-            onChange={(value) => onAgentChange({ ...agent, uiLocale: value as UiLocalePreference })}
-            options={[
-              { value: "system", label: t("settings.language.system") },
-              ...SUPPORTED_LOCALES.map((code) => ({
-                value: code,
-                label: LOCALE_METADATA[code].nativeLabel,
-              })),
-            ]}
-          />
-        </SettingsField>
         <CapabilityRow
           id="wa-desktop-notifications"
           label="桌面运行通知"

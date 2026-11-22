@@ -9,6 +9,7 @@ import {
 } from "@web-assist/i18n";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { chromePublicSettingsSource } from "../../features/settings/public";
+import { SETTINGS_STORAGE_KEY } from "../storage/settings";
 
 export interface I18nContextValue {
   locale: SupportedLocale;
@@ -40,9 +41,12 @@ const I18nContext = createContext<I18nContextValue>({
 
 export function I18nProvider({
   preference = "system",
+  syncDocumentLang = false,
   children,
 }: {
   preference?: LocalePreference | undefined;
+  /** Update `<html lang>` when running in an extension-owned document (never on host web pages). */
+  syncDocumentLang?: boolean | undefined;
   children: ReactNode;
 }) {
   const value = useMemo<I18nContextValue>(() => {
@@ -62,6 +66,11 @@ export function I18nProvider({
     };
   }, [preference]);
 
+  useEffect(() => {
+    if (!syncDocumentLang || typeof document === "undefined") return;
+    document.documentElement.lang = value.locale;
+  }, [syncDocumentLang, value.locale]);
+
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
@@ -71,13 +80,15 @@ export function useI18n(): I18nContextValue {
 
 /**
  * Self-synchronizing i18n provider for extension entry roots (Side Panel, Options, Page Overlay).
- * Reads `agent.uiLocale` from public settings and reacts immediately to `chrome.storage.onChanged`.
+ * Reads `agent.uiLocale` from public settings and reacts only to `SETTINGS_STORAGE_KEY` updates.
  */
 export function ChromeI18nProvider({
   initialPreference = "system",
+  syncDocumentLang = false,
   children,
 }: {
   initialPreference?: LocalePreference | undefined;
+  syncDocumentLang?: boolean | undefined;
   children: ReactNode;
 }) {
   const [preference, setPreference] = useState<LocalePreference>(initialPreference);
@@ -96,8 +107,10 @@ export function ChromeI18nProvider({
         .catch(() => undefined);
     };
     refresh();
-    const onChanged = (_changes: unknown, area: string) => {
-      if (area === "local") refresh();
+    const onChanged = (changes: Record<string, unknown>, area: string) => {
+      if (area === "local" && Object.hasOwn(changes, SETTINGS_STORAGE_KEY)) {
+        refresh();
+      }
     };
     chrome.storage?.onChanged?.addListener(onChanged);
     return () => {
@@ -106,5 +119,9 @@ export function ChromeI18nProvider({
     };
   }, []);
 
-  return <I18nProvider preference={preference}>{children}</I18nProvider>;
+  return (
+    <I18nProvider preference={preference} syncDocumentLang={syncDocumentLang}>
+      {children}
+    </I18nProvider>
+  );
 }

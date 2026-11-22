@@ -1,4 +1,5 @@
 import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
+import type { Translator } from "@web-assist/i18n";
 import { Shield } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -13,12 +14,12 @@ import {
   toolDisplayName,
 } from "./tool-presentation";
 
-function approvalTitle(call: ToolCall): string {
+function approvalTitle(call: ToolCall, t: Translator): string {
   if (call.approvalContext?.kind === "callable_script" || call.name === "call_script")
-    return "运行已保存的脚本";
-  if (call.name === "run_js") return "运行页面脚本";
+    return t("approval.scriptTitle");
+  if (call.name === "run_js") return t("approval.pageScriptTitle");
   const label = toolDisplayName(call.name);
-  return label === call.name ? `运行工具 ${call.name}` : label;
+  return label === call.name ? t("approval.runToolTitle", { name: call.name }) : label;
 }
 
 function siteHost(formAction: string | undefined): string | undefined {
@@ -127,7 +128,7 @@ export function ApprovalPrompt({
               <Shield aria-hidden="true" size={16} strokeWidth={1.6} />
               <span>
                 {call.approvalContext?.kind === "page_commit"
-                  ? `需要确认：${call.approvalContext.action}`
+                  ? t("approval.commitConfirm", { action: call.approvalContext.action })
                   : t("approval.title")}
               </span>
               <span className="wa-approval-badge" aria-hidden="true">
@@ -143,16 +144,22 @@ export function ApprovalPrompt({
         </h3>
         {call.approvalContext?.kind === "page_commit" ? (
           <>
-            {!compact ? <strong className="wa-approval-action">将向此站提交</strong> : null}
+            {!compact ? (
+              <strong className="wa-approval-action">{t("approval.commitWillSubmit")}</strong>
+            ) : null}
             {!compact ? (
               <p className="wa-approval-target">
                 <code>{call.approvalContext.action}</code>
-                {commitSite ? <span className="wa-approval-site">站点 {commitSite}</span> : null}
+                {commitSite ? (
+                  <span className="wa-approval-site">
+                    {t("approval.commitSite", { site: commitSite })}
+                  </span>
+                ) : null}
               </p>
             ) : null}
             <details className="wa-approval-technical">
               <summary
-                aria-label={compact ? "技术信息" : undefined}
+                aria-label={compact ? t("approval.technicalInfo") : undefined}
                 className={compact ? "wa-approval-target" : undefined}
               >
                 {compact ? (
@@ -163,18 +170,18 @@ export function ApprovalPrompt({
                     ) : null}
                   </>
                 ) : (
-                  "技术信息"
+                  t("approval.technicalInfo")
                 )}
               </summary>
-              <p>{call.name} · 风险 PAGE_COMMIT</p>
+              <p>{t("approval.commitRisk", { name: call.name })}</p>
               <dl className="wa-approval-fields">
                 <div>
-                  <dt>目标元素</dt>
+                  <dt>{t("approval.commitTarget")}</dt>
                   <dd>{call.approvalContext.target}</dd>
                 </div>
                 {call.approvalContext.formAction ? (
                   <div>
-                    <dt>提交到</dt>
+                    <dt>{t("approval.commitDestination")}</dt>
                     <dd>
                       {call.approvalContext.method ?? "GET"} {call.approvalContext.formAction}
                     </dd>
@@ -183,16 +190,16 @@ export function ApprovalPrompt({
                 {call.approvalContext.fields.map((field) => (
                   <div key={field.name}>
                     <dt>{field.name}</dt>
-                    <dd>{field.value || "（空）"}</dd>
+                    <dd>{field.value || t("approval.commitEmptyValue")}</dd>
                   </div>
                 ))}
               </dl>
             </details>
-            {!compact ? <p>拒绝后不会执行，Agent 将停止该操作</p> : null}
+            {!compact ? <p>{t("approval.commitRejectNote")}</p> : null}
           </>
         ) : (
           <>
-            <strong className="wa-approval-action">{approvalTitle(call)}</strong>
+            <strong className="wa-approval-action">{approvalTitle(call, t)}</strong>
             <p className="wa-approval-scope">
               {t(`approval.scope.${call.capability.scope}`)} ·{" "}
               {t(`approval.risk.${call.capability.risk}`)}
@@ -208,35 +215,41 @@ export function ApprovalPrompt({
             </p>
             {call.approvalContext?.kind === "callable_script" ? (
               <p>
-                脚本标识：{call.approvalContext.scriptId} · 已保存版本{" "}
-                {call.approvalContext.revision}
+                {t("approval.scriptSummary", {
+                  scriptId: call.approvalContext.scriptId,
+                  revision: call.approvalContext.revision,
+                })}
               </p>
             ) : null}
             <details className="wa-approval-technical">
               <summary>{t("approval.technicalInfo")}</summary>
               <p>
-                工具：{call.name} · 风险：{call.capability.risk} · 影响：{call.capability.effect}
+                {t("approval.technicalSummary", {
+                  name: call.name,
+                  risk: call.capability.risk,
+                  effect: call.capability.effect,
+                })}
               </p>
               {call.approvalContext?.kind === "callable_script" ? (
                 <dl className="wa-approval-fields">
                   <div>
-                    <dt>脚本标识</dt>
+                    <dt>{t("approval.scriptIdLabel")}</dt>
                     <dd>{call.approvalContext.scriptId}</dd>
                   </div>
                   <div>
-                    <dt>保存版本</dt>
+                    <dt>{t("approval.scriptRevisionLabel")}</dt>
                     <dd>{call.approvalContext.revision}</dd>
                   </div>
                   <div>
-                    <dt>源码摘要</dt>
+                    <dt>{t("approval.scriptSourceHashLabel")}</dt>
                     <dd>{call.approvalContext.sourceHash}</dd>
                   </div>
                   <div>
-                    <dt>目标文档</dt>
+                    <dt>{t("approval.scriptDocumentLabel")}</dt>
                     <dd>{call.approvalContext.documentId}</dd>
                   </div>
                   <div>
-                    <dt>页面</dt>
+                    <dt>{t("approval.scriptPageLabel")}</dt>
                     <dd>{call.approvalContext.url}</dd>
                   </div>
                 </dl>
@@ -246,9 +259,7 @@ export function ApprovalPrompt({
           </>
         )}
         {allowConversation && isConversationManager(call.name) ? (
-          <p>
-            本会话允许后，此管理工具的后续写操作不再询问，包含不同正文、资源、操作类型和作用域；其他工具单独授权。切换对话、刷新或关闭审批界面后失效。
-          </p>
+          <p>{t("approval.conversationAllowDesc")}</p>
         ) : null}
         {error ? (
           <p className="wa-approval-error" role="alert">
@@ -277,7 +288,7 @@ export function ApprovalPrompt({
                 if (event.isTrusted) onResolve("approve", "conversation");
               }}
             >
-              本会话允许
+              {t("approval.conversationAllow")}
             </button>
           ) : null}
         </div>
