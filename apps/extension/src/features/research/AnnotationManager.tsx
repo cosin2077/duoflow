@@ -1,6 +1,7 @@
 import type { AnnotationColor, AnnotationRecord } from "@web-assist/contracts";
 import { Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
@@ -20,26 +21,27 @@ export function AnnotationManager({
   onDelete(id: AnnotationRecord["id"]): void;
   onClose(): void;
 }) {
+  const { t } = useI18n();
   const initialAnnotation = annotations.find(({ id }) => id === initialAnnotationId);
   const [editing, setEditing] = useState<AnnotationRecord | undefined>(initialAnnotation);
   const [color, setColor] = useState<AnnotationColor>(initialAnnotation?.color ?? "yellow");
   const [note, setNote] = useState(initialAnnotation?.note ?? "");
-  const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭批注管理"]');
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, "header button");
   return (
     <section
       ref={dialogRef}
       className="wa-annotation-manager"
       role="dialog"
       aria-modal="true"
-      aria-label="管理批注"
+      aria-label={t("annotations.managerAria")}
     >
       <header>
-        <strong>页面批注</strong>
-        <button type="button" aria-label="关闭批注管理" onClick={onClose}>
+        <strong>{t("annotations.title")}</strong>
+        <button type="button" aria-label={t("annotations.closeAria")} onClick={onClose}>
           <X aria-hidden="true" size={16} />
         </button>
       </header>
-      {annotations.length === 0 ? <p>当前页面暂无批注</p> : null}
+      {annotations.length === 0 ? <p>{t("annotations.empty")}</p> : null}
       <ol>
         {annotations.map((annotation) => (
           <li key={annotation.id}>
@@ -54,11 +56,11 @@ export function AnnotationManager({
             >
               <span className={`wa-annotation-dot is-${annotation.color}`} />
               <span>{annotation.anchor.exact}</span>
-              <small>{annotation.note || "无备注"}</small>
+              <small>{annotation.note || t("annotations.noNote")}</small>
             </button>
             <button
               type="button"
-              aria-label={`删除批注 ${annotation.anchor.exact}`}
+              aria-label={t("annotations.deleteAria", { text: annotation.anchor.exact })}
               onClick={() => onDelete(annotation.id)}
             >
               <Trash2 aria-hidden="true" size={14} />
@@ -75,10 +77,10 @@ export function AnnotationManager({
           }}
         >
           <label htmlFor="wa-annotation-color">
-            颜色
+            {t("annotations.color")}
             <Select
               id="wa-annotation-color"
-              aria-label="编辑批注颜色"
+              aria-label={t("annotations.colorAria")}
               value={color}
               onChange={(value) => setColor(value as AnnotationColor)}
             >
@@ -90,16 +92,16 @@ export function AnnotationManager({
             </Select>
           </label>
           <label>
-            备注
+            {t("annotations.note")}
             <textarea
-              aria-label="编辑批注备注"
+              aria-label={t("annotations.noteAria")}
               value={note}
               onChange={(event) => setNote(event.currentTarget.value)}
             />
           </label>
           <button type="submit">
             <Save aria-hidden="true" size={14} />
-            保存批注修改
+            {t("annotations.save")}
           </button>
         </form>
       ) : null}

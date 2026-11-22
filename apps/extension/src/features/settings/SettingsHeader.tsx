@@ -75,6 +75,7 @@ export function SettingsHeader({
   /** Options 参考稿顶栏：品牌标题 + 版本胶囊 + 状态胶囊 + 明暗切换。 */
   reference?: boolean | undefined;
 }) {
+  const { t } = useI18n();
   if (surface === "sidepanel") return null;
   if (reference) {
     return (
@@ -93,13 +94,13 @@ export function SettingsHeader({
           <h1>{PRODUCT_NAME}</h1>
         </>
       }
-      <span className="wa-settings-page-name">插件设置</span>
+      <span className="wa-settings-page-name">{t("nav.settings")}</span>
       <span className="wa-version">v{version}</span>
       {saveStatus}
       <button
         type="button"
         className="wa-icon-command"
-        aria-label="关闭设置"
+        aria-label={t("settings.closeSettings")}
         onClick={onClose ?? (() => window.close())}
       >
         <WebAssistIcon name="x" aria-hidden="true" />

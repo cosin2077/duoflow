@@ -1,6 +1,6 @@
 import { Clipboard, Download, MessageSquareText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { NormalizedCaptureRegion, ScreenshotFrame } from "./source";
 
 interface PixelPoint {
@@ -95,6 +95,7 @@ export function RegionCapture({
   onDownload(region: NormalizedCaptureRegion): void;
   onAttach(region: NormalizedCaptureRegion): void;
 }) {
+  const { t } = useI18n();
   const stage = useRef<HTMLDivElement>(null);
   const interaction = useRef<CaptureInteraction | undefined>(undefined);
   const [region, setRegion] = useState<PixelRegion>();
@@ -147,8 +148,13 @@ export function RegionCapture({
   };
 
   return (
-    <div className="wa-capture-overlay" role="dialog" aria-label="区域截图" aria-modal="true">
-      <div className="wa-capture-hint">拖拽框选截图区域 · 选区可拖动/调整 · Esc 取消</div>
+    <div
+      className="wa-capture-overlay"
+      role="dialog"
+      aria-label={t("capture.dialogAria")}
+      aria-modal="true"
+    >
+      <div className="wa-capture-hint">{t("capture.hint")}</div>
       <div
         ref={stage}
         className="wa-capture-stage"
@@ -216,7 +222,7 @@ export function RegionCapture({
           interaction.current = undefined;
         }}
       >
-        <img src={frame.dataUrl} alt="待裁剪页面" draggable={false} />
+        <img src={frame.dataUrl} alt={t("capture.imageAlt")} draggable={false} />
         {region ? (
           <div
             className="wa-capture-selection"
@@ -241,14 +247,14 @@ export function RegionCapture({
       </div>
       <div className="wa-capture-actions" hidden={!hasSelection}>
         <button type="button" disabled={!hasSelection || actionBusy} onClick={() => action(onCopy)}>
-          <Clipboard aria-hidden="true" size={15} /> 复制
+          <Clipboard aria-hidden="true" size={15} /> {t("capture.copy")}
         </button>
         <button
           type="button"
           disabled={!hasSelection || actionBusy}
           onClick={() => action(onDownload)}
         >
-          <Download aria-hidden="true" size={15} /> 下载
+          <Download aria-hidden="true" size={15} /> {t("capture.download")}
         </button>
         <button
           type="button"
@@ -256,13 +262,13 @@ export function RegionCapture({
           disabled={!hasSelection || actionBusy}
           onClick={() => action(onAttach)}
         >
-          <MessageSquareText aria-hidden="true" size={15} /> 交给 Agent
+          <MessageSquareText aria-hidden="true" size={15} /> {t("capture.attach")}
         </button>
         <button
           type="button"
           className="is-close"
-          aria-label="取消截图"
-          data-tip="取消"
+          aria-label={t("capture.cancelAria")}
+          data-tip={t("common.cancel")}
           onClick={onCancel}
         >
           <X aria-hidden="true" size={16} />

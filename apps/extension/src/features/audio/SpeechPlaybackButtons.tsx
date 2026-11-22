@@ -1,12 +1,17 @@
+import type { StaticMessageKey } from "@web-assist/i18n";
 import { LoaderCircle, Pause, Play, Square, X } from "lucide-react";
 import { useRef } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { SpeechPhase } from "./use-speech-playback";
 
-const playbackButtons = {
-  loading: { label: "取消朗读", hint: "正在准备朗读，点击取消", Icon: LoaderCircle },
-  playing: { label: "暂停朗读", hint: "暂停朗读", Icon: Pause },
-  "playing-stop-only": { label: "停止朗读", hint: "停止朗读", Icon: Square },
-  paused: { label: "继续朗读", hint: "继续朗读", Icon: Play },
+const playbackButtons: Record<
+  "loading" | "playing" | "playing-stop-only" | "paused",
+  { labelKey: StaticMessageKey; hintKey: StaticMessageKey; Icon: typeof Play }
+> = {
+  loading: { labelKey: "speech.cancel", hintKey: "speech.loadingHint", Icon: LoaderCircle },
+  playing: { labelKey: "speech.pause", hintKey: "speech.pause", Icon: Pause },
+  "playing-stop-only": { labelKey: "speech.stop", hintKey: "speech.stop", Icon: Square },
+  paused: { labelKey: "speech.resume", hintKey: "speech.resume", Icon: Play },
 };
 
 export function SpeechPlaybackButtons({
@@ -14,7 +19,7 @@ export function SpeechPlaybackButtons({
   errorMessage,
   onToggle,
   onStop,
-  idleLabel = "朗读这条消息",
+  idleLabel,
 }: {
   phase: SpeechPhase | undefined;
   errorMessage?: string | undefined;
@@ -22,12 +27,17 @@ export function SpeechPlaybackButtons({
   onStop(): void;
   idleLabel?: string;
 }) {
+  const { t } = useI18n();
   const primaryButton = useRef<HTMLButtonElement>(null);
   const stopOnly = phase === "playing-stop-only";
   const primary =
     phase && phase !== "error"
-      ? playbackButtons[phase]
-      : { label: idleLabel, hint: "朗读", Icon: Play };
+      ? {
+          label: t(playbackButtons[phase].labelKey),
+          hint: t(playbackButtons[phase].hintKey),
+          Icon: playbackButtons[phase].Icon,
+        }
+      : { label: idleLabel ?? t("speech.idleLabel"), hint: t("speech.idleHint"), Icon: Play };
   return (
     <>
       <button
@@ -45,8 +55,8 @@ export function SpeechPlaybackButtons({
         <button
           className="wa-message-speak"
           type="button"
-          aria-label="停止朗读"
-          data-tip="停止朗读"
+          aria-label={t("speech.stop")}
+          data-tip={t("speech.stop")}
           onClick={() => {
             onStop();
             primaryButton.current?.focus({ preventScroll: true });
@@ -58,13 +68,13 @@ export function SpeechPlaybackButtons({
       {phase === "error" ? (
         <>
           <span className="wa-speech-error" role="status">
-            {errorMessage || "朗读失败，请重试"}
+            {errorMessage || t("speech.failed")}
           </span>
           <button
             className="wa-message-speak wa-speech-dismiss"
             type="button"
-            aria-label="关闭朗读提示"
-            data-tip="关闭"
+            aria-label={t("speech.dismissAria")}
+            data-tip={t("common.close")}
             onClick={onStop}
           >
             <X aria-hidden="true" size={13} />

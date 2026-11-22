@@ -1,6 +1,13 @@
 import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
 import { PRODUCT_NAME } from "@web-assist/brand";
-import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
+import {
+  type AgentRun,
+  type RunEventType,
+  type RunId,
+  RunIdSchema,
+  type UiLocalePreference,
+} from "@web-assist/contracts";
+import { createTranslator, resolveLocale, type TranslateFn } from "@web-assist/i18n";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { presentError } from "../chat/error-presentation";
@@ -25,6 +32,7 @@ interface NotificationsApi {
 
 interface RunNotificationSettings {
   desktopNotifications: boolean;
+  uiLocale?: UiLocalePreference;
 }
 
 export interface RunNotificationDependencies {
@@ -62,12 +70,13 @@ const activePhasePriority = [
   "stopping",
 ] as const;
 
-function safeTargetLabel(run: AgentRun): string {
-  if (!run.target?.url) return "浏览器任务";
+function safeTargetLabel(run: AgentRun, t: TranslateFn): string {
+  const fallback = t("notifications.browserTask");
+  if (!run.target?.url) return fallback;
   try {
-    return new URL(run.target.url).hostname || "浏览器任务";
+    return new URL(run.target.url).hostname || fallback;
   } catch {
-    return "浏览器任务";
+    return fallback;
   }
 }
 
@@ -82,6 +91,7 @@ async function storedConversationTitle(run: AgentRun): Promise<string | undefine
 
 function notificationTitle(
   status: AgentRun["status"],
+  t: TranslateFn,
   previousStatus?: AgentRun["status"],
   eventType?: RunEventType,
 ): string | undefined {
@@ -89,15 +99,15 @@ function notificationTitle(
     eventType === "runtime_recovered" ||
     (previousStatus === "paused" && activeStatuses.has(status))
   ) {
-    return `${PRODUCT_NAME} 任务已恢复`;
+    return t("notifications.recovered", { product: PRODUCT_NAME });
   }
   switch (status) {
     case "completed":
-      return `${PRODUCT_NAME} 任务已完成`;
+      return t("notifications.completed", { product: PRODUCT_NAME });
     case "failed":
-      return `${PRODUCT_NAME} 任务失败`;
+      return t("notifications.failed", { product: PRODUCT_NAME });
     case "uncertain":
-      return `${PRODUCT_NAME} 任务需要确认`;
+      return t("notifications.uncertain", { product: PRODUCT_NAME });
     default:
       return undefined;
   }
@@ -170,8 +180,13 @@ export class RunNotificationService {
     previousStatus: AgentRun["status"],
     eventType?: RunEventType,
   ): Promise<void> {
-    const title = notificationTitle(run.status, previousStatus, eventType);
-    if (!title || !(await this.dependencies.settings()).desktopNotifications) return;
+    const settings = await this.dependencies.settings();
+    const browserLang = typeof chrome !== "undefined" ? chrome.i18n?.getUILanguage?.() : undefined;
+    const t = createTranslator(
+      resolveLocale(settings.uiLocale ?? (browserLang ? "system" : "zh-CN"), browserLang),
+    );
+    const title = notificationTitle(run.status, t, previousStatus, eventType);
+    if (!title || !settings.desktopNotifications) return;
     // The user is looking at this conversation: the inline result is enough.
     if (await this.dependencies.isTargetConversationVisible(run)) return;
 
@@ -190,12 +205,12 @@ export class RunNotificationService {
         : "";
     const titleLookup = this.dependencies.conversationTitle ?? storedConversationTitle;
     const conversationTitle =
-      (await titleLookup(run).catch(() => undefined))?.trim() || "未命名会话";
+      (await titleLookup(run).catch(() => undefined))?.trim() || t("notifications.untitledChat");
     const options = {
       type: "basic",
       iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
       title,
-      message: `${conversationTitle} · ${safeTargetLabel(run)}${reason}`,
+      message: `${conversationTitle} · ${safeTargetLabel(run, t)}${reason}`,
       priority: run.status === "completed" ? 0 : 2,
     } as const;
     // A failing OS notification must not fail the caller: the badge is already refreshed and the

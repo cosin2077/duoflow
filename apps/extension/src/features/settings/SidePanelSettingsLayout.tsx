@@ -10,10 +10,10 @@ import "./sidepanel-settings-r11.css";
  * its sections by the same category ids.
  */
 export const settingsCategories = [
-  ["model", "模型与接口"],
-  ["agent", "Agent 安全"],
-  ["extensions", "快捷指令"],
-  ["services", "自动化通用"],
+  ["model", "settings.sidepanel.tabModel"],
+  ["agent", "settings.sidepanel.tabAgent"],
+  ["extensions", "settings.sidepanel.tabExtensions"],
+  ["services", "settings.sidepanel.tabServices"],
 ] as const;
 
 type SettingsCategory = (typeof settingsCategories)[number][0];
