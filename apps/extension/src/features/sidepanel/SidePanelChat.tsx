@@ -364,6 +364,13 @@ class DraftTaskCreationError extends Error {
   }
 }
 
+const STALE_RUN_CONFLICT_PATTERN =
+  /the conversation already has an active run|only an idle conversation can be continued|the active conversation cannot be changed/i;
+
+function isStaleRunConflictError(error: unknown): boolean {
+  return error instanceof Error && STALE_RUN_CONFLICT_PATTERN.test(error.message);
+}
+
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof DraftFlushError) return "草稿保存失败，已保留原目标和输入，请重试。";
   if (error instanceof DraftTaskCreationError)
@@ -375,6 +382,8 @@ function errorText(error: unknown, fallback: string): string {
     return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
   if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
   if (/no pending approval exists/i.test(message)) return "该权限请求已失效或已处理";
+  if (STALE_RUN_CONFLICT_PATTERN.test(message))
+    return "当前会话已有进行中或待确认的任务，已为你同步最新状态，请先处理或停止后再继续。";
   return message || fallback;
 }
 
@@ -706,8 +715,9 @@ export function SidePanelChat({
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
+  const pendingApprovalId = pendingApproval?.id;
   const [recoveryRunId, setRecoveryRunId] = useState<AgentRun["id"]>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: run status changes can change recovery eligibility.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run status and approval resolution changes can change recovery eligibility.
   useEffect(() => {
     setRecoveryRunId(undefined);
     if (!runId || !activeSource?.recoveryPending) return;
@@ -721,7 +731,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [activeSource, runId, runStatus]);
+  }, [activeSource, runId, runStatus, pendingApprovalId]);
 
   const applySessionReceipt = (snapshot: AgentSessionSnapshot) => {
     const current = sessionRef.current;
@@ -990,6 +1000,66 @@ export function SidePanelChat({
     };
   }, [activeSource, session]);
 
+  const syncLatestConversationRun = useCallback(
+    async (conversationId: ConversationId) => {
+      const listSource = historySource ?? activeSource ?? source;
+      if (!listSource) return;
+      const listed = await (listSource.listHistory?.() ?? listSource.list()).catch(() => undefined);
+      if (!listed) return;
+      const latestSummary = listed.find((entry) => entry.conversation.id === conversationId);
+      if (!latestSummary) return;
+      const current = sessionRef.current;
+      if (!current || current.conversation.id !== conversationId) return;
+      const reader =
+        (latestSummary.run.target === undefined ||
+          latestSummary.run.target.tabId !== tabRef.current?.id) &&
+        historySource?.getHistory
+          ? historySource.getHistory(latestSummary.run.id)
+          : (activeSource ?? source ?? listSource).get(latestSummary.run.id);
+      const full = await reader.catch(() => undefined);
+      if (!full || sessionRef.current?.conversation.id !== conversationId) return;
+      sessionRef.current = full;
+      setSession(full);
+      rememberRun(full.run.id, full.run.target?.tabId, full.conversation.id);
+      replaceHistoryEntry(full);
+    },
+    [activeSource, historySource, rememberRun, replaceHistoryEntry, source],
+  );
+
+  // If history reports a newer (or non-terminal) run for the currently displayed conversation,
+  // switch to that run so the panel never stays stuck on an older completed run while another
+  // run in the same conversation is active or awaiting approval.
+  useEffect(() => {
+    const current = session;
+    if (!current) return;
+    const match = history.find((entry) => entry.conversation.id === current.conversation.id);
+    if (!match || match.run.id === current.run.id) return;
+    const matchNonTerminal = !["completed", "failed", "aborted", "uncertain"].includes(
+      match.run.status,
+    );
+    if (!matchNonTerminal && match.run.updatedAt <= current.run.updatedAt) return;
+    const reader =
+      (match.run.target === undefined || match.run.target.tabId !== tabRef.current?.id) &&
+      historySource?.getHistory
+        ? historySource.getHistory(match.run.id)
+        : (activeSource ?? source)?.get(match.run.id);
+    if (!reader) return;
+    let active = true;
+    void reader
+      .then((full) => {
+        if (!active || !full || sessionRef.current?.conversation.id !== current.conversation.id)
+          return;
+        sessionRef.current = full;
+        setSession(full);
+        rememberRun(full.run.id, full.run.target?.tabId, full.conversation.id);
+        replaceHistoryEntry(full);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [activeSource, history, historySource, rememberRun, replaceHistoryEntry, session, source]);
+
   // Resync active/paused runs when the Side Panel regains visibility (e.g., after an extension
   // reload or service worker restart) so interrupted runs surface recovery instead of stale cards.
   useEffect(() => {
@@ -997,30 +1067,31 @@ export function SidePanelChat({
     const resync = () => {
       if (document.visibilityState !== "visible") return;
       const current = sessionRef.current;
+      if (!current) return;
       if (
-        !current ||
-        !["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
+        ["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
           current.run.status,
         )
       ) {
+        const reader =
+          current.run.target === undefined && historySource?.getHistory
+            ? historySource.getHistory(current.run.id)
+            : activeSource.get(current.run.id);
+        void reader
+          .then((latest) => {
+            if (!latest || sessionRef.current?.run.id !== latest.run.id) return;
+            sessionRef.current = latest;
+            setSession(latest);
+            replaceHistoryEntry(latest);
+          })
+          .catch(() => undefined);
         return;
       }
-      const reader =
-        current.run.target === undefined && historySource?.getHistory
-          ? historySource.getHistory(current.run.id)
-          : activeSource.get(current.run.id);
-      void reader
-        .then((latest) => {
-          if (!latest || sessionRef.current?.run.id !== latest.run.id) return;
-          sessionRef.current = latest;
-          setSession(latest);
-          replaceHistoryEntry(latest);
-        })
-        .catch(() => undefined);
+      void syncLatestConversationRun(current.conversation.id);
     };
     document.addEventListener("visibilitychange", resync);
     return () => document.removeEventListener("visibilitychange", resync);
-  }, [activeSource, historySource, replaceHistoryEntry]);
+  }, [activeSource, historySource, replaceHistoryEntry, syncLatestConversationRun]);
 
   useEffect(() => {
     if (
@@ -1369,8 +1440,12 @@ export function SidePanelChat({
           .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
         return true;
       } catch (cause) {
-        if (tabRef.current?.id === boundTabId && conversationRef.current === draft.conversationId)
+        if (tabRef.current?.id === boundTabId && conversationRef.current === draft.conversationId) {
+          if (isStaleRunConflictError(cause) && sessionRef.current) {
+            void syncLatestConversationRun(sessionRef.current.conversation.id);
+          }
           setError(errorText(cause, "无法启动 Agent"));
+        }
         return false;
       } finally {
         startingRef.current = false;
@@ -1385,6 +1460,7 @@ export function SidePanelChat({
       source,
       rememberRun,
       replaceHistoryEntry,
+      syncLatestConversationRun,
       tabReadable,
     ],
   );
@@ -1599,7 +1675,12 @@ export function SidePanelChat({
 
   const run = (action: () => Promise<unknown>, fallback: string) => {
     setError(undefined);
-    void action().catch((cause: unknown) => setError(errorText(cause, fallback)));
+    void action().catch((cause: unknown) => {
+      if (isStaleRunConflictError(cause) && sessionRef.current) {
+        void syncLatestConversationRun(sessionRef.current.conversation.id);
+      }
+      setError(errorText(cause, fallback));
+    });
   };
 
   const conversationTitle = session?.conversation.title;
@@ -1949,6 +2030,9 @@ export function SidePanelChat({
               return true;
             })
             .catch((cause: unknown) => {
+              if (isStaleRunConflictError(cause)) {
+                void syncLatestConversationRun(current.conversation.id);
+              }
               setError(errorText(cause, "无法编辑并重新生成"));
               return false;
             });
@@ -2008,6 +2092,9 @@ export function SidePanelChat({
               return true;
             })
             .catch((cause: unknown) => {
+              if (isStaleRunConflictError(cause)) {
+                void syncLatestConversationRun(cur.conversation.id);
+              }
               setError(errorText(cause, "无法重新生成回复"));
               return false;
             });
@@ -2173,7 +2260,7 @@ export function SidePanelChat({
             : undefined
         }
         recoveryPending={runId !== undefined && recoveryRunId === runId}
-        recoveryCanResume={runStatus !== "uncertain"}
+        recoveryCanResume={runStatus !== "uncertain" && runStatus !== "paused"}
         onResolveRecovery={
           runId && activeSource?.resolveRecovery
             ? (decision) => {

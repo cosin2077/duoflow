@@ -3,7 +3,7 @@ import type {
   CanonicalToolCall,
   ConversationActivityState,
 } from "@web-assist/contracts";
-import { Box, Check, ChevronDown, CircleAlert, LoaderCircle, Sparkles, Square } from "lucide-react";
+import { Box, Check, ChevronDown, CircleAlert, Clock, LoaderCircle, Sparkles, Square } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
@@ -330,8 +330,12 @@ export const Trace = memo(function Trace({
             )
           ) : compactDone ? (
             <Check aria-hidden="true" size={14} />
-          ) : (
+          ) : streaming || thinking ? (
             <LoaderCircle aria-hidden="true" size={14} className="wa-trace-spinner" />
+          ) : activity?.phase === "approval" ? (
+            <Clock aria-hidden="true" size={14} />
+          ) : (
+            <Square aria-hidden="true" size={14} />
           )}
           <span>{compactSummary}</span>
           <ChevronDown aria-hidden="true" size={14} />

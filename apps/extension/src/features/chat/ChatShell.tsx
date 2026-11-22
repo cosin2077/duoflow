@@ -685,13 +685,22 @@ export function ChatShell({
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
   });
+  const awaitingApproval =
+    pendingApproval !== undefined ||
+    (status === "paused" && !recoveryPending && activity?.phase === "approval");
   const effectiveActivity = compacting
     ? {
         phase: "compacting" as const,
         detail: "正在压缩上下文…",
         startedAt: compactionFeedback.startedAt,
       }
-    : activity;
+    : awaitingApproval && activity?.phase !== "approval"
+      ? {
+          phase: "approval" as const,
+          detail: "等待授权",
+          startedAt: activity?.startedAt ?? Date.now(),
+        }
+      : activity;
   const hasConversationProgress =
     compacting ||
     active.includes(status) ||
@@ -1199,7 +1208,7 @@ export function ChatShell({
                 data-tip="打开历史"
                 onClick={(event) => openSidePanelHistory(event.currentTarget)}
               >
-                {displayTitle}
+                <span className="wa-chat-title-text">{displayTitle}</span>
               </button>
             ) : (
               displayTitle
@@ -1209,16 +1218,20 @@ export function ChatShell({
         <div className="wa-r9-header-actions">
           {sidepanel ? (
             <span
-              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
+              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${awaitingApproval ? " is-approval" : ""}${recoveryPending ? " is-recovery" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
             >
               <i aria-hidden="true" />
               {extensionPaused
                 ? "已暂停"
                 : providerNotConfigured
                   ? "未连接模型"
-                  : active.includes(status)
-                    ? "运行中"
-                    : "就绪"}
+                  : awaitingApproval
+                    ? "等待授权"
+                    : recoveryPending
+                      ? "待恢复"
+                      : active.includes(status)
+                        ? "运行中"
+                        : "就绪"}
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"
@@ -1503,7 +1516,7 @@ export function ChatShell({
               running={active.includes(status)}
               stopping={stopping}
               starting={starting}
-              activityPhase={activity?.phase}
+              activityPhase={effectiveActivity?.phase}
               conversationId={conversationId}
               draftController={draftController}
               onSend={handleSend}

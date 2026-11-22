@@ -41,6 +41,29 @@ it("never marks a pending compact tool as completed and retains its failure reas
   expect(screen.getByRole("button", { name: "展开执行过程" })).toHaveTextContent("读取被拒绝");
 });
 
+it("does not spin the compact indicator when the run is paused or no longer streaming", () => {
+  const view = render(
+    <Trace
+      compact
+      toolCalls={[{ id: "mem", name: "memory_save", arguments: {}, status: "planned" }]}
+      streaming={false}
+      activity={{ phase: "approval", detail: "等待授权", startedAt: 1 }}
+    />,
+  );
+  expect(view.container.querySelector(".wa-trace-inline-head .wa-trace-spinner")).toBeNull();
+  expect(view.container.querySelector(".wa-trace-inline-head .lucide-clock")).not.toBeNull();
+
+  view.rerender(
+    <Trace
+      compact
+      toolCalls={[{ id: "mem", name: "memory_save", arguments: {}, status: "planned" }]}
+      streaming={false}
+    />,
+  );
+  expect(view.container.querySelector(".wa-trace-inline-head .wa-trace-spinner")).toBeNull();
+  expect(view.container.querySelector(".wa-trace-inline-head .lucide-square")).not.toBeNull();
+});
+
 const plannedCall: CanonicalToolCall = {
   id: "call-planned",
   name: "run_js",
