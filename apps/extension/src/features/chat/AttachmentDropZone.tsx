@@ -1,11 +1,12 @@
 import type { DragEventHandler } from "react";
 import { useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
 function carriesFiles(types: readonly string[] | DOMStringList): boolean {
   return Array.from(types).includes("Files");
 }
 
-function attachmentErrorMessage(error: unknown): string {
+function attachmentErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
   if (
     typeof error === "object" &&
@@ -15,7 +16,7 @@ function attachmentErrorMessage(error: unknown): string {
   ) {
     return error.message;
   }
-  return "无法添加附件";
+  return fallback;
 }
 
 export function useAttachmentDrop({
@@ -25,6 +26,7 @@ export function useAttachmentDrop({
   onFiles(files: File[]): Promise<void> | void;
   onFeedback(message?: string): void;
 }) {
+  const { t } = useI18n();
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
 
@@ -55,7 +57,9 @@ export function useAttachmentDrop({
     onFeedback();
     void Promise.resolve()
       .then(() => onFiles(selected))
-      .catch((error: unknown) => onFeedback(attachmentErrorMessage(error)));
+      .catch((error: unknown) =>
+        onFeedback(attachmentErrorMessage(error, t("composer.attachError"))),
+      );
   };
 
   return {
@@ -65,10 +69,15 @@ export function useAttachmentDrop({
 }
 
 export function AttachmentDropOverlay() {
+  const { t } = useI18n();
   return (
-    <div className="wa-attachment-drop-overlay" role="status" aria-label="拖放附件">
-      <strong>松开以添加附件</strong>
-      <span>任意文件 · 最多 20 个 · 单个不超过 30 MiB · 总计不超过 50 MiB</span>
+    <div
+      className="wa-attachment-drop-overlay"
+      role="status"
+      aria-label={t("attachments.dropAria")}
+    >
+      <strong>{t("attachments.dropTitle")}</strong>
+      <span>{t("attachments.dropHint")}</span>
     </div>
   );
 }

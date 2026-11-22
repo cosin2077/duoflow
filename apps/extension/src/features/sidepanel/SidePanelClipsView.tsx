@@ -4,6 +4,7 @@ import type {
   ResearchAnchorRecord,
 } from "@web-assist/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { ClipLibrary } from "../research/ClipLibrary";
 import { buildClipEntries, type ClipEntry, type ClipFilterState } from "../research/clips";
 import { chromeResearchSource, type ResearchSource } from "../research/source";
@@ -34,6 +35,7 @@ export function SidePanelClipsView({
   onAskInChat,
   onOpenConversation,
 }: SidePanelClipsViewProps) {
+  const { locale, t } = useI18n();
   const hasChrome = typeof chrome !== "undefined";
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const [activeTab, setActiveTab] = useState<FollowedTab>();
@@ -71,11 +73,11 @@ export function SidePanelClipsView({
       setAnnotations(library.annotations);
       setResearchAnchors(library.researchAnchors);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "无法读取摘录列表");
+      setError(cause instanceof Error ? cause.message : t("clips.loadError"));
     } finally {
       setLoading(false);
     }
-  }, [pageUrl, researchSource]);
+  }, [pageUrl, researchSource, t]);
 
   useEffect(() => {
     void refresh();
@@ -120,28 +122,26 @@ export function SidePanelClipsView({
 
   if (!pageUrl) {
     return (
-      <section className="wa-sidepanel-clips" aria-label="摘录与高亮">
-        <div className="wa-clip-empty">
-          当前页面不支持摘录；切换到普通网页后可查看当前页与本站摘录。
-        </div>
+      <section className="wa-sidepanel-clips" aria-label={t("clips.aria")}>
+        <div className="wa-clip-empty">{t("clips.unsupportedPage")}</div>
       </section>
     );
   }
 
   return (
-    <section className="wa-sidepanel-clips" aria-label="摘录与高亮">
+    <section className="wa-sidepanel-clips" aria-label={t("clips.aria")}>
       {error ? (
         <div className="wa-sidepanel-load-error" role="alert">
           <span>{error}</span>
           <button type="button" onClick={() => void refresh()}>
-            重试
+            {t("common.retry")}
           </button>
         </div>
       ) : null}
       {editingEntry ? (
         <form
           className="wa-clip-editor"
-          aria-label="编辑摘录注释"
+          aria-label={t("clips.editNoteAria")}
           onSubmit={(event) => {
             event.preventDefault();
             const target = editingEntry;
@@ -156,63 +156,65 @@ export function SidePanelClipsView({
                 setEditingNote("");
                 return refresh();
               })
-              .catch((cause) => setError(cause instanceof Error ? cause.message : "保存注释失败"));
+              .catch((cause) =>
+                setError(cause instanceof Error ? cause.message : t("clips.saveNoteError")),
+              );
           }}
         >
           <p className="wa-clip-quote">{editingEntry.text}</p>
           <textarea
-            aria-label="注释内容"
+            aria-label={t("clips.noteContentAria")}
             rows={3}
             value={editingNote}
             onChange={(event) => setEditingNote(event.target.value)}
-            placeholder="输入注释内容（留空将还原为纯高亮）"
+            placeholder={t("clips.notePlaceholder")}
           />
           <div className="wa-clip-actions">
-            <SidePanelButton type="submit" aria-label="保存注释">
-              保存注释
+            <SidePanelButton type="submit" aria-label={t("clips.saveNote")}>
+              {t("clips.saveNote")}
             </SidePanelButton>
             <SidePanelButton
               type="button"
-              aria-label="取消编辑注释"
+              aria-label={t("clips.cancelEditNoteAria")}
               onClick={() => {
                 setEditingEntry(undefined);
                 setEditingNote("");
               }}
             >
-              取消
+              {t("common.cancel")}
             </SidePanelButton>
           </div>
         </form>
       ) : null}
       {previewEntry ? (
-        <article className="wa-clip-preview" aria-label="摘录详情预览">
+        <article className="wa-clip-preview" aria-label={t("clips.previewAria")}>
           <p className="wa-clip-quote">{previewEntry.text}</p>
-          <p className="wa-clip-detail">{previewEntry.detail || "暂无详情"}</p>
+          <p className="wa-clip-detail">{previewEntry.detail || t("clips.noDetail")}</p>
           <div className="wa-clip-actions">
             {onAskInChat ? (
               <SidePanelButton
                 type="button"
-                aria-label="带到对话继续聊"
+                aria-label={t("clips.askInChat")}
                 onClick={() => {
                   onAskInChat(previewEntry);
                   setPreviewEntry(undefined);
                 }}
               >
-                带到对话继续聊
+                {t("clips.askInChat")}
               </SidePanelButton>
             ) : null}
             <SidePanelButton
               type="button"
-              aria-label="关闭摘录预览"
+              aria-label={t("clips.closePreviewAria")}
               onClick={() => setPreviewEntry(undefined)}
             >
-              关闭预览
+              {t("clips.closePreview")}
             </SidePanelButton>
           </div>
         </article>
       ) : null}
       {loading && entries.length === 0 ? (
-        <div className="wa-clip-empty">正在读取摘录…</div>
+        <div className="wa-clip-empty">{t("clips.loading")}</div>
       ) : (
         <ClipLibrary
           entries={entries}
@@ -233,7 +235,7 @@ export function SidePanelClipsView({
               )
               .then(() => refresh())
               .catch((cause) =>
-                setError(cause instanceof Error ? cause.message : "切换高亮颜色失败"),
+                setError(cause instanceof Error ? cause.message : t("clips.colorError")),
               );
           }}
           onOpenTranslation={(entry) => {
@@ -246,7 +248,7 @@ export function SidePanelClipsView({
               .complete(
                 kind === "explain"
                   ? { kind, text: entry.text, pageUrl: entry.pageKey }
-                  : { kind, text: entry.text, targetLanguage: "zh-CN", pageUrl: entry.pageKey },
+                  : { kind, text: entry.text, targetLanguage: locale, pageUrl: entry.pageKey },
               )
               .then((result) =>
                 researchSource.updateResearchTranslation(
@@ -256,7 +258,9 @@ export function SidePanelClipsView({
                 ),
               )
               .then(() => refresh())
-              .catch((cause) => setError(cause instanceof Error ? cause.message : "重新生成失败"));
+              .catch((cause) =>
+                setError(cause instanceof Error ? cause.message : t("clips.retranslateError")),
+              );
           }}
           onOpenConversation={(entry) => {
             if (entry.conversationId && onOpenConversation) {
@@ -282,7 +286,9 @@ export function SidePanelClipsView({
                 if (previewEntry?.id === entry.id) setPreviewEntry(undefined);
                 return refresh();
               })
-              .catch((cause) => setError(cause instanceof Error ? cause.message : "删除摘录失败"));
+              .catch((cause) =>
+                setError(cause instanceof Error ? cause.message : t("clips.deleteError")),
+              );
           }}
         />
       )}

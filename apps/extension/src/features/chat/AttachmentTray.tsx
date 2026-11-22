@@ -1,5 +1,6 @@
 import { FileText, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { StoredArtifact } from "../../platform/storage/database";
 import type { ResolvedArtifact } from "../artifacts/service";
 
@@ -41,38 +42,42 @@ export function AttachmentTray({
   onRemove(id: StoredArtifact["id"]): void;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   if (artifacts.length === 0) return null;
   return (
-    <ul className="wa-attachment-tray" aria-label="待发送附件">
-      {artifacts.map((artifact) => (
-        <li key={artifact.id}>
-          {onPreview ? (
+    <ul className="wa-attachment-tray" aria-label={t("attachments.pendingAria")}>
+      {artifacts.map((artifact) => {
+        const name = artifact.name ?? t("attachments.untitled");
+        return (
+          <li key={artifact.id}>
+            {onPreview ? (
+              <button
+                type="button"
+                className="wa-attachment-preview"
+                aria-label={t("attachments.previewAria", { name })}
+                onClick={() => onPreview(artifact.id)}
+              >
+                <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+                <span>{name}</span>
+              </button>
+            ) : (
+              <span className="wa-attachment-preview">
+                <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+                <span>{name}</span>
+              </span>
+            )}
             <button
               type="button"
-              className="wa-attachment-preview"
-              aria-label={`预览附件 ${artifact.name ?? "未命名附件"}`}
-              onClick={() => onPreview(artifact.id)}
+              className="wa-attachment-remove"
+              aria-label={t("attachments.removeAria", { name })}
+              disabled={disabled}
+              onClick={() => onRemove(artifact.id)}
             >
-              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-              <span>{artifact.name ?? "未命名附件"}</span>
+              <X aria-hidden="true" size={13} />
             </button>
-          ) : (
-            <span className="wa-attachment-preview">
-              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-              <span>{artifact.name ?? "未命名附件"}</span>
-            </span>
-          )}
-          <button
-            type="button"
-            className="wa-attachment-remove"
-            aria-label={`移除附件 ${artifact.name ?? "未命名附件"}`}
-            disabled={disabled}
-            onClick={() => onRemove(artifact.id)}
-          >
-            <X aria-hidden="true" size={13} />
-          </button>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -84,6 +89,7 @@ function AttachmentThumbnail({
   artifact: StoredArtifact;
   onLoad?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
 }) {
+  const { t } = useI18n();
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     setUrl(undefined);
@@ -103,7 +109,7 @@ function AttachmentThumbnail({
     };
   }, [artifact.id, artifact.mimeType, onLoad]);
   return url ? (
-    <img src={url} alt={artifact.name ?? "图片附件"} width={40} height={40} />
+    <img src={url} alt={artifact.name ?? t("attachments.imageAlt")} width={40} height={40} />
   ) : (
     <FileText aria-hidden="true" size={20} />
   );

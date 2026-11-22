@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@web-assist/brand";
 import type { AgentRun, AgentSessionSnapshot } from "@web-assist/contracts";
 import { ChevronDown, Download, FileJson, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { conversationMarkdown, downloadText, exportFileBase } from "../chat/conversation-download";
 import { displayConversationTitle } from "../chat/display-title";
@@ -20,6 +21,7 @@ export interface WideTabReadOnlyViewProps {
  * wide-viewport reading, copying, and Markdown/JSON/Trajectory exports.
  */
 export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOnlyViewProps) {
+  const { t } = useI18n();
   const source = useMemo(
     () =>
       agentSource ?? (typeof chrome !== "undefined" ? createChromeAgentSource(null) : undefined),
@@ -53,7 +55,7 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
       setSnapshot(loaded ?? listed.find((item) => item.run.id === targetId));
     })()
       .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : "无法读取会话内容");
+        if (active) setError(cause instanceof Error ? cause.message : t("wideView.loadError"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -61,25 +63,25 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
     return () => {
       active = false;
     };
-  }, [selectedRunId, source]);
+  }, [selectedRunId, source, t]);
 
   const messages = useMemo(
     () => projectHistoryForDisplay(snapshot?.messages ?? [], "context"),
     [snapshot?.messages],
   );
-  const title = displayConversationTitle(snapshot?.conversation.title ?? PRODUCT_NAME);
+  const title = displayConversationTitle(snapshot?.conversation.title ?? PRODUCT_NAME, t);
 
   return (
     <main
       className="wa-root wa-chat-shell is-sidepanel wa-wide-readonly-root"
-      aria-label={`${PRODUCT_NAME} 宽屏只读视图`}
+      aria-label={t("wideView.aria", { product: PRODUCT_NAME })}
     >
       <div className="wa-wide-readonly-topbar">
         <header className="wa-chat-header wa-wide-readonly-header">
           <div className="wa-chat-identity wa-wide-readonly-identity">
             <h1 title={title}>{title}</h1>
             <span className="wa-wide-readonly-badge" role="status">
-              宽屏只读视图
+              {t("wideView.badge")}
             </span>
           </div>
           <div className="wa-wide-readonly-actions">
@@ -87,7 +89,7 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
               <div className="wa-wide-readonly-select-wrap">
                 <select
                   className="wa-wide-readonly-select"
-                  aria-label="切换只读会话"
+                  aria-label={t("wideView.switchChatAria")}
                   value={snapshot?.run.id ?? ""}
                   onChange={(event) => {
                     const next = event.target.value as AgentRun["id"];
@@ -96,7 +98,7 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
                 >
                   {history.map((item) => (
                     <option key={item.run.id} value={item.run.id}>
-                      {displayConversationTitle(item.conversation.title)}
+                      {displayConversationTitle(item.conversation.title, t)}
                     </option>
                   ))}
                 </select>
@@ -110,8 +112,8 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
             <button
               type="button"
               className="wa-wide-readonly-btn"
-              aria-label="导出会话为 Markdown"
-              title="导出为 Markdown"
+              aria-label={t("wideView.exportMdAria")}
+              title={t("wideView.exportMdTitle")}
               disabled={messages.length === 0}
               onClick={() =>
                 downloadText(
@@ -127,8 +129,8 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
             <button
               type="button"
               className="wa-wide-readonly-btn"
-              aria-label="导出会话为 JSON"
-              title="导出为 JSON"
+              aria-label={t("wideView.exportJsonAria")}
+              title={t("wideView.exportJsonTitle")}
               disabled={!snapshot || messages.length === 0}
               onClick={() => {
                 if (!snapshot) return;
@@ -146,18 +148,18 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
               <button
                 type="button"
                 className="wa-wide-readonly-btn"
-                aria-label="导出本会话轨迹"
-                title="导出本会话轨迹"
+                aria-label={t("wideView.exportTrajectoryAria")}
+                title={t("wideView.exportTrajectoryAria")}
                 onClick={() => void chromeTrajectorySource.exportConversation(snapshot.run.id)}
               >
                 <Route aria-hidden="true" size={15} />
-                <span>轨迹</span>
+                <span>{t("wideView.trajectory")}</span>
               </button>
             ) : null}
           </div>
         </header>
         <div className="wa-wide-readonly-notice" role="note">
-          当前为宽屏只读展开视图，适合阅读长回答、表格与代码块；如需继续提问或执行页面操作，请在右侧边栏进行。
+          {t("wideView.notice")}
         </div>
       </div>
       <div className="wa-message-scroll wa-wide-readonly-scroll">
@@ -167,9 +169,9 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
               <span>{error}</span>
             </div>
           ) : loading ? (
-            <div className="wa-clip-empty">正在读取会话内容…</div>
+            <div className="wa-clip-empty">{t("wideView.loading")}</div>
           ) : messages.length === 0 ? (
-            <div className="wa-clip-empty">暂无可查看的对话记录。</div>
+            <div className="wa-clip-empty">{t("wideView.empty")}</div>
           ) : (
             <MessageList compact messages={messages} />
           )}

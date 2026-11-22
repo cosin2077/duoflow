@@ -1,6 +1,7 @@
 import type { QueuedInstruction, QueuedInstructionId } from "@web-assist/contracts";
 import { GripVertical, Pencil, X, Zap } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
 export function MessageQueue({
   items,
@@ -21,6 +22,7 @@ export function MessageQueue({
   onRemove?: ((id: QueuedInstructionId) => void) | undefined;
   onReorder?: ((ids: QueuedInstructionId[]) => void) | undefined;
 }) {
+  const { t } = useI18n();
   const queue = useRef<HTMLElement>(null);
   const rows = useRef(new Map<QueuedInstructionId, HTMLLIElement>());
   const pendingFocus = useRef<
@@ -108,7 +110,13 @@ export function MessageQueue({
     ids.splice(to, 0, id);
     focusRow(id, items);
     onReorder?.(ids);
-    setAnnouncement(`已将“${items[from]?.content}”移动到第 ${to + 1} 项，共 ${items.length} 项`);
+    setAnnouncement(
+      t("queue.movedAnnouncement", {
+        content: items[from]?.content ?? "",
+        to: to + 1,
+        total: items.length,
+      }),
+    );
   };
   const save = (id: QueuedInstructionId) => {
     if (!draft.trim()) {
@@ -119,19 +127,20 @@ export function MessageQueue({
     cancel(id);
   };
   return (
-    <section ref={queue} className="wa-message-queue" aria-label="排队中的指令">
+    <section ref={queue} className="wa-message-queue" aria-label={t("queue.aria")}>
       <header>
-        <strong>排队 {items.length}</strong>
+        <strong>{t("queue.title", { count: items.length })}</strong>
         {stopped ? (
           <span>
-            任务已停止 ·{" "}
+            {t("queue.stoppedPrefix")}
             <button type="button" onClick={onRunNext} disabled={!onRunNext}>
-              发送下一条
+              {t("queue.sendNext")}
             </button>
           </span>
         ) : (
           <span>
-            <span className="wa-queue-description-long">当前任务</span>完成后依次发送
+            <span className="wa-queue-description-long">{t("queue.afterCurrentPrefix")}</span>
+            {t("queue.afterCurrentSuffix")}
           </span>
         )}
       </header>
@@ -189,7 +198,7 @@ export function MessageQueue({
               >
                 <textarea
                   ref={textarea}
-                  aria-label="编辑排队项"
+                  aria-label={t("queue.editAria")}
                   rows={1}
                   value={draft}
                   onChange={(event) => {
@@ -209,17 +218,17 @@ export function MessageQueue({
                 />
                 <div className="wa-queue-edit-bar">
                   <span className="wa-queue-edit-spacer" />
-                  <span className="wa-queue-edit-hint">↵ 保存 · Esc 取消</span>
+                  <span className="wa-queue-edit-hint">{t("queue.editHint")}</span>
                   <button type="button" onClick={() => cancel(item.id)}>
-                    取消
+                    {t("common.cancel")}
                   </button>
                   <button type="submit" className="wa-queue-save">
-                    保存
+                    {t("common.save")}
                   </button>
                 </div>
                 {confirmDelete ? (
                   <div className="wa-queue-delete-confirm" role="alert">
-                    内容为空，删除这条指令？
+                    {t("queue.emptyConfirm")}
                     <button
                       type="button"
                       onClick={() => {
@@ -227,10 +236,10 @@ export function MessageQueue({
                         textarea.current?.focus();
                       }}
                     >
-                      保留
+                      {t("queue.keep")}
                     </button>
                     <button type="button" onClick={() => remove(item.id)}>
-                      确认删除
+                      {t("queue.confirmDelete")}
                     </button>
                   </div>
                 ) : null}
@@ -240,10 +249,10 @@ export function MessageQueue({
                 <span className="wa-queue-number">{index + 1}</span>
                 <button
                   type="button"
-                  aria-label={`拖动排序：${item.content}`}
+                  aria-label={t("queue.dragAria", { content: item.content })}
                   className="wa-queue-grip"
                   draggable
-                  data-tip="拖动排序；Alt+↑/↓ 调整顺序"
+                  data-tip={t("queue.dragTip")}
                   onDragStart={(event) => {
                     dragging.current = item.id;
                     event.dataTransfer.effectAllowed = "move";
@@ -259,22 +268,24 @@ export function MessageQueue({
                   {item.content}
                 </span>
                 {item.artifactIds?.length ? (
-                  <span className="wa-queue-attachments">{`附 ${item.artifactIds.length} 个文件`}</span>
+                  <span className="wa-queue-attachments">
+                    {t("queue.attachmentsCount", { count: item.artifactIds.length })}
+                  </span>
                 ) : null}
 
                 <div className="wa-queue-actions">
                   <button
                     className="wa-queue-steer"
                     type="button"
-                    aria-label={`转为插话：${item.content}`}
+                    aria-label={t("queue.steerAria", { content: item.content })}
                     onClick={() => onSteer?.(item.id)}
                   >
                     <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                    插话
+                    {t("queue.steer")}
                   </button>
                   <button
                     type="button"
-                    aria-label={`编辑：${item.content}`}
+                    aria-label={t("queue.editItemAria", { content: item.content })}
                     onClick={() => {
                       setDraft(item.content);
                       setConfirmDelete(false);
@@ -285,7 +296,7 @@ export function MessageQueue({
                   </button>
                   <button
                     type="button"
-                    aria-label={`删除：${item.content}`}
+                    aria-label={t("queue.deleteItemAria", { content: item.content })}
                     onClick={() => remove(item.id)}
                   >
                     <X strokeWidth={1.75} size={14} aria-hidden="true" />

@@ -1,5 +1,6 @@
 import type { AgentRun, RuntimeTask } from "@web-assist/contracts";
 import { useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { RuntimeTaskSource } from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
 
@@ -18,6 +19,7 @@ export function PersistentTaskList({
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
   source?: RuntimeTaskSource;
 }) {
+  const { locale, t } = useI18n();
   const [storedTasks, setStoredTasks] = useState<RuntimeTask[]>([]);
   const tasks = suppliedTasks ?? storedTasks;
   const setTasks = onTasksChange ?? setStoredTasks;
@@ -36,7 +38,7 @@ export function PersistentTaskList({
           }
         })
         .catch(() => {
-          if (active) setError("无法读取持久任务");
+          if (active) setError(t("runs.persistent.loadError"));
         });
     };
     refresh();
@@ -45,7 +47,7 @@ export function PersistentTaskList({
       active = false;
       clearInterval(timer);
     };
-  }, [source, suppliedTasks, setTasks]);
+  }, [source, suppliedTasks, setTasks, t]);
   const selected = tasks.find((task) => task.id === selectedId);
   const command = async (operation: () => Promise<unknown>) => {
     try {
@@ -53,15 +55,18 @@ export function PersistentTaskList({
       setTasks(await source.list());
       setError(undefined);
     } catch {
-      setError("持久任务操作失败");
+      setError(t("runs.persistent.actionError"));
     }
   };
   return (
-    <section className={`wa-r11-persistent ${embedded ? "is-embedded" : ""}`} aria-label="持久任务">
+    <section
+      className={`wa-r11-persistent ${embedded ? "is-embedded" : ""}`}
+      aria-label={t("runs.persistent.title")}
+    >
       {error ? <p role="alert">{error}</p> : null}
       {tasks.length ? (
         <>
-          {!embedded ? <h2 className="wa-r11-group">持久任务</h2> : null}
+          {!embedded ? <h2 className="wa-r11-group">{t("runs.persistent.title")}</h2> : null}
           <ol className="wa-run-list">
             {tasks.map((task) => (
               <li key={task.id}>
@@ -75,13 +80,17 @@ export function PersistentTaskList({
                       {task.action.type === "agent" ? task.action.instruction : task.action.event}
                     </strong>
                     <small>
-                      {task.enabled ? "定时" : "已停用"}
+                      {task.enabled
+                        ? t("runs.persistent.scheduled")
+                        : t("runs.persistent.disabled")}
                       {task.nextRunAt
-                        ? ` · 下次 ${new Date(task.nextRunAt).toLocaleString("zh-CN")}`
+                        ? t("runs.persistent.nextRun", {
+                            time: new Date(task.nextRunAt).toLocaleString(locale),
+                          })
                         : ""}
                     </small>
                   </span>
-                  <span className="wa-r11-status">持久</span>
+                  <span className="wa-r11-status">{t("runs.persistent.badge")}</span>
                 </button>
               </li>
             ))}
@@ -93,7 +102,7 @@ export function PersistentTaskList({
           <h3>
             {selected.action.type === "agent" ? selected.action.instruction : selected.action.event}
           </h3>
-          <p>模式 · 持久任务 · {selected.schedule.type}</p>
+          <p>{t("runs.persistent.mode", { type: selected.schedule.type })}</p>
           <div className="wa-run-actions">
             {onOpenConversation &&
             runs.find((run) => run.conversationId === selected.conversationId) ? (
@@ -104,25 +113,26 @@ export function PersistentTaskList({
                   if (run) void command(() => Promise.resolve(onOpenConversation(run)));
                 }}
               >
-                打开会话
+                {t("runs.persistent.openChat")}
               </button>
             ) : null}
             <button
               type="button"
               onClick={() => void command(() => source.setEnabled(selected.id, !selected.enabled))}
             >
-              {selected.enabled ? "暂停任务" : "启用任务"}
+              {selected.enabled ? t("runs.persistent.pause") : t("runs.persistent.enable")}
             </button>
             <button
               type="button"
               onClick={() =>
                 void command(async () => {
-                  if (!(await source.cancel(selected.id))) throw new Error("取消失败");
+                  if (!(await source.cancel(selected.id)))
+                    throw new Error(t("runs.persistent.actionError"));
                   setSelectedId(undefined);
                 })
               }
             >
-              停止任务
+              {t("runs.persistent.stop")}
             </button>
           </div>
         </div>

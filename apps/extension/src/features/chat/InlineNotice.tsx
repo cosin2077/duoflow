@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
 const NOTICE_DURATION_MS = 8_000;
 
@@ -61,6 +62,7 @@ export function InlineNotice({
   onClose?(): void;
   role?: "status" | "alert";
 }) {
+  const { t } = useI18n();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   useEffect(() => {
@@ -81,7 +83,7 @@ export function InlineNotice({
       <span role={role}>{notice.message}</span>
       <button
         type="button"
-        aria-label="关闭提示"
+        aria-label={t("common.closeNotice")}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onClick={close}
