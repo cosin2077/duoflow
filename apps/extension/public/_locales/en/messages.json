@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Web Assist",
+    "description": "Extension display name"
+  },
+  "extShortName": {
+    "message": "Web Assist",
+    "description": "Extension short name"
+  },
+  "extDescription": {
+    "message": "Your native Chrome AI assistant right beside the page: read, summarize, extract, and act.",
+    "description": "Extension description shown in Chrome Web Store and Extensions page"
+  }
+}
