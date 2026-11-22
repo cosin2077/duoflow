@@ -628,6 +628,10 @@ export function ChatShell({
   });
   const compacting = compactionFeedback?.status === "pending";
   const [followRequest, setFollowRequest] = useState(0);
+  const pendingApprovalId = pendingApproval?.id;
+  useEffect(() => {
+    if (pendingApprovalId) setFollowRequest((count) => count + 1);
+  }, [pendingApprovalId]);
   const [searchTarget, setSearchTarget] = useState<
     { messageId: CanonicalMessage["id"]; request: number } | undefined
   >();
