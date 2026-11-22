@@ -162,14 +162,7 @@ const tooltipPlacementRoots = new WeakSet<HTMLElement | ShadowRoot>();
 function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
   if (tooltipPlacementRoots.has(root)) return;
   tooltipPlacementRoots.add(root);
-  const update = (event: Event) => {
-    const target = event
-      .composedPath()
-      .find(
-        (item): item is HTMLElement =>
-          item instanceof HTMLElement && item.matches(":where(button, label, summary)[data-tip]"),
-      );
-    if (!target) return;
+  const positionTarget = (target: HTMLElement) => {
     const view = target.ownerDocument.defaultView;
     if (!view) return;
     const rect = target.getBoundingClientRect();
@@ -193,7 +186,7 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
       }
     }
     // Instant tooltip line-height plus its 4px gap, and the space a downward tip needs below.
-    const TIP_HEIGHT = 28;
+    const TIP_HEIGHT = 24;
     // An upward tip would leave the viewport top: flip it down instead.
     if (rect.top - TIP_HEIGHT < 0) target.dataset.tipPlacement = "bottom";
     // A downward tip would reach past the viewport bottom: the stylesheet default is upward.
@@ -204,8 +197,42 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
       `${target.dataset.tipPlacement === "bottom" ? rect.bottom + 4 : rect.top - TIP_HEIGHT}px`,
     );
   };
+  const update = (event: Event) => {
+    let target = event
+      .composedPath()
+      .find(
+        (item): item is HTMLElement =>
+          item instanceof HTMLElement && item.matches(":where(button, label, summary)[data-tip]"),
+      );
+    // Disabled buttons suppress pointerover in Chromium and dispatch it to their parent;
+    // resolve the disabled trigger under the pointer so its tooltip is still clamped and placed.
+    if (
+      !target &&
+      "clientX" in event &&
+      "clientY" in event &&
+      typeof event.clientX === "number" &&
+      typeof event.clientY === "number"
+    ) {
+      const hitRoot = root instanceof ShadowRoot ? root : root.ownerDocument;
+      const underPointer =
+        typeof hitRoot.elementFromPoint === "function"
+          ? hitRoot.elementFromPoint(event.clientX, event.clientY)
+          : null;
+      const candidate = underPointer?.closest(":where(button, label, summary)[data-tip]");
+      if (candidate instanceof HTMLElement) target = candidate;
+    }
+    if (!target) return;
+    positionTarget(target);
+  };
+  const updateOnScroll = () => {
+    const hovered = root.querySelector<HTMLElement>(
+      ".wa-message-actions button[data-tip-viewport-positioned]:hover",
+    );
+    if (hovered) positionTarget(hovered);
+  };
   root.addEventListener("pointerover", update, true);
   root.addEventListener("focusin", update, true);
+  root.addEventListener("scroll", updateOnScroll, { capture: true, passive: true });
 }
 
 export function getUiOverlayContainer(node: Node): HTMLElement {

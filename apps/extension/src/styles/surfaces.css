@@ -6249,7 +6249,7 @@ body,
   background: color-mix(in srgb, var(--wa-accent) 18%, transparent);
   color: var(--wa-ink);
   border-radius: var(--wa-radius-underline);
-  padding: 0 2px;
+  padding: 0 var(--wa-xs);
 }
 .wa-chat-shell.is-sidepanel h1 button::after {
   content: "";

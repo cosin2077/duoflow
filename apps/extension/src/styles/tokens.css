@@ -573,10 +573,14 @@
   width: 16px;
   height: 16px;
 }
-.wa-header-button:hover,
-.wa-message-actions button:hover {
+.wa-header-button:not(:disabled):hover,
+.wa-message-actions button:not(:disabled):hover {
   color: var(--wa-ink);
   background: var(--wa-accent-soft);
+}
+.wa-message-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .wa-root button:focus-visible,
 .wa-root textarea:focus-visible,
@@ -588,7 +592,10 @@
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
 }
-.wa-root button:active {
+.wa-root button:not(:disabled):not([data-tip-viewport-positioned]):active {
+  transform: translateY(1px);
+}
+.wa-root button:not(:disabled)[data-tip-viewport-positioned]:active > svg {
   transform: translateY(1px);
 }
 /*
@@ -2174,7 +2181,7 @@
   inset-inline: var(--wa-md);
 }
 .wa-chat-shell.is-sidepanel .wa-composer .wa-slash {
-  bottom: calc(100% + var(--wa-md) + 8px);
+  bottom: calc(100% + var(--wa-md) + 26px);
 }
 .wa-slash-list {
   display: grid;
@@ -8137,6 +8144,7 @@ summary[data-tip]:focus-visible::after {
   top: var(--wa-tip-viewport-top);
   left: var(--wa-tip-viewport-left);
   bottom: auto;
+  transform: none;
 }
 /* The composer sits directly above the send hint, so a downward tip would cover it. The upward
    placement is defined with the shared data-tip rules; `ui-root` flips a tip back down only when
