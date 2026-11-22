@@ -41,6 +41,7 @@ import { CompanionView } from "./CompanionView";
 import { ConfigurationStatus } from "./ConfigurationStatus";
 import { ConversationExportView } from "./ConversationExportView";
 import type { SettingsContext } from "./contracts";
+import { requestBrowserOptionalPermissions } from "./chrome-permissions";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
@@ -726,6 +727,9 @@ export function SettingsView({
   };
 
   const savePermission = (name: PermissionName, enabled: boolean) => {
+    if (name === "browserControl" && enabled) {
+      void requestBrowserOptionalPermissions();
+    }
     const permissions: PermissionSettings = {
       ...settings.permissions,
       [name]:
