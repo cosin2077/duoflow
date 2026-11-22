@@ -76,3 +76,18 @@ test("gate rejects illegal token concatenations like \\d.var(", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("CSS !important usage stays within the locked ratchet ceiling", () => {
+  const cssDir = path.resolve(process.cwd(), "apps/extension/src/styles");
+  const files = ["tokens.css", "surfaces.css", "r11-chat.css"];
+  let total = 0;
+  for (const file of files) {
+    const content = fs.readFileSync(path.join(cssDir, file), "utf8");
+    const matches = content.match(/!important\b/g);
+    total += matches ? matches.length : 0;
+  }
+  assert.ok(
+    total <= 50,
+    `Expected <= 50 !important declarations across core stylesheets, got ${total}`,
+  );
+});

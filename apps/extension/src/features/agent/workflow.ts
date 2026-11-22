@@ -4035,6 +4035,16 @@ export class AgentWorkflow {
     if (await this.automation.isFrozen(snapshot.conversation.id)) return;
     const lastMessage = snapshot.messages.at(-1);
     if (snapshot.run.status === "created" && lastMessage?.role !== "user") return;
+    // `paused` (awaiting user approval), `uncertain` (awaiting user recovery choice), and
+    // `waiting_document` (awaiting navigation rebind) do not launch a model turn on SW restart;
+    // skip before loading provider profiles so startup recovery never crashes on them.
+    if (
+      snapshot.run.status === "paused" ||
+      snapshot.run.status === "uncertain" ||
+      snapshot.run.status === "waiting_document"
+    ) {
+      return;
+    }
     try {
       const profile = await this.loadRunProviderProfile(snapshot.run);
       const provider = this.options.createProvider(profile);
@@ -4115,7 +4125,14 @@ export class AgentWorkflow {
       this.launch(snapshot, provider, snapshot.run.status === "created" ? "start" : "recover");
     } catch (cause) {
       const current = await this.options.supervisor.getRun(runId);
-      if (!current || terminalStatuses.has(current.status)) return;
+      if (
+        !current ||
+        terminalStatuses.has(current.status) ||
+        current.status === "paused" ||
+        current.status === "uncertain"
+      ) {
+        return;
+      }
       await this.options.supervisor.transition(current.id, "failed", {
         recovery: true,
         message: cause instanceof Error ? cause.message : "Agent recovery failed",

@@ -66,7 +66,13 @@ export function mountPageShell(
       document.documentElement.append(approvalHost);
     }
   });
-  approvalObserver.observe(document, { childList: true, subtree: true });
+  // `approvalHost` is a direct child of `document.documentElement`; observing only direct children
+  // avoids firing on every DOM mutation across heavy single-page apps.
+  if (document.documentElement) {
+    approvalObserver.observe(document.documentElement, { childList: true });
+  } else {
+    approvalObserver.observe(document, { childList: true });
+  }
 
   return {
     unmount() {
