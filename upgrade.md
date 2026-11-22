@@ -1,5 +1,11 @@
 # Chrome 原生增强
 
+## 性能优化、技能录制与 CI 门禁修复（0.90.23，2026-11-22）
+
+- **性能与交互优化（0.90.15–0.90.20）**：补齐侧栏会话草稿防抖合并、Trace/MessageList 记忆化与 1s 计时器隔离、流式 Zod 预过滤、IndexedDB 增量落库、轻量历史列表摘要与后台历史搜索，并修复流式结束自动贴底与设置页 `API Base` 输入框宽度及字段排版细节。
+- **操作轨迹与技能录制（0.90.8–0.90.14）**：新增 `/record` 技能录制浮条、操作指针轨迹与文档作用域隔离、后台标签页支持以及按需重建导出请求。
+- **CI 门禁同步（0.90.21）**：修复 `MessageList` 与 `page-source/routes` 的 Biome 检查，将 `r11-chat.css` 中离散 `6px` 圆角收敛至 `--wa-radius-sm`，同步按钮数量审计基准（368）与 `upgrade.md` 版本校验规则。
+
 ## 移除 Apps 连接运行时（0.90.0，2026-11-20）
 
 - **整体删除 Apps runtime**：设置「服务与备份」里的「Apps 连接」卡连同整个功能链一并移除——`features/apps/`（连接存储、OAuth、操作注册表、journal、Google Drive connector、工具适配，13 个文件约 5500 行）、`AppsView`、RPC 路由（`apps.*` 10 个方法）与 contracts 的 `apps.ts`。判断依据：所谓「Apps」实际只有 Google Drive 一个连接器，名不副实；Drive 在本产品中的定位是备份备选（`features/drive/` 独立链路，未受影响）而非 Agent 操作对象；且 Google Drive 全量操作权限事实上无法获取，本项目只申请 `drive.file` 用于保存/恢复配置。

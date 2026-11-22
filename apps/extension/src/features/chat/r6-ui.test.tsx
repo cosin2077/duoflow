@@ -86,7 +86,7 @@ describe("R6 slash acceptance 1–6", () => {
       options.slice(0, 5).map((row) => row.querySelector(".wa-slash-name")?.textContent),
     ).toEqual(["/help", "/export", "/compact", "/super-compact", "/model"]);
     expect(screen.getByText("12 个命令")).toHaveAttribute("aria-live", "polite");
-    fireEvent.pointerMove(options[2]!);
+    fireEvent.mouseEnter(options[2]!);
     expect(screen.getAllByRole("option", { selected: true })).toEqual([options[2]]);
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getAllByRole("option", { selected: true })).toEqual([options[3]]);

@@ -83,7 +83,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         expect(result.header.height).toBe(48);
         expect(result.nav.height).toBe(0);
         expect(result.headerButtons.every((right) => right <= width)).toBe(true);
-        expect(result.headerActionSizes).toHaveLength(3);
+        expect(result.headerActionSizes).toHaveLength(4);
         expect(result.headerActionSizes.every((r) => r.height === 32)).toBe(true);
         expect(result.headerActionSizes.slice(1).every((r) => r.width >= 30 && r.width <= 32)).toBe(
           true,

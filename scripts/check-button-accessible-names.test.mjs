@@ -52,8 +52,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // Research composer/menu/queue-edit toggles removed (-3); behavior is delegated to skills/model.
     // Shared settings help trigger replaces layout-expanding explanations (+1).
     // 0.90.0 removes the entire Apps runtime (AppsView + connect/Drive UI) (-10); 366 now.
-    366,
-    "Expected exactly 366 buttons across src and entrypoints",
+    // 0.90.11–0.90.21 adds the floating skill recording bar actions and recent UI controls (+3); 369 now.
+    369,
+    "Expected exactly 369 buttons across src and entrypoints",
   );
 });
 

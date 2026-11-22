@@ -12,9 +12,7 @@ import type { PageSourceWorkspaceApi } from "./source";
 function toPageSourceDomainError(error: unknown): never {
   if (DomainErrorSchema.safeParse(error).success) throw error;
   const message =
-    error instanceof Error && error.message.trim()
-      ? error.message.trim()
-      : "页面源码操作失败";
+    error instanceof Error && error.message.trim() ? error.message.trim() : "页面源码操作失败";
   throw domainError("INTERNAL", message);
 }
 

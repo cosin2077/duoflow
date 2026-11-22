@@ -728,7 +728,11 @@ export const MessageList = memo(function MessageList({
     };
   }, [conversationKey]);
 
+  const wasStreamingRef = useRef(streaming);
+
   useLayoutEffect(() => {
+    const justFinishedStreaming = wasStreamingRef.current && !streaming;
+    wasStreamingRef.current = streaming;
     if (!latestMessage || !activeScrollState.following) return;
     const boundary = scrollBoundaryRef.current;
     if (!boundary) return;
@@ -738,6 +742,7 @@ export const MessageList = memo(function MessageList({
       activeScrollState.scrollTop = boundary.scrollTop;
     };
     snapToBottom();
+    if (!justFinishedStreaming) return;
     const raf = window.requestAnimationFrame(snapToBottom);
     return () => window.cancelAnimationFrame(raf);
   }, [activeScrollState, latestMessage, streaming]);
