@@ -827,6 +827,7 @@ describe("shared contracts", () => {
     expect(settings.services.drive.autoBackup).toBe(false);
     expect(settings.pageLayout).toEqual({});
     expect(settings.agent).toEqual({
+      uiLocale: "system",
       executionMode: "guarded",
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,

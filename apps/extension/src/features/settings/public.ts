@@ -12,6 +12,7 @@ import type { RpcClient } from "../../platform/messaging/client";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 
 const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
+  uiLocale: true,
   historyDisplayMode: true,
   runningSendMode: true,
   uiMode: true,
@@ -60,6 +61,7 @@ export const PublicSettingsSnapshotSchema = z
 // Zod 4 applies defaults inside .partial(). A patch must preserve every omitted field.
 const PublicAgentPatchSchema = z
   .object({
+    uiLocale: PublicAgentSettingsSchema.shape.uiLocale.unwrap().optional(),
     historyDisplayMode: PublicAgentSettingsSchema.shape.historyDisplayMode.unwrap().optional(),
     runningSendMode: PublicAgentSettingsSchema.shape.runningSendMode.unwrap().optional(),
     uiMode: PublicAgentSettingsSchema.shape.uiMode.unwrap().optional(),
@@ -153,6 +155,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
   return PublicSettingsSnapshotSchema.parse({
     status: publicStatus(settings),
     agent: {
+      uiLocale: settings.agent.uiLocale,
       historyDisplayMode: settings.agent.historyDisplayMode,
       runningSendMode: settings.agent.runningSendMode,
       uiMode: settings.agent.uiMode,

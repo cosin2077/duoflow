@@ -68,8 +68,12 @@ export const StarterTemplateSchema = z
 export const StarterTemplatesSchema = z.array(StarterTemplateSchema).max(12);
 export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 
+export const UiLocalePreferenceSchema = z.enum(["system", "zh-CN", "en"]);
+export type UiLocalePreference = z.infer<typeof UiLocalePreferenceSchema>;
+
 export const AgentBehaviorSettingsSchema = z
   .object({
+    uiLocale: UiLocalePreferenceSchema.default("system"),
     executionMode: RunModeSchema.default("guarded"),
     defaultConversationExecutionMode: z
       .enum(["inherit", "read_only", "guarded", "autonomous"])
@@ -397,6 +401,7 @@ export const SettingsSnapshotSchema = z
     }),
     pageLayout: PageLayoutSettingsSchema.default({}),
     agent: StoredAgentBehaviorSettingsSchema.default({
+      uiLocale: "system",
       executionMode: "guarded",
       defaultConversationExecutionMode: "inherit",
       fullAccessEnabled: false,

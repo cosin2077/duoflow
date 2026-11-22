@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Web Assist",
+    "description": "Extension display name"
+  },
+  "extShortName": {
+    "message": "Web Assist",
+    "description": "Extension short name"
+  },
+  "extDescription": {
+    "message": "住在页面旁的原生 Chrome AI 助手：阅读、总结、提取与自主操作网页。",
+    "description": "Extension description shown in Chrome Web Store and Extensions page"
+  }
+}
