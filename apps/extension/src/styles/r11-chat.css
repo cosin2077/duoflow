@@ -753,25 +753,41 @@
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact {
   display: block;
   margin: 0;
-  padding: var(--wa-md);
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-md);
-  background: var(--wa-paper);
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--wa-warning-ink-strong) 22%, var(--wa-line));
+  border-radius: 14px;
+  background: var(--wa-paper-raised);
   color: var(--wa-ink);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--wa-ink) 5%, transparent);
 }
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact > svg {
   display: none;
 }
+.wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-content {
+  display: grid;
+  gap: 8px;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact p {
+  margin: 0;
+  font-size: var(--wa-font-xs);
+  line-height: 1.55;
+  color: var(--wa-ink-soft);
+}
 .wa-chat-shell.is-sidepanel .wa-approval-title {
   display: flex;
   align-items: center;
-  gap: var(--wa-sm);
+  gap: 8px;
   margin: 0;
-  font-size: var(--wa-font-sm);
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wa-ink-soft);
 }
 .wa-approval-title > svg {
   flex: none;
+  padding: 4px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--wa-warning) 75%, transparent);
+  color: var(--wa-warning-ink-strong);
 }
 .wa-approval-title > span:first-of-type {
   flex: 1;
@@ -779,19 +795,37 @@
 }
 .wa-approval-badge {
   flex: none;
-  padding: 1px var(--wa-space-6);
-  border-radius: var(--wa-radius-xs);
+  padding: 2px 8px;
+  border-radius: 999px;
   background: var(--wa-warning);
   color: var(--wa-warning-ink-strong);
-  font-size: var(--wa-font-2xs);
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-action {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-approval-scope {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  font-weight: 500;
 }
 .wa-chat-shell.is-sidepanel .wa-approval-target {
   display: flex;
   align-items: baseline;
   gap: var(--wa-xs);
-  margin: var(--wa-sm) 0;
+  margin: 0;
   padding: var(--wa-space-6) var(--wa-sm);
   background: var(--wa-paper-muted);
   border-radius: var(--wa-radius-sm);
@@ -807,6 +841,15 @@
   font-size: var(--wa-font-xs);
   color: var(--wa-ink-faint);
 }
+.wa-chat-shell.is-sidepanel .wa-approval-technical > summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--wa-ink-soft);
+  font-weight: 500;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-technical > summary:hover {
+  color: var(--wa-ink);
+}
 .wa-chat-shell.is-sidepanel .wa-approval-technical > summary.wa-approval-target {
   list-style: none;
   cursor: pointer;
@@ -818,26 +861,52 @@
   outline: var(--wa-focus-ring);
   outline-offset: 1px;
 }
+.wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-error,
+.wa-approval-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-error) 22%, var(--wa-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--wa-error) 5%, var(--wa-paper-raised));
+  color: var(--wa-error-ink);
+  font-size: var(--wa-font-xs);
+  line-height: 1.45;
+}
 .wa-chat-shell.is-sidepanel .wa-approval-actions {
   display: flex;
   justify-content: flex-end;
-  gap: var(--wa-sm);
-  margin-top: var(--wa-sm);
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--wa-line-subtle);
 }
 .wa-chat-shell.is-sidepanel .wa-approval-actions > button {
-  min-height: var(--wa-size-tool);
-  padding: 0 var(--wa-md);
+  min-height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
+  border-radius: 8px;
   color: var(--wa-ink);
   background: var(--wa-paper);
   font-size: var(--wa-font-xs);
   font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-actions > button:hover:not(:disabled) {
+  background: var(--wa-paper-muted);
 }
 .wa-chat-shell.is-sidepanel .wa-approval-actions > button[aria-label="批准并继续"] {
   background: var(--wa-accent);
   border-color: var(--wa-accent);
   color: var(--wa-on-accent);
+}
+.wa-chat-shell.is-sidepanel
+  .wa-approval-actions
+  > button[aria-label="批准并继续"]:hover:not(:disabled) {
+  background: var(--wa-accent-strong);
+  border-color: var(--wa-accent-strong);
 }
 @media (max-width: 390px) {
   .wa-chat-shell.is-sidepanel .wa-composer-card .wa-deep-research-toggle {

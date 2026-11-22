@@ -81,8 +81,11 @@ function sameOrigin(a: string | undefined, b: string | undefined): boolean {
 }
 
 function historySourceLabel(rawUrl: string | undefined): string {
-  const url = URL.parse(rawUrl ?? "");
-  return url?.hostname || (url?.protocol === "file:" ? "本地文件" : "未知来源");
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return "纯对话";
+  const url = URL.parse(trimmed);
+  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return "纯对话";
+  return url.hostname || (url.protocol === "file:" ? "本地文件" : "纯对话");
 }
 
 async function isSavedPageAvailable(
@@ -371,6 +374,7 @@ function errorText(error: unknown, fallback: string): string {
   if (/sender document is not registered|STALE_TARGET/i.test(message))
     return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
   if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
+  if (/no pending approval exists/i.test(message)) return "该权限请求已失效或已处理";
   return message || fallback;
 }
 
@@ -968,8 +972,9 @@ export function SidePanelChat({
   }, [activeSource, historySource, replaceHistoryEntry, source]);
 
   useEffect(() => {
-    if (!session || !activeSource?.getPendingApproval) {
+    if (!session || session.run.status !== "paused" || !activeSource?.getPendingApproval) {
       setPendingApproval(undefined);
+      setApprovalError(undefined);
       return;
     }
     let active = true;
@@ -983,6 +988,38 @@ export function SidePanelChat({
       active = false;
     };
   }, [activeSource, session]);
+
+  // Resync active/paused runs when the Side Panel regains visibility (e.g., after an extension
+  // reload or service worker restart) so interrupted runs surface recovery instead of stale cards.
+  useEffect(() => {
+    if (!activeSource || typeof document === "undefined") return;
+    const resync = () => {
+      if (document.visibilityState !== "visible") return;
+      const current = sessionRef.current;
+      if (
+        !current ||
+        !["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
+          current.run.status,
+        )
+      ) {
+        return;
+      }
+      const reader =
+        current.run.target === undefined && historySource?.getHistory
+          ? historySource.getHistory(current.run.id)
+          : activeSource.get(current.run.id);
+      void reader
+        .then((latest) => {
+          if (!latest || sessionRef.current?.run.id !== latest.run.id) return;
+          sessionRef.current = latest;
+          setSession(latest);
+          replaceHistoryEntry(latest);
+        })
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", resync);
+    return () => document.removeEventListener("visibilitychange", resync);
+  }, [activeSource, historySource, replaceHistoryEntry]);
 
   useEffect(() => {
     if (
@@ -1533,7 +1570,30 @@ export function SidePanelChat({
           : undefined,
       )
       .then(() => setPendingApproval((current) => (current?.id === callId ? undefined : current)))
-      .catch((cause: unknown) => setApprovalError(errorText(cause, "无法处理此操作")));
+      .catch((cause: unknown) => {
+        const raw = cause instanceof Error ? cause.message : "";
+        const stale = /no pending approval exists|待审批调用已变化|任务正在停止/i.test(raw);
+        if (stale) {
+          setPendingApproval((current) => (current?.id === callId ? undefined : current));
+          setApprovalError(undefined);
+          toastPush.current?.({
+            kind: "info",
+            title: "该权限请求已失效或已处理，已同步最新状态",
+          });
+          const runIdToSync = session.run.id;
+          void activeSource
+            .get(runIdToSync)
+            .then((latest) => {
+              if (!latest || sessionRef.current?.run.id !== runIdToSync) return;
+              sessionRef.current = latest;
+              setSession(latest);
+              replaceHistoryEntry(latest);
+            })
+            .catch(() => undefined);
+          return;
+        }
+        setApprovalError(errorText(cause, "无法处理此操作"));
+      });
   };
 
   const run = (action: () => Promise<unknown>, fallback: string) => {

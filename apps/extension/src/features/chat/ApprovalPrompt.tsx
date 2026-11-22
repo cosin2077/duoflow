@@ -266,7 +266,11 @@ export function ApprovalPrompt({
             本会话允许后，此管理工具的后续写操作不再询问，包含不同正文、资源、操作类型和作用域；其他工具单独授权。切换对话、刷新或关闭审批界面后失效。
           </p>
         ) : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <p className="wa-approval-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="wa-approval-actions">
           <button type="button" onClick={() => onResolve("reject")}>
             拒绝
