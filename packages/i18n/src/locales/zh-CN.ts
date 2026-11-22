@@ -24,6 +24,7 @@ export const zhCN = {
   "settings.searchEmpty": "未找到匹配设置",
   "settings.searchClear": "清除搜索",
   "settings.showAdvanced": "显示高级选项",
+  "settings.showAdvancedWithCount": "显示高级选项（本页 {count} 项）",
   "settings.summaryTitle": "当前激活配置摘要",
   "settings.summaryLanguage": "界面语言",
   "settings.summaryStatus": "扩展状态",

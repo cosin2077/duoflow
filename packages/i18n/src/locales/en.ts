@@ -26,6 +26,7 @@ export const en = {
   "settings.searchEmpty": "No matching settings",
   "settings.searchClear": "Clear search",
   "settings.showAdvanced": "Show advanced options",
+  "settings.showAdvancedWithCount": "Show advanced options ({count} on this page)",
   "settings.summaryTitle": "Active configuration",
   "settings.summaryLanguage": "Language",
   "settings.summaryStatus": "Extension",

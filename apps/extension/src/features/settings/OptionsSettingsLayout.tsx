@@ -46,6 +46,7 @@ export function OptionsSettingsLayout(props: {
   showAdvanced?: boolean;
   onAdvanced?(value: boolean): void;
   showAdvancedControl?: boolean;
+  advancedCount?: number;
   flowRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
@@ -60,6 +61,7 @@ export function OptionsSettingsLayout(props: {
     showAdvanced = false,
     onAdvanced,
     showAdvancedControl = false,
+    advancedCount = 0,
     flowRef,
     children,
   } = props;
@@ -235,7 +237,11 @@ export function OptionsSettingsLayout(props: {
                     checked={showAdvanced}
                     onChange={(event) => onAdvanced(event.currentTarget.checked)}
                   />
-                  <span>{t("settings.showAdvanced")}</span>
+                  <span>
+                    {advancedCount > 0
+                      ? t("settings.showAdvancedWithCount", { count: advancedCount })
+                      : t("settings.showAdvanced")}
+                  </span>
                 </label>
               </div>
             ) : null}

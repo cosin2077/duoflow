@@ -1682,6 +1682,12 @@ export function SettingsView({
               description={referenceDescription}
               showAdvancedControl
               showAdvanced={showAdvanced}
+              advancedCount={
+                [...referenceAdvancedSections].filter(
+                  (section) =>
+                    (referenceCategoryBySection[section] ?? "services") === activeCategory,
+                ).length
+              }
               onAdvanced={setShowAdvanced}
               searchItems={[
                 {
