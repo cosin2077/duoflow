@@ -509,6 +509,26 @@ export function toolApprovalDetails(
 
   if (call.name === "upload_files") {
     details.push(uploadApprovalSummary(call.arguments, attachmentMetadata));
+  } else if (call.name === "manage_agent_config") {
+    const action = String(call.arguments.action ?? "");
+    const scope = call.arguments.scope === "global" ? "全局配置" : "当前站点配置";
+    if (action === "rollback") {
+      details.push("操作：回滚上一次 Agent 配置修改");
+    } else if (
+      action === "set" &&
+      call.arguments.changes &&
+      typeof call.arguments.changes === "object" &&
+      !Array.isArray(call.arguments.changes)
+    ) {
+      const entries = Object.entries(call.arguments.changes as Record<string, unknown>);
+      details.push(`作用域：${scope}`);
+      details.push(
+        `计划变更（${entries.length} 项）：\n${entries
+          .map(([key, value]) => `  ${key} → ${truncateText(JSON.stringify(value), 120)}`)
+          .join("\n")}`,
+      );
+    }
+    return details.join("\n");
   } else if (call.name === "download_file") {
     let target = String(call.arguments.url ?? "");
     try {

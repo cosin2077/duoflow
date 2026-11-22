@@ -11,12 +11,13 @@ import {
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
+import { LOCALE_PREFERENCES } from "@web-assist/i18n";
 import { z } from "zod";
 import { settingsSiteKey } from "../settings/model";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
 
-const AgentConfigActionSchema = z.enum(["get", "set"]);
+const AgentConfigActionSchema = z.enum(["get", "set", "rollback"]);
 const AgentConfigScopeSchema = z.enum(["site", "global"]);
 const AgentConfigInputSchema = z
   .object({
@@ -35,6 +36,10 @@ const SITE_KEYS = new Set([
   "llmRequestMode",
 ]);
 const SAFE_KEYS = new Set([
+  "uiLocale",
+  "fabEnabled",
+  "attachActivePageByDefault",
+  "runningSendMode",
   "model",
   "xlateModel",
   "visionModel",
@@ -95,6 +100,8 @@ const CONFIG_NUMBER_LIMITS: Record<string, [number, number]> = {
   autoSteerMax: [0, 20],
 };
 const CONFIG_ENUM_VALUES: Record<string, readonly string[]> = {
+  uiLocale: LOCALE_PREFERENCES,
+  runningSendMode: ["queue", "steer"],
   historyDisplayMode: ["context", "full"],
   conversationExportFormat: ["json", "markdown", "html"],
   settingsDensity: ["compact", "medium", "spacious"],
@@ -555,6 +562,14 @@ export function registerAgentConfigTool(
   registry: ToolRegistry,
   adapter: AgentConfigSettingsAdapter | undefined,
 ): ToolRegistry {
+  let lastBackup:
+    | {
+        scope: "site" | "global";
+        site: string;
+        previousChanges: Record<string, unknown>;
+        savedAt: number;
+      }
+    | undefined;
   const capability = {
     scope: "local" as const,
     effect: "reversible-write" as const,
@@ -566,10 +581,10 @@ export function registerAgentConfigTool(
   return registry.register(
     defineTool(
       "manage_agent_config",
-      `读取或修改 ${PRODUCT_NAME} 的非敏感运行配置。set 始终需要用户明确审批；子 Agent 只能读取。`,
+      `读取、修改或回滚 ${PRODUCT_NAME} 的非敏感运行配置。set 与 rollback 始终需要用户明确审批；子 Agent 只能读取。`,
       objectParameters(
         {
-          action: { type: "string", enum: ["get", "set"] },
+          action: { type: "string", enum: ["get", "set", "rollback"] },
           scope: { type: "string", enum: ["site", "global"], default: "site" },
           changes: CONFIG_CHANGE_PARAMETERS,
         },
@@ -583,10 +598,11 @@ export function registerAgentConfigTool(
     async (call, context: ToolExecutionContext) => {
       if (!adapter) throw new Error("配置管理服务不可用");
       const input = AgentConfigInputSchema.parse(call.arguments);
-      if (input.action === "set" && context.source === "subagent") {
+      const isWriteAction = input.action === "set" || input.action === "rollback";
+      if (isWriteAction && context.source === "subagent") {
         throw domainError("PERMISSION_DENIED", `子 Agent 不能修改 ${PRODUCT_NAME} 配置`);
       }
-      if (input.action === "set" && context.approvalGranted !== true) {
+      if (isWriteAction && context.approvalGranted !== true) {
         throw domainError("APPROVAL_REQUIRED", "配置修改必须经过用户明确审批");
       }
       const snapshot = await adapter.load();
@@ -596,11 +612,11 @@ export function registerAgentConfigTool(
             ok: true,
             action: "get",
             scope: input.scope,
+            canRollback: lastBackup !== undefined,
             ...valueForScope(snapshot, input.scope, context.site),
           }),
         };
       }
-      const changes = validateChanges(input.scope, input.changes);
       const beforeCommit = async () => {
         context.signal?.throwIfAborted();
         if (context.readOnly) throw domainError("PERMISSION_DENIED", "只读模式不能修改配置");
@@ -609,6 +625,57 @@ export function registerAgentConfigTool(
           throw domainError("PERMISSION_DENIED", "当前配置修改租约已失效");
         context.signal?.throwIfAborted();
       };
+      if (input.action === "rollback") {
+        if (!lastBackup || Object.keys(lastBackup.previousChanges).length === 0) {
+          throw domainError("INVALID_CONFIGURATION", "没有可回滚的 Agent 配置修改记录");
+        }
+        const backup = lastBackup;
+        const currentValues = valueForScope(snapshot, backup.scope, backup.site).values as Record<
+          string,
+          unknown
+        >;
+        await beforeCommit();
+        const restored = await applyChanges(
+          adapter,
+          snapshot,
+          backup.scope,
+          backup.site,
+          backup.previousChanges,
+          beforeCommit,
+        );
+        lastBackup = undefined;
+        const restoredValues = valueForScope(restored, backup.scope, backup.site).values as Record<
+          string,
+          unknown
+        >;
+        const diff = Object.keys(backup.previousChanges).map((key) => ({
+          key,
+          before: currentValues[key],
+          after: restoredValues[key],
+        }));
+        return {
+          observation: JSON.stringify({
+            ok: true,
+            action: "rollback",
+            scope: backup.scope,
+            restoredKeys: Object.keys(backup.previousChanges),
+            diff,
+            values: restoredValues,
+            message: "已回滚上一次 Agent 配置修改",
+          }),
+        };
+      }
+      const changes = validateChanges(input.scope, input.changes);
+      const beforeValues = valueForScope(snapshot, input.scope, context.site).values as Record<
+        string,
+        unknown
+      >;
+      const previousChanges: Record<string, unknown> = {};
+      for (const key of Object.keys(changes)) {
+        if (beforeValues[key] !== undefined) {
+          previousChanges[key] = beforeValues[key];
+        }
+      }
       await beforeCommit();
       const next = await applyChanges(
         adapter,
@@ -618,13 +685,32 @@ export function registerAgentConfigTool(
         changes,
         beforeCommit,
       );
+      if (Object.keys(previousChanges).length > 0) {
+        lastBackup = {
+          scope: input.scope,
+          site: context.site,
+          previousChanges,
+          savedAt: Date.now(),
+        };
+      }
+      const afterValues = valueForScope(next, input.scope, context.site).values as Record<
+        string,
+        unknown
+      >;
+      const diff = Object.keys(changes).map((key) => ({
+        key,
+        before: beforeValues[key],
+        after: afterValues[key],
+      }));
       return {
         observation: JSON.stringify({
           ok: true,
           action: "set",
           scope: input.scope,
           changedKeys: Object.keys(changes),
-          values: valueForScope(next, input.scope, context.site).values,
+          diff,
+          canRollback: lastBackup !== undefined,
+          values: afterValues,
           message: "配置已保存，后续 Agent 请求将使用新配置",
         }),
       };
@@ -634,7 +720,10 @@ export function registerAgentConfigTool(
     (call) => {
       const args = call.arguments;
       return (
-        typeof args === "object" && args !== null && !Array.isArray(args) && args.action === "set"
+        typeof args === "object" &&
+        args !== null &&
+        !Array.isArray(args) &&
+        (args.action === "set" || args.action === "rollback")
       );
     },
     (call) => {
