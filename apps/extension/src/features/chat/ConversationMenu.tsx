@@ -764,8 +764,8 @@ export const ConversationMenu = memo(function ConversationMenu({
                 <input
                   type="search"
                   className="wa-conversation-search"
-                  aria-label="搜索会话"
-                  placeholder="搜索会话…"
+                  aria-label={t("history.searchLabel")}
+                  placeholder={t("history.searchPlaceholder")}
                   value={conversationQuery}
                   onChange={(event) => setConversationQuery(event.target.value)}
                 />
@@ -1042,7 +1042,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                               <button
                                 type="button"
                                 className="wa-conversation-action"
-                                aria-label={`重命名 ${conversation.title}`}
+                                aria-label={t("history.renameItem", { title: conversation.title })}
                                 onClick={() => {
                                   setDeletingId(undefined);
                                   setRenameDraft(conversation.title);
@@ -1054,7 +1054,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                               <button
                                 type="button"
                                 className="wa-conversation-action wa-conversation-delete"
-                                aria-label={`删除 ${conversation.title}`}
+                                aria-label={t("history.deleteItem", { title: conversation.title })}
                                 onClick={() => {
                                   setRenamingId(undefined);
                                   setDeletingId(conversation.runId);
@@ -1067,19 +1067,21 @@ export const ConversationMenu = memo(function ConversationMenu({
                         )}
                         {deletingId === conversation.runId ? (
                           <div className="wa-conversation-confirm" role="alert">
-                            <span>删除后无法恢复</span>
+                            <span>{t("history.deleteConfirmNote")}</span>
                             <button type="button" onClick={() => setDeletingId(undefined)}>
-                              取消
+                              {t("common.cancel")}
                             </button>
                             <button
                               type="button"
-                              aria-label={`确认删除 ${conversation.title}`}
+                              aria-label={t("history.deleteConfirmItem", {
+                                title: conversation.title,
+                              })}
                               onClick={() => {
                                 onDelete?.(conversation.runId);
                                 setDeletingId(undefined);
                               }}
                             >
-                              删除
+                              {t("common.delete")}
                             </button>
                           </div>
                         ) : null}

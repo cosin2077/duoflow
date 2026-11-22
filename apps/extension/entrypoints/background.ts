@@ -3439,6 +3439,32 @@ export default defineBackground(() => {
     const settingsChange = changes[SETTINGS_STORAGE_KEY];
     const reflectionSnapshot = SettingsSnapshotSchema.safeParse(settingsChange?.newValue);
     if (reflectionSnapshot.success) reflectionSettings = reflectionSnapshot.data;
+    const previousLocale = SettingsSnapshotSchema.safeParse(settingsChange?.oldValue).data?.agent
+      .uiLocale;
+    const nextLocale = reflectionSnapshot.success
+      ? reflectionSnapshot.data.agent.uiLocale
+      : undefined;
+    if (nextLocale !== undefined && nextLocale !== previousLocale) {
+      void chrome.tabs
+        .query({})
+        .then((tabs) =>
+          Promise.all(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    chrome.tabs
+                      .sendMessage(tab.id, {
+                        type: "web-assist.uiLocale.changed",
+                        uiLocale: nextLocale,
+                      })
+                      .catch(() => undefined),
+                  ],
+            ),
+          ),
+        )
+        .catch(() => undefined);
+    }
     const revocation = pageCapabilityRevocation(settingsChange);
     if (revocation.enhancedControl) {
       void enhancedControl.cleanupAll().catch(() => undefined);

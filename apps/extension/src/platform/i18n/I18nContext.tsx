@@ -2,6 +2,7 @@ import {
   createTranslator,
   formatClock,
   formatDayLabel,
+  LOCALE_PREFERENCES,
   type LocalePreference,
   resolveLocale,
   type SupportedLocale,
@@ -112,10 +113,28 @@ export function ChromeI18nProvider({
         refresh();
       }
     };
+    const onMessage = (message: unknown) => {
+      if (
+        !active ||
+        typeof message !== "object" ||
+        message === null ||
+        (message as { type?: unknown }).type !== "web-assist.uiLocale.changed"
+      ) {
+        return;
+      }
+      const next = (message as { uiLocale?: unknown }).uiLocale;
+      if (typeof next === "string" && (LOCALE_PREFERENCES as readonly string[]).includes(next)) {
+        setPreference(next as LocalePreference);
+      }
+    };
     chrome.storage?.onChanged?.addListener(onChanged);
+    chrome.runtime?.onMessage?.addListener(onMessage);
     return () => {
       active = false;
-      chrome.storage?.onChanged?.removeListener(onChanged);
+      if (typeof chrome !== "undefined") {
+        chrome.storage?.onChanged?.removeListener(onChanged);
+        chrome.runtime?.onMessage?.removeListener(onMessage);
+      }
     };
   }, []);
 

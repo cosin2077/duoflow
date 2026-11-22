@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
@@ -27,6 +28,7 @@ export function AboutView({
   version: string;
   loadBuildInfo?: () => Promise<BuildInfo | undefined>;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const [build, setBuild] = useState<BuildInfo>();
   useEffect(() => {
@@ -40,8 +42,8 @@ export function AboutView({
   }, [loadBuildInfo]);
   if (sidepanel)
     return (
-      <SettingsGroup title="关于" id="wa-about-title" section="about">
-        <SettingsRow title="版本">
+      <SettingsGroup title={t("settings.about.title")} id="wa-about-title" section="about">
+        <SettingsRow title={t("settings.about.version")}>
           <span className="wa-set-row-value">{version}</span>
         </SettingsRow>
         <div data-settings-level="advanced">
@@ -69,11 +71,11 @@ export function AboutView({
     >
       <header className="wa-section-heading">
         <WebAssistIcon name="cube" aria-hidden="true" />
-        <h2 id="wa-about-title">关于</h2>
+        <h2 id="wa-about-title">{t("settings.about.title")}</h2>
       </header>
       <dl className="wa-settings-about-facts">
         <div>
-          <dt>版本</dt>
+          <dt>{t("settings.about.version")}</dt>
           <dd>v{version}</dd>
         </div>
         {build?.buildId ? (

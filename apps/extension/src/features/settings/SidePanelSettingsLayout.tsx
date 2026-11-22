@@ -1,5 +1,7 @@
+import type { StaticMessageKey } from "@web-assist/i18n";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import "./sidepanel-settings-r11.css";
 
 /**
@@ -15,6 +17,13 @@ export const settingsCategories = [
 ] as const;
 
 type SettingsCategory = (typeof settingsCategories)[number][0];
+
+const categoryLabelKeys: Record<SettingsCategory, StaticMessageKey> = {
+  model: "settings.sidepanel.tabModel",
+  agent: "settings.sidepanel.tabAgent",
+  extensions: "settings.sidepanel.tabExtensions",
+  services: "settings.sidepanel.tabServices",
+};
 
 /**
  * `SettingsView` still owns a finer taxonomy (overview / interaction / tasks …)
@@ -60,6 +69,7 @@ export function SidePanelSettingsLayout(props: {
     version,
     activeModel,
   } = props;
+  const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLElement>(null);
   const activeTab = categoryFor(category);
@@ -77,7 +87,7 @@ export function SidePanelSettingsLayout(props: {
             {onBackToWorkbench ? (
               <button className="wa-set-back-workbench" type="button" onClick={onBackToWorkbench}>
                 <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span>返回工作台</span>
+                <span>{t("settings.sidepanel.backWorkbench")}</span>
               </button>
             ) : (
               <span className="wa-set-topbar-spacer" aria-hidden="true" />
@@ -88,27 +98,31 @@ export function SidePanelSettingsLayout(props: {
                 <button
                   className="wa-set-open-full"
                   type="button"
-                  aria-label="在新标签页打开完整设置"
+                  aria-label={t("settings.sidepanel.openFullAria")}
                   onClick={() => {
                     void Promise.resolve()
                       .then(onOpenFullSettings)
-                      .catch(() => onError("无法打开完整设置，请重试"));
+                      .catch(() => onError(t("settings.sidepanel.openFullError")));
                   }}
                 >
-                  <span>完整设置</span>
+                  <span>{t("settings.sidepanel.openFull")}</span>
                   <span aria-hidden="true">↗</span>
                 </button>
               ) : null}
             </div>
           </div>
           <div className="wa-set-heading-row">
-            <h1>快捷配置</h1>
+            <h1>{t("settings.sidepanel.title")}</h1>
             <div className="wa-set-heading-meta">
               {version ? <span className="wa-set-version">v{version}</span> : null}
             </div>
           </div>
-          <nav className="wa-set-tabs wa-settings-category-nav" aria-label="设置分类" ref={tabs}>
-            {settingsCategories.map(([key, label], index) => (
+          <nav
+            className="wa-set-tabs wa-settings-category-nav"
+            aria-label={t("settings.categoriesLabel")}
+            ref={tabs}
+          >
+            {settingsCategories.map(([key], index) => (
               <button
                 key={key}
                 data-category={key}
@@ -141,7 +155,7 @@ export function SidePanelSettingsLayout(props: {
                     ?.focus();
                 }}
               >
-                {label}
+                {t(categoryLabelKeys[key])}
               </button>
             ))}
           </nav>
@@ -151,7 +165,7 @@ export function SidePanelSettingsLayout(props: {
         <div className="wa-set-body">{children}</div>
       </div>
       <footer className="wa-set-footer">
-        <span className="wa-set-footer-sync">设置保存在本机浏览器</span>
+        <span className="wa-set-footer-sync">{t("settings.sidepanel.footerSync")}</span>
         {activeModel ? <span className="wa-set-footer-model">{activeModel}</span> : null}
       </footer>
     </div>

@@ -78,6 +78,78 @@ export const en = {
   "settings.general.panelShortcut": "Open side panel shortcut",
   "settings.general.panelShortcutDesc": "Quickly open the {product} side panel on any webpage",
   "settings.general.editShortcuts": "Edit shortcuts & annotations",
+  "settings.sidepanel.backWorkbench": "Back to chat",
+  "settings.sidepanel.openFull": "Full settings",
+  "settings.sidepanel.openFullAria": "Open full settings in a new tab",
+  "settings.sidepanel.openFullError": "Unable to open full settings, please retry",
+  "settings.sidepanel.title": "Quick settings",
+  "settings.sidepanel.tabModel": "Models & API",
+  "settings.sidepanel.tabAgent": "Agent safety",
+  "settings.sidepanel.tabExtensions": "Commands",
+  "settings.sidepanel.tabServices": "General",
+  "settings.sidepanel.footerSync": "Settings are saved locally in this browser",
+  "settings.about.title": "About",
+  "settings.about.version": "Version",
+  "settings.commands.aria": "Built-in slash commands",
+  "settings.commands.title": "Slash automation skills",
+  "settings.commands.introPrefix": "Type ",
+  "settings.commands.introSuffix": " in the composer to browse and run commands.",
+  "settings.commands.viewAll": "View all built-in commands",
+  "settings.commands.usage": "Usage: ",
+  "settings.commands.runningOnly": " (while running)",
+
+  // Shell & SidePanel navigation
+  "shell.navLabel": "{product} navigation",
+  "shell.chat": "Chat",
+  "shell.source": "Source",
+  "shell.sourceWorkbench": "Page source workbench",
+  "shell.clips": "Clips",
+  "shell.pausedAria": "{product} is paused, click to resume",
+
+  // History menu actions
+  "history.searchLabel": "Search chats",
+  "history.searchPlaceholder": "Search chats…",
+  "history.searchingBody": "Searching chat messages…",
+  "history.renameLabel": "Rename chat",
+  "history.renameItem": "Rename {title}",
+  "history.deleteItem": "Delete {title}",
+  "history.deleteConfirmNote": "This cannot be undone",
+  "history.deleteConfirmItem": "Confirm delete {title}",
+
+  // Welcome onboarding page
+  "welcome.heroDesc":
+    "Your AI browser assistant beside the page: read content, fill forms, and automate tasks across tabs.",
+  "welcome.start": "Get started",
+  "welcome.step1Title": "1 · Connect a model",
+  "welcome.step1Loading": "Loading model configuration…",
+  "welcome.step1Configured": "Model is configured.",
+  "welcome.step1Unconfigured": "Connect a model to start chatting.",
+  "welcome.step1Manage": "Manage models",
+  "welcome.step1Connect": "Connect model",
+  "welcome.step1Error": "Unable to open model settings, please retry.",
+  "welcome.step2Title": "2 · Three tasks to try right away",
+  "welcome.task1Title": "Summarize this page",
+  "welcome.task1Desc": "Turn key points of the current page into a clean checklist.",
+  "welcome.task1Prompt": "Summarize the main points of this page as a bulleted list.",
+  "welcome.task2Title": "Form helper",
+  "welcome.task2Desc": "Explain each form field and always ask before submitting.",
+  "welcome.task2Prompt":
+    "Read the form on this page and explain how to fill each field without submitting.",
+  "welcome.task3Title": "Compare two pages",
+  "welcome.task3Desc": "Open another tab and compare key differences with this page.",
+  "welcome.task3Prompt":
+    "Compare this page with my other open tab and list the main similarities and differences.",
+  "welcome.copyAndOpen": "Copy prompt & open side panel",
+  "welcome.copiedOpened": "Copied, side panel opened",
+  "welcome.step2Note":
+    "The sample prompt is copied to your clipboard and the side panel opens; paste and send to begin.",
+  "welcome.sidebarError":
+    "Could not open the side panel. Open any regular webpage and click the extension icon.",
+  "welcome.step3Title": "3 · About the yellow debugging banner",
+  "welcome.step3Desc":
+    "Chrome displays a yellow debugging bar when the agent clicks or interacts with a page. It disappears automatically after the task ends or after ~30 seconds idle.",
+  "welcome.openFullSettings": "Open full settings",
+  "welcome.openSettingsError": "Unable to open settings, please retry.",
 
   // Chat & Composer
   "chat.newConversation": "New chat",

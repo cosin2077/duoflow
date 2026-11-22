@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { chromeExtensionSource } from "../../src/features/shell/source";
+import { useI18n } from "../../src/platform/i18n/I18nContext";
 
 export function ModelSetupCard({
   providerConfigured,
 }: {
   providerConfigured: boolean | undefined;
 }) {
+  const { t } = useI18n();
   const [error, setError] = useState(false);
 
   function openModelSettings() {
@@ -15,20 +17,22 @@ export function ModelSetupCard({
 
   return (
     <section className="wa-welcome-card">
-      <h2>1 · 配置模型</h2>
+      <h2>{t("welcome.step1Title")}</h2>
       {providerConfigured === undefined ? (
-        <p>正在读取模型配置…</p>
+        <p>{t("welcome.step1Loading")}</p>
       ) : (
         <>
-          <p>{providerConfigured ? "模型已配置。" : "连接模型后即可开始对话。"}</p>
+          <p>
+            {providerConfigured ? t("welcome.step1Configured") : t("welcome.step1Unconfigured")}
+          </p>
           <button
             type="button"
             className={providerConfigured ? "wa-welcome-quiet" : "wa-welcome-primary"}
             onClick={openModelSettings}
           >
-            {providerConfigured ? "管理模型" : "连接模型"}
+            {providerConfigured ? t("welcome.step1Manage") : t("welcome.step1Connect")}
           </button>
-          {error ? <p role="alert">无法打开模型设置，请重试。</p> : null}
+          {error ? <p role="alert">{t("welcome.step1Error")}</p> : null}
         </>
       )}
     </section>

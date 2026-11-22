@@ -1,9 +1,11 @@
 import { ChevronRight } from "lucide-react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { COMPOSER_SLASH_COMMANDS, type ComposerSlashCommand } from "../chat/slash-commands";
 
 const featured = new Set(["/summarize", "/research", "/explain", "/model"]);
 
 function CommandRow({ command }: { command: ComposerSlashCommand }) {
+  const { t } = useI18n();
   return (
     <details>
       <summary>
@@ -12,28 +14,31 @@ function CommandRow({ command }: { command: ComposerSlashCommand }) {
         <span>{command.description}</span>
       </summary>
       <p>
-        用法：
+        {t("settings.commands.usage")}
         <code>
           {command.name}
           {command.usage ? ` ${command.usage}` : ""}
         </code>
-        {command.runningOnly && "（任务运行中）"}
+        {command.runningOnly && t("settings.commands.runningOnly")}
       </p>
     </details>
   );
 }
 
 export function ReferenceCommandsView() {
+  const { t } = useI18n();
   return (
     <section
       className="wa-ref-commands"
       data-settings-section="slash-commands"
-      aria-label="内置斜杠指令"
+      aria-label={t("settings.commands.aria")}
     >
       <header>
-        <h2>斜杠自动化技能</h2>
+        <h2>{t("settings.commands.title")}</h2>
         <p>
-          在输入框键入 <code>/</code> 即可查看和使用指令。
+          {t("settings.commands.introPrefix")}
+          <code>/</code>
+          {t("settings.commands.introSuffix")}
         </p>
       </header>
       <div className="wa-ref-command-list">
@@ -42,7 +47,7 @@ export function ReferenceCommandsView() {
         ))}
       </div>
       <details className="wa-ref-more-commands">
-        <summary>查看全部内置指令</summary>
+        <summary>{t("settings.commands.viewAll")}</summary>
         <div className="wa-ref-command-list">
           {COMPOSER_SLASH_COMMANDS.filter(({ name }) => !featured.has(name)).map((command) => (
             <CommandRow key={command.name} command={command} />
