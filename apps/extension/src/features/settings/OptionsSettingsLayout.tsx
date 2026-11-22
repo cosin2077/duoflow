@@ -1,6 +1,8 @@
-import { type ReactNode, type RefObject, useRef } from "react";
+import { Search, X } from "lucide-react";
+import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
-/** Options 参考稿外壳：顶栏在 SettingsHeader 内，这里负责左侧导航 + 摘要卡 + 内容列。 */
+/** Options 参考稿外壳：顶栏在 SettingsHeader 内，这里负责左侧导航 + 搜索 + 摘要卡 + 内容列。 */
 export type OptionsSettingsCategory = {
   /** 内部 key，与 SettingsView 的 activeCategory 一致。 */
   key: string;
@@ -8,6 +10,14 @@ export type OptionsSettingsCategory = {
   label: string;
   /** 16px 图标（lucide 组件），容器统一 aria-hidden。 */
   icon: ReactNode;
+};
+
+export type OptionsSearchItem = {
+  id: string;
+  label: string;
+  categoryLabel: string;
+  keywords: readonly string[];
+  onSelect: () => void;
 };
 
 export type OptionsSummaryRow = {
@@ -32,6 +42,7 @@ export function OptionsSettingsLayout(props: {
   title: string;
   description?: string;
   summary?: readonly OptionsSummaryRow[];
+  searchItems?: readonly OptionsSearchItem[];
   showAdvanced?: boolean;
   onAdvanced?(value: boolean): void;
   showAdvancedControl?: boolean;
@@ -45,15 +56,30 @@ export function OptionsSettingsLayout(props: {
     title,
     description,
     summary,
+    searchItems,
     showAdvanced = false,
     onAdvanced,
     showAdvancedControl = false,
     flowRef,
     children,
   } = props;
+  const { t } = useI18n();
   const scroll = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   const resolvedFlow = flowRef ?? scroll;
+  const [searchQuery, setSearchQuery] = useState("");
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchedSearchItems = useMemo(() => {
+    if (!normalizedQuery || !searchItems) return [];
+    return searchItems
+      .filter(
+        (item) =>
+          item.label.toLowerCase().includes(normalizedQuery) ||
+          item.categoryLabel.toLowerCase().includes(normalizedQuery) ||
+          item.keywords.some((kw) => kw.toLowerCase().includes(normalizedQuery)),
+      )
+      .slice(0, 8);
+  }, [normalizedQuery, searchItems]);
 
   const choose = (key: string) => {
     onCategory(key);
@@ -79,9 +105,66 @@ export function OptionsSettingsLayout(props: {
     <div className="wa-opt-shell">
       <div className="wa-opt-scroll" ref={resolvedFlow}>
         <div className="wa-opt-body">
-          <aside className="wa-opt-aside" aria-label="设置导航">
+          <aside className="wa-opt-aside" aria-label={t("settings.navLabel")}>
             <div className="wa-opt-aside-inner">
-              <nav className="wa-opt-nav" aria-label="设置分类" ref={nav}>
+              {searchItems && searchItems.length > 0 ? (
+                <div className="wa-opt-search">
+                  <div className="wa-opt-search-input-wrap">
+                    <Search size={14} className="wa-opt-search-icon" aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="wa-opt-search-input"
+                      aria-label={t("settings.searchLabel")}
+                      placeholder={t("settings.searchPlaceholder")}
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape" && searchQuery) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setSearchQuery("");
+                        }
+                      }}
+                    />
+                    {searchQuery ? (
+                      <button
+                        type="button"
+                        className="wa-opt-search-clear"
+                        aria-label={t("settings.searchClear")}
+                        onClick={() => setSearchQuery("")}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {normalizedQuery ? (
+                    <section
+                      className="wa-opt-search-results"
+                      aria-label={t("settings.searchLabel")}
+                    >
+                      {matchedSearchItems.length > 0 ? (
+                        matchedSearchItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="wa-opt-search-item"
+                            onClick={() => {
+                              item.onSelect();
+                              setSearchQuery("");
+                            }}
+                          >
+                            <span>{item.label}</span>
+                            <small>{item.categoryLabel}</small>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="wa-opt-search-empty">{t("settings.searchEmpty")}</p>
+                      )}
+                    </section>
+                  ) : null}
+                </div>
+              ) : null}
+              <nav className="wa-opt-nav" aria-label={t("settings.categoriesLabel")} ref={nav}>
                 {categories.map((item, index) => (
                   <button
                     key={item.key}
@@ -101,8 +184,8 @@ export function OptionsSettingsLayout(props: {
                 ))}
               </nav>
               {summary && summary.length > 0 ? (
-                <section className="wa-opt-summary" aria-label="当前激活配置摘要">
-                  <h2 className="wa-opt-summary-title">当前激活配置摘要</h2>
+                <section className="wa-opt-summary" aria-label={t("settings.summaryTitle")}>
+                  <h2 className="wa-opt-summary-title">{t("settings.summaryTitle")}</h2>
                   <dl className="wa-opt-summary-list">
                     {summary.map((row) => {
                       const content = (
@@ -148,11 +231,11 @@ export function OptionsSettingsLayout(props: {
                 <label className="wa-opt-advanced-control">
                   <input
                     type="checkbox"
-                    aria-label="显示高级选项"
+                    aria-label={t("settings.showAdvanced")}
                     checked={showAdvanced}
                     onChange={(event) => onAdvanced(event.currentTarget.checked)}
                   />
-                  <span>显示高级选项</span>
+                  <span>{t("settings.showAdvanced")}</span>
                 </label>
               </div>
             ) : null}

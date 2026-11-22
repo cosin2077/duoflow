@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@web-assist/brand";
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 
 function webAssistLogoUrl(): string {
@@ -46,15 +47,16 @@ function useOptionsTheme() {
   }, []);
 
   const cycle = useCallback(() => {
-    const resolved = preference ?? (systemDark ? "dark" : "light");
-    const next: OptionsThemePreference = resolved === "dark" ? "light" : "dark";
+    const next: OptionsThemePreference =
+      preference === null ? "light" : preference === "light" ? "dark" : null;
     setPreference(next);
     try {
-      globalThis.localStorage?.setItem(OPTIONS_THEME_STORAGE_KEY, next);
+      if (next === null) globalThis.localStorage?.removeItem(OPTIONS_THEME_STORAGE_KEY);
+      else globalThis.localStorage?.setItem(OPTIONS_THEME_STORAGE_KEY, next);
     } catch {
       /* 存储不可用时仅本页生效 */
     }
-  }, [preference, systemDark]);
+  }, [preference]);
 
   return { preference, resolved: preference ?? (systemDark ? "dark" : "light"), cycle };
 }
@@ -115,8 +117,21 @@ function ReferenceHeaderContent({
   saveStatus?: ReactNode;
   onClose?: (() => void) | undefined;
 }) {
+  const { t } = useI18n();
   const theme = useOptionsTheme();
-  const ThemeIcon = theme.resolved === "dark" ? Sun : Moon;
+  const ThemeIcon = theme.preference === null ? Monitor : theme.preference === "dark" ? Moon : Sun;
+  const themeAriaLabel =
+    theme.preference === null
+      ? t("settings.theme.switchToLight")
+      : theme.preference === "light"
+        ? t("settings.theme.switchToDark")
+        : t("settings.theme.switchToSystem");
+  const themeTitle =
+    theme.preference === null
+      ? t("settings.theme.system")
+      : theme.preference === "light"
+        ? t("settings.theme.light")
+        : t("settings.theme.dark");
   return (
     <div className="wa-opt-header-inner">
       <div className="wa-opt-brand">
@@ -125,7 +140,7 @@ function ReferenceHeaderContent({
         </span>
         <span className="wa-opt-title">
           {PRODUCT_NAME}
-          <span className="wa-opt-title-suffix"> 设置中心</span>
+          <span className="wa-opt-title-suffix">{t("settings.centerSuffix")}</span>
         </span>
         <span className="wa-opt-version-pill">Options v{version}</span>
       </div>
@@ -134,8 +149,8 @@ function ReferenceHeaderContent({
         <button
           type="button"
           className="wa-opt-theme-toggle"
-          aria-label={theme.resolved === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-          title={theme.preference === null ? "跟随系统主题" : undefined}
+          aria-label={themeAriaLabel}
+          title={themeTitle}
           onClick={theme.cycle}
         >
           <ThemeIcon size={16} aria-hidden="true" />
@@ -143,7 +158,7 @@ function ReferenceHeaderContent({
         <button
           type="button"
           className="wa-opt-close"
-          aria-label="关闭设置"
+          aria-label={t("settings.close")}
           onClick={onClose ?? (() => window.close())}
         >
           <WebAssistIcon name="x" aria-hidden="true" />

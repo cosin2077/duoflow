@@ -129,13 +129,6 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   "native-services": "services",
 };
 
-const referenceOptionsCategories = [
-  { key: "agent", label: "Agent 安全护栏", icon: <Shield size={16} /> },
-  { key: "model", label: "模型与 API 引擎", icon: <Cpu size={16} /> },
-  { key: "extensions", label: "斜杠指令与技能", icon: <Terminal size={16} /> },
-  { key: "services", label: "通用与数据管理", icon: <Settings2 size={16} /> },
-];
-
 const referenceOptionsHeadings: Record<string, readonly [string, string]> = {
   agent: ["Agent 安全护栏与权限边界", "管理 Agent 的执行权限、工具能力和操作确认方式。"],
   model: ["模型与 API 推理引擎", "配置默认模型、API 密钥、自定义端点和推理参数。"],
@@ -312,6 +305,7 @@ export function SettingsView({
   const saving = useRef(false);
   const editing = useRef(false);
   const showAdvancedDirty = useRef(false);
+  const userNavigatedRef = useRef(false);
   const queuedExternalSettings = useRef<SettingsSnapshot | undefined>(undefined);
   const blurTimer = useRef<number | undefined>(undefined);
   const settingsFlow = useRef<HTMLDivElement>(null);
@@ -362,6 +356,15 @@ export function SettingsView({
           setSettingsLoaded(true);
           if (!showAdvancedDirty.current && !openAdvancedOnEntry)
             setShowAdvanced(loaded.agent.showAdvancedSettings);
+          if (
+            desktopOptionsLayout &&
+            initialCategory === undefined &&
+            initialSection === undefined &&
+            !userNavigatedRef.current &&
+            !findActiveProvider(loaded)
+          ) {
+            setActiveCategory("model");
+          }
         }
       })
       .catch(() => {
@@ -378,7 +381,14 @@ export function SettingsView({
     return () => {
       active = false;
     };
-  }, [settingsSource, openAdvancedOnEntry, initialSiteContext]);
+  }, [
+    settingsSource,
+    openAdvancedOnEntry,
+    initialSiteContext,
+    desktopOptionsLayout,
+    initialCategory,
+    initialSection,
+  ]);
   useEffect(() => {
     if (settingsSource.subscribe === undefined) return;
     return settingsSource.subscribe((next) => {
@@ -848,6 +858,7 @@ export function SettingsView({
     </div>
   ) : null;
   const navigateToCategory = (category: string) => {
+    userNavigatedRef.current = true;
     setActiveCategory(referenceLayout ? referenceCategory(category, surface) : category);
     if (referenceLayout) {
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -858,6 +869,20 @@ export function SettingsView({
       section?.scrollIntoView?.({ block: "start", behavior: "instant" });
     }
   };
+  const jumpToSettingsSection = (category: string, sectionId: string) => {
+    userNavigatedRef.current = true;
+    setActiveCategory(referenceLayout ? referenceCategory(category, surface) : category);
+    if (referenceLayout && referenceAdvancedSections.has(sectionId) && !showAdvanced) {
+      showAdvancedDirty.current = true;
+      setShowAdvanced(true);
+    }
+    window.setTimeout(() => {
+      const target = settingsFlow.current?.querySelector<HTMLElement>(
+        `[data-settings-section="${sectionId}"]`,
+      );
+      target?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    }, 40);
+  };
   const updateAdvanced = (showAdvancedSettings: boolean) => {
     showAdvancedDirty.current = true;
     setShowAdvanced(showAdvancedSettings);
@@ -867,16 +892,30 @@ export function SettingsView({
     });
     save({ ...settingsRef.current, agent }, persistAgent(agent), true);
   };
-  const [referenceTitle, referenceDescription] = referenceOptionsHeadings[activeCategory] ?? [
-    "设置",
-    `管理 ${PRODUCT_NAME} 的配置。`,
+  const { t } = useI18n();
+  const localizedCategories = [
+    { key: "agent", label: t("settings.cat.agent"), icon: <Shield size={16} /> },
+    { key: "model", label: t("settings.cat.model"), icon: <Cpu size={16} /> },
+    { key: "extensions", label: t("settings.cat.extensions"), icon: <Terminal size={16} /> },
+    { key: "services", label: t("settings.cat.services"), icon: <Settings2 size={16} /> },
   ];
+  const localizedHeadings: Record<string, readonly [string, string]> = {
+    agent: [t("settings.head.agentTitle"), t("settings.head.agentDesc")],
+    model: [t("settings.head.modelTitle"), t("settings.head.modelDesc")],
+    extensions: [t("settings.head.extensionsTitle"), t("settings.head.extensionsDesc")],
+    services: [t("settings.head.servicesTitle"), t("settings.head.servicesDesc")],
+  };
+  const [referenceTitle, referenceDescription] = localizedHeadings[activeCategory] ??
+    referenceOptionsHeadings[activeCategory] ?? [
+      t("common.settings"),
+      `管理 ${PRODUCT_NAME} 的配置。`,
+    ];
   const executionModeLabel =
     settings.agent.executionMode === "read_only"
-      ? "只读"
+      ? t("permission.readOnly")
       : settings.agent.executionMode === "autonomous"
-        ? "自动执行"
-        : "按需确认";
+        ? t("permission.autonomous")
+        : t("permission.guarded");
   const shortcutsContent = (
     <ShortcutsView
       settings={settings.shortcuts}
@@ -897,7 +936,6 @@ export function SettingsView({
     const agent = { ...current.agent, ...patch };
     save({ ...current, agent }, persistAgent(agent));
   };
-  const { t } = useI18n();
   const generalPreferenceSwitches = (
     <>
       <SettingsRow
@@ -920,27 +958,35 @@ export function SettingsView({
         />
       </SettingsRow>
       <SettingsSwitchRow
+        id="wa-desktop-notifications"
+        label={t("settings.general.desktopNotifications")}
+        description={t("settings.general.desktopNotificationsDesc")}
+        checked={settings.agent.desktopNotifications}
+        disabled={!settingsLoaded}
+        onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
+      />
+      <SettingsSwitchRow
         id="wa-extension-enabled"
-        label={`启用 ${PRODUCT_NAME}`}
+        label={t("settings.general.enableProduct", { product: PRODUCT_NAME })}
         description={
           settings.agent.extensionEnabled
-            ? "关闭后不注入页面、不响应快捷键"
-            : "已暂停：不注入页面、不响应快捷键"
+            ? t("settings.general.enableProductOn")
+            : t("settings.general.enableProductOff")
         }
         checked={settings.agent.extensionEnabled}
         disabled={!settingsLoaded}
         onChange={(extensionEnabled) => saveChatPreference({ extensionEnabled })}
       />
       <SettingsSwitchRow
-        label="显示页内状态浮标"
-        description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"
+        label={t("settings.general.fab")}
+        description={t("settings.general.fabDesc")}
         checked={settings.agent.fabEnabled}
         disabled={!settingsLoaded}
         onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
       />
       <SettingsSwitchRow
-        label="默认附带当前页上下文"
-        description="侧栏发送消息时默认读取当前普通网页，也可随时在侧栏临时关闭"
+        label={t("settings.general.attachPage")}
+        description={t("settings.general.attachPageDesc")}
         checked={settings.agent.attachActivePageByDefault}
         disabled={!settingsLoaded}
         onChange={(attachActivePageByDefault) => saveChatPreference({ attachActivePageByDefault })}
@@ -1231,16 +1277,16 @@ export function SettingsView({
       />
       {referenceLayout ? (
         <section data-settings-section="extension-state" className="wa-ref-general">
-          <SettingsGroup title="通用偏好">
+          <SettingsGroup title={t("settings.general.title")}>
             {generalPreferenceSwitches}
             <SettingsRow
-              title="打开侧栏快捷键"
-              description={`在网页中快速唤起 ${PRODUCT_NAME} 侧边栏`}
+              title={t("settings.general.panelShortcut")}
+              description={t("settings.general.panelShortcutDesc", { product: PRODUCT_NAME })}
             >
               <kbd>{settings.shortcuts.panel}</kbd>
             </SettingsRow>
             <details className="wa-ref-general-shortcuts">
-              <summary>编辑快捷键与标注</summary>
+              <summary>{t("settings.general.editShortcuts")}</summary>
               {shortcutsContent}
             </details>
           </SettingsGroup>
@@ -1267,6 +1313,14 @@ export function SettingsView({
                 ]}
               />
             </SettingsRow>
+            <SettingsSwitchRow
+              id="wa-desktop-notifications"
+              label={t("settings.general.desktopNotifications")}
+              description={t("settings.general.desktopNotificationsDesc")}
+              checked={settings.agent.desktopNotifications}
+              disabled={!settingsLoaded}
+              onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
+            />
             <SettingsSwitchRow
               label="显示页内状态浮标"
               description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"
@@ -1621,7 +1675,7 @@ export function SettingsView({
             </SidePanelSettingsLayout>
           ) : desktopOptionsLayout ? (
             <OptionsSettingsLayout
-              categories={referenceOptionsCategories}
+              categories={localizedCategories}
               category={activeCategory}
               onCategory={navigateToCategory}
               title={referenceTitle}
@@ -1629,6 +1683,137 @@ export function SettingsView({
               showAdvancedControl
               showAdvanced={showAdvanced}
               onAdvanced={setShowAdvanced}
+              searchItems={[
+                {
+                  id: "language",
+                  label: t("settings.language.label"),
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: ["language", "locale", "i18n", "english", "中文", "语言", "英文"],
+                  onSelect: () => jumpToSettingsSection("services", "extension-state"),
+                },
+                {
+                  id: "notifications",
+                  label: t("settings.general.desktopNotifications"),
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: ["notification", "desktop", "alert", "通知", "提醒", "桌面"],
+                  onSelect: () => jumpToSettingsSection("services", "extension-state"),
+                },
+                {
+                  id: "shortcuts",
+                  label: t("settings.general.editShortcuts"),
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: [
+                    "shortcut",
+                    "hotkey",
+                    "keyboard",
+                    "highlight",
+                    "快捷键",
+                    "标注",
+                    "截图",
+                  ],
+                  onSelect: () => jumpToSettingsSection("services", "extension-state"),
+                },
+                {
+                  id: "model",
+                  label: t("settings.cat.model"),
+                  categoryLabel: t("settings.cat.model"),
+                  keywords: [
+                    "model",
+                    "api",
+                    "key",
+                    "provider",
+                    "openai",
+                    "claude",
+                    "gemini",
+                    "模型",
+                    "密钥",
+                    "搜索",
+                    "search",
+                  ],
+                  onSelect: () => jumpToSettingsSection("model", "provider"),
+                },
+                {
+                  id: "safety",
+                  label: t("settings.cat.agent"),
+                  categoryLabel: t("settings.cat.agent"),
+                  keywords: [
+                    "permission",
+                    "safety",
+                    "approval",
+                    "autonomous",
+                    "read only",
+                    "权限",
+                    "安全",
+                    "确认",
+                    "自动执行",
+                  ],
+                  onSelect: () => jumpToSettingsSection("agent", "capabilities"),
+                },
+                {
+                  id: "native-permissions",
+                  label: "Chrome 原生授权",
+                  categoryLabel: t("settings.cat.agent"),
+                  keywords: ["userscript", "companion", "native", "chrome", "原生", "授权"],
+                  onSelect: () => jumpToSettingsSection("agent", "native-permissions"),
+                },
+                {
+                  id: "slash-commands",
+                  label: t("settings.cat.extensions"),
+                  categoryLabel: t("settings.cat.extensions"),
+                  keywords: [
+                    "slash",
+                    "command",
+                    "template",
+                    "starter",
+                    "skill",
+                    "斜杠",
+                    "指令",
+                    "模板",
+                    "技能",
+                  ],
+                  onSelect: () => jumpToSettingsSection("extensions", "slash-commands"),
+                },
+                {
+                  id: "custom-extensions",
+                  label: "自定义工具与记忆",
+                  categoryLabel: t("settings.cat.extensions"),
+                  keywords: [
+                    "tool",
+                    "prompt",
+                    "memory",
+                    "script",
+                    "工具",
+                    "提示词",
+                    "记忆",
+                    "脚本",
+                  ],
+                  onSelect: () => jumpToSettingsSection("extensions", "extensions"),
+                },
+                {
+                  id: "backup",
+                  label: "本地备份与恢复",
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: [
+                    "backup",
+                    "export",
+                    "import",
+                    "restore",
+                    "data",
+                    "备份",
+                    "导出",
+                    "导入",
+                    "恢复",
+                  ],
+                  onSelect: () => jumpToSettingsSection("services", "local-backup"),
+                },
+                {
+                  id: "runtime",
+                  label: "定时任务",
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: ["schedule", "cron", "task", "runtime", "定时", "任务"],
+                  onSelect: () => jumpToSettingsSection("services", "runtime"),
+                },
+              ]}
               summary={(() => {
                 const protocolLabel =
                   profile?.kind === "anthropic"
@@ -1644,12 +1829,12 @@ export function SettingsView({
                     const count = parseAnySearchKeys(search.apiKey).keys.length;
                     return count > 0
                       ? { text: `AnySearch · ${count} Key`, configured: true }
-                      : { text: "未配置", configured: false };
+                      : { text: t("settings.summaryUnconfigured"), configured: false };
                   }
                   if (search.provider === "searxng") {
                     return search.endpoint.trim()
                       ? { text: "SearXNG", configured: true }
-                      : { text: "未配置", configured: false };
+                      : { text: t("settings.summaryUnconfigured"), configured: false };
                   }
                   if (search.apiKey.trim()) {
                     return {
@@ -1657,54 +1842,65 @@ export function SettingsView({
                       configured: true,
                     };
                   }
-                  return { text: "未配置", configured: false };
+                  return { text: t("settings.summaryUnconfigured"), configured: false };
                 })();
+                const localeSummary =
+                  settings.agent.uiLocale === "system"
+                    ? t("settings.language.system")
+                    : LOCALE_METADATA[settings.agent.uiLocale].nativeLabel;
                 return [
                   {
-                    label: "扩展状态",
-                    value: settings.agent.extensionEnabled ? "运行中" : "已暂停",
+                    label: t("settings.summaryStatus"),
+                    value: settings.agent.extensionEnabled
+                      ? t("settings.summaryRunning")
+                      : t("settings.summaryPaused"),
                     tone: settings.agent.extensionEnabled
                       ? ("success" as const)
                       : ("warning" as const),
                     onClick: () => navigateToCategory("services"),
                   },
                   {
-                    label: "执行模式",
+                    label: t("settings.summaryMode"),
                     value: executionModeLabel,
                     tone: "accent" as const,
                     onClick: () => navigateToCategory("agent"),
                   },
                   {
-                    label: "默认模型",
-                    value: profile?.model ?? "未配置",
+                    label: t("settings.summaryModel"),
+                    value: profile?.model ?? t("settings.summaryUnconfigured"),
                     mono: true,
-                    tone: profile?.model ? ("neutral" as const) : ("muted" as const),
+                    tone: profile?.model ? ("neutral" as const) : ("warning" as const),
                     title: profile?.model,
                     onClick: () => navigateToCategory("model"),
                   },
                   ...(protocolLabel
                     ? [
                         {
-                          label: "推理协议",
+                          label: t("settings.summaryProtocol"),
                           value: protocolLabel,
                           onClick: () => navigateToCategory("model"),
                         },
                       ]
                     : []),
                   {
-                    label: "联网搜索",
+                    label: t("settings.summarySearch"),
                     value: searchSummary.text,
                     tone: searchSummary.configured ? ("neutral" as const) : ("muted" as const),
                     onClick: () => navigateToCategory("model"),
                   },
                   {
-                    label: "内置指令",
-                    value: `${COMPOSER_SLASH_COMMANDS.length} 项`,
+                    label: t("settings.summaryLanguage"),
+                    value: localeSummary,
+                    onClick: () => jumpToSettingsSection("services", "extension-state"),
+                  },
+                  {
+                    label: t("settings.summaryCommands"),
+                    value: t("settings.summaryCount", { count: COMPOSER_SLASH_COMMANDS.length }),
                     mono: true,
                     onClick: () => navigateToCategory("extensions"),
                   },
                   {
-                    label: "当前版本",
+                    label: t("settings.summaryVersion"),
                     value: `v${extensionVersion()}`,
                     mono: true,
                     tone: "muted" as const,
