@@ -1,6 +1,7 @@
 import type { ReadingAidResult } from "@web-assist/contracts";
 import { ArrowUpRight, Check, Copy, RotateCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
@@ -53,7 +54,9 @@ export function TranslationCard({
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
-  const label = kind === "explanation" || isChineseSelection(selectedText) ? "解释" : "翻译";
+  const { locale, t } = useI18n();
+  const isExplain = kind === "explanation" || isChineseSelection(selectedText);
+  const label = isExplain ? t("selection.explain") : t("selection.translate");
   const [copied, setCopied] = useState(false);
   const [loadingSeconds, setLoadingSeconds] = useState(0);
   useEffect(() => {
@@ -73,19 +76,29 @@ export function TranslationCard({
   const sections = displayedAid
     ? [
         ...(displayedAid.translation && !isPlaceholderTranslation(displayedAid.translation)
-          ? [{ title: "译文", content: displayedAid.translation }]
+          ? [{ title: t("xlate.translation"), content: displayedAid.translation }]
           : []),
         ...(displayedAid.explanation
           ? [
               {
-                title: explanationHeading(selectedText, kind === "explanation" ? "解释" : "释义"),
+                title:
+                  locale === "zh-CN"
+                    ? explanationHeading(selectedText, kind === "explanation" ? "解释" : "释义")
+                    : kind === "explanation"
+                      ? t("selection.explain")
+                      : t("xlate.definition"),
                 content: displayedAid.explanation,
               },
             ]
           : []),
       ]
     : result
-      ? [{ title: kind === "explanation" ? "解释" : "译文", content: result }]
+      ? [
+          {
+            title: kind === "explanation" ? t("selection.explain") : t("xlate.translation"),
+            content: result,
+          },
+        ]
       : [];
   const promotedResult = readingAid
     ? sections.map(({ title, content }) => `${title}：\n${content}`).join("\n\n")
@@ -204,7 +217,7 @@ export function TranslationCard({
     >
       <ResearchCardHeader
         title={label}
-        closeLabel={`关闭${label}`}
+        closeLabel={t("xlate.close", { label })}
         onClose={onClose}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
@@ -227,8 +240,8 @@ export function TranslationCard({
         {loading && onCancel ? (
           <button
             type="button"
-            aria-label={`取消${label}`}
-            data-tip={`取消${label}`}
+            aria-label={t("xlate.cancel", { label })}
+            data-tip={t("xlate.cancel", { label })}
             onClick={onCancel}
           >
             <Square aria-hidden="true" size={13} />
@@ -238,8 +251,8 @@ export function TranslationCard({
           <>
             <button
               type="button"
-              aria-label={copied ? "已复制" : `复制${label}`}
-              data-tip={copied ? "已复制" : `复制${label}`}
+              aria-label={copied ? t("common.copied") : t("xlate.copy", { label })}
+              data-tip={copied ? t("common.copied") : t("xlate.copy", { label })}
               onClick={() =>
                 void copyText(promotedResult).then((ok) => {
                   setCopied(ok);
@@ -255,7 +268,7 @@ export function TranslationCard({
             </button>
             {speechPlayback ? (
               <SpeechPlaybackButtons
-                idleLabel={`朗读${label}`}
+                idleLabel={t("xlate.speak", { label })}
                 phase={
                   speechPlayback.state?.id === "translation-card"
                     ? speechPlayback.state.phase
@@ -275,8 +288,8 @@ export function TranslationCard({
         {onRetry ? (
           <button
             type="button"
-            aria-label={`重新${label}`}
-            data-tip={`重新${label}`}
+            aria-label={t("xlate.retry", { label })}
+            data-tip={t("xlate.retry", { label })}
             disabled={loading}
             onClick={onRetry}
           >
@@ -294,7 +307,7 @@ export function TranslationCard({
         {loading ? (
           <p className="wa-xlate-status" role="status">
             <span className="wa-xlate-spinner" aria-hidden="true" />
-            {sections.length ? `${label}中，正在输出…` : `${label}中…`}
+            {sections.length ? t("xlate.streaming", { label }) : t("xlate.loading", { label })}
             {loadingSeconds >= 2 ? ` ${loadingSeconds}s` : ""}
           </p>
         ) : null}
@@ -314,7 +327,7 @@ export function TranslationCard({
         {selectedText.trim() ? (
           <details className="wa-xlate-source wa-xlate-src">
             <summary>
-              <span>原文</span>
+              <span>{t("xlate.source")}</span>
               <span className="wa-xlate-source-preview" aria-hidden="true">
                 {selectedText.trim()}
               </span>
@@ -324,8 +337,8 @@ export function TranslationCard({
         ) : null}
         {readingAid?.sources.length ? (
           <section className="wa-xlate-sec">
-            <span className="wa-xlate-label">来源</span>
-            <ul aria-label="参考来源">
+            <span className="wa-xlate-label">{t("xlate.sources")}</span>
+            <ul aria-label={t("xlate.sourcesAria")}>
               {readingAid.sources.map((source) => {
                 const url = new URL(source.url);
                 if (url.protocol !== "http:" && url.protocol !== "https:") return null;
@@ -347,14 +360,14 @@ export function TranslationCard({
             onClick={() => onPromote(promotedResult)}
           >
             <ArrowUpRight aria-hidden="true" size={15} />
-            {kind === "explanation" ? "在侧栏继续讨论" : "带到侧栏继续聊"}
+            {kind === "explanation" ? t("xlate.promoteExplain") : t("xlate.promoteTranslate")}
           </button>
         ) : null}
       </div>
       <button
         type="button"
         className="wa-xlate-resize"
-        aria-label="调整翻译卡片大小"
+        aria-label={t("xlate.resizeAria")}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { stickyTopHeaderClearance } from "./research-card";
 import { fitSelectionBar } from "./selection-bar-placement";
 import { translationActionLabel } from "./selection-language";
@@ -265,12 +266,14 @@ export function SelectionToolbar({
   onSpeak,
   onDismiss,
 }: SelectionToolbarProps) {
+  const { t } = useI18n();
   // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
-  const translateLabel = translationActionLabel(text);
+  const isExplain = translationActionLabel(text) === "解释";
+  const translateLabel = isExplain ? t("selection.explain") : t("selection.translate");
   return (
     <SelectionBar
       id="wa-sel-bar"
-      ariaLabel={`选中文本：${text.slice(0, 80)}`}
+      ariaLabel={t("selection.barAria", { text: text.slice(0, 80) })}
       position={position}
       range={range}
       onDismiss={onDismiss}
@@ -280,17 +283,17 @@ export function SelectionToolbar({
           <path d="m9 11-6 6v3h9l3-3" />
           <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
         </SelectionIcon>
-        <span>高亮</span>
+        <span>{t("selection.highlight")}</span>
       </button>
       <button type="button" onClick={onAnnotate}>
         <SelectionIcon>
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
         </SelectionIcon>
-        <span>注释</span>
+        <span>{t("selection.note")}</span>
       </button>
       <button type="button" onClick={onTranslate}>
         <SelectionIcon>
-          {translateLabel === "解释" ? (
+          {isExplain ? (
             <>
               <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
               <path d="M20 3v4" />
@@ -310,7 +313,7 @@ export function SelectionToolbar({
         <SelectionIcon>
           <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
         </SelectionIcon>
-        <span>问 Agent</span>
+        <span>{t("selection.askAgent")}</span>
       </button>
       {speakEnabled ? (
         <button type="button" onClick={onSpeak}>
@@ -319,7 +322,7 @@ export function SelectionToolbar({
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </SelectionIcon>
-          <span>朗读</span>
+          <span>{t("selection.speak")}</span>
         </button>
       ) : null}
     </SelectionBar>

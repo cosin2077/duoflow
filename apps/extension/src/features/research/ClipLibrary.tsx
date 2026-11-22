@@ -1,3 +1,4 @@
+import type { StaticMessageKey } from "@web-assist/i18n";
 import {
   ExternalLink,
   Eye,
@@ -11,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
-
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { type ClipEntry, type ClipFilterState, type ClipKind, filterClipEntries } from "./clips";
 
 export interface ClipLibraryProps {
@@ -27,12 +28,12 @@ export interface ClipLibraryProps {
   onDelete(entry: ClipEntry): void;
 }
 
-const kindLabels: Record<ClipKind, string> = {
-  highlight: "高亮",
-  note: "注释",
-  translation: "翻译",
-  explanation: "解释",
-  conversation: "问 Agent",
+const kindLabelKeys: Record<ClipKind, StaticMessageKey> = {
+  highlight: "selection.highlight",
+  note: "selection.note",
+  translation: "selection.translate",
+  explanation: "selection.explain",
+  conversation: "selection.askAgent",
 };
 
 const kindIcons = {
@@ -62,7 +63,7 @@ function ClipAction({
       type="button"
       className="wa-clip-action"
       aria-label={label}
-      data-tip={label.split("：", 1)[0]}
+      data-tip={label.split(/[：:]/u, 1)[0]}
       onClick={onClick}
     >
       {children}
@@ -82,17 +83,18 @@ export function ClipLibrary({
   onOpenConversation,
   onDelete,
 }: ClipLibraryProps) {
+  const { locale, t } = useI18n();
   const [deletingId, setDeletingId] = useState<string>();
   const visible = filterClipEntries(entries, state);
   return (
     <div className="wa-clip-pane">
       <div className="wa-clip-tools">
         <fieldset className="wa-clip-tools-row">
-          <legend className="wa-sr-only">摘录范围</legend>
+          <legend className="wa-sr-only">{t("clipLib.scopeAria")}</legend>
           {(
             [
-              ["page", "当前页面"],
-              ["site", "当前网站"],
+              ["page", t("clipLib.scopePage")],
+              ["site", t("clipLib.scopeSite")],
             ] as const
           ).map(([scope, label]) => (
             <button
@@ -109,21 +111,21 @@ export function ClipLibrary({
         <input
           type="search"
           className="wa-clip-search"
-          aria-label="搜索摘录"
-          placeholder="搜索摘录"
+          aria-label={t("clipLib.search")}
+          placeholder={t("clipLib.search")}
           value={state.query}
           onChange={(event) => onStateChange({ ...state, query: event.target.value })}
         />
         <fieldset className="wa-clip-tools-row">
-          <legend className="wa-sr-only">摘录类型</legend>
+          <legend className="wa-sr-only">{t("clipLib.kindAria")}</legend>
           {(
             [
-              ["all", "全部"],
-              ["highlight", "高亮"],
-              ["note", "注释"],
-              ["translation", "翻译"],
-              ["explanation", "解释"],
-              ["conversation", "问 Agent"],
+              ["all", t("clipLib.kindAll")],
+              ["highlight", t("selection.highlight")],
+              ["note", t("selection.note")],
+              ["translation", t("selection.translate")],
+              ["explanation", t("selection.explain")],
+              ["conversation", t("selection.askAgent")],
             ] as const
           ).map(([kind, label]) => (
             <button
@@ -141,13 +143,13 @@ export function ClipLibrary({
       <div className="wa-clip-list">
         {visible.length === 0 ? (
           <div className="wa-clip-empty">
-            {state.query.trim() ? "没有匹配的摘录" : "当前范围暂无摘录"}
+            {state.query.trim() ? t("clipLib.emptySearch") : t("clipLib.emptyScope")}
           </div>
         ) : (
           visible.map((entry) => {
             const KindIcon = kindIcons[entry.kind];
-            const typeLabel = kindLabels[entry.kind];
-            const locateLabel = `${entry.currentPage ? "定位原文" : "打开来源页"}：${entry.text}`;
+            const typeLabel = t(kindLabelKeys[entry.kind]);
+            const locateLabel = `${entry.currentPage ? t("clipLib.locate") : t("clipLib.openSource")}: ${entry.text}`;
             return (
               <article className={`wa-clip-item is-${entry.kind}`} key={entry.id}>
                 <div className="wa-clip-type">
@@ -159,19 +161,20 @@ export function ClipLibrary({
                   </span>
                   <span>{typeLabel}</span>
                 </div>
-                <div className="wa-clip-quote">{entry.text || "（无原文）"}</div>
+                <div className="wa-clip-quote">{entry.text || t("clipLib.noText")}</div>
                 <div className="wa-clip-detail">
-                  {entry.detail || (entry.kind === "highlight" ? "纯高亮" : "暂无详情")}
+                  {entry.detail ||
+                    (entry.kind === "highlight" ? t("clipLib.highlightOnly") : t("clips.noDetail"))}
                 </div>
                 <div className="wa-clip-meta">
                   <span title={entry.pageKey}>{sourceLabel(entry.pageKey)}</span>
                   {entry.kind === "conversation" && entry.conversationAvailable === false ? (
-                    <span className="wa-clip-state">会话已失效</span>
+                    <span className="wa-clip-state">{t("clipLib.chatExpired")}</span>
                   ) : entry.currentPage && entry.locatable === false ? (
-                    <span className="wa-clip-state">原文已变化</span>
+                    <span className="wa-clip-state">{t("clipLib.textChanged")}</span>
                   ) : null}
                   <time dateTime={new Date(entry.createdAt).toISOString()}>
-                    {new Intl.DateTimeFormat("zh-CN", {
+                    {new Intl.DateTimeFormat(locale, {
                       month: "2-digit",
                       day: "2-digit",
                       hour: "2-digit",
@@ -186,13 +189,13 @@ export function ClipLibrary({
                   {entry.kind === "highlight" ? (
                     <>
                       <ClipAction
-                        label={`切换颜色：${entry.text}`}
+                        label={t("clipLib.cycleColor", { text: entry.text })}
                         onClick={() => onCycleAnnotationColor(entry)}
                       >
                         <Highlighter size={13} />
                       </ClipAction>
                       <ClipAction
-                        label={`添加注释：${entry.text}`}
+                        label={t("clipLib.addNote", { text: entry.text })}
                         onClick={() => onEditAnnotation(entry)}
                       >
                         <MessageSquare size={13} />
@@ -201,7 +204,7 @@ export function ClipLibrary({
                   ) : null}
                   {entry.kind === "note" ? (
                     <ClipAction
-                      label={`编辑注释：${entry.text}`}
+                      label={t("clipLib.editNote", { text: entry.text })}
                       onClick={() => onEditAnnotation(entry)}
                     >
                       <Pencil size={13} />
@@ -210,13 +213,13 @@ export function ClipLibrary({
                   {entry.kind === "translation" || entry.kind === "explanation" ? (
                     <>
                       <ClipAction
-                        label={`查看${entry.kind === "explanation" ? "解释" : "翻译"}：${entry.text}`}
+                        label={t("clipLib.viewDetail", { text: entry.text })}
                         onClick={() => onOpenTranslation(entry)}
                       >
                         <Eye size={13} />
                       </ClipAction>
                       <ClipAction
-                        label={`重新${entry.kind === "explanation" ? "解释" : "翻译"}：${entry.text}`}
+                        label={t("clipLib.regenerate", { text: entry.text })}
                         onClick={() => onRetranslate(entry)}
                       >
                         <RefreshCw size={13} />
@@ -225,14 +228,14 @@ export function ClipLibrary({
                   ) : null}
                   {entry.kind === "conversation" && entry.conversationAvailable !== false ? (
                     <ClipAction
-                      label={`打开会话：${entry.text}`}
+                      label={t("clipLib.openChat", { text: entry.text })}
                       onClick={() => onOpenConversation(entry)}
                     >
                       <MessagesSquare size={13} />
                     </ClipAction>
                   ) : null}
                   <ClipAction
-                    label={`删除${typeLabel}：${entry.text}`}
+                    label={t("clipLib.delete", { text: entry.text })}
                     onClick={() => setDeletingId(entry.id)}
                   >
                     <Trash2 size={13} />
@@ -242,21 +245,21 @@ export function ClipLibrary({
                   <div className="wa-clip-confirm" role="alert">
                     <span>
                       {entry.kind === "conversation"
-                        ? "确认删除这条问 Agent 记录及其绑定的完整主会话？此操作会移除该会话的全部记录。"
-                        : `确认删除这条${typeLabel}记录？`}
+                        ? t("clipLib.confirmDeleteChat")
+                        : t("clipLib.confirmDeleteItem", { type: typeLabel })}
                     </span>
                     <button type="button" onClick={() => setDeletingId(undefined)}>
-                      取消
+                      {t("common.cancel")}
                     </button>
                     <button
                       type="button"
-                      aria-label={`确认删除${typeLabel}：${entry.text}`}
+                      aria-label={t("clipLib.delete", { text: entry.text })}
                       onClick={() => {
                         onDelete(entry);
                         setDeletingId(undefined);
                       }}
                     >
-                      删除
+                      {t("common.delete")}
                     </button>
                   </div>
                 ) : null}
