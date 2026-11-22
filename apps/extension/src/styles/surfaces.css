@@ -22,9 +22,11 @@ input,
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
 .wa-custom-select:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-surface {
   min-height: 100vh;
@@ -879,8 +881,7 @@ input:focus-visible,
   font-weight: 600;
 }
 .wa-options-density button:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-settings-advanced-control {
   display: flex;
@@ -1441,8 +1442,7 @@ input:focus-visible,
   background: var(--wa-fill);
 }
 .wa-status-grid > button:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: -2px;
+  outline: none;
 }
 .wa-status-grid > :last-child {
   border-right: 0;
@@ -1732,7 +1732,11 @@ input:focus-visible,
   opacity: 1;
 }
 .wa-capability-advanced .wa-switch-line:first-of-type {
-  margin-top: var(--wa-xs);
+  margin-top: var(--wa-sm);
+}
+.wa-capability-advanced > .wa-switch-line.is-risk + .wa-switch-line.is-risk,
+.wa-capability-advanced > .wa-switch-line.is-risk + .wa-switch-line {
+  margin-top: var(--wa-sm);
 }
 .wa-capability-list {
   border-top: 1px solid var(--wa-settings-line);
@@ -2033,8 +2037,7 @@ input:focus-visible,
   transform: translateX(16px);
 }
 .wa-switch input:focus-visible + .wa-switch-track {
-  outline: 2px solid var(--wa-settings-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-runtime-task-list:empty {
   display: none;
@@ -2388,8 +2391,7 @@ input:focus-visible,
   transform: translateX(18px);
 }
 .wa-switch-line input[role="switch"]:focus-visible {
-  outline: 2px solid var(--wa-settings-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-switch-line input[role="switch"]:disabled {
   opacity: 0.6;
@@ -4759,8 +4761,7 @@ input:focus-visible,
   cursor: default;
 }
 .wa-handoff-actions button:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 2px;
+  outline: none;
 }
 /* Under 360px the button wraps under the copy instead of squeezing two lines into a sliver. */
 @container (max-width: 359px) {
@@ -4797,8 +4798,7 @@ input:focus-visible,
   background: var(--wa-success);
 }
 .wa-sync-viewer-chip:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-chat-composer-slot {
   position: relative;
@@ -5089,8 +5089,7 @@ input:focus-visible,
 }
 .wa-editor-handoff-notice button:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 2px;
+  outline: none;
 }
 
 /* R3-B: native side panel navigation owns the first header row. */
@@ -5855,8 +5854,7 @@ body,
   box-shadow: var(--wa-shadow-segment);
 }
 .wa-set-seg > label:has(:focus-visible) {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-settings-sidepanel .wa-set-switch {
   position: relative;
@@ -5903,8 +5901,7 @@ body,
   transform: translateX(16px);
 }
 .wa-set-switch > input:focus-visible + span {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 .wa-set-switch:has(:disabled) {
   opacity: 0.5;
@@ -5979,8 +5976,7 @@ body,
   vertical-align: 1px;
 }
 .wa-settings-sidepanel button:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 /* Remaining categories use the same group, field, row and switch language. */
 .wa-settings-sidepanel
@@ -7720,8 +7716,7 @@ body,
   color: var(--wa-ink);
 }
 .wa-settings-sidepanel .wa-sidepanel-execution-segments button:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-settings-sidepanel .wa-sidepanel-execution-help {
   margin: 0;

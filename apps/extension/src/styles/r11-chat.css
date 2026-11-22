@@ -86,17 +86,14 @@
   color: var(--wa-ink);
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-task-pill {
   border-color: color-mix(in srgb, var(--wa-accent) 28%, var(--wa-line-subtle));
   background: color-mix(in srgb, var(--wa-accent-soft) 55%, var(--wa-paper));
   color: var(--wa-ink);
 }
-.wa-chat-shell.is-sidepanel
-  .wa-r9-page-context
-  .wa-target-chip.is-task-pill:hover:not(:disabled) {
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-task-pill:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--wa-accent) 45%, var(--wa-line-subtle));
   background: var(--wa-accent-soft);
 }
@@ -857,8 +854,7 @@
   content: "";
 }
 .wa-chat-shell.is-sidepanel .wa-approval-technical > summary.wa-approval-target:focus-visible {
-  outline: var(--wa-focus-ring);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-chat-shell.is-sidepanel .wa-approval-prompt.is-compact .wa-approval-error,
 .wa-approval-error {
@@ -1625,10 +1621,9 @@
 }
 
 /* Keep a keyboard cue without the browser's hard rectangular outline on controls. */
-.wa-root :is(button, summary):focus-visible,
-.wa-settings-view :is(button, summary):focus-visible {
+.wa-root :is(button, summary, input, textarea, select, [tabindex]):focus-visible,
+.wa-settings-view :is(button, summary, input, textarea, select, [tabindex]):focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--wa-accent) 35%, transparent);
 }
 
 .wa-compact-starters {
@@ -1962,8 +1957,7 @@
   background: var(--wa-paper);
 }
 .wa-wide-readonly-select:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-wide-readonly-select-chevron {
   position: absolute;
@@ -1998,8 +1992,7 @@
   color: var(--wa-ink);
 }
 .wa-wide-readonly-btn:focus-visible {
-  outline: 2px solid var(--wa-accent);
-  outline-offset: 1px;
+  outline: none;
 }
 .wa-wide-readonly-btn:disabled {
   opacity: 0.45;

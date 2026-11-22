@@ -70,12 +70,12 @@ export function Select({
     );
     setOpen(true);
   };
-  const commit = (index: number) => {
+  const commit = (index: number, restoreFocus = false) => {
     const option = options[index];
     if (!option || option.disabled) return;
     onChange(option.value);
     setOpen(false);
-    trigger.current?.focus();
+    if (restoreFocus) trigger.current?.focus();
   };
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -147,7 +147,7 @@ export function Select({
         return;
       }
       if (event.key === "Enter" || event.key === " ") {
-        commit(active);
+        commit(active, true);
         return;
       }
       const direction = event.key === "ArrowUp" || event.key === "End" ? -1 : 1;
