@@ -747,6 +747,9 @@ export function SidePanelChat({
   useEffect(() => {
     // An explicit retry must reload even if the selected task has not changed.
     void loadRetry;
+    const tabId = tab?.id;
+    const tabUrl = tab?.url;
+    if (tabId !== undefined && loadRequest?.tabId === tabId && loadRequest.empty) return;
     const version = ++currentReadVersion.current;
     const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
@@ -755,9 +758,6 @@ export function SidePanelChat({
     if (!source && !historySource) {
       return;
     }
-    const tabId = tab?.id;
-    const tabUrl = tab?.url;
-    if (tabId !== undefined && loadRequest?.tabId === tabId && loadRequest.empty) return;
     const restrictedTab =
       tabId === undefined ||
       extensionPage !== undefined ||
@@ -982,15 +982,23 @@ export function SidePanelChat({
     };
   }, [activeSource, historySource, replaceHistoryEntry, source]);
 
+  const sessionRunId = session?.run.id;
+  const sessionRunStatus = session?.run.status;
+  const sessionActiveToolCallId = session?.run.activeToolCallId;
   useEffect(() => {
-    if (!session || session.run.status !== "paused" || !activeSource?.getPendingApproval) {
+    if (
+      !sessionRunId ||
+      sessionRunStatus !== "paused" ||
+      !sessionActiveToolCallId ||
+      !activeSource?.getPendingApproval
+    ) {
       setPendingApproval(undefined);
       setApprovalError(undefined);
       return;
     }
     let active = true;
     void activeSource
-      .getPendingApproval(session.run.id)
+      .getPendingApproval(sessionRunId)
       .then((call) => {
         if (active) setPendingApproval(call);
       })
@@ -998,7 +1006,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [activeSource, session]);
+  }, [activeSource, sessionRunId, sessionRunStatus, sessionActiveToolCallId]);
 
   const syncLatestConversationRun = useCallback(
     async (conversationId: ConversationId) => {
@@ -1206,6 +1214,14 @@ export function SidePanelChat({
         sessionRef.current = snapshot;
         setSession(snapshot);
         setDraftConversationId(snapshot.conversation.id);
+        if (snapshot.run.status === "paused" && reader.getPendingApproval) {
+          void reader
+            .getPendingApproval(snapshot.run.id)
+            .then((call) => {
+              if (sessionRef.current?.run.id === snapshot.run.id) setPendingApproval(call);
+            })
+            .catch(() => undefined);
+        }
         onActivateChat?.();
       })()
         .catch((cause: unknown) => setError(errorText(cause, "无法打开目标会话，原草稿仍保留")))

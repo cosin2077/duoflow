@@ -748,11 +748,15 @@ export const MessageList = memo(function MessageList({
   }, [conversationKey, editingId]);
 
   const wasStreamingRef = useRef(streaming);
+  const hasFooter = Boolean(footer);
+  const wasFooterVisibleRef = useRef(hasFooter);
 
   useLayoutEffect(() => {
     const justFinishedStreaming = wasStreamingRef.current && !streaming;
+    const footerJustAppeared = !wasFooterVisibleRef.current && hasFooter;
     wasStreamingRef.current = streaming;
-    if (!latestMessage || !activeScrollState.following) return;
+    wasFooterVisibleRef.current = hasFooter;
+    if ((!latestMessage && !hasFooter) || !activeScrollState.following) return;
     const boundary = scrollBoundaryRef.current;
     if (!boundary) return;
     const snapToBottom = () => {
@@ -761,10 +765,10 @@ export const MessageList = memo(function MessageList({
       activeScrollState.scrollTop = boundary.scrollTop;
     };
     snapToBottom();
-    if (!justFinishedStreaming) return;
+    if (!justFinishedStreaming && !footerJustAppeared) return;
     const raf = window.requestAnimationFrame(snapToBottom);
     return () => window.cancelAnimationFrame(raf);
-  }, [activeScrollState, latestMessage, streaming]);
+  }, [activeScrollState, hasFooter, latestMessage, streaming]);
 
   useEffect(() => {
     const boundary = scrollBoundaryRef.current;
