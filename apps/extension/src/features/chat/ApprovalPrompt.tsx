@@ -221,6 +221,22 @@ export function ApprovalPrompt({
                 })}
               </p>
             ) : null}
+            {call.name === "manage_agent_config" &&
+            call.arguments.action === "set" &&
+            call.arguments.changes &&
+            typeof call.arguments.changes === "object" &&
+            !Array.isArray(call.arguments.changes) ? (
+              <dl className="wa-approval-fields">
+                {Object.entries(call.arguments.changes as Record<string, unknown>)
+                  .slice(0, 5)
+                  .map(([key, value]) => (
+                    <div key={key}>
+                      <dt>{key}</dt>
+                      <dd>→ {JSON.stringify(value)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            ) : null}
             <details className="wa-approval-technical">
               <summary>{t("approval.technicalInfo")}</summary>
               <p>

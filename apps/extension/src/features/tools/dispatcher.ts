@@ -282,7 +282,8 @@ function requiresExplicitConfirmation(call: ToolCall, context: DispatchContext):
     !["list", "get", "search", "verify", "validate", "test"].includes(action)
   )
     return true;
-  if (call.name === "manage_agent_config" && action === "set") return true;
+  if (call.name === "manage_agent_config" && (action === "set" || action === "rollback"))
+    return true;
   if (
     call.name === "manage_page_automations" &&
     ["create", "update", "delete", "enable", "disable"].includes(action)

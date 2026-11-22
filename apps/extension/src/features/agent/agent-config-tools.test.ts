@@ -399,4 +399,58 @@ describe("manage_agent_config", () => {
       }),
     );
   });
+
+  it("supports uiLocale, fabEnabled, attachActivePageByDefault, runningSendMode, returns diff, and rolls back safely", async () => {
+    const { adapter, tool } = setup();
+    const setResult = await tool.execute(
+      {
+        name: "manage_agent_config",
+        arguments: {
+          action: "set",
+          scope: "global",
+          changes: {
+            uiLocale: "en",
+            fabEnabled: false,
+            attachActivePageByDefault: false,
+            runningSendMode: "steer",
+          },
+        },
+      } as never,
+      { site: "https://example.test", source: "user", approvalGranted: true },
+    );
+    const parsedSet = JSON.parse(setResult.observation);
+    expect(parsedSet.canRollback).toBe(true);
+    expect(parsedSet.diff).toEqual(
+      expect.arrayContaining([
+        { key: "uiLocale", before: "system", after: "en" },
+        { key: "fabEnabled", before: true, after: false },
+        { key: "attachActivePageByDefault", before: true, after: false },
+        { key: "runningSendMode", before: "queue", after: "steer" },
+      ]),
+    );
+
+    await expect(
+      tool.execute({ name: "manage_agent_config", arguments: { action: "rollback" } } as never, {
+        site: "https://example.test",
+        source: "user",
+        approvalGranted: false,
+      }),
+    ).rejects.toThrow("明确审批");
+
+    const rollbackResult = await tool.execute(
+      { name: "manage_agent_config", arguments: { action: "rollback" } } as never,
+      { site: "https://example.test", source: "user", approvalGranted: true },
+    );
+    const parsedRollback = JSON.parse(rollbackResult.observation);
+    expect(parsedRollback.ok).toBe(true);
+    expect(parsedRollback.action).toBe("rollback");
+    expect(adapter.saveAgent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        uiLocale: "system",
+        fabEnabled: true,
+        attachActivePageByDefault: true,
+        runningSendMode: "queue",
+      }),
+    );
+  });
 });
