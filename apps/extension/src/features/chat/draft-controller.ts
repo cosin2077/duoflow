@@ -359,6 +359,8 @@ export class ConversationDraftController {
         continue;
       }
       if (this.writeErrors.has(conversationId)) throw this.writeErrors.get(conversationId);
+      const cached = this.views.get(conversationId);
+      if (cached !== undefined && !this.hasPendingChanges(conversationId)) return cached;
       const view = await this.load(conversationId);
       if (!this.hasPendingChanges(conversationId)) return view;
     }

@@ -906,6 +906,11 @@ export function SidePanelChat({
     const id = conversationRef.current;
     const target = tabRef.current;
     const targetId = target?.id;
+    // Fast-path: when leaving an existing persisted conversation with no unsaved local draft edits,
+    // skip the blocking background draft flush so switching conversations is instantaneous.
+    if (sessionRef.current && !draftController.hasPendingChanges(id)) {
+      return;
+    }
     let view: Awaited<ReturnType<ConversationDraftController["flush"]>>;
     try {
       view = await draftController.flush(id);
@@ -1639,6 +1644,7 @@ export function SidePanelChat({
         onManageStarterTemplates={hasChrome ? () => openOptions("starter-templates") : undefined}
         editorDisabled={editorStatus.current.busy}
         editorBusy={editorStatus.current.busy}
+        editorNotice={changingTask ? "正在切换会话…" : undefined}
         title={title}
         messages={messages}
         status={session?.run.status ?? "created"}
@@ -1657,10 +1663,10 @@ export function SidePanelChat({
           if (editorStatus.current.busy || !historySource) return;
           const version = ++currentReadVersion.current;
           setChangingTask(true);
-          void preserveCurrentDraft()
-            .then(async () => {
-              const snapshot = await (historySource.getHistory?.(runId) ??
-                historySource.get(runId));
+          const loadSnapshot =
+            historySource.getHistory?.(runId) ?? historySource.get(runId);
+          void Promise.all([preserveCurrentDraft(), loadSnapshot])
+            .then(([, snapshot]) => {
               if (version !== currentReadVersion.current) return;
               if (!snapshot) throw new Error("找不到这个会话");
               const savedTarget = snapshot.run.target;
