@@ -377,4 +377,49 @@ describe("settings guide collection", () => {
       }),
     ).toEqual(definition);
   });
+
+  it("supports kebab-case Markdown SKILL.md guides and lists site-scoped skill hosts", async () => {
+    const { state, context } = setup();
+
+    const created = (await state.manageSkillGuides(
+      {
+        action: "create",
+        scope: "global",
+        skill: {
+          name: "scrapecreators-social-research",
+          title: "ScrapeCreators 社媒研究工作流",
+          description: "基于 ScrapeCreators API 的社媒研究流程指南",
+          content: "# ScrapeCreators 社媒研究\n\n## 第 1 步\n明确平台与窗口。",
+          version: "1.0.0",
+        },
+      },
+      { ...context, site: "https://github.com/ScrapeCreators/social-media-research-skills" },
+    )) as { ok: boolean; name: string; status: string };
+    expect(created).toMatchObject({
+      ok: true,
+      name: "scrapecreators-social-research",
+      status: "draft",
+    });
+
+    const fetched = (await state.manageSkillGuides(
+      { action: "get", scope: "global", name: "scrapecreators-social-research" },
+      { ...context, site: "https://github.com/ScrapeCreators/social-media-research-skills" },
+    )) as { skill: { content?: string; steps: unknown[] } };
+    expect(fetched.skill.content).toContain("ScrapeCreators 社媒研究");
+    expect(fetched.skill.steps).toEqual([]);
+
+    await state.manageSkillGuides(
+      {
+        action: "create",
+        scope: "site",
+        skill: {
+          name: "x-research-flow",
+          description: "X.com 调研流程",
+          content: "# X 调研\n按话题检索。",
+        },
+      },
+      { ...context, site: "https://x.com/home" },
+    );
+    await expect(state.listSkillGuideSites()).resolves.toEqual(["x.com"]);
+  });
 });

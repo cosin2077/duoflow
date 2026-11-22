@@ -4,6 +4,42 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useSettingsDesign } from "./SettingsDesign";
 
 const CollectionSchema = z.object({ raw: z.string(), revision: z.string() }).strict();
+
+interface SkillSummary {
+  name: string;
+  description: string;
+  status: string;
+  enabled: boolean;
+  hasContent: boolean;
+  stepCount: number;
+}
+
+function parseSkillSummaries(raw: string): SkillSummary[] {
+  if (!raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const record = item as Record<string, unknown>;
+      const name = typeof record.name === "string" ? record.name : "";
+      if (!name) return [];
+      return [
+        {
+          name,
+          description: typeof record.description === "string" ? record.description : "",
+          status: record.status === "published" ? "published" : "draft",
+          enabled: record.enabled !== false,
+          hasContent: typeof record.content === "string" && record.content.trim().length > 0,
+          stepCount: Array.isArray(record.steps) ? record.steps.length : 0,
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
   const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
@@ -85,45 +121,77 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
         </div>
       ) : null}
       <div className="wa-extension-grid">
-        {(["global", "site"] as const).map((scope) => (
-          <div key={scope}>
-            <label className="wa-extension-field">
-              <span>{scope === "global" ? "全局Skills" : "本站Skills"}</span>
-              <textarea
-                className="wa-input-f wa-textarea wa-tools-textarea"
-                aria-label={scope === "global" ? "全局Skills JSON" : "本站Skills JSON"}
-                value={focused === scope ? drafts[scope] : drafts[scope] || "[]"}
-                disabled={(scope === "site" && !site) || busy || loading}
-                spellCheck={false}
-                onFocus={() => setFocused(scope)}
-                onBlur={() => setFocused(undefined)}
-                placeholder={
-                  scope === "global"
-                    ? '[{"type":"guide","name":"workflow","description":"流程用途","steps":[{"action":"note","instruction":"操作步骤"}],"status":"draft"}]'
-                    : "[]"
-                }
-                onChange={(event) =>
-                  setDrafts((current) => ({ ...current, [scope]: event.target.value }))
-                }
-              />
-            </label>
-            {drafts[scope] !== collections[scope].raw ? (
-              <button
-                type="button"
-                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
-                disabled={
-                  busy ||
-                  (scope === "site" && !site) ||
-                  !collections[scope].revision ||
-                  drafts[scope] === collections[scope].raw
-                }
-                onClick={() => void save(scope)}
-              >
-                保存{scope === "global" ? "全局Skills" : "本站Skills"}
-              </button>
-            ) : null}
-          </div>
-        ))}
+        {(["global", "site"] as const).map((scope) => {
+          const summaries = parseSkillSummaries(drafts[scope]);
+          return (
+            <div key={scope}>
+              {summaries.length > 0 ? (
+                <ul className="wa-skill-guide-list" aria-label={scope === "global" ? "全局 Skills 列表" : "站点 Skills 列表"}>
+                  {summaries.map((item) => (
+                    <li key={item.name} className="wa-skill-guide-card">
+                      <div className="wa-skill-guide-card-head">
+                        <strong>{item.name}</strong>
+                        <span className={`wa-extension-count${item.status === "published" ? " is-published" : ""}`}>
+                          {item.status === "published" ? "已发布" : "草稿"}
+                        </span>
+                        <span className="wa-extension-count">
+                          {item.hasContent
+                            ? item.stepCount > 0
+                              ? `Markdown + ${item.stepCount} 步`
+                              : "Markdown 指南"
+                            : `${item.stepCount} 步`}
+                        </span>
+                        {!item.enabled ? <span className="wa-extension-count">已停用</span> : null}
+                      </div>
+                      {item.description ? <p>{item.description}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <label className="wa-extension-field">
+                <span>
+                  {scope === "global"
+                    ? "全局 Skills"
+                    : site
+                      ? `站点 Skills · ${site}`
+                      : "站点 Skills（请先选择站点）"}
+                </span>
+                <textarea
+                  className="wa-input-f wa-textarea wa-tools-textarea"
+                  aria-label={scope === "global" ? "全局Skills JSON" : "本站Skills JSON"}
+                  value={focused === scope ? drafts[scope] : drafts[scope] || "[]"}
+                  disabled={(scope === "site" && !site) || busy || loading}
+                  spellCheck={false}
+                  onFocus={() => setFocused(scope)}
+                  onBlur={() => setFocused(undefined)}
+                  placeholder={
+                    scope === "global"
+                      ? '[{"type":"guide","name":"my-workflow","description":"流程用途","content":"# Markdown 流程指南\\n1. 步骤一…","status":"draft"}]'
+                      : "[]"
+                  }
+                  onChange={(event) =>
+                    setDrafts((current) => ({ ...current, [scope]: event.target.value }))
+                  }
+                />
+              </label>
+              {drafts[scope] !== collections[scope].raw ? (
+                <button
+                  type="button"
+                  className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                  disabled={
+                    busy ||
+                    (scope === "site" && !site) ||
+                    !collections[scope].revision ||
+                    drafts[scope] === collections[scope].raw
+                  }
+                  onClick={() => void save(scope)}
+                >
+                  保存{scope === "global" ? "全局Skills" : "本站Skills"}
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
       {status ? (
         <div className="wa-hint" role="status">

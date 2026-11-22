@@ -3268,6 +3268,9 @@ export default defineBackground(() => {
     .object({ scope: z.enum(["global", "site"]), site: z.string().min(1).max(500).optional() })
     .strict();
   settingsRouter
+    .register("settings.skills.sites", z.object({}).strict(), () =>
+      runtimeState.listSkillGuideSites(),
+    )
     .register("settings.skills.load", skillCollectionScopeSchema, ({ scope, site }) =>
       runtimeState.skillGuideCollection(scope, site),
     )

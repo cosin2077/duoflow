@@ -69,22 +69,32 @@ const SaveSkillSchema = z
   .strict();
 const SaveSkillDraftSchema = z
   .object({
-    name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+    name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
     description: z.string().trim().min(1).max(2_000),
+    content: z.string().trim().min(1).max(50_000).optional(),
     scope: z.enum(["global", "site"]).default("site"),
     parameters: z.record(z.string(), z.unknown()).optional(),
     preconditions: z.array(z.unknown()).max(20).optional(),
-    steps: z.array(z.unknown()).min(1).max(80),
+    steps: z.array(z.unknown()).max(80).default([]),
     successCriteria: z.array(z.unknown()).max(20).optional(),
     sourceKind: z.enum(["session", "page", "demo", "manual"]).default("manual"),
     sourceConvId: z.string().max(200).optional(),
     confirmed: z.boolean().default(false),
   })
-  .strict();
+  .strict()
+  .superRefine((input, context) => {
+    if (input.steps.length === 0 && !input.content) {
+      context.addIssue({
+        code: "custom",
+        path: ["steps"],
+        message: "必须提供 content（Markdown 指南正文）或至少 1 条 steps",
+      });
+    }
+  });
 const SkillTargetShape = {
   name: z
     .string()
-    .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+    .regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
     .optional(),
   scope: z.enum(["global", "site"]).default("global"),
 };
@@ -93,10 +103,11 @@ const ManageSkillsSchema = z
     action: z.enum(["list", "verify", "test", "publish", "update", "delete", "record_result"]),
     ...SkillTargetShape,
     newDescription: z.string().min(1).max(1_000).optional(),
+    newContent: z.string().trim().min(1).max(50_000).optional(),
     newParameters: z.record(z.string(), z.unknown()).optional(),
     newImplementation: z.string().trim().min(1).max(200_000).optional(),
     newConnectOrigins: z.array(HttpOriginSchema).max(32).optional(),
-    newSteps: z.array(z.unknown()).min(1).max(80).optional(),
+    newSteps: z.array(z.unknown()).max(80).optional(),
     newPreconditions: z.array(z.unknown()).max(20).optional(),
     newSuccessCriteria: z.array(z.unknown()).max(20).optional(),
     expectedVersion: z.number().int().positive().optional(),
@@ -129,7 +140,7 @@ const ManageSkillGuidesSchema = z
     scope: z.enum(["global", "site", "all"]).optional(),
     name: z
       .string()
-      .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)
+      .regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u)
       .optional(),
     skill: z.record(z.string(), z.unknown()).optional(),
     changes: z.record(z.string(), z.unknown()).optional(),
@@ -240,6 +251,9 @@ function normalizeSkillGuideUpdate(guide: SkillGuide, input: z.infer<typeof Mana
   const sanitized = sanitizeSkillGuideDraft({
     name: guide.name,
     description: input.newDescription ?? guide.description,
+    ...((input.newContent ?? guide.content) === undefined
+      ? {}
+      : { content: input.newContent ?? guide.content }),
     steps: input.newSteps ?? guide.steps,
     preconditions: input.newPreconditions ?? guide.preconditions,
     successCriteria: input.newSuccessCriteria ?? guide.successCriteria,
@@ -249,6 +263,10 @@ function normalizeSkillGuideUpdate(guide: SkillGuide, input: z.infer<typeof Mana
       input.newDescription === undefined
         ? guide.description
         : sanitizeSkillGuideText(input.newDescription, 2_000),
+    content:
+      input.newContent === undefined
+        ? guide.content
+        : sanitizeSkillGuideText(input.newContent, 50_000),
     parameters:
       input.newParameters === undefined && input.newSteps === undefined
         ? guide.parameters
@@ -372,6 +390,7 @@ export class ToolStateService {
     const sanitized = sanitizeSkillGuideDraft({
       name: input.name,
       description,
+      ...(input.content === undefined ? {} : { content: input.content }),
       steps: input.steps,
       preconditions: input.preconditions,
       successCriteria: input.successCriteria,
@@ -388,10 +407,13 @@ export class ToolStateService {
       errors: [],
       warnings: [...new Set(warnings)],
     };
+    const content =
+      input.content === undefined ? undefined : sanitizeSkillGuideText(input.content, 50_000);
     const draft = SkillGuideSchema.parse({
       schemaVersion: 1,
       name: input.name,
       description,
+      ...(content ? { content } : {}),
       scope: input.scope,
       ...(site === undefined ? {} : { site }),
       status: "draft",
@@ -655,6 +677,7 @@ export class ToolStateService {
       const updated = SkillGuideSchema.parse({
         ...guide,
         description: normalized.description,
+        ...(normalized.content === undefined ? {} : { content: normalized.content }),
         parameters: normalized.parameters,
         ...(input.newSteps === undefined ? {} : { steps: normalized.steps }),
         ...(input.newPreconditions === undefined
@@ -776,7 +799,12 @@ export class ToolStateService {
         (skill.type !== undefined && skill.type !== "guide")
       )
         throw domainError("INVALID_CONFIGURATION", "Skill只接受流程指南；JS实现请使用manage_tools");
-      if (input.name !== undefined && input.name !== skill.name)
+      const resolvedName =
+        typeof skill.name === "string" && skill.name.trim()
+          ? skill.name.trim()
+          : input.name?.trim();
+      if (!resolvedName) throw domainError("INVALID_CONFIGURATION", "需要提供 skill.name 或 name");
+      if (input.name !== undefined && skill.name !== undefined && input.name !== skill.name)
         throw domainError("INVALID_CONFIGURATION", "name与skill.name必须一致");
       return this.database.transaction(
         "rw",
@@ -784,13 +812,32 @@ export class ToolStateService {
         this.database.globalState,
         async () => {
           await checkWrite();
-          const { type: _, enabled, ...body } = skill;
+          const {
+            type: _type,
+            enabled,
+            scope: _innerScope,
+            title,
+            version: _version,
+            ...body
+          } = skill;
+          const resolvedDescription =
+            typeof body.description === "string" && body.description.trim()
+              ? body.description
+              : typeof title === "string" && title.trim()
+                ? title
+                : undefined;
           await this.saveSkillDraft(
-            SaveSkillDraftSchema.parse({ ...body, scope, confirmed: true }),
+            SaveSkillDraftSchema.parse({
+              ...body,
+              name: resolvedName,
+              ...(resolvedDescription === undefined ? {} : { description: resolvedDescription }),
+              scope,
+              confirmed: true,
+            }),
             context.site,
             context.conversationId,
           );
-          const key = skillGuideStorageKey(scope, site, String(skill.name));
+          const key = skillGuideStorageKey(scope, site, resolvedName);
           const record = await this.database.globalState.get(key);
           if (!record) throw domainError("INTERNAL", "指南保存失败");
           const guide = SkillGuideSchema.parse({
@@ -887,6 +934,7 @@ export class ToolStateService {
       const allowed = [
         "name",
         "description",
+        "content",
         "parameters",
         "steps",
         "preconditions",
@@ -960,6 +1008,20 @@ export class ToolStateService {
       this.database.skills,
       perform,
     );
+  }
+
+  async listSkillGuideSites(): Promise<string[]> {
+    const rows = await this.database.globalState
+      .filter(({ key }) => key.startsWith("skill-guide:site:"))
+      .toArray();
+    const sites = new Set<string>();
+    for (const { value } of rows) {
+      const parsed = SkillGuideSchema.safeParse(value);
+      if (parsed.success && parsed.data.scope === "site" && parsed.data.site) {
+        sites.add(parsed.data.site);
+      }
+    }
+    return [...sites].sort((a, b) => a.localeCompare(b));
   }
 
   async skillGuideCollection(
@@ -1044,6 +1106,7 @@ export class ToolStateService {
           "type",
           "name",
           "description",
+          "content",
           "parameters",
           "steps",
           "preconditions",
@@ -1083,7 +1146,8 @@ export class ToolStateService {
         const draftInput = SaveSkillDraftSchema.parse({
           name: raw.name,
           description: raw.description,
-          steps: raw.steps,
+          ...(raw.content === undefined ? {} : { content: raw.content }),
+          ...(raw.steps === undefined ? {} : { steps: raw.steps }),
           parameters: raw.parameters,
           preconditions: raw.preconditions,
           successCriteria: raw.successCriteria,
@@ -1096,9 +1160,14 @@ export class ToolStateService {
           normalized.parameters,
         );
         const description = sanitizeSkillGuideText(raw.description, 2000);
+        const content =
+          draftInput.content === undefined
+            ? undefined
+            : sanitizeSkillGuideText(draftInput.content, 50_000);
         const body = {
           name,
           description,
+          ...(content ? { content } : {}),
           parameters,
           steps: normalized.steps,
           preconditions: normalized.preconditions,
@@ -1109,6 +1178,7 @@ export class ToolStateService {
           ? {
               name: previous.name,
               description: previous.description,
+              ...(previous.content ? { content: previous.content } : {}),
               parameters: previous.parameters,
               steps: previous.steps,
               preconditions: previous.preconditions,
@@ -1460,13 +1530,34 @@ export function registerStateTools(
     .register(
       defineTool(
         "manage_skills",
-        "独立管理流程指南Skills。list目录→get精确name/scope；create保存草稿、publish结构校验后发布；所有非create写入必须expectedVersion和expectedRevision且逐次审批。JS实现请使用manage_tools，verify/test不执行网页操作。",
+        "独立管理流程指南与工作流 Skills（支持 Markdown 指南 content 或结构化步骤 steps）。list目录→get精确name/scope；create保存草稿（scope 放在顶层 global/site，name 支持字母/数字/下划线/中划线）、publish结构校验后发布；所有非create写入必须expectedVersion和expectedRevision且逐次审批。JS实现请使用manage_tools，verify/test不执行网页操作。",
         objectParameters(
           {
             action: { type: "string", enum: ManageSkillGuidesSchema.shape.action.options },
-            name: { type: "string" },
+            name: { type: "string", description: "Skill 标识（字母开头，允许字母/数字/_/-）" },
             scope: { type: "string", enum: ["global", "site", "all"] },
-            skill: { type: "object" },
+            skill: {
+              type: "object",
+              description: "create 时传入的 Skill 定义对象",
+              properties: {
+                name: { type: "string", description: "Skill 标识（字母开头，允许字母/数字/_/-）" },
+                description: { type: "string", description: "简短用途与触发条件（1-2000字）" },
+                content: {
+                  type: "string",
+                  description: "Markdown 流程指南或 SKILL.md 正文（与 steps 至少提供其一，最多50000字）",
+                },
+                steps: {
+                  type: "array",
+                  description:
+                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'input'|'select'|'check'|'upload'|'navigate'|'wait'|'verify', instruction, target? }",
+                  items: { type: "object" },
+                },
+                preconditions: { type: "array", items: { type: "string" } },
+                successCriteria: { type: "array", items: { type: "string" } },
+                parameters: { type: "object" },
+                enabled: { type: "boolean" },
+              },
+            },
             changes: { type: "object" },
             view: { type: "string", enum: ["metadata", "definition", "source"] },
             sourceEditToken: { type: "string" },
