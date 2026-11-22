@@ -1,0 +1,139 @@
+import {
+  ConversationSchema,
+  createId,
+  MemoryEntrySchema,
+  ProviderProfileSchema,
+  SettingsSnapshotSchema,
+  StoredSkillSchema,
+} from "@web-assist/contracts";
+import "fake-indexeddb/auto";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { SettingsStore } from "../../platform/storage/settings";
+import { createConfigExport, importConfigSnapshot } from "./config-portable";
+
+const databases: WebAssistDatabase[] = [];
+
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
+});
+
+describe("config-portable (two-layer config export/import)", () => {
+  it("strips API keys and server secrets on export and merges without touching conversations or local keys", async () => {
+    const sourceDb = new WebAssistDatabase(`config-src-${crypto.randomUUID()}`);
+    const targetDb = new WebAssistDatabase(`config-dst-${crypto.randomUUID()}`);
+    databases.push(sourceDb, targetDb);
+
+    const sourceSettings = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "p1",
+        profiles: [
+          ProviderProfileSchema.parse({
+            id: "p1",
+            name: "Primary",
+            kind: "openai-compatible",
+            baseUrl: "https://api.example.test/v1",
+            model: "aigate",
+            apiKey: "sk-super-secret-source",
+          }),
+          ProviderProfileSchema.parse({
+            id: "p2",
+            name: "Secondary",
+            kind: "openai-compatible",
+            baseUrl: "https://api2.example.test/v1",
+            model: "dsv4",
+            apiKey: "sk-super-secret-two",
+          }),
+        ],
+      },
+      services: {
+        search: { provider: "tavily", apiKey: "tvly-secret", endpoint: "" },
+        server: { url: "https://srv.example.test", authMode: "token", token: "srv-secret" },
+      },
+      extensions: {
+        systemPrompt: "回答简明扼要",
+        sitePrompts: { "x.com": "关注运营指标" },
+      },
+    });
+    const mem = MemoryEntrySchema.parse({
+      id: createId("memory"),
+      scope: "global",
+      title: "写作偏好",
+      content: "使用中文要点",
+      provenance: "user",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const skill = StoredSkillSchema.parse({
+      id: `skill_${crypto.randomUUID()}`,
+      name: "demo_skill",
+      description: "Demo",
+      scope: "global",
+      implementation: "async () => 1",
+      runtime: "page",
+      enabled: true,
+      version: 1,
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    await sourceDb.memories.put(mem);
+    await sourceDb.skills.put(skill);
+
+    const exported = await createConfigExport(sourceDb, sourceSettings, 1_000);
+    const serialized = JSON.stringify(exported);
+    expect(serialized).not.toContain("sk-super-secret");
+    expect(serialized).not.toContain("tvly-secret");
+    expect(serialized).not.toContain("srv-secret");
+
+    // Target has an existing conversation and an existing local API key for p1
+    const existingConv = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "本地重要会话",
+      messageIds: [],
+      createdAt: 5,
+      updatedAt: 5,
+      revision: 1,
+    });
+    await targetDb.conversations.put(existingConv);
+    const storeData = new Map<string, unknown>();
+    const targetSettingsStore = new SettingsStore({
+      async get(key: string) {
+        return { [key]: storeData.get(key) };
+      },
+      async set(items) {
+        for (const [k, v] of Object.entries(items)) storeData.set(k, v);
+      },
+      async remove(key: string) {
+        storeData.delete(key);
+      },
+      async setAccessLevel() {},
+    });
+    await targetSettingsStore.saveProviderProfile(
+      ProviderProfileSchema.parse({
+        id: "p1",
+        name: "Local Primary",
+        kind: "openai-compatible",
+        baseUrl: "https://api.example.test/v1",
+        model: "aigate",
+        apiKey: "sk-local-preserved-key",
+      }),
+    );
+
+    const summary = await importConfigSnapshot(targetDb, targetSettingsStore, serialized, "merge");
+    expect(summary).toEqual({ mode: "merge", profiles: 2, memories: 1, skills: 1 });
+
+    // Existing conversation is completely untouched
+    expect(await targetDb.conversations.get(existingConv.id)).toMatchObject({
+      title: "本地重要会话",
+    });
+    // Existing local API key for p1 is preserved
+    const updatedSettings = await targetSettingsStore.getSnapshot();
+    expect(updatedSettings.providers.profiles.find((p) => p.id === "p1")?.apiKey).toBe(
+      "sk-local-preserved-key",
+    );
+    expect(updatedSettings.providers.profiles.find((p) => p.id === "p2")?.model).toBe("dsv4");
+    expect(updatedSettings.extensions.sitePrompts["x.com"]).toBe("关注运营指标");
+    expect(await targetDb.memories.get(mem.id)).toMatchObject({ title: "写作偏好" });
+    expect(await targetDb.skills.get(skill.id)).toMatchObject({ name: "demo_skill" });
+  });
+});
