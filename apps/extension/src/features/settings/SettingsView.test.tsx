@@ -2116,7 +2116,7 @@ describe("SettingsView", () => {
     expect(within(provider).getByLabelText("压缩后的历史显示")).toBeVisible();
     expect(within(capabilities).queryByLabelText("Auto Steering 连续上限")).toBeNull();
 
-    const advancedAgent = screen.getByText("Chrome 原生授权与通知").closest("details");
+    const advancedAgent = screen.getByText("Chrome 原生授权").closest("details");
     expect(advancedAgent).not.toHaveAttribute("open");
     if (!advancedAgent) throw new Error("advanced agent disclosure missing");
     advancedAgent
@@ -2130,7 +2130,7 @@ describe("SettingsView", () => {
     expect(
       within(capabilities).queryByRole("switch", { name: "启用 Auto Steering" }),
     ).toBeInTheDocument();
-    expect(within(advancedAgent).getByRole("switch", { name: "桌面运行通知" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "桌面运行通知" })).toBeInTheDocument();
     expect(
       within(capabilities).queryByRole("switch", { name: "显示用量总览" }),
     ).toBeInTheDocument();
