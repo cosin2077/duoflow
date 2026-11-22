@@ -14,7 +14,6 @@
 - [ ] **Client 整区验收证据补齐**：按 [验收记录](docs/validation/region-acceptance-20261106.md) 推进剩余区域的行为、失败恢复与视觉验收。
 - [ ] **真实环境与长链路验证**：覆盖真实 Provider 长流 / 取消 / 多模型、用户 Chrome 登录态、Linux / systemd / Bubblewrap 及双向外部归档恢复。
 - [ ] **Chromium Service Worker 唤醒握手排查**：定位偶发 Worker 唤醒握手失败的根因。
-- [ ] **上游 Server 对账同步**：私仓若更新 Server 行为，同步更新 `docs/upstream-source-ledger.json`（公仓默认跳过 `audit-upstream-server-parity.test.mjs`）。
 
 ## 待讨论 / 后续规划
 
