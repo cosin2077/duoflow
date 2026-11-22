@@ -3371,8 +3371,29 @@
 .wa-opt-summary-row {
   display: flex;
   gap: 8px;
+  align-items: baseline;
   justify-content: space-between;
   font-size: 12px;
+}
+.wa-opt-summary-row.is-interactive {
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.wa-opt-summary-row.is-interactive:hover {
+  background: color-mix(in srgb, var(--wa-settings-line) 55%, transparent);
+}
+.wa-opt-summary-row.is-interactive:focus-visible {
+  outline: 2px solid var(--wa-settings-accent);
+  outline-offset: 1px;
 }
 .wa-opt-summary-label {
   flex: none;
@@ -3387,6 +3408,17 @@
 .wa-opt-summary-value[data-tone="accent"] {
   color: var(--wa-settings-accent);
   font-weight: 600;
+}
+.wa-opt-summary-value[data-tone="success"] {
+  color: light-dark(#047857, #6ee7b7);
+  font-weight: 600;
+}
+.wa-opt-summary-value[data-tone="warning"] {
+  color: light-dark(#b45309, #fbbf24);
+  font-weight: 600;
+}
+.wa-opt-summary-value[data-tone="muted"] {
+  color: var(--wa-settings-muted);
 }
 .wa-opt-summary-value[data-mono] {
   font-family: var(--wa-font-mono, monospace);

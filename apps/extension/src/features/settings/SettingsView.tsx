@@ -28,6 +28,7 @@ import {
   RuntimeTasksView,
 } from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
+import { parseAnySearchKeys } from "../search/anysearch";
 import type { ServerSource } from "../server/source";
 import { AboutView } from "./AboutView";
 import { BrowserControlView } from "./BrowserControlView";
@@ -1585,11 +1586,89 @@ export function SettingsView({
               showAdvancedControl
               showAdvanced={showAdvanced}
               onAdvanced={setShowAdvanced}
-              summary={[
-                { label: "执行模式", value: executionModeLabel, tone: "accent" },
-                { label: "默认模型", value: profile?.model ?? "未配置", mono: true },
-                { label: "内置指令", value: `${COMPOSER_SLASH_COMMANDS.length} 项`, mono: true },
-              ]}
+              summary={(() => {
+                const protocolLabel =
+                  profile?.kind === "anthropic"
+                    ? "Anthropic"
+                    : profile?.kind === "gemini"
+                      ? "Gemini"
+                      : profile?.kind === "openai-compatible"
+                        ? "OpenAI 兼容"
+                        : undefined;
+                const search = settings.services.search;
+                const searchSummary = (() => {
+                  if (search.provider === "anysearch") {
+                    const count = parseAnySearchKeys(search.apiKey).keys.length;
+                    return count > 0
+                      ? { text: `AnySearch · ${count} Key`, configured: true }
+                      : { text: "未配置", configured: false };
+                  }
+                  if (search.provider === "searxng") {
+                    return search.endpoint.trim()
+                      ? { text: "SearXNG", configured: true }
+                      : { text: "未配置", configured: false };
+                  }
+                  if (search.apiKey.trim()) {
+                    return {
+                      text: search.provider === "tavily" ? "Tavily" : "Brave",
+                      configured: true,
+                    };
+                  }
+                  return { text: "未配置", configured: false };
+                })();
+                return [
+                  {
+                    label: "扩展状态",
+                    value: settings.agent.extensionEnabled ? "运行中" : "已暂停",
+                    tone: settings.agent.extensionEnabled
+                      ? ("success" as const)
+                      : ("warning" as const),
+                    onClick: () => navigateToCategory("services"),
+                  },
+                  {
+                    label: "执行模式",
+                    value: executionModeLabel,
+                    tone: "accent" as const,
+                    onClick: () => navigateToCategory("agent"),
+                  },
+                  {
+                    label: "默认模型",
+                    value: profile?.model ?? "未配置",
+                    mono: true,
+                    tone: profile?.model ? ("neutral" as const) : ("muted" as const),
+                    title: profile?.model,
+                    onClick: () => navigateToCategory("model"),
+                  },
+                  ...(protocolLabel
+                    ? [
+                        {
+                          label: "推理协议",
+                          value: protocolLabel,
+                          onClick: () => navigateToCategory("model"),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: "联网搜索",
+                    value: searchSummary.text,
+                    tone: searchSummary.configured ? ("neutral" as const) : ("muted" as const),
+                    onClick: () => navigateToCategory("model"),
+                  },
+                  {
+                    label: "内置指令",
+                    value: `${COMPOSER_SLASH_COMMANDS.length} 项`,
+                    mono: true,
+                    onClick: () => navigateToCategory("extensions"),
+                  },
+                  {
+                    label: "当前版本",
+                    value: `v${extensionVersion()}`,
+                    mono: true,
+                    tone: "muted" as const,
+                    onClick: () => navigateToCategory("services"),
+                  },
+                ];
+              })()}
             >
               {settingsContent}
             </OptionsSettingsLayout>
