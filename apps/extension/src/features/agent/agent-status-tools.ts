@@ -88,6 +88,7 @@ export function registerAgentStatusTools(
         }),
       };
     }
+    await context.verifyWriteLease?.();
     const result = await conversations.updateAgentStatus(call.runId, patch, context.signal);
     const observation = result.ok
       ? {

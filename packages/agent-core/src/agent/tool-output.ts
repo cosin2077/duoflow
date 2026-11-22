@@ -154,16 +154,16 @@ function projectFileToolResultForApi(value: Record<string, unknown>): Record<str
     ...projected,
     ok: value.ok !== false,
     resultType: "file",
-    filename: String(value.filename || file.path || "未命名文件"),
-    fileRef: String(value.fileRef || file.fileRef || ""),
-    path: String(value.path || file.path || ""),
-    revision: String(value.revision || file.revision || ""),
+    filename: String(value.filename || file.path || "未命名文件").slice(0, 256),
+    fileRef: String(value.fileRef || file.fileRef || "").slice(0, 256),
+    path: String(value.path || file.path || "").slice(0, 512),
+    revision: String(value.revision || file.revision || "").slice(0, 128),
     bytes: rawBytes,
     preview,
     previewTruncated: value.previewTruncated === true || previewText.length > preview.length,
   };
   if (value.contentType || file.contentType)
-    projectedFile.contentType = String(value.contentType || file.contentType);
+    projectedFile.contentType = String(value.contentType || file.contentType).slice(0, 128);
   const capture = isRecord(value.capture)
     ? value.capture
     : isRecord(file.capture)
@@ -172,7 +172,7 @@ function projectFileToolResultForApi(value: Record<string, unknown>): Record<str
   if (typeof capture?.complete === "boolean") {
     projectedFile.capture = {
       complete: capture.complete === true,
-      ...(capture.reason ? { reason: String(capture.reason) } : {}),
+      ...(capture.reason ? { reason: String(capture.reason).slice(0, 256) } : {}),
     };
   }
   // 落盘回执的续读指引：告诉模型用 file_system read 分段读取，而不是把整个正文塞回上下文。
@@ -198,11 +198,19 @@ function truncateUtf8(value: string, maxBytes: number): string {
   return output;
 }
 
+const MAX_RAW_OBSERVATION_CHARS = 120_000;
+
+function boundRawObservation(observation: string): string {
+  if (observation.length <= MAX_RAW_OBSERVATION_CHARS) return observation;
+  const suffix = "\n...[工具输出过长，已截断保留前段]";
+  return `${observation.slice(0, MAX_RAW_OBSERVATION_CHARS - suffix.length)}${suffix}`;
+}
+
 function projectToolObservation(observation: string): string {
-  if (!observation.includes('"resultType"')) return observation;
+  if (!observation.includes('"resultType"')) return boundRawObservation(observation);
   try {
     const value: unknown = JSON.parse(observation);
-    if (!isRecord(value)) return observation;
+    if (!isRecord(value)) return boundRawObservation(observation);
     const asset = getToolImageResult(value);
     if (asset) {
       const image = projectAssetResult(asset);
@@ -217,10 +225,10 @@ function projectToolObservation(observation: string): string {
             },
       );
     }
-    if (value.resultType !== "file") return observation;
+    if (value.resultType !== "file") return boundRawObservation(observation);
     return JSON.stringify(projectFileToolResultForApi(value));
   } catch {
-    return observation;
+    return boundRawObservation(observation);
   }
 }
 

@@ -316,23 +316,27 @@ export function projectToolMessages(messages: readonly CanonicalMessage[]): Cano
     ),
   );
   const survivingCallIds = new Set<string>();
-  const normalized = messages.map((message) => {
+  const normalized = messages.flatMap((message) => {
     if (message.role === "assistant" && message.incompleteReason) {
       const { unexecutedToolCalls: _unexecuted, toolCalls: _toolCalls, ...safe } = message;
-      return { ...safe, toolCallIds: [] };
+      return [{ ...safe, toolCallIds: [] }];
     }
     if (message.role === "assistant" && message.toolCalls?.length) {
       const answered = message.toolCalls.filter((call) => answeredCallIds.has(call.id));
       for (const call of answered) survivingCallIds.add(call.id);
       if (answered.length !== message.toolCalls.length) {
         const { toolCalls: _toolCalls, ...rest } = message;
-        return answered.length > 0
-          ? { ...rest, toolCalls: answered, toolCallIds: [] }
-          : { ...rest, toolCallIds: [] };
+        if (answered.length > 0) {
+          return [{ ...rest, toolCalls: answered, toolCallIds: [] }];
+        }
+        if (!rest.content.trim() && !rest.reasoning?.trim()) {
+          return [];
+        }
+        return [{ ...rest, toolCallIds: [] }];
       }
-      return message;
+      return [message];
     }
-    return message;
+    return [message];
   });
   return normalized.flatMap((message) => {
     const result = message.toolResult;

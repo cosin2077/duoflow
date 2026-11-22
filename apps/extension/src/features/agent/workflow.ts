@@ -4089,11 +4089,25 @@ export class AgentWorkflow {
     // `paused` (awaiting user approval), `uncertain` (awaiting user recovery choice), and
     // `waiting_document` (awaiting navigation rebind) do not launch a model turn on SW restart;
     // skip before loading provider profiles so startup recovery never crashes on them.
-    if (
-      snapshot.run.status === "paused" ||
-      snapshot.run.status === "uncertain" ||
-      snapshot.run.status === "waiting_document"
-    ) {
+    if (snapshot.run.status === "paused" || snapshot.run.status === "uncertain") {
+      return;
+    }
+    if (snapshot.run.status === "waiting_document") {
+      if (snapshot.run.target?.tabId !== undefined) {
+        const tabInfo = await this.lookupTabInfo(snapshot.run.target.tabId);
+        const tabUrl = tabInfo?.url;
+        const stillWebPage =
+          tabInfo !== undefined &&
+          (tabUrl === undefined || /^https?:\/\//iu.test(tabUrl));
+        if (!stillWebPage) {
+          await this.options.supervisor
+            .transition(snapshot.run.id, "uncertain", {
+              recovery: true,
+              reason: "waiting-document-tab-unavailable",
+            })
+            .catch(() => undefined);
+        }
+      }
       return;
     }
     try {
@@ -5158,6 +5172,13 @@ export class AgentWorkflow {
           (outcome) => outcome.status === "rejected" && outcome.reason instanceof ApprovalPause,
         );
         if (approvalFailure?.status === "rejected") throw approvalFailure.reason;
+        const fatalRejection = outcomes.find((outcome) => outcome.status === "rejected");
+        if (fatalRejection?.status === "rejected") {
+          const latest = await supervisor.getRun(initial.run.id);
+          if (latest && terminalStatuses.has(latest.status)) {
+            throw fatalRejection.reason;
+          }
+        }
         return outcomes.map((outcome) =>
           outcome.status === "fulfilled"
             ? outcome.value
@@ -6713,6 +6734,23 @@ export class AgentWorkflow {
     );
     const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
     const taskCycleId = currentTaskCycleId(snapshot.messages);
+    const recoveryController = new AbortController();
+    const recoveryActive: ActiveRun = {
+      controller: recoveryController,
+      steering: new SteeringQueue(),
+      transientMessages: [],
+      promise: Promise.resolve(),
+    };
+    let leaseHeld = false;
+    try {
+      leaseHeld = await this.durableConversationLease.acquire(
+        snapshot.run.conversationId,
+        "running",
+      );
+    } catch {
+      leaseHeld = false;
+    }
+    this.active.set(snapshot.run.id, recoveryActive);
     const startedAt = this.now();
     let result: DispatchResult;
     try {
@@ -6724,6 +6762,7 @@ export class AgentWorkflow {
         fullAccessEnabled: false,
         surface: "agent",
         source: "system",
+        signal: recoveryController.signal,
         ...(snapshot.run.researchMode === undefined
           ? {}
           : { researchMode: snapshot.run.researchMode }),
@@ -6738,7 +6777,15 @@ export class AgentWorkflow {
         Math.max(0, this.now() - startedAt),
       );
       return;
+    } finally {
+      if (this.active.get(snapshot.run.id) === recoveryActive) {
+        this.active.delete(snapshot.run.id);
+      }
+      if (leaseHeld) {
+        await this.durableConversationLease.release(snapshot.run.conversationId).catch(() => false);
+      }
     }
+    if (recoveryController.signal.aborted) return;
     const timedResult = { ...result, durationMs: Math.max(0, this.now() - startedAt) };
     await this.commitRecoveredTool(snapshot, provider, executionCall, timedResult);
   }
@@ -6794,35 +6841,64 @@ export class AgentWorkflow {
     if (!dispatchedRun) throw domainError("NOT_FOUND", "Run disappeared during recovery");
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const fileReadBudgetState = createToolFileReadBudgetState();
-    const results = await Promise.all(
-      validCalls.map(async (call) => {
-        const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
-        const startedAt = this.now();
-        try {
-          const result = await this.options.dispatchTool(executionCall, {
-            mode: dispatchedRun.mode,
-            site: dispatchedRun.target?.url ?? "about:blank",
-            conversationId: snapshot.run.conversationId,
-            fileReadBudgetState,
-            fullAccessEnabled: false,
-            surface: "agent",
-            source: "system",
-            ...(snapshot.run.researchMode === undefined
-              ? {}
-              : { researchMode: snapshot.run.researchMode }),
-            ...(taskCycleId === undefined ? {} : { taskCycleId }),
-            ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
-          });
-          return { ...result, durationMs: Math.max(0, this.now() - startedAt) };
-        } catch {
-          return {
-            ok: false as const,
-            error: domainError("INTERNAL", "Recovered read tool failed", true),
-            durationMs: Math.max(0, this.now() - startedAt),
-          };
-        }
-      }),
-    );
+    const recoveryController = new AbortController();
+    const recoveryActive: ActiveRun = {
+      controller: recoveryController,
+      steering: new SteeringQueue(),
+      transientMessages: [],
+      promise: Promise.resolve(),
+    };
+    let leaseHeld = false;
+    try {
+      leaseHeld = await this.durableConversationLease.acquire(
+        snapshot.run.conversationId,
+        "running",
+      );
+    } catch {
+      leaseHeld = false;
+    }
+    this.active.set(snapshot.run.id, recoveryActive);
+    let results: DispatchResult[];
+    try {
+      results = await Promise.all(
+        validCalls.map(async (call) => {
+          const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+          const startedAt = this.now();
+          try {
+            const result = await this.options.dispatchTool(executionCall, {
+              mode: dispatchedRun.mode,
+              site: dispatchedRun.target?.url ?? "about:blank",
+              conversationId: snapshot.run.conversationId,
+              fileReadBudgetState,
+              fullAccessEnabled: false,
+              surface: "agent",
+              source: "system",
+              signal: recoveryController.signal,
+              ...(snapshot.run.researchMode === undefined
+                ? {}
+                : { researchMode: snapshot.run.researchMode }),
+              ...(taskCycleId === undefined ? {} : { taskCycleId }),
+              ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
+            });
+            return { ...result, durationMs: Math.max(0, this.now() - startedAt) };
+          } catch {
+            return {
+              ok: false as const,
+              error: domainError("INTERNAL", "Recovered read tool failed", true),
+              durationMs: Math.max(0, this.now() - startedAt),
+            };
+          }
+        }),
+      );
+    } finally {
+      if (this.active.get(snapshot.run.id) === recoveryActive) {
+        this.active.delete(snapshot.run.id);
+      }
+      if (leaseHeld) {
+        await this.durableConversationLease.release(snapshot.run.conversationId).catch(() => false);
+      }
+    }
+    if (recoveryController.signal.aborted) return;
     for (const [index, call] of validCalls.entries()) {
       const result = results[index];
       if (result === undefined) throw domainError("INTERNAL", "Recovered tool result is missing");

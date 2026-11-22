@@ -7694,7 +7694,7 @@ describe("AgentWorkflow", () => {
       sessionId: createId("session"),
       conversationId,
       status: "paused",
-      mode: "guided",
+      mode: "guarded",
       target: target(),
       activity: { phase: "approval", detail: "等待授权", startedAt: 1 },
       revision: 2,
