@@ -353,6 +353,7 @@ export function SidePanelChat({
         title: conversation.title,
         sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url),
         status: r.status,
+        createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
         hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
         ...(messages.length > 0 ? { messages } : {}),
@@ -1663,8 +1664,7 @@ export function SidePanelChat({
           if (editorStatus.current.busy || !historySource) return;
           const version = ++currentReadVersion.current;
           setChangingTask(true);
-          const loadSnapshot =
-            historySource.getHistory?.(runId) ?? historySource.get(runId);
+          const loadSnapshot = historySource.getHistory?.(runId) ?? historySource.get(runId);
           void Promise.all([preserveCurrentDraft(), loadSnapshot])
             .then(([, snapshot]) => {
               if (version !== currentReadVersion.current) return;

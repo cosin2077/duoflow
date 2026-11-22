@@ -151,4 +151,42 @@ describe("canonical-run", () => {
       pausedSnapshot.run.id,
     );
   });
+
+  it("keeps stable createdAt order when concurrently running conversations receive newer updatedAt timestamps", () => {
+    const olderConvId = createId("conversation") as ConversationId;
+    const newerConvId = createId("conversation") as ConversationId;
+    const olderInitial: AgentSessionSnapshot = {
+      conversation: ConversationSchema.parse({
+        id: olderConvId,
+        title: "Earlier task",
+        messageIds: [],
+        createdAt: 1_000,
+        updatedAt: 1_000,
+        revision: 1,
+      }),
+      messages: [],
+      run: makeRun({ conversationId: olderConvId, status: "running", updatedAt: 1_000 }),
+    };
+    const newerInitial: AgentSessionSnapshot = {
+      conversation: ConversationSchema.parse({
+        id: newerConvId,
+        title: "Later task",
+        messageIds: [],
+        createdAt: 2_000,
+        updatedAt: 2_000,
+        revision: 1,
+      }),
+      messages: [],
+      run: makeRun({ conversationId: newerConvId, status: "running", updatedAt: 2_000 }),
+    };
+
+    const olderStreamed: AgentSessionSnapshot = {
+      ...olderInitial,
+      conversation: { ...olderInitial.conversation, updatedAt: 9_000, revision: 2 },
+      run: { ...olderInitial.run, updatedAt: 9_000, revision: 2 },
+    };
+
+    const merged = mergeSnapshotIntoList([newerInitial, olderInitial], olderStreamed);
+    expect(merged.map((entry) => entry.conversation.id)).toEqual([newerConvId, olderConvId]);
+  });
 });

@@ -18,9 +18,20 @@ export function isOlderSnapshot(
   return !shouldPreferConversationRun(next.run, current.run);
 }
 
+function compareSnapshotsByCreatedAtDesc(
+  left: AgentSessionSnapshot,
+  right: AgentSessionSnapshot,
+): number {
+  if (right.conversation.createdAt !== left.conversation.createdAt) {
+    return right.conversation.createdAt - left.conversation.createdAt;
+  }
+  return right.conversation.id.localeCompare(left.conversation.id);
+}
+
 /**
- * Dedupe by conversation, drop stale receipts, and keep newest-first ordering. Returns the same
- * array identity when nothing changed so callers do not re-render for a no-op flush.
+ * Dedupe by conversation, drop stale receipts, and keep stable createdAt newest-first ordering
+ * so concurrently running conversations never jump around as agent messages stream in.
+ * Returns the same array identity when nothing changed so callers do not re-render for a no-op flush.
  */
 export function mergeSnapshotIntoList(
   list: AgentSessionSnapshot[],
@@ -31,7 +42,7 @@ export function mergeSnapshotIntoList(
   return [
     snapshot,
     ...list.filter(({ conversation }) => conversation.id !== snapshot.conversation.id),
-  ].sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
+  ].sort(compareSnapshotsByCreatedAtDesc);
 }
 
 /** Merge a freshly listed library into the cached one without rewinding live entries. */
@@ -46,7 +57,5 @@ export function mergeSnapshotLists(
     const previous = merged.get(id) ?? latest.get(id);
     merged.set(id, previous && isOlderSnapshot(previous, entry) ? previous : entry);
   }
-  return [...merged.values()].sort(
-    (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
-  );
+  return [...merged.values()].sort(compareSnapshotsByCreatedAtDesc);
 }
