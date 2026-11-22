@@ -7191,8 +7191,8 @@ describe("AgentWorkflow", () => {
     });
     const started = await workflow.start({ prompt: "原始问题", target: target() });
     await workflow.waitForIdle(started.run.id);
-    const before = await workflow.getSnapshot(started.run.id);
     const competing = await workflow.createConversationDraft(started.conversation.id, target());
+    const before = await workflow.getSnapshot(started.run.id);
 
     await expect(
       workflow.restartConversation(
