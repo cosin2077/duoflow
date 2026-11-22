@@ -1,4 +1,5 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { SettingsField } from "./SettingsDesign";
 
@@ -11,7 +12,8 @@ export function HistoryDisplayField({
   onChange(value: AgentBehaviorSettings["historyDisplayMode"]): void;
   advanced?: boolean;
 }) {
-  const label = "压缩后的历史显示";
+  const { t } = useI18n();
+  const label = t("settings.historyDisplay.label");
   return (
     <SettingsField
       label={label}
@@ -19,7 +21,7 @@ export function HistoryDisplayField({
       optionsTag="label"
       optionsClassName="wa-field"
       advanced={advanced}
-      help={<>模型上下文显示摘要与近期原文；完整历史按每批 100 条加载。</>}
+      help={<>{t("settings.historyDisplay.help")}</>}
     >
       <Select
         id="wa-history-display"
@@ -27,8 +29,8 @@ export function HistoryDisplayField({
         value={value}
         onChange={(next) => onChange(next as AgentBehaviorSettings["historyDisplayMode"])}
       >
-        <option value="context">模型上下文（推荐）</option>
-        <option value="full">完整历史</option>
+        <option value="context">{t("settings.historyDisplay.context")}</option>
+        <option value="full">{t("settings.historyDisplay.full")}</option>
       </Select>
     </SettingsField>
   );
@@ -43,7 +45,8 @@ export function RunningSendModeField({
   onChange(value: AgentBehaviorSettings["runningSendMode"]): void;
   advanced?: boolean;
 }) {
-  const label = "运行中发送方式";
+  const { t } = useI18n();
+  const label = t("settings.runningSend.label");
   return (
     <SettingsField
       label={label}
@@ -51,7 +54,7 @@ export function RunningSendModeField({
       optionsTag="label"
       optionsClassName="wa-field"
       advanced={advanced}
-      help={<>新消息默认排队或插话；按 Ctrl+Enter / ⌘+Enter 总是立即插话。</>}
+      help={<>{t("settings.runningSend.help")}</>}
     >
       <Select
         id="wa-running-send-mode"
@@ -59,8 +62,8 @@ export function RunningSendModeField({
         value={value}
         onChange={(next) => onChange(next as AgentBehaviorSettings["runningSendMode"])}
       >
-        <option value="queue">默认排队</option>
-        <option value="steer">默认插话</option>
+        <option value="queue">{t("settings.runningSend.queue")}</option>
+        <option value="steer">{t("settings.runningSend.steer")}</option>
       </Select>
     </SettingsField>
   );

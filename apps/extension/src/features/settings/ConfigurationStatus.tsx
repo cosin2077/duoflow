@@ -1,4 +1,5 @@
 import type { SettingsSnapshot } from "@web-assist/contracts";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { findActiveProvider } from "./model";
 
@@ -12,6 +13,7 @@ export function ConfigurationStatus({
   /** Options only: the cards are shortcuts into the matching category. */
   onNavigate?(category: string): void;
 }) {
+  const { t } = useI18n();
   const provider = findActiveProvider(settings);
   const companion = settings.permissions.companion.enabled;
   const server = Boolean(settings.services.server.url);
@@ -40,7 +42,7 @@ export function ConfigurationStatus({
         key={options.key}
         type="button"
         className={`wa-status-card${options.ready ? " is-ready" : ""}`}
-        aria-label={`${options.title}：${options.value}，前往设置`}
+        aria-label={t("settings.status.goTo", { title: options.title, value: options.value })}
         onClick={() => onNavigate?.(options.category)}
       >
         {content}
@@ -57,26 +59,30 @@ export function ConfigurationStatus({
       aria-labelledby="configuration-status-title"
       data-settings-section="status"
     >
-      <h2 id="configuration-status-title">配置状态</h2>
+      <h2 id="configuration-status-title">{t("settings.status.title")}</h2>
       <div className="wa-status-grid">
         {card({
           key: "model",
-          title: "模型",
-          value: !loaded ? "读取中…" : provider ? `已配置 · ${provider.name}` : "未配置",
+          title: t("settings.status.model"),
+          value: !loaded
+            ? t("settings.status.loading")
+            : provider
+              ? t("settings.status.configuredWith", { name: provider.name })
+              : t("settings.summaryUnconfigured"),
           icon: "cube",
           ready: Boolean(provider),
           category: "model",
         })}
         {card({
           key: "services",
-          title: "服务",
+          title: t("settings.status.services"),
           value: !loaded
-            ? "读取中…"
+            ? t("settings.status.loading")
             : server
               ? "HTTP Server"
               : companion
                 ? "Native Companion"
-                : "可选 · 未启用",
+                : t("settings.status.optionalDisabled"),
           icon: "server",
           ready: server || companion,
           category: "services",
@@ -84,7 +90,7 @@ export function ConfigurationStatus({
         {card({
           key: "drive",
           title: "Google Drive",
-          value: drive ? "已配置" : "需连接托管授权 Server",
+          value: drive ? t("settings.status.configured") : t("settings.status.driveNeedServer"),
           icon: "cloud",
           ready: drive,
           category: "services",

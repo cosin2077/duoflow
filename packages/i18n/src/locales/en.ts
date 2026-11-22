@@ -97,6 +97,88 @@ export const en = {
   "settings.commands.viewAll": "View all built-in commands",
   "settings.commands.usage": "Usage: ",
   "settings.commands.runningOnly": " (while running)",
+  "settings.protocol.openaiCompatible": "OpenAI-compatible",
+  "settings.protocol.unconfigured": "Not configured",
+  "settings.save.invalid": "Fix invalid fields before saving",
+  "settings.save.errorFull": "Some changes were not saved",
+  "settings.save.editing": "Editing; saves on blur",
+  "settings.save.savingFull": "Saving changes…",
+  "settings.save.savedFull": "All changes saved",
+  "settings.save.autoFull": "Changes save automatically",
+  "settings.save.errorShort": "Save failed",
+  "settings.save.savingShort": "Saving…",
+  "settings.save.savedShort": "Saved",
+  "settings.save.autoShort": "Auto-save",
+
+  // Configuration status cards
+  "settings.status.title": "Configuration status",
+  "settings.status.goTo": "{title}: {value}, open settings",
+  "settings.status.model": "Model",
+  "settings.status.services": "Services",
+  "settings.status.loading": "Loading…",
+  "settings.status.configuredWith": "Configured · {name}",
+  "settings.status.configured": "Configured",
+  "settings.status.optionalDisabled": "Optional · Off",
+  "settings.status.driveNeedServer": "Requires hosted auth server",
+
+  // Chat preferences & export
+  "settings.export.title": "Chat behavior & export",
+  "settings.export.format": "Export format",
+  "settings.export.formatAria": "Conversation export format",
+  "settings.export.formatHelp":
+    "JSON export uses recorded LLM requests and responses; enable LLM request recording first.",
+  "settings.export.includeExecution": "Include tool execution trace",
+  "settings.export.includeExecutionHelp":
+    "Includes tool arguments, results, and status; reasoning text is excluded.",
+  "settings.export.includeAttachments": "Include original attachments",
+  "settings.export.includeAttachmentsHelp":
+    "Exports metadata only when off; up to 64 MiB per export when enabled.",
+  "settings.historyDisplay.label": "Compacted history display",
+  "settings.historyDisplay.help":
+    "Model context shows the summary and recent turns; full history loads in batches of 100.",
+  "settings.historyDisplay.context": "Model context (recommended)",
+  "settings.historyDisplay.full": "Full history",
+  "settings.runningSend.label": "While running send mode",
+  "settings.runningSend.help":
+    "Queue or steer new messages by default; Ctrl+Enter / ⌘+Enter always steers immediately.",
+  "settings.runningSend.queue": "Queue by default",
+  "settings.runningSend.steer": "Steer by default",
+
+  // Side panel quick settings
+  "settings.quick.siteSuffix": " · Site {site}",
+  "settings.quick.defaultModel": "Default model",
+  "settings.quick.endpoint": "Endpoint",
+  "settings.quick.configureModel": "Configure model & API key",
+  "settings.quick.configureModelEdit": "Edit protocol, model, API key, and custom headers",
+  "settings.quick.displayGroup": "Display",
+  "settings.quick.showUsage": "Show usage summary",
+  "settings.quick.showUsageDesc": "Display turns, context, and token usage above the composer",
+  "settings.quick.executionMode": "Tool execution mode",
+  "settings.quick.autonomousConfirm":
+    "Autonomous mode allows the main Agent to submit forms, write persistent data, and run code without per-action approval. Enable?",
+  "settings.quick.modeReadOnlyHelp": "Reads pages and answers only; never writes or runs code.",
+  "settings.quick.modeGuardedHelp":
+    "Read-only actions run freely; submits, persistent writes, and code ask first.",
+  "settings.quick.modeAutonomousHelp":
+    "Main Agent runs high-risk actions automatically within hard safety boundaries.",
+  "settings.quick.highRiskOverview": "High-risk permissions",
+  "settings.quick.highRiskEnabled": "{count} high-risk permission(s) enabled",
+  "settings.quick.highRiskAllOff": "All high-risk permissions are off by default",
+  "settings.quick.managePermissions": "Manage execution mode & permissions",
+  "settings.quick.managePermissionsDesc":
+    "Open full settings for page source, enhanced control, and site rules",
+  "settings.quick.slashCommands": "Slash commands",
+  "settings.quick.slashCommandsDesc": "View built-in / commands and skills available in chat",
+  "settings.quick.starterTemplates": "Starter templates",
+  "settings.quick.starterTemplatesDesc": "{count} starter template(s) configured",
+  "settings.quick.customTools": "Custom tools",
+  "settings.quick.customToolsConfigured": "Custom tools configured",
+  "settings.quick.customToolsEmpty": "No custom tools configured",
+  "settings.quick.pageSourceControl": "Page source & control",
+  "settings.quick.pageSourceOn": "Page source permission enabled",
+  "settings.quick.pageSourceOff": "Page source permission off (default)",
+  "settings.quick.chatPrefsGroup": "Chat preferences",
+  "settings.quick.shortcutsAutomationBackup": "Shortcuts, automation & backup",
 
   // Shell & SidePanel navigation
   "shell.navLabel": "{product} navigation",
