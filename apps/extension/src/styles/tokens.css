@@ -206,32 +206,32 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   max-width: 280px;
   margin: 0 auto;
   text-align: center;
 }
 .wa-provider-connect strong {
   color: var(--wa-ink);
-  font-size: 16px;
+  font-size: var(--wa-font-lg);
   font-weight: 560;
   letter-spacing: -0.01em;
 }
 .wa-provider-connect > span {
   color: var(--wa-ink-soft);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   line-height: 1.5;
 }
 .wa-provider-connect > button {
   height: 32px;
-  margin-top: 8px;
-  padding: 0 16px;
+  margin-top: var(--wa-sm);
+  padding: 0 var(--wa-lg);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--wa-radius-pill);
   color: #fff;
   background: var(--wa-accent);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   cursor: pointer;
 }
 .wa-provider-connect > button:hover {
@@ -245,7 +245,7 @@
 .wa-chat-shell .wa-conversation-empty-state .wa-provider-connect > button {
   min-height: 34px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--wa-radius-pill);
   color: #fff;
   background: var(--wa-accent);
   font-weight: 560;
@@ -256,7 +256,7 @@
   background: color-mix(in oklab, var(--wa-accent) 88%, black);
 }
 .wa-provider-connect .wa-onboarding-permissions {
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
 }
 .wa-onboarding-permissions {
   width: 100%;
@@ -295,10 +295,10 @@
 .wa-agent-error {
   width: min(calc(100% - 32px), var(--wa-reading-width));
   max-width: 100%;
-  margin: 8px auto;
-  padding: 12px 14px;
+  margin: var(--wa-sm) auto;
+  padding: var(--wa-md) 14px;
   border: 1px solid color-mix(in srgb, var(--wa-error) 22%, var(--wa-line));
-  border-radius: 12px;
+  border-radius: var(--wa-radius-lg);
   color: var(--wa-ink);
   background: color-mix(in srgb, var(--wa-error) 4%, var(--wa-paper-raised));
   font-size: var(--wa-font-xs);
@@ -310,9 +310,9 @@
 .wa-approval-prompt {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--wa-md);
   margin: 0;
-  padding: 16px;
+  padding: var(--wa-lg);
   border: 1px solid var(--wa-line);
   border-radius: 16px;
   color: var(--wa-ink);
@@ -329,8 +329,8 @@
   box-sizing: content-box;
   width: 18px;
   height: 18px;
-  padding: 8px;
-  border-radius: 10px;
+  padding: var(--wa-sm);
+  border-radius: var(--wa-radius-field);
   color: var(--wa-warning-ink-strong);
   background: var(--wa-warning);
 }
@@ -347,15 +347,15 @@
 
 .wa-approval-prompt h3,
 .wa-approval-prompt p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--wa-sm);
 }
 .wa-approval-prompt:not(.is-compact) h3 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wa-sm);
   min-height: 34px;
-  margin: 0 0 8px;
+  margin: 0 0 var(--wa-sm);
   font-size: var(--wa-font-sm);
   font-weight: 650;
   line-height: 1.25;
@@ -377,7 +377,7 @@
   font-size: var(--wa-font-sm);
 }
 .wa-approval-technical {
-  margin: 12px 0 0;
+  margin: var(--wa-md) 0 0;
 }
 .wa-approval-technical summary {
   cursor: pointer;
@@ -393,7 +393,7 @@
   justify-content: flex-end;
   gap: var(--wa-sm);
   margin-top: 14px;
-  padding-top: 12px;
+  padding-top: var(--wa-md);
   border-top: 1px solid var(--wa-line);
 }
 .wa-approval-actions button {
@@ -434,8 +434,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
-  margin: 6px 12px 4px;
+  gap: var(--wa-space-10) var(--wa-md);
+  margin: var(--wa-space-6) var(--wa-md) var(--wa-xs);
   padding: 11px 14px;
   border: 1px solid color-mix(in oklab, var(--wa-warning) 34%, var(--wa-line));
   border-radius: var(--wa-radius-md);
@@ -463,14 +463,14 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
 }
 .wa-recovery-actions button {
   height: 30px;
   min-height: 30px;
   border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-sm);
-  padding: 0 12px;
+  padding: 0 var(--wa-md);
   background: var(--wa-paper-raised);
   color: var(--wa-ink);
   font-size: var(--wa-font-xs);
@@ -792,7 +792,7 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--wa-error) 22%, var(--wa-line));
-  border-radius: 12px;
+  border-radius: var(--wa-radius-lg);
   color: var(--wa-ink);
   background: color-mix(in srgb, var(--wa-error) 4%, var(--wa-paper-raised));
   box-shadow: var(--wa-shadow-sm);
@@ -836,8 +836,8 @@
 .wa-scroll-to-bottom.has-new-messages {
   display: inline-flex;
   width: auto;
-  gap: 6px;
-  padding: 0 12px 0 10px;
+  gap: var(--wa-space-6);
+  padding: 0 var(--wa-md) 0 var(--wa-space-10);
   border-color: transparent;
   color: var(--wa-on-accent);
   background: var(--wa-accent);
@@ -863,7 +863,7 @@
   width: 10px;
   height: 10px;
   border: 2px solid var(--wa-surface);
-  border-radius: 50%;
+  border-radius: var(--wa-radius-round);
   background: var(--wa-accent);
 }
 .wa-scroll-to-bottom-count {
@@ -946,8 +946,8 @@
 .wa-message-speaker {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: var(--wa-space-6);
+  margin-bottom: var(--wa-xs);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-2xs);
   font-weight: 700;
@@ -957,7 +957,7 @@
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--wa-radius-round);
   background: var(--wa-accent);
   content: "";
 }
@@ -1003,7 +1003,7 @@
   min-height: 28px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   flex-wrap: nowrap;
   font-size: var(--wa-font-xs);
   font-weight: 500;
@@ -1011,7 +1011,7 @@
   white-space: nowrap;
   width: fit-content;
   margin: var(--wa-sm) auto 0;
-  padding: 0 12px 0 10px;
+  padding: 0 var(--wa-md) 0 var(--wa-space-10);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
@@ -1029,7 +1029,7 @@
   width: fit-content;
   min-height: 24px;
   justify-content: center;
-  padding: 0 8px 0 6px;
+  padding: 0 var(--wa-sm) 0 var(--wa-space-6);
   border: 0;
   border-radius: var(--wa-radius-sm);
   color: var(--wa-ink-soft);
@@ -1102,10 +1102,10 @@
 .wa-code-block-bar button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wa-xs);
   border: 0;
   border-radius: var(--wa-radius-sm);
-  padding: 2px 6px;
+  padding: 2px var(--wa-space-6);
   color: var(--wa-ink-soft);
   background: transparent;
   font-size: var(--wa-font-2xs);
@@ -1927,7 +1927,7 @@
   container-type: inline-size;
 }
 .wa-chat-composer-slot {
-  padding: 8px 12px 12px;
+  padding: var(--wa-sm) var(--wa-md) var(--wa-md);
 }
 /* No divider and no separate backdrop between transcript and composer: the composer card is
    already a raised surface, so the slot keeps the transcript's own paper. A full-width band in
@@ -1943,7 +1943,7 @@
   gap: 0;
   border-radius: var(--wa-radius-lg);
   background: var(--wa-surface);
-  padding: 10px 8px 8px 12px;
+  padding: var(--wa-space-10) var(--wa-sm) var(--wa-sm) var(--wa-md);
 }
 .wa-composer-card:focus-within {
   border-color: #c9c3fa;
@@ -1951,7 +1951,7 @@
 }
 .wa-composer-card textarea {
   min-height: 40px;
-  padding: 0 4px 0 0;
+  padding: 0 var(--wa-xs) 0 0;
   /* Body size, matching the shared textarea rule above; see docs/design/ui-scale.md. */
   font-size: var(--wa-font-md);
   line-height: 1.5;
@@ -1961,9 +1961,9 @@
 }
 .wa-composer-toolbar {
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--wa-xs);
   height: 32px;
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
   margin-left: -4px;
 }
 .wa-composer-toolbar .wa-composer-actions {
@@ -1985,16 +1985,16 @@
   padding: 2px;
   border-radius: var(--wa-radius-md);
   background: var(--wa-fill);
-  margin-left: 4px;
+  margin-left: var(--wa-xs);
   box-sizing: border-box;
   animation: wa-composer-fade 120ms ease-out;
 }
 .wa-send-mode button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wa-xs);
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
   border: 0;
   border-radius: var(--wa-radius-sm);
   background: transparent;
@@ -2076,7 +2076,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--wa-radius-pill);
   background: var(--wa-accent);
   color: var(--wa-on-accent);
   cursor: pointer;
@@ -2129,7 +2129,7 @@
   padding-inline: 0;
 }
 .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot {
-  padding: 4px 0 14px;
+  padding: var(--wa-xs) 0 14px;
 }
 .wa-chat-shell:not(.is-sidepanel) .wa-message-scroll:has(.wa-conversation-empty-state) {
   padding-inline: 0;
@@ -2201,8 +2201,8 @@
 .wa-slash-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 12px;
-  padding: 4px;
+  column-gap: var(--wa-md);
+  padding: var(--wa-xs);
   max-height: 264px;
   overflow-y: auto;
   scrollbar-width: none;
@@ -2219,7 +2219,7 @@
   grid-template-columns: subgrid;
   align-items: center;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
   border: 0;
   border-radius: var(--wa-radius-md);
   min-width: 0;
@@ -2230,7 +2230,7 @@
 .wa-slash-name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   color: var(--wa-ink);
   font: 400 12.5px / 16px var(--wa-font-mono);
   white-space: nowrap;
@@ -2266,9 +2266,9 @@
 .wa-slash-footer {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   height: 28px;
-  padding: 0 12px;
+  padding: 0 var(--wa-md);
   border-top: 1px solid var(--wa-line-subtle);
   color: var(--wa-ink-faint);
   font-size: var(--wa-font-2xs);
@@ -2290,7 +2290,7 @@
   justify-content: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--wa-xs);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-xs);
   background: var(--wa-paper-muted);
@@ -2303,9 +2303,9 @@
 .wa-slash-empty {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--wa-md);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
 }
@@ -2318,7 +2318,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 12px;
+  padding: var(--wa-sm) var(--wa-md);
 }
 .wa-slash-argument > div {
   font: 12.5px / 18px var(--wa-font-mono);
@@ -2338,7 +2338,7 @@
   .wa-root .wa-slash-opt {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
-    padding: 6px 8px;
+    padding: var(--wa-space-6) var(--wa-sm);
     row-gap: 2px;
   }
   .wa-slash-description {
@@ -2379,10 +2379,10 @@
   width: 100%;
 }
 .wa-stop-confirm {
-  padding: 10px 10px 10px 12px;
+  padding: var(--wa-space-10) var(--wa-space-10) var(--wa-space-10) var(--wa-md);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wa-space-10);
   transform-origin: bottom center;
   animation: wa-stop-confirm-in var(--wa-dur-base) var(--wa-ease-out) both;
 }
@@ -2428,11 +2428,11 @@
 .wa-stop-confirm-actions {
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 .wa-root .wa-stop-confirm-actions button {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--wa-space-10);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
   background: var(--wa-surface);
@@ -2454,7 +2454,7 @@
 @container (max-width: 420px) {
   .wa-stop-confirm {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: var(--wa-sm);
   }
   .wa-stop-confirm-text {
     flex: 1 1 calc(100% - 30px);
@@ -2486,7 +2486,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   font-size: var(--wa-font-xs);
   line-height: 16px;
   color: var(--wa-ink-soft);
@@ -2502,7 +2502,7 @@
 .wa-sysline > span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 .wa-sysline.is-success svg {
   color: var(--wa-success);
@@ -2541,9 +2541,9 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   height: 36px;
-  padding: 0 8px 0 12px;
+  padding: 0 var(--wa-sm) 0 var(--wa-md);
   border: 0;
   color: inherit;
   background: none;
@@ -2583,16 +2583,16 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--wa-line-subtle);
-  padding: 8px 12px 10px;
+  padding: var(--wa-sm) var(--wa-md) var(--wa-space-10);
   font-size: var(--wa-font-xs);
   line-height: 18px;
   color: var(--wa-ink-soft);
 }
 .wa-summary-body p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--wa-xs);
 }
 .wa-context-summary-card + .wa-sysline {
-  margin-top: 10px;
+  margin-top: var(--wa-space-10);
 }
 @media (prefers-color-scheme: dark) {
   .wa-slash-opt[aria-selected="true"] .wa-slash-name {
@@ -2609,21 +2609,21 @@
 }
 .wa-message-queue {
   position: relative;
-  margin: 0 8px -1px;
+  margin: 0 var(--wa-sm) -1px;
   border: 1px solid var(--wa-line-subtle);
   border-bottom: 0;
   border-radius: var(--wa-radius-field) var(--wa-radius-field) 0 0;
   background: var(--wa-paper-muted);
-  padding: 4px 4px 8px;
+  padding: var(--wa-xs) var(--wa-xs) var(--wa-sm);
 }
 .wa-message-queue > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wa-sm);
   height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
+  padding: 0 var(--wa-sm);
+  font-size: var(--wa-font-2xs);
   line-height: 16px;
   color: var(--wa-queue-ink);
   white-space: nowrap;
@@ -2641,7 +2641,7 @@
   background: transparent;
   color: var(--wa-accent);
   padding: 0;
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
 }
 .wa-message-queue ol {
   max-height: 96px;
@@ -2656,10 +2656,10 @@
 .wa-message-queue li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   min-width: 0;
   height: 32px;
-  padding: 0 4px 0 8px;
+  padding: 0 var(--wa-xs) 0 var(--wa-sm);
   border-radius: var(--wa-radius-md);
 }
 .wa-message-queue li:hover,
@@ -2674,7 +2674,7 @@
   border-radius: var(--wa-radius-round);
   background: var(--wa-fill-strong);
   color: var(--wa-queue-ink);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   line-height: 16px;
   text-align: center;
   font-weight: 500;
@@ -2695,7 +2695,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   line-height: 20px;
 }
 .wa-queue-research-badge {
@@ -2704,22 +2704,22 @@
   gap: 2px;
   flex: none;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 var(--wa-space-6);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-accent-soft);
   color: var(--wa-accent);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   line-height: 20px;
 }
 /* A queued instruction can carry files; the badge keeps that visible before it runs. */
 .wa-queue-attachments {
   flex: none;
-  padding: 0 6px;
+  padding: 0 var(--wa-space-6);
   height: 20px;
   border-radius: var(--wa-radius-sm);
   background: var(--wa-line-subtle);
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   line-height: 20px;
   white-space: nowrap;
 }
@@ -2746,10 +2746,10 @@
 .wa-message-queue .wa-queue-actions .wa-queue-steer {
   white-space: nowrap;
   width: auto;
-  padding: 0 6px;
-  gap: 4px;
+  padding: 0 var(--wa-space-6);
+  gap: var(--wa-xs);
   color: var(--wa-accent);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   font-weight: 500;
 }
 .wa-queue-actions button:hover {
@@ -2773,7 +2773,7 @@
   display: block;
   height: auto;
   margin: 2px 0;
-  padding: 6px 4px 4px 8px;
+  padding: var(--wa-space-6) var(--wa-xs) var(--wa-xs) var(--wa-sm);
   border: 1px solid var(--wa-accent);
   box-shadow: var(--wa-focus-halo);
   background: var(--wa-surface);
@@ -2803,7 +2803,7 @@
   resize: none;
   overflow: hidden;
   border: 0;
-  padding: 0 4px 0 0;
+  padding: 0 var(--wa-xs) 0 0;
   outline: none;
   background: transparent;
   color: var(--wa-ink);
@@ -2813,24 +2813,24 @@
   display: flex;
   align-items: center;
   height: 28px;
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--wa-xs);
+  margin-top: var(--wa-xs);
 }
 .wa-queue-edit-bar button {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--wa-space-10);
   border-radius: var(--wa-radius-sm);
   background: transparent;
   color: var(--wa-queue-ink);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   white-space: nowrap;
 }
 .wa-queue-edit-bar .wa-queue-research-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wa-xs);
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
 }
 .wa-queue-research-toggle[aria-pressed="true"] {
   color: var(--wa-accent);
@@ -2841,7 +2841,7 @@
 }
 .wa-queue-edit-hint {
   color: var(--wa-queue-ink);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   white-space: nowrap;
 }
 .wa-queue-edit-bar .wa-queue-save {
@@ -2849,13 +2849,13 @@
   background: var(--wa-accent);
 }
 .wa-queue-delete-confirm {
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   color: var(--wa-error);
 }
 .wa-queue-delete-confirm button {
   color: var(--wa-ink);
   background: var(--wa-fill);
-  margin: 4px;
+  margin: var(--wa-xs);
 }
 
 .wa-queue-actions button:hover:not(:disabled) {
@@ -2872,7 +2872,7 @@
   gap: var(--wa-sm);
   min-width: 0;
   margin: 0 0 var(--wa-xs);
-  padding: 2px 4px 2px var(--wa-sm);
+  padding: 2px var(--wa-xs) 2px var(--wa-sm);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-fill);
@@ -3371,7 +3371,7 @@ label.wa-attach-button:focus-within {
   z-index: var(--wa-z-max);
   inset: 0;
   border-radius: 0;
-  padding: 16px;
+  padding: var(--wa-lg);
   background: rgb(15 23 42 / 32%);
   backdrop-filter: blur(1.5px);
 }
@@ -3724,8 +3724,8 @@ label.wa-attach-button:focus-within {
   flex: none;
   width: auto;
   max-height: min(28dvh, 200px);
-  margin: 0 12px 4px;
-  padding: 0 4px 4px;
+  margin: 0 var(--wa-md) var(--wa-xs);
+  padding: 0 var(--wa-xs) var(--wa-xs);
   overflow: auto;
   scrollbar-width: thin;
   z-index: 1;
@@ -3745,7 +3745,7 @@ label.wa-attach-button:focus-within {
   right: 0;
   left: 0;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
   overflow: auto;
   pointer-events: none;
   z-index: var(--wa-z-overlay);
@@ -3766,10 +3766,10 @@ label.wa-attach-button:focus-within {
   min-height: 44px;
   grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: start;
-  column-gap: 10px;
+  column-gap: var(--wa-space-10);
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-lg);
-  padding: 12px 8px 12px 12px;
+  padding: var(--wa-md) var(--wa-sm) var(--wa-md) var(--wa-md);
   color: var(--wa-ink);
   background: var(--wa-surface);
   box-shadow: var(--wa-toast-shadow);
@@ -3800,10 +3800,10 @@ label.wa-attach-button:focus-within {
   overflow: clip;
   overflow-clip-margin: 12px;
   margin-inline: -4px;
-  padding-inline: 4px;
+  padding-inline: var(--wa-xs);
 }
 .wa-page-toast-row-content {
-  padding-top: 8px;
+  padding-top: var(--wa-sm);
 }
 .wa-page-toast-icon {
   display: grid;
@@ -3860,7 +3860,7 @@ label.wa-attach-button:focus-within {
   display: inline-flex;
   height: 16px;
   align-items: center;
-  margin-left: 6px;
+  margin-left: var(--wa-space-6);
   padding: 0 5px;
   border-radius: var(--wa-radius-pill);
   background: var(--wa-fill-strong);
@@ -3877,7 +3877,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-root .wa-page-toast-action {
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
   margin: 0;
   border: 0;
   border-radius: var(--wa-radius-sm);
@@ -3921,7 +3921,7 @@ label.wa-attach-button:focus-within {
 .wa-page-toast-more {
   display: block;
   min-height: 28px;
-  padding: 2px 4px 2px 12px;
+  padding: 2px var(--wa-xs) 2px var(--wa-md);
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-md);
   color: var(--wa-ink-soft);
@@ -3935,7 +3935,7 @@ label.wa-attach-button:focus-within {
   display: flex;
   min-height: 24px;
   align-items: center;
-  gap: 4px;
+  gap: var(--wa-xs);
 }
 .wa-page-toast-more-bar > span {
   min-width: 0;
@@ -3946,14 +3946,14 @@ label.wa-attach-button:focus-within {
   max-height: min(40vh, 240px);
   overflow: auto;
   gap: 2px;
-  padding: 4px 0 2px;
+  padding: var(--wa-xs) 0 2px;
   margin: 0;
   list-style: none;
 }
 .wa-page-toast-older li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   padding: 2px 2px 2px 0;
 }
 .wa-page-toast-older li > span {
@@ -3963,7 +3963,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-root .wa-page-toast-more button {
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--wa-sm);
   margin: 0;
   border: 0;
   border-radius: var(--wa-radius-sm);
@@ -4045,9 +4045,9 @@ label.wa-attach-button:focus-within {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: var(--wa-xs) var(--wa-md);
   border-top: 1px solid var(--wa-line);
-  padding: 6px var(--wa-md);
+  padding: var(--wa-space-6) var(--wa-md);
   color: var(--wa-ink-soft);
   background: var(--wa-paper-muted);
   font-size: var(--wa-font-2xs);
@@ -4061,8 +4061,8 @@ label.wa-attach-button:focus-within {
   white-space: nowrap;
 }
 .wa-chat-shell.is-sidepanel .wa-usage-summary {
-  gap: 4px 10px;
-  padding: 6px var(--wa-sm);
+  gap: var(--wa-xs) var(--wa-space-10);
+  padding: var(--wa-space-6) var(--wa-sm);
 }
 .wa-activity-bar {
   display: grid;
@@ -4295,7 +4295,7 @@ label.wa-attach-button:focus-within {
   box-shadow: none;
 }
 .wa-page-panel .wa-chat-header {
-  padding: 8px 8px 8px 12px;
+  padding: var(--wa-sm) var(--wa-sm) var(--wa-sm) var(--wa-md);
 }
 .wa-page-panel .wa-chat-header .wa-header-button {
   width: 32px;
@@ -4309,7 +4309,7 @@ label.wa-attach-button:focus-within {
    is painted as a background image: a pseudo-element would become a second grid item and
    push the 16px icon off the button's centre. */
 .wa-page-panel .wa-chat-header .wa-header-actions > .wa-header-button[aria-label="最小化为迷你条"] {
-  margin-left: 4px;
+  margin-left: var(--wa-xs);
   background-image: linear-gradient(var(--wa-line), var(--wa-line));
   background-repeat: no-repeat;
   background-position: left center;
@@ -4443,7 +4443,7 @@ label.wa-attach-button:focus-within {
   top: 56px;
   left: 50%;
   bottom: auto;
-  padding: 4px 9px;
+  padding: var(--wa-xs) 9px;
   border-radius: var(--wa-radius-pill);
   background: var(--wa-size-badge-bg);
   color: var(--wa-size-badge-ink);
@@ -4672,9 +4672,9 @@ mark.wa-research-text.is-pending {
   flex-wrap: wrap;
   height: auto;
   margin: 0;
-  padding: 3px 4px;
+  padding: 3px var(--wa-xs);
   border: 1px solid var(--wa-line);
-  border-radius: 8px;
+  border-radius: var(--wa-radius-md);
   background: var(--wa-paper-raised);
   color: var(--wa-ink);
   overflow: visible;
@@ -6399,7 +6399,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   min-height: 55px;
   height: auto;
   box-sizing: border-box;
-  padding: 7px 10px;
+  padding: 7px var(--wa-space-10);
   border: none;
   border-radius: var(--wa-radius-sm);
   background: transparent;
@@ -6422,13 +6422,13 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   gap: 2px;
 }
 .wa-root .wa-action-popover .wa-permission-item-copy strong {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 650;
   line-height: 1.35;
 }
 .wa-root .wa-action-popover .wa-permission-item-copy small {
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -6656,9 +6656,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 /* Consolidated failure card (single error surface). */
 .wa-error-card {
   position: relative;
-  padding: 12px 38px 12px 14px;
+  padding: var(--wa-md) 38px var(--wa-md) 14px;
   display: grid;
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 .wa-error-card .wa-error-dismiss {
   position: absolute;
@@ -6697,9 +6697,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 }
 .wa-error-actions button {
   border: 1px solid var(--wa-line);
-  border-radius: 7px;
+  border-radius: var(--wa-radius-segment);
   min-height: 30px;
-  padding: 4px 10px;
+  padding: var(--wa-xs) var(--wa-space-10);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   font: inherit;
@@ -6744,19 +6744,19 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   gap: 2px;
   max-height: min(190px, 38vh);
   overflow-y: auto;
-  margin: 4px 0 6px;
-  padding: 4px;
+  margin: var(--wa-xs) 0 var(--wa-space-6);
+  padding: var(--wa-xs);
   border: 1px solid var(--wa-line);
-  border-radius: 10px;
+  border-radius: var(--wa-radius-field);
   background: var(--wa-paper);
 }
 .wa-composer-context-menu > button {
   display: grid;
   gap: 1px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: var(--wa-space-6) var(--wa-sm);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--wa-radius-segment);
   color: var(--wa-ink);
   background: transparent;
   text-align: left;
@@ -6792,14 +6792,14 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   align-items: flex-start;
   gap: 5px;
   min-width: 0;
-  margin: 0 0 8px;
+  margin: 0 0 var(--wa-sm);
   padding-inline: 2px;
   border: 0;
   font-size: var(--wa-font-xs);
 }
 .wa-composer-context-label {
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   line-height: 1.3;
 }
 .wa-composer-context-chips {
@@ -6816,9 +6816,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   min-width: 0;
   max-width: 100%;
   height: 27px;
-  padding: 0 4px 0 8px;
+  padding: 0 var(--wa-xs) 0 var(--wa-sm);
   border: 1px solid var(--wa-line-subtle);
-  border-radius: 7px;
+  border-radius: var(--wa-radius-segment);
   background: var(--wa-paper-muted);
   color: var(--wa-ink);
 }
@@ -6939,7 +6939,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   font-size: var(--wa-font-md);
 }
 .wa-approval-prompt:not(.is-compact) .wa-approval-action {
-  margin-bottom: 6px;
+  margin-bottom: var(--wa-space-6);
   font-size: var(--wa-font-md);
   font-weight: 650;
   line-height: 1.35;
@@ -6948,8 +6948,8 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-approval-prompt:not(.is-compact) .wa-approval-scope {
   width: fit-content;
   max-width: 100%;
-  margin-bottom: 10px;
-  padding: 3px 8px;
+  margin-bottom: var(--wa-space-10);
+  padding: 3px var(--wa-sm);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
@@ -6975,7 +6975,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 @container (max-width: 420px) {
   .wa-approval-prompt:not(.is-compact) {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--wa-sm);
     margin-inline: 0;
     padding: 14px;
   }
@@ -7067,10 +7067,10 @@ button.is-copied {
   min-height: 52px;
   flex: none;
   border: 0;
-  padding: 12px 16px 8px;
+  padding: var(--wa-md) var(--wa-lg) var(--wa-sm);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-popover-title h2 {
-  font-size: 16px;
+  font-size: var(--wa-font-lg);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -7082,19 +7082,19 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .wa-library-tabs {
   min-height: 42px;
   flex: none;
-  gap: 4px;
-  margin: 0 16px 10px;
+  gap: var(--wa-xs);
+  margin: 0 var(--wa-lg) var(--wa-space-10);
   border: 0;
-  border-radius: 12px;
-  padding: 4px;
+  border-radius: var(--wa-radius-lg);
+  padding: var(--wa-xs);
   background: var(--wa-workbench-muted);
 }
 .wa-conversation-popover.is-workbench .wa-library-tabs > button {
   min-height: 34px;
   border-radius: 9px;
-  padding: 0 6px;
+  padding: 0 var(--wa-space-6);
   color: var(--wa-workbench-ink-soft);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 .wa-conversation-popover.is-workbench .wa-library-tabs > button:hover {
@@ -7109,9 +7109,9 @@ button.is-copied {
 }
 .wa-conversation-popover.is-workbench .wa-conversation-tools {
   flex: none;
-  gap: 8px;
+  gap: var(--wa-sm);
   border-color: var(--wa-workbench-line);
-  padding: 0 16px 10px;
+  padding: 0 var(--wa-lg) var(--wa-space-10);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-search-wrap {
   position: relative;
@@ -7128,10 +7128,10 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .wa-conversation-search {
   height: 36px;
   border-color: transparent;
-  border-radius: 12px;
-  padding: 0 12px 0 37px;
+  border-radius: var(--wa-radius-lg);
+  padding: 0 var(--wa-md) 0 37px;
   background: var(--wa-workbench-muted);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-search:focus,
 .wa-conversation-popover.is-workbench .wa-conversation-search:focus-visible {
@@ -7141,7 +7141,7 @@ button.is-copied {
   box-shadow: 0 0 0 3px rgb(59 91 253 / 0.16);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-filters {
-  gap: 4px;
+  gap: var(--wa-xs);
   scrollbar-width: none;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-filters > button {
@@ -7149,9 +7149,9 @@ button.is-copied {
   min-height: 28px;
   align-items: center;
   gap: 7px;
-  border-radius: 8px;
+  border-radius: var(--wa-radius-md);
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   font-weight: 500;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-filter-dot,
@@ -7160,7 +7160,7 @@ button.is-copied {
   width: 7px;
   height: 7px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--wa-radius-round);
 }
 .wa-conversation-popover.is-workbench .is-running.wa-conversation-filter-dot,
 .wa-conversation-popover.is-workbench .is-running.wa-conversation-state-dot {
@@ -7175,26 +7175,26 @@ button.is-copied {
   width: fit-content;
   min-height: 27px;
   align-items: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   border: 0;
-  border-radius: 7px;
-  padding: 2px 8px;
+  border-radius: var(--wa-radius-segment);
+  padding: 2px var(--wa-sm);
   color: var(--wa-accent-strong);
   background: var(--wa-accent-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
 }
 .wa-conversation-popover.is-workbench .wa-trajectory-record-btn:disabled {
   opacity: 0.55;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-list {
-  padding: 8px 10px;
+  padding: var(--wa-sm) var(--wa-space-10);
   overscroll-behavior: contain;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-row {
   display: block;
   min-height: 54px;
   margin: 1px 0;
-  border-radius: 12px;
+  border-radius: var(--wa-radius-lg);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-row:has(.wa-conversation-item.is-active) {
   background: var(--wa-workbench-selected);
@@ -7206,21 +7206,21 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .wa-conversation-item {
   width: 100%;
   min-height: 54px;
-  gap: 8px;
-  border-radius: 12px;
-  padding: 8px 12px;
+  gap: var(--wa-sm);
+  border-radius: var(--wa-radius-lg);
+  padding: var(--wa-sm) var(--wa-md);
   color: var(--wa-ink);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-item-copy {
   gap: 3px;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-title-line strong {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 600;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-item-copy > small {
   color: var(--wa-workbench-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 .wa-conversation-popover.is-workbench .wa-history-status-text {
   color: var(--wa-accent-strong);
@@ -7255,9 +7255,9 @@ button.is-copied {
   display: grid;
   flex: none;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wa-sm);
   border-top: 1px solid var(--wa-workbench-line);
-  padding: 10px;
+  padding: var(--wa-space-10);
   background: var(--wa-workbench-subtle);
 }
 .wa-conversation-popover.is-workbench .wa-conversation-footer button {
@@ -7273,7 +7273,7 @@ button.is-copied {
   color: var(--wa-workbench-ink-soft);
   background: var(--wa-paper-raised);
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   font-weight: 600;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-footer button > svg {
@@ -7338,7 +7338,7 @@ button.is-copied {
   }
   .wa-conversation-popover.is-workbench .wa-library-tabs {
     min-height: 34px;
-    margin-bottom: 4px;
+    margin-bottom: var(--wa-xs);
     padding: 3px;
   }
   .wa-conversation-popover.is-workbench .wa-library-tabs > button {
@@ -7346,7 +7346,7 @@ button.is-copied {
   }
   .wa-conversation-popover.is-workbench .wa-conversation-tools {
     gap: 3px;
-    padding-bottom: 4px;
+    padding-bottom: var(--wa-xs);
   }
   .wa-conversation-popover.is-workbench .wa-conversation-search {
     height: 28px;
@@ -7647,7 +7647,7 @@ summary[data-tip]:focus-visible::after {
   min-width: 0;
   align-items: flex-start;
   gap: var(--wa-sm);
-  padding: 16px 12px 4px 20px;
+  padding: var(--wa-lg) var(--wa-md) var(--wa-xs) var(--wa-space-20);
 }
 .wa-starter-heading-copy {
   flex: 1;
@@ -7657,7 +7657,7 @@ summary[data-tip]:focus-visible::after {
   display: flex;
   height: 28px;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
 }
 .wa-starter-dialog h2 {
   min-width: 0;
@@ -7674,10 +7674,10 @@ summary[data-tip]:focus-visible::after {
   flex: none;
   height: 18px;
   border-radius: var(--wa-radius-pill);
-  padding: 0 6px;
+  padding: 0 var(--wa-space-6);
   background: var(--wa-fill);
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 18px;
@@ -7685,7 +7685,7 @@ summary[data-tip]:focus-visible::after {
 .wa-starter-heading-copy p {
   margin: 2px 0 0;
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 18px;
 }
 .wa-starter-icon-button {
@@ -7711,7 +7711,7 @@ summary[data-tip]:focus-visible::after {
 }
 .wa-starter-header.is-editing {
   align-items: center;
-  padding: 14px 12px 4px 14px;
+  padding: 14px var(--wa-md) var(--wa-xs) 14px;
 }
 .wa-starter-header.is-editing h2 {
   flex: 1;
@@ -7780,7 +7780,7 @@ summary[data-tip]:focus-visible::after {
 }
 .wa-starter-preview {
   color: var(--wa-ink-faint);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 18px;
 }
 .wa-starter-grip {
@@ -7867,7 +7867,7 @@ summary[data-tip]:focus-visible::after {
   min-width: 0;
   gap: calc(var(--wa-sm) - var(--wa-xs) / 2);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 16px;
 }
 .wa-starter-field-label {
@@ -7914,13 +7914,13 @@ summary[data-tip]:focus-visible::after {
 .wa-starter-hint {
   margin-top: calc(0px - var(--wa-xs) / 2);
   color: var(--wa-ink-faint);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 18px;
 }
 .wa-starter-error {
   margin: 0 calc(var(--wa-lg) + var(--wa-xs)) calc(var(--wa-md) - var(--wa-xs) / 2);
   color: var(--wa-error-ink);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 18px;
 }
 .wa-starter-dialog-footer {
@@ -8100,10 +8100,10 @@ summary[data-tip]:focus-visible::after {
 .wa-compaction-activity {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   height: 32px;
-  margin-bottom: 8px;
-  padding: 0 10px;
+  margin-bottom: var(--wa-sm);
+  padding: 0 var(--wa-space-10);
   border-radius: var(--wa-radius-md);
   background: var(--wa-paper-muted);
   color: var(--wa-ink-soft);

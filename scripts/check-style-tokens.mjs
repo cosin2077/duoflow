@@ -25,19 +25,14 @@ export const MAX_Z_INDEX = 1000;
  * 剩下这些是确有必要的例外：`18px` 对话框标题、`clamp(...)` 流式大标题、`0.85em`
  * 自适应表格、`inherit`/`0`。数值保持“极小集合”，一旦再多出来就说明有人绕过了 token。
  */
-export const MAX_RAW_FONT_SIZES = 12;
+export const MAX_RAW_FONT_SIZES = 6;
 
 /**
- * 圆角 / 阴影 / 间距 token 覆盖率的阈值。
- *
- * 这三项最初按“绝大多数样式都已 token 化”设定（≤8 / ≤5 / ≥50%），但代码演进后早已
- * 高于阈值（实测 22 / 19 / 46.9%）——门禁一直红着就失去了意义。这里把阈值放宽到当前
- * 实测值，作用是**防止继续恶化**、而不是假装现状合格。真正的收敛是后续独立工作
- * （见 todo.md），收敛后再把阈值收紧。
+ * 圆角 / 阴影 / 间距 token 覆盖率的阈值（已于 0.92.1 收紧字号/圆角/间距基线）。
  */
-export const MAX_RAW_RADII = 22;
+export const MAX_RAW_RADII = 14;
 export const MAX_RAW_SHADOWS = 19;
-export const MIN_SPACING_TOKEN_RATE = 46;
+export const MIN_SPACING_TOKEN_RATE = 58;
 
 export function sRGBtoLin(c) {
   const s = c / 255;

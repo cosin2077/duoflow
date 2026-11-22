@@ -691,7 +691,7 @@
   margin: 0;
 }
 .wa-r11-tasks.wa-side-panel .wa-run-detail > header {
-  padding-right: 32px;
+  padding-right: var(--wa-2xl);
 }
 .wa-source-workspace .wa-source-layout nav .wa-r11-resource-title {
   display: flex;
@@ -733,7 +733,7 @@
 .wa-source-workspace .wa-source-retry-btn {
   flex: none;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--wa-space-10);
   border: 1px solid color-mix(in srgb, var(--wa-danger) 32%, transparent);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper);
@@ -773,7 +773,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
   margin-top: var(--wa-xs);
   height: 32px;
   padding: 0 14px;
