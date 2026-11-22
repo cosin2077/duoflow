@@ -890,7 +890,7 @@ export function SidePanelChat({
   const rememberRun = useCallback(
     (
       runId: string | undefined,
-      tabId = tabRef.current?.id,
+      tabId: number | null | undefined = tabRef.current?.id,
       conversationId = sessionRef.current?.conversation.id,
     ) => {
       if (typeof chrome !== "undefined" && chrome.storage?.session) {
@@ -902,7 +902,7 @@ export function SidePanelChat({
               }
             : undefined,
         );
-        if (tabId !== undefined)
+        if (typeof tabId === "number")
           void setActiveRun(tabId, runId).catch(() => setError("无法同步当前会话"));
       }
     },
@@ -1042,9 +1042,13 @@ export function SidePanelChat({
     if (!current) return;
     const match = history.find((entry) => entry.conversation.id === current.conversation.id);
     if (!match || match.run.id === current.run.id) return;
+    const currentNonTerminal = !["completed", "failed", "aborted", "uncertain"].includes(
+      current.run.status,
+    );
     const matchNonTerminal = !["completed", "failed", "aborted", "uncertain"].includes(
       match.run.status,
     );
+    if (currentNonTerminal && !matchNonTerminal) return;
     if (!matchNonTerminal && match.run.updatedAt <= current.run.updatedAt) return;
     const reader =
       (match.run.target === undefined || match.run.target.tabId !== tabRef.current?.id) &&
@@ -1209,10 +1213,11 @@ export function SidePanelChat({
               }
           : browsedTabRef.current;
         if (nextTab && !sameTab(nextTab, targetRef.current)) switchTarget(nextTab);
-        rememberRun(snapshot.run.id, savedTarget?.tabId, snapshot.conversation.id);
+        rememberRun(snapshot.run.id, savedTarget?.tabId ?? null, snapshot.conversation.id);
         if (nextTab) setLoadRequest({ tabId: nextTab.id, empty: true });
         sessionRef.current = snapshot;
         setSession(snapshot);
+        replaceHistoryEntry(snapshot);
         setDraftConversationId(snapshot.conversation.id);
         if (snapshot.run.status === "paused" && reader.getPendingApproval) {
           void reader
@@ -1306,6 +1311,7 @@ export function SidePanelChat({
     historySource,
     onActivateChat,
     preserveCurrentDraft,
+    replaceHistoryEntry,
     request,
     source,
     switchTarget,
