@@ -949,6 +949,7 @@ export function SettingsView({
         <SettingsSelect
           id="wa-ui-locale"
           ariaLabel={t("settings.language.label")}
+          triggerClassName="wa-set-select"
           value={settings.agent.uiLocale}
           disabled={!settingsLoaded}
           onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
@@ -1305,7 +1306,7 @@ export function SettingsView({
         </section>
       ) : (
         <div className="wa-general-preferences" data-settings-category="interaction">
-          <SettingsGroup title="界面与上下文偏好">
+          <SettingsGroup title={t("settings.general.title")}>
             <SettingsRow
               title={t("settings.language.label")}
               description={t("settings.language.description")}
@@ -1313,6 +1314,7 @@ export function SettingsView({
               <SettingsSelect
                 id="wa-ui-locale-compact"
                 ariaLabel={t("settings.language.label")}
+                triggerClassName="wa-set-select"
                 value={settings.agent.uiLocale}
                 disabled={!settingsLoaded}
                 onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
@@ -1334,15 +1336,15 @@ export function SettingsView({
               onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
             />
             <SettingsSwitchRow
-              label="显示页内状态浮标"
-              description="在网页右下角显示轻量状态徽标，点击一键打开侧栏"
+              label={t("settings.general.fab")}
+              description={t("settings.general.fabDesc")}
               checked={settings.agent.fabEnabled}
               disabled={!settingsLoaded}
               onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
             />
             <SettingsSwitchRow
-              label="默认附带当前页上下文"
-              description="侧栏发送消息时默认读取当前普通网页，也可随时在侧栏临时关闭"
+              label={t("settings.general.attachPage")}
+              description={t("settings.general.attachPageDesc")}
               checked={settings.agent.attachActivePageByDefault}
               disabled={!settingsLoaded}
               onChange={(attachActivePageByDefault) =>
