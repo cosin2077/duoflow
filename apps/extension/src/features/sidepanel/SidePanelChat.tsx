@@ -1535,7 +1535,7 @@ export function SidePanelChat({
   const displayedPageLabel = lockedUnboundTask
     ? "纯对话任务"
     : !attachCurrentPage && !taskPage
-      ? "纯对话（未附带当前页）"
+      ? "纯对话"
       : (displayedExtensionPage ?? (displayedPage ? pageLabel(displayedPage) : "正在读取当前页面"));
   const pageLabelPrefix = lockedUnboundTask
     ? "纯对话"
@@ -1580,62 +1580,66 @@ export function SidePanelChat({
         onToastReady={captureToastPush}
         targetChip={
           <>
-            <button
-              type="button"
-              className="wa-target-chip"
-              aria-label="回到该页"
-              aria-describedby={targetDescriptionId}
-              title={displayedPage?.url}
-              disabled={!displayedPage || lockedUnboundTask || editorStatus.current.busy}
-              onClick={() => focusPage(displayedPage)}
+            <div
+              className={`wa-target-pill${!attachCurrentPage && !taskPage && !lockedUnboundTask ? " is-detached" : ""}`}
             >
-              <span id={targetDescriptionId} className="wa-sr-only">
-                {pageLabelPrefix}：{displayedPageLabel}
-              </span>
-              {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                <TargetFavicon
-                  key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
-                  tab={displayedPage}
-                />
-              ) : null}
-              <span className="wa-target-label">
-                {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                  <span className="wa-target-context">{pageLabelPrefix} · </span>
-                ) : null}
-                {displayedPageLabel}
-              </span>
-              {displayedPageUnavailable && attachCurrentPage && !lockedUnboundTask ? (
-                <span
-                  role="img"
-                  aria-label={displayedPageUnavailable}
-                  title={displayedPageUnavailable}
-                >
-                  <CircleAlert aria-hidden="true" size={12} />
-                </span>
-              ) : null}
-            </button>
-            {!taskPage && !lockedUnboundTask && displayedPage?.url && !displayedPageUnavailable ? (
               <button
                 type="button"
-                className={`wa-target-attach-toggle ${attachCurrentPage ? "is-detach" : "is-attach"}`}
-                aria-label={attachCurrentPage ? "取消附带当前页" : "重新附带当前页"}
-                title={attachCurrentPage ? "切换为纯对话（不读取当前页）" : "附带当前页上下文"}
-                disabled={editorStatus.current.busy}
-                onClick={() => {
-                  attachCurrentPageManualRef.current = true;
-                  setAttachCurrentPage((current) => !current);
-                }}
+                className="wa-target-chip"
+                aria-label="回到该页"
+                aria-describedby={targetDescriptionId}
+                title={displayedPage?.url}
+                disabled={!displayedPage || lockedUnboundTask || editorStatus.current.busy}
+                onClick={() => focusPage(displayedPage)}
               >
-                {attachCurrentPage ? (
-                  <X aria-hidden="true" size={12} />
-                ) : (
-                  <>
-                    <Link2 aria-hidden="true" size={12} />
-                    <span>附带当前页</span>
-                  </>
-                )}
+                <span id={targetDescriptionId} className="wa-sr-only">
+                  {pageLabelPrefix}：{displayedPageLabel}
+                </span>
+                {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
+                  <TargetFavicon
+                    key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
+                    tab={displayedPage}
+                  />
+                ) : null}
+                <span className="wa-target-label">
+                  {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
+                    <span className="wa-target-context">{pageLabelPrefix} · </span>
+                  ) : null}
+                  {displayedPageLabel}
+                </span>
+                {displayedPageUnavailable && attachCurrentPage && !lockedUnboundTask ? (
+                  <span
+                    role="img"
+                    aria-label={displayedPageUnavailable}
+                    title={displayedPageUnavailable}
+                  >
+                    <CircleAlert aria-hidden="true" size={12} />
+                  </span>
+                ) : null}
               </button>
-            ) : null}
+              {!taskPage && !lockedUnboundTask && displayedPage?.url && !displayedPageUnavailable ? (
+                <button
+                  type="button"
+                  className={`wa-target-attach-toggle ${attachCurrentPage ? "is-detach" : "is-attach"}`}
+                  aria-label={attachCurrentPage ? "取消附带当前页" : "重新附带当前页"}
+                  title={attachCurrentPage ? "切换为纯对话（不读取当前页）" : "附带当前页上下文"}
+                  disabled={editorStatus.current.busy}
+                  onClick={() => {
+                    attachCurrentPageManualRef.current = true;
+                    setAttachCurrentPage((current) => !current);
+                  }}
+                >
+                  {attachCurrentPage ? (
+                    <X aria-hidden="true" size={13} strokeWidth={1.8} />
+                  ) : (
+                    <>
+                      <Link2 aria-hidden="true" size={12} />
+                      <span>附带当前页</span>
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
             {pageNotice ? (
               <InlineNotice notice={pageNotice} onDismiss={dismissPageNotice} role="alert" />
             ) : null}
