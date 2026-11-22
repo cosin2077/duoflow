@@ -4,7 +4,8 @@ import {
   type ExtensionSettings,
   ExtensionSettingsSchema,
 } from "@web-assist/contracts";
-import { type ReactNode, type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createChromeRpcClient } from "../../platform/messaging/client";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
@@ -15,6 +16,20 @@ import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 type ExtensionSection = "prompt" | "tools" | "skills" | "scripts" | "memory";
+
+function normalizeSiteDomain(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const withScheme = /^https?:\/\//iu.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withScheme);
+    const host = parsed.hostname.toLowerCase();
+    if (!host || !host.includes(".")) return undefined;
+    return host;
+  } catch {
+    return undefined;
+  }
+}
 
 function validCustomTools(value: string): boolean {
   if (!value.trim()) return true;
@@ -72,9 +87,9 @@ function CustomToolsEditor({
 
 export function ExtensionsView({
   settings,
-  siteKey,
+  siteKey: propSiteKey,
   initialSection,
-  siteOrigin,
+  siteOrigin: propSiteOrigin,
   onSave,
   resetSignal,
 }: {
@@ -86,8 +101,11 @@ export function ExtensionsView({
   resetSignal?: number;
 }) {
   const sidepanel = useSettingsDesign();
-  const siteLabel = siteKey ?? "当前网页";
-  const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
+  const [skillSites, setSkillSites] = useState<string[]>([]);
+  const [addedSites, setAddedSites] = useState<string[]>([]);
+  const [selectedSiteKey, setSelectedSiteKey] = useState<string | undefined>(propSiteKey);
+  const [newSiteInput, setNewSiteInput] = useState("");
+  const [newSiteError, setNewSiteError] = useState("");
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
   const approvalSequence = useRef(0);
   const { draft, setDraft, flush } = useDebouncedCommit({
@@ -137,6 +155,97 @@ export function ExtensionsView({
     isValid: (candidate) => ExtensionSettingsSchema.safeParse(candidate).success,
     resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
+
+  useEffect(() => {
+    if (propSiteKey) setSelectedSiteKey(propSiteKey);
+  }, [propSiteKey]);
+
+  useEffect(() => {
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return;
+    let active = true;
+    void createChromeRpcClient()
+      .call("settings.skills.sites", {})
+      .then((sites) => {
+        if (active && Array.isArray(sites)) {
+          setSkillSites(sites.filter((item): item is string => typeof item === "string"));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const knownSites = useMemo(() => {
+    const sites = new Set<string>();
+    if (propSiteKey) sites.add(propSiteKey);
+    for (const [host, value] of Object.entries(draft.sitePrompts)) {
+      if (value.trim()) sites.add(host);
+    }
+    for (const [host, value] of Object.entries(draft.systemPromptOverrides)) {
+      if (value.trim()) sites.add(host);
+    }
+    for (const [host, value] of Object.entries(draft.siteToolsRaw)) {
+      if (value.trim() && value.trim() !== "[]") sites.add(host);
+    }
+    for (const [host, value] of Object.entries(draft.siteMemory)) {
+      if (value.trim()) sites.add(host);
+    }
+    for (const host of skillSites) sites.add(host);
+    for (const host of addedSites) sites.add(host);
+    return [...sites].sort((a, b) => {
+      if (a === propSiteKey) return -1;
+      if (b === propSiteKey) return 1;
+      return a.localeCompare(b);
+    });
+  }, [
+    addedSites,
+    draft.siteMemory,
+    draft.sitePrompts,
+    draft.siteToolsRaw,
+    draft.systemPromptOverrides,
+    propSiteKey,
+    skillSites,
+  ]);
+
+  useEffect(() => {
+    if (!selectedSiteKey && knownSites.length > 0) {
+      setSelectedSiteKey(knownSites[0]);
+    }
+  }, [knownSites, selectedSiteKey]);
+
+  const siteKey = selectedSiteKey ?? propSiteKey;
+  const siteOrigin = siteKey
+    ? propSiteKey === siteKey && propSiteOrigin
+      ? propSiteOrigin
+      : `https://${siteKey}`
+    : propSiteOrigin;
+  const siteLabel = siteKey ?? "未选择站点";
+  const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
+
+  const describeSiteBadges = (host: string): string => {
+    const tags: string[] = [];
+    if (host === propSiteKey) tags.push("当前页");
+    if (draft.siteMemory[host]?.trim()) tags.push("记忆");
+    if (skillSites.includes(host)) tags.push("Skills");
+    if (draft.siteToolsRaw[host]?.trim() && draft.siteToolsRaw[host]?.trim() !== "[]")
+      tags.push("Tools");
+    if (draft.sitePrompts[host]?.trim() || draft.systemPromptOverrides[host]?.trim())
+      tags.push("指令");
+    return tags.length > 0 ? `${host}（${tags.join(" · ")}）` : host;
+  };
+
+  const handleAddSite = () => {
+    const normalized = normalizeSiteDomain(newSiteInput);
+    if (!normalized) {
+      setNewSiteError("请输入有效域名，例如 github.com 或 x.com");
+      return;
+    }
+    setNewSiteError("");
+    setAddedSites((current) => (current.includes(normalized) ? current : [...current, normalized]));
+    setSelectedSiteKey(normalized);
+    setNewSiteInput("");
+  };
   const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
   const promptRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
@@ -233,6 +342,61 @@ export function ExtensionsView({
           ))}
         </nav>
       )}
+      {!sidepanel ? (
+        <div className="wa-extension-site-bar" role="region" aria-label="站点作用域管理">
+          <div className="wa-extension-site-bar-main">
+            <label className="wa-extension-site-select-wrap">
+              <span>管理站点</span>
+              <select
+                className="wa-input-f"
+                aria-label="选择管理站点"
+                value={siteKey ?? ""}
+                onChange={(event) => setSelectedSiteKey(event.currentTarget.value || undefined)}
+              >
+                {knownSites.length === 0 ? (
+                  <option value="">暂无已保存站点（下方可添加域名）</option>
+                ) : null}
+                {knownSites.map((host) => (
+                  <option key={host} value={host}>
+                    {describeSiteBadges(host)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="wa-extension-site-add">
+              <input
+                type="text"
+                className="wa-input-f"
+                aria-label="添加站点域名"
+                placeholder="输入域名，如 x.com 或 github.com"
+                value={newSiteInput}
+                onChange={(event) => {
+                  setNewSiteInput(event.currentTarget.value);
+                  if (newSiteError) setNewSiteError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleAddSite();
+                  }
+                }}
+              />
+              <button type="button" className="wa-settings-button" onClick={handleAddSite}>
+                管理该站点
+              </button>
+            </div>
+          </div>
+          {newSiteError ? (
+            <small className="wa-extension-site-error" role="alert">
+              {newSiteError}
+            </small>
+          ) : (
+            <small className="wa-extension-site-hint">
+              上方所选站点将同步作用于下方的站点指令、Tools、Skills、JS 脚本与长期记忆；全局配置始终对所有网站生效。
+            </small>
+          )}
+        </div>
+      ) : null}
       {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
         <div className="wa-hint" role="note">
           历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
@@ -301,7 +465,7 @@ export function ExtensionsView({
             onBlur={flush}
           />
           <CustomToolsEditor
-            label="本站工具"
+            label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
             accessibleLabel="本站工具 JSON"
             placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
             disabled={!siteKey}
@@ -351,7 +515,7 @@ export function ExtensionsView({
             />
           </label>
           <label className="wa-extension-field">
-            <span>长期记忆 · 本站</span>
+            <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
             <textarea
               className="wa-input-f wa-textarea wa-memory-textarea"
               aria-label="本站长期记忆"

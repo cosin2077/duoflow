@@ -1099,8 +1099,10 @@ export class AgentWorkflow {
       parsed.artifactIds,
     );
     const siteOrigin = conversationSiteOrigin(parsed.target?.url);
+    const runId = RunIdSchema.parse(createId("run"));
     const conversation = ConversationSchema.parse({
       id: conversationId,
+      currentRunId: runId,
       title:
         deriveConversationTitleFromUserText(firstMessage.content) || CONVERSATION_TITLE_DEFAULT,
       titleSource: "default",
@@ -1117,7 +1119,7 @@ export class AgentWorkflow {
     await this.conversations.save(conversation, [firstMessage]);
     const run = await this.options.supervisor.createRun(
       AgentRunSchema.parse({
-        id: RunIdSchema.parse(createId("run")),
+        id: runId,
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
         mode: parsed.mode ?? conversation.executionMode ?? settings.executionMode,
@@ -1182,8 +1184,10 @@ export class AgentWorkflow {
           return candidate;
       }
     }
+    const runId = RunIdSchema.parse(createId("run"));
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(draftConversationId ?? createId("conversation")),
+      currentRunId: runId,
       executionMode: initialMode,
       title: "新对话",
       titleSource: "default",
@@ -1194,7 +1198,7 @@ export class AgentWorkflow {
       revision: 0,
     });
     await this.options.database.conversations.add(conversation);
-    const run = await this.createDraftRun(conversation.id, target, now);
+    const run = await this.createDraftRun(conversation.id, target, now, "user", runId);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages: [] };
   }
@@ -1243,8 +1247,10 @@ export class AgentWorkflow {
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
     const siteOrigin = conversationSiteOrigin(target.url);
+    const runId = RunIdSchema.parse(createId("run"));
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(`c_tab_task_${crypto.randomUUID()}`),
+      currentRunId: runId,
       title: "后台任务",
       titleSource: "system",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
@@ -1255,7 +1261,7 @@ export class AgentWorkflow {
       ephemeralTask: true,
     });
     await this.conversations.save(conversation, []);
-    const run = await this.createDraftRun(conversation.id, target, now, "runtime");
+    const run = await this.createDraftRun(conversation.id, target, now, "runtime", runId);
     return { run, conversation, messages: [] };
   }
 
@@ -1270,7 +1276,14 @@ export class AgentWorkflow {
     const aggregate = await this.conversations.get(conversationId);
     if (!aggregate) throw domainError("NOT_FOUND", "Conversation not found");
     const run = await this.createDraftRun(conversationId, target, this.now());
-    return { run, conversation: aggregate.conversation, messages: aggregate.messages };
+    const conversation = ConversationSchema.parse({
+      ...aggregate.conversation,
+      currentRunId: run.id,
+      updatedAt: this.now(),
+      revision: aggregate.conversation.revision + 1,
+    });
+    await this.conversations.save(conversation, aggregate.messages);
+    return { run, conversation, messages: aggregate.messages };
   }
 
   async continueDraft(
@@ -1406,9 +1419,7 @@ export class AgentWorkflow {
     interaction?: CanonicalMessage,
   ): Promise<AgentSessionSnapshot> {
     const initialSnapshot = await this.requireSnapshot(runId);
-    const conversationRuns = (await this.options.supervisor.listRuns()).filter(
-      (run) => run.conversationId === initialSnapshot.conversation.id,
-    );
+    const conversationRuns = await this.listConversationRuns(initialSnapshot.conversation.id);
     const canonicalRun =
       pickCanonicalConversationRun(conversationRuns, initialSnapshot.conversation.id) ??
       initialSnapshot.run;
@@ -1493,8 +1504,15 @@ export class AgentWorkflow {
         snapshot.conversation.titleSource,
         snapshot.conversation.title,
       ) === "default";
+    if (isDraft && queuedClaim) {
+      throw domainError("INVALID_CONFIGURATION", "A queued continuation requires a terminal run");
+    }
+    const nextRunId = isDraft
+      ? effectiveRunId
+      : (queuedClaim?.runId ?? RunIdSchema.parse(createId("run")));
     const conversation = ConversationSchema.parse({
       ...snapshot.conversation,
+      currentRunId: nextRunId,
       title: mayUseFallbackTitle
         ? deriveConversationTitleFromUserText(firstUser.content) || snapshot.conversation.title
         : snapshot.conversation.title,
@@ -1506,13 +1524,10 @@ export class AgentWorkflow {
       ...(interaction ? snapshot.messages : expireUserInputMessages(snapshot.messages)),
       message,
     ];
-    if (isDraft && queuedClaim) {
-      throw domainError("INVALID_CONFIGURATION", "A queued continuation requires a terminal run");
-    }
     const runSeed = isDraft
       ? undefined
       : AgentRunSchema.parse({
-          id: queuedClaim?.runId ?? RunIdSchema.parse(createId("run")),
+          id: nextRunId,
           sessionId: SessionIdSchema.parse(createId("session")),
           conversationId: conversation.id,
           mode: policyMode,
@@ -2130,6 +2145,7 @@ export class AgentWorkflow {
     let messages: CanonicalMessage[];
     let conversation: Conversation;
     let copiedFileVersionCount = 0;
+    const forkedRunId = RunIdSchema.parse(createId("run"));
     try {
       const copiedFiles = await this.fileSystem.copyReferencedFiles(
         sourceWorkspaceId,
@@ -2142,6 +2158,7 @@ export class AgentWorkflow {
       invalidateForkFileCursors(messages);
       conversation = ConversationSchema.parse({
         id: conversationId,
+        currentRunId: forkedRunId,
         title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
         titleSource: "system",
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
@@ -2173,7 +2190,7 @@ export class AgentWorkflow {
       }
       throw error;
     }
-    const run = await this.createDraftRun(conversation.id, target, now);
+    const run = await this.createDraftRun(conversation.id, target, now, "user", forkedRunId);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages };
   }
@@ -2227,10 +2244,11 @@ export class AgentWorkflow {
     }
 
     try {
-      const snapshot = await this.requireEditableSnapshot(runId);
-      const relatedRuns = (await this.options.supervisor.listRuns()).filter(
-        (run) => run.conversationId === snapshot.conversation.id && run.id !== runId,
-      );
+      const conversationRuns = await this.listConversationRuns(initial.conversation.id);
+      const canonicalRun =
+        pickCanonicalConversationRun(conversationRuns, initial.conversation.id) ?? initial.run;
+      const snapshot = await this.requireEditableSnapshot(canonicalRun.id);
+      const relatedRuns = conversationRuns.filter((run) => run.id !== snapshot.run.id);
       if (relatedRuns.some((run) => this.active.has(run.id) || !terminalStatuses.has(run.status))) {
         throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
       }
@@ -2287,14 +2305,16 @@ export class AgentWorkflow {
             })
           : existingUserMessage;
       const messages = [...snapshot.messages.slice(0, userIndex), acceptedUserMessage];
+      const nextRunId = RunIdSchema.parse(createId("run"));
       const conversation = ConversationSchema.parse({
         ...snapshot.conversation,
+        currentRunId: nextRunId,
         messageIds: messages.map(({ id }) => id),
         updatedAt: now,
         revision: snapshot.conversation.revision + 1,
       });
       const runSeed = AgentRunSchema.parse({
-        id: RunIdSchema.parse(createId("run")),
+        id: nextRunId,
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId: conversation.id,
         mode: snapshot.conversation.executionMode ?? settings.executionMode,
@@ -2833,9 +2853,39 @@ export class AgentWorkflow {
     return { run, ...aggregate, ...(usageContext ? { usageContext } : {}) };
   }
 
+  private async listConversationRuns(conversationId: Conversation["id"]): Promise<AgentRun[]> {
+    if (typeof this.options.supervisor.listRunsByConversation === "function") {
+      return this.options.supervisor.listRunsByConversation(conversationId);
+    }
+    return (await this.options.supervisor.listRuns()).filter(
+      (run) => run.conversationId === conversationId,
+    );
+  }
+
+  private async resolveCanonicalRunForConversation(
+    conversationId: Conversation["id"],
+    hintRun?: AgentRun,
+  ): Promise<AgentRun | undefined> {
+    const conversation = await this.options.database.conversations.get(conversationId);
+    const pointerRunId = conversation?.currentRunId;
+    if (pointerRunId) {
+      const pointerRun =
+        hintRun?.id === pointerRunId ? hintRun : await this.options.supervisor.getRun(pointerRunId);
+      if (pointerRun && pointerRun.conversationId === conversationId) {
+        if (!hintRun || shouldPreferConversationRun(pointerRun, hintRun)) {
+          return pointerRun;
+        }
+        return hintRun;
+      }
+    }
+    const conversationRuns = await this.listConversationRuns(conversationId);
+    return pickCanonicalConversationRun(conversationRuns, conversationId) ?? hintRun;
+  }
+
   /**
    * Resolves a potentially stale `runId` (for example from tab storage or a previous
    * interrupt/continue cycle) to the conversation's canonical latest run snapshot.
+   * Uses `Conversation.currentRunId` for O(1) resolution when available.
    */
   async getCanonicalSnapshot(
     runId: AgentRun["id"],
@@ -2843,8 +2893,8 @@ export class AgentWorkflow {
   ): Promise<AgentSessionSnapshot | undefined> {
     const run = await this.options.supervisor.getRun(runId);
     if (!run) return undefined;
-    const allRuns = await this.options.supervisor.listRuns();
-    const canonical = pickCanonicalConversationRun(allRuns, run.conversationId) ?? run;
+    const canonical =
+      (await this.resolveCanonicalRunForConversation(run.conversationId, run)) ?? run;
     if (canonical.id !== run.id && shouldPreferConversationRun(canonical, run)) {
       const upgraded = await this.getSnapshot(canonical.id, includeUsageContext);
       if (upgraded) return upgraded;
@@ -2887,7 +2937,8 @@ export class AgentWorkflow {
       this.options.tools,
       runtime,
       this.now(),
-      Boolean(latestRun?.target?.documentId),
+      latestRun?.contextScope !== "unbound" &&
+        Boolean(latestRun?.target?.documentId || latestRun?.target?.url),
     );
     const projected = projectModelContext(preparedContext.messages, {
       contextWindow,
@@ -3907,11 +3958,15 @@ export class AgentWorkflow {
 
   async recover(): Promise<void> {
     await this.queue.recoverClaims();
-    const runs = await this.options.supervisor.listRuns();
+    const canonicalRuns = [
+      ...selectCanonicalRunsByConversation(await this.options.supervisor.listRuns()).values(),
+    ];
     await Promise.all(
-      runs.filter((run) => !terminalStatuses.has(run.status)).map((run) => this.recoverRun(run.id)),
+      canonicalRuns
+        .filter((run) => !terminalStatuses.has(run.status))
+        .map((run) => this.recoverRun(run.id)),
     );
-    for (const run of runs
+    for (const run of canonicalRuns
       .filter((candidate) => terminalStatuses.has(candidate.status))
       .sort((left, right) => left.updatedAt - right.updatedAt)) {
       await this.runRequestedCompaction(run.id);
@@ -4113,9 +4168,9 @@ export class AgentWorkflow {
       // the same conversation (for example when the UI still held a superseded runId after an
       // interrupt/continue cycle). If so, stop that canonical run instead of silently no-oping.
       if (terminalStatuses.has(snapshot.run.status)) {
-        const canonical = pickCanonicalConversationRun(
-          await this.options.supervisor.listRuns(),
+        const canonical = await this.resolveCanonicalRunForConversation(
           snapshot.conversation.id,
+          snapshot.run,
         );
         if (canonical && canonical.id !== runId && !terminalStatuses.has(canonical.status)) {
           await this.stop(canonical.id, request);
@@ -4353,6 +4408,7 @@ export class AgentWorkflow {
     target: PageTarget | undefined,
     now: number,
     source: AgentRun["source"] = "user",
+    runId?: AgentRun["id"],
   ): Promise<AgentRun> {
     const settings = AgentBehaviorSettingsSchema.parse({
       ...defaultAgentSettings,
@@ -4360,7 +4416,7 @@ export class AgentWorkflow {
     });
     return this.options.supervisor.createRun(
       AgentRunSchema.parse({
-        id: RunIdSchema.parse(createId("run")),
+        id: runId ?? RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
         mode: settings.executionMode,

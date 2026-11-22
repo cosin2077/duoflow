@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const SkillNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+const SkillNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const SkillScopeSchema = z.enum(["global", "site"]);
 const SkillStepActionSchema = z.enum([
   "click",
@@ -28,7 +28,7 @@ const SkillStepTargetSchema = z
 export const SkillGuideStepSchema = z
   .object({
     action: SkillStepActionSchema,
-    instruction: z.string().max(500).optional(),
+    instruction: z.string().max(2_000).optional(),
     target: SkillStepTargetSchema.optional(),
     parameter: z
       .string()
@@ -45,6 +45,7 @@ export const SkillGuideSchema = z
     schemaVersion: z.literal(1),
     name: SkillNameSchema,
     description: z.string().trim().min(1).max(2_000),
+    content: z.string().trim().min(1).max(50_000).optional(),
     scope: SkillScopeSchema,
     site: z.string().min(1).max(500).optional(),
     status: z.enum(["draft", "published"]),
@@ -53,7 +54,7 @@ export const SkillGuideSchema = z
     parameters: z.record(z.string(), z.unknown()),
     preconditions: z.array(z.string().max(500)).max(20),
     successCriteria: z.array(z.string().max(500)).max(20),
-    steps: z.array(SkillGuideStepSchema).min(1).max(80),
+    steps: z.array(SkillGuideStepSchema).max(80),
     sourceKind: z.enum(["session", "page", "demo", "manual"]),
     sourceConvId: z.string().max(200).optional(),
     validation: z
@@ -79,6 +80,13 @@ export const SkillGuideSchema = z
   })
   .strict()
   .superRefine((guide, context) => {
+    if (guide.steps.length === 0 && !guide.content) {
+      context.addIssue({
+        code: "custom",
+        path: ["steps"],
+        message: "技能指南必须提供 content（Markdown 指南正文）或至少 1 条 steps",
+      });
+    }
     if (guide.scope === "site" && guide.site === undefined) {
       context.addIssue({ code: "custom", path: ["site"], message: "Site guide requires a site" });
     }
@@ -401,6 +409,7 @@ function sanitizeChecklist(value: unknown, label: string): string[] {
 export function sanitizeSkillGuideDraft(input: {
   name: string;
   description: string;
+  content?: string | undefined;
   steps: unknown[];
   preconditions?: unknown;
   successCriteria?: unknown;
@@ -412,7 +421,9 @@ export function sanitizeSkillGuideDraft(input: {
   warnings: string[];
 } {
   if (!Array.isArray(input.steps)) throw new Error("steps 必须是数组");
-  if (!input.steps.length || input.steps.length > 80) throw new Error("指南需包含 1-80 步");
+  const hasContent = typeof input.content === "string" && input.content.trim().length > 0;
+  if ((!input.steps.length && !hasContent) || input.steps.length > 80)
+    throw new Error("指南需提供 content（Markdown 指南正文）或包含 1-80 步 steps");
   const warnings: string[] = [];
   const steps: SkillGuideStep[] = [];
   const properties: Record<string, unknown> = {};
@@ -460,9 +471,14 @@ export function sanitizeSkillGuideDraft(input: {
       warnings.push("已移除页面临时引用，相关步骤需要重新定位");
     }
 
-    const instruction = sanitizeSkillGuideText(
-      source.instruction ?? source.description ?? source.text ?? source.title,
-    );
+    const rawInstruction =
+      source.instruction ??
+      source.description ??
+      source.text ??
+      (typeof source.title === "string" && typeof source.content === "string"
+        ? `${source.title}：${source.content}`
+        : (source.content ?? source.title));
+    const instruction = sanitizeSkillGuideText(rawInstruction, 2_000);
     const step: SkillGuideStep = {
       action: parsedAction.data,
       ...(instruction ? { instruction } : {}),
@@ -569,6 +585,7 @@ export function renderSkillGuide(guide: SkillGuide, input: Record<string, unknow
     name: guide.name,
     version: guide.version,
     description: guide.description,
+    ...(guide.content ? { content: guide.content } : {}),
     preconditions: guide.preconditions,
     steps,
     successCriteria: guide.successCriteria,

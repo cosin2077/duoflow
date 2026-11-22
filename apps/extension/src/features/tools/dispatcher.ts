@@ -787,6 +787,25 @@ export class ToolDispatcher {
       if (typed.success) return { ok: false, error: typed.data };
       if (error instanceof Error && error.name === "ToolValidationError")
         return { ok: false, error: toolValidationFailure(error) };
+      if (
+        error instanceof Error &&
+        error.name === "ZodError" &&
+        Array.isArray((error as unknown as { issues?: unknown }).issues)
+      ) {
+        const issues = (
+          error as unknown as { issues: Array<{ path?: unknown[]; message?: string }> }
+        ).issues
+          .slice(0, 6)
+          .map((issue) => {
+            const path =
+              Array.isArray(issue.path) && issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+            return `${path}${issue.message ?? "参数格式不正确"}`;
+          });
+        return {
+          ok: false,
+          error: domainError("INVALID_MESSAGE", `工具参数校验失败：${issues.join("；")}`, false),
+        };
+      }
       return { ok: false, error: domainError("INTERNAL", "The tool execution failed", true) };
     } finally {
       clearTimeout(timer);

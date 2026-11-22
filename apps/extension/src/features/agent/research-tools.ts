@@ -998,7 +998,7 @@ export function registerResearchTools(
     .register(
       defineTool(
         "fetch_url",
-        "浏览器直抓不允许重定向的公网 IP HTTP(S) 文本；域名请使用 Companion 或 Server 抓取",
+        "仅用于浏览器直抓公网 IP 地址的 HTTP(S) 文本（不支持域名，抓取普通网站/GitHub/文档请优先使用 web_extract）",
         objectParameters(
           {
             url: { type: "string" },
