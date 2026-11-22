@@ -13,10 +13,14 @@ export type OptionsSettingsCategory = {
 export type OptionsSummaryRow = {
   label: string;
   value: ReactNode;
-  /** accent = 品牌色强调文字；neutral 使用正文色。 */
-  tone?: "accent" | "neutral";
+  /** accent = 品牌色强调；success/warning = 状态色；muted = 弱化提示；neutral = 正文色。 */
+  tone?: "accent" | "neutral" | "success" | "warning" | "muted";
   /** 等宽 + tabular-nums，用于模型 id、计数等。 */
   mono?: boolean;
+  /** 悬停完整提示，适合较长模型名。 */
+  title?: string | undefined;
+  /** 点击摘要行跳转对应配置分组。 */
+  onClick?: (() => void) | undefined;
 };
 
 const NAV_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"] as const;
@@ -100,18 +104,35 @@ export function OptionsSettingsLayout(props: {
                 <section className="wa-opt-summary" aria-label="当前激活配置摘要">
                   <h2 className="wa-opt-summary-title">当前激活配置摘要</h2>
                   <dl className="wa-opt-summary-list">
-                    {summary.map((row) => (
-                      <div key={row.label} className="wa-opt-summary-row">
-                        <dt className="wa-opt-summary-label">{row.label}</dt>
-                        <dd
-                          className="wa-opt-summary-value"
-                          data-tone={row.tone ?? "neutral"}
-                          data-mono={row.mono === true ? "true" : undefined}
+                    {summary.map((row) => {
+                      const content = (
+                        <>
+                          <dt className="wa-opt-summary-label">{row.label}</dt>
+                          <dd
+                            className="wa-opt-summary-value"
+                            data-tone={row.tone ?? "neutral"}
+                            data-mono={row.mono === true ? "true" : undefined}
+                            title={row.title}
+                          >
+                            {row.value}
+                          </dd>
+                        </>
+                      );
+                      return row.onClick ? (
+                        <button
+                          key={row.label}
+                          type="button"
+                          className="wa-opt-summary-row is-interactive"
+                          onClick={row.onClick}
                         >
-                          {row.value}
-                        </dd>
-                      </div>
-                    ))}
+                          {content}
+                        </button>
+                      ) : (
+                        <div key={row.label} className="wa-opt-summary-row">
+                          {content}
+                        </div>
+                      );
+                    })}
                   </dl>
                 </section>
               ) : null}
