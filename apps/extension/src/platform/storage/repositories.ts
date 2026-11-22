@@ -55,6 +55,14 @@ export class RunRepository {
     const stored = await this.database.runs.orderBy("updatedAt").reverse().toArray();
     return stored.map((run) => AgentRunSchema.parse(run));
   }
+
+  async listByConversation(conversationId: ConversationId): Promise<AgentRun[]> {
+    const stored = await this.database.runs
+      .where("conversationId")
+      .equals(conversationId)
+      .toArray();
+    return stored.map((run) => AgentRunSchema.parse(run));
+  }
 }
 
 export interface ConversationAggregate {

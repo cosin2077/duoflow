@@ -89,6 +89,10 @@ export class RunService {
     return this.repository.list();
   }
 
+  listRunsByConversation(conversationId: ConversationId): Promise<AgentRun[]> {
+    return this.repository.listByConversation(conversationId);
+  }
+
   deleteDraft(id: RunId): Promise<void> {
     return this.lease.run(id, async () => {
       const current = await this.repository.get(id);

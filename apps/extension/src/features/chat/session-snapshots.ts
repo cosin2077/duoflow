@@ -1,21 +1,21 @@
 import type { AgentSessionSnapshot } from "@web-assist/contracts";
+import { shouldPreferConversationRun } from "../agent/canonical-run";
 
 /**
  * Revisions are monotonic per conversation, and per run inside a conversation. A receipt read
  * before a newer snapshot was committed must not replace it, otherwise streaming text runs
- * backwards.
+ * backwards. When two snapshots share the same conversation revision but point to different runs
+ * (for example after an interrupt/continue cycle), canonical run precedence decides.
  */
 export function isOlderSnapshot(
   current: AgentSessionSnapshot | undefined,
   next: AgentSessionSnapshot,
 ): boolean {
-  return (
-    current?.conversation.id === next.conversation.id &&
-    (current.conversation.revision > next.conversation.revision ||
-      (current.conversation.revision === next.conversation.revision &&
-        current.run.id === next.run.id &&
-        current.run.revision > next.run.revision))
-  );
+  if (current?.conversation.id !== next.conversation.id) return false;
+  if (current.conversation.revision > next.conversation.revision) return true;
+  if (current.conversation.revision < next.conversation.revision) return false;
+  if (current.run.id === next.run.id) return current.run.revision > next.run.revision;
+  return !shouldPreferConversationRun(next.run, current.run);
 }
 
 /**

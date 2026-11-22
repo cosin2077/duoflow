@@ -480,8 +480,8 @@ export class WebAssistDatabase extends Dexie {
     // Beta has no released database. Declare only the current store map.
     // Dexie diffs this against an already-open profile and adds missing tables;
     // historical upgrade callbacks are not replayed.
-    this.version(28).stores({
-      runs: "id,status,updatedAt",
+    this.version(29).stores({
+      runs: "id,conversationId,status,updatedAt",
       runEvents: "id,runId,[runId+sequence],createdAt",
       conversations: "id,updatedAt",
       messages: "id,conversationId,createdAt",

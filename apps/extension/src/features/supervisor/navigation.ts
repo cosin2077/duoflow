@@ -1,5 +1,6 @@
 import { RunTransitionError } from "@web-assist/agent-core";
 import { type AgentRun, AgentRunSchema, type RunId } from "@web-assist/contracts";
+import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 
 import {
   type DocumentBinding,
@@ -198,7 +199,9 @@ export class NavigationService {
       "paused",
       "uncertain",
     ]);
-    const runs = (await this.supervisor.listRuns()).filter(
+    const runs = [
+      ...selectCanonicalRunsByConversation(await this.supervisor.listRuns()).values(),
+    ].filter(
       (run) =>
         statuses.has(run.status) &&
         run.target?.tabId === binding.tabId &&
@@ -248,7 +251,9 @@ export class NavigationService {
   }
 
   async rebindWaitingDocument(binding: DocumentBinding): Promise<AgentRun[]> {
-    const runs = (await this.supervisor.listRuns()).filter(
+    const runs = [
+      ...selectCanonicalRunsByConversation(await this.supervisor.listRuns()).values(),
+    ].filter(
       (run) =>
         run.status === "waiting_document" &&
         run.target?.tabId === binding.tabId &&
