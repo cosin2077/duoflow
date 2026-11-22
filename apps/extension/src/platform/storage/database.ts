@@ -533,5 +533,27 @@ export class WebAssistDatabase extends Dexie {
       pendingDownloads: "id,createdAt,downloadId",
       reflectionLogs: "id,createdAt",
     });
+    // Yield immediately when another extension context initiates a schema upgrade so
+    // secondary pages (Options / Side Panel / Offscreen) never deadlock IndexedDB versionchange.
+    this.on("versionchange", () => {
+      this.close();
+      return false;
+    });
+  }
+}
+
+/**
+ * Runs a short-lived IndexedDB read/write against a temporary connection and guarantees
+ * `close()` in `finally` so UI helpers do not leak open IndexedDB handles.
+ */
+export async function withTransientDatabase<T>(
+  work: (database: WebAssistDatabase) => Promise<T>,
+  name?: string,
+): Promise<T> {
+  const database = new WebAssistDatabase(name);
+  try {
+    return await work(database);
+  } finally {
+    database.close();
   }
 }

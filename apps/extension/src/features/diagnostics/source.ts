@@ -1,4 +1,4 @@
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { type WebAssistDatabase, withTransientDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createDiagnosticExport, type DiagnosticInput } from "./export";
 
@@ -42,22 +42,24 @@ export function createDiagnosticSource(
 }
 
 export function createChromeDiagnosticSource(
-  database = new WebAssistDatabase(),
+  database?: WebAssistDatabase,
   settings = new SettingsStore(),
 ): DiagnosticSource {
+  const readCounts = async (db: WebAssistDatabase) => {
+    const [runs, runEvents, conversations, messages, toolCalls, artifacts] = await Promise.all([
+      db.runs.count(),
+      db.runEvents.count(),
+      db.conversations.count(),
+      db.messages.count(),
+      db.toolCalls.count(),
+      db.artifacts.count(),
+    ]);
+    return { counts: { runs, runEvents, conversations, messages, toolCalls, artifacts } };
+  };
   return createDiagnosticSource({
     loadSettings: () => settings.getSnapshot(),
-    async loadRuntime() {
-      const [runs, runEvents, conversations, messages, toolCalls, artifacts] = await Promise.all([
-        database.runs.count(),
-        database.runEvents.count(),
-        database.conversations.count(),
-        database.messages.count(),
-        database.toolCalls.count(),
-        database.artifacts.count(),
-      ]);
-      return { counts: { runs, runEvents, conversations, messages, toolCalls, artifacts } };
-    },
+    loadRuntime: () =>
+      database ? readCounts(database) : withTransientDatabase((db) => readCounts(db)),
     getExtensionVersion: () => chrome.runtime.getManifest().version,
     async getPlatform() {
       const platform = await chrome.runtime.getPlatformInfo();
