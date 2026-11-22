@@ -2068,67 +2068,52 @@ describe("SidePanelChat on extension pages", () => {
 });
 
 describe("SidePanelChat P1 agent-centric flows", () => {
-  it("detaches and re-attaches the current page context before sending", async () => {
-    const user = userEvent.setup();
-    const start = vi.fn<AgentSource["start"]>(
-      async (promptText, _runId, _a, _env, convId, binding) => {
-        if (!binding) {
-          const id = convId ?? createId("conversation");
-          const msg = CanonicalMessageSchema.parse({
-            id: createId("message"),
-            conversationId: id,
-            role: "user",
-            content: promptText,
-            createdAt: 1,
-            updatedAt: 1,
-          });
-          return {
-            run: AgentRunSchema.parse({
-              id: createId("run"),
-              sessionId: createId("session"),
-              conversationId: id,
-              mode: "guarded",
-              status: "completed",
-              contextScope: "unbound",
-              revision: 1,
-              eventSequence: 1,
-              createdAt: 1,
-              updatedAt: 1,
-            }),
-            conversation: ConversationSchema.parse({
-              id,
-              title: promptText,
-              messageIds: [msg.id],
-              createdAt: 1,
-              updatedAt: 1,
-              revision: 1,
-            }),
-            messages: [msg],
-          } as AgentSessionSnapshot;
-        }
-        return snapshot(1, "completed", [promptText], convId);
+  it("shows running task tab alongside live browsed tab without manual attach/detach and clears task pill on completion", async () => {
+    const running = snapshot(1, "running", ["开始任务"]);
+    const completed = {
+      ...running,
+      run: { ...running.run, status: "completed" as const },
+    };
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const tabSource = tabs({ id: 1, title: "任务原页", url: "https://task.example.test/" });
+    const agent = source({
+      current: async () => running,
+      get: async () => completed,
+      subscribe(listener) {
+        update = listener;
+        return () => undefined;
       },
+    });
+
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabSource} />);
+    const taskChip = await screen.findByRole("button", {
+      name: "回到该页",
+      description: /任务页面：任务原页/u,
+    });
+    expect(taskChip).toHaveClass("wa-target-chip", "is-task-pill", "is-running");
+    expect(taskChip.querySelector(".wa-target-run-indicator.is-spinning")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "取消附带当前页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新附带当前页" })).toBeNull();
+
+    act(() =>
+      tabSource.emit({ id: 2, title: "最新浏览页", url: "https://live.example.test/" }),
     );
+    const liveChip = await screen.findByRole("button", { name: "当前浏览页面" });
+    expect(liveChip).toHaveTextContent("当前页面 · 最新浏览页");
+    expect(
+      screen.getByRole("button", { name: "回到该页", description: /任务页面：任务原页/u }),
+    ).toBeVisible();
 
-    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
-    const detachButton = await screen.findByRole("button", { name: "取消附带当前页" });
-    expect(detachButton).toHaveClass("wa-target-attach-toggle", "is-detach");
-    expect(detachButton).not.toHaveClass("wa-target-chip");
-    await user.click(detachButton);
-    const reattachButton = await screen.findByRole("button", { name: "重新附带当前页" });
-    expect(reattachButton).toBeVisible();
-    expect(reattachButton).toHaveClass("wa-target-attach-toggle", "is-attach");
-    expect(reattachButton).not.toHaveClass("wa-target-chip");
-
-    const input = screen.getByRole("combobox", { name: "给 Agent 的指令" });
-    await user.type(input, "纯对话提问{Enter}");
-    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
-    expect(start.mock.calls[0]?.[5]).toBeUndefined();
-
-    await user.click(screen.getByRole("button", { name: "重新附带当前页" }));
-    await user.type(input, "结合当前页继续{Enter}");
-    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
-    expect(start.mock.calls[1]?.[5]).toEqual({ url: "https://example.test/" });
+    act(() => update(completed.run));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull(),
+    );
+    const idleChip = await screen.findByRole("button", {
+      name: "回到该页",
+      description: /当前页面：最新浏览页/u,
+    });
+    expect(idleChip).not.toHaveClass("is-task-pill");
+    expect(idleChip.querySelector(".wa-target-run-indicator")).toBeNull();
   });
 
   it("appends compose_context reference chips without overwriting draft text, focuses input, and sends structured references", async () => {

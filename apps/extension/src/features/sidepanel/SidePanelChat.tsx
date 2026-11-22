@@ -11,7 +11,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@web-assist/contracts";
-import { CircleAlert, Globe, Link2, X } from "lucide-react";
+import { CircleAlert, Globe } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -1523,6 +1523,13 @@ export function SidePanelChat({
   const taskPage = lockedUnboundTask
     ? undefined
     : (startingTarget ?? (isTargetLocked(session) ? tab : undefined));
+  const hasLockedTask = Boolean(taskPage || lockedUnboundTask);
+  const isTaskSpinning =
+    hasLockedTask &&
+    (startingRef.current ||
+      Boolean(startingTarget) ||
+      startingUnbound ||
+      (session?.run.status !== "paused" && isTargetLocked(session)));
   const displayedPage = taskPage ?? browsedTab;
   const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId);
   const displayedPageUnavailable = displayedExtensionPage
@@ -1544,6 +1551,15 @@ export function SidePanelChat({
       : pureChatIdle
         ? "纯对话"
         : "当前页面";
+  const showSeparateLiveTab = Boolean(
+    hasLockedTask && browsedTab && (!taskPage || browsedTab.id !== taskPage.id),
+  );
+  const liveBrowsedExtensionPage = extensionPageLabel(browsedTab?.url, ownExtensionId);
+  const liveBrowsedUnavailable = liveBrowsedExtensionPage
+    ? `${liveBrowsedExtensionPage}不支持页面读取与操作。`
+    : unavailablePageHint(browsedTab?.url);
+  const liveBrowsedLabel =
+    liveBrowsedExtensionPage ?? (browsedTab ? pageLabel(browsedTab) : "当前页面");
 
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label="侧边栏对话">
@@ -1580,12 +1596,10 @@ export function SidePanelChat({
         onToastReady={captureToastPush}
         targetChip={
           <>
-            <div
-              className={`wa-target-pill${!attachCurrentPage && !taskPage && !lockedUnboundTask ? " is-detached" : ""}`}
-            >
+            <div className="wa-target-chips-row">
               <button
                 type="button"
-                className="wa-target-chip"
+                className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}
                 aria-label="回到该页"
                 aria-describedby={targetDescriptionId}
                 title={displayedPage?.url}
@@ -1595,6 +1609,12 @@ export function SidePanelChat({
                 <span id={targetDescriptionId} className="wa-sr-only">
                   {pageLabelPrefix}：{displayedPageLabel}
                 </span>
+                {hasLockedTask ? (
+                  <span
+                    className={`wa-target-run-indicator${isTaskSpinning ? " is-spinning" : ""}`}
+                    aria-hidden="true"
+                  />
+                ) : null}
                 {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
                   <TargetFavicon
                     key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
@@ -1617,26 +1637,34 @@ export function SidePanelChat({
                   </span>
                 ) : null}
               </button>
-              {!taskPage && !lockedUnboundTask && displayedPage?.url && !displayedPageUnavailable ? (
+              {showSeparateLiveTab && browsedTab ? (
                 <button
                   type="button"
-                  className={`wa-target-attach-toggle ${attachCurrentPage ? "is-detach" : "is-attach"}`}
-                  aria-label={attachCurrentPage ? "取消附带当前页" : "重新附带当前页"}
-                  title={attachCurrentPage ? "切换为纯对话（不读取当前页）" : "附带当前页上下文"}
+                  className="wa-target-chip is-live-pill"
+                  aria-label="当前浏览页面"
+                  title={browsedTab.url}
                   disabled={editorStatus.current.busy}
-                  onClick={() => {
-                    attachCurrentPageManualRef.current = true;
-                    setAttachCurrentPage((current) => !current);
-                  }}
+                  onClick={() => focusPage(browsedTab)}
                 >
-                  {attachCurrentPage ? (
-                    <X aria-hidden="true" size={13} strokeWidth={1.8} />
-                  ) : (
-                    <>
-                      <Link2 aria-hidden="true" size={12} />
-                      <span>附带当前页</span>
-                    </>
-                  )}
+                  {browsedTab.url ? (
+                    <TargetFavicon
+                      key={`live:${browsedTab.id}:${browsedTab.url}:${browsedTab.favIconUrl ?? ""}`}
+                      tab={browsedTab}
+                    />
+                  ) : null}
+                  <span className="wa-target-label">
+                    <span className="wa-target-context">当前页面 · </span>
+                    {liveBrowsedLabel}
+                  </span>
+                  {liveBrowsedUnavailable ? (
+                    <span
+                      role="img"
+                      aria-label={liveBrowsedUnavailable}
+                      title={liveBrowsedUnavailable}
+                    >
+                      <CircleAlert aria-hidden="true" size={12} />
+                    </span>
+                  ) : null}
                 </button>
               ) : null}
             </div>
