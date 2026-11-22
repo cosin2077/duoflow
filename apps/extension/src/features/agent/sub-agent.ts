@@ -298,7 +298,9 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     if (archived) {
       for (const message of messages) {
         if (message.role === "assistant" && message.status === "streaming") {
-          upsertMessage(messages, { ...message, status: "aborted", updatedAt: now });
+          const callIds = message.toolCalls?.map(({ id }) => id) ?? [];
+          const toolCallIds = [...new Set([...message.toolCallIds, ...callIds])];
+          upsertMessage(messages, { ...message, toolCallIds, status: "aborted", updatedAt: now });
           break;
         }
       }

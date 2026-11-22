@@ -83,6 +83,7 @@ const INTENTIONAL: Record<string, string> = {
   siteMemoryRaw: "扩展按站点保存（extensions.siteMemory），经 siteData 迁移",
   siteToolsRaw: "扩展按站点保存（extensions.siteToolsRaw），经 siteData 迁移",
   siteCustomSystemPrompt: "扩展按站点保存（extensions.sitePrompts），经 siteData 迁移",
+  shortcutKey: "扩展默认快捷键调整为 x（避免常见页面/系统快捷键冲突）",
 };
 // Userscript-only UI/runtime state or secrets that the portable payload never carries.
 const NOT_PORTABLE = new Set([

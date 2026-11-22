@@ -102,15 +102,19 @@ it("shows the goal, first twenty characters, current page title, and final fallb
   expect(within(list).getByText("未命名任务")).toBeVisible();
 });
 
-it("prefers a task goal or first instruction over an automatic title while preserving manual names", () => {
+it("preserves explicit manual and auto titles while falling back to goal or first instruction", () => {
   const withGoal = task(1, "最初的指令", "任务目标");
-  withGoal.conversation.title = "自动标题";
-  withGoal.conversation.titleSource = "auto";
+  withGoal.conversation.title = "默认标题";
+  withGoal.conversation.titleSource = "default";
   expect(snapshotTaskTitle(withGoal)).toBe("任务目标");
 
+  withGoal.conversation.title = "自动标题";
+  withGoal.conversation.titleSource = "auto";
+  expect(snapshotTaskTitle(withGoal)).toBe("自动标题");
+
   const withInstruction = task(2, "第一条用户指令");
-  withInstruction.conversation.title = "自动标题";
-  withInstruction.conversation.titleSource = "auto";
+  withInstruction.conversation.title = "默认标题";
+  withInstruction.conversation.titleSource = "default";
   expect(snapshotTaskTitle(withInstruction)).toBe("第一条用户指令");
 
   withGoal.conversation.title = "用户手动名称";

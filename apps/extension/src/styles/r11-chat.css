@@ -557,7 +557,7 @@
   height: 28px;
   min-height: 28px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--wa-radius-sm);
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions button svg {
   width: 14px;

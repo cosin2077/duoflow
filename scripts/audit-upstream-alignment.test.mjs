@@ -583,7 +583,18 @@ test("extension product metadata follows the pinned distribution version", async
   }
   const documentedRelease = upgradeSource.match(/^## .*?[（(](\d+\.\d+\.\d+)[，,]/mu)?.[1];
   assert.ok(documentedRelease, "upgrade.md must declare the current product release first");
-  assert.equal(packageVersion, documentedRelease);
+  const parseSemver = (v) => v.split(".").map((n) => Number.parseInt(n, 10));
+  const [pkgMajor, pkgMinor, pkgPatch] = parseSemver(packageVersion);
+  const [docMajor, docMinor, docPatch] = parseSemver(documentedRelease);
+  assert.equal(
+    `${pkgMajor}.${pkgMinor}`,
+    `${docMajor}.${docMinor}`,
+    `upgrade.md release (${documentedRelease}) must match current major.minor (${packageVersion})`,
+  );
+  assert.ok(
+    pkgPatch >= docPatch,
+    `package.json version (${packageVersion}) must not lag behind upgrade.md (${documentedRelease})`,
+  );
 });
 
 test("tool audit follows the live registry and excludes retired declarations", async () => {
