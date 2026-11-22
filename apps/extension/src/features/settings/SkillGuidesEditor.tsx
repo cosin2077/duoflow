@@ -121,7 +121,8 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
         </div>
       ) : null}
       <div className="wa-extension-grid">
-        {(["global", "site"] as const).map((scope) => {
+        {(sidepanel || site ? (["global", "site"] as const) : (["global"] as const)).map(
+          (scope) => {
           const summaries = parseSkillSummaries(drafts[scope]);
           return (
             <div key={scope}>
