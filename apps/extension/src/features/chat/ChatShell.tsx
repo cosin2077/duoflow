@@ -347,12 +347,14 @@ function FollowCard({
   const title = lost
     ? `与${otherSurface}的连接已断开`
     : busy
-      ? "正在接管输入…"
+      ? (notice ?? "正在接管输入…")
       : `正在${otherSurface}中输入`;
   const description = lost
     ? "草稿已保留在本地；重新连接后可以继续。"
-    : (notice ??
-      (busy ? "正在等待草稿保存和另一界面确认。" : "草稿会自动同步；回复与进度在这里实时显示。"));
+    : busy && notice
+      ? "正在读取会话记录，请稍候。"
+      : (notice ??
+        (busy ? "正在等待草稿保存和另一界面确认。" : "草稿会自动同步；回复与进度在这里实时显示。"));
   const actionLabel = lost ? "重新连接" : continueLabel;
   const action = lost ? onReconnect : onContinue;
   return (
