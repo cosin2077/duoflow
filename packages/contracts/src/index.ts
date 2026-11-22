@@ -1,3 +1,4 @@
+export * from "./agent-rpc";
 export * from "./agent-status";
 export * from "./agent-storage";
 export * from "./annotation-v3";

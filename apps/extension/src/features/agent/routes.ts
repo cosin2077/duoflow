@@ -1,20 +1,35 @@
 import {
-  AgentEnvironmentContextSchema,
+  AgentRpcApprovalViewParamsSchema,
+  AgentRpcAutoSteeringPromptParamsSchema,
+  AgentRpcCompactParamsSchema,
+  AgentRpcEmptyParamsSchema,
+  AgentRpcMessageActionParamsSchema,
+  AgentRpcMessageCollapsedParamsSchema,
+  AgentRpcQueueAddParamsSchema,
+  AgentRpcQueueItemParamsSchema,
+  AgentRpcQueueReorderParamsSchema,
+  AgentRpcQueueUpdateParamsSchema,
+  AgentRpcRenameParamsSchema,
+  AgentRpcResolveApprovalParamsSchema,
+  AgentRpcResolveRecoveryParamsSchema,
+  AgentRpcRestartParamsSchema,
+  AgentRpcRunParamsSchema,
+  AgentRpcStartParamsSchema,
+  AgentRpcSteerParamsSchema,
   type AgentRun,
   type AgentSessionSnapshot,
+  AgentTaskTitleEntrySchema,
   type ArtifactId,
-  ArtifactIdSchema,
   ConversationIdSchema,
   DomainErrorSchema,
   domainError,
   MessageIdSchema,
-  QueuedInstructionIdSchema,
+  type QueuedInstructionIdSchema,
   type RpcRequest,
   RpcRequestSchema,
   type RpcResponse,
   RunIdSchema,
   RunModeSchema,
-  ToolCallIdSchema,
   type UserInputCommand,
   UserInputCommandSchema,
 } from "@web-assist/contracts";
@@ -236,101 +251,23 @@ export interface AgentMessageHandlerOptions {
   resolveTargetTab?: (tabId: number) => Promise<{ url?: string | undefined } | undefined>;
 }
 
-const EmptySchema = z.object({}).strict();
-const StartSchema = z
-  .object({
-    prompt: z.string().trim().min(1).max(100_000),
-    runId: RunIdSchema.optional(),
-    conversationId: ConversationIdSchema.optional(),
-    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
-    environment: AgentEnvironmentContextSchema.optional(),
-    researchMode: z.boolean().optional(),
-    pageBinding: z
-      .object({ url: z.string().url(), previousTabId: z.number().int().nonnegative().optional() })
-      .strict()
-      .optional(),
-  })
-  .strict();
-const RunSchema = z.object({ runId: RunIdSchema }).strict();
-const CompactSchema = z
-  .object({ runId: RunIdSchema, mode: z.enum(["normal", "super"]).default("normal") })
-  .strict();
-const RenameSchema = z
-  .object({ runId: RunIdSchema, title: z.string().trim().min(1).max(200) })
-  .strict();
-const AutoSteeringPromptSchema = z
-  .object({ runId: RunIdSchema, prompt: z.string().trim().max(4_000).optional() })
-  .strict();
-const MessageActionSchema = z.object({ runId: RunIdSchema, messageId: MessageIdSchema }).strict();
-const MessageCollapsedSchema = MessageActionSchema.extend({ collapsed: z.boolean() }).strict();
-const RestartSchema = z.discriminatedUnion("action", [
-  z
-    .object({
-      runId: RunIdSchema,
-      messageId: MessageIdSchema,
-      action: z.literal("edit"),
-      prompt: z.string().trim().min(1).max(100_000),
-    })
-    .strict(),
-  z
-    .object({
-      runId: RunIdSchema,
-      messageId: MessageIdSchema,
-      action: z.literal("regenerate"),
-    })
-    .strict(),
-]);
-const SteerSchema = z
-  .object({
-    runId: RunIdSchema,
-    message: z.string().trim().min(1).max(100_000),
-    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
-  })
-  .strict();
-const QueueInstructionSchema = z
-  .object({
-    runId: RunIdSchema,
-    content: z.string().trim().min(1).max(100_000),
-    researchMode: z.boolean().optional(),
-    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
-  })
-  .strict();
-const QueueItemSchema = z
-  .object({ runId: RunIdSchema, instructionId: QueuedInstructionIdSchema })
-  .strict();
-const QueueUpdateSchema = QueueItemSchema.extend({
-  content: z.string().trim().min(1).max(100_000),
-  researchMode: z.boolean().optional(),
-}).strict();
-const QueueReorderSchema = z
-  .object({
-    runId: RunIdSchema,
-    instructionIds: z.array(QueuedInstructionIdSchema).max(100),
-  })
-  .strict();
-const ResolveApprovalSchema = z
-  .object({
-    runId: RunIdSchema,
-    decision: z.enum(["approve", "reject"]),
-    selection: z
-      .object({
-        callId: ToolCallIdSchema,
-        conversationViewId: z.string().uuid().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-const ApprovalViewSchema = z
-  .object({
-    viewId: z.string().uuid(),
-    revision: z.number().int().nonnegative(),
-    conversationId: ConversationIdSchema.optional(),
-  })
-  .strict();
-const ResolveRecoverySchema = z
-  .object({ runId: RunIdSchema, decision: z.enum(["resume", "discard"]) })
-  .strict();
+const EmptySchema = AgentRpcEmptyParamsSchema;
+const StartSchema = AgentRpcStartParamsSchema;
+const RunSchema = AgentRpcRunParamsSchema;
+const CompactSchema = AgentRpcCompactParamsSchema;
+const RenameSchema = AgentRpcRenameParamsSchema;
+const AutoSteeringPromptSchema = AgentRpcAutoSteeringPromptParamsSchema;
+const MessageActionSchema = AgentRpcMessageActionParamsSchema;
+const MessageCollapsedSchema = AgentRpcMessageCollapsedParamsSchema;
+const RestartSchema = AgentRpcRestartParamsSchema;
+const SteerSchema = AgentRpcSteerParamsSchema;
+const QueueInstructionSchema = AgentRpcQueueAddParamsSchema;
+const QueueItemSchema = AgentRpcQueueItemParamsSchema;
+const QueueUpdateSchema = AgentRpcQueueUpdateParamsSchema;
+const QueueReorderSchema = AgentRpcQueueReorderParamsSchema;
+const ResolveApprovalSchema = AgentRpcResolveApprovalParamsSchema;
+const ApprovalViewSchema = AgentRpcApprovalViewParamsSchema;
+const ResolveRecoverySchema = AgentRpcResolveRecoveryParamsSchema;
 const FilesRunSchema = z.object({ runId: RunIdSchema }).strict();
 const FilesListSchema = z
   .object({
@@ -1064,13 +1001,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           return success(
             request,
-            z
-              .array(
-                z
-                  .object({ runId: RunIdSchema, title: z.string().min(1).max(200).optional() })
-                  .strict(),
-              )
-              .parse(await workflow.listTaskTitles()),
+            z.array(AgentTaskTitleEntrySchema).parse(await workflow.listTaskTitles()),
           );
         }
         case "agent.history.list":
