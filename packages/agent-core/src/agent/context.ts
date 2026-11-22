@@ -9,7 +9,7 @@ import {
   resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
 } from "@web-assist/contracts";
 import type { ModelRequest } from "../providers/types";
-import { stringifyPromptEnvelope, stringifyUntrustedEnvelope } from "./prompt-envelope";
+import { stringifyPromptEnvelope } from "./prompt-envelope";
 
 const PAGE_STATE_TOOLS = new Set(["page_snapshot", "get_page_text", "resolve_text"]);
 const STALE_PAGE_STATE_RESULT = "[历史页面状态已过期，如需最新状态请重新调用 page_snapshot]";
@@ -41,10 +41,14 @@ export function estimateTextTokens(value: string): number {
 }
 
 export function estimateMessageTokens(message: CanonicalMessage): number {
+  const toolCalls = message.toolCalls?.length ? JSON.stringify(message.toolCalls) : "";
+  const imageTokens = (message.modelArtifactIds?.length ?? 0) * 400;
   return (
     4 +
     estimateTextTokens(message.content) +
     estimateTextTokens(message.reasoning ?? "") +
+    estimateTextTokens(toolCalls) +
+    imageTokens +
     message.toolCallIds.length * 4
   );
 }
@@ -295,15 +299,10 @@ export function projectModelContext(
       message.role === "tool" &&
       message.toolResult !== undefined
     ) {
-      const staleResult = stringifyUntrustedEnvelope(
-        message.toolResult.outputTrust,
-        STALE_PAGE_STATE_RESULT,
-        { historical: true, tool: message.toolResult.name },
-      );
       return {
         ...message,
-        content: staleResult,
-        toolResult: { ...message.toolResult, result: staleResult },
+        content: STALE_PAGE_STATE_RESULT,
+        toolResult: { ...message.toolResult, result: STALE_PAGE_STATE_RESULT },
       };
     }
     if (message.contextSummary !== undefined) {

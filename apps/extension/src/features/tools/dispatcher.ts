@@ -353,6 +353,7 @@ export class ToolDispatcher {
         { ...executionContext(context), signal },
         checkApproval,
       );
+      void preparation.catch(() => undefined);
       const aborted = new Promise<never>((_resolve, reject) => {
         onAbort = () => reject(signal.reason);
         signal.addEventListener("abort", onAbort, { once: true });

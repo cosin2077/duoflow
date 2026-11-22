@@ -22,6 +22,7 @@ import {
   ToolCallSchema,
 } from "@web-assist/contracts";
 
+import { currentTaskCycleId } from "../../features/agent/task-usage";
 import {
   type ArtifactBlobRecord,
   ArtifactBlobRecordSchema,
@@ -455,15 +456,15 @@ export class ConversationRepository {
           const conversation = ConversationSchema.parse(storedConversation);
           const timestamp = this.now();
           const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
-          const currentTaskCycleId = storedMessages
-            .filter((message): message is CanonicalMessage => message !== undefined)
-            .filter((message) => message.role === "user")
-            .at(-1);
+          const taskCycleId =
+            currentTaskCycleId(
+              storedMessages.filter((message): message is CanonicalMessage => message !== undefined),
+            ) ?? "";
           const runtimePatch =
             typeof patchInput === "object" && patchInput !== null && !Array.isArray(patchInput)
               ? {
                   ...patchInput,
-                  taskCycleId: currentTaskCycleId?.taskCycleId ?? currentTaskCycleId?.id ?? "",
+                  taskCycleId,
                 }
               : patchInput;
           const result = applyAgentStatusNotebook(

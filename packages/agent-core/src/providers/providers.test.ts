@@ -806,7 +806,13 @@ describe("model provider adapters", () => {
       model: "test-model",
       stream: true,
       max_tokens: 4_096,
-      system: "Follow the system policy",
+      system: [
+        {
+          type: "text",
+          text: "Follow the system policy",
+          cache_control: { type: "ephemeral" },
+        },
+      ],
       messages: [
         { role: "user", content: "Inspect the page" },
         {
@@ -818,6 +824,7 @@ describe("model provider adapters", () => {
               id: "provider-call-1",
               name: "page_snapshot",
               input: { depth: 2 },
+              cache_control: { type: "ephemeral" },
             },
           ],
         },

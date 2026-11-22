@@ -191,14 +191,7 @@ export class NavigationService {
   }
 
   async rebindActiveDocument(binding: DocumentBinding): Promise<void> {
-    const statuses = new Set([
-      "created",
-      "running",
-      "waiting_model",
-      "waiting_tool",
-      "paused",
-      "uncertain",
-    ]);
+    const statuses = new Set(["created", "running", "waiting_model", "waiting_tool", "uncertain"]);
     const runs = [
       ...selectCanonicalRunsByConversation(await this.supervisor.listRuns()).values(),
     ].filter(
@@ -222,13 +215,18 @@ export class NavigationService {
         url: binding.url,
         navigationEpoch: binding.navigationEpoch,
       };
-      await this.supervisor.transitionWith(
-        run.id,
-        "document_rebound",
-        { target, source: "content-registration" },
-        (next) => AgentRunSchema.parse({ ...next, target }),
-      );
-      await this.remote?.resumeNavigation(run.id, binding);
+      try {
+        await this.supervisor.transitionWith(
+          run.id,
+          "document_rebound",
+          { target, source: "content-registration" },
+          (next) => AgentRunSchema.parse({ ...next, target }),
+        );
+        await this.remote?.resumeNavigation(run.id, binding);
+      } catch (error) {
+        if (error instanceof RunTransitionError) continue;
+        throw error;
+      }
     }
   }
 

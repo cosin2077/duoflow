@@ -430,6 +430,10 @@ export function buildAgentStatusSnapshot(
       delete snapshot.revision;
     } else if (snapshot.todo !== undefined && snapshot.todo.length > 1) {
       snapshot.todo = snapshot.todo.slice(0, -1);
+    } else if (snapshot.pageContext?.previousPage !== undefined) {
+      delete snapshot.pageContext.previousPage;
+    } else if (snapshot.pageContext?.activeTab !== undefined) {
+      delete snapshot.pageContext.activeTab;
     } else {
       break;
     }
@@ -487,37 +491,6 @@ export function formatAgentStatusForModel(
   addField("当前阶段", snapshot.phase);
   addField("阶段详情", snapshot.detail);
   addField("当前轮次", snapshot.iteration);
-  addField("排队消息数", snapshot.queue);
-  addField("工具调用数", snapshot.toolCalls);
-  addField("最近工具", snapshot.lastTool);
-  addField("最近工具状态", snapshot.lastToolStatus);
-  addField("状态版本", snapshot.revision);
-  addField("当前关注点", snapshot.focus);
-  addField("任务目标", snapshot.goal);
-  addField("完成条件", snapshot.completionCriteria);
-  addField("任务阶段", snapshot.taskPhase);
-  addField("任务状态", snapshot.taskStatus);
-  addField("验证状态", snapshot.verification);
-  addField("停止原因", snapshot.stopReason);
-  addSection("共享资料目录变化", snapshot.sharedUpdates, (item) => escapeAgentStatusXml(item));
-  addSection(
-    "工具统计",
-    Object.entries(snapshot.tools ?? {}),
-    ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
-  );
-  addSection(
-    "待办",
-    snapshot.todo,
-    (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
-  );
-  addSection("工作文件", snapshot.workingSet, (item) => escapeAgentStatusXml(workingSetLine(item)));
-  addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
-  addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));
-  addSection(
-    "计数器",
-    Object.entries(snapshot.counters ?? {}),
-    ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
-  );
   if (snapshot.pageContext) {
     const pageLines: string[] = [];
     if (snapshot.pageContext.title) {
@@ -553,15 +526,52 @@ export function formatAgentStatusForModel(
       pageLines.push(`- 上一轮任务页：${formatRef(snapshot.pageContext.previousPage)}`);
     }
     if (pageLines.length > 0) {
-      const block = [
-        '<page_context source="page" trust="untrusted">',
-        "## 当前页面",
-        ...pageLines,
-        "</page_context>",
-      ].join("\n");
-      addLine(block);
+      const openTag = '<page_context source="page" trust="untrusted">\n## 当前页面';
+      const closeTag = "</page_context>";
+      const included: string[] = [];
+      let blockLen = openTag.length + 1 + closeTag.length;
+      const available = maxChars - wrap("").length - (bodyLength === 0 ? 0 : bodyLength + 1);
+      for (const line of pageLines) {
+        if (blockLen + 1 + line.length > available) break;
+        included.push(line);
+        blockLen += 1 + line.length;
+      }
+      if (included.length > 0) {
+        addLine([openTag, ...included, closeTag].join("\n"));
+      }
     }
   }
+  addField("排队消息数", snapshot.queue);
+  addField("工具调用数", snapshot.toolCalls);
+  addField("最近工具", snapshot.lastTool);
+  addField("最近工具状态", snapshot.lastToolStatus);
+  addField("状态版本", snapshot.revision);
+  addField("当前关注点", snapshot.focus);
+  addField("任务目标", snapshot.goal);
+  addField("完成条件", snapshot.completionCriteria);
+  addField("任务阶段", snapshot.taskPhase);
+  addField("任务状态", snapshot.taskStatus);
+  addField("验证状态", snapshot.verification);
+  addField("停止原因", snapshot.stopReason);
+  addSection("共享资料目录变化", snapshot.sharedUpdates, (item) => escapeAgentStatusXml(item));
+  addSection(
+    "工具统计",
+    Object.entries(snapshot.tools ?? {}),
+    ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
+  );
+  addSection(
+    "待办",
+    snapshot.todo,
+    (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
+  );
+  addSection("工作文件", snapshot.workingSet, (item) => escapeAgentStatusXml(workingSetLine(item)));
+  addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
+  addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));
+  addSection(
+    "计数器",
+    Object.entries(snapshot.counters ?? {}),
+    ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
+  );
   return wrap(lines.join("\n"));
 }
 
