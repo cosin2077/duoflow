@@ -1350,18 +1350,22 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             return success(request, current);
           }
+          const canonicalSnapshot = workflow.getCanonicalSnapshot
+            ? await workflow.getCanonicalSnapshot(runId)
+            : snapshot;
+          const targetRunId = canonicalSnapshot?.run.id ?? runId;
           if (request.method === "agent.compact") {
             const { mode } = CompactSchema.parse(request.params);
-            return success(request, await workflow.compact(runId, mode));
+            return success(request, await workflow.compact(targetRunId, mode));
           }
           if (request.method === "agent.save.retry") {
-            return success(request, await workflow.retryConversationSave(runId));
+            return success(request, await workflow.retryConversationSave(targetRunId));
           }
           if (request.method === "agent.error.dismiss") {
-            return success(request, await workflow.dismissTaskError(runId));
+            return success(request, await workflow.dismissTaskError(targetRunId));
           }
           if (request.method === "agent.queue.list") {
-            return success(request, await workflow.listQueuedInstructions(runId));
+            return success(request, await workflow.listQueuedInstructions(targetRunId));
           }
           if (request.method === "agent.queue.run") {
             const target = await resolveOptionalTarget();
@@ -1370,7 +1374,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             }
             return success(
               request,
-              await workflow.runQueuedInstruction(runId, target, { manual: true }),
+              await workflow.runQueuedInstruction(targetRunId, target, { manual: true }),
             );
           }
           if (request.method === "agent.queue.add") {
@@ -1379,7 +1383,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             );
             return success(
               request,
-              await workflow.enqueueInstruction(runId, content, researchMode, artifactIds),
+              await workflow.enqueueInstruction(targetRunId, content, researchMode, artifactIds),
             );
           }
           if (request.method === "agent.queue.update") {
@@ -1388,19 +1392,24 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             );
             return success(
               request,
-              await workflow.updateQueuedInstruction(runId, instructionId, content, researchMode),
+              await workflow.updateQueuedInstruction(
+                targetRunId,
+                instructionId,
+                content,
+                researchMode,
+              ),
             );
           }
           if (request.method === "agent.queue.remove") {
             const { instructionId } = QueueItemSchema.parse(request.params);
-            await workflow.removeQueuedInstruction(runId, instructionId);
+            await workflow.removeQueuedInstruction(targetRunId, instructionId);
             return success(request, { removed: true });
           }
           if (request.method === "agent.queue.reorder") {
             const { instructionIds } = QueueReorderSchema.parse(request.params);
             return success(
               request,
-              await workflow.reorderQueuedInstructions(runId, instructionIds),
+              await workflow.reorderQueuedInstructions(targetRunId, instructionIds),
             );
           }
           if (request.method === "agent.queue.steer") {
