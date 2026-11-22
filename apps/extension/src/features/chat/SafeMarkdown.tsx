@@ -18,6 +18,7 @@ import ReactMarkdown, {
   type UrlTransform,
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { MarkdownTable, MarkdownTableCell, MarkdownTableHeader } from "./markdown-components";
@@ -55,6 +56,7 @@ function fenceLanguage(className: string | undefined): string {
 }
 
 function MarkdownCodeBlock({ children, className, ...props }: ComponentProps<"pre"> & ExtraProps) {
+  const { t } = useI18n();
   const host = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
   const language = Children.toArray(children).reduce((found, node) => {
@@ -77,9 +79,13 @@ function MarkdownCodeBlock({ children, className, ...props }: ComponentProps<"pr
     <div className="wa-code-block">
       <div className="wa-code-block-bar">
         {language ? <span className="wa-code-block-lang">{language}</span> : <span />}
-        <button type="button" aria-label={copied ? "已复制" : "复制代码"} onClick={copy}>
+        <button
+          type="button"
+          aria-label={copied ? t("common.copied") : t("common.copyCode")}
+          onClick={copy}
+        >
           {copied ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}
-          {copied ? "已复制" : "复制代码"}
+          {copied ? t("common.copied") : t("common.copyCode")}
         </button>
       </div>
       <pre ref={host} className={className} {...props}>
@@ -102,9 +108,10 @@ function MarkdownLink({ node: _node, href, children, ...props }: MarkdownAnchorP
 }
 
 function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClose: () => void }) {
+  const { t } = useI18n();
   const [scale, setScale] = useState(1);
   const ownerDocument = image.trigger.ownerDocument;
-  const dialogRef = useManagedDialog<HTMLDivElement>(onClose, '[aria-label="关闭截图"]', {
+  const dialogRef = useManagedDialog<HTMLDivElement>(onClose, ".wa-shot-lb-close", {
     modal: true,
     trigger: image.trigger,
   });
@@ -142,7 +149,7 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
       className="wa-shot-lb"
       role="dialog"
       aria-modal="true"
-      aria-label="截图放大预览"
+      aria-label={t("lightbox.aria")}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -155,7 +162,10 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
     >
       <img
         src={image.src}
-        alt={`${image.alt || "截图"}，${Math.round(scale * 100)}%`}
+        alt={t("lightbox.alt", {
+          alt: image.alt || t("lightbox.screenshot"),
+          percent: Math.round(scale * 100),
+        })}
         referrerPolicy="no-referrer"
         style={{ transform: `scale(${scale})` }}
       />
@@ -163,8 +173,8 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         <button
           type="button"
           className="wa-shot-lb-tool"
-          aria-label="缩小图片"
-          data-tip="缩小图片"
+          aria-label={t("lightbox.zoomOut")}
+          data-tip={t("lightbox.zoomOut")}
           onClick={() => setBoundedScale(scale - 0.25)}
         >
           <Minus aria-hidden="true" />
@@ -172,7 +182,7 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         <button
           type="button"
           className="wa-shot-lb-scale"
-          aria-label="重置图片缩放"
+          aria-label={t("lightbox.resetZoom")}
           aria-live="polite"
           onClick={() => setScale(1)}
         >
@@ -181,8 +191,8 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         <button
           type="button"
           className="wa-shot-lb-tool"
-          aria-label="放大图片"
-          data-tip="放大图片"
+          aria-label={t("lightbox.zoomIn")}
+          data-tip={t("lightbox.zoomIn")}
           onClick={() => setBoundedScale(scale + 0.25)}
         >
           <Plus aria-hidden="true" />
@@ -191,8 +201,8 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
       <button
         type="button"
         className="wa-shot-lb-close"
-        aria-label="关闭截图"
-        data-tip="关闭"
+        aria-label={t("lightbox.closeAria")}
+        data-tip={t("common.close")}
         onClick={onClose}
       >
         <X aria-hidden="true" />
