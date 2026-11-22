@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { useSettingsDesign } from "./SettingsDesign";
@@ -26,6 +27,7 @@ export function SettingsCloseConfirmation({
   canRemember: boolean;
   retryAvailable?: boolean;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const root = useUiRoot();
   const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-settings-close-cancel]");
@@ -36,19 +38,19 @@ export function SettingsCloseConfirmation({
         className="wa-settings-close-confirm"
         role="alertdialog"
         aria-modal="true"
-        aria-label="确认关闭设置"
+        aria-label={t("settings.closeConfirm.aria")}
         aria-describedby="wa-settings-close-message"
       >
         <p id="wa-settings-close-message">
           {error
-            ? "配置保存失败，请重试保存后关闭。"
+            ? t("settings.closeConfirm.saveError")
             : saving
               ? closeWhenSaved
-                ? "正在保存配置，完成后关闭。"
-                : "正在保存配置，保存完成后可确认关闭。"
+                ? t("settings.closeConfirm.savingAndClose")
+                : t("settings.closeConfirm.savingWait")
               : hasUnsavedChanges
-                ? "设置未能全部保存。未保存的更改会在关闭时丢弃。"
-                : "确认关闭设置？已填写的配置会自动保存。"}
+                ? t("settings.closeConfirm.unsaved")
+                : t("settings.closeConfirm.ready")}
         </p>
         {error ? <p role="alert">{error}</p> : null}
         <div className="wa-settings-close-actions">
@@ -58,7 +60,7 @@ export function SettingsCloseConfirmation({
             data-settings-close-cancel
             onClick={onCancel}
           >
-            取消
+            {t("common.cancel")}
           </button>
           {error ? (
             retryAvailable ? (
@@ -72,7 +74,7 @@ export function SettingsCloseConfirmation({
                 disabled={saving}
                 onClick={onRetry}
               >
-                重试保存并关闭
+                {t("settings.closeConfirm.retryAndClose")}
               </button>
             ) : null
           ) : (
@@ -87,7 +89,7 @@ export function SettingsCloseConfirmation({
                 disabled={saving || !canRemember}
                 onClick={onDontRemind}
               >
-                不再提醒
+                {t("settings.closeConfirm.dontRemind")}
               </button>
               <button
                 type="button"
@@ -99,7 +101,7 @@ export function SettingsCloseConfirmation({
                 disabled={saving}
                 onClick={onConfirm}
               >
-                确认关闭
+                {t("settings.closeConfirm.confirm")}
               </button>
             </>
           )}

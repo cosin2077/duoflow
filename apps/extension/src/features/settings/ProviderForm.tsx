@@ -10,6 +10,7 @@ import {
 } from "@web-assist/contracts";
 import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { NumberInput } from "../../platform/ui/NumberInput";
 import {
   AnySearchProvider,
@@ -213,6 +214,7 @@ export function ProviderForm({
   ): void;
   onPendingSiteDraftChange?(pending: boolean): void;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
@@ -246,8 +248,8 @@ export function ProviderForm({
   const anySearchKeyFeedback = [
     searchDraft.apiKey.trim()
       ? parsedAnySearchKeys.keys.length > 0
-        ? `已识别 ${parsedAnySearchKeys.keys.length} 个 Key`
-        : "未识别有效 Key"
+        ? t("settings.provider.anySearchDetected", { count: parsedAnySearchKeys.keys.length })
+        : t("settings.provider.anySearchNone")
       : "支持英文或中文逗号、分号和换行",
     ...(parsedAnySearchKeys.emptyCount > 0
       ? [`忽略 ${parsedAnySearchKeys.emptyCount} 个空项`]
@@ -649,16 +651,14 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>token；留空为默认 100 万，超过 80% 自动压缩</>
-          ) : (
-            <>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</>
-          )
+          sidepanel
+            ? t("settings.provider.contextWindowHelpShort")
+            : t("settings.provider.contextWindowHelp")
         }
       >
         <NumberInput
           id="wa-context-window"
-          aria-label="Context 窗口"
+          aria-label={t("settings.provider.contextWindow")}
           aria-invalid={Boolean(errors.contextWindow)}
           data-provider-field="true"
           type="number"
@@ -669,25 +669,20 @@ export function ProviderForm({
       </SettingsField>
       {!referenceLayout && (
         <SettingsField
-          label="单轮输出上限"
+          label={t("settings.provider.maxOutputLabel")}
           id="wa-output-limit"
           optionsTag="label"
           optionsClassName="wa-field"
           advanced
           help={
-            sidepanel ? (
-              <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
-            ) : (
-              <>
-                默认 60,000 tokens；小窗口自动限制为窗口的
-                20%。请按模型服务支持的输出上限设置；下一次运行生效。
-              </>
-            )
+            sidepanel
+              ? t("settings.provider.maxOutputHelpShort")
+              : t("settings.provider.maxOutputHelp")
           }
         >
           <NumberInput
             id="wa-output-limit"
-            aria-label="单轮输出上限"
+            aria-label={t("settings.provider.maxOutputLabel")}
             aria-invalid={Boolean(errors.maxOutputTokens)}
             data-provider-field="true"
             type="number"
@@ -698,24 +693,22 @@ export function ProviderForm({
         </SettingsField>
       )}
       <SettingsField
-        label="压缩超时"
+        label={t("settings.provider.compactTimeout")}
         id="wa-compact-timeout"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>秒；范围 10–3600，默认 300。</>
-          ) : (
-            <>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</>
-          )
+          sidepanel
+            ? t("settings.provider.compactTimeoutHelpShort")
+            : t("settings.provider.compactTimeoutHelp")
         }
       >
         <NumberInput
           id="wa-compact-timeout"
           key={`compact-timeout:${agent.compactTimeoutSec}:${resetSignal ?? 0}`}
           required
-          aria-label="压缩超时（秒）"
+          aria-label={t("settings.provider.compactTimeoutAria")}
           type="number"
           min={10}
           max={3_600}
@@ -729,23 +722,21 @@ export function ProviderForm({
         />
       </SettingsField>
       <SettingsField
-        label="每站点会话上限"
+        label={t("settings.provider.maxConversations")}
         id="wa-conversation-limit"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>个；默认 10000，调低需确认删除最旧空闲会话。</>
-          ) : (
-            <>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</>
-          )
+          sidepanel
+            ? t("settings.provider.maxConversationsHelpShort")
+            : t("settings.provider.maxConversationsHelp")
         }
       >
         <NumberInput
           id="wa-conversation-limit"
           required
-          aria-label="最大会话数"
+          aria-label={t("settings.provider.maxConversationsAria")}
           type="number"
           min={1}
           max={100_000}
@@ -762,7 +753,10 @@ export function ProviderForm({
               if (
                 conversationCount > maxConversations &&
                 !window.confirm(
-                  `当前有 ${conversationCount} 个会话。保存后将立即删除最旧的空闲会话，只保留 ${maxConversations} 个。继续？`,
+                  t("settings.provider.maxConversationsConfirm", {
+                    count: conversationCount,
+                    limit: maxConversations,
+                  }),
                 )
               ) {
                 setMaxConversationsDraft(String(agent.maxConversations));
@@ -779,50 +773,46 @@ export function ProviderForm({
         advanced
       />
       <SettingsField
-        label="Auto Steering 判断模型"
+        label={t("settings.provider.autoSteerModel")}
         id="wa-providerform-1"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>对话停止时判断是否继续；留空用主模型。</>
-          ) : (
-            <>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</>
-          )
+          sidepanel
+            ? t("settings.provider.autoSteerModelHelpShort")
+            : t("settings.provider.autoSteerModelHelp")
         }
       >
         <input
           id="wa-providerform-1"
           key={`auto-steering-model:${agent.autoSteeringModel}:${resetSignal ?? 0}`}
-          aria-label="Auto Steering 判断模型（可选）"
+          aria-label={t("settings.provider.autoSteerModelAria")}
           maxLength={200}
           defaultValue={agent.autoSteeringModel}
-          placeholder="留空用主模型"
+          placeholder={t("settings.provider.autoSteerModelPlaceholder")}
           onBlur={(event) =>
             onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
           }
         />
       </SettingsField>
       <SettingsField
-        label="Auto Steering 最大连续次数"
+        label={t("settings.provider.autoSteerMax")}
         id="wa-auto-steering-limit"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>次；默认 3，0 为禁用。</>
-          ) : (
-            <>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</>
-          )
+          sidepanel
+            ? t("settings.provider.autoSteerMaxHelpShort")
+            : t("settings.provider.autoSteerMaxHelp")
         }
       >
         <NumberInput
           id="wa-auto-steering-limit"
           key={`auto-steering-limit:${agent.autoSteeringMax}:${resetSignal ?? 0}`}
           required
-          aria-label="Auto Steering 连续上限"
+          aria-label={t("settings.provider.autoSteerMaxAria")}
           type="number"
           min={0}
           max={20}
@@ -836,28 +826,24 @@ export function ProviderForm({
         />
       </SettingsField>
       <SettingsField
-        label="自定义 Auto Steering 提示词"
+        label={t("settings.provider.autoSteerPrompt")}
         id="wa-providerform-2"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
         help={
-          sidepanel ? (
-            <>最多 4000 字符；当前会话可用命令临时覆盖。</>
-          ) : (
-            <>
-              作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000 个字符。
-            </>
-          )
+          sidepanel
+            ? t("settings.provider.autoSteerPromptHelpShort")
+            : t("settings.provider.autoSteerPromptHelp")
         }
       >
         <textarea
           id="wa-providerform-2"
-          aria-label="Auto Steering 自定义提示词"
+          aria-label={t("settings.provider.autoSteerPromptAria")}
           maxLength={4_000}
           rows={4}
           defaultValue={agent.autoSteerPrompt}
-          placeholder="例如：只有完成实现并通过测试后才结束；需要用户决定时停止。"
+          placeholder={t("settings.provider.autoSteerPromptPlaceholder")}
           onBlur={(event) =>
             onAgentChange({ ...agent, autoSteerPrompt: event.currentTarget.value.trim() })
           }
@@ -868,48 +854,48 @@ export function ProviderForm({
   const optionalModels = (
     <>
       <SettingsField
-        label="翻译模型"
+        label={t("settings.provider.translationModel")}
         id="wa-provider-translation-model"
         advanced
-        actions={siteToggle("translationModel", "翻译模型（可选）")}
+        actions={siteToggle("translationModel", t("settings.provider.translationModelOpt"))}
       >
         <input
           id="wa-provider-translation-model"
-          aria-label="翻译模型（可选）"
+          aria-label={t("settings.provider.translationModelOpt")}
           data-provider-field="true"
           data-provider-site-key="translationModel"
           data-site-draft-pending={
             pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
           }
-          placeholder="留空则与主模型相同"
+          placeholder={t("settings.provider.translationModelPlaceholder")}
           {...register("translationModel")}
         />
       </SettingsField>
       <SettingsField
-        label="视觉模型"
+        label={t("settings.provider.visionModel")}
         id="wa-provider-vision-model"
-        help="主模型不支持图片时使用"
+        help={t("settings.provider.visionModelHelpShort")}
         advanced
-        actions={siteToggle("visionModel", "视觉模型（可选）")}
+        actions={siteToggle("visionModel", t("settings.provider.visionModelOpt"))}
       >
         <input
           id="wa-provider-vision-model"
-          aria-label="视觉模型（可选）"
+          aria-label={t("settings.provider.visionModelOpt")}
           data-provider-field="true"
           data-provider-site-key="visionModel"
           data-site-draft-pending={pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined}
-          placeholder="留空则截图直接内联给主模型"
+          placeholder={t("settings.provider.visionModelPlaceholder")}
           {...register("visionModel")}
         />
       </SettingsField>
     </>
   );
   const referenceProtocols = (
-    <fieldset className="wa-ref-protocols" aria-label="Provider 协议">
+    <fieldset className="wa-ref-protocols" aria-label={t("settings.provider.protocolAria")}>
       {(
         [
           ["anthropic", "Anthropic", "Messages API"],
-          ["openai-compatible", "OpenAI 兼容", "Chat Completions API"],
+          ["openai-compatible", t("settings.protocol.openaiCompatible"), "Chat Completions API"],
           ["gemini", "Gemini", "Generate Content API"],
         ] as const
       ).map(([value, label, description]) => (
@@ -931,18 +917,26 @@ export function ProviderForm({
     sidepanel && testStatus?.kind === "success" && testStatus.latencyMs !== undefined;
   const referenceConnection = (
     <div className="wa-ref-provider-heading">
-      <h3>推理服务商</h3>
+      <h3>{t("settings.provider.heading")}</h3>
       <div>
         <button
           type="button"
           className={quickConnectionPassed ? "is-connected" : undefined}
-          aria-label={quickConnectionPassed ? `${testStatus?.summary}，重新测试连接` : undefined}
-          title={quickConnectionPassed ? "重新测试连接" : undefined}
+          aria-label={
+            quickConnectionPassed
+              ? t("settings.provider.retestAria", { summary: testStatus?.summary ?? "" })
+              : undefined
+          }
+          title={quickConnectionPassed ? t("settings.provider.retest") : undefined}
           disabled={testing}
           aria-busy={testing}
           onClick={() => void test()}
         >
-          {quickConnectionPassed ? testStatus?.summary : testing ? "测试中…" : "测试连接"}
+          {quickConnectionPassed
+            ? testStatus?.summary
+            : testing
+              ? t("settings.provider.testing")
+              : t("settings.provider.test")}
         </button>
         {testStatus && (
           <div className={quickConnectionPassed ? "wa-sr-only" : "wa-ref-connection-feedback"}>
@@ -953,7 +947,7 @@ export function ProviderForm({
               {testStatus.summary}
             </output>
             {testStatus.kind === "error" && (
-              <SettingsHelp label="诊断详情">
+              <SettingsHelp label={t("settings.provider.diagnostics")}>
                 <pre>{testStatus.detail}</pre>
               </SettingsHelp>
             )}
@@ -973,12 +967,12 @@ export function ProviderForm({
     (Math.log(Math.max(1, outputLimitForSlider)) / Math.log(MAX_OUTPUT_TOKENS)) * 1_000,
   );
   const referenceOutput = (
-    <section className="wa-ref-output" aria-label="推理参数">
-      <h3>推理参数</h3>
-      <label htmlFor="wa-output-limit">Max Tokens（最大输出上限）</label>
+    <section className="wa-ref-output" aria-label={t("settings.provider.inferenceParams")}>
+      <h3>{t("settings.provider.inferenceParams")}</h3>
+      <label htmlFor="wa-output-limit">{t("settings.provider.maxTokensLabel")}</label>
       <NumberInput
         id="wa-output-limit"
-        aria-label="单轮输出上限"
+        aria-label={t("settings.provider.maxOutputLabel")}
         aria-invalid={Boolean(errors.maxOutputTokens)}
         data-provider-field="true"
         type="number"
@@ -988,7 +982,7 @@ export function ProviderForm({
       />
       <input
         type="range"
-        aria-label="调整最大输出上限"
+        aria-label={t("settings.provider.maxOutputSliderAria")}
         min={0}
         max={1_000}
         step={1}
@@ -1032,13 +1026,13 @@ export function ProviderForm({
                 {referenceProtocols}
               </>
             ) : (
-              <SettingsRow title="协议">
+              <SettingsRow title={t("settings.provider.protocolLabel")}>
                 <SettingsSelect
-                  ariaLabel="Provider 协议"
+                  ariaLabel={t("settings.provider.protocolAria")}
                   triggerClassName="wa-set-select"
                   value={kind}
                   options={[
-                    { value: "openai-compatible", label: "OpenAI 兼容" },
+                    { value: "openai-compatible", label: t("settings.protocol.openaiCompatible") },
                     { value: "anthropic", label: "Anthropic" },
                     { value: "gemini", label: "Gemini" },
                   ]}
@@ -1053,15 +1047,15 @@ export function ProviderForm({
               </SettingsRow>
             )}
             <SettingsField
-              label="主模型"
+              label={t("settings.provider.model")}
               id="wa-provider-model"
-              help="填写服务商提供的模型 ID"
+              help={t("settings.provider.modelHelp")}
               error={errors.model?.message}
-              actions={siteToggle("model", "主模型")}
+              actions={siteToggle("model", t("settings.provider.model"))}
             >
               <input
                 id="wa-provider-model"
-                aria-label="主模型"
+                aria-label={t("settings.provider.model")}
                 aria-invalid={Boolean(errors.model)}
                 data-provider-field="true"
                 data-provider-site-key="model"
@@ -1084,10 +1078,10 @@ export function ProviderForm({
                     <button
                       type="button"
                       className="wa-set-text-btn is-danger"
-                      aria-label="清除 API Key"
+                      aria-label={t("settings.provider.clearApiKey")}
                       onClick={clearProviderApiKey}
                     >
-                      清除
+                      {t("settings.secret.clearShort")}
                     </button>
                   ) : null}
                 </>
@@ -1102,7 +1096,11 @@ export function ProviderForm({
                 data-provider-site-key="apiKey"
                 data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
                 placeholder={
-                  clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"
+                  clearApiKey
+                    ? t("settings.field.clearedPendingSave")
+                    : profile?.apiKey
+                      ? t("settings.field.configured")
+                      : t("settings.field.notConfigured")
                 }
                 {...register("apiKey", {
                   onChange: () => {
@@ -1117,7 +1115,7 @@ export function ProviderForm({
             <SettingsField
               label="API Base"
               id="wa-provider-base-url"
-              help="服务商控制台中的完整根地址"
+              help={t("settings.provider.apiBaseHelp")}
               error={errors.baseUrl?.message}
               actions={siteToggle("baseUrl", "API Base")}
             >
@@ -1135,7 +1133,7 @@ export function ProviderForm({
             {!referenceLayout && optionalModels}
             {!referenceLayout && (
               <SettingsRow
-                title="测试连接"
+                title={t("settings.provider.test")}
                 description={
                   testStatus ? (
                     <output
@@ -1153,38 +1151,38 @@ export function ProviderForm({
                   className="wa-set-btn"
                   disabled={testing}
                   aria-busy={testing}
-                  aria-label="测试连接"
+                  aria-label={t("settings.provider.test")}
                   onClick={() => void test()}
                 >
-                  {testing ? "测试中…" : "测试"}
+                  {testing ? t("settings.provider.testing") : t("settings.provider.testShort")}
                 </button>
               </SettingsRow>
             )}
             {!referenceLayout && testStatus?.kind === "error" ? (
-              <SettingsHelp label="诊断详情">
+              <SettingsHelp label={t("settings.provider.diagnostics")}>
                 <pre>{testStatus.detail}</pre>
               </SettingsHelp>
             ) : null}
           </SettingsGroup>
           {referenceLayout && referenceOutput}
           {referenceLayout && (
-            <SettingsGroup title="其他模型" advanced>
+            <SettingsGroup title={t("settings.provider.otherModels")} advanced>
               {optionalModels}
             </SettingsGroup>
           )}
-          <SettingsGroup title="联网搜索" advanced={referenceLayout}>
+          <SettingsGroup title={t("settings.provider.webSearch")} advanced={referenceLayout}>
             <SettingsRow
               title={
                 <span className="wa-set-search-title">
-                  搜索服务
-                  <SettingsHelp label="搜索配置说明">
-                    任选一种搜索服务。AnySearch 可填多个 Key，限流时轮换。密钥仅保存在本地。
+                  {t("settings.provider.searchService")}
+                  <SettingsHelp label={t("settings.provider.searchHelpAria")}>
+                    {t("settings.provider.searchHelp")}
                   </SettingsHelp>
                 </span>
               }
             >
               <SettingsSelect
-                ariaLabel="搜索服务"
+                ariaLabel={t("settings.provider.searchService")}
                 triggerClassName="wa-set-select"
                 value={searchDraft.provider}
                 options={[
@@ -1206,13 +1204,15 @@ export function ProviderForm({
             </SettingsRow>
             {searchDraft.provider === "searxng" ? (
               <SettingsField
-                label="SearXNG 地址"
+                label={t("settings.provider.searxngEndpoint")}
                 id="wa-searxng-endpoint"
-                help={`默认 ${defaultSearchEndpoint("searxng")}`}
+                help={t("settings.provider.defaultEndpoint", {
+                  endpoint: defaultSearchEndpoint("searxng"),
+                })}
               >
                 <input
                   id="wa-searxng-endpoint"
-                  aria-label="SearXNG 地址"
+                  aria-label={t("settings.provider.searxngEndpoint")}
                   value={searchDraft.endpoint}
                   placeholder="https://searx.example"
                   onChange={(event) =>
@@ -1224,24 +1224,24 @@ export function ProviderForm({
             ) : null}
 
             <SettingsField
-              label="搜索 API Key"
+              label={t("settings.provider.searchApiKey")}
               id="wa-provider-search-api-key"
               help={
                 searchDraft.provider === "anysearch"
-                  ? "可用逗号、分号或换行分隔多个 Key，限流时自动轮换。"
-                  : "填写所选搜索服务提供的 API Key。"
+                  ? t("settings.provider.searchKeyAnySearchHelp")
+                  : t("settings.provider.searchKeyHelp")
               }
               configured={Boolean(searchDraft.apiKey)}
             >
               {searchDraft.provider === "anysearch" ? (
                 <SecretTextarea
                   id="wa-provider-search-api-key"
-                  label="搜索 API Key"
+                  label={t("settings.provider.searchApiKey")}
                   className="wa-anysearch-key-input"
                   rows={2}
                   spellCheck={false}
                   value={searchDraft.apiKey}
-                  placeholder="可用逗号、分号或换行分隔多个 Key"
+                  placeholder={t("settings.provider.searchKeyAnySearchPlaceholder")}
                   onChange={(event) =>
                     setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                   }
@@ -1251,10 +1251,10 @@ export function ProviderForm({
                 <SecretInput
                   bare
                   id="wa-provider-search-api-key"
-                  label="搜索 API Key"
+                  label={t("settings.provider.searchApiKey")}
                   autoComplete="new-password"
                   value={searchDraft.apiKey}
-                  placeholder="未配置"
+                  placeholder={t("settings.field.notConfigured")}
                   onChange={(event) =>
                     setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                   }
@@ -1268,7 +1268,7 @@ export function ProviderForm({
               ) : null}
             </SettingsField>
             <SettingsRow
-              title="测试搜索"
+              title={t("settings.provider.testSearch")}
               description={
                 searchStatus ? (
                   <output
@@ -1279,35 +1279,35 @@ export function ProviderForm({
                     {searchStatus}
                   </output>
                 ) : !hasSearchKey(searchDraft) ? (
-                  "配置 Key 后可用"
+                  t("settings.provider.testSearchNeedKey")
                 ) : undefined
               }
             >
               <button
                 type="button"
                 className="wa-set-btn"
-                aria-label="测试搜索"
+                aria-label={t("settings.provider.testSearch")}
                 aria-busy={testingSearch}
                 disabled={testingSearch || !hasSearchKey(searchDraft)}
                 onClick={() => void testSearch()}
               >
-                {testingSearch ? "测试中…" : "测试"}
+                {testingSearch ? t("settings.provider.testing") : t("settings.provider.testShort")}
               </button>
             </SettingsRow>
           </SettingsGroup>
           <div data-settings-level="advanced">
-            <SettingsGroup title="高级">
+            <SettingsGroup title={t("settings.provider.advancedGroup")}>
               <SettingsField
-                label="LLM 自定义 Headers"
+                label={t("settings.provider.customHeaders")}
                 id="wa-provider-custom-headers"
-                actions={siteToggle("customHeaders", "LLM 自定义 Headers")}
+                actions={siteToggle("customHeaders", t("settings.provider.customHeaders"))}
                 error={customHeadersError}
-                help="JSON 对象，最多 32 项；不允许鉴权与浏览器管理字段。"
+                help={t("settings.provider.customHeadersHelpShort")}
                 advanced
               >
                 <SecretTextarea
                   id="wa-provider-custom-headers"
-                  label="LLM 自定义 Headers"
+                  label={t("settings.provider.customHeaders")}
                   aria-invalid={Boolean(customHeadersError)}
                   rows={4}
                   spellCheck={false}
@@ -1332,17 +1332,20 @@ export function ProviderForm({
               {referenceProtocols}
             </>
           ) : (
-            <fieldset className="wa-field wa-provider-protocol" aria-label="Provider 协议">
-              <legend className="wa-field-label">Provider 协议</legend>
-              <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
+            <fieldset
+              className="wa-field wa-provider-protocol"
+              aria-label={t("settings.provider.protocolAria")}
+            >
+              <legend className="wa-field-label">{t("settings.provider.protocolAria")}</legend>
+              <small>{t("settings.provider.protocolHelp")}</small>
               <div
                 className="wa-provider-protocol-options"
                 role="radiogroup"
-                aria-label="Provider 协议选项"
+                aria-label={t("settings.provider.protocolOptionsAria")}
               >
                 {(
                   [
-                    ["openai-compatible", "OpenAI 兼容"],
+                    ["openai-compatible", t("settings.protocol.openaiCompatible")],
                     ["anthropic", "Anthropic"],
                     ["gemini", "Gemini"],
                   ] as const
@@ -1363,12 +1366,12 @@ export function ProviderForm({
           <div className="wa-form-grid">
             <div className="wa-field wa-span-two">
               <label className="wa-field-label" htmlFor="wa-provider-model">
-                主模型
+                {t("settings.provider.model")}
               </label>
               <div className="wa-field-control">
                 <input
                   id="wa-provider-model"
-                  aria-label="主模型"
+                  aria-label={t("settings.provider.model")}
                   aria-invalid={Boolean(errors.model)}
                   data-provider-field="true"
                   data-provider-site-key="model"
@@ -1376,7 +1379,7 @@ export function ProviderForm({
                   placeholder={examples.model}
                   {...register("model", { required: true })}
                 />
-                {siteToggle("model", "主模型")}
+                {siteToggle("model", t("settings.provider.model"))}
                 {!referenceLayout && (
                   <div className="wa-provider-actions">
                     <button
@@ -1387,7 +1390,7 @@ export function ProviderForm({
                       data-busy-label=""
                       onClick={() => void test()}
                     >
-                      {testing ? "测试中…" : "测试连接"}
+                      {testing ? t("settings.provider.testing") : t("settings.provider.test")}
                     </button>
                     {testStatus ? (
                       <output
@@ -1399,17 +1402,19 @@ export function ProviderForm({
                         {testStatus.summary}
                       </output>
                     ) : (
-                      <span className="wa-provider-test-result">尚未测试</span>
+                      <span className="wa-provider-test-result">
+                        {t("settings.provider.notTested")}
+                      </span>
                     )}
                   </div>
                 )}
                 {!referenceLayout && testStatus?.kind === "error" ? (
-                  <SettingsHelp label="诊断详情">
+                  <SettingsHelp label={t("settings.provider.diagnostics")}>
                     <pre>{testStatus.detail}</pre>
                   </SettingsHelp>
                 ) : null}
               </div>
-              <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
+              <small>{t("settings.provider.modelExampleHelp")}</small>
             </div>
             <div className="wa-field wa-span-two">
               <label className="wa-field-label" htmlFor="wa-provider-base-url">
@@ -1431,25 +1436,29 @@ export function ProviderForm({
                 {siteToggle("baseUrl", "API Base")}
               </span>
               {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
-              <small>模型服务的接口地址，从服务商控制台复制完整的根地址。</small>
+              <small>{t("settings.provider.apiBaseHelpFull")}</small>
             </div>
             <div className="wa-field wa-span-two">
               <label className="wa-field-label" htmlFor="wa-provider-api-key">
                 API Key
               </label>
-              <small>密钥保存在本机 chrome.storage.local（仅扩展页面可读），未加密。</small>
+              <small>{t("settings.provider.apiKeyHelp")}</small>
               <SecretInput
                 id="wa-provider-api-key"
                 label="API Key"
                 configured={Boolean(profile?.apiKey || getValues("apiKey"))}
                 onClear={clearProviderApiKey}
-                clearLabel="清除 API Key"
+                clearLabel={t("settings.provider.clearApiKey")}
                 autoComplete="new-password"
                 data-provider-field="true"
                 data-provider-site-key="apiKey"
                 data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
                 placeholder={
-                  clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"
+                  clearApiKey
+                    ? t("settings.field.clearedPendingSave")
+                    : profile?.apiKey
+                      ? t("settings.field.configured")
+                      : t("settings.field.notConfigured")
                 }
                 {...register("apiKey", {
                   onChange: () => {
@@ -1465,12 +1474,12 @@ export function ProviderForm({
             </div>
             <div className="wa-field wa-span-two" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
-                LLM 自定义 Headers
+                {t("settings.provider.customHeaders")}
               </label>
               <div className="wa-field-control">
                 <SecretTextarea
                   id="wa-provider-custom-headers"
-                  label="LLM 自定义 Headers"
+                  label={t("settings.provider.customHeaders")}
                   aria-invalid={Boolean(customHeadersError)}
                   rows={4}
                   spellCheck={false}
@@ -1482,64 +1491,63 @@ export function ProviderForm({
                   placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
                   {...register("customHeaders")}
                 />
-                {siteToggle("customHeaders", "LLM 自定义 Headers")}
+                {siteToggle("customHeaders", t("settings.provider.customHeaders"))}
                 {customHeadersError ? <small role="alert">{customHeadersError}</small> : null}
-                <small>
-                  JSON 对象，最多 32 项；可覆盖默认的
-                  x-session-id（空字符串关闭）。不允许鉴权与浏览器管理字段。仅保存在本地。
-                </small>
+                <small>{t("settings.provider.customHeadersHelp")}</small>
               </div>
             </div>
             <div className="wa-field" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-translation-model">
-                翻译模型（可选）
+                {t("settings.provider.translationModelOpt")}
               </label>
               <span className="wa-field-control">
                 <input
                   id="wa-provider-translation-model"
-                  aria-label="翻译模型（可选）"
+                  aria-label={t("settings.provider.translationModelOpt")}
                   data-provider-field="true"
                   data-provider-site-key="translationModel"
                   data-site-draft-pending={
                     pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
                   }
-                  placeholder="留空则与主模型相同"
+                  placeholder={t("settings.provider.translationModelPlaceholder")}
                   {...register("translationModel")}
                 />
-                {siteToggle("translationModel", "翻译模型（可选）")}
+                {siteToggle("translationModel", t("settings.provider.translationModelOpt"))}
               </span>
             </div>
             <div className="wa-field" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-vision-model">
-                视觉模型（可选）
+                {t("settings.provider.visionModelOpt")}
               </label>
               <span className="wa-field-control">
                 <input
                   id="wa-provider-vision-model"
-                  aria-label="视觉模型（可选）"
+                  aria-label={t("settings.provider.visionModelOpt")}
                   data-provider-field="true"
                   data-provider-site-key="visionModel"
                   data-site-draft-pending={
                     pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
                   }
-                  placeholder="留空则截图直接内联给主模型"
+                  placeholder={t("settings.provider.visionModelPlaceholder")}
                   {...register("visionModel")}
                 />
-                {siteToggle("visionModel", "视觉模型（可选）")}
+                {siteToggle("visionModel", t("settings.provider.visionModelOpt"))}
               </span>
-              <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
+              <small>{t("settings.provider.visionModelHelp")}</small>
             </div>
             <fieldset
               className="wa-field wa-span-two wa-search-settings"
-              aria-label="联网搜索"
+              aria-label={t("settings.provider.webSearch")}
               data-settings-level={referenceLayout ? "advanced" : undefined}
             >
-              <legend className="wa-field-label">联网搜索（可选）</legend>
-              <small className="wa-search-description">
-                任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。
-              </small>
+              <legend className="wa-field-label">{t("settings.provider.webSearchOpt")}</legend>
+              <small className="wa-search-description">{t("settings.provider.searchDesc")}</small>
               <div className="wa-search-controls">
-                <div className="wa-search-protocol" role="radiogroup" aria-label="搜索服务">
+                <div
+                  className="wa-search-protocol"
+                  role="radiogroup"
+                  aria-label={t("settings.provider.searchService")}
+                >
                   {(
                     [
                       ["tavily", "Tavily"],
@@ -1568,7 +1576,7 @@ export function ProviderForm({
                 <div className="wa-search-details">
                   {searchDraft.provider === "searxng" ? (
                     <input
-                      aria-label="SearXNG 地址"
+                      aria-label={t("settings.provider.searxngEndpoint")}
                       value={searchDraft.endpoint}
                       placeholder="https://searx.example"
                       onChange={(event) =>
@@ -1578,18 +1586,22 @@ export function ProviderForm({
                     />
                   ) : (
                     <small className="wa-search-endpoint">
-                      默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}
+                      {t("settings.provider.defaultEndpoint", {
+                        endpoint: defaultSearchEndpoint(
+                          searchDraft.provider as WebSearchProviderId,
+                        ),
+                      })}
                     </small>
                   )}
                   {searchDraft.provider === "anysearch" ? (
                     <SecretTextarea
                       id="wa-provider-search-api-key"
-                      label="搜索 API Key"
+                      label={t("settings.provider.searchApiKey")}
                       className="wa-anysearch-key-input"
                       rows={2}
                       spellCheck={false}
                       value={searchDraft.apiKey}
-                      placeholder="可用逗号、分号或换行分隔多个 Key"
+                      placeholder={t("settings.provider.searchKeyAnySearchPlaceholder")}
                       onChange={(event) =>
                         setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                       }
@@ -1598,11 +1610,11 @@ export function ProviderForm({
                   ) : (
                     <SecretInput
                       id="wa-provider-search-api-key"
-                      label="搜索 API Key"
+                      label={t("settings.provider.searchApiKey")}
                       autoComplete="new-password"
                       configured={Boolean(searchDraft.apiKey)}
                       value={searchDraft.apiKey}
-                      placeholder="未配置"
+                      placeholder={t("settings.field.notConfigured")}
                       onChange={(event) =>
                         setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                       }
@@ -1621,7 +1633,9 @@ export function ProviderForm({
                       disabled={testingSearch || !hasSearchKey(searchDraft)}
                       onClick={() => void testSearch()}
                     >
-                      {testingSearch ? "测试中…" : "测试搜索"}
+                      {testingSearch
+                        ? t("settings.provider.testing")
+                        : t("settings.provider.testSearch")}
                     </button>
                     {searchStatus ? (
                       <output
@@ -1655,13 +1669,14 @@ export function NativeProviderSettings({
   profile?: ProviderProfile;
   onSave(profile: ProviderProfile): void;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const {
     draft: profileName,
     setDraft: setProfileName,
     flush: flushProfileName,
   } = useDebouncedCommit({
-    value: profile?.name ?? "主模型",
+    value: profile?.name ?? t("settings.provider.model"),
     isValid: (name) => profile !== undefined && name.trim().length > 0,
     onCommit: (name) => {
       if (profile) onSave({ ...profile, name: name.trim() });
@@ -1671,10 +1686,10 @@ export function NativeProviderSettings({
   if (sidepanel)
     return (
       <div data-settings-section="native-provider" data-settings-level="advanced">
-        <SettingsGroup title="服务商配置">
-          <SettingsField label="配置名称">
+        <SettingsGroup title={t("settings.provider.profileGroup")}>
+          <SettingsField label={t("settings.provider.profileName")}>
             <input
-              aria-label="配置名称"
+              aria-label={t("settings.provider.profileName")}
               value={profileName}
               disabled={profile === undefined}
               onChange={(event) => setProfileName(event.currentTarget.value)}
@@ -1691,12 +1706,12 @@ export function NativeProviderSettings({
       data-settings-level={sidepanel ? "advanced" : undefined}
     >
       <details className="wa-advanced-settings" data-settings-level="advanced">
-        <summary>Chrome Provider 高级设置</summary>
+        <summary>{t("settings.provider.nativeAdvanced")}</summary>
         <div className="wa-form-grid">
           <label className="wa-field">
-            <span>配置名称</span>
+            <span>{t("settings.provider.profileName")}</span>
             <input
-              aria-label="配置名称"
+              aria-label={t("settings.provider.profileName")}
               value={profileName}
               disabled={profile === undefined}
               onChange={(event) => setProfileName(event.currentTarget.value)}
