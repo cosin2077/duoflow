@@ -538,13 +538,14 @@ function ComposerSession({
           : parsed.args
             ? { kind: "set" as const, model: parsed.args }
             : { kind: "get" as const };
+      void draftController.clearCommand(conversationId, message);
       void Promise.resolve(onModel(command))
         .then((accepted) => {
-          if (accepted !== false) void draftController.clearCommand(conversationId, message);
+          if (accepted === false) void draftController.setText(conversationId, message);
         })
-        .catch((error: unknown) =>
-          setNotice(error instanceof Error ? error.message : "无法更新会话模型"),
-        );
+        .catch((error: unknown) => {
+          setNotice(error instanceof Error ? error.message : "无法更新会话模型");
+        });
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {
@@ -555,13 +556,14 @@ function ComposerSession({
           : argument
             ? { kind: "set" as const, prompt: argument }
             : { kind: "get" as const };
+      void draftController.setText(conversationId, "");
       void Promise.resolve(onAutoSteerPrompt(command))
         .then((accepted) => {
-          if (accepted !== false) void draftController.setText(conversationId, "");
+          if (accepted === false) void draftController.setText(conversationId, message);
         })
-        .catch((error: unknown) =>
-          setNotice(error instanceof Error ? error.message : "无法更新 Auto Steering 规则"),
-        );
+        .catch((error: unknown) => {
+          setNotice(error instanceof Error ? error.message : "无法更新 Auto Steering 规则");
+        });
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt") {

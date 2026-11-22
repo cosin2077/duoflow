@@ -2361,6 +2361,13 @@ export function SidePanelChat({
                 );
                 if (sessionRef.current?.run.id !== runId) return true;
                 applySessionReceipt(updated);
+                toastPush.current?.({
+                  kind: "success",
+                  title:
+                    command.kind === "clear"
+                      ? "已恢复本会话默认模型"
+                      : `已切换本会话模型：${command.model}`,
+                });
                 return true;
               }
             : undefined
@@ -2385,6 +2392,11 @@ export function SidePanelChat({
                 );
                 if (sessionRef.current?.run.id !== runId) return true;
                 applySessionReceipt(updated);
+                toastPush.current?.({
+                  kind: "success",
+                  title:
+                    command.kind === "clear" ? "已清除自动续跑规则" : "已更新自动续跑规则",
+                });
                 return true;
               }
             : undefined
