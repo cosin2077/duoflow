@@ -5,8 +5,6 @@
 ## 工程与性能收敛
 
 - [ ] **样式 token 收敛**：`scripts/check-style-tokens.mjs` 的字号 / 圆角 / 阴影 / 间距阈值（当前 `MAX_RAW_FONT_SIZES = 12`、`MAX_RAW_RADII = 22`、`MAX_RAW_SHADOWS = 19`、spacing 46.9%）仅为防恶化基线，后续逐步收敛至 `--wa-*` 设计 token 并收紧门禁阈值。
-- [ ] **Agent 系统提示词与状态投影进一步瘦身**：按 `hasPageTarget` / 只读模式 / `enhancedControl` 动态裁剪 `BASE_SYSTEM_PROMPT` 不适用段落，并为 `shared-store` 目录投影增加 revision 缓存，减少每轮固定开销。
-- [ ] **修复既有单测失败**：定位并修复 `apps/extension/src/features/agent/workflow.test.ts` 中 `rejects restart while another non-terminal run targets the conversation` 失败原因。
 
 ## 验收与质量补齐
 

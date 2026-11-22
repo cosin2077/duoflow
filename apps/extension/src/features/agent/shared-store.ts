@@ -513,6 +513,8 @@ function ownRecord<T>(records: Record<string, T> | undefined, name: string): T |
 }
 
 export class SharedStoreService {
+  private cachedStore: { updatedAt: number; store: SharedStore } | undefined;
+
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly now: () => number = Date.now,
@@ -520,7 +522,20 @@ export class SharedStoreService {
 
   private async load(): Promise<SharedStore> {
     const stored = await this.database.globalState.get(SHARED_STORE_DATABASE_KEY);
-    if (stored !== undefined) return normalizeStore(stored.value);
+    if (stored !== undefined) {
+      if (
+        this.cachedStore !== undefined &&
+        stored.updatedAt > 0 &&
+        this.cachedStore.updatedAt === stored.updatedAt
+      ) {
+        return this.cachedStore.store;
+      }
+      const normalized = normalizeStore(stored.value);
+      if (stored.updatedAt > 0) {
+        this.cachedStore = { updatedAt: stored.updatedAt, store: normalized };
+      }
+      return normalized;
+    }
     const migration = await this.database.globalState.get(SHARED_STORE_MIGRATION_KEY);
     if (migration !== undefined) return emptyStore();
     return withGlobalStateMutationLock(this.database, {}, async () =>
@@ -938,11 +953,13 @@ export class SharedStoreService {
             message,
           );
         }
+        const savedAt = this.now();
         await this.database.globalState.put({
           key: SHARED_STORE_DATABASE_KEY,
           value: parsed,
-          updatedAt: this.now(),
+          updatedAt: savedAt,
         });
+        this.cachedStore = { updatedAt: savedAt, store: parsed };
         if (action === "delete")
           return {
             ok: true,

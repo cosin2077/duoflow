@@ -2265,13 +2265,13 @@ export class AgentWorkflow {
 
     try {
       const conversationRuns = await this.listConversationRuns(initial.conversation.id);
+      const otherRuns = conversationRuns.filter((run) => run.id !== initial.run.id);
+      if (otherRuns.some((run) => this.active.has(run.id) || !terminalStatuses.has(run.status))) {
+        throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
+      }
       const canonicalRun =
         pickCanonicalConversationRun(conversationRuns, initial.conversation.id) ?? initial.run;
       const snapshot = await this.requireEditableSnapshot(canonicalRun.id);
-      const relatedRuns = conversationRuns.filter((run) => run.id !== snapshot.run.id);
-      if (relatedRuns.some((run) => this.active.has(run.id) || !terminalStatuses.has(run.status))) {
-        throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
-      }
 
       const selectedIndex = snapshot.messages.findIndex((message) => message.id === messageId);
       if (selectedIndex < 0) throw domainError("NOT_FOUND", "Conversation message not found");

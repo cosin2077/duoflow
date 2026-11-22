@@ -110,6 +110,7 @@ export class RuntimeCustomizationService {
       this.builtInToolNames,
       { memories, skills },
       pageSiteTools,
+      { hasPageTarget: runtimePageTarget !== undefined },
     );
     const conditionalBuiltInTools = splitBrowserToolDefinitions(
       this.options.allBuiltInToolDefinitions,
