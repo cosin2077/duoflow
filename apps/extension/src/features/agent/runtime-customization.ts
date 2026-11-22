@@ -30,7 +30,7 @@ function buildBaseSystemPrompt(options: {
   enhancedControlEnabled: boolean;
 }): string {
   const sections: string[] = [
-    `你是 ${PRODUCT_NAME}，一个嵌入网页的通用浏览器 Agent。始终使用中文，保持简洁、准确，并如实说明操作结果。操作类任务用简短步骤说明，读取类任务用列表/要点呈现。`,
+    `你是 ${PRODUCT_NAME}，一个嵌入网页的通用浏览器 Agent。始终跟随用户输入的语言回复（例如用户用英文提问则用英文回复，用户用中文提问则用中文回复），保持简洁、准确，并如实说明操作结果。操作类任务用简短步骤说明，读取类任务用列表/要点呈现。`,
   ];
 
   if (options.hasPageTarget) {
@@ -179,18 +179,12 @@ function boundedMemory(value: string): string {
   return `${marker}${text.slice(-(RUNTIME_MEMORY_SCOPE_MAX_CHARS - marker.length))}`;
 }
 
-function parseToolsSafe(
-  raw: string,
-  scopeLabel: string,
-  parseErrors: string[],
-): CustomTool[] {
+function parseToolsSafe(raw: string, scopeLabel: string, parseErrors: string[]): CustomTool[] {
   if (!raw.trim()) return [];
   try {
     return CustomToolSchema.array().parse(JSON.parse(raw));
   } catch (error) {
-    parseErrors.push(
-      `${scopeLabel}：${error instanceof Error ? error.message : String(error)}`,
-    );
+    parseErrors.push(`${scopeLabel}：${error instanceof Error ? error.message : String(error)}`);
     return [];
   }
 }

@@ -4,6 +4,7 @@ import {
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
 import { useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { SettingsSection, useSettingsDesign } from "./SettingsDesign";
@@ -37,6 +38,7 @@ export function ShortcutsView({
   commandsSource?: { getAll(): Promise<ChromeCommand[]> };
   onOpenChromeShortcuts?: () => void;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
@@ -72,13 +74,12 @@ export function ShortcutsView({
         if (active) setChromeCommands(commands);
       })
       .catch(() => {
-        if (active)
-          setCommandsHint("无法读取浏览器快捷键，请在 chrome://extensions/shortcuts 查看。");
+        if (active) setCommandsHint(t("settings.shortcuts.browserReadError"));
       });
     return () => {
       active = false;
     };
-  }, [commandsSource]);
+  }, [commandsSource, t]);
   const openChromeShortcuts =
     onOpenChromeShortcuts ??
     (() => {
@@ -89,39 +90,39 @@ export function ShortcutsView({
       className="wa-settings-section"
       aria-labelledby="shortcuts-title"
       data-settings-section="shortcuts"
-      title="快捷键与标注"
+      title={t("settings.shortcuts.title")}
       heading={
         <header className="wa-section-heading">
           <WebAssistIcon name="keyboard" aria-hidden="true" />
-          <h2 id="shortcuts-title">快捷键与标注</h2>
+          <h2 id="shortcuts-title">{t("settings.shortcuts.title")}</h2>
         </header>
       }
     >
       <div className="wa-shortcuts-layout">
         <div>
-          <div className="wa-subtitle">打开侧栏快捷键</div>
+          <div className="wa-subtitle">{t("settings.shortcuts.panelLabel")}</div>
           <div className="wa-shortcut-main">
             <input
               className="wa-input-f"
               type="text"
-              aria-label="打开侧栏快捷键"
-              placeholder="x 或 ctrl+shift+x"
+              aria-label={t("settings.shortcuts.panelLabel")}
+              placeholder={t("settings.shortcuts.panelPlaceholder")}
               spellCheck={false}
               aria-invalid={invalid("panel")}
               value={draft.panel}
               onChange={(event) => change("panel", event.currentTarget.value)}
               onBlur={flush}
             />
-            <span className="wa-shortcut-suffix">打开侧栏</span>
+            <span className="wa-shortcut-suffix">{t("settings.shortcuts.panelSuffix")}</span>
           </div>
         </div>
         <div>
-          <div className="wa-subtitle">截图识别</div>
+          <div className="wa-subtitle">{t("settings.shortcuts.screenshotTitle")}</div>
           <div className="wa-shortcut-main">
             <input
               className="wa-input-f"
               type="text"
-              aria-label="截图识别快捷键"
+              aria-label={t("settings.shortcuts.screenshotAria")}
               placeholder="alt+s"
               spellCheck={false}
               aria-invalid={invalid("screenshot")}
@@ -129,16 +130,16 @@ export function ShortcutsView({
               onChange={(event) => change("screenshot", event.currentTarget.value)}
               onBlur={flush}
             />
-            <span className="wa-shortcut-suffix">选区截图</span>
+            <span className="wa-shortcut-suffix">{t("settings.shortcuts.screenshotSuffix")}</span>
           </div>
           <div className="wa-shot-mode">
             <SettingsSelect
-              ariaLabel="截图识别模式"
+              ariaLabel={t("settings.shortcuts.screenshotModeAria")}
               triggerClassName="wa-select-trigger"
               value={draft.screenshotMode}
               options={[
-                { value: "page", label: "页面内选区" },
-                { value: "screen", label: "屏幕级（需授权共享）" },
+                { value: "page", label: t("settings.shortcuts.screenshotModePage") },
+                { value: "screen", label: t("settings.shortcuts.screenshotModeScreen") },
               ]}
               onChange={(value) =>
                 commit("screenshotMode", value as ShortcutSettings["screenshotMode"])
@@ -147,12 +148,22 @@ export function ShortcutsView({
           </div>
         </div>
         <div className="wa-r11-quick">
-          <div className="wa-subtitle">选中文本后的快捷操作</div>
+          <div className="wa-subtitle">{t("settings.shortcuts.selectionQuick")}</div>
           {(
             [
-              ["翻译", "翻译快捷键", "translate", "alt+t"],
-              ["高亮", "高亮快捷键", "highlight", "alt+y"],
-              ["注释", "注释快捷键", "note", "alt+n"],
+              [
+                t("settings.shortcuts.translate"),
+                t("settings.shortcuts.translateAria"),
+                "translate",
+                "alt+t",
+              ],
+              [
+                t("settings.shortcuts.highlight"),
+                t("settings.shortcuts.highlightAria"),
+                "highlight",
+                "alt+y",
+              ],
+              [t("settings.shortcuts.note"), t("settings.shortcuts.noteAria"), "note", "alt+n"],
             ] as const
           ).map(([label, aria, key, placeholder]) => (
             <label key={key} className="wa-r11-quick-row">
@@ -172,7 +183,7 @@ export function ShortcutsView({
         </div>
       </div>
       <div className="wa-settings-chrome-commands wa-r11-commands">
-        <div className="wa-subtitle">浏览器快捷键</div>
+        <div className="wa-subtitle">{t("settings.shortcuts.browserTitle")}</div>
         {chromeCommands.length > 0 ? (
           <>
             <ul className="wa-settings-chrome-command-list">
@@ -180,30 +191,23 @@ export function ShortcutsView({
                 <li key={command.name}>
                   <span>
                     {!sidepanel && command.name === "_execute_action"
-                      ? "打开扩展弹窗/面板"
+                      ? t("settings.shortcuts.openAction")
                       : command.description || command.name}
                   </span>
-                  <code>{command.shortcut || "未设置"}</code>
+                  <code>{command.shortcut || t("settings.shortcuts.unset")}</code>
                 </li>
               ))}
             </ul>
-            <small>
-              Chrome 建议默认值为 Alt+Shift+W（macOS：Command+Shift+Y）和
-              Alt+Shift+A；侧栏命令没有默认值。当前值以 Chrome 为准，显示“未设置”时可在 Chrome
-              中配置。
-            </small>
+            <small>{t("settings.shortcuts.browserNote")}</small>
           </>
         ) : (
-          <small>
-            {commandsHint ??
-              "未读取到浏览器级快捷键；建议键被占用时 Chrome 会留空，可到 Chrome 中设置。"}
-          </small>
+          <small>{commandsHint ?? t("settings.shortcuts.browserEmpty")}</small>
         )}
         <div className="wa-settings-chrome-command-actions">
           <button type="button" onClick={() => openChromeShortcuts()}>
-            在 Chrome 中修改快捷键
+            {t("settings.shortcuts.editInChrome")}
           </button>
-          <small>打开 chrome://extensions/shortcuts，查看或修改浏览器级快捷键。</small>
+          <small>{t("settings.shortcuts.editInChromeHint")}</small>
         </div>
       </div>
       <div className="wa-shortcut-check-row" data-settings-level="advanced">
@@ -220,17 +224,15 @@ export function ShortcutsView({
           }
         />
         <label htmlFor="wa-host-selection">
-          当前站点自行实现选中文本交互
-          <small>
-            隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。
-          </small>
+          {t("settings.shortcuts.hostSelection")}
+          <small>{t("settings.shortcuts.hostSelectionHint")}</small>
         </label>
       </div>
       {agent !== undefined && onAgentChange !== undefined ? (
         <div className="wa-capability-row">
           <label className="wa-capability-copy" htmlFor="wa-hold-to-explain">
-            <strong>按住 Alt/Option 拖选后立即理解</strong>
-            <span>松开鼠标后自动选择翻译或解释；与站点快捷键冲突时可仅对本站关闭。</span>
+            <strong>{t("settings.shortcuts.holdToExplain")}</strong>
+            <span>{t("settings.shortcuts.holdToExplainDesc")}</span>
           </label>
           <div className="wa-field-control wa-site-agent-control">
             <label className="wa-switch" htmlFor="wa-hold-to-explain">
@@ -238,7 +240,7 @@ export function ShortcutsView({
                 id="wa-hold-to-explain"
                 type="checkbox"
                 role="switch"
-                aria-label="按住 Alt/Option 拖选后立即理解"
+                aria-label={t("settings.shortcuts.holdToExplain")}
                 aria-checked={effectiveHoldToExplainEnabled}
                 checked={effectiveHoldToExplainEnabled}
                 onChange={(event) => {
@@ -258,7 +260,7 @@ export function ShortcutsView({
             <SiteOverrideButton
               active={siteAgentOverride !== undefined}
               disabled={siteKey === undefined || onSiteAgentOverrideChange === undefined}
-              label="按住 Alt/Option 拖选后立即理解"
+              label={t("settings.shortcuts.holdToExplain")}
               scopeKey="holdToExplainEnabled"
               onClick={() => {
                 if (onSiteAgentOverrideChange === undefined) return;
@@ -274,7 +276,7 @@ export function ShortcutsView({
       ) : null}
       <div className="wa-select-grid" data-settings-level="advanced">
         <div className="wa-select-field">
-          <label htmlFor="wa-highlight-engine">高亮引擎</label>
+          <label htmlFor="wa-highlight-engine">{t("settings.shortcuts.highlightEngine")}</label>
           <Select
             id="wa-highlight-engine"
             className="wa-input-f"
@@ -283,12 +285,12 @@ export function ShortcutsView({
               commit("highlightEngine", value as ShortcutSettings["highlightEngine"])
             }
           >
-            <option value="mark">mark 标记（兼容性最好）</option>
-            <option value="highlight">CSS Highlight（浏览器原生绘制）</option>
+            <option value="mark">{t("settings.shortcuts.engineMark")}</option>
+            <option value="highlight">{t("settings.shortcuts.engineCss")}</option>
           </Select>
         </div>
         <div className="wa-select-field">
-          <label htmlFor="wa-highlight-color">高亮颜色</label>
+          <label htmlFor="wa-highlight-color">{t("settings.shortcuts.highlightColor")}</label>
           <Select
             id="wa-highlight-color"
             className="wa-input-f"
@@ -297,24 +299,24 @@ export function ShortcutsView({
               commit("highlightColor", value as ShortcutSettings["highlightColor"])
             }
           >
-            <option value="yellow">柔黄</option>
-            <option value="green">柔绿</option>
-            <option value="blue">柔蓝</option>
-            <option value="pink">柔粉</option>
+            <option value="yellow">{t("settings.shortcuts.colorYellow")}</option>
+            <option value="green">{t("settings.shortcuts.colorGreen")}</option>
+            <option value="blue">{t("settings.shortcuts.colorBlue")}</option>
+            <option value="pink">{t("settings.shortcuts.colorPink")}</option>
           </Select>
         </div>
         <div className="wa-select-field">
-          <label htmlFor="wa-note-color">注释默认颜色</label>
+          <label htmlFor="wa-note-color">{t("settings.shortcuts.noteColor")}</label>
           <Select
             id="wa-note-color"
             className="wa-input-f"
             value={draft.noteColor}
             onChange={(value) => commit("noteColor", value as ShortcutSettings["noteColor"])}
           >
-            <option value="yellow">柔黄</option>
-            <option value="green">柔绿</option>
-            <option value="blue">柔蓝</option>
-            <option value="pink">柔粉</option>
+            <option value="yellow">{t("settings.shortcuts.colorYellow")}</option>
+            <option value="green">{t("settings.shortcuts.colorGreen")}</option>
+            <option value="blue">{t("settings.shortcuts.colorBlue")}</option>
+            <option value="pink">{t("settings.shortcuts.colorPink")}</option>
           </Select>
         </div>
       </div>
