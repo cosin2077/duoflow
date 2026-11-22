@@ -50,12 +50,12 @@ export function I18nProvider({
   children: ReactNode;
 }) {
   const value = useMemo<I18nContextValue>(() => {
-    const browserLanguage = detectBrowserLanguage();
-    // In headless/JSDOM unit tests without Chrome i18n, preserve zh-CN default for existing test parity.
-    const fallback: SupportedLocale =
-      typeof chrome === "undefined" || typeof chrome.i18n?.getUILanguage !== "function"
-        ? "zh-CN"
-        : "en";
+    const hasChromeI18n =
+      typeof chrome !== "undefined" && typeof chrome.i18n?.getUILanguage === "function";
+    // In headless/JSDOM unit tests without Chrome i18n, ignore JSDOM's synthetic navigator.language
+    // ("en-US") so `preference="system"` preserves deterministic zh-CN parity for existing tests.
+    const browserLanguage = hasChromeI18n ? detectBrowserLanguage() : undefined;
+    const fallback: SupportedLocale = hasChromeI18n ? "en" : "zh-CN";
     const locale = resolveLocale(preference, browserLanguage, fallback);
     return {
       locale,

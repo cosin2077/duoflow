@@ -502,14 +502,12 @@ interface NativePermissionsViewProps {
 export function NativePermissionsView({
   permissions,
   permissionAvailability,
-  agent,
   onPermissionChange,
-  onAgentChange,
 }: NativePermissionsViewProps) {
   const sidepanel = useSettingsDesign();
   if (sidepanel)
     return (
-      <SettingsGroup title="Chrome 原生授权与通知" section="native-permissions">
+      <SettingsGroup title="Chrome 原生授权" section="native-permissions">
         <PermissionSwitch
           label="增强页面控制"
           description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
@@ -524,19 +522,12 @@ export function NativePermissionsView({
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}
         />
-        <SettingsSwitchRow
-          id="wa-desktop-notifications"
-          label="桌面运行通知"
-          description="任务状态变化时发送浏览器通知"
-          checked={agent.desktopNotifications}
-          onChange={(desktopNotifications) => onAgentChange({ ...agent, desktopNotifications })}
-        />
       </SettingsGroup>
     );
   return (
     <section className="wa-settings-section" data-settings-section="native-permissions">
       <details className="wa-capability-advanced">
-        <summary>Chrome 原生授权与通知</summary>
+        <summary>Chrome 原生授权</summary>
         <PermissionSwitch
           label="增强页面控制"
           description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
@@ -550,13 +541,6 @@ export function NativePermissionsView({
           permission={permissions.companion}
           availability={permissionAvailability.companion}
           onChange={(enabled) => onPermissionChange("companion", enabled)}
-        />
-        <CapabilityRow
-          id="wa-desktop-notifications"
-          label="桌面运行通知"
-          description="任务完成、失败、状态不确定与恢复时发送浏览器通知"
-          checked={agent.desktopNotifications}
-          onChange={(desktopNotifications) => onAgentChange({ ...agent, desktopNotifications })}
         />
       </details>
     </section>
