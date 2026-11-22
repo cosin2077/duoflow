@@ -1045,7 +1045,10 @@ export function ChatShell({
           onClick={() =>
             downloadText(
               `${exportFileBase(title ?? PRODUCT_NAME)}.md`,
-              conversationMarkdown(title ?? `${PRODUCT_NAME} 会话`, messages),
+              conversationMarkdown(
+                title ?? t("chat.defaultExportTitle", { product: PRODUCT_NAME }),
+                messages,
+              ),
               "text/markdown",
             )
           }

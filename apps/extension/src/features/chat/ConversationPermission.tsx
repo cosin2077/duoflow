@@ -1,5 +1,5 @@
 import type { RunMode } from "@web-assist/contracts";
-import type { MessageKey } from "@web-assist/i18n";
+import type { StaticMessageKey } from "@web-assist/i18n";
 import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -42,8 +42,8 @@ const options = [
   },
 ] as const satisfies ReadonlyArray<{
   mode: RunMode | undefined;
-  labelKey: MessageKey;
-  descKey: MessageKey;
+  labelKey: StaticMessageKey;
+  descKey: StaticMessageKey;
   Icon: typeof Settings;
 }>;
 export function ConversationPermission({

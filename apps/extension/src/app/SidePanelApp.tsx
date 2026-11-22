@@ -948,7 +948,7 @@ function SidePanelAppInner({
   };
 
   return (
-    <ChromeI18nProvider>
+    <ChromeI18nProvider syncDocumentLang>
       <SidePanelToastContext.Provider value={pushToast}>
         <ExtensionShell
           defaultView="chat"

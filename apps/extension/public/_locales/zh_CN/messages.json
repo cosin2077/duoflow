@@ -10,5 +10,17 @@
   "extDescription": {
     "message": "住在页面旁的原生 Chrome AI 助手：阅读、总结、提取与自主操作网页。",
     "description": "Extension description shown in Chrome Web Store and Extensions page"
+  },
+  "cmdOpenSidePanel": {
+    "message": "打开 Web Assist 侧栏",
+    "description": "Command description for _execute_action"
+  },
+  "cmdToggleAgent": {
+    "message": "打开 Web Assist 侧栏（快捷）",
+    "description": "Command description for toggle-agent"
+  },
+  "cmdOpenSidePanelDirect": {
+    "message": "打开 Web Assist Side Panel",
+    "description": "Command description for open-side-panel"
   }
 }

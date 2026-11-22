@@ -1,9 +1,4 @@
-import {
-  openProduct,
-  PRODUCT_DESCRIPTION,
-  PRODUCT_NAME,
-  PRODUCT_NAME_SHORT,
-} from "@web-assist/brand";
+import { PRODUCT_NAME, PRODUCT_NAME_SHORT } from "@web-assist/brand";
 import { defineConfig } from "wxt";
 import { writeBuildInfo } from "./scripts/build-info.mjs";
 import { WEB_ASSIST_VERSION } from "./src/version";
@@ -22,7 +17,7 @@ export default defineConfig({
     default_locale: "en",
     name: PRODUCT_NAME,
     short_name: PRODUCT_NAME_SHORT,
-    description: PRODUCT_DESCRIPTION,
+    description: "__MSG_extDescription__",
     version: WEB_ASSIST_VERSION,
     minimum_chrome_version: "138",
     // Every entry below is required at install time. Chrome refuses to grant
@@ -83,14 +78,14 @@ export default defineConfig({
     commands: {
       _execute_action: {
         suggested_key: { default: "Alt+Shift+W", mac: "Command+Shift+Y" },
-        description: openProduct(" 侧栏"),
+        description: "__MSG_cmdOpenSidePanel__",
       },
       "toggle-agent": {
         suggested_key: { default: "Alt+Shift+A", mac: "Command+Shift+S" },
-        description: openProduct(" 侧栏（快捷）"),
+        description: "__MSG_cmdToggleAgent__",
       },
       "open-side-panel": {
-        description: openProduct(" Side Panel"),
+        description: "__MSG_cmdOpenSidePanelDirect__",
       },
     },
     side_panel: {
