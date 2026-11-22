@@ -102,13 +102,17 @@ export function installDocumentRegistrationLifecycle(
 ): { ready(): Promise<void>; dispose(): void } {
   let suspendedInBfCache = false;
   let readiness: Promise<void> = Promise.resolve();
+  let registrationFailed = false;
   const registerSafely = () => {
+    registrationFailed = false;
     try {
       readiness = Promise.resolve(register());
     } catch (error) {
       readiness = Promise.reject(error);
     }
-    void readiness.catch(() => undefined);
+    void readiness.catch(() => {
+      registrationFailed = true;
+    });
   };
   const onPageHide = (event: Event) => {
     if ("persisted" in event && event.persisted === true) suspendedInBfCache = true;
@@ -122,7 +126,10 @@ export function installDocumentRegistrationLifecycle(
   currentWindow.addEventListener("pageshow", onPageShow);
   registerSafely();
   return {
-    ready: () => readiness,
+    ready: () => {
+      if (registrationFailed) registerSafely();
+      return readiness;
+    },
     dispose() {
       currentWindow.removeEventListener("pagehide", onPageHide);
       currentWindow.removeEventListener("pageshow", onPageShow);

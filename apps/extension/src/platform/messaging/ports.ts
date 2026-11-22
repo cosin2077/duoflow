@@ -22,6 +22,7 @@ interface DisconnectEvent {
 export interface RuntimePort {
   name: string;
   postMessage(message: unknown): void;
+  disconnect?(): void;
   onMessage: MessageEvent;
   onDisconnect: DisconnectEvent;
 }
@@ -80,14 +81,18 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     const current = latestByConversation.get(run.conversationId);
     if (current && !shouldPreferConversationRun(run, current)) return;
     latestByConversation.set(run.conversationId, run);
-    port.postMessage(
-      RunSnapshotEnvelopeSchema.parse({
-        version: 1,
-        type: "run.snapshot",
-        run,
-        ...(eventType === undefined ? {} : { eventType }),
-      }),
-    );
+    try {
+      port.postMessage(
+        RunSnapshotEnvelopeSchema.parse({
+          version: 1,
+          type: "run.snapshot",
+          run,
+          ...(eventType === undefined ? {} : { eventType }),
+        }),
+      );
+    } catch {
+      cleanup();
+    }
   };
   const unsubscribe = source.subscribeSnapshots((run, eventType) => {
     if (listing) pending.set(run.id, { run, eventType });
@@ -100,19 +105,32 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     port.onDisconnect.removeListener(cleanup);
   });
 
-  void source.listRuns().then((runs) => {
-    if (!connected) return;
-    const revisions = new Map(runs.map((run) => [run.id, run.revision]));
-    // Replay only the canonical run per conversation so older historical runs from previous
-    // interrupt/continue cycles (or timestamp ties) cannot overwrite an active or paused run.
-    for (const run of selectCanonicalRunsByConversation(runs).values()) {
-      post(run);
-    }
-    listing = false;
-    for (const { run, eventType } of pending.values()) {
-      if ((revisions.get(run.id) ?? -1) < run.revision) post(run, eventType);
-    }
-    pending.clear();
-  });
+  void source
+    .listRuns()
+    .then((runs) => {
+      if (!connected) return;
+      const revisions = new Map(runs.map((run) => [run.id, run.revision]));
+      // Replay only the canonical run per conversation so older historical runs from previous
+      // interrupt/continue cycles (or timestamp ties) cannot overwrite an active or paused run.
+      for (const run of selectCanonicalRunsByConversation(runs).values()) {
+        post(run);
+      }
+      listing = false;
+      for (const { run, eventType } of pending.values()) {
+        if ((revisions.get(run.id) ?? -1) < run.revision) post(run, eventType);
+      }
+      pending.clear();
+    })
+    .catch(() => {
+      if (!connected) return;
+      listing = false;
+      pending.clear();
+      cleanup();
+      try {
+        port.disconnect?.();
+      } catch {
+        /* ignore disconnect race */
+      }
+    });
   return cleanup;
 }

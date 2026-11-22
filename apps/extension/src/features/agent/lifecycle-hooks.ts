@@ -641,12 +641,30 @@ export function createLifecycleHookManager(
           "生命周期 Hook 需要通过 Chrome userScripts MAIN world 执行器运行",
         );
       }
-      const executionValue = await Promise.race([
-        Promise.resolve(
-          options.executeHook({ hook, event, document, window, signal, context, executionId }),
-        ),
-        timeout,
-      ]);
+      const execution = Promise.resolve(
+        options.executeHook({ hook, event, document, window, signal, context, executionId }),
+      );
+      void execution.catch(() => undefined);
+      let onSignalAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_, reject) => {
+        onSignalAbort = () =>
+          reject(
+            signal.reason instanceof Error
+              ? signal.reason
+              : errorWithCode("aborted", "生命周期 Hook 执行已中止"),
+          );
+        if (signal.aborted) {
+          onSignalAbort();
+        } else {
+          signal.addEventListener("abort", onSignalAbort, { once: true });
+        }
+      });
+      let executionValue: unknown;
+      try {
+        executionValue = await Promise.race([execution, timeout, aborted]);
+      } finally {
+        if (onSignalAbort) signal.removeEventListener("abort", onSignalAbort);
+      }
       let value = executionValue;
       if (isExecutionEnvelope(executionValue)) {
         for (const message of executionValue.logs) log(message);

@@ -165,8 +165,16 @@ export function UserInputCard({
     );
     return accept(snapshot) ?? current;
   };
+  const draftTimer = useRef<number | undefined>(undefined);
+  const cancelDraftTimer = () => {
+    if (draftTimer.current !== undefined) {
+      window.clearTimeout(draftTimer.current);
+      draftTimer.current = undefined;
+    }
+  };
   const act = async (command: UserInputCommand) => {
     if (lock.current) return;
+    cancelDraftTimer();
     lock.current = true;
     setBusy(true);
     setErrors({});
@@ -194,6 +202,7 @@ export function UserInputCard({
   };
   const submit = async (actionId?: string) => {
     if (lock.current) return;
+    cancelDraftTimer();
     const checked = validateUserInputValues(
       request.spec.fields.filter((f) => f.type !== "password"),
       values,
@@ -293,11 +302,13 @@ export function UserInputCard({
     setValues((v) => ({ ...v, [field.id]: value }));
   };
   const persist = () => {
+    if (lock.current) return;
     if (request.kind === "card" && pending && onChange && locallyChanged.current) {
       const draft = values;
       draftQueue.current = draftQueue.current
         .catch(() => undefined)
         .then(async () => {
+          if (latest.current.status !== "pending") return;
           await send({ type: "draft", values: draft });
         })
         .catch((error) =>
@@ -322,8 +333,12 @@ export function UserInputCard({
     storedValidation.current = { key: storedKey, result: stored };
     if (stored.ok && JSON.stringify(draft.values) === JSON.stringify(stored.values)) return;
     // Longer than a keystroke: the draft RPC returns a whole AgentSessionSnapshot per call.
-    const timer = window.setTimeout(() => persistRef.current(), 500);
-    return () => window.clearTimeout(timer);
+    cancelDraftTimer();
+    draftTimer.current = window.setTimeout(() => {
+      draftTimer.current = undefined;
+      persistRef.current();
+    }, 500);
+    return cancelDraftTimer;
   }, [values, pending, onChange, request.kind, request.revision, request.spec.fields]);
   const disabled = busy || (!pending && !filling) || !onChange;
   return (

@@ -84,8 +84,26 @@ export function withRpcTarget(
   return { ...request, params: { ...params, targetTabId: tabId } };
 }
 
+const SW_WAKEUP_RETRY_DELAYS_MS = [50, 100, 200, 400] as const;
+
+function isServiceWorkerColdStartError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /Receiving end does not exist/iu.test(message);
+}
+
 export function createChromeRpcClient(targetTabId?: number | null): RpcClient {
-  return createRpcClient((request) =>
-    chrome.runtime.sendMessage(withRpcTarget(request, targetTabId)),
-  );
+  return createRpcClient(async (request) => {
+    const payload = withRpcTarget(request, targetTabId);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await chrome.runtime.sendMessage(payload);
+      } catch (error) {
+        const delayMs = SW_WAKEUP_RETRY_DELAYS_MS[attempt];
+        if (delayMs === undefined || !isServiceWorkerColdStartError(error)) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  });
 }

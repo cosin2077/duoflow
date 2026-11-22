@@ -104,6 +104,8 @@ export function subscribeReconnectingRunSnapshots(
     }
     let connected = true;
     const handleMessage = (message: unknown) => {
+      // A message from the Service Worker proves the port is truly alive.
+      attempts = 0;
       if (!passesPreFilter(message, preFilter)) return;
       const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
       if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
@@ -124,8 +126,6 @@ export function subscribeReconnectingRunSnapshots(
       detach();
       port.disconnect();
     };
-    // A live port proves the extension context is healthy again.
-    attempts = 0;
     port.onMessage.addListener(handleMessage);
   };
 

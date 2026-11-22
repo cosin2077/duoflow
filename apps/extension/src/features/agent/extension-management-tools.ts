@@ -416,7 +416,7 @@ export function registerExtensionManagementTools(
       if (["validate", "test"].includes(input.action)) {
         let report: ReturnType<typeof toolValidationReport> | undefined;
         try {
-          validateTool(current ?? input.tool);
+          validateTool(input.tool ?? current);
         } catch (error) {
           report = toolValidationReport(error);
         }

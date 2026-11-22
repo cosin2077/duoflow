@@ -38,10 +38,17 @@ function lines(items: Array<{ title: string; url: string; snippet: string }>): s
     .join("\n");
 }
 
-async function readJson(response: Response): Promise<unknown> {
+function isAbortCause(signal: AbortSignal, cause: unknown): boolean {
+  return signal.aborted || (cause instanceof DOMException && cause.name === "AbortError");
+}
+
+async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
   try {
     return await response.json();
-  } catch {
+  } catch (cause) {
+    if (isAbortCause(signal, cause)) {
+      throw domainError("ABORTED", "Search request was aborted");
+    }
     throw domainError("PROVIDER_ERROR", "Search provider returned invalid JSON");
   }
 }
@@ -100,15 +107,19 @@ export class ConfigurableWebSearch implements SearchProvider {
         text: "当前搜索源不提供网页提取，请改用 fetch_url。",
       };
     }
+    const key = this.config.apiKey.trim();
+    if (!key) {
+      throw domainError("INVALID_CONFIGURATION", "搜索 API Key 未配置");
+    }
     const response = await this.post(
       "https://api.tavily.com/extract",
-      { urls: [request.url] },
+      { urls: [request.url], api_key: key },
       signal,
     );
     return {
       provider: "tavily",
       tool: "extract",
-      text: JSON.stringify(await readJson(response)).slice(0, 8_000),
+      text: JSON.stringify(await readJson(response, signal)).slice(0, 8_000),
     };
   }
 
@@ -127,7 +138,7 @@ export class ConfigurableWebSearch implements SearchProvider {
       const response = await this.post(this.endpoint(), { query, max_results: count }, signal, {
         authorization: `Bearer ${key}`,
       });
-      const payload = asRecord(await readJson(response));
+      const payload = asRecord(await readJson(response, signal));
       const data = asRecord(payload.data);
       const results = Array.isArray(data.results) ? data.results : [];
       return lines(results.map((item) => resultOf(item)));
@@ -138,7 +149,7 @@ export class ConfigurableWebSearch implements SearchProvider {
         { query, max_results: count, api_key: key },
         signal,
       );
-      const payload = asRecord(await readJson(response));
+      const payload = asRecord(await readJson(response, signal));
       const results = Array.isArray(payload.results) ? payload.results : [];
       return lines(results.map((item) => resultOf(item)));
     }
@@ -146,12 +157,11 @@ export class ConfigurableWebSearch implements SearchProvider {
       const url = new URL(this.endpoint());
       url.searchParams.set("q", query);
       url.searchParams.set("count", String(count));
-      const response = await this.fetchImplementation(url, {
-        signal,
-        headers: { accept: "application/json", "x-subscription-token": key },
+      const response = await this.get(url, signal, {
+        accept: "application/json",
+        "x-subscription-token": key,
       });
-      if (!response.ok) throw httpError(response.status);
-      const payload = asRecord(await readJson(response));
+      const payload = asRecord(await readJson(response, signal));
       const web = asRecord(payload.web);
       const results = Array.isArray(web.results) ? web.results : [];
       return lines(
@@ -174,15 +184,32 @@ export class ConfigurableWebSearch implements SearchProvider {
     url.searchParams.set("format", "json");
     const headers = new Headers({ accept: "application/json" });
     if (key) headers.set("authorization", `Bearer ${key}`);
-    const response = await this.fetchImplementation(url, { signal, headers });
-    if (!response.ok) throw httpError(response.status);
-    const payload = asRecord(await readJson(response));
+    const response = await this.get(url, signal, headers);
+    const payload = asRecord(await readJson(response, signal));
     const results = Array.isArray(payload.results) ? payload.results : [];
     return lines(results.map((item) => resultOf(item)));
   }
 
   private endpoint(): string {
     return this.config.endpoint.trim() || defaultSearchEndpoint(this.config.provider);
+  }
+
+  private async get(
+    endpoint: URL | string,
+    signal: AbortSignal,
+    headers: HeadersInit = {},
+  ): Promise<Response> {
+    let response: Response;
+    try {
+      response = await this.fetchImplementation(endpoint, { signal, headers });
+    } catch (cause) {
+      if (isAbortCause(signal, cause)) {
+        throw domainError("ABORTED", "Search request was aborted");
+      }
+      throw domainError("PROVIDER_ERROR", "Search provider could not be reached", true);
+    }
+    if (!response.ok) throw httpError(response.status);
+    return response;
   }
 
   private async post(

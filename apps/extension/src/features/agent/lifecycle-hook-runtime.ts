@@ -417,6 +417,19 @@ export class LifecycleHookRuntimeBroker {
             port.disconnect?.();
             return;
           }
+          const restoredGrant = this.grants.get(token);
+          if (restoredGrant) {
+            watch.hookId = restoredGrant.hookId;
+          } else if (!watch.hookId) {
+            port.postMessage({
+              type: "error",
+              watcherId,
+              message: "Lifecycle Hook storage watch grant is unavailable",
+            });
+            cleanup();
+            port.disconnect?.();
+            return;
+          }
           const snapshot = reply.value;
           port.postMessage({ type: "snapshot", watcherId, ...snapshot });
           watch.initialized = true;
@@ -549,7 +562,24 @@ export class LifecycleHookRuntimeBroker {
     };
   }
 
+  private readonly restoringGrants = new Map<string, Promise<Grant | undefined>>();
+
   private async restoreGrant(
+    token: string,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<Grant | undefined> {
+    const inFlight = this.restoringGrants.get(token);
+    if (inFlight) return inFlight;
+    const restoration = this.restoreGrantInner(token, sender).finally(() => {
+      if (this.restoringGrants.get(token) === restoration) {
+        this.restoringGrants.delete(token);
+      }
+    });
+    this.restoringGrants.set(token, restoration);
+    return restoration;
+  }
+
+  private async restoreGrantInner(
     token: string,
     sender: chrome.runtime.MessageSender,
   ): Promise<Grant | undefined> {
@@ -601,6 +631,8 @@ export class LifecycleHookRuntimeBroker {
         ...(stage.status === "complete" ? { complete: { sha256: stage.sha256 ?? "" } } : {}),
       });
     }
+    const existing = this.grants.get(token);
+    if (existing) return existing;
     this.grants.set(token, grant);
     return grant;
   }
@@ -1271,15 +1303,19 @@ export class LifecycleHookRuntimeBroker {
 
   revoke(token: string): boolean {
     const grant = this.grants.get(token);
-    if (!grant) return false;
+    if (!grant) {
+      void this.options.persistence?.deleteGrant(token).catch(() => undefined);
+      return false;
+    }
     grant.controller.abort(new DOMException("Lifecycle Hook capability revoked", "AbortError"));
     grant.fileStreams.clear();
     grant.readSources.clear();
     for (const watch of this.storageWatchers) {
       if (watch.token === token) watch.stop();
     }
-    void grant.ready
-      ?.then(() => this.options.persistence?.deleteGrant(token))
+    void (grant.ready ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => this.options.persistence?.deleteGrant(token))
       .catch(() => undefined);
     return this.grants.delete(token);
   }
