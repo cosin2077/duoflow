@@ -689,6 +689,7 @@ export function ChatShell({
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
   });
+  const isLiveRunning = active.includes(status) && !recoveryPending;
   const awaitingApproval =
     pendingApproval !== undefined ||
     (status === "paused" && !recoveryPending && activity?.phase === "approval");
@@ -1317,12 +1318,10 @@ export function ChatShell({
         onDownloadArtifact={onDownloadArtifact}
         followRequest={followRequest}
         searchTarget={searchTarget}
-        streaming={active.includes(status)}
+        streaming={isLiveRunning}
         stopping={stopping}
-        {...(editorDisabled && active.includes(status) && onStop
-          ? { onStop: handleStopClick }
-          : {})}
-        activity={effectiveActivity}
+        {...(editorDisabled && isLiveRunning && onStop ? { onStop: handleStopClick } : {})}
+        activity={recoveryPending ? undefined : effectiveActivity}
         onOpenSettings={onOpenSettings}
         onConnectModel={onConnectModel}
         onManageStarterTemplates={onManageStarterTemplates}
@@ -1517,10 +1516,10 @@ export function ChatShell({
               variant={sidepanel ? "sidepanel" : "page"}
               onLoadArtifact={onLoadArtifact}
               permission={permission}
-              running={active.includes(status)}
+              running={isLiveRunning}
               stopping={stopping}
               starting={starting}
-              activityPhase={effectiveActivity?.phase}
+              activityPhase={recoveryPending ? undefined : effectiveActivity?.phase}
               conversationId={conversationId}
               draftController={draftController}
               onSend={handleSend}

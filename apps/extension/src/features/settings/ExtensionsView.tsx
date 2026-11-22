@@ -104,6 +104,7 @@ export function ExtensionsView({
   const sidepanel = useSettingsDesign();
   const [skillSites, setSkillSites] = useState<string[]>([]);
   const [memorySites, setMemorySites] = useState<string[]>([]);
+  const [hookSites, setHookSites] = useState<string[]>([]);
   const [addedSites, setAddedSites] = useState<string[]>([]);
   const [selectedSiteKey, setSelectedSiteKey] = useState<string | undefined>(propSiteKey);
   const [addingSite, setAddingSite] = useState(false);
@@ -166,12 +167,28 @@ export function ExtensionsView({
   useEffect(() => {
     if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return;
     let active = true;
-    void createChromeRpcClient()
+    const rpc = createChromeRpcClient();
+    void rpc
       .call("settings.skills.sites", {})
       .then((sites) => {
         if (active && Array.isArray(sites)) {
           setSkillSites(sites.filter((item): item is string => typeof item === "string"));
         }
+      })
+      .catch(() => undefined);
+    void rpc
+      .call("settings.lifecycle-hooks.load", {})
+      .then((hooks) => {
+        if (!active || !Array.isArray(hooks)) return;
+        const hosts = new Set<string>();
+        for (const hook of hooks) {
+          const scope = (hook as { scope?: { type?: string; origin?: string } })?.scope;
+          if (scope?.type === "site" && typeof scope.origin === "string") {
+            const host = normalizeSiteDomain(scope.origin);
+            if (host) hosts.add(host);
+          }
+        }
+        setHookSites([...hosts].sort((a, b) => a.localeCompare(b)));
       })
       .catch(() => undefined);
     return () => {
@@ -196,6 +213,7 @@ export function ExtensionsView({
     }
     for (const host of skillSites) sites.add(host);
     for (const host of memorySites) sites.add(host);
+    for (const host of hookSites) sites.add(host);
     for (const host of addedSites) sites.add(host);
     return [...sites].sort((a, b) => {
       if (a === propSiteKey) return -1;
@@ -208,6 +226,7 @@ export function ExtensionsView({
     draft.sitePrompts,
     draft.siteToolsRaw,
     draft.systemPromptOverrides,
+    hookSites,
     memorySites,
     propSiteKey,
     skillSites,
@@ -235,6 +254,7 @@ export function ExtensionsView({
     if (skillSites.includes(host)) tags.push("Skills");
     if (draft.siteToolsRaw[host]?.trim() && draft.siteToolsRaw[host]?.trim() !== "[]")
       tags.push("Tools");
+    if (hookSites.includes(host)) tags.push("脚本");
     if (draft.sitePrompts[host]?.trim() || draft.systemPromptOverrides[host]?.trim())
       tags.push("指令");
     return tags;
@@ -455,24 +475,26 @@ export function ExtensionsView({
               onBlur={flush}
             />
           </label>
-          <label className="wa-extension-field">
-            <span>站点配置 · {siteLabel}</span>
-            <textarea
-              className="wa-input-f wa-textarea"
-              disabled={!siteKey}
-              value={
-                siteKey
-                  ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
-                      .filter((value) => value !== undefined && value !== "")
-                      .join("\n\n")
-                  : ""
-              }
-              placeholder="例如：本站回答必须引用页面内数据…"
-              spellCheck={false}
-              onChange={(event) => updateSitePrompt(event.currentTarget.value)}
-              onBlur={flush}
-            />
-          </label>
+          {sidepanel || siteKey ? (
+            <label className="wa-extension-field">
+              <span>站点配置 · {siteLabel}</span>
+              <textarea
+                className="wa-input-f wa-textarea"
+                disabled={!siteKey}
+                value={
+                  siteKey
+                    ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
+                        .filter((value) => value !== undefined && value !== "")
+                        .join("\n\n")
+                    : ""
+                }
+                placeholder="例如：本站回答必须引用页面内数据…"
+                spellCheck={false}
+                onChange={(event) => updateSitePrompt(event.currentTarget.value)}
+                onBlur={flush}
+              />
+            </label>
+          ) : null}
         </div>
       </ExtensionBlock>
       <ExtensionBlock
@@ -502,15 +524,17 @@ export function ExtensionsView({
             onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
             onBlur={flush}
           />
-          <CustomToolsEditor
-            label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
-            accessibleLabel="本站工具 JSON"
-            placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
-            disabled={!siteKey}
-            value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
-            onChange={(value) => saveSite("siteToolsRaw", value)}
-            onBlur={flush}
-          />
+          {sidepanel || siteKey ? (
+            <CustomToolsEditor
+              label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
+              accessibleLabel="本站工具 JSON"
+              placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
+              disabled={!siteKey}
+              value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
+              onChange={(value) => saveSite("siteToolsRaw", value)}
+              onBlur={flush}
+            />
+          ) : null}
         </div>
       </ExtensionBlock>
       <ExtensionBlock
@@ -553,25 +577,30 @@ export function ExtensionsView({
               onBlur={flush}
             />
           </label>
-          <label className="wa-extension-field">
-            <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
-            <textarea
-              className="wa-input-f wa-textarea wa-memory-textarea"
-              aria-label="本站长期记忆"
-              disabled={!siteKey}
-              value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
-              placeholder="- 本站操作流程：定位回复区域后插入…"
-              spellCheck={false}
-              onChange={(event) => {
-                if (memorySiteKey)
-                  setDraft({
-                    ...draft,
-                    siteMemory: { ...draft.siteMemory, [memorySiteKey]: event.currentTarget.value },
-                  });
-              }}
-              onBlur={flush}
-            />
-          </label>
+          {sidepanel || siteKey ? (
+            <label className="wa-extension-field">
+              <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
+              <textarea
+                className="wa-input-f wa-textarea wa-memory-textarea"
+                aria-label="本站长期记忆"
+                disabled={!siteKey}
+                value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
+                placeholder="- 本站操作流程：定位回复区域后插入…"
+                spellCheck={false}
+                onChange={(event) => {
+                  if (memorySiteKey)
+                    setDraft({
+                      ...draft,
+                      siteMemory: {
+                        ...draft.siteMemory,
+                        [memorySiteKey]: event.currentTarget.value,
+                      },
+                    });
+                }}
+                onBlur={flush}
+              />
+            </label>
+          ) : null}
         </div>
       </ExtensionBlock>
       {!sidepanel ? (

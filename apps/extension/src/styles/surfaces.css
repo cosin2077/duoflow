@@ -2652,7 +2652,8 @@ input:focus-visible,
 }
 .wa-extension-site-add {
   display: flex;
-  flex: 1 1 260px;
+  flex: none;
+  width: 100%;
   max-width: 380px;
   align-items: center;
   gap: 8px;

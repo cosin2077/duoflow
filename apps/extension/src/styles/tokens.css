@@ -431,20 +431,28 @@
 
 .wa-recovery-prompt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--wa-md);
-  padding: var(--wa-md) var(--wa-md);
-  border-top: 1px solid color-mix(in oklab, var(--wa-warning) 38%, var(--wa-line));
-  background: color-mix(in oklab, var(--wa-warning) 10%, var(--wa-paper-raised));
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin: 6px 12px 4px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in oklab, var(--wa-warning) 34%, var(--wa-line));
+  border-radius: var(--wa-radius-md);
+  background: color-mix(in oklab, var(--wa-warning) 7%, var(--wa-paper-raised));
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
 }
 .wa-recovery-prompt > div:first-child {
   display: grid;
   min-width: 0;
-  flex: 1;
-  gap: 0.12rem;
+  flex: 1 1 180px;
+  gap: 2px;
 }
 .wa-recovery-prompt strong {
+  color: var(--wa-ink);
   font-size: var(--wa-font-xs);
+  font-weight: 600;
+  line-height: 1.35;
 }
 .wa-recovery-prompt span {
   color: var(--wa-ink-soft);
@@ -454,14 +462,21 @@
 .wa-recovery-actions {
   display: flex;
   flex: 0 0 auto;
-  gap: var(--wa-sm);
+  align-items: center;
+  gap: 8px;
 }
 .wa-recovery-actions button {
-  min-height: 2rem;
+  height: 30px;
+  min-height: 30px;
   border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-sm);
-  padding: 0 0.6rem;
+  padding: 0 12px;
   background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .wa-recovery-actions button:last-child {
   border-color: var(--wa-accent);
