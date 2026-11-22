@@ -44,6 +44,10 @@ export class AgentSupervisor {
     return this.runs.listRuns();
   }
 
+  listRunsByConversation(conversationId: ConversationId): Promise<AgentRun[]> {
+    return this.runs.listRunsByConversation(conversationId);
+  }
+
   deleteDraft(id: RunId): Promise<void> {
     return this.runs.deleteDraft(id);
   }

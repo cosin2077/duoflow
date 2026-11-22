@@ -1,12 +1,15 @@
 import {
   type AgentRun,
   AgentRunSchema,
+  type AgentSessionSnapshot,
   type ConversationId,
+  ConversationSchema,
   createId,
   type RunId,
   type SessionId,
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
+import { isOlderSnapshot, mergeSnapshotIntoList } from "../chat/session-snapshots";
 import {
   pickCanonicalConversationRun,
   selectCanonicalRunsByConversation,
@@ -104,5 +107,48 @@ describe("canonical-run", () => {
       [conv2, conv2Done.id],
       [conv1, conv1Paused.id],
     ]);
+  });
+
+  it("prevents mergeSnapshotIntoList from downgrading a paused run to an older aborted run with equal conversation revision", () => {
+    const conv1 = createId("conversation") as ConversationId;
+    const conversation = ConversationSchema.parse({
+      id: conv1,
+      title: "Test",
+      messageIds: [],
+      createdAt: 1_000,
+      updatedAt: 5_000,
+      revision: 3,
+    });
+    const pausedSnapshot: AgentSessionSnapshot = {
+      conversation,
+      messages: [],
+      run: makeRun({
+        conversationId: conv1,
+        status: "paused",
+        createdAt: 2_000,
+        updatedAt: 5_000,
+        revision: 2,
+      }),
+    };
+    const abortedSnapshot: AgentSessionSnapshot = {
+      conversation,
+      messages: [],
+      run: makeRun({
+        conversationId: conv1,
+        status: "aborted",
+        createdAt: 1_000,
+        updatedAt: 5_000,
+        revision: 8,
+      }),
+    };
+
+    expect(isOlderSnapshot(pausedSnapshot, abortedSnapshot)).toBe(true);
+    expect(isOlderSnapshot(abortedSnapshot, pausedSnapshot)).toBe(false);
+    expect(mergeSnapshotIntoList([pausedSnapshot], abortedSnapshot)[0]?.run.id).toBe(
+      pausedSnapshot.run.id,
+    );
+    expect(mergeSnapshotIntoList([abortedSnapshot], pausedSnapshot)[0]?.run.id).toBe(
+      pausedSnapshot.run.id,
+    );
   });
 });

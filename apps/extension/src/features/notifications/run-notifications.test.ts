@@ -409,4 +409,19 @@ describe("RunNotificationService", () => {
     expect(runIdFromNotification(notificationId)).toBe(current.id);
     expect(notificationId).not.toContain("example.test");
   });
+
+  it("clears the failure alert badge when a newer run in the same conversation completes", async () => {
+    const { service, setBadgeText } = harness();
+    const failedRun = run("failed", { createdAt: 1_000, updatedAt: 1_000 });
+    await service.hydrate([failedRun]);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+
+    const retriedRun = run("completed", {
+      conversationId: failedRun.conversationId,
+      createdAt: 2_000,
+      updatedAt: 2_000,
+    });
+    await service.handleSnapshot(retriedRun, "completed");
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
 });

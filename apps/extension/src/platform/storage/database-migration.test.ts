@@ -16,7 +16,7 @@ describe("database schema", () => {
     databases.push(database);
     await database.open();
 
-    expect(database.verno).toBe(28);
+    expect(database.verno).toBe(29);
     expect(database.tables.map(({ name }) => name)).toEqual(
       expect.arrayContaining([
         "toolVariables",

@@ -1186,21 +1186,25 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.recovery.get": {
           const { runId } = RunSchema.parse(request.params);
-          const snapshot = await workflow.getSnapshot(runId);
+          const snapshot = workflow.getCanonicalSnapshot
+            ? await workflow.getCanonicalSnapshot(runId)
+            : await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
-          return success(request, await workflow.recoveryPending(runId));
+          return success(request, await workflow.recoveryPending(snapshot.run.id));
         }
         case "agent.recovery.resolve": {
           const { runId, decision } = ResolveRecoverySchema.parse(request.params);
-          const snapshot = await workflow.getSnapshot(runId);
+          const snapshot = workflow.getCanonicalSnapshot
+            ? await workflow.getCanonicalSnapshot(runId)
+            : await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
-          return success(request, await workflow.resolveRecovery(runId, decision));
+          return success(request, await workflow.resolveRecovery(snapshot.run.id, decision));
         }
         case "agent.approval.get": {
           const { runId } = RunSchema.parse(request.params);
@@ -1208,7 +1212,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (!workflow.getPendingApproval) {
             throw domainError("NOT_FOUND", "Approval workflow is unavailable");
           }
-          return success(request, await workflow.getPendingApproval(runId));
+          const canonical = workflow.getCanonicalSnapshot
+            ? await workflow.getCanonicalSnapshot(runId)
+            : undefined;
+          return success(request, await workflow.getPendingApproval(canonical?.run.id ?? runId));
         }
         case "agent.approval.resolve": {
           const { runId, decision, selection } = ResolveApprovalSchema.parse(request.params);
@@ -1216,6 +1223,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (!workflow.resolveApproval) {
             throw domainError("NOT_FOUND", "Approval workflow is unavailable");
           }
+          const canonical = workflow.getCanonicalSnapshot
+            ? await workflow.getCanonicalSnapshot(runId)
+            : undefined;
+          const targetRunId = canonical?.run.id ?? runId;
           if (selection?.conversationViewId !== undefined) {
             if (
               decision !== "approve" ||
@@ -1234,9 +1245,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 throw domainError("STALE_TARGET", "The approval view document changed");
             }
           }
-          if (selection === undefined) await workflow.resolveApproval(runId, decision);
+          if (selection === undefined) await workflow.resolveApproval(targetRunId, decision);
           else
-            await workflow.resolveApproval(runId, decision, {
+            await workflow.resolveApproval(targetRunId, decision, {
               callId: selection.callId,
               ...(selection.conversationViewId === undefined
                 ? {}
@@ -1463,14 +1474,20 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           if (request.method === "agent.queue.steer") {
             const { instructionId } = QueueItemSchema.parse(request.params);
+            const canonical = workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(runId)
+              : undefined;
             await workflow.resumeAutomation(snapshot.conversation.id);
-            await workflow.steerQueuedInstruction(runId, instructionId);
+            await workflow.steerQueuedInstruction(canonical?.run.id ?? runId, instructionId);
             return success(request, { accepted: true });
           }
           if (request.method === "agent.steer") {
             const steer = SteerSchema.parse(request.params);
+            const canonical = workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(steer.runId)
+              : undefined;
             await workflow.resumeAutomation(snapshot.conversation.id);
-            workflow.steer(steer.runId, steer.message, steer.artifactIds);
+            workflow.steer(canonical?.run.id ?? steer.runId, steer.message, steer.artifactIds);
             return success(request, { accepted: true });
           }
           await workflow.stop(runId, { kind: "user", code: "USER_STOPPED" });

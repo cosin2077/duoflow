@@ -2,6 +2,7 @@ import { conversationActivityLabels, deriveRunConversationActivity } from "@web-
 import { PRODUCT_NAME } from "@web-assist/brand";
 import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { presentError } from "../chat/error-presentation";
 
 interface ActionApi {
@@ -211,7 +212,9 @@ export class RunNotificationService {
   }
 
   private async refreshBadge(): Promise<void> {
-    const runs = [...this.runs.values()];
+    // Derive badge state from each conversation's canonical run so a historical failed/uncertain
+    // run that has since been retried or continued no longer pins the "!" alert badge forever.
+    const runs = [...selectCanonicalRunsByConversation([...this.runs.values()]).values()];
     const uncertain = runs.some((run) => run.status === "uncertain");
     const failed = runs.some((run) => run.status === "failed");
     const needsAttention = uncertain || failed;

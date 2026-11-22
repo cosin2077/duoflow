@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { AgentStatusNotebookSchema } from "./agent-status";
-import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
+import {
+  ArtifactIdSchema,
+  ConversationIdSchema,
+  MessageIdSchema,
+  RunIdSchema,
+  ToolCallIdSchema,
+} from "./ids";
 import { ContextCalibrationMapSchema } from "./providers";
 import { AgentRunSchema, RunModeSchema } from "./runs";
 import { ToolCallStatusSchema, ToolOutputTrustSchema } from "./tools";
@@ -364,6 +370,12 @@ export const ConversationSchema = z.preprocess(
   z
     .object({
       id: ConversationIdSchema,
+      /**
+       * Authoritative pointer to the conversation's latest/active `AgentRun`.
+       * Updated atomically whenever a new run is created for this conversation.
+       * Older records may omit it and fall back to canonical run selection.
+       */
+      currentRunId: RunIdSchema.optional(),
       title: z.string().min(1).max(200),
       // Keeps automatic naming from overwriting an explicit user/system title.
       // Older archives omit this field and are normalized from the title value.
