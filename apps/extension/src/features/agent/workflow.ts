@@ -570,7 +570,7 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "browser_capture_visible",
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
-  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。若用户要求查看、截图或操作当前网页，直接提醒用户开启输入框上方的「附带当前页」（或切换到普通网页）即可，不要声称自己没有截图或网页能力。";
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。若用户要求查看、截图或操作当前网页，直接提醒用户点击输入框左下角的「@关联页面」或开启「附带当前页」（或切换到普通网页）即可，不要声称自己没有截图或网页能力。";
 
 export function filterToolsForContextScope(
   tools: readonly ToolDefinition[],
@@ -1685,8 +1685,9 @@ export class AgentWorkflow {
       }
     }
     for (const run of latestByConversation.values()) {
-      const isActive = activeStatuses.has(run.status);
-      const isApproval = run.activity?.phase === "approval";
+      const isActive = activeStatuses.has(run.status) && this.active.has(run.id);
+      const isApproval =
+        run.status === "paused" && (await this.getPendingApproval(run.id)) !== undefined;
       if (isActive) activeCount += 1;
       if (isApproval) {
         approvalCount += 1;
@@ -1783,8 +1784,8 @@ export class AgentWorkflow {
         const text = message.content.replace(/\s+/gu, " ").trim();
         const matchIndex = text.toLocaleLowerCase().indexOf(query);
         if (matchIndex < 0) continue;
-        const start = Math.max(0, matchIndex - 52);
-        const end = Math.min(text.length, matchIndex + query.length + 68);
+        const start = Math.max(0, matchIndex - 14);
+        const end = Math.min(text.length, matchIndex + query.length + 48);
         hits.push({
           runId: run.id,
           messageId: message.id,
@@ -3901,7 +3902,9 @@ export class AgentWorkflow {
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return false;
     if (await this.automation.isFrozen(snapshot.conversation.id)) return false;
-    if (snapshot.run.status === "paused") return false;
+    if (snapshot.run.status === "paused") {
+      return (await this.getPendingApproval(runId)) === undefined;
+    }
     if (snapshot.run.status === "uncertain") return true;
     return snapshot.run.status !== "created" || snapshot.messages.at(-1)?.role === "user";
   }
@@ -3914,10 +3917,15 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The run is not waiting for recovery");
     }
     const snapshot = await this.requireSnapshot(runId);
-    if (snapshot.run.status === "uncertain" && decision === "resume") {
+    if (
+      (snapshot.run.status === "uncertain" || snapshot.run.status === "paused") &&
+      decision === "resume"
+    ) {
       throw domainError(
         "INVALID_CONFIGURATION",
-        "An uncertain tool result cannot be resumed safely",
+        snapshot.run.status === "paused"
+          ? "An interrupted approval cannot be resumed safely"
+          : "An uncertain tool result cannot be resumed safely",
       );
     }
     if (decision === "discard") {

@@ -7667,6 +7667,66 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("treats an orphaned paused run without a planned tool call as recovery-pending and clears stale approval summary", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "保存记忆",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "孤立暂停任务",
+        messageIds: [message.id],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      }),
+      [message],
+    );
+    const orphanedPaused = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId,
+      status: "paused",
+      mode: "guided",
+      target: target(),
+      activity: { phase: "approval", detail: "等待授权", startedAt: 1 },
+      revision: 2,
+      eventSequence: 2,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    await database.runs.put(orphanedPaused);
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    await expect(workflow.getStatusSummary()).resolves.toMatchObject({
+      activeCount: 0,
+      approvalCount: 0,
+      uncertainCount: 0,
+    });
+    await expect(workflow.recoveryPending(orphanedPaused.id)).resolves.toBe(true);
+    await expect(workflow.resolveRecovery(orphanedPaused.id, "resume")).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
+    await expect(workflow.resolveRecovery(orphanedPaused.id, "discard")).resolves.toMatchObject({
+      run: { status: "aborted" },
+    });
+  });
+
   it("recovers a run even when usage exceeds the display-only turn limit", async () => {
     const database = createDatabase();
     const conversationId = createId("conversation");

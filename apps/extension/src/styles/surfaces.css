@@ -6216,10 +6216,12 @@ body,
 }
 .wa-chat-shell.is-sidepanel .wa-chat-identity {
   flex: 1 1 auto;
+  min-width: 0;
   gap: 4px;
 }
 .wa-chat-shell.is-sidepanel h1 {
-  max-width: min(40vw, 220px);
+  min-width: 0;
+  max-width: min(100%, 220px);
   /* One header title size across surfaces (see docs/design/ui-scale.md). */
   font-size: var(--wa-font-title);
 }
@@ -6236,6 +6238,18 @@ body,
   color: var(--wa-ink);
   background: transparent;
   text-overflow: ellipsis;
+}
+.wa-chat-shell.is-sidepanel h1 button .wa-chat-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-conversation-snippet mark {
+  background: color-mix(in srgb, var(--wa-accent) 18%, transparent);
+  color: var(--wa-ink);
+  border-radius: var(--wa-radius-underline);
+  padding: 0 2px;
 }
 .wa-chat-shell.is-sidepanel h1 button::after {
   content: "";
@@ -6269,6 +6283,10 @@ body,
 }
 .wa-r9-run-state.is-running i {
   background: var(--wa-accent);
+}
+.wa-r9-run-state.is-approval i,
+.wa-r9-run-state.is-recovery i {
+  background: var(--wa-warning-ink);
 }
 .wa-r9-run-state.is-paused i {
   background: var(--wa-ink-faint);
