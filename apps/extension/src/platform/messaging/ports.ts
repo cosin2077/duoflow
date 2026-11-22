@@ -95,7 +95,14 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
   void source.listRuns().then((runs) => {
     if (!connected) return;
     const revisions = new Map(runs.map((run) => [run.id, run.revision]));
-    for (const run of runs) post(run);
+    // `listRuns()` is ordered newest-first; replay only the latest run per conversation so older
+    // historical runs from previous interrupt/continue cycles cannot overwrite the active run.
+    const seenConversations = new Set<string>();
+    for (const run of runs) {
+      if (seenConversations.has(run.conversationId)) continue;
+      seenConversations.add(run.conversationId);
+      post(run);
+    }
     listing = false;
     for (const { run, eventType } of pending.values()) {
       if ((revisions.get(run.id) ?? -1) < run.revision) post(run, eventType);
