@@ -8,6 +8,8 @@ const CollectionSchema = z.object({ raw: z.string(), revision: z.string() }).str
 interface SkillSummary {
   name: string;
   description: string;
+  content?: string | undefined;
+  steps: Array<{ action?: string; instruction?: string }>;
   status: string;
   enabled: boolean;
   hasContent: boolean;
@@ -24,14 +26,20 @@ function parseSkillSummaries(raw: string): SkillSummary[] {
       const record = item as Record<string, unknown>;
       const name = typeof record.name === "string" ? record.name : "";
       if (!name) return [];
+      const content = typeof record.content === "string" ? record.content.trim() : "";
+      const steps = Array.isArray(record.steps)
+        ? (record.steps as Array<{ action?: string; instruction?: string }>)
+        : [];
       return [
         {
           name,
           description: typeof record.description === "string" ? record.description : "",
+          ...(content ? { content } : {}),
+          steps,
           status: record.status === "published" ? "published" : "draft",
           enabled: record.enabled !== false,
-          hasContent: typeof record.content === "string" && record.content.trim().length > 0,
-          stepCount: Array.isArray(record.steps) ? record.steps.length : 0,
+          hasContent: content.length > 0,
+          stepCount: steps.length,
         },
       ];
     });
@@ -48,6 +56,11 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
   >({ global: { raw: "", revision: "" }, site: { raw: "", revision: "" } });
   const [drafts, setDrafts] = useState({ global: "", site: "" });
   const [focused, setFocused] = useState<"global" | "site" | undefined>();
+  const [expandedSkill, setExpandedSkill] = useState<string | undefined>();
+  const [jsonOpen, setJsonOpen] = useState<Record<"global" | "site", boolean>>({
+    global: false,
+    site: false,
+  });
   const [loading, setLoading] = useState(true);
   const loadGeneration = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -107,6 +120,61 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       setBusy(false);
     }
   };
+  const mutateSkillCard = async (
+    scope: "global" | "site",
+    name: string,
+    action: "toggle" | "delete",
+  ) => {
+    if (busy || loading || (scope === "site" && !site)) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(collections[scope].raw || "[]");
+    } catch {
+      setStatus("当前 JSON 格式无法解析，请展开原始 JSON 检查");
+      return;
+    }
+    if (!Array.isArray(parsed)) return;
+    if (
+      action === "delete" &&
+      !window.confirm(`删除 Skill「${name}」？此操作不可撤销。`)
+    ) {
+      return;
+    }
+    const nextList =
+      action === "delete"
+        ? parsed.filter((item) => (item as { name?: string })?.name !== name)
+        : parsed.map((item) =>
+            (item as { name?: string })?.name === name
+              ? {
+                  ...(item as Record<string, unknown>),
+                  enabled: (item as { enabled?: boolean }).enabled === false,
+                }
+              : item,
+          );
+    const nextRaw = nextList.length > 0 ? JSON.stringify(nextList, null, 2) : "";
+    setBusy(true);
+    setStatus("");
+    try {
+      const next = CollectionSchema.parse(
+        await rpc.call("settings.skills.save", {
+          scope,
+          ...(scope === "site" ? { site } : {}),
+          raw: nextRaw,
+          expectedRevision: collections[scope].revision,
+        }),
+      );
+      setCollections((current) => ({ ...current, [scope]: next }));
+      setDrafts((current) => ({ ...current, [scope]: next.raw }));
+      if (action === "delete" && expandedSkill === `${scope}:${name}`) {
+        setExpandedSkill(undefined);
+      }
+      setStatus(action === "delete" ? `已删除 Skill「${name}」` : `已更新 Skill「${name}」状态`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "操作失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       {!sidepanel ? (
@@ -117,82 +185,163 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       ) : null}
       {!sidepanel ? (
         <div className="wa-extension-hint">
-          组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。
+          组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。
         </div>
       ) : null}
       <div className="wa-extension-grid">
         {(sidepanel || site ? (["global", "site"] as const) : (["global"] as const)).map(
           (scope) => {
-          const summaries = parseSkillSummaries(drafts[scope]);
-          return (
-            <div key={scope}>
-              {summaries.length > 0 ? (
-                <ul className="wa-skill-guide-list" aria-label={scope === "global" ? "全局 Skills 列表" : "站点 Skills 列表"}>
-                  {summaries.map((item) => (
-                    <li key={item.name} className="wa-skill-guide-card">
-                      <div className="wa-skill-guide-card-head">
-                        <strong>{item.name}</strong>
-                        <span className={`wa-extension-count${item.status === "published" ? " is-published" : ""}`}>
-                          {item.status === "published" ? "已发布" : "草稿"}
-                        </span>
-                        <span className="wa-extension-count">
-                          {item.hasContent
-                            ? item.stepCount > 0
-                              ? `Markdown + ${item.stepCount} 步`
-                              : "Markdown 指南"
-                            : `${item.stepCount} 步`}
-                        </span>
-                        {!item.enabled ? <span className="wa-extension-count">已停用</span> : null}
-                      </div>
-                      {item.description ? <p>{item.description}</p> : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <label className="wa-extension-field">
-                <span>
-                  {scope === "global"
-                    ? "全局 Skills"
-                    : site
-                      ? `站点 Skills · ${site}`
-                      : "站点 Skills（请先选择站点）"}
-                </span>
-                <textarea
-                  className="wa-input-f wa-textarea wa-tools-textarea"
-                  aria-label={scope === "global" ? "全局Skills JSON" : "本站Skills JSON"}
-                  value={focused === scope ? drafts[scope] : drafts[scope] || "[]"}
-                  disabled={(scope === "site" && !site) || busy || loading}
-                  spellCheck={false}
-                  onFocus={() => setFocused(scope)}
-                  onBlur={() => setFocused(undefined)}
-                  placeholder={
-                    scope === "global"
-                      ? '[{"type":"guide","name":"my-workflow","description":"流程用途","content":"# Markdown 流程指南\\n1. 步骤一…","status":"draft"}]'
-                      : "[]"
-                  }
-                  onChange={(event) =>
-                    setDrafts((current) => ({ ...current, [scope]: event.target.value }))
-                  }
-                />
-              </label>
-              {drafts[scope] !== collections[scope].raw ? (
-                <button
-                  type="button"
-                  className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
-                  disabled={
-                    busy ||
-                    (scope === "site" && !site) ||
-                    !collections[scope].revision ||
-                    drafts[scope] === collections[scope].raw
-                  }
-                  onClick={() => void save(scope)}
-                >
-                  保存{scope === "global" ? "全局Skills" : "本站Skills"}
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
+            const summaries = parseSkillSummaries(drafts[scope]);
+            const showJson =
+              summaries.length === 0 ||
+              jsonOpen[scope] ||
+              drafts[scope] !== collections[scope].raw;
+            return (
+              <div key={scope} className="wa-skill-scope-panel">
+                {summaries.length > 0 ? (
+                  <>
+                    <div className="wa-skill-scope-head">
+                      <span>
+                        {scope === "global" ? "全局 Skills" : `站点 Skills · ${site}`}
+                      </span>
+                      <button
+                        type="button"
+                        className="wa-memory-action-btn"
+                        onClick={() =>
+                          setJsonOpen((current) => ({ ...current, [scope]: !current[scope] }))
+                        }
+                      >
+                        {showJson ? "收起原始 JSON" : "编辑原始 JSON"}
+                      </button>
+                    </div>
+                    <ul
+                      className="wa-skill-guide-list"
+                      aria-label={scope === "global" ? "全局 Skills 列表" : "站点 Skills 列表"}
+                    >
+                      {summaries.map((item) => {
+                        const key = `${scope}:${item.name}`;
+                        const expanded = expandedSkill === key;
+                        return (
+                          <li
+                            key={item.name}
+                            className={`wa-skill-guide-card${item.enabled ? "" : " is-inactive"}`}
+                          >
+                            <div className="wa-memory-card-head">
+                              <div className="wa-skill-guide-card-head">
+                                <strong>{item.name}</strong>
+                                <span
+                                  className={`wa-extension-count${item.status === "published" ? " is-published" : ""}`}
+                                >
+                                  {item.status === "published" ? "已发布" : "草稿"}
+                                </span>
+                                <span className="wa-extension-count">
+                                  {item.hasContent
+                                    ? item.stepCount > 0
+                                      ? `Markdown + ${item.stepCount} 步`
+                                      : "Markdown 指南"
+                                    : `${item.stepCount} 步`}
+                                </span>
+                                {!item.enabled ? (
+                                  <span className="wa-extension-count">已停用</span>
+                                ) : null}
+                              </div>
+                              <div className="wa-memory-card-actions">
+                                <button
+                                  type="button"
+                                  className="wa-memory-action-btn"
+                                  disabled={busy}
+                                  onClick={() => setExpandedSkill(expanded ? undefined : key)}
+                                >
+                                  {expanded ? "收起" : "查看"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="wa-memory-action-btn"
+                                  disabled={busy}
+                                  onClick={() => void mutateSkillCard(scope, item.name, "toggle")}
+                                >
+                                  {item.enabled ? "停用" : "启用"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="wa-memory-action-btn is-danger"
+                                  disabled={busy}
+                                  onClick={() => void mutateSkillCard(scope, item.name, "delete")}
+                                >
+                                  删除
+                                </button>
+                              </div>
+                            </div>
+                            {item.description ? <p>{item.description}</p> : null}
+                            {expanded ? (
+                              <div className="wa-memory-card-body">
+                                <pre>
+                                  {item.content
+                                    ? item.content
+                                    : item.steps
+                                        .map(
+                                          (step, idx) =>
+                                            `${idx + 1}. [${step.action ?? "note"}] ${step.instruction ?? ""}`,
+                                        )
+                                        .join("\n") || "暂无正文内容"}
+                                </pre>
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                ) : null}
+                {showJson ? (
+                  <label className="wa-extension-field">
+                    <span>
+                      {summaries.length > 0
+                        ? "原始 JSON"
+                        : scope === "global"
+                          ? "全局 Skills"
+                          : site
+                            ? `站点 Skills · ${site}`
+                            : "站点 Skills（请先选择站点）"}
+                    </span>
+                    <textarea
+                      className="wa-input-f wa-textarea wa-tools-textarea"
+                      aria-label={scope === "global" ? "全局Skills JSON" : "本站Skills JSON"}
+                      value={focused === scope ? drafts[scope] : drafts[scope] || "[]"}
+                      disabled={(scope === "site" && !site) || busy || loading}
+                      spellCheck={false}
+                      onFocus={() => setFocused(scope)}
+                      onBlur={() => setFocused(undefined)}
+                      placeholder={
+                        scope === "global"
+                          ? '[{"type":"guide","name":"my-workflow","description":"流程用途","content":"# Markdown 流程指南\\n1. 步骤一…","status":"draft"}]'
+                          : "[]"
+                      }
+                      onChange={(event) =>
+                        setDrafts((current) => ({ ...current, [scope]: event.target.value }))
+                      }
+                    />
+                  </label>
+                ) : null}
+                {drafts[scope] !== collections[scope].raw ? (
+                  <button
+                    type="button"
+                    className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                    disabled={
+                      busy ||
+                      (scope === "site" && !site) ||
+                      !collections[scope].revision ||
+                      drafts[scope] === collections[scope].raw
+                    }
+                    onClick={() => void save(scope)}
+                  >
+                    保存{scope === "global" ? "全局Skills" : "本站Skills"}
+                  </button>
+                ) : null}
+              </div>
+            );
+          },
+        )}
       </div>
       {status ? (
         <div className="wa-hint" role="status">

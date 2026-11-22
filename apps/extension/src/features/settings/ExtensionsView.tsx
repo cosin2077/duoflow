@@ -291,7 +291,7 @@ export function ExtensionsView({
     if (typeof target?.scrollIntoView === "function") {
       target.scrollIntoView({
         behavior: preferredScrollBehavior(window),
-        block: "nearest",
+        block: "start",
       });
     }
   };
@@ -373,11 +373,10 @@ export function ExtensionsView({
           <div className="wa-extension-site-bar-head">
             <div className="wa-extension-site-bar-meta">
               <span className="wa-extension-site-bar-title">查看范围</span>
-              <div className="wa-extension-site-pills" role="tablist" aria-label="已保存站点">
+              <div className="wa-extension-site-pills" role="group" aria-label="已保存站点">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={!siteKey}
+                  aria-pressed={!siteKey}
                   className={`wa-extension-site-pill${!siteKey ? " is-active" : ""}`}
                   onClick={() => setSelectedSiteKey(undefined)}
                 >
@@ -390,8 +389,7 @@ export function ExtensionsView({
                     <button
                       key={host}
                       type="button"
-                      role="tab"
-                      aria-selected={selected}
+                      aria-pressed={selected}
                       className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
                       onClick={() => setSelectedSiteKey(host)}
                     >
@@ -455,48 +453,6 @@ export function ExtensionsView({
           ) : null}
         </div>
       ) : null}
-      {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
-        <div className="wa-hint" role="note">
-          历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
-          。编辑本站指令将迁移为全局与本站叠加。
-        </div>
-      ) : null}
-      <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
-        <div className="wa-extension-grid">
-          <label className="wa-extension-field">
-            <span>全局用户指令</span>
-            <textarea
-              className="wa-input-f wa-textarea"
-              aria-label="全局用户指令"
-              value={draft.systemPrompt}
-              placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
-              spellCheck={false}
-              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
-              onBlur={flush}
-            />
-          </label>
-          {sidepanel || siteKey ? (
-            <label className="wa-extension-field">
-              <span>站点配置 · {siteLabel}</span>
-              <textarea
-                className="wa-input-f wa-textarea"
-                disabled={!siteKey}
-                value={
-                  siteKey
-                    ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
-                        .filter((value) => value !== undefined && value !== "")
-                        .join("\n\n")
-                    : ""
-                }
-                placeholder="例如：本站回答必须引用页面内数据…"
-                spellCheck={false}
-                onChange={(event) => updateSitePrompt(event.currentTarget.value)}
-                onBlur={flush}
-              />
-            </label>
-          ) : null}
-        </div>
-      </ExtensionBlock>
       <ExtensionBlock
         ref={toolsRef}
         id="wa-extension-tools"
@@ -506,7 +462,7 @@ export function ExtensionsView({
         {!sidepanel ? (
           <div className="wa-extension-block-title">
             <strong>Tools · 具名可调用能力</strong>
-            <span className="wa-extension-count">下一次Agent run生效</span>
+            <span className="wa-extension-count">下一次 Agent run 生效</span>
           </div>
         ) : null}
         <div className="wa-extension-hint">
@@ -542,9 +498,57 @@ export function ExtensionsView({
         id="wa-extension-skills"
         title="Skills · 流程指南"
         badge="草稿与发布"
-        note="组合能力的步骤、前置条件与成功判据。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
+        note="组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
       >
         <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
+      </ExtensionBlock>
+      <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
+        {!sidepanel ? (
+          <div className="wa-extension-block-title">
+            <strong>System Prompt · 用户指令</strong>
+            <span className="wa-extension-count">全局与站点叠加</span>
+          </div>
+        ) : null}
+        {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
+          <div className="wa-hint" role="note">
+            历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
+            。编辑本站指令将迁移为全局与本站叠加。
+          </div>
+        ) : null}
+        <div className="wa-extension-grid">
+          <label className="wa-extension-field">
+            <span>全局用户指令</span>
+            <textarea
+              className="wa-input-f wa-textarea"
+              aria-label="全局用户指令"
+              value={draft.systemPrompt}
+              placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
+              spellCheck={false}
+              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
+              onBlur={flush}
+            />
+          </label>
+          {sidepanel || siteKey ? (
+            <label className="wa-extension-field">
+              <span>站点配置 · {siteLabel}</span>
+              <textarea
+                className="wa-input-f wa-textarea"
+                disabled={!siteKey}
+                value={
+                  siteKey
+                    ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
+                        .filter((value) => value !== undefined && value !== "")
+                        .join("\n\n")
+                    : ""
+                }
+                placeholder="例如：本站回答必须引用页面内数据…"
+                spellCheck={false}
+                onChange={(event) => updateSitePrompt(event.currentTarget.value)}
+                onBlur={flush}
+              />
+            </label>
+          ) : null}
+        </div>
       </ExtensionBlock>
       <div
         ref={scriptsRef}
@@ -564,6 +568,12 @@ export function ExtensionsView({
       </div>
       <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
         <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
+        {!sidepanel ? (
+          <div className="wa-extension-block-title">
+            <strong>手动补充长期记忆</strong>
+            <span className="wa-extension-count">静态偏好文本</span>
+          </div>
+        ) : null}
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>长期记忆 · 全局</span>
@@ -603,16 +613,6 @@ export function ExtensionsView({
           ) : null}
         </div>
       </ExtensionBlock>
-      {!sidepanel ? (
-        <div className="wa-extension-help">
-          <WebAssistIcon name="messageSquare" aria-hidden="true" />
-          <span>
-            Agent 可在流程执行中或结束后调用 memorize
-            自动追加长期记忆，也可直接在此编辑。扩展脚本默认拥有 {PRODUCT_NAME}
-            的完整权限，可操作页面、使用 GM API 和运行时辅助函数；请仅保存可信代码。
-          </span>
-        </div>
-      ) : null}
     </SettingsSection>
   );
 }

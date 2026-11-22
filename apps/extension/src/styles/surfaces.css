@@ -2696,7 +2696,10 @@ input:focus-visible,
   color: var(--wa-settings-text);
   font-size: var(--wa-font-xs);
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 .wa-extension-site-pill:hover {
   border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-settings-border));
@@ -2791,28 +2794,49 @@ input:focus-visible,
 .wa-memory-card.is-inactive {
   opacity: 0.65;
 }
-.wa-memory-card-head {
+.wa-skill-scope-panel {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
+}
+.wa-skill-scope-head {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  color: var(--wa-settings-label);
+  font-size: var(--wa-font-xs);
+}
+.wa-skill-guide-card.is-inactive {
+  opacity: 0.65;
+}
+.wa-memory-card-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 .wa-memory-card-title-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  flex: 1 1 0;
   min-width: 0;
 }
 .wa-memory-card-title-row strong {
   color: var(--wa-settings-text);
   font-size: var(--wa-font-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .wa-memory-card-actions {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  white-space: nowrap;
 }
 .wa-memory-card-time {
   color: var(--wa-settings-muted);
@@ -2881,7 +2905,7 @@ input:focus-visible,
   gap: 8px;
 }
 .wa-extension-block {
-  scroll-margin-top: var(--wa-md);
+  scroll-margin-top: 72px;
 }
 .wa-extension-block + .wa-extension-block {
   margin-top: var(--wa-md);
@@ -6874,14 +6898,14 @@ body,
 .wa-chat-shell.is-sidepanel .wa-conversation-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
-  min-height: 58px;
+  min-height: 44px;
   margin: 0;
-  padding: 2px 4px 2px 8px;
+  padding: 1px var(--wa-xs) 1px var(--wa-sm);
   border-radius: var(--wa-radius-md);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item {
-  min-height: 52px;
-  padding: 7px 4px 7px 0;
+  min-height: 42px;
+  padding: var(--wa-xs) var(--wa-xs) var(--wa-xs) 0;
   background: transparent;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item[aria-current="true"] {
