@@ -1,5 +1,6 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { Download } from "lucide-react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { RunningSendModeField } from "./ChatPreferenceFields";
 import { SettingsField, SettingsSection } from "./SettingsDesign";
@@ -11,17 +12,18 @@ export function ConversationExportView({
   agent: AgentBehaviorSettings;
   onAgentChange(next: AgentBehaviorSettings): void;
 }) {
+  const { t } = useI18n();
   return (
     <SettingsSection
       className="wa-settings-section"
       aria-labelledby="conversation-export-title"
       data-settings-section="conversation-export"
       data-settings-category="interaction"
-      title="对话交互与导出"
+      title={t("settings.export.title")}
       heading={
         <header className="wa-section-heading">
           <Download aria-hidden="true" />
-          <h2 id="conversation-export-title">对话交互与导出</h2>
+          <h2 id="conversation-export-title">{t("settings.export.title")}</h2>
         </header>
       }
     >
@@ -30,16 +32,16 @@ export function ConversationExportView({
         onChange={(runningSendMode) => onAgentChange({ ...agent, runningSendMode })}
       />
       <SettingsField
-        label="导出格式"
+        label={t("settings.export.format")}
         id="wa-export-format"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={<>聊天中的 JSON 导出使用已记录的实际 LLM 请求和返回；需先开启 LLM 请求记录。</>}
+        help={<>{t("settings.export.formatHelp")}</>}
       >
         <Select
           id="wa-export-format"
-          aria-label="对话导出格式"
+          aria-label={t("settings.export.formatAria")}
           value={agent.conversationExportFormat}
           onChange={(value) =>
             onAgentChange({
@@ -65,8 +67,8 @@ export function ConversationExportView({
           }
         />
         <span>
-          包含工具执行过程
-          <small>包含工具参数、结果和状态；推理内容不会导出。</small>
+          {t("settings.export.includeExecution")}
+          <small>{t("settings.export.includeExecutionHelp")}</small>
         </span>
       </label>
       <label className="wa-check-line" data-settings-level="advanced">
@@ -81,8 +83,8 @@ export function ConversationExportView({
           }
         />
         <span>
-          包含附件原文件
-          <small>关闭时仅导出元数据；启用后单次最多读取 64 MiB。</small>
+          {t("settings.export.includeAttachments")}
+          <small>{t("settings.export.includeAttachmentsHelp")}</small>
         </span>
       </label>
     </SettingsSection>
