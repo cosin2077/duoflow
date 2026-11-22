@@ -403,7 +403,13 @@
   overflow-wrap: anywhere;
 }
 .wa-settings-sidepanel .wa-set-row-main {
+  flex: 1 1 auto;
   min-width: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row > .wa-custom-select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 50%;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-field {
   display: grid;
