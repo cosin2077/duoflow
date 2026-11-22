@@ -6,7 +6,10 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 const MemoryListSchema = z.array(MemoryEntrySchema);
 
 function memoryTitle(entry: MemoryEntry): string {
-  if (entry.title?.trim()) return entry.title.trim();
+  if (entry.title?.trim()) {
+    const cleaned = entry.title.replace(/^#+\s*/u, "").trim();
+    if (cleaned) return cleaned;
+  }
   const firstLine = entry.content
     .split("\n")
     .map((line) => line.replace(/^#+\s*/u, "").trim())
