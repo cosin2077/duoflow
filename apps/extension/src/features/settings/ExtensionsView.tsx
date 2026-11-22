@@ -183,7 +183,7 @@ export function ExtensionsView({
         const hosts = new Set<string>();
         for (const hook of hooks) {
           const scope = (hook as { scope?: { type?: string; origin?: string } })?.scope;
-          if (scope?.type === "site" && typeof scope.origin === "string") {
+          if (scope?.type === "origin" && typeof scope.origin === "string") {
             const host = normalizeSiteDomain(scope.origin);
             if (host) hosts.add(host);
           }
