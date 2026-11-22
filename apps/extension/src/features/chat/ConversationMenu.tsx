@@ -42,6 +42,7 @@ export interface ConversationListItem {
   title: string;
   sourceLabel?: string;
   status: RunStatus;
+  createdAt?: number;
   updatedAt: number;
   activity?: ConversationActivityState;
   messages?: CanonicalMessage[];
@@ -420,7 +421,10 @@ export const ConversationMenu = memo(function ConversationMenu({
     if (sidepanel) {
       const dayNow = Date.now();
       for (const item of pagedConversations) {
-        const day = formatConversationDay(item.conversation.updatedAt, dayNow);
+        const day = formatConversationDay(
+          item.conversation.createdAt ?? item.conversation.updatedAt,
+          dayNow,
+        );
         const current = groups[groups.length - 1];
         if (current?.day === day) current.items.push(item);
         else groups.push({ day, items: [item] });
@@ -932,11 +936,17 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   ) : null}
                                   <time
                                     className="wa-conversation-time"
-                                    dateTime={new Date(conversation.updatedAt).toISOString()}
+                                    dateTime={new Date(
+                                      conversation.createdAt ?? conversation.updatedAt,
+                                    ).toISOString()}
                                   >
                                     {sidepanel
-                                      ? formatConversationClock(conversation.updatedAt)
-                                      : formatWorkbenchDate(conversation.updatedAt)}
+                                      ? formatConversationClock(
+                                          conversation.createdAt ?? conversation.updatedAt,
+                                        )
+                                      : formatWorkbenchDate(
+                                          conversation.createdAt ?? conversation.updatedAt,
+                                        )}
                                   </time>
                                   <span
                                     className={`wa-history-status-text${conversation.storageStatus === "dirty" || conversation.storageStatus === "saving" ? " is-unsaved" : conversation.status === "completed" ? " is-completed" : ""}`}

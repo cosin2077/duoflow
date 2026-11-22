@@ -76,28 +76,30 @@
 .wa-chat-shell.is-sidepanel .wa-conversation-row {
   position: relative;
   display: block;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0;
   margin: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item-copy {
   flex: 1;
   display: grid;
-  gap: var(--wa-xs);
+  gap: 2px;
   min-width: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-title-line {
   flex: 1;
   min-width: 0;
+  line-height: 1.35;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item-copy > small {
   min-width: 0;
   font-size: var(--wa-font-xs);
+  line-height: 1.3;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-metadata {
   display: flex;
   align-items: center;
-  gap: var(--wa-sm);
+  gap: var(--wa-xs);
   white-space: nowrap;
 }
 .wa-conversation-domain {
@@ -131,8 +133,8 @@
   background: var(--wa-accent);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item {
-  min-height: 38px;
-  padding: var(--wa-sm);
+  min-height: 36px;
+  padding: var(--wa-xs) var(--wa-sm);
   border-radius: var(--wa-radius-sm);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-row:has([aria-current="true"]) {
@@ -165,8 +167,8 @@
   position: sticky;
   z-index: 1;
   top: 0;
-  margin: var(--wa-md) calc(var(--wa-md) * -1) var(--wa-xs);
-  padding: var(--wa-xs) var(--wa-md);
+  margin: var(--wa-sm) calc(var(--wa-md) * -1) 2px;
+  padding: 3px var(--wa-md);
   border-bottom: 1px solid var(--wa-line-subtle);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);

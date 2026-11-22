@@ -1764,13 +1764,23 @@ export class AgentWorkflow {
           messages: [],
         });
       }
-      return summaries;
+      return summaries.sort((left, right) =>
+        right.conversation.createdAt !== left.conversation.createdAt
+          ? right.conversation.createdAt - left.conversation.createdAt
+          : right.conversation.id.localeCompare(left.conversation.id),
+      );
     }
     const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
-    return snapshots.filter(
-      (snapshot): snapshot is AgentSessionSnapshot =>
-        snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
-    );
+    return snapshots
+      .filter(
+        (snapshot): snapshot is AgentSessionSnapshot =>
+          snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
+      )
+      .sort((left, right) =>
+        right.conversation.createdAt !== left.conversation.createdAt
+          ? right.conversation.createdAt - left.conversation.createdAt
+          : right.conversation.id.localeCompare(left.conversation.id),
+      );
   }
 
   async searchConversationHistory(
