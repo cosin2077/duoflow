@@ -3,6 +3,7 @@ import type { SettingsContext } from "../features/settings/contracts";
 import { SettingsView } from "../features/settings/SettingsView";
 import type { SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource } from "../features/shell/source";
+import { ChromeI18nProvider } from "../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../platform/messaging/background-handler";
 
 function readSiteContext(origin: string | null | undefined): SettingsContext | undefined {
@@ -55,31 +56,33 @@ export function OptionsApp({
     surface === "options" ? readSiteContext(params?.get("siteOrigin")) : undefined;
   const trajectoryConversationId = params?.get("conversationId") ?? undefined;
   return (
-    <SettingsView
-      surface={surface}
-      desktopOptionsLayout={desktopOptionsLayout}
-      {...(surface === "sidepanel" && typeof chrome !== "undefined"
-        ? {
-            onOpenFullSettings: (destination: OptionsFocus) =>
-              chromeExtensionSource.openSettings({ focus: destination, siteScope: true }),
-          }
-        : {})}
-      {...section}
-      {...(initialSiteContext === undefined ? {} : { initialSiteContext })}
-      {...(requestedFocus === "trajectory"
-        ? {
-            initialTrajectoryManagerOpen: true,
-            ...(trajectoryConversationId === undefined
-              ? {}
-              : { initialTrajectoryConversationId: trajectoryConversationId }),
-          }
-        : {})}
-      {...(requestedFocus === "custom-tools"
-        ? { initialCategory: "extensions", initialExtensionSection: "tools" as const }
-        : {})}
-      {...(onClose === undefined ? {} : { onClose })}
-      {...(settingsSource === undefined ? {} : { settingsSource })}
-      {...(serverSource === undefined ? {} : { serverSource })}
-    />
+    <ChromeI18nProvider>
+      <SettingsView
+        surface={surface}
+        desktopOptionsLayout={desktopOptionsLayout}
+        {...(surface === "sidepanel" && typeof chrome !== "undefined"
+          ? {
+              onOpenFullSettings: (destination: OptionsFocus) =>
+                chromeExtensionSource.openSettings({ focus: destination, siteScope: true }),
+            }
+          : {})}
+        {...section}
+        {...(initialSiteContext === undefined ? {} : { initialSiteContext })}
+        {...(requestedFocus === "trajectory"
+          ? {
+              initialTrajectoryManagerOpen: true,
+              ...(trajectoryConversationId === undefined
+                ? {}
+                : { initialTrajectoryConversationId: trajectoryConversationId }),
+            }
+          : {})}
+        {...(requestedFocus === "custom-tools"
+          ? { initialCategory: "extensions", initialExtensionSection: "tools" as const }
+          : {})}
+        {...(onClose === undefined ? {} : { onClose })}
+        {...(settingsSource === undefined ? {} : { settingsSource })}
+        {...(serverSource === undefined ? {} : { serverSource })}
+      />
+    </ChromeI18nProvider>
   );
 }

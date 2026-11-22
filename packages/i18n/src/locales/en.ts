@@ -42,7 +42,21 @@ export const en = {
   "approval.title": "Agent permission request",
   "approval.pending": "Pending",
   "approval.approve": "Allow",
+  "approval.approveAndContinue": "Approve & continue",
   "approval.reject": "Deny",
+  "approval.technicalInfo": "Technical details",
+  "approval.scope.page": "Current page",
+  "approval.scope.browser": "Browser",
+  "approval.scope.network": "Network",
+  "approval.scope.local": "Local data",
+  "approval.risk.low": "Low risk",
+  "approval.risk.medium": "Medium risk",
+  "approval.risk.high": "High risk",
+  "approval.risk.critical": "Critical risk",
+  "approval.effect.read": "Reads required information without modifying target content.",
+  "approval.effect.reversibleWrite": "Performs a reversible modification.",
+  "approval.effect.externalWrite":
+    "May affect the page, files, or external services; review target and details before approving.",
 
   // Notifications
   "notifications.completed": "{product} task completed",

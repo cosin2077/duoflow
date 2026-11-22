@@ -7,7 +7,8 @@ import {
   type SupportedLocale,
   type Translator,
 } from "@web-assist/i18n";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { chromePublicSettingsSource } from "../../features/settings/public";
 
 export interface I18nContextValue {
   locale: SupportedLocale;
@@ -66,4 +67,44 @@ export function I18nProvider({
 
 export function useI18n(): I18nContextValue {
   return useContext(I18nContext);
+}
+
+/**
+ * Self-synchronizing i18n provider for extension entry roots (Side Panel, Options, Page Overlay).
+ * Reads `agent.uiLocale` from public settings and reacts immediately to `chrome.storage.onChanged`.
+ */
+export function ChromeI18nProvider({
+  initialPreference = "system",
+  children,
+}: {
+  initialPreference?: LocalePreference | undefined;
+  children: ReactNode;
+}) {
+  const [preference, setPreference] = useState<LocalePreference>(initialPreference);
+
+  useEffect(() => {
+    if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
+    let active = true;
+    const refresh = () => {
+      void chromePublicSettingsSource
+        .load()
+        .then((snapshot) => {
+          if (active && snapshot.agent.uiLocale) {
+            setPreference(snapshot.agent.uiLocale);
+          }
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const onChanged = (_changes: unknown, area: string) => {
+      if (area === "local") refresh();
+    };
+    chrome.storage?.onChanged?.addListener(onChanged);
+    return () => {
+      active = false;
+      chrome.storage?.onChanged?.removeListener(onChanged);
+    };
+  }, []);
+
+  return <I18nProvider preference={preference}>{children}</I18nProvider>;
 }

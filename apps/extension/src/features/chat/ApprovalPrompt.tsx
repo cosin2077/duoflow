@@ -1,6 +1,7 @@
 import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
 import { Shield } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { chromeArtifactSource } from "../artifacts/source";
 import { type ApprovalScope, isConversationManager } from "../tools/approval-scope";
 import {
@@ -18,32 +19,6 @@ function approvalTitle(call: ToolCall): string {
   if (call.name === "run_js") return "运行页面脚本";
   const label = toolDisplayName(call.name);
   return label === call.name ? `运行工具 ${call.name}` : label;
-}
-
-function approvalScopeLabel(scope: ToolCall["capability"]["scope"]): string {
-  return {
-    page: "当前网页",
-    browser: "浏览器",
-    network: "网络服务",
-    local: "本机数据",
-  }[scope];
-}
-
-function approvalRiskLabel(risk: ToolCall["capability"]["risk"]): string {
-  return {
-    low: "低风险",
-    medium: "中风险",
-    high: "高风险",
-    critical: "极高风险",
-  }[risk];
-}
-
-function approvalEffectSummary(effect: ToolCall["capability"]["effect"]): string {
-  return {
-    read: "读取所需信息，不会主动修改目标内容。",
-    "reversible-write": "将执行可撤销的修改。",
-    "external-write": "可能对页面、文件或外部服务造成影响；批准前请核对目标和内容。",
-  }[effect];
 }
 
 function siteHost(formAction: string | undefined): string | undefined {
@@ -91,6 +66,7 @@ export function ApprovalPrompt({
   onResolve(decision: "approve" | "reject", scope?: ApprovalScope): void;
   compact?: boolean;
 }) {
+  const { t } = useI18n();
   const [attachmentMetadata, setAttachmentMetadata] = useState<
     ReadonlyMap<string, ApprovalAttachmentMetadata>
   >(() => new Map());
@@ -144,7 +120,7 @@ export function ApprovalPrompt({
         <h3
           id={`approval-title-${call.id}`}
           className={compact ? "wa-approval-title" : undefined}
-          aria-label="Agent 请求权限"
+          aria-label={t("approval.title")}
         >
           {compact ? (
             <>
@@ -152,16 +128,16 @@ export function ApprovalPrompt({
               <span>
                 {call.approvalContext?.kind === "page_commit"
                   ? `需要确认：${call.approvalContext.action}`
-                  : "Agent 请求权限"}
+                  : t("approval.title")}
               </span>
               <span className="wa-approval-badge" aria-hidden="true">
-                待确认
+                {t("approval.pending")}
               </span>
             </>
           ) : (
             <>
-              Agent 请求权限
-              <span className="wa-approval-badge">待确认</span>
+              {t("approval.title")}
+              <span className="wa-approval-badge">{t("approval.pending")}</span>
             </>
           )}
         </h3>
@@ -218,10 +194,18 @@ export function ApprovalPrompt({
           <>
             <strong className="wa-approval-action">{approvalTitle(call)}</strong>
             <p className="wa-approval-scope">
-              {approvalScopeLabel(call.capability.scope)} ·{" "}
-              {approvalRiskLabel(call.capability.risk)}
+              {t(`approval.scope.${call.capability.scope}`)} ·{" "}
+              {t(`approval.risk.${call.capability.risk}`)}
             </p>
-            <p>{approvalEffectSummary(call.capability.effect)}</p>
+            <p>
+              {t(
+                call.capability.effect === "read"
+                  ? "approval.effect.read"
+                  : call.capability.effect === "reversible-write"
+                    ? "approval.effect.reversibleWrite"
+                    : "approval.effect.externalWrite",
+              )}
+            </p>
             {call.approvalContext?.kind === "callable_script" ? (
               <p>
                 脚本标识：{call.approvalContext.scriptId} · 已保存版本{" "}
@@ -229,7 +213,7 @@ export function ApprovalPrompt({
               </p>
             ) : null}
             <details className="wa-approval-technical">
-              <summary>技术信息</summary>
+              <summary>{t("approval.technicalInfo")}</summary>
               <p>
                 工具：{call.name} · 风险：{call.capability.risk} · 影响：{call.capability.effect}
               </p>
@@ -273,17 +257,17 @@ export function ApprovalPrompt({
         ) : null}
         <div className="wa-approval-actions">
           <button type="button" onClick={() => onResolve("reject")}>
-            拒绝
+            {t("approval.reject")}
           </button>
           <button
             type="button"
-            aria-label="批准并继续"
+            aria-label={t("approval.approveAndContinue")}
             onKeyDown={preventAccidentalApprovalKey}
             onClick={(event) => {
               if (event.isTrusted) onResolve("approve", "once");
             }}
           >
-            {compact ? "允许" : "批准并继续"}
+            {compact ? t("approval.approve") : t("approval.approveAndContinue")}
           </button>
           {allowConversation && isConversationManager(call.name) ? (
             <button
