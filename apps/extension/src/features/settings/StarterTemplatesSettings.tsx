@@ -5,6 +5,7 @@ import {
 } from "@web-assist/contracts";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { starterTemplateVisual } from "../chat/starter-template-visual";
 import {
   SettingsButton,
@@ -23,6 +24,7 @@ export function StarterTemplatesSettings({
   templates: readonly StarterTemplate[];
   onSave(value: StarterTemplate[]): Promise<void>;
 }) {
+  const { locale, t } = useI18n();
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
     templates.map((template, id) => ({ ...template, id })),
   );
@@ -41,7 +43,7 @@ export function StarterTemplatesSettings({
       value.map(({ label, prompt }) => ({ label, prompt })),
     );
     if (!result.success) {
-      setError("请填写模板名称和提示词；名称最多 24 字，提示词最多 4000 字。");
+      setError(t("starter.settings.validationError"));
       return;
     }
     setSaving(true);
@@ -51,18 +53,21 @@ export function StarterTemplatesSettings({
         setDraft(value);
         setSelected(undefined);
       })
-      .catch(() => setError("保存失败，修改仍保留，请重试。"))
+      .catch(() => setError(t("starter.settings.saveError")))
       .finally(() => setSaving(false));
   };
   const selectedItem = draft.find((item) => item.id === selected);
   return (
-    <SettingsGroup title="首屏预设模板" section="starter-templates" note={undefined}>
+    <SettingsGroup title={t("starter.settings.title")} section="starter-templates" note={undefined}>
       {selectedItem ? (
         <div className="wa-starter-settings-editor">
-          <SettingsSubHeader title="编辑模板" onBack={() => setSelected(undefined)} />
+          <SettingsSubHeader
+            title={t("starter.settings.editTitle")}
+            onBack={() => setSelected(undefined)}
+          />
           <SettingsInput
             id="wa-starter-template-name"
-            label="模板名称"
+            label={t("starter.settings.nameLabel")}
             required
             maxLength={24}
             value={selectedItem.label}
@@ -70,7 +75,7 @@ export function StarterTemplatesSettings({
           />
           <SettingsInput
             id="wa-starter-template-prompt"
-            label="模板提示词"
+            label={t("starter.settings.promptLabel")}
             multiline
             required
             maxLength={4000}
@@ -81,15 +86,17 @@ export function StarterTemplatesSettings({
             <SettingsButton
               type="button"
               variant="danger"
-              aria-label={`删除模板 ${draft.indexOf(selectedItem) + 1}`}
+              aria-label={t("starter.settings.deleteAria", {
+                index: draft.indexOf(selectedItem) + 1,
+              })}
               onClick={() => {
                 persist(draft.filter((item) => item.id !== selectedItem.id));
               }}
             >
-              <Trash2 size={15} aria-hidden="true" /> 删除模板
+              <Trash2 size={15} aria-hidden="true" /> {t("starter.settings.delete")}
             </SettingsButton>
             <SettingsButton type="button" onClick={() => setSelected(undefined)} disabled={saving}>
-              取消
+              {t("common.cancel")}
             </SettingsButton>
             <SettingsButton
               type="button"
@@ -97,7 +104,7 @@ export function StarterTemplatesSettings({
               disabled={saving}
               onClick={() => persist(draft)}
             >
-              {saving ? "保存中…" : "保存"}
+              {saving ? t("common.saving") : t("common.save")}
             </SettingsButton>
           </div>
           {error ? (
@@ -108,16 +115,17 @@ export function StarterTemplatesSettings({
         </div>
       ) : (
         <div className="wa-starter-settings-list">
-          {draft.map((template, index) => (
-            <SettingsRow
-              key={template.id}
-              title={template.label || `模板 ${index + 1}`}
-              accessibleName={
-                starterTemplateVisual(template.label, template.prompt, index).accessibleName
-              }
-              onClick={() => setSelected(template.id)}
-            />
-          ))}
+          {draft.map((template, index) => {
+            const visual = starterTemplateVisual(template.label, template.prompt, index, t, locale);
+            return (
+              <SettingsRow
+                key={template.id}
+                title={visual.displayLabel || t("starter.settings.untitled", { index: index + 1 })}
+                accessibleName={visual.accessibleName}
+                onClick={() => setSelected(template.id)}
+              />
+            );
+          })}
           <div className="wa-starter-settings-actions">
             <SettingsButton
               type="button"
@@ -131,7 +139,7 @@ export function StarterTemplatesSettings({
                 setSelected(id);
               }}
             >
-              <Plus size={16} aria-hidden="true" /> 添加模板
+              <Plus size={16} aria-hidden="true" /> {t("starter.settings.add")}
             </SettingsButton>
             <SettingsButton
               type="button"
@@ -145,7 +153,7 @@ export function StarterTemplatesSettings({
                 persist(restored);
               }}
             >
-              恢复默认
+              {t("starter.settings.restoreDefault")}
             </SettingsButton>
           </div>
           {error ? (

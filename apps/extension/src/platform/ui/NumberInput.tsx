@@ -1,7 +1,9 @@
 import { type InputHTMLAttributes, useId, useState } from "react";
+import { useI18n } from "../i18n/I18nContext";
 
 /** Keep invalid drafts in the field; never send them through the save callback. */
 export function NumberInput({ onBlur, onChange, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const { t } = useI18n();
   const [invalid, setInvalid] = useState(false);
   const id = useId();
   return (
@@ -26,8 +28,10 @@ export function NumberInput({ onBlur, onChange, ...props }: InputHTMLAttributes<
       />
       {invalid ? (
         <small id={id} role="alert" className="wa-field-error">
-          请输入有效数值{props.min !== undefined ? `，最小 ${props.min}` : ""}
-          {props.max !== undefined ? `，最大 ${props.max}` : ""}。
+          {t("common.numberInvalid", {
+            min: props.min !== undefined ? t("common.numberMin", { min: String(props.min) }) : "",
+            max: props.max !== undefined ? t("common.numberMax", { max: String(props.max) }) : "",
+          })}
         </small>
       ) : null}
     </>

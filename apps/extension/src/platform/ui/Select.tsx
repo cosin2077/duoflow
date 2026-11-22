@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../i18n/I18nContext";
 
 export interface SelectOption {
   value: string;
@@ -48,6 +49,7 @@ export function Select({
         },
       ];
     });
+  const { t } = useI18n();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -198,7 +200,7 @@ export function Select({
         onKeyDown={keyDown}
         onClick={() => (shown ? setOpen(false) : openAt())}
       >
-        <span>{options[selected]?.label ?? value ?? "请选择"}</span>
+        <span>{options[selected]?.label ?? value ?? t("common.selectPlaceholder")}</span>
         <ChevronDown aria-hidden="true" size={16} />
       </button>
       {shown && portalRoot

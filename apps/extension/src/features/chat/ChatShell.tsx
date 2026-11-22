@@ -625,9 +625,9 @@ export function ChatShell({
       kind: "info",
       persistent: true,
       key: "slash-help",
-      title: composerCommandHelp(active.includes(status)),
+      title: composerCommandHelp(active.includes(status), t),
     });
-  }, [pushChatToast, status]);
+  }, [pushChatToast, status, t]);
   const { feedback: compactionFeedback, compact: handleCompact } = useCompactionFeedback({
     conversationId,
     count: messages.length,

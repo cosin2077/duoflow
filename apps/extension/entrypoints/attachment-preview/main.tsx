@@ -4,16 +4,18 @@ import { createRoot } from "react-dom/client";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/artifacts/preview";
 import type { ResolvedArtifact } from "../../src/features/artifacts/service";
 import { chromeArtifactSource } from "../../src/features/artifacts/source";
-import { ChromeI18nProvider } from "../../src/platform/i18n/I18nContext";
+import { ChromeI18nProvider, useI18n } from "../../src/platform/i18n/I18nContext";
 import { ensureOpenUiShadowRoot, UiRootProvider } from "../../src/platform/ui/ui-root";
 import styles from "../../src/styles/shared.css?inline";
 import "../../src/styles/shared.css";
 
-document.title = `附件预览 · ${PRODUCT_NAME}`;
-
 function AttachmentPreviewPage() {
+  const { t } = useI18n();
   const [artifact, setArtifact] = useState<ResolvedArtifact>();
-  const [error, setError] = useState<string>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  useEffect(() => {
+    document.title = t("pageTitle.attachmentPreview", { product: PRODUCT_NAME });
+  }, [t]);
   useEffect(() => {
     let active = true;
     void chromeArtifactSource
@@ -22,13 +24,13 @@ function AttachmentPreviewPage() {
         if (active) setArtifact(value);
       })
       .catch(() => {
-        if (active) setError("附件不存在或无法读取。");
+        if (active) setLoadFailed(true);
       });
     return () => {
       active = false;
     };
   }, []);
-  if (error) return <p role="alert">{error}</p>;
+  if (loadFailed) return <p role="alert">{t("attachment.notFound")}</p>;
   return artifact ? (
     <ArtifactPreviewDialog
       artifact={artifact}
@@ -36,7 +38,7 @@ function AttachmentPreviewPage() {
       onDownload={() => downloadArtifactFile(artifact)}
     />
   ) : (
-    <p role="status">正在读取附件…</p>
+    <p role="status">{t("attachment.loading")}</p>
   );
 }
 const host = document.getElementById("root");
