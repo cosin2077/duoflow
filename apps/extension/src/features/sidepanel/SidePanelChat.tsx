@@ -71,6 +71,15 @@ function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined): boolea
   return a?.id === b?.id && a?.url === b?.url;
 }
 
+function sameOrigin(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 function historySourceLabel(rawUrl: string | undefined): string {
   const url = URL.parse(rawUrl ?? "");
   return url?.hostname || (url?.protocol === "file:" ? "本地文件" : "未知来源");
@@ -1825,22 +1834,38 @@ export function SidePanelChat({
         // run from the edited message (backend truncates the messages after it).
         onEdit={async (message, prompt) => {
           const current = sessionRef.current;
-          const editSource = activeSource ?? source;
-          if (!current || !editSource) return false;
+          if (!current) return false;
           const isUnboundRun =
             current.run.contextScope === "unbound" || current.run.target === undefined;
           const targetTabId = current.run.target?.tabId;
-          if (
+          const liveTab = browsedTabRef.current ?? targetRef.current;
+          const liveSameOrigin =
+            liveTab?.id !== undefined &&
+            !unavailablePageHint(liveTab.url) &&
+            sameOrigin(current.run.target?.url, liveTab.url);
+          const needsReturnToPage =
             !isUnboundRun &&
+            !liveSameOrigin &&
             ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
               (openedHistory.current === current.conversation.id &&
                 (!current.run.target ||
-                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))))
-          ) {
+                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
+          if (needsReturnToPage) {
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          const editSource =
+            !isUnboundRun &&
+            liveSameOrigin &&
+            liveTab?.id !== undefined &&
+            liveTab.id !== targetTabId &&
+            !agentSource &&
+            hasChrome
+              ? createChromeAgentSource(liveTab.id)
+              : (activeSource ?? source);
+          if (!editSource) return false;
           if (sessionRef.current?.run.id !== current.run.id) return false;
+          setError(undefined);
           return editSource
             .restart(current.run.id, message.id, { action: "edit", prompt })
             .then((snapshot) => {
@@ -1857,21 +1882,37 @@ export function SidePanelChat({
         }}
         onRegenerate={async (message) => {
           const cur = sessionRef.current;
-          const regenSource = activeSource ?? source;
-          if (!cur || !regenSource) return false;
+          if (!cur) return false;
           const isUnboundRun = cur.run.contextScope === "unbound" || cur.run.target === undefined;
           const targetTabId = cur.run.target?.tabId;
-          if (
+          const liveTab = browsedTabRef.current ?? targetRef.current;
+          const liveSameOrigin =
+            liveTab?.id !== undefined &&
+            !unavailablePageHint(liveTab.url) &&
+            sameOrigin(cur.run.target?.url, liveTab.url);
+          const needsReturnToPage =
             !isUnboundRun &&
+            !liveSameOrigin &&
             ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
               (openedHistory.current === cur.conversation.id &&
                 (!cur.run.target ||
-                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))))
-          ) {
+                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
+          if (needsReturnToPage) {
             setError("请切回任务网页后再编辑或重新生成");
             return false;
           }
+          const regenSource =
+            !isUnboundRun &&
+            liveSameOrigin &&
+            liveTab?.id !== undefined &&
+            liveTab.id !== targetTabId &&
+            !agentSource &&
+            hasChrome
+              ? createChromeAgentSource(liveTab.id)
+              : (activeSource ?? source);
+          if (!regenSource) return false;
           if (sessionRef.current?.run.id !== cur.run.id) return false;
+          setError(undefined);
           return regenSource
             .restart(cur.run.id, message.id, { action: "regenerate" })
             .then((snapshot) => {
