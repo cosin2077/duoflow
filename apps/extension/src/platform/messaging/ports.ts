@@ -1,4 +1,8 @@
 import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import {
+  selectCanonicalRunsByConversation,
+  shouldPreferConversationRun,
+} from "../../features/agent/canonical-run";
 import { isTrustedExtensionPage } from "../../features/settings/access";
 import { onPortDisconnect } from "./port-disconnect";
 import type { RpcRouter } from "./router";
@@ -70,8 +74,12 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
   let connected = true;
   let listing = true;
   const pending = new Map<string, { run: AgentRun; eventType: RunEventType }>();
+  const latestByConversation = new Map<string, AgentRun>();
   const post = (run: AgentRun, eventType?: RunEventType) => {
     if (!connected) return;
+    const current = latestByConversation.get(run.conversationId);
+    if (current && !shouldPreferConversationRun(run, current)) return;
+    latestByConversation.set(run.conversationId, run);
     port.postMessage(
       RunSnapshotEnvelopeSchema.parse({
         version: 1,
@@ -95,12 +103,9 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
   void source.listRuns().then((runs) => {
     if (!connected) return;
     const revisions = new Map(runs.map((run) => [run.id, run.revision]));
-    // `listRuns()` is ordered newest-first; replay only the latest run per conversation so older
-    // historical runs from previous interrupt/continue cycles cannot overwrite the active run.
-    const seenConversations = new Set<string>();
-    for (const run of runs) {
-      if (seenConversations.has(run.conversationId)) continue;
-      seenConversations.add(run.conversationId);
+    // Replay only the canonical run per conversation so older historical runs from previous
+    // interrupt/continue cycles (or timestamp ties) cannot overwrite an active or paused run.
+    for (const run of selectCanonicalRunsByConversation(runs).values()) {
       post(run);
     }
     listing = false;

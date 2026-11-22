@@ -115,6 +115,11 @@ import {
   formatMessageForAutoSteering,
 } from "./auto-steering-context";
 import {
+  pickCanonicalConversationRun,
+  selectCanonicalRunsByConversation,
+  shouldPreferConversationRun,
+} from "./canonical-run";
+import {
   CONTEXT_SUMMARY_CRITICAL_SECTIONS,
   composeContextSummary,
   contextSummaryInstruction,
@@ -1400,15 +1405,27 @@ export class AgentWorkflow {
     researchMode?: boolean,
     interaction?: CanonicalMessage,
   ): Promise<AgentSessionSnapshot> {
-    const snapshot = await this.requireSnapshot(runId);
-    const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
+    const initialSnapshot = await this.requireSnapshot(runId);
+    const conversationRuns = (await this.options.supervisor.listRuns()).filter(
+      (run) => run.conversationId === initialSnapshot.conversation.id,
+    );
+    const canonicalRun =
+      pickCanonicalConversationRun(conversationRuns, initialSnapshot.conversation.id) ??
+      initialSnapshot.run;
+    const effectiveRunId = canonicalRun.id;
+    const snapshot =
+      effectiveRunId === runId ? initialSnapshot : await this.requireSnapshot(effectiveRunId);
+    const isDraft = snapshot.run.status === "created" && !this.active.has(effectiveRunId);
     const isTerminal = terminalStatuses.has(snapshot.run.status);
     if (!isDraft && !isTerminal) {
-      throw domainError("INVALID_CONFIGURATION", "Only an idle conversation can be continued");
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        effectiveRunId === runId
+          ? "Only an idle conversation can be continued"
+          : "The conversation already has an active run",
+      );
     }
-    const relatedRuns = (await this.options.supervisor.listRuns()).filter(
-      (run) => run.conversationId === snapshot.conversation.id && run.id !== runId,
-    );
+    const relatedRuns = conversationRuns.filter((run) => run.id !== effectiveRunId);
     if (relatedRuns.some((run) => this.active.has(run.id) || !terminalStatuses.has(run.status))) {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
@@ -1558,7 +1575,7 @@ export class AgentWorkflow {
             userInput: {
               ...input,
               answerMessageId: message.id,
-              resumedRunId: runSeed?.id ?? runId,
+              resumedRunId: runSeed?.id ?? effectiveRunId,
               revision: input.revision + 1,
             },
           });
@@ -1566,7 +1583,7 @@ export class AgentWorkflow {
         await this.conversations.save(conversation, messages);
         return isDraft
           ? this.options.supervisor.transitionWith(
-              runId,
+              effectiveRunId,
               "document_rebound",
               target === undefined ? { target: null } : { target },
               (next) => {
@@ -1609,11 +1626,7 @@ export class AgentWorkflow {
       this.options.database.conversations.toArray(),
       this.options.supervisor.listRuns(),
     ]);
-    const latestRun = new Map<string, AgentRun>();
-    for (const run of runs) {
-      const current = latestRun.get(run.conversationId);
-      if (!current || run.updatedAt >= current.updatedAt) latestRun.set(run.conversationId, run);
-    }
+    const latestRun = selectCanonicalRunsByConversation(runs);
     const titled: Array<{ runId: AgentRun["id"]; title?: string }> = [];
     for (const conversation of conversations) {
       if (conversation.ephemeralTask === true) continue;
@@ -1678,12 +1691,7 @@ export class AgentWorkflow {
     let tabActiveCount = 0;
     let tabStatus: AgentRun["status"] | undefined;
     let attentionRunId: AgentRun["id"] | undefined;
-    const latestByConversation = new Map<string, AgentRun>();
-    for (const run of runs) {
-      if (!latestByConversation.has(run.conversationId)) {
-        latestByConversation.set(run.conversationId, run);
-      }
-    }
+    const latestByConversation = selectCanonicalRunsByConversation(runs);
     for (const run of latestByConversation.values()) {
       const isActive = activeStatuses.has(run.status) && this.active.has(run.id);
       const isApproval =
@@ -1720,16 +1728,10 @@ export class AgentWorkflow {
     tabId?: number,
     options?: { includeMessages?: boolean },
   ): Promise<AgentSessionSnapshot[]> {
-    const seenConversations = new Set<string>();
-    const runs = (await this.options.supervisor.listRuns()).filter((run) => {
-      if (
-        (tabId !== undefined && run.target?.tabId !== tabId) ||
-        seenConversations.has(run.conversationId)
-      )
-        return false;
-      seenConversations.add(run.conversationId);
-      return true;
-    });
+    const allRuns = await this.options.supervisor.listRuns();
+    const scopedRuns =
+      tabId === undefined ? allRuns : allRuns.filter((run) => run.target?.tabId === tabId);
+    const runs = [...selectCanonicalRunsByConversation(scopedRuns).values()];
     if (options?.includeMessages === false) {
       const storedConversations = await this.options.database.conversations.bulkGet(
         runs.map((run) => run.conversationId),
@@ -2831,6 +2833,25 @@ export class AgentWorkflow {
     return { run, ...aggregate, ...(usageContext ? { usageContext } : {}) };
   }
 
+  /**
+   * Resolves a potentially stale `runId` (for example from tab storage or a previous
+   * interrupt/continue cycle) to the conversation's canonical latest run snapshot.
+   */
+  async getCanonicalSnapshot(
+    runId: AgentRun["id"],
+    includeUsageContext = false,
+  ): Promise<AgentSessionSnapshot | undefined> {
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) return undefined;
+    const allRuns = await this.options.supervisor.listRuns();
+    const canonical = pickCanonicalConversationRun(allRuns, run.conversationId) ?? run;
+    if (canonical.id !== run.id && shouldPreferConversationRun(canonical, run)) {
+      const upgraded = await this.getSnapshot(canonical.id, includeUsageContext);
+      if (upgraded) return upgraded;
+    }
+    return this.getSnapshot(runId, includeUsageContext);
+  }
+
   async buildConversationRequestPreview(conversationIdInput: string): Promise<{
     conversationId: Conversation["id"];
     runId?: AgentRun["id"];
@@ -2952,9 +2973,10 @@ export class AgentWorkflow {
     // navigation or reload. Choose the run from metadata only: materializing a
     // snapshot for every run on the tab made each tab switch, and every tab
     // load, pay for that tab's whole history. One snapshot is enough.
-    const runs = (await this.options.supervisor.listRuns())
-      .filter((run) => run.target?.tabId === tabId)
-      .sort((left, right) => right.updatedAt - left.updatedAt);
+    const tabRuns = (await this.options.supervisor.listRuns()).filter(
+      (run) => run.target?.tabId === tabId,
+    );
+    const runs = [...selectCanonicalRunsByConversation(tabRuns).values()];
     const chosen = runs.find((run) => !terminalStatuses.has(run.status)) ?? runs[0];
     if (!chosen) return undefined;
     const snapshot = await this.getSnapshot(chosen.id);
@@ -4087,9 +4109,19 @@ export class AgentWorkflow {
           await this.automation.freeze(snapshot.conversation.id, request.code);
         return;
       }
-      // Nothing is pending, so a stop that lands after the run already finished (for
-      // example a second click) is a no-op success rather than a request failure.
-      if (terminalStatuses.has(snapshot.run.status)) return;
+      // Nothing is pending on this runId, so check whether a newer non-terminal run exists in
+      // the same conversation (for example when the UI still held a superseded runId after an
+      // interrupt/continue cycle). If so, stop that canonical run instead of silently no-oping.
+      if (terminalStatuses.has(snapshot.run.status)) {
+        const canonical = pickCanonicalConversationRun(
+          await this.options.supervisor.listRuns(),
+          snapshot.conversation.id,
+        );
+        if (canonical && canonical.id !== runId && !terminalStatuses.has(canonical.status)) {
+          await this.stop(canonical.id, request);
+        }
+        return;
+      }
       // A service worker restart also loses the active controller. The persisted non-terminal
       // run remains authoritative: stop it durably even before recovery can launch an executor.
     }

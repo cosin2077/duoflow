@@ -1393,10 +1393,9 @@
   align-items: center;
   gap: var(--wa-xs);
 }
-/* The spinner belongs to the stop control, not to tooltip ::after. */
-.wa-composer[data-task-state="approval"] .wa-composer-stop-ring {
-  animation-play-state: paused;
-}
+/* The spinner belongs to the stop control, not to tooltip ::after.
+   Keep the ring actively spinning during both running and approval states so the user can tell
+   the task is still live and stoppable. */
 .wa-composer[data-task-state="stopping"] .wa-composer-stop > svg:not(.wa-composer-stop-ring) {
   animation: wa-task-spin 1.2s linear infinite;
 }

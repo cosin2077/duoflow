@@ -1,0 +1,108 @@
+import {
+  type AgentRun,
+  AgentRunSchema,
+  type ConversationId,
+  createId,
+  type RunId,
+  type SessionId,
+} from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  pickCanonicalConversationRun,
+  selectCanonicalRunsByConversation,
+  shouldPreferConversationRun,
+} from "./canonical-run";
+
+function makeRun(
+  overrides: Partial<AgentRun> & { id?: RunId; conversationId: ConversationId },
+): AgentRun {
+  return AgentRunSchema.parse({
+    id: overrides.id ?? (createId("run") as RunId),
+    sessionId: overrides.sessionId ?? (createId("session") as SessionId),
+    contextScope: "unbound",
+    mode: "guarded",
+    status: "completed",
+    providerProfileId: "profile_1",
+    providerModel: "gpt-4o",
+    revision: 1,
+    eventSequence: 1,
+    createdAt: 1_000,
+    updatedAt: 1_000,
+    ...overrides,
+  });
+}
+
+describe("canonical-run", () => {
+  it("always prefers a non-terminal run over a terminal run in the same conversation even on timestamp tie", () => {
+    const conv1 = createId("conversation") as ConversationId;
+    const aborted = makeRun({
+      conversationId: conv1,
+      status: "aborted",
+      createdAt: 1_000,
+      updatedAt: 5_000,
+      revision: 10,
+    });
+    const paused = makeRun({
+      conversationId: conv1,
+      status: "paused",
+      createdAt: 2_000,
+      updatedAt: 5_000,
+      revision: 3,
+    });
+
+    expect(shouldPreferConversationRun(paused, aborted)).toBe(true);
+    expect(shouldPreferConversationRun(aborted, paused)).toBe(false);
+    expect(pickCanonicalConversationRun([aborted, paused], conv1)?.id).toBe(paused.id);
+    expect(pickCanonicalConversationRun([paused, aborted], conv1)?.id).toBe(paused.id);
+  });
+
+  it("prefers higher revision/eventSequence for updates to the same run", () => {
+    const conv1 = createId("conversation") as ConversationId;
+    const runId = createId("run") as RunId;
+    const older = makeRun({
+      id: runId,
+      conversationId: conv1,
+      status: "running",
+      revision: 2,
+      eventSequence: 4,
+      updatedAt: 2_000,
+    });
+    const newer = makeRun({
+      id: runId,
+      conversationId: conv1,
+      status: "paused",
+      revision: 3,
+      eventSequence: 5,
+      updatedAt: 2_000,
+    });
+
+    expect(shouldPreferConversationRun(newer, older)).toBe(true);
+    expect(shouldPreferConversationRun(older, newer)).toBe(false);
+  });
+
+  it("deduplicates multiple runs per conversation and sorts newest-first", () => {
+    const conv1 = createId("conversation") as ConversationId;
+    const conv2 = createId("conversation") as ConversationId;
+    const conv1Aborted = makeRun({
+      conversationId: conv1,
+      status: "aborted",
+      updatedAt: 3_000,
+    });
+    const conv1Paused = makeRun({
+      conversationId: conv1,
+      status: "paused",
+      updatedAt: 2_500,
+    });
+    const conv2Done = makeRun({
+      conversationId: conv2,
+      status: "completed",
+      updatedAt: 4_000,
+    });
+
+    const map = selectCanonicalRunsByConversation([conv1Aborted, conv1Paused, conv2Done]);
+    expect([...map.entries()].map(([conversationId, run]) => [conversationId, run.id])).toEqual([
+      [conv2, conv2Done.id],
+      [conv1, conv1Paused.id],
+    ]);
+  });
+});
