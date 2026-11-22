@@ -1,6 +1,6 @@
 {
   "name": "@web-assist/extension",
-  "version": "0.90.46",
+  "version": "0.90.48",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "@web-assist/agent-core": "workspace:^",
     "@web-assist/brand": "workspace:*",
     "@web-assist/contracts": "workspace:*",
+    "@web-assist/i18n": "workspace:*",
     "@wxt-dev/module-react": "1.2.2",
     "acorn": "^8.18.0",
     "dexie": "4.4.5",
