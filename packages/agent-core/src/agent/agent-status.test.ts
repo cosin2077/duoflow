@@ -369,4 +369,26 @@ describe("agent status model projection", () => {
     );
     expect(discarded).toContain("标签页状态：已被浏览器休眠");
   });
+
+  it("includes activeTab and previousPage in page_context when they differ from bound url", () => {
+    const formatted = formatAgentStatusForModel(
+      buildAgentStatusSnapshot({
+        pageContext: {
+          title: "任务页 A",
+          url: "https://a.example.test/task",
+          tabState: "background",
+          activeTab: {
+            title: "当前浏览页 B",
+            url: "https://b.example.test/feed",
+          },
+          previousPage: {
+            title: "上一轮页 C",
+            url: "https://c.example.test/doc",
+          },
+        },
+      }),
+    );
+    expect(formatted).toContain("- 用户当前浏览页：当前浏览页 B (https://b.example.test/feed)");
+    expect(formatted).toContain("- 上一轮任务页：上一轮页 C (https://c.example.test/doc)");
+  });
 });

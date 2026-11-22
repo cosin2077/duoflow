@@ -13,12 +13,19 @@ const AGENT_STATUS_SHARED_STORE_MAX_CHARS = 700;
 const AGENT_STATUS_WORKING_SET_MAX_FILES = 8;
 const AGENT_STATUS_WORKING_SET_MAX_TOKENS = 512;
 
+export interface AgentStatusPageRef {
+  url?: string;
+  title?: string;
+}
+
 export interface AgentStatusPageContext {
   url?: string;
   host?: string;
   path?: string;
   title?: string;
   tabState?: "active" | "background" | "discarded";
+  activeTab?: AgentStatusPageRef;
+  previousPage?: AgentStatusPageRef;
 }
 
 export interface AgentStatusWorkingFile {
@@ -262,6 +269,17 @@ export function collectAgentWorkingSet(
   return [...references.values()];
 }
 
+function pageRefFromInput(value: AgentStatusPageRef | undefined): AgentStatusPageRef | undefined {
+  if (!value) return undefined;
+  const url = statusText(value.url, 400);
+  const title = statusText(value.title, 160);
+  if (!url && !title) return undefined;
+  return {
+    ...(title ? { title } : {}),
+    ...(url ? { url } : {}),
+  };
+}
+
 function pageContextFromInput(
   value: AgentStatusPageContext | undefined,
 ): AgentStatusPageContext | undefined {
@@ -283,12 +301,16 @@ function pageContextFromInput(
     value.tabState === "active" || value.tabState === "background" || value.tabState === "discarded"
       ? value.tabState
       : undefined;
+  const activeTab = pageRefFromInput(value.activeTab);
+  const previousPage = pageRefFromInput(value.previousPage);
   const pageContext: AgentStatusPageContext = {
     ...(title ? { title } : {}),
     ...(url ? { url } : {}),
     ...(!url && host ? { host } : {}),
     ...(!url && path ? { path } : {}),
     ...(tabState ? { tabState } : {}),
+    ...(activeTab && activeTab.url !== url ? { activeTab } : {}),
+    ...(previousPage && previousPage.url !== url ? { previousPage } : {}),
   };
   return Object.keys(pageContext).length > 0 ? pageContext : undefined;
 }
@@ -517,6 +539,18 @@ export function formatAgentStatusForModel(
       );
     } else if (snapshot.pageContext.tabState === "discarded") {
       pageLines.push("- 标签页状态：已被浏览器休眠（内容脚本可能暂停，需等待重载或提示用户切回）");
+    }
+    const formatRef = (ref: AgentStatusPageRef): string => {
+      if (ref.title && ref.url) {
+        return `${escapeAgentStatusXml(ref.title)} (${escapeAgentStatusXml(ref.url)})`;
+      }
+      return escapeAgentStatusXml(ref.url ?? ref.title ?? "");
+    };
+    if (snapshot.pageContext.activeTab) {
+      pageLines.push(`- 用户当前浏览页：${formatRef(snapshot.pageContext.activeTab)}`);
+    }
+    if (snapshot.pageContext.previousPage) {
+      pageLines.push(`- 上一轮任务页：${formatRef(snapshot.pageContext.previousPage)}`);
     }
     if (pageLines.length > 0) {
       const block = [

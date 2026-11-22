@@ -575,7 +575,7 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "browser_capture_visible",
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
-  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。若用户要求查看、截图或操作当前网页，直接提醒用户点击输入框左下角的「@关联页面」或开启「附带当前页」（或切换到普通网页）即可，不要声称自己没有截图或网页能力。";
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。若用户要求查看、截图或操作当前网页，直接提醒用户点击输入框左下角的「@关联页面」或切换到普通网页即可，不要声称自己没有截图或网页能力。";
 
 export function filterToolsForContextScope(
   tools: readonly ToolDefinition[],
@@ -2741,6 +2741,32 @@ export class AgentWorkflow {
     }
   }
 
+  private async lookupActiveTabInfo(): Promise<{ title?: string; url?: string } | undefined> {
+    const query = (
+      globalThis as {
+        chrome?: {
+          tabs?: {
+            query?: (queryInfo: {
+              active: boolean;
+              lastFocusedWindow: boolean;
+            }) => Promise<Array<{ title?: string; url?: string }>>;
+          };
+        };
+      }
+    ).chrome?.tabs?.query;
+    if (typeof query !== "function") return undefined;
+    try {
+      const [active] = await query({ active: true, lastFocusedWindow: true });
+      if (!active?.url || active.url === "about:blank") return undefined;
+      return {
+        ...(active.title?.trim() ? { title: active.title.trim() } : {}),
+        url: active.url,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   private async projectAgentStatus(
     run: AgentRun,
     aggregate: { conversation: Conversation; messages: CanonicalMessage[] } | undefined,
@@ -2748,12 +2774,13 @@ export class AgentWorkflow {
     toolCalls: number,
     maxIterations = RUNTIME_TURN_SAFETY_LIMIT,
   ) {
-    const [queued, persistedToolCalls, tabInfo] = await Promise.all([
+    const [queued, persistedToolCalls, tabInfo, conversationRuns] = await Promise.all([
       this.queue.listPending(run.conversationId),
       this.options.database.toolCalls.where("runId").equals(run.id).toArray(),
       run.target?.tabId !== undefined && run.target.url
         ? this.lookupTabInfo(run.target.tabId)
         : Promise.resolve(undefined),
+      this.options.database.runs.where("conversationId").equals(run.conversationId).toArray(),
     ]);
     const sharedUpdates = aggregate
       ? await this.sharedStore.projectDirectoryUpdates(aggregate.conversation)
@@ -2769,12 +2796,22 @@ export class AgentWorkflow {
           : tabInfo?.active === true
             ? ("active" as const)
             : undefined;
+    const activeTab =
+      tabState === "background" || !boundUrl ? await this.lookupActiveTabInfo() : undefined;
+    const previousTargetUrl = conversationRuns
+      .filter((entry) => entry.id !== run.id && entry.target?.url && entry.target.url !== "about:blank")
+      .sort((a, b) => b.createdAt - a.createdAt)[0]?.target?.url;
+    const previousPage =
+      previousTargetUrl && previousTargetUrl !== boundUrl ? { url: previousTargetUrl } : undefined;
+    const hasBoundPage = Boolean(boundUrl && boundUrl !== "about:blank");
     const pageContext =
-      boundUrl && boundUrl !== "about:blank"
+      hasBoundPage || activeTab || previousPage
         ? {
-            url: boundUrl,
-            ...(tabInfo?.title?.trim() ? { title: tabInfo.title.trim() } : {}),
-            ...(tabState ? { tabState } : {}),
+            ...(hasBoundPage && boundUrl ? { url: boundUrl } : {}),
+            ...(hasBoundPage && tabInfo?.title?.trim() ? { title: tabInfo.title.trim() } : {}),
+            ...(hasBoundPage && tabState ? { tabState } : {}),
+            ...(activeTab && activeTab.url !== boundUrl ? { activeTab } : {}),
+            ...(previousPage ? { previousPage } : {}),
           }
         : undefined;
     return {
