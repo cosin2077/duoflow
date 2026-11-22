@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@web-assist/brand";
 import { createPortal } from "react-dom";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
@@ -12,6 +13,7 @@ export function PageDismissConfirmation({
   onConfirm(): void;
   trigger: HTMLButtonElement;
 }) {
+  const { t } = useI18n();
   const root = useUiRoot();
   const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-page-dismiss-cancel]", {
     trigger,
@@ -23,12 +25,10 @@ export function PageDismissConfirmation({
         className="wa-settings-close-confirm"
         role="alertdialog"
         aria-modal="true"
-        aria-label={`关闭本页 ${PRODUCT_NAME}`}
+        aria-label={t("settings.pageDismiss.aria", { product: PRODUCT_NAME })}
         aria-describedby="wa-page-dismiss-message"
       >
-        <p id="wa-page-dismiss-message">
-          隐藏本页浮动按钮、面板和选区入口，刷新页面后恢复。正在运行的任务继续执行。
-        </p>
+        <p id="wa-page-dismiss-message">{t("settings.pageDismiss.message")}</p>
         <div className="wa-settings-close-actions">
           <button
             type="button"
@@ -36,10 +36,10 @@ export function PageDismissConfirmation({
             data-page-dismiss-cancel
             onClick={onCancel}
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button type="button" className="wa-settings-button" onClick={onConfirm}>
-            确认关闭本页
+            {t("settings.pageDismiss.confirm")}
           </button>
         </div>
       </div>

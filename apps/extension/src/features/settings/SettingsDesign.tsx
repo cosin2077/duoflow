@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import "./sidepanel-settings-r11.css";
 import { createContext, type ReactNode, useContext, useId } from "react";
-
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { SettingsHelp } from "./SettingsHelp";
 
 export const SettingsDesignContext = createContext(false);
@@ -110,6 +110,7 @@ export function SettingsField({
   optionsTag?: "label" | "div";
   optionsClassName?: string;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   if (!sidepanel && optionsTag) {
     const Tag = optionsTag === "label" && help ? "div" : optionsTag;
@@ -126,7 +127,9 @@ export function SettingsField({
             <label className="wa-field-label" htmlFor={id}>
               {label}
             </label>
-            {help && !error ? <SettingsHelp label={`${label}说明`}>{help}</SettingsHelp> : null}
+            {help && !error ? (
+              <SettingsHelp label={t("settings.field.helpAria", { label })}>{help}</SettingsHelp>
+            ) : null}
           </div>
         )}
         {children}
@@ -142,8 +145,12 @@ export function SettingsField({
     >
       <div className="wa-set-field-head">
         <label htmlFor={id}>{label}</label>
-        {configured ? <span className="wa-set-field-status">已配置</span> : null}
-        {help && !error ? <SettingsHelp label={`${label}说明`}>{help}</SettingsHelp> : null}
+        {configured ? (
+          <span className="wa-set-field-status">{t("settings.field.configured")}</span>
+        ) : null}
+        {help && !error ? (
+          <SettingsHelp label={t("settings.field.helpAria", { label })}>{help}</SettingsHelp>
+        ) : null}
       </div>
       {children}
       {actions ? <span className="wa-set-field-actions">{actions}</span> : null}

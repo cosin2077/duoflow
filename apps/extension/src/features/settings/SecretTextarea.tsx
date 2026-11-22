@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from "lucide-react";
 import { type TextareaHTMLAttributes, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
 export function SecretTextarea({
   label,
@@ -7,6 +8,7 @@ export function SecretTextarea({
   value,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
+  const { t } = useI18n();
   const [visible, setVisible] = useState(false);
   const hasValue = typeof value === "string" && value.length > 0;
   return (
@@ -19,7 +21,9 @@ export function SecretTextarea({
       />
       <button
         type="button"
-        aria-label={`${visible ? "隐藏" : "显示"} ${label}`}
+        aria-label={
+          visible ? t("settings.secret.hide", { label }) : t("settings.secret.show", { label })
+        }
         aria-pressed={visible}
         onClick={() => setVisible((value) => !value)}
       >

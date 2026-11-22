@@ -1,4 +1,5 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { useSettingsDesign } from "./SettingsDesign";
 
 export function SiteOverrideButton({
@@ -20,6 +21,7 @@ export function SiteOverrideButton({
   onActivationCancel?(): void;
   onClick(): void;
 }) {
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const releaseCleanupRef = useRef<(() => void) | undefined>(undefined);
   const cancelTimerRef = useRef<number | undefined>(undefined);
@@ -65,15 +67,15 @@ export function SiteOverrideButton({
       type="button"
       className={`wa-site-toggle${active ? " is-active" : ""}${shifted ? " is-shifted" : ""}`}
       data-site-key={scopeKey}
-      aria-label={`此配置仅本站生效：${label}`}
+      aria-label={t("settings.siteOverride.aria", { label })}
       aria-pressed={active}
       disabled={disabled}
       data-tip={
         sidepanel
           ? undefined
           : active
-            ? "已仅本站生效（点击恢复跟随全局）"
-            : "让此配置仅本站生效（不影响其他站点）"
+            ? t("settings.siteOverride.activeTip")
+            : t("settings.siteOverride.inactiveTip")
       }
       onPointerDown={beginActivation}
       onMouseDown={beginActivation}
@@ -84,7 +86,7 @@ export function SiteOverrideButton({
       }}
     >
       {sidepanel ? (
-        <span className="wa-set-scope-label">仅本站</span>
+        <span className="wa-set-scope-label">{t("settings.siteOverride.short")}</span>
       ) : (
         <svg
           aria-hidden="true"

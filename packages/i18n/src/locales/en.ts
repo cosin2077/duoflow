@@ -793,6 +793,154 @@ export const en = {
   "lightbox.zoomIn": "Zoom in",
   "lightbox.closeAria": "Close image",
 
+  // Settings shared controls & confirmation dialogs
+  "settings.field.configured": "Configured",
+  "settings.field.notConfigured": "Not configured",
+  "settings.field.clearedPendingSave": "Cleared (applies on save)",
+  "settings.field.helpAria": "Help for {label}",
+  "settings.secret.show": "Show {label}",
+  "settings.secret.hide": "Hide {label}",
+  "settings.secret.clear": "Clear {label}",
+  "settings.secret.clearShort": "Clear",
+  "settings.siteOverride.aria": "Site-only override: {label}",
+  "settings.siteOverride.activeTip": "Site-only active (click to follow global)",
+  "settings.siteOverride.inactiveTip": "Override for this site only",
+  "settings.siteOverride.short": "Site only",
+  "settings.closeConfirm.aria": "Confirm closing settings",
+  "settings.closeConfirm.saveError": "Failed to save settings. Retry saving before closing.",
+  "settings.closeConfirm.savingAndClose": "Saving settings; will close once saved.",
+  "settings.closeConfirm.savingWait": "Saving settings; you can close once finished.",
+  "settings.closeConfirm.unsaved":
+    "Some settings could not be saved. Unsaved changes will be discarded if you close.",
+  "settings.closeConfirm.ready": "Close settings? Your changes are saved automatically.",
+  "settings.closeConfirm.retryAndClose": "Retry save & close",
+  "settings.closeConfirm.dontRemind": "Don't ask again",
+  "settings.closeConfirm.confirm": "Close",
+  "settings.pageDismiss.aria": "Hide {product} on this page",
+  "settings.pageDismiss.message":
+    "Hides the floating button, panel, and selection toolbar on this page until refresh. Running tasks continue.",
+  "settings.pageDismiss.confirm": "Hide on this page",
+
+  // Settings: Page Source, Page Extensions, Browser Control
+  "settings.pageSource.title": "Page source",
+  "settings.pageSource.desc":
+    "Allow collecting, searching, and reading page & network resource source code, and applying CSS overlays on authorized pages; JavaScript overlays also require Enhanced Page Control.",
+  "settings.pageExtensions.title": "Page extensions",
+  "settings.pageExtensions.desc":
+    "Allow webpages to register Page Tools and Runtime Plugins; document identity is verified on every call.",
+  "settings.browserControl.title": "Browser control",
+  "settings.browserControl.desc":
+    "Read and manage tabs, tab groups, and windows. Clicking webpages requires Chrome debugger permission (shows a yellow banner that dismisses ~30s after idle).",
+
+  // Settings: ProviderForm (Models & API engine)
+  "settings.provider.heading": "Inference provider",
+  "settings.provider.protocolAria": "Provider protocol",
+  "settings.provider.protocolLabel": "Protocol",
+  "settings.provider.protocolHelp":
+    "API protocol used by your model provider; pick OpenAI Compatible if unsure.",
+  "settings.provider.protocolOptionsAria": "Provider protocol options",
+  "settings.provider.test": "Test connection",
+  "settings.provider.testShort": "Test",
+  "settings.provider.testing": "Testing…",
+  "settings.provider.retest": "Retest connection",
+  "settings.provider.retestAria": "{summary}, retest connection",
+  "settings.provider.notTested": "Not tested",
+  "settings.provider.diagnostics": "Diagnostics",
+  "settings.provider.model": "Primary model",
+  "settings.provider.modelHelp": "Model ID provided by your inference provider",
+  "settings.provider.modelExampleHelp":
+    "Placeholders show format only; enter the endpoint and model ID from your provider.",
+  "settings.provider.apiBaseHelp": "Full API base URL from your provider console",
+  "settings.provider.apiBaseHelpFull":
+    "Model API endpoint; copy the full base URL from your provider console.",
+  "settings.provider.apiKeyHelp":
+    "Stored locally in chrome.storage.local (accessible only to extension pages), unencrypted.",
+  "settings.provider.clearApiKey": "Clear API Key",
+  "settings.provider.customHeaders": "LLM custom headers",
+  "settings.provider.customHeadersHelpShort":
+    "JSON object, up to 32 entries; auth and browser-managed headers are disallowed.",
+  "settings.provider.customHeadersHelp":
+    "JSON object, up to 32 entries; can override default x-session-id (empty string disables). Auth and browser-managed headers are disallowed. Stored locally only.",
+  "settings.provider.otherModels": "Other models",
+  "settings.provider.translationModel": "Translation model",
+  "settings.provider.translationModelOpt": "Translation model (optional)",
+  "settings.provider.translationModelPlaceholder": "Leave blank to use primary model",
+  "settings.provider.visionModel": "Vision model",
+  "settings.provider.visionModelOpt": "Vision model (optional)",
+  "settings.provider.visionModelPlaceholder": "Leave blank to pass screenshots to primary model",
+  "settings.provider.visionModelHelpShort": "Used when the primary model does not support images",
+  "settings.provider.visionModelHelp":
+    "Configure if the primary model does not support images; screenshots will be analyzed by the vision model first.",
+  "settings.provider.inferenceParams": "Inference parameters",
+  "settings.provider.maxTokensLabel": "Max Tokens (output limit)",
+  "settings.provider.maxOutputLabel": "Max output tokens per turn",
+  "settings.provider.maxOutputSliderAria": "Adjust max output tokens",
+  "settings.provider.maxOutputHelpShort":
+    "Default 60,000 tokens; capped at 20% for small context windows. Applies next run.",
+  "settings.provider.maxOutputHelp":
+    "Default 60,000 tokens; automatically capped at 20% of small context windows. Set according to your provider's limit; applies on next run.",
+  "settings.provider.contextWindow": "Context window",
+  "settings.provider.contextWindowHelpShort": "tokens; blank = 1M default, auto-compacts above 80%",
+  "settings.provider.contextWindowHelp":
+    "tokens; 0 or blank defaults to 1M; auto-compacts history above 80% of the window.",
+  "settings.provider.compactTimeout": "Compaction timeout",
+  "settings.provider.compactTimeoutAria": "Compaction timeout (seconds)",
+  "settings.provider.compactTimeoutHelpShort": "sec; range 10–3600, default 300.",
+  "settings.provider.compactTimeoutHelp":
+    "sec, range 10–3600, default 300; total timeout for a single compaction. Increase for large histories or slow models.",
+  "settings.provider.maxConversations": "Max chats per site",
+  "settings.provider.maxConversationsAria": "Max conversations",
+  "settings.provider.maxConversationsHelpShort":
+    "default 10,000; lowering prompts before pruning oldest idle chats.",
+  "settings.provider.maxConversationsHelp":
+    "Max primary chats stored per origin (default 10,000); lowering asks for confirmation before pruning oldest idle chats.",
+  "settings.provider.maxConversationsConfirm":
+    "You currently have {count} chats. Saving will immediately delete the oldest idle chats to keep {limit}. Continue?",
+  "settings.provider.autoSteerModel": "Auto Steering judge model",
+  "settings.provider.autoSteerModelAria": "Auto Steering judge model (optional)",
+  "settings.provider.autoSteerModelPlaceholder": "Leave blank to use primary model",
+  "settings.provider.autoSteerModelHelpShort":
+    "Decides whether to continue when a run stops; blank uses primary model.",
+  "settings.provider.autoSteerModelHelp":
+    "Lightweight model (optional) to judge whether to continue when a run stops; blank uses primary model.",
+  "settings.provider.autoSteerMax": "Auto Steering max consecutive turns",
+  "settings.provider.autoSteerMaxAria": "Auto Steering limit",
+  "settings.provider.autoSteerMaxHelpShort": "default 3, 0 to disable.",
+  "settings.provider.autoSteerMaxHelp":
+    "Max consecutive auto-continue turns (0 = disabled), default 3; stops at limit to prevent infinite loops.",
+  "settings.provider.autoSteerPrompt": "Custom Auto Steering prompt",
+  "settings.provider.autoSteerPromptAria": "Auto Steering custom prompt",
+  "settings.provider.autoSteerPromptHelpShort":
+    "Up to 4,000 chars; can be overridden per chat with /auto-steering-prompt.",
+  "settings.provider.autoSteerPromptHelp":
+    "Global default continuation rule; override per chat via /auto-steering-prompt (max 4,000 chars).",
+  "settings.provider.autoSteerPromptPlaceholder":
+    "e.g. Only finish after implementation and tests pass; stop when a user decision is needed.",
+  "settings.provider.webSearch": "Web search",
+  "settings.provider.webSearchOpt": "Web search (optional)",
+  "settings.provider.searchService": "Search provider",
+  "settings.provider.searchHelpAria": "Web search configuration help",
+  "settings.provider.searchHelp":
+    "Pick one search provider. AnySearch supports multiple keys with automatic rotation on rate limits. Stored locally only.",
+  "settings.provider.searchDesc":
+    "Pick one provider. AnySearch supports multiple keys with rotation on rate limits. Stored locally only.",
+  "settings.provider.searxngEndpoint": "SearXNG URL",
+  "settings.provider.defaultEndpoint": "Default {endpoint}",
+  "settings.provider.searchApiKey": "Search API Key",
+  "settings.provider.searchKeyAnySearchHelp":
+    "Separate multiple keys with commas, semicolons, or newlines for automatic rotation.",
+  "settings.provider.searchKeyHelp": "Enter the API key for the selected search provider.",
+  "settings.provider.searchKeyAnySearchPlaceholder":
+    "Separate multiple keys with commas, semicolons, or newlines",
+  "settings.provider.testSearch": "Test search",
+  "settings.provider.testSearchNeedKey": "Available after configuring a key",
+  "settings.provider.anySearchDetected": "Detected {count} key(s)",
+  "settings.provider.anySearchNone": "No valid key detected",
+  "settings.provider.advancedGroup": "Advanced",
+  "settings.provider.profileGroup": "Provider profile",
+  "settings.provider.profileName": "Profile name",
+  "settings.provider.nativeAdvanced": "Chrome Provider advanced settings",
+
   // Structured errors
   "errors.staleRunConflict":
     "This chat already has an active or pending task. The latest state has been synced; please resolve or stop it first.",
