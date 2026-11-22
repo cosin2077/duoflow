@@ -505,6 +505,7 @@ export const MessageList = memo(function MessageList({
     });
   }, [starterTemplates]);
   const [editingId, setEditingId] = useState<string>();
+  const editorRef = useRef<HTMLTextAreaElement>(null);
   const [copiedId, setCopiedId] = useState<string>();
   const [copyFailedId, setCopyFailedId] = useState<string>();
   const [draft, setDraft] = useState("");
@@ -727,6 +728,24 @@ export const MessageList = memo(function MessageList({
       state.scrollTop = boundary.scrollTop;
     };
   }, [conversationKey]);
+
+  useEffect(() => {
+    if (!editingId) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    const state = conversationScrollStates.current.get(conversationKey);
+    if (state) state.following = false;
+    if (typeof editor.scrollIntoView === "function") {
+      editor.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    editor.focus({ preventScroll: true });
+    const end = editor.value.length;
+    try {
+      editor.setSelectionRange(end, end);
+    } catch {
+      // Ignore selection errors on detached elements.
+    }
+  }, [conversationKey, editingId]);
 
   const wasStreamingRef = useRef(streaming);
 
@@ -1021,11 +1040,18 @@ export const MessageList = memo(function MessageList({
                                   setEditError("保存失败，请查看错误提示后重试");
                                 }
                               })
-                              .catch(() => undefined)
+                              .catch((cause: unknown) => {
+                                setEditError(
+                                  cause instanceof Error && cause.message.trim()
+                                    ? cause.message
+                                    : "保存失败，请查看错误提示后重试",
+                                );
+                              })
                               .finally(() => setEditingPending(false));
                           }}
                         >
                           <textarea
+                            ref={editorRef}
                             aria-label="编辑消息"
                             value={draft}
                             rows={3}

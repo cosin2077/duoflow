@@ -217,7 +217,16 @@ export const ServiceSettingsSchema = z
     search: z
       .object({
         provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
-        apiKey: z.string().max(2_000).default(""),
+        apiKey: z.string().max(10_000).default(""),
+        apiKeys: z
+          .object({
+            anysearch: z.string().max(10_000).optional(),
+            tavily: z.string().max(10_000).optional(),
+            brave: z.string().max(10_000).optional(),
+            searxng: z.string().max(10_000).optional(),
+          })
+          .strict()
+          .optional(),
         endpoint: z.string().max(2_000).default(""),
       })
       .strict()

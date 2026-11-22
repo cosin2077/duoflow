@@ -86,6 +86,9 @@ describe("ProviderForm draft synchronization", () => {
     expect(onSearchSave).toHaveBeenLastCalledWith({
       provider: "anysearch",
       apiKey: "first，first\n, second;",
+      apiKeys: {
+        anysearch: "first，first\n, second;",
+      },
       endpoint: "",
     });
 
