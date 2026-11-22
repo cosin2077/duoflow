@@ -19,6 +19,7 @@ export default defineConfig({
     },
   },
   manifest: {
+    default_locale: "en",
     name: PRODUCT_NAME,
     short_name: PRODUCT_NAME_SHORT,
     description: PRODUCT_DESCRIPTION,
