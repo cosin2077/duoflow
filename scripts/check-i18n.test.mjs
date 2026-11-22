@@ -22,3 +22,18 @@ test("Chrome _locales zh_CN and en message catalogs are valid JSON with matching
     assert.ok(en[key].message.trim().length > 0, `en.${key}.message must be non-empty`);
   }
 });
+
+test("wxt.config.ts declares default_locale matching an existing _locales directory", () => {
+  const configPath = path.resolve(process.cwd(), "apps/extension/wxt.config.ts");
+  const source = fs.readFileSync(configPath, "utf8");
+  const match = source.match(/default_locale:\s*["']([^"']+)["']/u);
+  assert.ok(match?.[1], "manifest must declare default_locale whenever public/_locales exists");
+  const defaultCatalog = path.resolve(
+    process.cwd(),
+    `apps/extension/public/_locales/${match[1]}/messages.json`,
+  );
+  assert.ok(
+    fs.existsSync(defaultCatalog),
+    `default_locale "${match[1]}" must have a catalog at ${defaultCatalog}`,
+  );
+});
