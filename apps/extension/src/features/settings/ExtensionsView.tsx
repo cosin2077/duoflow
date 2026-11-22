@@ -8,6 +8,7 @@ import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState }
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { AgentMemoriesPanel } from "./AgentMemoriesPanel";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
 import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
@@ -102,8 +103,10 @@ export function ExtensionsView({
 }) {
   const sidepanel = useSettingsDesign();
   const [skillSites, setSkillSites] = useState<string[]>([]);
+  const [memorySites, setMemorySites] = useState<string[]>([]);
   const [addedSites, setAddedSites] = useState<string[]>([]);
   const [selectedSiteKey, setSelectedSiteKey] = useState<string | undefined>(propSiteKey);
+  const [addingSite, setAddingSite] = useState(false);
   const [newSiteInput, setNewSiteInput] = useState("");
   const [newSiteError, setNewSiteError] = useState("");
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
@@ -192,6 +195,7 @@ export function ExtensionsView({
       if (value.trim()) sites.add(host);
     }
     for (const host of skillSites) sites.add(host);
+    for (const host of memorySites) sites.add(host);
     for (const host of addedSites) sites.add(host);
     return [...sites].sort((a, b) => {
       if (a === propSiteKey) return -1;
@@ -204,6 +208,7 @@ export function ExtensionsView({
     draft.sitePrompts,
     draft.siteToolsRaw,
     draft.systemPromptOverrides,
+    memorySites,
     propSiteKey,
     skillSites,
   ]);
@@ -226,7 +231,7 @@ export function ExtensionsView({
   const siteTagsFor = (host: string): string[] => {
     const tags: string[] = [];
     if (host === propSiteKey) tags.push("当前页");
-    if (draft.siteMemory[host]?.trim()) tags.push("记忆");
+    if (draft.siteMemory[host]?.trim() || memorySites.includes(host)) tags.push("记忆");
     if (skillSites.includes(host)) tags.push("Skills");
     if (draft.siteToolsRaw[host]?.trim() && draft.siteToolsRaw[host]?.trim() !== "[]")
       tags.push("Tools");
@@ -245,6 +250,7 @@ export function ExtensionsView({
     setAddedSites((current) => (current.includes(normalized) ? current : [...current, normalized]));
     setSelectedSiteKey(normalized);
     setNewSiteInput("");
+    setAddingSite(false);
   };
   const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
   const promptRef = useRef<HTMLElement>(null);
@@ -346,11 +352,50 @@ export function ExtensionsView({
         <div className="wa-extension-site-bar" role="region" aria-label="站点作用域管理">
           <div className="wa-extension-site-bar-head">
             <div className="wa-extension-site-bar-meta">
-              <span className="wa-extension-site-bar-title">站点作用域</span>
-              <span className={`wa-extension-count${siteKey ? " is-active" : ""}`}>
-                {siteKey ? `当前：${siteKey}` : "仅全局"}
-              </span>
+              <span className="wa-extension-site-bar-title">查看范围</span>
+              <div className="wa-extension-site-pills" role="tablist" aria-label="已保存站点">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!siteKey}
+                  className={`wa-extension-site-pill${!siteKey ? " is-active" : ""}`}
+                  onClick={() => setSelectedSiteKey(undefined)}
+                >
+                  <span>仅全局</span>
+                </button>
+                {knownSites.map((host) => {
+                  const tags = siteTagsFor(host);
+                  const selected = host === siteKey;
+                  return (
+                    <button
+                      key={host}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
+                      onClick={() => setSelectedSiteKey(host)}
+                    >
+                      <span className="wa-extension-site-pill-host">{host}</span>
+                      {tags.length > 0 ? (
+                        <span className="wa-extension-site-pill-tags">{tags.join(" · ")}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            <button
+              type="button"
+              className="wa-memory-action-btn"
+              onClick={() => {
+                setAddingSite((open) => !open);
+                setNewSiteError("");
+              }}
+            >
+              {addingSite ? "收起" : "+ 添加站点"}
+            </button>
+          </div>
+          {addingSite ? (
             <div className="wa-extension-site-add">
               <input
                 type="text"
@@ -375,37 +420,14 @@ export function ExtensionsView({
                 className="wa-settings-button wa-extension-site-add-btn"
                 onClick={handleAddSite}
               >
-                添加站点
+                添加
               </button>
             </div>
-          </div>
-          {knownSites.length > 0 ? (
-            <div className="wa-extension-site-pills" role="tablist" aria-label="已保存站点">
-              {knownSites.map((host) => {
-                const tags = siteTagsFor(host);
-                const selected = host === siteKey;
-                return (
-                  <button
-                    key={host}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
-                    onClick={() => setSelectedSiteKey(host)}
-                  >
-                    <span className="wa-extension-site-pill-host">{host}</span>
-                    {tags.length > 0 ? (
-                      <span className="wa-extension-site-pill-tags">{tags.join(" · ")}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
+          ) : knownSites.length === 0 ? (
             <p className="wa-extension-site-hint">
-              暂无站点级配置；输入域名即可为指定网站单独管理指令、Tools、Skills 与长期记忆，全局配置始终生效。
+              对话中按站点生成的记忆、Skills、Tools 会自动归档到这里；当前展示全局配置。
             </p>
-          )}
+          ) : null}
           {newSiteError ? (
             <p className="wa-extension-site-error" role="alert">
               {newSiteError}
@@ -517,6 +539,7 @@ export function ExtensionsView({
         ) : null}
       </div>
       <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
+        <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>长期记忆 · 全局</span>

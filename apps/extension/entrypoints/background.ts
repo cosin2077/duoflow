@@ -9,6 +9,8 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
+  MemoryEntrySchema,
+  MemoryIdSchema,
   MonitorObservationSchema,
   PageAnnotationTargetSchema,
   type PageTarget,
@@ -3268,6 +3270,52 @@ export default defineBackground(() => {
     .object({ scope: z.enum(["global", "site"]), site: z.string().min(1).max(500).optional() })
     .strict();
   settingsRouter
+    .register("settings.memories.list", z.object({}).strict(), async () => {
+      const rows = await database.memories.orderBy("updatedAt").reverse().toArray();
+      return rows.flatMap((row) => {
+        const parsed = MemoryEntrySchema.safeParse(row);
+        return parsed.success ? [parsed.data] : [];
+      });
+    })
+    .register(
+      "settings.memories.update",
+      z
+        .object({
+          id: MemoryIdSchema,
+          title: z.string().trim().max(120).optional(),
+          content: z.string().trim().min(1).max(50_000).optional(),
+          active: z.boolean().optional(),
+        })
+        .strict(),
+      async (input) => {
+        const existing = await database.memories.get(input.id);
+        if (!existing) throw domainError("NOT_FOUND", "该记忆不存在或已删除");
+        const current = MemoryEntrySchema.parse(existing);
+        const now = Math.max(Date.now(), current.updatedAt + 1);
+        const next = MemoryEntrySchema.parse({
+          ...current,
+          ...(input.title === undefined
+            ? {}
+            : input.title
+              ? { title: input.title }
+              : { title: undefined }),
+          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(input.active === undefined ? {} : { active: input.active }),
+          revision: (current.revision ?? 1) + 1,
+          updatedAt: now,
+        });
+        await database.memories.put(next);
+        return next;
+      },
+    )
+    .register(
+      "settings.memories.delete",
+      z.object({ id: MemoryIdSchema }).strict(),
+      async ({ id }) => {
+        await runtimeMemories.remove(id);
+        return { deleted: true, id };
+      },
+    )
     .register("settings.skills.sites", z.object({}).strict(), () =>
       runtimeState.listSkillGuideSites(),
     )
