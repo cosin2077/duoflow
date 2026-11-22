@@ -913,6 +913,23 @@ export function SidePanelChat({
   useEffect(() => {
     const streamSource = activeSource ?? source;
     if (!streamSource) return;
+    const isTerminalStatus = (status: AgentRun["status"]) =>
+      ["completed", "failed", "aborted", "uncertain"].includes(status);
+    const shouldPreferRun = (candidate: AgentRun, existing: AgentRun): boolean => {
+      if (candidate.id === existing.id) {
+        if (candidate.revision !== existing.revision) return candidate.revision > existing.revision;
+        if (candidate.eventSequence !== existing.eventSequence)
+          return candidate.eventSequence > existing.eventSequence;
+        return candidate.updatedAt >= existing.updatedAt;
+      }
+      const existingNonTerminal = !isTerminalStatus(existing.status);
+      const candidateNonTerminal = !isTerminalStatus(candidate.status);
+      if (existingNonTerminal && !candidateNonTerminal) return false;
+      if (!existingNonTerminal && candidateNonTerminal) return true;
+      if (candidate.updatedAt !== existing.updatedAt)
+        return candidate.updatedAt > existing.updatedAt;
+      return candidate.createdAt > existing.createdAt;
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pendingRun: AgentSessionSnapshot["run"] | undefined;
     const flush = () => {
@@ -947,8 +964,10 @@ export function SidePanelChat({
           const current = sessionRef.current;
           if (
             !current ||
-            current.run.id === snapshot.run.id ||
-            current.conversation.id === snapshot.conversation.id
+            (current.run.id === snapshot.run.id
+              ? !isOlderSnapshot(current, snapshot)
+              : current.conversation.id === snapshot.conversation.id &&
+                shouldPreferRun(snapshot.run, current.run))
           ) {
             sessionRef.current = snapshot;
             setSession(snapshot);
@@ -970,6 +989,14 @@ export function SidePanelChat({
           run.conversationId !== sessionRef.current?.conversation.id
         )
           return;
+        const currentRun = sessionRef.current?.run;
+        if (
+          currentRun &&
+          currentRun.conversationId === run.conversationId &&
+          !shouldPreferRun(run, currentRun)
+        )
+          return;
+        if (pendingRun && !shouldPreferRun(run, pendingRun)) return;
         pendingRun = run;
         timer ??= setTimeout(flush, 120);
       },
