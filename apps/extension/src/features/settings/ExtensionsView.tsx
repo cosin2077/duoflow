@@ -223,7 +223,7 @@ export function ExtensionsView({
   const siteLabel = siteKey ?? "未选择站点";
   const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
 
-  const describeSiteBadges = (host: string): string => {
+  const siteTagsFor = (host: string): string[] => {
     const tags: string[] = [];
     if (host === propSiteKey) tags.push("当前页");
     if (draft.siteMemory[host]?.trim()) tags.push("记忆");
@@ -232,7 +232,7 @@ export function ExtensionsView({
       tags.push("Tools");
     if (draft.sitePrompts[host]?.trim() || draft.systemPromptOverrides[host]?.trim())
       tags.push("指令");
-    return tags.length > 0 ? `${host}（${tags.join(" · ")}）` : host;
+    return tags;
   };
 
   const handleAddSite = () => {
@@ -344,30 +344,19 @@ export function ExtensionsView({
       )}
       {!sidepanel ? (
         <div className="wa-extension-site-bar" role="region" aria-label="站点作用域管理">
-          <div className="wa-extension-site-bar-main">
-            <label className="wa-extension-site-select-wrap">
-              <span>管理站点</span>
-              <select
-                className="wa-input-f"
-                aria-label="选择管理站点"
-                value={siteKey ?? ""}
-                onChange={(event) => setSelectedSiteKey(event.currentTarget.value || undefined)}
-              >
-                {knownSites.length === 0 ? (
-                  <option value="">暂无已保存站点（下方可添加域名）</option>
-                ) : null}
-                {knownSites.map((host) => (
-                  <option key={host} value={host}>
-                    {describeSiteBadges(host)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="wa-extension-site-bar-head">
+            <div className="wa-extension-site-bar-meta">
+              <span className="wa-extension-site-bar-title">站点作用域</span>
+              <span className={`wa-extension-count${siteKey ? " is-active" : ""}`}>
+                {siteKey ? `当前：${siteKey}` : "仅全局"}
+              </span>
+            </div>
             <div className="wa-extension-site-add">
               <input
                 type="text"
-                className="wa-input-f"
+                className={`wa-input-f${newSiteError ? " is-invalid" : ""}`}
                 aria-label="添加站点域名"
+                aria-invalid={Boolean(newSiteError)}
                 placeholder="输入域名，如 x.com 或 github.com"
                 value={newSiteInput}
                 onChange={(event) => {
@@ -381,20 +370,47 @@ export function ExtensionsView({
                   }
                 }}
               />
-              <button type="button" className="wa-settings-button" onClick={handleAddSite}>
-                管理该站点
+              <button
+                type="button"
+                className="wa-settings-button wa-extension-site-add-btn"
+                onClick={handleAddSite}
+              >
+                添加站点
               </button>
             </div>
           </div>
-          {newSiteError ? (
-            <small className="wa-extension-site-error" role="alert">
-              {newSiteError}
-            </small>
+          {knownSites.length > 0 ? (
+            <div className="wa-extension-site-pills" role="tablist" aria-label="已保存站点">
+              {knownSites.map((host) => {
+                const tags = siteTagsFor(host);
+                const selected = host === siteKey;
+                return (
+                  <button
+                    key={host}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
+                    onClick={() => setSelectedSiteKey(host)}
+                  >
+                    <span className="wa-extension-site-pill-host">{host}</span>
+                    {tags.length > 0 ? (
+                      <span className="wa-extension-site-pill-tags">{tags.join(" · ")}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           ) : (
-            <small className="wa-extension-site-hint">
-              上方所选站点将同步作用于下方的站点指令、Tools、Skills、JS 脚本与长期记忆；全局配置始终对所有网站生效。
-            </small>
+            <p className="wa-extension-site-hint">
+              暂无站点级配置；输入域名即可为指定网站单独管理指令、Tools、Skills 与长期记忆，全局配置始终生效。
+            </p>
           )}
+          {newSiteError ? (
+            <p className="wa-extension-site-error" role="alert">
+              {newSiteError}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (

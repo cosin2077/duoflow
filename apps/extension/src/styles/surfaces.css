@@ -2620,47 +2620,115 @@ input:focus-visible,
 .wa-extension-site-bar {
   display: flex;
   flex-direction: column;
-  gap: var(--wa-xs);
+  gap: 10px;
   margin: var(--wa-sm) 0 var(--wa-md);
-  padding: var(--wa-sm) var(--wa-md);
+  padding: 12px 14px;
   border: 1px solid var(--wa-settings-border);
   border-radius: var(--wa-radius-md);
   background: var(--wa-settings-surface-soft);
 }
-.wa-extension-site-bar-main {
+.wa-extension-site-bar-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--wa-sm);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
-.wa-extension-site-select-wrap {
+.wa-extension-site-bar-meta {
   display: flex;
-  flex: 1 1 220px;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  color: var(--wa-settings-label);
-  font-size: var(--wa-font-xs);
+}
+.wa-extension-site-bar-title {
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wa-extension-count.is-active {
+  color: var(--wa-accent);
+  background: color-mix(in oklab, var(--wa-accent) 10%, var(--wa-paper));
 }
 .wa-extension-site-add {
   display: flex;
-  flex: 1 1 240px;
+  flex: 1 1 260px;
+  max-width: 380px;
   align-items: center;
-  gap: var(--wa-xs);
+  gap: 8px;
   min-width: 0;
 }
-.wa-extension-site-add input {
+.wa-extension-site-add .wa-input-f {
   flex: 1 1 auto;
   min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: var(--wa-font-xs);
 }
-.wa-extension-site-hint {
+.wa-extension-site-add .wa-input-f.is-invalid {
+  border-color: var(--wa-error);
+  box-shadow: var(--wa-error-halo);
+}
+.wa-extension-site-add-btn {
+  flex: none;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  white-space: nowrap;
+  font-size: var(--wa-font-xs);
+}
+.wa-extension-site-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wa-extension-site-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--wa-settings-border);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-paper);
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-xs);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.wa-extension-site-pill:hover {
+  border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-settings-border));
+}
+.wa-extension-site-pill.is-active {
+  border-color: var(--wa-accent);
+  background: color-mix(in oklab, var(--wa-accent) 9%, var(--wa-paper));
+  color: var(--wa-accent);
+  font-weight: 500;
+}
+.wa-extension-site-pill-host {
+  font-family: var(--wa-font-mono);
+  font-size: var(--wa-font-2xs);
+}
+.wa-extension-site-pill-tags {
   color: var(--wa-settings-muted);
   font-size: var(--wa-font-2xs);
-  line-height: 1.45;
+  font-weight: 400;
+}
+.wa-extension-site-pill.is-active .wa-extension-site-pill-tags {
+  color: color-mix(in oklab, var(--wa-accent) 78%, var(--wa-settings-muted));
+}
+.wa-extension-site-hint {
+  margin: 0;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+  line-height: 1.5;
 }
 .wa-extension-site-error {
-  color: var(--wa-danger-ink);
+  margin: 0;
+  color: var(--wa-error-ink);
   font-size: var(--wa-font-2xs);
+  line-height: 1.4;
 }
 .wa-skill-guide-list {
   display: flex;
