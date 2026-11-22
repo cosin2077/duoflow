@@ -9,6 +9,9 @@ import { ModelSetupCard } from "./ModelSetupCard";
 
 export function WelcomeApp() {
   const { t } = useI18n();
+  useEffect(() => {
+    document.title = t("pageTitle.welcome", { product: PRODUCT_NAME });
+  }, [t]);
   const exampleTasks = [
     {
       title: t("welcome.task1Title"),

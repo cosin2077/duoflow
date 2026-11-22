@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
@@ -207,6 +208,7 @@ export function SidePanelChat({
   onActivateChat,
   onToastReady,
 }: SidePanelChatProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
@@ -223,7 +225,7 @@ export function SidePanelChat({
   const toastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
   const openOptions = (focus: "model" | "starter-templates") => {
     void chromeExtensionSource.openSettings({ focus }).catch(() => {
-      toastPush.current?.({ kind: "error", title: "无法打开设置，请重试" });
+      toastPush.current?.({ kind: "error", title: t("chat.error.openSettings") });
     });
   };
   const captureToastPush = useCallback(
@@ -351,14 +353,14 @@ export function SidePanelChat({
         runId: r.id,
         conversationId: conversation.id,
         title: conversation.title,
-        sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url),
+        sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url, t),
         status: r.status,
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
         hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
         ...(messages.length > 0 ? { messages } : {}),
       })),
-    [history],
+    [history, t],
   );
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
@@ -1474,7 +1476,7 @@ export function SidePanelChat({
             .catch(() => undefined);
           return;
         }
-        setApprovalError(errorText(cause, "无法处理此操作"));
+        setApprovalError(errorText(cause, t("chat.error.approvalAction"), t));
       });
   };
 
@@ -1484,13 +1486,16 @@ export function SidePanelChat({
       if (isStaleRunConflictError(cause) && sessionRef.current) {
         void syncLatestConversationRun(sessionRef.current.conversation.id);
       }
-      setError(errorText(cause, fallback));
+      setError(errorText(cause, fallback, t));
     });
   };
 
   const conversationTitle = session?.conversation.title;
   // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
-  const title = conversationTitle && conversationTitle !== "新对话" ? conversationTitle : "新对话";
+  const title =
+    conversationTitle && conversationTitle !== "新对话"
+      ? conversationTitle
+      : t("chat.newConversation");
   const activeView = useContext(ExtensionViewContext);
   const speechPlayback = useSpeechPlayback({
     enabled: activeView === "chat",
@@ -1507,14 +1512,14 @@ export function SidePanelChat({
 
   const focusPage = (target: FollowedTab | undefined) => {
     if (!target || typeof chrome === "undefined" || !chrome.tabs?.update) {
-      setError("无法切换到目标网页，请手动打开该标签页");
+      setError(t("chat.error.focusTab"));
       return;
     }
     void (async () => {
       if (target.windowId !== undefined)
         await chrome.windows.update(target.windowId, { focused: true });
       await chrome.tabs.update(target.id, { active: true });
-    })().catch(() => setError("无法切换到目标网页，请手动打开该标签页"));
+    })().catch(() => setError(t("chat.error.focusTab")));
   };
   const lockedUnboundTask =
     startingUnbound ||
@@ -1531,43 +1536,47 @@ export function SidePanelChat({
       startingUnbound ||
       (session?.run.status !== "paused" && isTargetLocked(session)));
   const displayedPage = taskPage ?? browsedTab;
-  const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId);
+  const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId, t);
   const displayedPageUnavailable = displayedExtensionPage
-    ? `${displayedExtensionPage}不支持页面读取与操作。当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。`
-    : unavailablePageHint(displayedPage?.url);
+    ? t("chat.extensionPageUnsupported", {
+        label: displayedExtensionPage,
+        fallback: t("chat.pureChatFallback"),
+      })
+    : unavailablePageHint(displayedPage?.url, t);
   const pureChatIdle =
     !taskPage &&
     !lockedUnboundTask &&
     (!attachCurrentPage || displayedPageUnavailable !== undefined);
   const displayedPageLabel = lockedUnboundTask
-    ? "纯对话任务"
+    ? t("chat.pureChatTask")
     : !attachCurrentPage && !taskPage
-      ? "纯对话"
-      : (displayedExtensionPage ?? (displayedPage ? pageLabel(displayedPage) : "正在读取当前页面"));
+      ? t("chat.pureChat")
+      : (displayedExtensionPage ??
+        (displayedPage ? pageLabel(displayedPage, t) : t("chat.readingCurrentPage")));
   const pageLabelPrefix = lockedUnboundTask
-    ? "纯对话"
+    ? t("chat.pureChat")
     : taskPage
-      ? "任务页面"
+      ? t("chat.taskPage")
       : pureChatIdle
-        ? "纯对话"
-        : "当前页面";
+        ? t("chat.pureChat")
+        : t("chat.currentPage");
   const showSeparateLiveTab = Boolean(
     hasLockedTask && browsedTab && (!taskPage || browsedTab.id !== taskPage.id),
   );
-  const liveBrowsedExtensionPage = extensionPageLabel(browsedTab?.url, ownExtensionId);
+  const liveBrowsedExtensionPage = extensionPageLabel(browsedTab?.url, ownExtensionId, t);
   const liveBrowsedUnavailable = liveBrowsedExtensionPage
-    ? `${liveBrowsedExtensionPage}不支持页面读取与操作。`
-    : unavailablePageHint(browsedTab?.url);
+    ? t("chat.extensionPageUnsupportedShort", { label: liveBrowsedExtensionPage })
+    : unavailablePageHint(browsedTab?.url, t);
   const liveBrowsedLabel =
-    liveBrowsedExtensionPage ?? (browsedTab ? pageLabel(browsedTab) : "当前页面");
+    liveBrowsedExtensionPage ?? (browsedTab ? pageLabel(browsedTab, t) : t("chat.currentPage"));
 
   return (
-    <section ref={panelRef} className="wa-sidepanel-chat" aria-label="侧边栏对话">
+    <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       {loadError !== undefined ? (
         <div className="wa-sidepanel-load-error" role="alert">
           <span>{loadError}</span>
           <button type="button" onClick={retryLoad}>
-            重试
+            {t("common.retry")}
           </button>
         </div>
       ) : null}
@@ -1582,14 +1591,14 @@ export function SidePanelChat({
           void loadArtifact(id)
             .then(setPreviewArtifact)
             .catch(() => {
-              toastPush.current?.({ kind: "error", title: "无法预览这个附件" });
+              toastPush.current?.({ kind: "error", title: t("chat.error.previewAttachment") });
             });
         }}
         onDownloadArtifact={(id) => {
           void loadArtifact(id)
             .then(downloadArtifactFile)
             .catch(() => {
-              toastPush.current?.({ kind: "error", title: "无法下载这个附件" });
+              toastPush.current?.({ kind: "error", title: t("chat.error.downloadAttachment") });
             });
         }}
         variant="sidepanel"
@@ -1600,7 +1609,7 @@ export function SidePanelChat({
               <button
                 type="button"
                 className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}
-                aria-label="回到该页"
+                aria-label={t("chat.returnToPage")}
                 aria-describedby={targetDescriptionId}
                 title={displayedPage?.url}
                 disabled={!displayedPage || lockedUnboundTask || editorStatus.current.busy}
@@ -1641,7 +1650,7 @@ export function SidePanelChat({
                 <button
                   type="button"
                   className="wa-target-chip is-live-pill"
-                  aria-label="当前浏览页面"
+                  aria-label={t("chat.liveBrowsedPage")}
                   title={browsedTab.url}
                   disabled={editorStatus.current.busy}
                   onClick={() => focusPage(browsedTab)}
@@ -1653,7 +1662,7 @@ export function SidePanelChat({
                     />
                   ) : null}
                   <span className="wa-target-label">
-                    <span className="wa-target-context">当前页面 · </span>
+                    <span className="wa-target-context">{t("chat.currentPage")} · </span>
                     {liveBrowsedLabel}
                   </span>
                   {liveBrowsedUnavailable ? (
@@ -1806,7 +1815,7 @@ export function SidePanelChat({
               rememberRun(undefined, activeTabRunMatches ? tabId : undefined, undefined);
             }
             await refreshHistory();
-          }, "无法删除会话")
+          }, t("chat.error.deleteConversation"))
         }
         // R3-A/Q4: the side panel never wired edit/regenerate/fork, so "保存并重新生成" closed
         // the editor without any new model request. Mirror the page-panel wiring: restart the
@@ -1830,7 +1839,7 @@ export function SidePanelChat({
                 (!current.run.target ||
                   !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
           if (needsReturnToPage) {
-            setError("请切回任务网页后再编辑或重新生成");
+            setError(t("chat.error.returnBeforeEdit"));
             return false;
           }
           const rebindingToLiveTab =
@@ -1870,7 +1879,7 @@ export function SidePanelChat({
               if (isStaleRunConflictError(cause)) {
                 void syncLatestConversationRun(current.conversation.id);
               }
-              setError(errorText(cause, "无法编辑并重新生成"));
+              setError(errorText(cause, t("chat.error.editRegenerate"), t));
               return false;
             });
         }}
@@ -1892,7 +1901,7 @@ export function SidePanelChat({
                 (!cur.run.target ||
                   !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
           if (needsReturnToPage) {
-            setError("请切回任务网页后再编辑或重新生成");
+            setError(t("chat.error.returnBeforeEdit"));
             return false;
           }
           const rebindingToLiveTab =
@@ -1932,7 +1941,7 @@ export function SidePanelChat({
               if (isStaleRunConflictError(cause)) {
                 void syncLatestConversationRun(cur.conversation.id);
               }
-              setError(errorText(cause, "无法重新生成回复"));
+              setError(errorText(cause, t("chat.error.regenerate"), t));
               return false;
             });
         }}
@@ -1948,7 +1957,7 @@ export function SidePanelChat({
               rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
               replaceHistoryEntry(snapshot);
             })
-            .catch((cause: unknown) => setError(errorText(cause, "无法分叉会话")));
+            .catch((cause: unknown) => setError(errorText(cause, t("chat.error.fork"), t)));
         }}
         onStop={
           session
@@ -1957,7 +1966,7 @@ export function SidePanelChat({
                 void (activeSource?.stop(session.run.id) ?? Promise.resolve())
                   .then(() => setError(undefined))
                   .catch((cause: unknown) => {
-                    const message = errorText(cause, "无法停止任务");
+                    const message = errorText(cause, t("chat.error.stop"), t);
                     if (/the run is not active|the run is not available/iu.test(message)) {
                       setError(undefined);
                       void activeSource?.get(session.run.id).then((latest) => {
@@ -2001,7 +2010,7 @@ export function SidePanelChat({
               sessionRef.current = next;
               setSession(next);
               reloadQueue();
-            }, "无法运行队首消息");
+            }, t("chat.error.runQueued"));
         }}
         onRemoveQueued={(id) => queueAction((runId, s) => s.removeQueued(runId, id))}
         onQueue={
@@ -2046,7 +2055,7 @@ export function SidePanelChat({
                   .catch(() =>
                     toastPush.current?.({
                       kind: "error",
-                      title: "当前页面无法发起框选截图，请刷新网页后重试",
+                      title: t("chat.error.regionCapture"),
                     }),
                   );
               }
@@ -2065,7 +2074,7 @@ export function SidePanelChat({
                     active: true,
                   })
                   .catch(() =>
-                    toastPush.current?.({ kind: "error", title: "无法打开宽屏只读视图" }),
+                    toastPush.current?.({ kind: "error", title: t("chat.error.openWideTab") }),
                   );
               }
             : undefined
@@ -2090,7 +2099,7 @@ export function SidePanelChat({
                   return true;
                 } catch (cause) {
                   if (sessionRef.current?.run.id === currentRunId)
-                    setError(errorText(cause, "无法保存消息展开状态"));
+                    setError(errorText(cause, t("chat.error.saveCollapse"), t));
                   return false;
                 }
               }
@@ -2112,7 +2121,7 @@ export function SidePanelChat({
                   })
                   .catch((cause) => {
                     if (sessionRef.current?.run.id === currentRunId)
-                      setError(errorText(cause, "无法恢复未完成任务"));
+                      setError(errorText(cause, t("chat.error.recoverTask"), t));
                   });
               }
             : undefined
@@ -2127,7 +2136,7 @@ export function SidePanelChat({
                     focus: "trajectory",
                     ...(conversationId === undefined ? {} : { conversationId }),
                   })
-                  .catch((cause) => setError(errorText(cause, "无法打开执行轨迹管理")));
+                  .catch((cause) => setError(errorText(cause, t("chat.error.openTrajectory"), t)));
               }
             : undefined
         }
@@ -2137,7 +2146,7 @@ export function SidePanelChat({
         onCompact={
           session
             ? async (mode) => {
-                if (!activeSource) throw new Error("当前无法压缩会话");
+                if (!activeSource) throw new Error(t("chat.error.cannotCompact"));
                 const runId = session.run.id;
                 // Failures propagate to ChatShell's shared compaction feedback.
                 const compacted = await activeSource.compact(runId, mode);
@@ -2152,17 +2161,25 @@ export function SidePanelChat({
             ? async (command) => {
                 const runId = session.run.id;
                 if (command.kind === "get") {
-                  if (!activeSource.getConversationModel) throw new Error("当前模型信息不可用");
+                  if (!activeSource.getConversationModel)
+                    throw new Error(t("chat.error.modelUnavailable"));
                   const model = await activeSource.getConversationModel(runId);
                   if (sessionRef.current?.run.id !== runId) return true;
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
-                    title: `本会话模型：${model.model}（${model.source === "default" ? "默认" : "会话设置"}）`,
+                    title: t("chat.toast.sessionModel", {
+                      model: model.model,
+                      source:
+                        model.source === "default"
+                          ? t("chat.toast.sessionModelDefault")
+                          : t("chat.toast.sessionModelOverride"),
+                    }),
                   });
                   return true;
                 }
-                if (!activeSource.setConversationModel) throw new Error("当前无法设置本会话模型");
+                if (!activeSource.setConversationModel)
+                  throw new Error(t("chat.error.cannotSetModel"));
                 const updated = await activeSource.setConversationModel(
                   runId,
                   command.kind === "clear" ? undefined : command.model,
@@ -2173,8 +2190,8 @@ export function SidePanelChat({
                   kind: "success",
                   title:
                     command.kind === "clear"
-                      ? "已恢复本会话默认模型"
-                      : `已切换本会话模型：${command.model}`,
+                      ? t("chat.toast.modelRestored")
+                      : t("chat.toast.modelSwitched", { model: command.model }),
                 });
                 return true;
               }
@@ -2190,7 +2207,10 @@ export function SidePanelChat({
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
-                    title: `自动续跑规则（${current.source}）：${current.text || "未设置"}`,
+                    title: t("chat.toast.autoSteerCurrent", {
+                      source: current.source,
+                      text: current.text || t("chat.toast.autoSteerUnset"),
+                    }),
                   });
                   return true;
                 }
@@ -2202,7 +2222,10 @@ export function SidePanelChat({
                 applySessionReceipt(updated);
                 toastPush.current?.({
                   kind: "success",
-                  title: command.kind === "clear" ? "已清除自动续跑规则" : "已更新自动续跑规则",
+                  title:
+                    command.kind === "clear"
+                      ? t("chat.toast.autoSteerCleared")
+                      : t("chat.toast.autoSteerUpdated"),
                 });
                 return true;
               }

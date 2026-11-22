@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
@@ -689,11 +690,12 @@ export const MessageList = memo(function MessageList({
     activityProjection.active &&
     activityProjection.phase !== "completed" &&
     activityProjection.phase !== "failed";
+  const { locale, t } = useI18n();
   const progressDetail = useMemo(
     () =>
       activityProjection.detail ||
-      (activityProjection.phase === "streaming" ? "模型正在生成回复" : ""),
-    [activityProjection],
+      (activityProjection.phase === "streaming" ? t("activity.fallback.streaming") : ""),
+    [activityProjection, t],
   );
   const progressKey = showConversationProgress
     ? `${activityProjection.phase}:${progressDetail}`
@@ -877,53 +879,55 @@ export const MessageList = memo(function MessageList({
                   </button>
                 ) : null}
                 <details className="wa-onboarding-permissions">
-                  <summary>权限说明</summary>
+                  <summary>{t("chat.empty.permissionsSummary")}</summary>
                   <p>{providerOnboardingPermissions()}</p>
                 </details>
               </div>
             ) : (
               <>
                 <strong className="wa-welcome-title">
-                  {editStarterTemplatesInSettings ? "有什么可以帮你？" : "想在这个页面上做点什么？"}
+                  {editStarterTemplatesInSettings
+                    ? t("chat.empty.title")
+                    : t("chat.empty.titlePage")}
                 </strong>
-                <strong className="wa-welcome-title-compact">想做什么？</strong>
+                <strong className="wa-welcome-title-compact">{t("chat.empty.titleCompact")}</strong>
                 <span className="wa-r9-empty-hint">
                   {editStarterTemplatesInSettings
-                    ? "我能阅读并操作当前页面。"
-                    : "我能阅读并操作当前页面，具体权限由当前会话设置决定。"}
+                    ? t("chat.empty.subtitle")
+                    : t("chat.empty.subtitlePage")}
                 </span>
-                <span className="wa-welcome-hint-compact">直接输入，或选下方快捷操作</span>
+                <span className="wa-welcome-hint-compact">{t("chat.empty.subtitleCompact")}</span>
                 <div className="wa-r9-template-heading">
-                  <span>快速开始</span>
+                  <span>{t("chat.empty.quickStart")}</span>
                   {onManageStarterTemplates || onSaveStarterTemplates ? (
                     <button
                       type="button"
-                      aria-label="管理首屏预设模板"
+                      aria-label={t("chat.empty.manageTemplatesAria")}
                       aria-haspopup={onManageStarterTemplates ? undefined : "dialog"}
                       onClick={onManageStarterTemplates ?? (() => setTemplatesOpen(true))}
                     >
                       {!editStarterTemplatesInSettings ? (
                         <Pencil aria-hidden="true" size={13} />
                       ) : null}
-                      编辑
+                      {t("chat.empty.edit")}
                     </button>
                   ) : null}
                 </div>
                 <div className="wa-r9-template-list">
                   {keyedStarterTemplates.map(({ key, label, prompt }, index) => {
-                    const visual = starterTemplateVisual(label, prompt, index);
+                    const visual = starterTemplateVisual(label, prompt, index, t, locale);
                     const TemplateIcon = visual.icon;
                     return (
                       <button
                         key={key}
                         type="button"
                         aria-label={visual.accessibleName}
-                        onClick={() => onEmptyPrompt?.(prompt)}
+                        onClick={() => onEmptyPrompt?.(visual.displayPrompt)}
                       >
                         <TemplateIcon aria-hidden="true" size={16} strokeWidth={1.6} />
                         <span>
-                          <b>{label}</b>
-                          <i>{visual.desc ?? prompt}</i>
+                          <b>{visual.displayLabel}</b>
+                          <i>{visual.desc ?? visual.displayPrompt}</i>
                         </span>
                       </button>
                     );

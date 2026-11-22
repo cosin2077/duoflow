@@ -8,7 +8,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { COMPOSER_SLASH_COMMANDS, type ComposerSlashCommand } from "./slash-commands";
+import { useI18n } from "../../platform/i18n/I18nContext";
+import {
+  COMPOSER_SLASH_COMMANDS,
+  type ComposerSlashCommand,
+  localizeSlashCommand,
+} from "./slash-commands";
 
 export function useSlashCommandAutocomplete(
   value: string,
@@ -19,6 +24,7 @@ export function useSlashCommandAutocomplete(
     inputRef?: RefObject<HTMLTextAreaElement | null>;
   } = {},
 ) {
+  const { t } = useI18n();
   const listId = `wa-slash-list-${useId()}`;
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedValue, setDismissedValue] = useState<string>();
@@ -178,12 +184,17 @@ export function useSlashCommandAutocomplete(
   const menu = menuOpen ? (
     <div className="wa-slash">
       {argumentCommand && query === undefined ? (
-        <div id={`${listId}-arguments`} className="wa-slash-argument" role="note">
-          <div>
-            {argumentCommand.name} {argumentCommand.usage}
-          </div>
-          <p>{argumentCommand.description}</p>
-        </div>
+        (() => {
+          const localized = localizeSlashCommand(argumentCommand, t);
+          return (
+            <div id={`${listId}-arguments`} className="wa-slash-argument" role="note">
+              <div>
+                {argumentCommand.name} {localized.usage ?? ""}
+              </div>
+              <p>{localized.description}</p>
+            </div>
+          );
+        })()
       ) : (
         <>
           <div
@@ -191,7 +202,7 @@ export function useSlashCommandAutocomplete(
             id={listId}
             className={`wa-slash-list${suggestions.length > 8 ? " is-scrollable" : ""}`}
             role="listbox"
-            aria-label="斜杠命令"
+            aria-label={t("slash.ariaList")}
           >
             {suggestions.map(({ command, name }, index) => (
               <button
@@ -216,29 +227,34 @@ export function useSlashCommandAutocomplete(
                     {command.name.slice(name === command.name ? 1 + (query?.length ?? 0) : 1)}
                   </span>
                   {name !== command.name ? (
-                    <span className="wa-slash-alias">别名 {name}</span>
+                    <span className="wa-slash-alias">{t("slash.alias", { name })}</span>
                   ) : null}
                 </span>
-                <span className="wa-slash-description">{command.description}</span>
+                <span className="wa-slash-description">
+                  {localizeSlashCommand(command, t).description}
+                </span>
               </button>
             ))}
           </div>
           {suggestions.length ? (
             <div className="wa-slash-footer">
               <kbd>↑</kbd>
-              <kbd>↓</kbd>选择
+              <kbd>↓</kbd>
+              {t("slash.footerSelect")}
               <span className="wa-slash-separator" aria-hidden="true" />
-              <kbd>↵</kbd>确认
+              <kbd>↵</kbd>
+              {t("slash.footerConfirm")}
               <span className="wa-slash-separator" aria-hidden="true" />
-              <kbd>esc</kbd>关闭
+              <kbd>esc</kbd>
+              {t("slash.footerClose")}
               <span className="wa-slash-count" aria-live="polite">
-                {suggestions.length} 个命令
+                {t("slash.count", { count: suggestions.length })}
               </span>
             </div>
           ) : (
             <div className="wa-slash-empty">
-              <span>没有匹配的命令</span>
-              <span>↵ 作为普通消息发送</span>
+              <span>{t("slash.noMatch")}</span>
+              <span>{t("slash.sendAsMessage")}</span>
             </div>
           )}
         </>

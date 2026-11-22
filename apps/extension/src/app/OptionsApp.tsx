@@ -1,10 +1,20 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
+import { useEffect } from "react";
 import type { ServerSource } from "../features/server/source";
 import type { SettingsContext } from "../features/settings/contracts";
 import { SettingsView } from "../features/settings/SettingsView";
 import type { SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource } from "../features/shell/source";
-import { ChromeI18nProvider } from "../platform/i18n/I18nContext";
+import { ChromeI18nProvider, useI18n } from "../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../platform/messaging/background-handler";
+
+function OptionsTitleSync() {
+  const { t } = useI18n();
+  useEffect(() => {
+    document.title = t("pageTitle.options", { product: PRODUCT_NAME });
+  }, [t]);
+  return null;
+}
 
 function readSiteContext(origin: string | null | undefined): SettingsContext | undefined {
   if (!origin) return;
@@ -57,6 +67,7 @@ export function OptionsApp({
   const trajectoryConversationId = params?.get("conversationId") ?? undefined;
   return (
     <ChromeI18nProvider syncDocumentLang>
+      {surface === "options" ? <OptionsTitleSync /> : null}
       <SettingsView
         surface={surface}
         desktopOptionsLayout={desktopOptionsLayout}

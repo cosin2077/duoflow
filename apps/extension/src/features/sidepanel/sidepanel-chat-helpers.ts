@@ -6,6 +6,7 @@ import {
   ConversationIdSchema,
   createId,
 } from "@web-assist/contracts";
+import type { TranslateFn } from "@web-assist/i18n";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import type { ComposerContextReference } from "../chat/Composer";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
@@ -34,12 +35,14 @@ export function sameOrigin(a: string | undefined, b: string | undefined): boolea
   }
 }
 
-export function historySourceLabel(rawUrl: string | undefined): string {
+export function historySourceLabel(rawUrl: string | undefined, t?: TranslateFn): string {
+  const pureChat = t ? t("chat.pureChat") : "纯对话";
+  const localFile = t ? t("chat.localFile") : "本地文件";
   const trimmed = rawUrl?.trim();
-  if (!trimmed) return "纯对话";
+  if (!trimmed) return pureChat;
   const url = URL.parse(trimmed);
-  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return "纯对话";
-  return url.hostname || (url.protocol === "file:" ? "本地文件" : "纯对话");
+  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return pureChat;
+  return url.hostname || (url.protocol === "file:" ? localFile : pureChat);
 }
 
 /**
@@ -63,23 +66,28 @@ export function isExtensionPageUrl(rawUrl: string | undefined): boolean {
 export function extensionPageLabel(
   rawUrl: string | undefined,
   ownExtensionId: string | undefined,
+  t?: TranslateFn,
 ): string | undefined {
   if (!isExtensionPageUrl(rawUrl)) return undefined;
   try {
     const { hostname, pathname } = new URL(rawUrl ?? "");
     if (ownExtensionId !== undefined && hostname === ownExtensionId) {
       return pathname.endsWith("/options.html")
-        ? `${PRODUCT_NAME} 设置`
-        : `${PRODUCT_NAME} 扩展页面`;
+        ? t
+          ? t("chat.ownSettingsPage", { product: PRODUCT_NAME })
+          : `${PRODUCT_NAME} 设置`
+        : t
+          ? t("chat.ownExtensionPage", { product: PRODUCT_NAME })
+          : `${PRODUCT_NAME} 扩展页面`;
     }
   } catch {
     // Fall through to the generic label; an unparsable extension URL is still an extension page.
   }
-  return "扩展页面";
+  return t ? t("chat.extensionPage") : "扩展页面";
 }
 
-export function pageLabel(tab: FollowedTab | undefined): string {
-  return tab?.title?.trim() || tab?.url || "未命名页面";
+export function pageLabel(tab: FollowedTab | undefined, t?: TranslateFn): string {
+  return tab?.title?.trim() || tab?.url || (t ? t("chat.unnamedPage") : "未命名页面");
 }
 
 export function newConversationId(): ConversationId {
@@ -117,6 +125,7 @@ export function imageLabelFromUrl(rawUrl: string): string {
 
 export function contextReferenceFromIntent(
   intent: ComposeContextSidePanelIntent,
+  t?: TranslateFn,
 ): ComposerContextReference {
   const { context, sourceTitle, sourceUrl } = intent;
   const sourceFields = {
@@ -124,46 +133,58 @@ export function contextReferenceFromIntent(
     ...(sourceUrl ? { sourceUrl } : {}),
   };
   if (context.kind === "selection") {
+    const text = truncateLabel(context.text, 34);
     return {
       id: intent.intentId,
       kind: "selection",
-      label: `选中：${truncateLabel(context.text, 34)}`,
+      label: t ? t("chat.ref.selection", { text }) : `选中：${text}`,
       text: context.text,
       ...sourceFields,
     };
   }
   if (context.kind === "translation_followup") {
-    const modeLabel = context.mode === "explanation" ? "解释" : "译文";
+    const modeLabel =
+      context.mode === "explanation"
+        ? t
+          ? t("chat.ref.explanation")
+          : "解释"
+        : t
+          ? t("chat.ref.translation")
+          : "译文";
+    const text = truncateLabel(context.selectedText, 28);
     return {
       id: intent.intentId,
       kind: "selection",
-      label: `${modeLabel}续聊：${truncateLabel(context.selectedText, 28)}`,
+      label: t ? t("chat.ref.followup", { mode: modeLabel, text }) : `${modeLabel}续聊：${text}`,
       text: `原文：${context.selectedText}\n\n${modeLabel}：${context.resultText}`,
       ...sourceFields,
     };
   }
   if (context.kind === "image") {
+    const label = truncateLabel(imageLabelFromUrl(context.srcUrl), 34);
     return {
       id: intent.intentId,
       kind: "image",
-      label: `图片：${truncateLabel(imageLabelFromUrl(context.srcUrl), 34)}`,
+      label: t ? t("chat.ref.image", { label }) : `图片：${label}`,
       url: context.srcUrl,
       ...sourceFields,
     };
   }
   if (context.kind === "link") {
+    const label = truncateLabel(context.label || compactUrlLabel(context.url), 34);
     return {
       id: intent.intentId,
       kind: "link",
-      label: `链接：${truncateLabel(context.label || compactUrlLabel(context.url), 34)}`,
+      label: t ? t("chat.ref.link", { label }) : `链接：${label}`,
       url: context.url,
       ...sourceFields,
     };
   }
+  const label = truncateLabel(sourceTitle || historySourceLabel(sourceUrl, t), 34);
   return {
     id: intent.intentId,
     kind: "page",
-    label: `页面：${truncateLabel(sourceTitle || historySourceLabel(sourceUrl), 34)}`,
+    label: t ? t("chat.ref.page", { label }) : `页面：${label}`,
     ...(sourceUrl ? { url: sourceUrl } : {}),
     ...sourceFields,
   };
@@ -202,7 +223,10 @@ export function buildSendEnvironment(
   return Object.keys(environment).length > 0 ? environment : undefined;
 }
 
-export function unavailablePageHint(rawUrl: string | undefined): string | undefined {
+export function unavailablePageHint(
+  rawUrl: string | undefined,
+  t?: TranslateFn,
+): string | undefined {
   if (!rawUrl) return undefined;
   let url: URL;
   try {
@@ -210,16 +234,24 @@ export function unavailablePageHint(rawUrl: string | undefined): string | undefi
   } catch {
     return undefined;
   }
-  const next = "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。";
+  const next = t
+    ? t("chat.pureChatFallback")
+    : "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。";
   if (/\.pdf$/i.test(url.pathname) || url.hostname === PDF_VIEWER_EXTENSION_ID)
-    return `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
+    return t
+      ? t("chat.pdfUnsupported", { fallback: next })
+      : `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
   if (
     url.hostname === "chromewebstore.google.com" ||
     (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore"))
   )
-    return `Chrome 扩展商店禁止扩展读取和操作页面。${next}`;
+    return t
+      ? t("chat.webstoreUnsupported", { fallback: next })
+      : `Chrome 扩展商店禁止扩展读取和操作页面。${next}`;
   if (!["http:", "https:", "file:"].includes(url.protocol))
-    return `浏览器内部页不支持页面读取与操作。${next}`;
+    return t
+      ? t("chat.internalPageUnsupported", { fallback: next })
+      : `浏览器内部页不支持页面读取与操作。${next}`;
   return undefined;
 }
 
@@ -242,18 +274,27 @@ export function isStaleRunConflictError(error: unknown): boolean {
   return error instanceof Error && STALE_RUN_CONFLICT_PATTERN.test(error.message);
 }
 
-export function errorText(error: unknown, fallback: string): string {
-  if (error instanceof DraftFlushError) return "草稿保存失败，已保留原目标和输入，请重试。";
+export function errorText(error: unknown, fallback: string, t?: TranslateFn): string {
+  if (error instanceof DraftFlushError)
+    return t ? t("chat.error.draftFlush") : "草稿保存失败，已保留原目标和输入，请重试。";
   if (error instanceof DraftTaskCreationError)
-    return "草稿已保存，但创建任务失败；原目标和草稿均已保留，请重试。";
+    return t
+      ? t("chat.error.draftTaskCreate")
+      : "草稿已保存，但创建任务失败；原目标和草稿均已保留，请重试。";
   const message = error instanceof Error ? error.message : "";
   if (message.includes("The followed tab is not available"))
-    return "执行目标已关闭或不可用。输入已保留，请选择新的执行目标。";
+    return t
+      ? t("errors.targetUnavailable")
+      : "执行目标已关闭或不可用。输入已保留，请选择新的执行目标。";
   if (/sender document is not registered|STALE_TARGET/i.test(message))
     return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
-  if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
-  if (/no pending approval exists/i.test(message)) return "该权限请求已失效或已处理";
+  if (/no active provider|配置.*模型/i.test(message))
+    return t ? t("errors.noActiveProvider") : "尚未配置模型，请先在设置中填写 API。";
+  if (/no pending approval exists/i.test(message))
+    return t ? t("errors.noPendingApproval") : "该权限请求已失效或已处理";
   if (STALE_RUN_CONFLICT_PATTERN.test(message))
-    return "当前会话已有进行中或待确认的任务，已为你同步最新状态，请先处理或停止后再继续。";
+    return t
+      ? t("errors.staleRunConflict")
+      : "当前会话已有进行中或待确认的任务，已为你同步最新状态，请先处理或停止后再继续。";
   return message || fallback;
 }

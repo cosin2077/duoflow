@@ -1,23 +1,28 @@
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { COMPOSER_SLASH_COMMANDS, type ComposerSlashCommand } from "../chat/slash-commands";
+import {
+  COMPOSER_SLASH_COMMANDS,
+  type ComposerSlashCommand,
+  localizeSlashCommand,
+} from "../chat/slash-commands";
 
 const featured = new Set(["/summarize", "/research", "/explain", "/model"]);
 
 function CommandRow({ command }: { command: ComposerSlashCommand }) {
   const { t } = useI18n();
+  const localized = localizeSlashCommand(command, t);
   return (
     <details>
       <summary>
         <ChevronRight size={14} aria-hidden="true" />
         <code>{command.name}</code>
-        <span>{command.description}</span>
+        <span>{localized.description}</span>
       </summary>
       <p>
         {t("settings.commands.usage")}
         <code>
           {command.name}
-          {command.usage ? ` ${command.usage}` : ""}
+          {localized.usage ? ` ${localized.usage}` : ""}
         </code>
         {command.runningOnly && t("settings.commands.runningOnly")}
       </p>
