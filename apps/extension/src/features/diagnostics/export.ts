@@ -89,6 +89,9 @@ function collectSecrets(settings: SettingsSnapshot): string[] {
       override.apiKey ? [override.apiKey] : [],
     ),
     ...(settings.services.search.apiKey ? [settings.services.search.apiKey] : []),
+    ...Object.values(settings.services.search.apiKeys ?? {}).filter((value): value is string =>
+      Boolean(value),
+    ),
     ...(server.username ? [server.username] : []),
     ...(server.password ? [server.password] : []),
     ...(server.token ? [server.token] : []),

@@ -1335,7 +1335,9 @@ export function ChatShell({
           </div>
         </div>
       ) : null}
-      {error && errorKey !== dismissedErrorKey && !lastMessageIsError ? (
+      {error &&
+      errorKey !== dismissedErrorKey &&
+      !(lastMessageIsError && lastMessage?.content === error) ? (
         <RunErrorBar
           error={error}
           onOpenSettings={onOpenSettings}

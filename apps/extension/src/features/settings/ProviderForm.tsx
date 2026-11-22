@@ -149,6 +149,36 @@ function hasSearchKey(search: ServiceSettings["search"]): boolean {
   return Boolean(search.apiKey.trim());
 }
 
+function switchSearchProvider(
+  current: ServiceSettings["search"],
+  nextProvider: ServiceSettings["search"]["provider"],
+): ServiceSettings["search"] {
+  const apiKeys: NonNullable<ServiceSettings["search"]["apiKeys"]> = {
+    ...(current.apiKeys ?? {}),
+    [current.provider]: current.apiKey,
+  };
+  return {
+    ...current,
+    provider: nextProvider,
+    apiKey: apiKeys[nextProvider] ?? "",
+    apiKeys,
+  };
+}
+
+function updateSearchApiKey(
+  current: ServiceSettings["search"],
+  apiKey: string,
+): ServiceSettings["search"] {
+  return {
+    ...current,
+    apiKey,
+    apiKeys: {
+      ...(current.apiKeys ?? {}),
+      [current.provider]: apiKey,
+    },
+  };
+}
+
 export function ProviderForm({
   referenceLayout = false,
   profile,
@@ -1164,10 +1194,11 @@ export function ProviderForm({
                   { value: "searxng", label: "SearXNG" },
                 ]}
                 onChange={(provider) => {
-                  const next = {
-                    ...searchDraft,
-                    provider: provider as ServiceSettings["search"]["provider"],
-                  };
+                  const next = switchSearchProvider(
+                    searchDraft,
+                    provider as ServiceSettings["search"]["provider"],
+                  );
+                  setSearchStatus(undefined);
                   setSearchDraft(next);
                   onSearchSave(next);
                 }}
@@ -1212,7 +1243,7 @@ export function ProviderForm({
                   value={searchDraft.apiKey}
                   placeholder="可用逗号、分号或换行分隔多个 Key"
                   onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                   }
                   onBlur={() => flushSearch()}
                 />
@@ -1225,7 +1256,7 @@ export function ProviderForm({
                   value={searchDraft.apiKey}
                   placeholder="未配置"
                   onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                   }
                   onBlur={() => flushSearch()}
                 />
@@ -1524,7 +1555,8 @@ export function ProviderForm({
                         value={value}
                         checked={searchDraft.provider === value}
                         onChange={() => {
-                          const next = { ...searchDraft, provider: value };
+                          const next = switchSearchProvider(searchDraft, value);
+                          setSearchStatus(undefined);
                           setSearchDraft(next);
                           onSearchSave(next);
                         }}
@@ -1559,7 +1591,7 @@ export function ProviderForm({
                       value={searchDraft.apiKey}
                       placeholder="可用逗号、分号或换行分隔多个 Key"
                       onChange={(event) =>
-                        setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                        setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                       }
                       onBlur={() => flushSearch()}
                     />
@@ -1572,7 +1604,7 @@ export function ProviderForm({
                       value={searchDraft.apiKey}
                       placeholder="未配置"
                       onChange={(event) =>
-                        setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                        setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
                       }
                       onBlur={() => flushSearch()}
                     />

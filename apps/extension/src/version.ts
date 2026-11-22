@@ -1,1 +1,1 @@
-export const WEB_ASSIST_VERSION = "0.90.23";
+export const WEB_ASSIST_VERSION = "0.90.24";

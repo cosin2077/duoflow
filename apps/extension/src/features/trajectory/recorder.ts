@@ -174,6 +174,7 @@ function textSecrets(settings: SettingsSnapshot): string[] {
   }
   for (const value of [
     settings.services.search.apiKey,
+    ...Object.values(settings.services.search.apiKeys ?? {}),
     settings.services.server.token,
     settings.services.server.password,
   ]) {
