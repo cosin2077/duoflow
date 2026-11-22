@@ -29,6 +29,7 @@ import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
+import { shouldPreferConversationRun } from "../agent/canonical-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
@@ -913,23 +914,6 @@ export function SidePanelChat({
   useEffect(() => {
     const streamSource = activeSource ?? source;
     if (!streamSource) return;
-    const isTerminalStatus = (status: AgentRun["status"]) =>
-      ["completed", "failed", "aborted", "uncertain"].includes(status);
-    const shouldPreferRun = (candidate: AgentRun, existing: AgentRun): boolean => {
-      if (candidate.id === existing.id) {
-        if (candidate.revision !== existing.revision) return candidate.revision > existing.revision;
-        if (candidate.eventSequence !== existing.eventSequence)
-          return candidate.eventSequence > existing.eventSequence;
-        return candidate.updatedAt >= existing.updatedAt;
-      }
-      const existingNonTerminal = !isTerminalStatus(existing.status);
-      const candidateNonTerminal = !isTerminalStatus(candidate.status);
-      if (existingNonTerminal && !candidateNonTerminal) return false;
-      if (!existingNonTerminal && candidateNonTerminal) return true;
-      if (candidate.updatedAt !== existing.updatedAt)
-        return candidate.updatedAt > existing.updatedAt;
-      return candidate.createdAt > existing.createdAt;
-    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pendingRun: AgentSessionSnapshot["run"] | undefined;
     const flush = () => {
@@ -967,10 +951,13 @@ export function SidePanelChat({
             (current.run.id === snapshot.run.id
               ? !isOlderSnapshot(current, snapshot)
               : current.conversation.id === snapshot.conversation.id &&
-                shouldPreferRun(snapshot.run, current.run))
+                shouldPreferConversationRun(snapshot.run, current.run))
           ) {
             sessionRef.current = snapshot;
             setSession(snapshot);
+            if (current && current.run.id !== snapshot.run.id) {
+              rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
+            }
           }
           // The flush already holds an authoritative snapshot for this run: patching that one
           // entry keeps the menu current without re-reading and re-sorting the whole library.
@@ -993,10 +980,10 @@ export function SidePanelChat({
         if (
           currentRun &&
           currentRun.conversationId === run.conversationId &&
-          !shouldPreferRun(run, currentRun)
+          !shouldPreferConversationRun(run, currentRun)
         )
           return;
-        if (pendingRun && !shouldPreferRun(run, pendingRun)) return;
+        if (pendingRun && !shouldPreferConversationRun(run, pendingRun)) return;
         pendingRun = run;
         timer ??= setTimeout(flush, 120);
       },
@@ -1007,7 +994,7 @@ export function SidePanelChat({
       if (timer) clearTimeout(timer);
       unsubscribe();
     };
-  }, [activeSource, historySource, replaceHistoryEntry, source]);
+  }, [activeSource, historySource, rememberRun, replaceHistoryEntry, source]);
 
   const sessionRunId = session?.run.id;
   const sessionRunStatus = session?.run.status;
@@ -1069,14 +1056,7 @@ export function SidePanelChat({
     if (!current) return;
     const match = history.find((entry) => entry.conversation.id === current.conversation.id);
     if (!match || match.run.id === current.run.id) return;
-    const currentNonTerminal = !["completed", "failed", "aborted", "uncertain"].includes(
-      current.run.status,
-    );
-    const matchNonTerminal = !["completed", "failed", "aborted", "uncertain"].includes(
-      match.run.status,
-    );
-    if (currentNonTerminal && !matchNonTerminal) return;
-    if (!matchNonTerminal && match.run.updatedAt <= current.run.updatedAt) return;
+    if (!shouldPreferConversationRun(match.run, current.run)) return;
     const reader =
       (match.run.target === undefined || match.run.target.tabId !== tabRef.current?.id) &&
       historySource?.getHistory

@@ -122,6 +122,10 @@ interface AgentRouteWorkflow {
     runId: AgentRun["id"],
     includeUsageContext?: boolean,
   ): Promise<AgentSessionSnapshot | undefined>;
+  getCanonicalSnapshot?(
+    runId: AgentRun["id"],
+    includeUsageContext?: boolean,
+  ): Promise<AgentSessionSnapshot | undefined>;
   startTrajectoryRecording?(runId: AgentRun["id"]): Promise<boolean>;
   recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
   resolveRecovery(
@@ -1098,7 +1102,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             request.method === "agent.history.rename"
               ? RenameSchema.parse(request.params)
               : RunSchema.parse(request.params);
-          const snapshot = await workflow.getSnapshot(runId);
+          const snapshot =
+            request.method === "agent.history.get" && workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(runId)
+              : await workflow.getSnapshot(runId);
           if (request.method === "agent.history.get")
             return success(
               request,
@@ -1389,7 +1396,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.get") {
-            const current = await workflow.getSnapshot(runId, true);
+            const current = workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(runId, true)
+              : await workflow.getSnapshot(runId, true);
             if (
               current &&
               !trustedPage &&
