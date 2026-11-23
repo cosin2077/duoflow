@@ -1187,5 +1187,29 @@ describe("FileSystemService", () => {
     };
     expect(info.entries).toBe(1);
     expect(info.versions).toBeLessThanOrEqual(3);
+
+    const stat = (await service.execute({ action: "stat", path: "posts.jsonl" }, context)) as {
+      file: { lineCount?: number };
+    };
+    expect(stat.file.lineCount).toBe(8);
+
+    const tail = (await service.execute(
+      { action: "read", path: "posts.jsonl", range: { tailLines: 2 } },
+      context,
+    )) as { content: string; range: { startLine: number; endLine: number } };
+    expect(tail.content.split("\n")).toEqual(['{"id":7}', '{"id":8}']);
+    expect(tail.range.startLine).toBe(7);
+
+    await service.execute({ action: "write", path: "tmp1.txt", content: "a" }, context);
+    await service.execute({ action: "write", path: "tmp2.txt", content: "b" }, context);
+    const batchRemoved = (await service.execute(
+      { action: "remove", paths: ["tmp1.txt", "tmp2.txt", "missing.txt"] },
+      context,
+    )) as { deleted: string[]; missing: string[]; count: number };
+    expect(batchRemoved).toEqual({
+      deleted: ["tmp1.txt", "tmp2.txt"],
+      missing: ["missing.txt"],
+      count: 2,
+    });
   });
 });

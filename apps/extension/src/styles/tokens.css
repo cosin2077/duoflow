@@ -3334,8 +3334,8 @@ label.wa-attach-button:focus-within {
 .wa-file-workspace-preview {
   position: absolute;
   inset: 2.2rem 0.6rem 2.2rem;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-sm);
@@ -3343,13 +3343,25 @@ label.wa-attach-button:focus-within {
   box-shadow: var(--wa-shadow-md);
 }
 .wa-file-workspace-preview header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: var(--wa-sm) var(--wa-md);
   border-bottom: 1px solid var(--wa-line);
 }
+.wa-file-workspace-preview-note {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--wa-xs) var(--wa-md);
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+}
 .wa-file-workspace-preview pre {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   overflow: auto;
   padding: var(--wa-md);

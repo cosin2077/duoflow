@@ -70,6 +70,7 @@ export type FileRange = {
   limit?: number;
   startLine?: number;
   endLine?: number;
+  tailLines?: number;
 };
 
 export type FileSourceRef = {
@@ -141,7 +142,7 @@ export type FileAction =
       edits: FileEdit[];
       expectedRevision?: string;
     }
-  | { action: "remove"; path: string; expectedRevision?: string };
+  | { action: "remove"; path?: string; paths?: string[]; expectedRevision?: string };
 
 export interface FileSystemFile {
   fileId: string;
@@ -1116,9 +1117,29 @@ export class FileSystemService {
       case "info":
         result = await this.info(ctx);
         break;
-      case "stat":
-        result = { file: metadata(await this.versionFor(raw, ctx)) };
+      case "stat": {
+        const version = await this.versionFor(raw, ctx);
+        let lineCount: number | undefined;
+        if (version.encoding === "utf-8") {
+          const bytes = await this.readBytes(version, ctx);
+          if (bytes.byteLength === 0) {
+            lineCount = 0;
+          } else {
+            let newlines = 0;
+            for (let index = 0; index < bytes.byteLength; index += 1) {
+              if (bytes[index] === 0x0a) newlines += 1;
+            }
+            lineCount = newlines + (bytes[bytes.byteLength - 1] === 0x0a ? 0 : 1);
+          }
+        }
+        result = {
+          file: {
+            ...metadata(version),
+            ...(lineCount === undefined ? {} : { lineCount }),
+          },
+        };
         break;
+      }
       case "read": {
         // nextCursor 自含 fileRef/revision：只传 cursor 续读时先从游标解出目标文件，
         // 否则 versionFor 的"path 与 fileRef 二选一"校验会把纯 cursor 续读误拒。
@@ -1145,6 +1166,23 @@ export class FileSystemService {
               throw fsError("cursor_stale", "read cursor 已失效");
             offset = typeof cursor.offset === "number" ? cursor.offset : 0;
             range = raw.range?.limit !== undefined ? { limit: raw.range.limit } : {};
+          } else if (range.tailLines !== undefined) {
+            const tailLines = range.tailLines;
+            if (!Number.isSafeInteger(tailLines) || tailLines < 1)
+              throw fsError("range_invalid", "tailLines 必须为正整数");
+            const rawLines = content.split("\n");
+            const hasTrailingNewline = content.endsWith("\n");
+            const logicalLineCount = hasTrailingNewline
+              ? Math.max(0, rawLines.length - 1)
+              : rawLines.length;
+            if (logicalLineCount === 0) {
+              offset = 0;
+              range = { offset: 0, limit: content.length || 1 };
+            } else {
+              const startLine = Math.max(1, logicalLineCount - tailLines + 1);
+              offset = rawLines.slice(0, startLine - 1).join("\n").length + (startLine > 1 ? 1 : 0);
+              range = { offset, limit: Math.max(1, content.length - offset) };
+            }
           } else if (range.startLine !== undefined || range.endLine !== undefined) {
             const startLine = range.startLine ?? 1;
             const endLine = range.endLine ?? startLine;
@@ -1765,6 +1803,53 @@ export class FileSystemService {
     await this.assertWriteContext(context);
     const ctx = contextValue(context);
     if (raw.action === "remove") {
+      if (Array.isArray(raw.paths) && raw.paths.length > 0) {
+        const normalizedPaths = [...new Set(raw.paths.map((item) => pathValue(item)))];
+        await this.assertWriteContext(ctx);
+        return this.database.transaction(
+          "rw",
+          this.database.fileSystemEntries,
+          this.database.fileSystemOperations,
+          this.database.conversationLeases,
+          async () => {
+            assertSignal(ctx.signal);
+            const previous = await this.completedOperation(raw, ctx, fingerprint);
+            if (previous) return structuredClone(previous.result);
+            await Dexie.waitFor(this.assertWriteLease(ctx, true));
+            const deleted: string[] = [];
+            const missing: string[] = [];
+            const now = this.now();
+            for (const targetPath of normalizedPaths) {
+              const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, targetPath]);
+              if (!entry || entry.deletedAt) {
+                missing.push(targetPath);
+                continue;
+              }
+              await this.database.fileSystemEntries.update([ctx.workspaceId, targetPath], {
+                deletedAt: now,
+                updatedAt: now,
+              });
+              deleted.push(targetPath);
+            }
+            const batchResult = { deleted, missing, count: deleted.length };
+            if (ctx.operationId) {
+              await this.database.fileSystemOperations.put({
+                workspaceId: ctx.workspaceId,
+                operationId: ctx.operationId,
+                status: "completed",
+                ...(fingerprint === undefined ? {} : { fingerprint }),
+                ...(ctx.provenance === undefined ? {} : { provenance: ctx.provenance }),
+                result: structuredClone(batchResult),
+                createdAt: now,
+              });
+            }
+            await Dexie.waitFor(this.assertWriteLease(ctx, true));
+            return batchResult;
+          },
+        );
+      }
+      if (raw.path === undefined)
+        throw fsError("invalid_arguments", "remove 必须提供 path 或 paths");
       const path = pathValue(raw.path);
       const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, path]);
       if (!entry || entry.deletedAt) throw fsError("file_not_found", "文件不存在");
@@ -1796,6 +1881,7 @@ export class FileSystemService {
     let contentType = "text/plain";
     const sourceRef = "sourceRef" in raw ? raw.sourceRef : undefined;
     const source = sourceRef === undefined ? undefined : await this.sourcePayload(sourceRef, ctx);
+    let incrementalJsonlBytes: Uint8Array | undefined;
     if (raw.action === "append") {
       if (!current) throw fsError("file_not_found", "文件不存在");
       if (raw.expectedRevision === undefined || current.revision !== raw.expectedRevision)
@@ -1819,6 +1905,9 @@ export class FileSystemService {
         !suffix.startsWith("\n")
           ? "\n"
           : "";
+      if (isJsonl) {
+        incrementalJsonlBytes = new TextEncoder().encode(suffix);
+      }
       content = previous + separator + suffix;
       contentType = current.contentType;
     } else if (raw.action === "edit") {
@@ -1900,7 +1989,7 @@ export class FileSystemService {
     if (inputBytes.byteLength > MAX_FILE_BYTES)
       throw fsError("file_too_large", "文件超过单文件上限");
     try {
-      validateFileText(inputBytes, contentType);
+      validateFileText(incrementalJsonlBytes ?? inputBytes, contentType);
     } catch {
       // validateFileText 的错误细节对调用方无用：契约里只有固定的 INVALID_CONFIGURATION 语义。
       throw fsError(
@@ -1959,7 +2048,10 @@ export class FileSystemService {
       updatedAt: now,
     };
     return this.commitWrite(raw, ctx, fingerprint, current?.revision, async () => {
-      let existingVersions = await this.database.fileSystemVersions.toArray();
+      let workspaceVersions = await this.database.fileSystemVersions
+        .where("workspaceId")
+        .equals(ctx.workspaceId)
+        .toArray();
       const workspaceEntries = await this.database.fileSystemEntries
         .where("workspaceId")
         .equals(ctx.workspaceId)
@@ -1968,13 +2060,8 @@ export class FileSystemService {
         workspaceEntries.filter((item) => !item.deletedAt).map((item) => item.currentVersionId),
       );
       // 多次 append 产生大量中间历史副本时，回收同文件最旧的非活跃中间版本，避免 O(N^2) 空间膨胀击穿 64 MiB 工作区配额。
-      const sameFileSuperseded = existingVersions
-        .filter(
-          (item) =>
-            item.workspaceId === ctx.workspaceId &&
-            item.fileId === fileId &&
-            !activeVersionIds.has(item.versionId),
-        )
+      const sameFileSuperseded = workspaceVersions
+        .filter((item) => item.fileId === fileId && !activeVersionIds.has(item.versionId))
         .sort((left, right) => left.createdAt - right.createdAt);
       const pruneTargets: FileSystemVersionRecord[] = [];
       if (raw.action === "append" && sameFileSuperseded.length > 1) {
@@ -1989,20 +2076,20 @@ export class FileSystemService {
             .equals([stale.workspaceId, stale.versionId])
             .delete();
         }
-        existingVersions = existingVersions.filter(
-          (item) => !(item.workspaceId === ctx.workspaceId && pruneIds.has(item.versionId)),
-        );
+        workspaceVersions = workspaceVersions.filter((item) => !pruneIds.has(item.versionId));
       }
-      const workspaceBytes = existingVersions
-        .filter((version) => version.workspaceId === ctx.workspaceId)
-        .reduce((sum, version) => sum + version.bytes, 0);
+      const workspaceBytes = workspaceVersions.reduce((sum, item) => sum + item.bytes, 0);
       if (workspaceBytes + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
         throw fsError("storage_quota_exceeded", "FileSystem 工作区配额不足");
       const origin = archiveOrigin(ctx.workspaceId);
       if (origin !== undefined) {
-        const originBytes = existingVersions
-          .filter((version) => archiveOrigin(version.workspaceId) === origin)
-          .reduce((sum, version) => sum + version.bytes, 0);
+        const originVersions = await this.database.fileSystemVersions
+          .where("workspaceId")
+          .startsWith(`origin:${origin}:`)
+          .toArray();
+        const originBytes = originVersions
+          .filter((item) => archiveOrigin(item.workspaceId) === origin)
+          .reduce((sum, item) => sum + item.bytes, 0);
         if (originBytes + inputBytes.byteLength > MAX_ORIGIN_BYTES)
           throw fsError("storage_quota_exceeded", "FileSystem 来源配额不足");
       }

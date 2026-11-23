@@ -25,7 +25,9 @@ function textFile(file: WorkspaceFile): boolean {
   return (
     file.encoding === "utf-8" ||
     /^text\//u.test(file.contentType) ||
-    /\.(md|txt|json|js|ts|tsx|jsx|css|html|xml|yaml|yml|csv|sql|py|sh)$/iu.test(file.path)
+    /\.(md|txt|json|jsonl|ndjson|js|ts|tsx|jsx|css|html|xml|yaml|yml|csv|tsv|sql|py|sh)$/iu.test(
+      file.path,
+    )
   );
 }
 
@@ -82,7 +84,7 @@ function PreviewDialog({
   preview,
   onClose,
 }: {
-  preview: { file: WorkspaceFile; content: string };
+  preview: { file: WorkspaceFile; content: string; truncated?: boolean };
   onClose: () => void;
 }) {
   const ref = useManagedDialog<HTMLDivElement>(onClose, '[aria-label="关闭预览"]');
@@ -100,6 +102,11 @@ function PreviewDialog({
           <X size={14} aria-hidden="true" />
         </button>
       </header>
+      {preview.truncated ? (
+        <p className="wa-file-workspace-preview-note">
+          仅预览前 32,000 字符（共 {sizeLabel(preview.file.bytes)}），完整内容请下载查看。
+        </p>
+      ) : null}
       <pre>{preview.content}</pre>
     </div>
   );
@@ -119,7 +126,11 @@ export function FileWorkspaceDialog({
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [preview, setPreview] = useState<{ file: WorkspaceFile; content: string }>();
+  const [preview, setPreview] = useState<{
+    file: WorkspaceFile;
+    content: string;
+    truncated?: boolean;
+  }>();
   const [busyRef, setBusyRef] = useState<string>();
   const [clearing, setClearing] = useState(false);
   const [confirmation, setConfirmation] = useState<
@@ -282,7 +293,11 @@ export function FileWorkspaceDialog({
                           .read(runId, file.fileRef)
                           .then((result) => {
                             if (result.content !== null)
-                              setPreview({ file, content: result.content });
+                              setPreview({
+                                file,
+                                content: result.content,
+                                truncated: result.complete === false,
+                              });
                           })
                           .catch((cause) =>
                             setError(cause instanceof Error ? cause.message : "预览文件失败"),
