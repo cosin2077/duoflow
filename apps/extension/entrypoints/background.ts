@@ -110,12 +110,6 @@ import {
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
-import { SkillRecordingBackgroundService } from "../src/features/skill-recording/background-service";
-import {
-  SKILL_RECORDING_BROADCAST_TYPE,
-  SKILL_RECORDING_FINISH_BROADCAST_TYPE,
-  SkillRecordingRpcParamsSchema,
-} from "../src/features/skill-recording/types";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import { TaskOutcomeService } from "../src/features/agent/task-outcome";
@@ -239,6 +233,12 @@ import { testProviderConnection } from "../src/features/settings/provider-connec
 import { createPublicSettingsMessageRoute } from "../src/features/settings/public-routes";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
+import { SkillRecordingBackgroundService } from "../src/features/skill-recording/background-service";
+import {
+  SKILL_RECORDING_BROADCAST_TYPE,
+  SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+  SkillRecordingRpcParamsSchema,
+} from "../src/features/skill-recording/types";
 import {
   type DocumentBinding,
   DocumentRegistry,

@@ -1410,7 +1410,10 @@ export class FileSystemService {
           }
           if (!Number.isSafeInteger(offset) || offset < 0 || offset > content.length)
             throw fsError("range_invalid", "UTF-16 offset 无效");
-          const effectiveLimit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
+          const effectiveLimit = Math.min(
+            64_000,
+            Math.max(1, raw.maxChars ?? range.limit ?? 24_000),
+          );
           const boundedText = content.slice(offset, offset + effectiveLimit);
           const boundedLength = boundedReadPrefixLength(
             boundedText,
@@ -2020,7 +2023,10 @@ export class FileSystemService {
             const missing: string[] = [];
             const now = this.now();
             for (const targetPath of normalizedPaths) {
-              const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, targetPath]);
+              const entry = await this.database.fileSystemEntries.get([
+                ctx.workspaceId,
+                targetPath,
+              ]);
               if (!entry || entry.deletedAt) {
                 missing.push(targetPath);
                 continue;

@@ -1,6 +1,8 @@
 export const zhCN = {
   // Common actions
   "common.save": "保存",
+  "common.saving": "保存中…",
+  "common.loading": "加载中…",
   "common.cancel": "取消",
   "common.close": "关闭",
   "common.confirm": "确认",
@@ -11,6 +13,9 @@ export const zhCN = {
   "common.settings": "设置",
   "common.tasks": "任务",
   "common.back": "返回",
+  "nav.settings": "设置",
+  "settings.closeSettings": "关闭设置",
+  "settings.status.service": "扩展服务",
 
   // Language & Options settings
   "settings.language.label": "界面语言",

@@ -2095,9 +2095,7 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(screen.queryByRole("button", { name: "取消附带当前页" })).toBeNull();
     expect(screen.queryByRole("button", { name: "重新附带当前页" })).toBeNull();
 
-    act(() =>
-      tabSource.emit({ id: 2, title: "最新浏览页", url: "https://live.example.test/" }),
-    );
+    act(() => tabSource.emit({ id: 2, title: "最新浏览页", url: "https://live.example.test/" }));
     const liveChip = await screen.findByRole("button", { name: "当前浏览页面" });
     expect(liveChip).toHaveTextContent("当前页面 · 最新浏览页");
     expect(
@@ -2105,9 +2103,7 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     ).toBeVisible();
 
     act(() => update(completed.run));
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull());
     const idleChip = await screen.findByRole("button", {
       name: "回到该页",
       description: /当前页面：最新浏览页/u,

@@ -21,3 +21,6 @@ local-LLM-key.md
 # 走查/截图临时产物（保留在磁盘，不入库）
 /artifacts/
 /docs/reviews/
+/docs/qa-live-*/
+/claude-qa.md
+/grok-qa.md

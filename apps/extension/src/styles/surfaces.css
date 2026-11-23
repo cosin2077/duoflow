@@ -2697,6 +2697,10 @@ summary:focus-visible,
   display: flex;
   flex-wrap: wrap;
   gap: var(--wa-space-6);
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
 .wa-extension-site-pill {
   display: inline-flex;

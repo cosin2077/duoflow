@@ -1,7 +1,4 @@
-import type {
-  SkillRecordingStep,
-  SkillRecordingTarget,
-} from "../features/skill-recording/types";
+import type { SkillRecordingStep, SkillRecordingTarget } from "../features/skill-recording/types";
 import { sanitizeSkillRecordingUrl } from "./skill-recording";
 
 export interface CapturedStepPayload {
@@ -50,8 +47,7 @@ const INTERACTIVE_SELECTOR = [
 
 const SENSITIVE_IDENTITY_PATTERN =
   /password|passwd|secret|token|api[_-]?key|otp|one[-_ ]?time|verification|captcha|cvv|card.?number|ssn|id.?card|身份证|验证码|密码|口令|令牌|秘钥|密钥/iu;
-const SENSITIVE_AUTOCOMPLETE_PATTERN =
-  /one-time-code|current-password|new-password|cc-|webauthn/u;
+const SENSITIVE_AUTOCOMPLETE_PATTERN = /one-time-code|current-password|new-password|cc-|webauthn/u;
 const SENSITIVE_VALUE_PATTERN =
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+?86[- ]?)?1[3-9]\d{9}|\b[A-Za-z0-9_-]{32,}\b|\b\d{15,19}\b/iu;
 
@@ -111,7 +107,11 @@ export function deepEventTarget(event: Event): Element | null {
 }
 
 function isWebAssistOwned(element: Element): boolean {
-  if (element.closest('[data-web-assist-root], [data-wa-owned="web-assist"], [data-web-assist-owned="web-assist"]')) {
+  if (
+    element.closest(
+      '[data-web-assist-root], [data-wa-owned="web-assist"], [data-web-assist-owned="web-assist"]',
+    )
+  ) {
     return true;
   }
   const root = element.getRootNode();
@@ -239,7 +239,10 @@ export function describeRichTarget(element: Element, framePath?: string): SkillR
   if (name) target.name = name;
   if (placeholder) target.placeholder = placeholder;
   if (fieldName && !/\d{4,}/u.test(fieldName)) target.label = fieldName;
-  if (type && ["file", "checkbox", "radio", "submit", "button", "search", "email", "number"].includes(type)) {
+  if (
+    type &&
+    ["file", "checkbox", "radio", "submit", "button", "search", "email", "number"].includes(type)
+  ) {
     target.type = type;
   }
   if (testId) target.testId = testId;
@@ -256,21 +259,22 @@ function flashElementHighlight(doc: Document, element: Element): void {
     const host = doc.createElement("div");
     host.dataset.waOwned = "web-assist";
     host.dataset.webAssistOwned = "web-assist";
-    host.style.cssText = [
-      "position:fixed",
-      `left:${Math.max(0, rect.left - 3)}px`,
-      `top:${Math.max(0, rect.top - 3)}px`,
-      `width:${Math.max(8, rect.width + 6)}px`,
-      `height:${Math.max(8, rect.height + 6)}px`,
-      "border:2px solid #6366f1",
-      "border-radius:6px",
-      "background:rgba(99,102,241,0.12)",
-      "box-shadow:0 0 0 4px rgba(99,102,241,0.18)",
-      "pointer-events:none",
-      "z-index:2147483643",
-      "transition:opacity 240ms ease,transform 240ms ease",
-      "opacity:1",
-    ].join("!important;") + "!important;";
+    host.style.cssText =
+      [
+        "position:fixed",
+        `left:${Math.max(0, rect.left - 3)}px`,
+        `top:${Math.max(0, rect.top - 3)}px`,
+        `width:${Math.max(8, rect.width + 6)}px`,
+        `height:${Math.max(8, rect.height + 6)}px`,
+        "border:2px solid #6366f1",
+        "border-radius:6px",
+        "background:rgba(99,102,241,0.12)",
+        "box-shadow:0 0 0 4px rgba(99,102,241,0.18)",
+        "pointer-events:none",
+        "z-index:2147483643",
+        "transition:opacity 240ms ease,transform 240ms ease",
+        "opacity:1",
+      ].join("!important;") + "!important;";
     (doc.documentElement ?? doc.body)?.append(host);
     setTimeout(() => {
       host.style.opacity = "0";
@@ -387,9 +391,7 @@ export function createSkillRecordingCapture(
         isParameter: true,
         ...(valueSensitive ? { sensitive: true } : {}),
         ...(safeSample ? { sampleValue: safeSample } : {}),
-        instruction: valueSensitive
-          ? `在“${fieldLabel}”输入敏感参数`
-          : `在“${fieldLabel}”输入内容`,
+        instruction: valueSensitive ? `在“${fieldLabel}”输入敏感参数` : `在“${fieldLabel}”输入内容`,
       },
       target,
       `input:${key}`,
@@ -483,14 +485,14 @@ export function createSkillRecordingCapture(
     }
     const target = findMeaningfulTarget(raw, window) ?? raw;
     const described = describeRichTarget(target, framePath);
-    const label = described.name || described.placeholder || described.label || described.tag || "页面";
+    const label =
+      described.name || described.placeholder || described.label || described.tag || "页面";
     emitCapture(
       {
         action: "keypress",
         key: keyboard.key,
         target: described,
-        instruction:
-          keyboard.key === "Enter" ? `在“${label}”按回车确认` : `按 Escape 关闭/取消`,
+        instruction: keyboard.key === "Enter" ? `在“${label}”按回车确认` : `按 Escape 关闭/取消`,
       },
       target,
     );

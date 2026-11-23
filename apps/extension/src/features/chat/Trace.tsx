@@ -147,6 +147,7 @@ export const Trace = memo(function Trace({
   thinking = false,
   activity,
 }: TraceProps) {
+  const { t } = useI18n();
   const reasoningTail = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(compact || !streaming);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
@@ -230,7 +231,6 @@ export const Trace = memo(function Trace({
         : runOutcome === "error"
           ? "执行出错，请查看错误消息"
           : undefined);
-  const { t } = useI18n();
   const lastToolCall = toolCalls.at(-1);
   const terminalStatus =
     runOutcome === "aborted"

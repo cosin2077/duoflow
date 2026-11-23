@@ -74,7 +74,9 @@ button:focus-visible{outline:2px solid #93c5fd!important;outline-offset:2px!impo
   `.trim();
 }
 
-export function createSkillRecordingBar<T extends SkillRecordingBarState = SkillRecordingState>(options: {
+export function createSkillRecordingBar<
+  T extends SkillRecordingBarState = SkillRecordingState,
+>(options: {
   document: Document;
   locale?: "zh-CN" | "en";
   onPause(): void;

@@ -5,6 +5,7 @@ import {
   RpcRequestSchema,
   type RpcResponse,
 } from "@web-assist/contracts";
+import { resolveLocale } from "@web-assist/i18n";
 import { z } from "zod";
 import {
   FRAME_OPERATION_POINTER_ACTION,
@@ -25,6 +26,10 @@ import {
 import { installPageConsoleCaptureBridge } from "../features/page-control/cdp/console-capture";
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
 import { createAnnotationChangeHandler } from "../features/research/annotation-sync";
+import {
+  SKILL_RECORDING_BROADCAST_TYPE,
+  type SkillRecordingSession,
+} from "../features/skill-recording/types";
 import { CaptureConfigSchema } from "../features/trajectory/observations";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import {
@@ -48,11 +53,6 @@ import { PageToolBridgeClient } from "./page-tool-bridge";
 import { createSkillRecordingBar } from "./skill-recording-bar";
 import { createSkillRecordingCapture } from "./skill-recording-capture";
 import { PageTrajectoryObserver } from "./trajectory-observer";
-import {
-  SKILL_RECORDING_BROADCAST_TYPE,
-  type SkillRecordingSession,
-} from "../features/skill-recording/types";
-import { resolveLocale } from "@web-assist/i18n";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
@@ -801,10 +801,14 @@ export function installContentExecutor(): InstalledContentExecutor {
         document,
         locale: resolveLocale("system", chrome.i18n?.getUILanguage?.()) === "en" ? "en" : "zh-CN",
         onPause: () => {
-          void background.call("skill-recording.manage", { action: "pause" }).catch(() => undefined);
+          void background
+            .call("skill-recording.manage", { action: "pause" })
+            .catch(() => undefined);
         },
         onResume: () => {
-          void background.call("skill-recording.manage", { action: "resume" }).catch(() => undefined);
+          void background
+            .call("skill-recording.manage", { action: "resume" })
+            .catch(() => undefined);
         },
         onFinish: (state) => {
           void background
@@ -816,7 +820,9 @@ export function installContentExecutor(): InstalledContentExecutor {
             .catch(() => undefined);
         },
         onCancel: () => {
-          void background.call("skill-recording.manage", { action: "cancel" }).catch(() => undefined);
+          void background
+            .call("skill-recording.manage", { action: "cancel" })
+            .catch(() => undefined);
         },
       })
     : undefined;
@@ -846,10 +852,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     }
   };
 
-  const onSkillRecordingBroadcast = (
-    message: unknown,
-    sender: chrome.runtime.MessageSender,
-  ) => {
+  const onSkillRecordingBroadcast = (message: unknown, sender: chrome.runtime.MessageSender) => {
     if (sender.id !== chrome.runtime.id) return;
     if (
       message &&

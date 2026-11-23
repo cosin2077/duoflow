@@ -119,7 +119,7 @@ export function DataSettingsView({
             <FileJson aria-hidden="true" />
             {t("settings.data.exportConfigBtn")}
           </button>
-          <div className="wa-set-seg" role="group" aria-label={t("settings.data.configTransferLabel")}>
+          <fieldset className="wa-set-seg" aria-label={t("settings.data.configTransferLabel")}>
             <button
               type="button"
               aria-pressed={configMode === "merge"}
@@ -134,7 +134,7 @@ export function DataSettingsView({
             >
               {t("settings.data.modeReplace")}
             </button>
-          </div>
+          </fieldset>
           <button
             className={sidepanel ? "wa-set-btn" : undefined}
             type="button"

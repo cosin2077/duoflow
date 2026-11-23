@@ -24,11 +24,7 @@ import {
 } from "react";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { setRpcTargetTab } from "../../platform/messaging/client";
-import { createChromeRpcClient } from "../../platform/messaging/client";
-import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
-import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
-import { useSkillRecording } from "../skill-recording/use-skill-recording";
+import { createChromeRpcClient, setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
@@ -53,6 +49,9 @@ import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
+import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
+import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
+import { useSkillRecording } from "../skill-recording/use-skill-recording";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
@@ -1535,7 +1534,8 @@ export function SidePanelChat({
     ? undefined
     : (startingTarget ?? (isTargetLocked(session) ? tab : undefined));
   const completedTaskHost = (() => {
-    if (lockedUnboundTask || taskPage || !session || session.messages.length === 0) return undefined;
+    if (lockedUnboundTask || taskPage || !session || session.messages.length === 0)
+      return undefined;
     if (!session.run.target?.url || !browsedTab?.url) return undefined;
     try {
       const sessionHost = new URL(session.run.target.url).hostname;
@@ -1615,9 +1615,7 @@ export function SidePanelChat({
         let created: AgentSessionSnapshot | undefined;
         if (target?.url && !unavailablePageHint(target.url)) {
           const targetSource =
-            target.id === bound?.id
-              ? source
-              : (agentSource ?? createChromeAgentSource(target.id));
+            target.id === bound?.id ? source : (agentSource ?? createChromeAgentSource(target.id));
           try {
             created = await targetSource?.create(undefined, { reuseEmpty: true });
           } catch (cause) {
@@ -1635,9 +1633,7 @@ export function SidePanelChat({
         setDraftConversationId(created?.conversation.id ?? newConversationId());
         if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
       })
-      .catch((cause: unknown) =>
-        setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")),
-      )
+      .catch((cause: unknown) => setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")))
       .finally(() => setChangingTask(false));
   };
 
@@ -2382,7 +2378,7 @@ export function SidePanelChat({
                   title:
                     command.kind === "clear"
                       ? t("chat.toast.modelRestored")
-                      : t("chat.toast.modelSwitched", { model: command.model }),
+                      : t("chat.toast.modelSwitched", { model: command.model ?? "" }),
                 });
                 return true;
               }

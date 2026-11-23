@@ -95,9 +95,7 @@ function mergeProviderProfiles(
   mode: ConfigImportMode,
 ): SettingsSnapshot["providers"] {
   const existingSecrets = new Map(
-    existing.profiles
-      .filter((p) => Boolean(p.apiKey))
-      .map((p) => [p.id, p.apiKey as string]),
+    existing.profiles.filter((p) => Boolean(p.apiKey)).map((p) => [p.id, p.apiKey as string]),
   );
   const incomingWithPreservedSecrets = incoming.profiles.map((profile) => {
     const { apiKey: incomingKey, ...rest } = profile;
@@ -158,7 +156,11 @@ export async function importConfigSnapshot(
     mode === "replace"
       ? {
           ...incoming.settings,
-          providers: mergeProviderProfiles(current.providers, incoming.settings.providers, "replace"),
+          providers: mergeProviderProfiles(
+            current.providers,
+            incoming.settings.providers,
+            "replace",
+          ),
           services: {
             ...incoming.settings.services,
             search: {
@@ -180,8 +182,10 @@ export async function importConfigSnapshot(
           providers: mergeProviderProfiles(current.providers, incoming.settings.providers, "merge"),
           extensions: {
             ...current.extensions,
-            systemPrompt: incoming.settings.extensions.systemPrompt || current.extensions.systemPrompt,
-            globalMemory: incoming.settings.extensions.globalMemory || current.extensions.globalMemory,
+            systemPrompt:
+              incoming.settings.extensions.systemPrompt || current.extensions.systemPrompt,
+            globalMemory:
+              incoming.settings.extensions.globalMemory || current.extensions.globalMemory,
             globalToolsRaw:
               incoming.settings.extensions.globalToolsRaw || current.extensions.globalToolsRaw,
             systemPromptOverrides: {

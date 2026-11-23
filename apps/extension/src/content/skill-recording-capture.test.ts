@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  type CapturedStepPayload,
-  createSkillRecordingCapture,
-} from "./skill-recording-capture";
+import { type CapturedStepPayload, createSkillRecordingCapture } from "./skill-recording-capture";
 
-function trustedEvent(type: string, target: EventTarget, extra: Record<string, unknown> = {}): Event {
+function trustedEvent(
+  type: string,
+  target: EventTarget,
+  extra: Record<string, unknown> = {},
+): Event {
   return {
     type,
     target,

@@ -195,7 +195,9 @@ export function parsePromptEnvelopeXml(input: string): ParsedXmlPromptEnvelope |
     trimmed = trimmed.slice("<system-reminder>".length, -"</system-reminder>".length).trim();
   }
   const match =
-    /^<(wa_control|wa_context|wa_data|untrusted_data)\s+([^>]*)>\n([\s\S]*)\n<\/\1>$/u.exec(trimmed);
+    /^<(wa_control|wa_context|wa_data|untrusted_data)\s+([^>]*)>\n([\s\S]*)\n<\/\1>$/u.exec(
+      trimmed,
+    );
   if (!match) return undefined;
   const tag = match[1]!;
   const attrSource = match[2]!;

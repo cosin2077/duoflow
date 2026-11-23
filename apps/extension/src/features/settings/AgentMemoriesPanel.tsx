@@ -153,7 +153,7 @@ export function AgentMemoriesPanel({
   }
 
   return (
-    <div className="wa-memory-records" aria-label="对话生成的长期记忆">
+    <section className="wa-memory-records" aria-label="对话生成的长期记忆">
       <div className="wa-extension-block-title">
         <strong>对话中保存的记忆</strong>
         <span className="wa-extension-count">{visible.length} 条</span>
@@ -165,7 +165,8 @@ export function AgentMemoriesPanel({
       ) : null}
       {visible.length === 0 ? (
         <p className="wa-extension-site-hint">
-          暂无 Agent 在对话中保存的记忆。你可以在聊天中让 Agent「记住」偏好或经验，它会出现在这里便于查看与管理。
+          暂无 Agent 在对话中保存的记忆。你可以在聊天中让
+          Agent「记住」偏好或经验，它会出现在这里便于查看与管理。
         </p>
       ) : (
         <ul className="wa-memory-card-list">
@@ -175,10 +176,7 @@ export function AgentMemoriesPanel({
             const active = entry.active !== false;
             const busy = busyId === entry.id;
             return (
-              <li
-                key={entry.id}
-                className={`wa-memory-card${active ? "" : " is-inactive"}`}
-              >
+              <li key={entry.id} className={`wa-memory-card${active ? "" : " is-inactive"}`}>
                 <div className="wa-memory-card-head">
                   <div className="wa-memory-card-title-row">
                     <strong>{memoryTitle(entry)}</strong>
@@ -275,6 +273,6 @@ export function AgentMemoriesPanel({
           })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

@@ -458,7 +458,9 @@ export class ConversationRepository {
           const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
           const taskCycleId =
             currentTaskCycleId(
-              storedMessages.filter((message): message is CanonicalMessage => message !== undefined),
+              storedMessages.filter(
+                (message): message is CanonicalMessage => message !== undefined,
+              ),
             ) ?? "";
           const runtimePatch =
             typeof patchInput === "object" && patchInput !== null && !Array.isArray(patchInput)

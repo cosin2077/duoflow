@@ -120,10 +120,7 @@ export function registerEnhancedControlTool(
       context.workspaceOrigin ?? context.site,
       context.conversationId,
     );
-    const result = await executor.execute(
-      { ...request, rawOutput: true },
-      executionContext,
-    );
+    const result = await executor.execute({ ...request, rawOutput: true }, executionContext);
     const content = result.observation;
     const baseFileContext = {
       workspaceId,
@@ -150,10 +147,9 @@ export function registerEnhancedControlTool(
       let existingRevision: string | undefined;
       if (mode === "append" || mode === "replace") {
         try {
-          const stat = (await fileSystem.execute(
-            { action: "stat", path },
-            baseFileContext,
-          )) as { file?: { revision?: string } };
+          const stat = (await fileSystem.execute({ action: "stat", path }, baseFileContext)) as {
+            file?: { revision?: string };
+          };
           existingRevision = stat.file?.revision;
         } catch (error) {
           const code = (error as { code?: string })?.code;
@@ -194,7 +190,11 @@ export function registerEnhancedControlTool(
       };
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error instanceof Error) {
-        throw domainError("INVALID_MESSAGE", `run_js 写入文件失败（${String(error.code)}）：${error.message}`, false);
+        throw domainError(
+          "INVALID_MESSAGE",
+          `run_js 写入文件失败（${String(error.code)}）：${error.message}`,
+          false,
+        );
       }
       throw error;
     }

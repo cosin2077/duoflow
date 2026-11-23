@@ -7428,7 +7428,9 @@ button.is-copied {
   position: relative;
 }
 button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(
+  .wa-pointer-focus
+):focus-visible::after,
 label[data-tip]:hover::after,
 label[data-tip]:focus-visible::after,
 summary[data-tip]:hover::after,
@@ -8189,7 +8191,9 @@ summary[data-tip]:focus-visible::after {
   bottom: calc(100% + 4px);
 }
 button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(
+  .wa-pointer-focus
+):focus-visible::after,
 label[data-tip]:hover::after,
 label[data-tip]:focus-visible::after,
 summary[data-tip]:hover::after,

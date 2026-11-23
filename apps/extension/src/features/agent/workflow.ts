@@ -103,7 +103,6 @@ import {
   type DispatchResult,
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
-import { partitionDirectAndDeferredTools } from "./tools";
 import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
   AUTO_STEERING_RECENT_CHAR_BUDGET,
@@ -151,6 +150,7 @@ import {
   settleTaskRequest,
   taskUsageFor,
 } from "./task-usage";
+import { partitionDirectAndDeferredTools } from "./tools";
 import { type UsageCounters, usageCounters } from "./usage-counters";
 import { expireUserInputMessages, UserInputService, userInputAnswer } from "./user-input";
 
@@ -2809,7 +2809,9 @@ export class AgentWorkflow {
     const activeTab =
       tabState === "background" || !boundUrl ? await this.lookupActiveTabInfo() : undefined;
     const previousTargetUrl = conversationRuns
-      .filter((entry) => entry.id !== run.id && entry.target?.url && entry.target.url !== "about:blank")
+      .filter(
+        (entry) => entry.id !== run.id && entry.target?.url && entry.target.url !== "about:blank",
+      )
       .sort((a, b) => b.createdAt - a.createdAt)[0]?.target?.url;
     const previousPage =
       previousTargetUrl && previousTargetUrl !== boundUrl ? { url: previousTargetUrl } : undefined;
@@ -3019,7 +3021,7 @@ export class AgentWorkflow {
       latestRun !== undefined &&
       (latestRun.status === "completed" ||
         latestRun.status === "failed" ||
-        latestRun.status === "cancelled");
+        latestRun.status === "aborted");
     const status =
       latestRun && !isTerminalRun
         ? buildAgentStatusSnapshot(await this.projectAgentStatus(latestRun, aggregate, 0, 0))
@@ -4131,8 +4133,7 @@ export class AgentWorkflow {
         const tabInfo = await this.lookupTabInfo(snapshot.run.target.tabId);
         const tabUrl = tabInfo?.url;
         const stillWebPage =
-          tabInfo !== undefined &&
-          (tabUrl === undefined || /^https?:\/\//iu.test(tabUrl));
+          tabInfo !== undefined && (tabUrl === undefined || /^https?:\/\//iu.test(tabUrl));
         if (!stillWebPage) {
           await this.options.supervisor
             .transition(snapshot.run.id, "uncertain", {

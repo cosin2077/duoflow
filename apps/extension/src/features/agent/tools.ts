@@ -280,8 +280,7 @@ export function partitionDirectAndDeferredTools(tools: readonly ToolDefinition[]
   return {
     direct,
     deferred,
-    catalogPrompt:
-      `按需发现工具（共 ${deferred.length} 个低频或扩展工具已折叠 Schema；需要时先调用 search_tools 获取完整定义，再用 call_tool 调用）：${deferredNames}`,
+    catalogPrompt: `按需发现工具（共 ${deferred.length} 个低频或扩展工具已折叠 Schema；需要时先调用 search_tools 获取完整定义，再用 call_tool 调用）：${deferredNames}`,
   };
 }
 

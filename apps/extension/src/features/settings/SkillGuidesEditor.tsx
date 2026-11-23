@@ -134,10 +134,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       return;
     }
     if (!Array.isArray(parsed)) return;
-    if (
-      action === "delete" &&
-      !window.confirm(`删除 Skill「${name}」？此操作不可撤销。`)
-    ) {
+    if (action === "delete" && !window.confirm(`删除 Skill「${name}」？此操作不可撤销。`)) {
       return;
     }
     const nextList =
@@ -185,7 +182,8 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       ) : null}
       {!sidepanel ? (
         <div className="wa-extension-hint">
-          组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。
+          组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills
+          创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。
         </div>
       ) : null}
       <div className="wa-extension-grid">
@@ -193,17 +191,13 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
           (scope) => {
             const summaries = parseSkillSummaries(drafts[scope]);
             const showJson =
-              summaries.length === 0 ||
-              jsonOpen[scope] ||
-              drafts[scope] !== collections[scope].raw;
+              summaries.length === 0 || jsonOpen[scope] || drafts[scope] !== collections[scope].raw;
             return (
               <div key={scope} className="wa-skill-scope-panel">
                 {summaries.length > 0 ? (
                   <>
                     <div className="wa-skill-scope-head">
-                      <span>
-                        {scope === "global" ? "全局 Skills" : `站点 Skills · ${site}`}
-                      </span>
+                      <span>{scope === "global" ? "全局 Skills" : `站点 Skills · ${site}`}</span>
                       <button
                         type="button"
                         className="wa-memory-action-btn"

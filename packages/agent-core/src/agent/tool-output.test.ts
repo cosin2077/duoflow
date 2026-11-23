@@ -349,8 +349,8 @@ describe("projectToolOutput", () => {
       resultType: "json",
       content: "caller requested this result",
     });
-    expect(
-      projectToolOutput({ tool: "file_system", trust: "generated-data", observation }),
-    ).toBe(observation);
+    expect(projectToolOutput({ tool: "file_system", trust: "generated-data", observation })).toBe(
+      observation,
+    );
   });
 });

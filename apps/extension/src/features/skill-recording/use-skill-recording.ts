@@ -34,9 +34,7 @@ export function useSkillRecording({
         conversationId,
       })) as SkillRecordingRpcResult;
       const next = result?.state ?? null;
-      setSession(
-        next && (next.status === "recording" || next.status === "paused") ? next : null,
-      );
+      setSession(next && (next.status === "recording" || next.status === "paused") ? next : null);
     } catch {
       // Ignore in test environments without Chrome runtime.
     }

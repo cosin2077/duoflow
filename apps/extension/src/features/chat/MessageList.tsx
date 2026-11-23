@@ -31,6 +31,11 @@ import type { ResolvedArtifact } from "../artifacts/service";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import {
+  extractSkillDraftFromToolResult,
+  SkillDraftCard,
+  type SkillDraftCardData,
+} from "../skill-recording/SkillDraftCard";
+import {
   CompactionFeedback,
   type CompactionFeedbackState,
   ContextSummaryCard,
@@ -49,11 +54,6 @@ import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
-import {
-  extractSkillDraftFromToolResult,
-  SkillDraftCard,
-  type SkillDraftCardData,
-} from "../skill-recording/SkillDraftCard";
 
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
@@ -79,7 +79,11 @@ function formatUserInputAnswerSummary(
   t: ReturnType<typeof useI18n>["t"],
 ): string | null {
   const trimmed = content.trim();
-  if (!trimmed.startsWith("{") || !trimmed.includes('"requestId"') || !trimmed.includes('"answers"')) {
+  if (
+    !trimmed.startsWith("{") ||
+    !trimmed.includes('"requestId"') ||
+    !trimmed.includes('"answers"')
+  ) {
     return null;
   }
   try {
@@ -1193,28 +1197,27 @@ export const MessageList = memo(function MessageList({
                             />
                           ) : null}
                           {onTestRunSkill && onPublishSkill && toolResults?.length
-                            ? toolResults
-                                .map((result) => {
-                                  const matchedCall = message.toolCalls?.find(
-                                    (call) =>
-                                      call.id === result.toolResult?.toolCallId &&
-                                      call.name === "manage_skills",
-                                  );
-                                  if (!matchedCall) return null;
-                                  const draft = extractSkillDraftFromToolResult(
-                                    result.content,
-                                    matchedCall.arguments,
-                                  );
-                                  if (!draft) return null;
-                                  return (
-                                    <SkillDraftCard
-                                      key={result.id}
-                                      skill={draft}
-                                      onTestRun={onTestRunSkill}
-                                      onPublish={onPublishSkill}
-                                    />
-                                  );
-                                })
+                            ? toolResults.map((result) => {
+                                const matchedCall = message.toolCalls?.find(
+                                  (call) =>
+                                    call.id === result.toolResult?.toolCallId &&
+                                    call.name === "manage_skills",
+                                );
+                                if (!matchedCall) return null;
+                                const draft = extractSkillDraftFromToolResult(
+                                  result.content,
+                                  matchedCall.arguments,
+                                );
+                                if (!draft) return null;
+                                return (
+                                  <SkillDraftCard
+                                    key={result.id}
+                                    skill={draft}
+                                    onTestRun={onTestRunSkill}
+                                    onPublish={onPublishSkill}
+                                  />
+                                );
+                              })
                             : null}
                           {message.content ? (
                             message.contextSummary ? (

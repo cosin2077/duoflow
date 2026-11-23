@@ -84,7 +84,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--wa-space-6);
+  min-inline-size: 0;
+  border: 0;
   margin: var(--wa-sm) 0 var(--wa-xs);
+  padding: 0;
 }
 .wa-provider-presets-label {
   color: var(--wa-ref-content-muted);
@@ -153,9 +156,7 @@
   border-radius: var(--wa-radius-pill);
   background: var(--wa-line);
 }
-.wa-settings-view[data-settings-reference]
-  .wa-ref-output
-  [type="range"]::-webkit-slider-thumb {
+.wa-settings-view[data-settings-reference] .wa-ref-output [type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: 16px;
   height: 16px;
