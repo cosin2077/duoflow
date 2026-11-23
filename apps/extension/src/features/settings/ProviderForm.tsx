@@ -843,7 +843,7 @@ export function ProviderForm({
         label={t("settings.provider.autoSteerPrompt")}
         id="wa-providerform-2"
         optionsTag="label"
-        optionsClassName="wa-field"
+        optionsClassName="wa-field wa-span-two"
         advanced
         help={
           sidepanel
