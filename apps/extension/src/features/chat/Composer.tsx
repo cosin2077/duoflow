@@ -40,6 +40,7 @@ import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
+import { formatErrorSummary } from "./error-presentation";
 import type { ConversationDraftController } from "./draft-controller";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
@@ -215,7 +216,7 @@ function ComposerSession({
       .catch((error: unknown) => {
         if (contextRequest.current !== request) return;
         closeContextTabs();
-        setNotice(error instanceof Error ? error.message : t("composer.listPagesError"));
+        setNotice(formatErrorSummary(error, t("composer.listPagesError")));
       })
       .finally(() => {
         if (contextRequest.current === request) setContextBusy(false);
@@ -245,7 +246,7 @@ function ComposerSession({
       .catch((error: unknown) => {
         if (contextRequest.current !== request) return;
         closeContextTabs();
-        setNotice(error instanceof Error ? error.message : t("composer.readPageError"));
+        setNotice(formatErrorSummary(error, t("composer.readPageError")));
       });
   };
   const stop = useStopConfirmation({
@@ -451,7 +452,7 @@ function ComposerSession({
             .setText(conversationId, completed)
             .then(() => submit(completed))
             .catch((error: unknown) =>
-              setNotice(error instanceof Error ? error.message : t("composer.saveDraftError")),
+              setNotice(formatErrorSummary(error, t("composer.saveDraftError"))),
             );
           return;
         }
@@ -551,7 +552,7 @@ function ComposerSession({
           if (accepted === false) void draftController.setText(conversationId, message);
         })
         .catch((error: unknown) => {
-          setNotice(error instanceof Error ? error.message : t("composer.cmdModelError"));
+          setNotice(formatErrorSummary(error, t("composer.cmdModelError")));
         });
       return;
     }
@@ -569,7 +570,7 @@ function ComposerSession({
           if (accepted === false) void draftController.setText(conversationId, message);
         })
         .catch((error: unknown) => {
-          setNotice(error instanceof Error ? error.message : t("composer.cmdAutoSteerError"));
+          setNotice(formatErrorSummary(error, t("composer.cmdAutoSteerError")));
         });
       return;
     }
@@ -617,7 +618,7 @@ function ComposerSession({
       }
       if (fileInput.current) fileInput.current.value = "";
     })().catch((error: unknown) =>
-      setNotice(error instanceof Error ? error.message : t("composer.updateDraftError")),
+      setNotice(formatErrorSummary(error, t("composer.updateDraftError"))),
     );
   };
   const addFiles = useCallback(
@@ -633,7 +634,7 @@ function ComposerSession({
           if (view.attachmentWarnings?.length) setNotice(view.attachmentWarnings.join("；"));
         })
         .catch((error: unknown) =>
-          setNotice(error instanceof Error ? error.message : t("composer.attachError")),
+          setNotice(formatErrorSummary(error, t("composer.attachError"))),
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
@@ -866,7 +867,7 @@ function ComposerSession({
             void draftController
               .removeAttachment(conversationId, artifactId)
               .catch((error: unknown) =>
-                setNotice(error instanceof Error ? error.message : t("composer.removeAttachError")),
+                setNotice(formatErrorSummary(error, t("composer.removeAttachError"))),
               );
           }}
         />
@@ -921,7 +922,7 @@ function ComposerSession({
               void draftController
                 .setText(conversationId, value, { debounceMs: 250 })
                 .catch((error: unknown) =>
-                  setNotice(error instanceof Error ? error.message : t("composer.saveDraftError")),
+                  setNotice(formatErrorSummary(error, t("composer.saveDraftError"))),
                 );
             }}
             onKeyDown={handleKeyDown}
@@ -1018,6 +1019,7 @@ function ComposerSession({
                 disabled || activePermission.disabled || active || activityPhase === "compacting"
               }
               onSaving={setPermissionSaving}
+              onError={(message) => setNotice(message)}
             />
           </div>
           <div className="wa-composer-toolbar-spacer" aria-hidden="true" />

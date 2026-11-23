@@ -152,3 +152,22 @@ export function presentError(raw: string | undefined): PresentedError {
     settingsRelated: /provider|model|api|endpoint|key|unauthori|forbidden/iu.test(detail),
   };
 }
+
+/**
+ * Converts an unknown thrown error into a concise, user-facing summary suitable
+ * for inline notices and toasts, avoiding raw English internal error codes.
+ */
+export function formatErrorSummary(error: unknown, fallback: string): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : error !== null &&
+          typeof error === "object" &&
+          "message" in error &&
+          typeof (error as { message?: unknown }).message === "string"
+        ? (error as { message: string }).message
+        : "";
+  if (!raw.trim()) return fallback;
+  const presented = presentError(raw);
+  return presented.summary === "请求失败" ? fallback : presented.summary;
+}

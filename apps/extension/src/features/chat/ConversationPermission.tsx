@@ -4,6 +4,7 @@ import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { ActionMenu } from "./ActionMenu";
+import { formatErrorSummary } from "./error-presentation";
 
 export interface ConversationPermissionProps {
   mode?: RunMode | undefined;
@@ -13,6 +14,7 @@ export interface ConversationPermissionProps {
   disabledDescription?: string | undefined;
   onChange(mode: RunMode | undefined): Promise<void>;
   onSaving?(saving: boolean): void;
+  onError?(message: string): void;
 }
 const options = [
   {
@@ -53,6 +55,7 @@ export function ConversationPermission({
   disabledDescription,
   onChange,
   onSaving,
+  onError,
 }: ConversationPermissionProps) {
   const { t } = useI18n();
   const [saving, setSaving] = useState(false);
@@ -109,9 +112,11 @@ export function ConversationPermission({
                 onSaving?.(true);
                 setError(undefined);
                 void onChange(option.mode)
-                  .catch((cause: unknown) =>
-                    setError(cause instanceof Error ? cause.message : t("permission.saveError")),
-                  )
+                  .catch((cause: unknown) => {
+                    const message = formatErrorSummary(cause, t("permission.saveError"));
+                    if (onError) onError(message);
+                    else setError(message);
+                  })
                   .finally(() => {
                     setSaving(false);
                     onSaving?.(false);
@@ -128,7 +133,11 @@ export function ConversationPermission({
           );
         })}
       </ActionMenu>
-      {error ? <span role="alert">{error}</span> : null}
+      {!onError && error ? (
+        <span className="wa-permission-error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   );
 }
