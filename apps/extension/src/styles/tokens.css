@@ -2196,7 +2196,7 @@
   inset-inline: var(--wa-md);
 }
 .wa-chat-shell.is-sidepanel .wa-composer .wa-slash {
-  bottom: calc(100% + var(--wa-md) + 26px);
+  bottom: calc(100% + var(--wa-sm));
 }
 .wa-slash-list {
   display: grid;
@@ -7010,8 +7010,8 @@ button.is-copied {
 }
 .wa-table-scroll th,
 .wa-table-scroll td {
-  min-width: 5.5em;
-  padding: 0.35rem var(--wa-sm);
+  min-width: 3.5em;
+  padding: var(--wa-xs) var(--wa-sm);
   overflow-wrap: break-word;
   word-break: normal;
   vertical-align: top;
@@ -7409,8 +7409,8 @@ button.is-copied {
 :where([data-tip]:is(button, label, summary)) {
   position: relative;
 }
-button[data-tip]:not([aria-expanded="true"]):hover::after,
-button[data-tip]:not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
 label[data-tip]:hover::after,
 label[data-tip]:focus-visible::after,
 summary[data-tip]:hover::after,
@@ -8170,8 +8170,8 @@ summary[data-tip]:focus-visible::after {
   top: auto;
   bottom: calc(100% + 4px);
 }
-button[data-tip]:not([aria-expanded="true"]):hover::after,
-button[data-tip]:not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
+button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible::after,
 label[data-tip]:hover::after,
 label[data-tip]:focus-visible::after,
 summary[data-tip]:hover::after,
