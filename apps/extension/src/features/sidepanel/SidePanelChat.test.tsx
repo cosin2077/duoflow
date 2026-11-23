@@ -2339,4 +2339,41 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       within(reopenedDrawer).queryByRole("img", { name: "已完成（未读）" }),
     ).not.toBeInTheDocument();
   });
+
+  it("does NOT show a green unread dot when an already-completed old conversation receives a stray completed event", async () => {
+    const user = userEvent.setup();
+    globalThis.localStorage?.removeItem("wa.unreadCompletedConversations.v1");
+    const focused = snapshot(1, "completed", ["当前聚焦会话", "已完成回复"]);
+    const alreadyCompleted = snapshot(3, "completed", ["旧的已完成会话", "历史回复"]);
+    let emitRun: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => focused,
+          list: async () => [focused, alreadyCompleted],
+          listHistory: async () => [focused, alreadyCompleted],
+          get: async () => focused,
+          getHistory: async () => focused,
+          subscribe(listener) {
+            emitRun = listener;
+            return () => undefined;
+          },
+        })}
+        tabSource={tabs()}
+      />,
+    );
+
+    await screen.findByText("已完成回复");
+    // Simulate a late background metadata/title broadcast for an already-completed old conversation.
+    act(() => {
+      emitRun({ ...alreadyCompleted.run, updatedAt: Date.now() });
+    });
+
+    await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+    const drawer = await screen.findByRole("dialog", { name: "历史会话" });
+    expect(within(drawer).getByText("旧的已完成会话")).toBeInTheDocument();
+    expect(within(drawer).queryByRole("img", { name: "已完成（未读）" })).not.toBeInTheDocument();
+  });
 });

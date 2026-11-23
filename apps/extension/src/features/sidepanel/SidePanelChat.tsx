@@ -379,8 +379,18 @@ export function SidePanelChat({
   const activeConversationIdForUnread = session?.conversation.id;
   useEffect(() => {
     if (!activeConversationIdForUnread) return;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    clearConversationUnreadCompleted(activeConversationIdForUnread);
+    const clearIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      clearConversationUnreadCompleted(activeConversationIdForUnread);
+    };
+    clearIfVisible();
+    if (typeof document === "undefined") return;
+    document.addEventListener("visibilitychange", clearIfVisible);
+    window.addEventListener("focus", clearIfVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", clearIfVisible);
+      window.removeEventListener("focus", clearIfVisible);
+    };
   }, [activeConversationIdForUnread, clearConversationUnreadCompleted]);
   // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
   // streaming path used to hand it a new identity four times per second.
@@ -824,8 +834,32 @@ export function SidePanelChat({
             knownActiveConversationsRef.current.add(run.conversationId);
             clearConversationUnreadCompleted(run.conversationId);
           } else if (run.status === "completed") {
-            knownActiveConversationsRef.current.delete(run.conversationId);
-            markConversationUnreadCompleted(run.conversationId, run.id);
+            const wasKnownActive = knownActiveConversationsRef.current.delete(run.conversationId);
+            setHistory((current) => {
+              const index = current.findIndex(
+                (entry) => entry.conversation.id === run.conversationId,
+              );
+              const existing = index >= 0 ? current[index] : undefined;
+              const wasActive =
+                wasKnownActive ||
+                (existing !== undefined && isActiveBackgroundStatus(existing.run.status));
+              if (wasActive) {
+                markConversationUnreadCompleted(run.conversationId, run.id);
+              }
+              if (index < 0 || !existing) return current;
+              if (existing.run.id === run.id && existing.run.status === run.status) return current;
+              const next = [...current];
+              next[index] = {
+                ...existing,
+                run: { ...existing.run, ...run },
+                conversation: {
+                  ...existing.conversation,
+                  updatedAt: Math.max(existing.conversation.updatedAt, run.updatedAt),
+                },
+              };
+              return next;
+            });
+            return;
           }
           setHistory((current) => {
             const index = current.findIndex(
@@ -853,7 +887,13 @@ export function SidePanelChat({
           typeof document !== "undefined" &&
           document.visibilityState === "hidden"
         ) {
-          markConversationUnreadCompleted(run.conversationId, run.id);
+          const wasActive =
+            knownActiveConversationsRef.current.delete(run.conversationId) ||
+            (sessionRef.current?.run.status !== undefined &&
+              isActiveBackgroundStatus(sessionRef.current.run.status));
+          if (wasActive) {
+            markConversationUnreadCompleted(run.conversationId, run.id);
+          }
         } else if (isActiveBackgroundStatus(run.status)) {
           knownActiveConversationsRef.current.add(run.conversationId);
           clearConversationUnreadCompleted(run.conversationId);

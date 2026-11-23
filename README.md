@@ -1,12 +1,12 @@
 # Web Assist
 
-源码版本 0.95.9，以油猴 Client 0.83.0 / Server 0.23.0 为对齐基准并持续原生演进；公网分发版本以安装页为准。
+源码版本 0.95.10，以油猴 Client 0.83.0 / Server 0.23.0 为对齐基准并持续原生演进；公网分发版本以安装页为准。
 
 一个 Chrome Manifest V3 扩展（含可选的独立 Node.js Server 与 Native Companion）：保留上游油猴网页 Agent 的产品能力，用浏览器级任务、原生 Side Panel、原生权限、跨页存储、WebSocket 远控与 CDP 扩展能力。
 
 **上游与解耦说明：** 本项目派生自一个油猴脚本（userscript）时代的原型，最初与独立的服务端仓库联合开发；现已**彻底解耦**——本仓库自包含全部扩展、Server、Companion 与脚本代码，不依赖任何相邻仓库即可构建、测试和运行。历史文档中的 `../web-assist-server` 等相对路径指的正是这个已合并/退役的原型位置，仅作为历史记录保留，不再是运行或构建依赖。
 
-**当前阶段（2026-11-23，0.95.9）：** 已全面收敛至 **原生 Side Panel 唯一主对话界面 + 极简 `PageOverlayApp` 页内浮层**（移除了早期油猴妥协留下的 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`），支持纯对话无绑定模式、一键模型厂商预设、文件工作区标准 JSONL 直写/追加与跨源会话连续工作区、侧栏受保护敏感字段直填，以及基于 Per-Client WebSocket 复用通道 / SSE / 会话 RPC 的 Remote Control。基础聊天与页面操作不要求启动 Server 或 Companion。模块对齐与剩余边界见[功能清单](docs/alignment.md)，原生演进见[upgrade](upgrade.md)，最近验证见[qa](qa.md)。
+**当前阶段（2026-11-23，0.95.10）：** 已全面收敛至 **原生 Side Panel 唯一主对话界面 + 极简 `PageOverlayApp` 页内浮层**（移除了早期油猴妥协留下的 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`），支持纯对话无绑定模式、一键模型厂商预设、文件工作区标准 JSONL 直写/追加与跨源会话连续工作区、侧栏受保护敏感字段直填，以及基于 Per-Client WebSocket 复用通道 / SSE / 会话 RPC 的 Remote Control。基础聊天与页面操作不要求启动 Server 或 Companion。模块对齐与剩余边界见[功能清单](docs/alignment.md)，原生演进见[upgrade](upgrade.md)，最近验证见[qa](qa.md)。
 
 ## 本地运行
 
