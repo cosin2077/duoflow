@@ -66,6 +66,8 @@ describe("FileWorkspaceDialog", () => {
     const title = await screen.findByText("audit-note.md");
     expect(title).toHaveAttribute("title", rawPath);
     expect(screen.queryByText(rawPath)).toBeNull();
+    expect(screen.getByText(/revision 01234567/)).toBeInTheDocument();
+    expect(screen.queryByText(/revision revision/)).toBeNull();
 
     const preview = screen.getByRole("button", { name: "预览 audit-note.md" });
     await userEvent.setup().click(preview);

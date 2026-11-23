@@ -87,6 +87,7 @@ export type FileEdit = {
   replacement?: string;
   newText?: string;
   text?: string;
+  replaceAll?: boolean;
 };
 
 export type FileAction =
@@ -722,9 +723,10 @@ export class FileSystemService {
   ): Promise<{ content: string | Uint8Array | ArrayBuffer | Blob; contentType?: string }> {
     const kind = sourceRef.kind.toLocaleLowerCase();
     if (["local", "local_file", "file", "file_version"].includes(kind)) {
+      const resolvedRef = sourceRef.fileRef ?? sourceRef.ref ?? sourceRef.id;
       const version = await this.versionFor(
-        sourceRef.fileRef !== undefined
-          ? { fileRef: sourceRef.fileRef }
+        resolvedRef !== undefined
+          ? { fileRef: resolvedRef }
           : sourceRef.path !== undefined
             ? { path: sourceRef.path }
             : {},
@@ -1822,9 +1824,33 @@ export class FileSystemService {
         const replacement = edit.replacement ?? edit.newText ?? edit.text ?? "";
         if (!needle) throw fsError("edit_invalid", "edit 的 find 不能为空");
         const first = previous.indexOf(needle);
-        const second = previous.indexOf(needle, first + needle.length);
         if (first < 0) throw fsError("edit_not_found", "edit 目标不存在");
-        if (second >= 0) throw fsError("edit_ambiguous", "edit 目标不唯一");
+        if (edit.replaceAll === true) {
+          let cursor = first;
+          while (cursor >= 0) {
+            locations.push({
+              start: cursor,
+              end: cursor + needle.length,
+              replacement,
+            });
+            cursor = previous.indexOf(needle, cursor + needle.length);
+          }
+          continue;
+        }
+        const second = previous.indexOf(needle, first + needle.length);
+        if (second >= 0) {
+          let count = 2;
+          let cursor = previous.indexOf(needle, second + needle.length);
+          while (cursor >= 0 && count < 100) {
+            count += 1;
+            cursor = previous.indexOf(needle, cursor + needle.length);
+          }
+          const suffix = cursor >= 0 ? `${count}+` : String(count);
+          throw fsError(
+            "edit_ambiguous",
+            `edit 目标不唯一（匹配到 ${suffix} 处）；请提供更长上下文或设置 replaceAll: true`,
+          );
+        }
         locations.push({
           start: first,
           end: first + needle.length,
@@ -1867,7 +1893,10 @@ export class FileSystemService {
       validateFileText(inputBytes, contentType);
     } catch {
       // validateFileText 的错误细节对调用方无用：契约里只有固定的 INVALID_CONFIGURATION 语义。
-      throw fsError("file_content_invalid", "文件JSON/JSONL正文或UTF-8无效");
+      throw fsError(
+        "file_content_invalid",
+        "文件 JSON/JSONL 正文或 UTF-8 无效（JSONL 须每行一条独立 JSON 对象）",
+      );
     }
     const now = this.now();
     const versionId = this.makeId("version");

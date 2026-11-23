@@ -10,6 +10,11 @@ import {
   type WorkspaceFile,
 } from "./file-workspace-source";
 
+function revisionLabel(revision: string): string {
+  const short = revision.replace(/^revision[_-]/u, "").slice(0, 8);
+  return short ? `revision ${short}` : revision.slice(0, 8);
+}
+
 function sizeLabel(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`;
   if (bytes < 1_024 * 1_024) return `${(bytes / 1_024).toFixed(1)} KiB`;
@@ -263,8 +268,8 @@ export function FileWorkspaceDialog({
                 <div className="wa-file-workspace-meta">
                   <strong title={file.path}>{fileNameForDisplay(file.path)}</strong>
                   <small title={file.path}>
-                    {sizeLabel(file.bytes)} · {file.contentType || "文件"} · revision{" "}
-                    {file.revision.slice(0, 8)}
+                    {sizeLabel(file.bytes)} · {file.contentType || "文件"} ·{" "}
+                    {revisionLabel(file.revision)}
                   </small>
                 </div>
                 <div className="wa-file-workspace-row-actions">

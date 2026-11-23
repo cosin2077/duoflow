@@ -176,6 +176,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
               replacement: z.string().max(100_000).optional(),
               newText: z.string().max(100_000).optional(),
               text: z.string().max(100_000).optional(),
+              replaceAll: z.boolean().optional(),
             })
             .strict(),
         )
@@ -338,6 +339,7 @@ const fileSystemParameters = objectParameters(
           replacement: { type: "string", maxLength: 100_000 },
           newText: { type: "string", maxLength: 100_000 },
           text: { type: "string", maxLength: 100_000 },
+          replaceAll: { type: "boolean", description: "设为 true 时替换所有非重叠匹配项" },
         },
         additionalProperties: false,
       },
@@ -533,6 +535,37 @@ async function executeBudgetedFileRead(
   }
 }
 
+function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  const action = next.action;
+  if (action === "read") {
+    const existingRange =
+      next.range && typeof next.range === "object" && !Array.isArray(next.range)
+        ? { ...(next.range as Record<string, unknown>) }
+        : {};
+    let touchedRange = false;
+    for (const key of ["offset", "limit", "startLine", "endLine"] as const) {
+      if (next[key] !== undefined) {
+        if (existingRange[key] === undefined) existingRange[key] = next[key];
+        delete next[key];
+        touchedRange = true;
+      }
+    }
+    if (touchedRange) next.range = existingRange;
+    if (typeof next.maxChars === "number" && next.maxChars > 64_000) {
+      next.maxChars = 64_000;
+    }
+    if (typeof next.maxOutputTokens === "number" && next.maxOutputTokens > 16_000) {
+      next.maxOutputTokens = 16_000;
+    }
+  } else if (action === "list" || action === "search" || action === "workspaces") {
+    if (typeof next.limit === "number" && next.limit > 100) {
+      next.limit = 100;
+    }
+  }
+  return next;
+}
+
 export async function reconcileFileSystemCall(
   service: FileSystemService,
   call: ToolCall,
@@ -576,8 +609,10 @@ export function registerFileSystemTool(
       if (rawInput.action === "verify_research" && rawInput.workspaceId !== undefined) {
         throw domainError("INVALID_MESSAGE", "verify_research 只能核验当前会话文件");
       }
-      const localArguments = Object.fromEntries(
-        Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
+      const localArguments = normalizeFileSystemArguments(
+        Object.fromEntries(
+          Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
+        ),
       );
       const parsedInput = fileSystemInputSchema.parse({
         ...localArguments,
@@ -673,16 +708,31 @@ export function registerFileSystemTool(
         ...fileContext(context, call, explicitOperationId),
         workspaceId: selectedId,
       };
-      const result =
-        input.action === "read" && context.fileReadBudgetState
-          ? await executeBudgetedFileRead(
-              service,
-              input,
-              filesystemContext,
-              context.fileReadBudgetState,
-            )
-          : await service.execute(input, filesystemContext);
-      return { observation: JSON.stringify(result) };
+      try {
+        const result =
+          input.action === "read" && context.fileReadBudgetState
+            ? await executeBudgetedFileRead(
+                service,
+                input,
+                filesystemContext,
+                context.fileReadBudgetState,
+              )
+            : await service.execute(input, filesystemContext);
+        return { observation: JSON.stringify(result) };
+      } catch (error) {
+        if (error instanceof Error && "code" in error && typeof error.code === "string") {
+          const domainCode =
+            error.code === "file_conflict"
+              ? "REVISION_CONFLICT"
+              : error.code === "file_scope_denied" || error.code === "file_source_denied"
+                ? "PERMISSION_DENIED"
+                : error.code === "storage_quota_exceeded" || error.code === "file_too_large"
+                  ? "QUOTA_EXCEEDED"
+                  : "INVALID_MESSAGE";
+          throw domainError(domainCode, `file_system 失败（${error.code}）：${error.message}`, false);
+        }
+        throw error;
+      }
     },
     (call) => {
       const raw = call.arguments as Record<string, unknown>;

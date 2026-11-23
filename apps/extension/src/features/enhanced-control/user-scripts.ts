@@ -35,6 +35,7 @@ export interface UserScriptRequest {
   abortCode?: string;
   messaging?: boolean;
   worldId?: string;
+  rawOutput?: boolean;
 }
 
 export interface UserScriptObservation {
@@ -47,6 +48,7 @@ function runPrefix(runId: RunId): string {
 
 const RUN_SCRIPT_PREFIX = "web-assist-run_";
 const MAX_SCRIPT_RESULT_CHARS = 200_000;
+const MAX_SCRIPT_FILE_OUTPUT_CHARS = 8_000_000;
 const ABORT_CONFIRMATION_TIMEOUT_MS = 2_000;
 // eval 语义高频误用（顶层 return/await）直接给出改法，避免模型盲试重试。
 const EVAL_SEMANTICS_HINT =
@@ -126,7 +128,18 @@ function assertBoundedResult(result: string): string {
   return result;
 }
 
-function serializeResult(value: unknown): string {
+function serializeResult(value: unknown, rawOutput = false): string {
+  if (rawOutput) {
+    const raw =
+      typeof value === "string" ? value : value === undefined ? "" : (JSON.stringify(value) ?? "");
+    if (raw.length > MAX_SCRIPT_FILE_OUTPUT_CHARS) {
+      throw domainError(
+        "QUOTA_EXCEEDED",
+        `页面脚本直写文件结果超过 ${MAX_SCRIPT_FILE_OUTPUT_CHARS} 字符；请分批追加（output.mode="append"）`,
+      );
+    }
+    return raw;
+  }
   return assertBoundedResult(JSON.stringify(value) ?? "null");
 }
 
@@ -260,7 +273,7 @@ export class UserScriptExecutor {
       }
       const value =
         results.length === 1 ? results[0]?.result : results.map((result) => result.result);
-      return { observation: serializeResult(value) };
+      return { observation: serializeResult(value, request.rawOutput === true) };
     } finally {
       if (request.messaging === true && worldId !== undefined) {
         await this.api.resetWorldConfiguration?.(worldId).catch(() => undefined);

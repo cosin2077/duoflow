@@ -1088,4 +1088,66 @@ describe("FileSystemService", () => {
     expect(next.matches).toHaveLength(1);
     expect(next.matches[0]?.path).not.toBe(result.matches[0]?.path);
   });
+
+  it("支持 edit replaceAll 批量替换、明确提示多处匹配原因，并支持 sourceRef.ref 追加合并", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-edit-replace-all" };
+    const created = (await service.execute(
+      {
+        action: "write",
+        path: "merged.txt",
+        content: '{"a":1} {"a":2} {"a":3}',
+      },
+      context,
+    )) as { file: { revision: string; fileRef: string } };
+
+    await expect(
+      service.execute(
+        {
+          action: "edit",
+          path: "merged.txt",
+          edits: [{ find: "} {", replacement: "}\n{" }],
+          expectedRevision: created.file.revision,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "edit_ambiguous",
+      message: expect.stringContaining("replaceAll: true"),
+    });
+
+    const edited = (await service.execute(
+      {
+        action: "edit",
+        path: "merged.txt",
+        edits: [{ find: "} {", replacement: "}\n{", replaceAll: true }],
+        expectedRevision: created.file.revision,
+      },
+      context,
+    )) as { file: { revision: string; fileRef: string } };
+
+    const chunk = (await service.execute(
+      {
+        action: "write",
+        path: "part2.txt",
+        content: '\n{"a":4}',
+      },
+      context,
+    )) as { file: { fileRef: string } };
+
+    await service.execute(
+      {
+        action: "append",
+        path: "merged.txt",
+        expectedRevision: edited.file.revision,
+        sourceRef: { kind: "file", ref: chunk.file.fileRef },
+      },
+      context,
+    );
+
+    const finalRead = (await service.execute({ action: "read", path: "merged.txt" }, context)) as {
+      content: string;
+    };
+    expect(finalRead.content).toBe('{"a":1}\n{"a":2}\n{"a":3}\n{"a":4}');
+  });
 });

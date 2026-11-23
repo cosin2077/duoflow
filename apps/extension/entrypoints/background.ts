@@ -2079,6 +2079,7 @@ export default defineBackground(() => {
       },
     ),
     enhancedControl,
+    fileSystem,
   );
   const allBuiltInToolDefinitions = pageTools.definitions();
   const pageExtensions = new DynamicExtensionGateway();
