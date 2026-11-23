@@ -1468,7 +1468,7 @@ export const MessageList = memo(function MessageList({
           ) : null}
           <ArrowDown aria-hidden="true" size={16} />
           {newMessageCount > 0 ? (
-            <span className="wa-scroll-to-bottom-count">↓ {newMessageCount} 条新消息</span>
+            <span className="wa-scroll-to-bottom-count">{newMessageCount} 条新消息</span>
           ) : null}
         </button>
       ) : null}
