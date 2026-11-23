@@ -14,6 +14,7 @@
 | [todo](../todo.md) | 按优先级排期，引用对齐项，不重复测试日志 |
 | [upgrade](../upgrade.md) | 已有 Chrome 原生增强与明确的设计差异 |
 | [qa](../qa.md) | 最近验证的命令、结果、环境和限制 |
+| [实机全量回归（2026-11-23）](validation/live-qa-20261123.md) | 真实 Chrome + 真实 LLM 的 6 站点长任务验收、逐控件交互与缺陷清单（含[证据索引](validation/live-qa-20261123-evidence.md)） |
 | [历史验证](validation/history-20261004-08.md) | 2026-10-04至08的证据快照，不继承为当前通过 |
 | [0.78.16验证快照](validation/history-20261009-07816.md) | 前一固定基线的验证记录，0.79.3结果只维护qa |
 | [upgrade 历史 rounds](validation/history-upgrade-rounds.md) | 0.78.16—0.81.4 实现存档，不作为当前证据 |
