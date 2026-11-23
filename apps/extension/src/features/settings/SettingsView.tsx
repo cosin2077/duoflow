@@ -54,7 +54,7 @@ import {
 import { OptionsSettingsLayout } from "./OptionsSettingsLayout";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
-import { NativePermissionsView, PermissionsView } from "./PermissionsView";
+import { PermissionsView, PermissionSwitch } from "./PermissionsView";
 import { ProviderForm } from "./ProviderForm";
 import {
   availablePermissions,
@@ -990,13 +990,6 @@ export function SettingsView({
         disabled={!settingsLoaded}
         onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
       />
-      <SettingsSwitchRow
-        label={t("settings.general.attachPage")}
-        description={t("settings.general.attachPageDesc")}
-        checked={settings.agent.attachActivePageByDefault}
-        disabled={!settingsLoaded}
-        onChange={(attachActivePageByDefault) => saveChatPreference({ attachActivePageByDefault })}
-      />
     </>
   );
   const fullSettingsFocus: OptionsFocus =
@@ -1297,7 +1290,16 @@ export function SettingsView({
               title={t("settings.general.panelShortcut")}
               description={t("settings.general.panelShortcutDesc", { product: PRODUCT_NAME })}
             >
-              <kbd>{settings.shortcuts.panel}</kbd>
+              <kbd>
+                {settings.shortcuts.panel
+                  ? (settings.shortcuts.panel.includes("+")
+                      ? settings.shortcuts.panel.split("+")
+                      : ["Alt", settings.shortcuts.panel]
+                    )
+                      .map((part) => (part.toLowerCase() === "alt" ? "Alt" : part.toUpperCase()))
+                      .join(" + ")
+                  : "—"}
+              </kbd>
             </SettingsRow>
             <details className="wa-ref-general-shortcuts">
               <summary>{t("settings.general.editShortcuts")}</summary>
@@ -1508,27 +1510,24 @@ export function SettingsView({
           {surface === "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
         </div>
       </SettingsSection>
-      <NativePermissionsView
-        permissions={settings.permissions}
-        permissionAvailability={permissionAvailability}
-        agent={settings.agent}
-        onPermissionChange={savePermission}
-        onAgentChange={(agent) => {
-          const next = agent;
-          save({ ...settings, agent: next }, persistAgent(next));
-        }}
-      />
       <SettingsSection
-        title="Chrome 原生服务、数据与诊断"
+        title="Native Companion"
         groupedChildren
         heading={null}
         className="wa-settings-section"
-        aria-label="Chrome 原生服务、数据与诊断"
+        aria-label="Native Companion"
         data-settings-section="native-services"
       >
         {surface === "sidepanel" ? (
           <>
             <SettingsGroup title="Native Companion">
+              <PermissionSwitch
+                label="Native Companion"
+                description={t("settings.permissions.companionDescShort")}
+                permission={settings.permissions.companion}
+                availability={permissionAvailability.companion}
+                onChange={(enabled) => savePermission("companion", enabled)}
+              />
               <CompanionHostField
                 settings={settings.services.companion}
                 resetSignal={formResetRevision}
@@ -1545,33 +1544,38 @@ export function SettingsView({
           </>
         ) : (
           <>
-            <details className="wa-capability-advanced" data-settings-level="advanced">
-              <summary>Chrome 原生服务、数据与诊断</summary>
-              <details
-                className="wa-service-block wa-service-disclosure"
-                open={companionOpen}
-                onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
-              >
-                <summary>
-                  <span>
-                    <strong>Native Companion</strong>
-                    <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
-                  </span>
-                  <span className="wa-status-pill">
-                    {settings.permissions.companion.enabled ? "已授权" : "未授权"}
-                  </span>
-                </summary>
-                <div className="wa-service-body">
-                  <div className="wa-service-companion-grid">
-                    <CompanionHostField
-                      settings={settings.services.companion}
-                      resetSignal={formResetRevision}
-                      onSave={(companion) => saveServices({ companion })}
-                    />
-                    <CompanionView hostName={settings.services.companion.hostName} />
-                  </div>
+            <details
+              className="wa-service-block wa-service-disclosure"
+              data-settings-level="advanced"
+              open={companionOpen}
+              onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>
+                  <strong>Native Companion</strong>
+                  <small>{t("settings.permissions.companionDesc")}</small>
+                </span>
+                <span className="wa-status-pill">
+                  {settings.permissions.companion.enabled ? "已授权" : "未授权"}
+                </span>
+              </summary>
+              <div className="wa-service-body">
+                <PermissionSwitch
+                  label="Native Companion"
+                  description={t("settings.permissions.companionDesc")}
+                  permission={settings.permissions.companion}
+                  availability={permissionAvailability.companion}
+                  onChange={(enabled) => savePermission("companion", enabled)}
+                />
+                <div className="wa-service-companion-grid">
+                  <CompanionHostField
+                    settings={settings.services.companion}
+                    resetSignal={formResetRevision}
+                    onSave={(companion) => saveServices({ companion })}
+                  />
+                  <CompanionView hostName={settings.services.companion.hostName} />
                 </div>
-              </details>
+              </div>
             </details>
             {!referenceLayout && <DataSettingsView />}
           </>

@@ -453,166 +453,175 @@ export function ExtensionsView({
           ) : null}
         </div>
       ) : null}
-      <ExtensionBlock
-        ref={toolsRef}
-        id="wa-extension-tools"
-        title="Tools"
-        badge="下一次 Agent run 生效"
-      >
-        {!sidepanel ? (
-          <div className="wa-extension-block-title">
-            <strong>Tools · 具名可调用能力</strong>
-            <span className="wa-extension-count">下一次 Agent run 生效</span>
-          </div>
-        ) : null}
-        <div className="wa-extension-hint">
-          JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
-          Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
-          扩展详情开启“允许用户脚本”，并在“Agent 与安全 → Chrome
-          原生授权与通知”中启用“增强页面控制”。
-        </div>
-        <div className="wa-extension-grid">
-          <CustomToolsEditor
-            label="全局工具"
-            accessibleLabel="全局工具 JSON"
-            placeholder='[{"name":"my_global_tool","description":"全局工具说明","implementation":"async (args) => ({ ok: true })"}]'
-            value={draft.globalToolsRaw}
-            onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
-            onBlur={flush}
-          />
-          {sidepanel || siteKey ? (
-            <CustomToolsEditor
-              label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
-              accessibleLabel="本站工具 JSON"
-              placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
-              disabled={!siteKey}
-              value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
-              onChange={(value) => saveSite("siteToolsRaw", value)}
-              onBlur={flush}
-            />
+      {sidepanel || activeSection === "tools" ? (
+        <ExtensionBlock
+          ref={toolsRef}
+          id="wa-extension-tools"
+          title="Tools"
+          badge="下一次 Agent run 生效"
+        >
+          {!sidepanel ? (
+            <div className="wa-extension-block-title">
+              <strong>Tools · 具名可调用能力</strong>
+              <span className="wa-extension-count">下一次 Agent run 生效</span>
+            </div>
           ) : null}
-        </div>
-      </ExtensionBlock>
-      <ExtensionBlock
-        ref={skillsRef}
-        id="wa-extension-skills"
-        title="Skills · 流程指南"
-        badge="草稿与发布"
-        note="组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
-      >
-        <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
-      </ExtensionBlock>
-      <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
-        {!sidepanel ? (
-          <div className="wa-extension-block-title">
-            <strong>System Prompt · 用户指令</strong>
-            <span className="wa-extension-count">全局与站点叠加</span>
+          <div className="wa-extension-hint">
+            JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
+            Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
+            扩展详情开启“允许用户脚本”，并在“Agent 与安全 → 工具权限矩阵”中启用“启用 run_js 工具”。
           </div>
-        ) : null}
-        {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
-          <div className="wa-hint" role="note">
-            历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
-            。编辑本站指令将迁移为全局与本站叠加。
-          </div>
-        ) : null}
-        <div className="wa-extension-grid">
-          <label className="wa-extension-field">
-            <span>全局用户指令</span>
-            <textarea
-              className="wa-input-f wa-textarea"
-              aria-label="全局用户指令"
-              value={draft.systemPrompt}
-              placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
-              spellCheck={false}
-              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
+          <div className="wa-extension-grid">
+            <CustomToolsEditor
+              label="全局工具"
+              accessibleLabel="全局工具 JSON"
+              placeholder='[{"name":"my_global_tool","description":"全局工具说明","implementation":"async (args) => ({ ok: true })"}]'
+              value={draft.globalToolsRaw}
+              onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
               onBlur={flush}
             />
-          </label>
-          {sidepanel || siteKey ? (
+            {sidepanel || siteKey ? (
+              <CustomToolsEditor
+                label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
+                accessibleLabel="本站工具 JSON"
+                placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
+                disabled={!siteKey}
+                value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
+                onChange={(value) => saveSite("siteToolsRaw", value)}
+                onBlur={flush}
+              />
+            ) : null}
+          </div>
+        </ExtensionBlock>
+      ) : null}
+      {sidepanel || activeSection === "skills" ? (
+        <ExtensionBlock
+          ref={skillsRef}
+          id="wa-extension-skills"
+          title="Skills · 流程指南"
+          badge="草稿与发布"
+          note="组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
+        >
+          <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
+        </ExtensionBlock>
+      ) : null}
+      {sidepanel || activeSection === "prompt" ? (
+        <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
+          {!sidepanel ? (
+            <div className="wa-extension-block-title">
+              <strong>System Prompt · 用户指令</strong>
+              <span className="wa-extension-count">全局与站点叠加</span>
+            </div>
+          ) : null}
+          {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
+            <div className="wa-hint" role="note">
+              历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
+              。编辑本站指令将迁移为全局与本站叠加。
+            </div>
+          ) : null}
+          <div className="wa-extension-grid">
             <label className="wa-extension-field">
-              <span>站点配置 · {siteLabel}</span>
+              <span>全局用户指令</span>
               <textarea
                 className="wa-input-f wa-textarea"
-                disabled={!siteKey}
-                value={
-                  siteKey
-                    ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
-                        .filter((value) => value !== undefined && value !== "")
-                        .join("\n\n")
-                    : ""
-                }
-                placeholder="例如：本站回答必须引用页面内数据…"
+                aria-label="全局用户指令"
+                value={draft.systemPrompt}
+                placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
                 spellCheck={false}
-                onChange={(event) => updateSitePrompt(event.currentTarget.value)}
+                onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
                 onBlur={flush}
               />
             </label>
+            {sidepanel || siteKey ? (
+              <label className="wa-extension-field">
+                <span>站点配置 · {siteLabel}</span>
+                <textarea
+                  className="wa-input-f wa-textarea"
+                  disabled={!siteKey}
+                  value={
+                    siteKey
+                      ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
+                          .filter((value) => value !== undefined && value !== "")
+                          .join("\n\n")
+                      : ""
+                  }
+                  placeholder="例如：本站回答必须引用页面内数据…"
+                  spellCheck={false}
+                  onChange={(event) => updateSitePrompt(event.currentTarget.value)}
+                  onBlur={flush}
+                />
+              </label>
+            ) : null}
+          </div>
+        </ExtensionBlock>
+      ) : null}
+      {sidepanel || activeSection === "scripts" ? (
+        <div
+          ref={scriptsRef}
+          id="wa-extension-scripts"
+          className={sidepanel ? "wa-set-hook-section" : "wa-extension-block"}
+        >
+          <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
+          {!sidepanel ? (
+            <div className="wa-info-band" role="note">
+              <WebAssistIcon name="messageSquare" aria-hidden="true" />
+              <span>
+                生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+                根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+              </span>
+            </div>
           ) : null}
         </div>
-      </ExtensionBlock>
-      <div
-        ref={scriptsRef}
-        id="wa-extension-scripts"
-        className={sidepanel ? "wa-set-hook-section" : "wa-extension-block"}
-      >
-        <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
-        {!sidepanel ? (
-          <div className="wa-info-band" role="note">
-            <WebAssistIcon name="messageSquare" aria-hidden="true" />
-            <span>
-              生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
-              根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
-            </span>
-          </div>
-        ) : null}
-      </div>
-      <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
-        <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
-        {!sidepanel ? (
-          <div className="wa-extension-block-title">
-            <strong>手动补充长期记忆</strong>
-            <span className="wa-extension-count">静态偏好文本</span>
-          </div>
-        ) : null}
-        <div className="wa-extension-grid">
-          <label className="wa-extension-field">
-            <span>长期记忆 · 全局</span>
-            <textarea
-              className="wa-input-f wa-textarea wa-memory-textarea"
-              aria-label="全局长期记忆"
-              value={draft.globalMemory}
-              placeholder={"- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"}
-              spellCheck={false}
-              onChange={(event) => setDraft({ ...draft, globalMemory: event.currentTarget.value })}
-              onBlur={flush}
-            />
-          </label>
-          {sidepanel || siteKey ? (
+      ) : null}
+      {sidepanel || activeSection === "memory" ? (
+        <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
+          <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
+          {!sidepanel ? (
+            <div className="wa-extension-block-title">
+              <strong>手动补充长期记忆</strong>
+              <span className="wa-extension-count">静态偏好文本</span>
+            </div>
+          ) : null}
+          <div className="wa-extension-grid">
             <label className="wa-extension-field">
-              <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
+              <span>长期记忆 · 全局</span>
               <textarea
                 className="wa-input-f wa-textarea wa-memory-textarea"
-                aria-label="本站长期记忆"
-                disabled={!siteKey}
-                value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
-                placeholder="- 本站操作流程：定位回复区域后插入…"
+                aria-label="全局长期记忆"
+                value={draft.globalMemory}
+                placeholder={"- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"}
                 spellCheck={false}
-                onChange={(event) => {
-                  if (memorySiteKey)
-                    setDraft({
-                      ...draft,
-                      siteMemory: {
-                        ...draft.siteMemory,
-                        [memorySiteKey]: event.currentTarget.value,
-                      },
-                    });
-                }}
+                onChange={(event) => setDraft({ ...draft, globalMemory: event.currentTarget.value })}
                 onBlur={flush}
               />
             </label>
-          ) : null}
-        </div>
-      </ExtensionBlock>
+            {sidepanel || siteKey ? (
+              <label className="wa-extension-field">
+                <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
+                <textarea
+                  className="wa-input-f wa-textarea wa-memory-textarea"
+                  aria-label="本站长期记忆"
+                  disabled={!siteKey}
+                  value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
+                  placeholder="- 本站操作流程：定位回复区域后插入…"
+                  spellCheck={false}
+                  onChange={(event) => {
+                    if (memorySiteKey)
+                      setDraft({
+                        ...draft,
+                        siteMemory: {
+                          ...draft.siteMemory,
+                          [memorySiteKey]: event.currentTarget.value,
+                        },
+                      });
+                  }}
+                  onBlur={flush}
+                />
+              </label>
+            ) : null}
+          </div>
+        </ExtensionBlock>
+      ) : null}
     </SettingsSection>
   );
 }
