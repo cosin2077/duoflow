@@ -953,9 +953,19 @@
   }
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-popover {
+  inset: 0 !important;
   top: 0 !important;
   display: flex;
   flex-direction: column;
+  background: var(--wa-paper, #ffffff) !important;
+  opacity: 1 !important;
+  z-index: 40 !important;
+  isolation: isolate;
+}
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-message-scroll-wrap,
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-composer-shell {
+  visibility: hidden;
+  pointer-events: none;
 }
 /* The drawer is a child of the header. Hide the header chrome without hiding the drawer. */
 .wa-chat-shell.is-sidepanel:has(.wa-conversation-popover)
@@ -1017,6 +1027,18 @@
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-tools {
   padding: var(--wa-xs) var(--wa-md) 0;
+}
+.wa-chat-shell.is-sidepanel .wa-slash-menu [role="option"] {
+  white-space: normal;
+  align-items: flex-start;
+}
+.wa-chat-shell.is-sidepanel .wa-slash-menu [role="option"] span,
+.wa-chat-shell.is-sidepanel .wa-slash-menu [role="option"] small {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-search {
   height: 36px;

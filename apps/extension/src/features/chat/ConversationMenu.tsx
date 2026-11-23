@@ -551,7 +551,10 @@ export const ConversationMenu = memo(function ConversationMenu({
     }
   };
   const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled || task.monitor);
-  const historyTitle = triggerLabel === "打开历史会话" ? "历史会话" : "工作台";
+  const historyTitle =
+    triggerLabel === "打开历史会话" || triggerLabel === t("chat.openHistory")
+      ? t("history.title")
+      : t("history.workspace");
 
   const closeAndRestoreFocus = () => {
     setOpen(false);
@@ -660,8 +663,8 @@ export const ConversationMenu = memo(function ConversationMenu({
             <button
               type="button"
               className="is-close"
-              aria-label={`关闭${historyTitle}`}
-              data-tip="关闭"
+              aria-label={t("history.closeTitle", { title: historyTitle })}
+              data-tip={t("common.close")}
               onClick={closeAndRestoreFocus}
             >
               <X aria-hidden="true" size={15} />
@@ -671,7 +674,7 @@ export const ConversationMenu = memo(function ConversationMenu({
             <div
               className="wa-library-tabs"
               role="tablist"
-              aria-label="工作台视图"
+              aria-label={t("history.viewsAria")}
               onKeyDown={(event) => {
                 const tabs = [
                   ...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),

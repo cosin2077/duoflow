@@ -1534,6 +1534,17 @@ export function SidePanelChat({
   const taskPage = lockedUnboundTask
     ? undefined
     : (startingTarget ?? (isTargetLocked(session) ? tab : undefined));
+  const completedTaskHost = (() => {
+    if (lockedUnboundTask || taskPage || !session || session.messages.length === 0) return undefined;
+    if (!session.run.target?.url || !browsedTab?.url) return undefined;
+    try {
+      const sessionHost = new URL(session.run.target.url).hostname;
+      const browsedHost = new URL(browsedTab.url).hostname;
+      return sessionHost && browsedHost && sessionHost !== browsedHost ? sessionHost : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const hasLockedTask = Boolean(taskPage || lockedUnboundTask);
   const isTaskSpinning =
     hasLockedTask &&
@@ -1631,6 +1642,29 @@ export function SidePanelChat({
   };
 
   const skillRpc = useMemo(() => createChromeRpcClient(), []);
+
+  // Reconcile long-running active sessions periodically so dropped stream events never leave the UI stuck in Running.
+  const activeRunId =
+    session &&
+    ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(session.run.status)
+      ? session.run.id
+      : undefined;
+  useEffect(() => {
+    if (!activeRunId || !source) return;
+    const timer = window.setInterval(() => {
+      void source
+        .get(activeRunId)
+        .then((fresh) => {
+          if (!fresh || fresh.run.id !== activeRunId) return;
+          setSession((current) => {
+            if (!current || current.run.id !== fresh.run.id) return current;
+            return isOlderSnapshot(current, fresh) ? current : fresh;
+          });
+        })
+        .catch(() => undefined);
+    }, 8_000);
+    return () => window.clearInterval(timer);
+  }, [activeRunId, source]);
 
   const triggerSkillSynthesis = useCallback(
     (synthesisPrompt: string) => {
@@ -1770,6 +1804,16 @@ export function SidePanelChat({
         targetChip={
           <>
             <div className="wa-target-chips-row">
+              {completedTaskHost ? (
+                <span
+                  className="wa-target-chip is-task-pill"
+                  title={session?.run.target?.url}
+                  data-testid="completed-task-origin-chip"
+                >
+                  <span className="wa-target-chip-prefix">{t("chat.taskPage")}</span>
+                  <span className="wa-target-chip-label">{completedTaskHost}</span>
+                </span>
+              ) : null}
               <button
                 type="button"
                 className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}
