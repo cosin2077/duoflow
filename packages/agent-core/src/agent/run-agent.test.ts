@@ -1578,19 +1578,8 @@ describe("runAgent", () => {
       },
     ]);
     const toolMessage = projectedMessages?.[1];
-    const parsedContent = parsePromptEnvelopeXml(String(toolMessage?.content));
-    const parsedResult = parsePromptEnvelopeXml(String(toolMessage?.toolResult?.result));
-    expect(parsedContent).toMatchObject({
-      tag: "untrusted_data",
-      kind: "data",
-      attrs: {
-        source: "page",
-        trust: "untrusted",
-        tool: "page_snapshot",
-      },
-      payload: '{"title":"Fixture"}',
-    });
-    expect(parsedResult).toEqual(parsedContent);
+    expect(toolMessage?.content).toBe('{"title":"Fixture"}');
+    expect(toolMessage?.toolResult?.result).toBe('{"title":"Fixture"}');
     expect(checkpoints.find(({ type }) => type === "tool-result")).toMatchObject({
       message: { content: '{"title":"Fixture"}' },
     });
@@ -1638,8 +1627,8 @@ describe("runAgent", () => {
     });
 
     const toolMessage = provider.requests[1]?.messages.at(-1);
-    const envelope = parsePromptEnvelopeXml(String(toolMessage?.content));
-    const projected = JSON.parse(envelope?.payload ?? "") as Record<string, unknown>;
+    const rawProjected = String(toolMessage?.content ?? "");
+    const projected = JSON.parse(rawProjected) as Record<string, unknown>;
     // 模型投影预览预算 6 KiB / 1500 tokens：2 KiB 落盘预览现在完整保留。
     expect(projected).toMatchObject({
       ok: true,
@@ -1652,9 +1641,9 @@ describe("runAgent", () => {
       preview,
       previewTruncated: false,
     });
-    expect(envelope?.payload).not.toContain("full file body");
-    expect(envelope?.payload).not.toContain("data:image/png");
-    expect(envelope?.payload).not.toContain("privateBody");
+    expect(rawProjected).not.toContain("full file body");
+    expect(rawProjected).not.toContain("data:image/png");
+    expect(rawProjected).not.toContain("privateBody");
     expect(checkpoints.find(({ type }) => type === "tool-result")).toMatchObject({
       message: { content: observation },
     });

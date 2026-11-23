@@ -4,7 +4,7 @@ import {
   type ToolOutputTrust,
 } from "@web-assist/contracts";
 
-import { stringifyUntrustedEnvelope } from "./prompt-envelope";
+import { sanitizeSystemReminderTags } from "./prompt-envelope";
 
 export * from "./prompt-envelope";
 
@@ -260,18 +260,14 @@ function projectAssetResult(value: Record<string, unknown>): Record<string, unkn
 }
 
 export function projectToolOutput({
-  tool,
   trust,
   observation,
   observedTrust,
 }: ToolOutputProjection): string {
   const projectedObservation = projectToolObservation(observation);
   const effective = weakerToolOutputTrust(trust, observedTrust);
-  if (effective === "trusted-status") {
-    if (isTrustedStatusObservation(projectedObservation)) return projectedObservation;
-    // A trusted-status tool that produced free-form text is downgraded rather than
-    // trusted: only a small structured status may enter the prompt unwrapped.
-    return stringifyUntrustedEnvelope("generated-data", projectedObservation, { tool });
+  if (effective === "trusted-status" && isTrustedStatusObservation(projectedObservation)) {
+    return projectedObservation;
   }
-  return stringifyUntrustedEnvelope(effective, projectedObservation, { tool });
+  return sanitizeSystemReminderTags(projectedObservation);
 }

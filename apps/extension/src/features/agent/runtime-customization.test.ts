@@ -127,7 +127,7 @@ describe("Agent runtime customization", () => {
     );
 
     expect(runtime.systemPrompt).toContain("通用浏览器 Agent");
-    expect(runtime.systemPrompt).toContain("消息协议（XML 标签边界）");
+    expect(runtime.systemPrompt).toContain("系统级提醒与消息协议（XML 标签边界）");
     expect(runtime.systemPrompt).toContain('trust="user"');
     expect(runtime.systemPrompt).toContain("manage_tools 管理可调用JS能力");
     expect(runtime.systemPrompt).toContain("memorize 默认使用 site");

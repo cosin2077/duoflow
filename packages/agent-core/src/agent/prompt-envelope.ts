@@ -102,6 +102,14 @@ function unescapeXmlAttr(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
+export function sanitizeSystemReminderTags(value: string): string {
+  return value
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
+    .replace(/<\/(system-reminder)\b([^>]*)>/giu, "&lt;/$1$2&gt;")
+    .replace(/<(system-reminder)(\s[^>]*)?>/giu, "&lt;$1$2&gt;");
+}
+
 function sanitizeEnvelopeBody(body: string): string {
   let sanitized = body.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
   for (const tag of BOUNDARY_TAGS_TO_NEUTRALIZE) {
@@ -165,7 +173,7 @@ export function stringifyPromptEnvelope<Payload>(
   });
   const body = sanitizeEnvelopeBody(serializeEnvelopePayload(payload));
   const inner = `<${tag} ${attrs}>\n${body}\n</${tag}>`;
-  if (kind === "control") {
+  if (kind === "control" || kind === "context") {
     return `<system-reminder>\n${inner}\n</system-reminder>`;
   }
   return inner;

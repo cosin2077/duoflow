@@ -1314,7 +1314,8 @@ describe("translation and reading aid card", () => {
       expect.any(AbortSignal),
     );
     const toolResult = requests[1]?.messages.at(-1)?.toolResult?.result;
-    expect(parsePromptEnvelopeXml(String(toolResult))?.attrs.trust).toBe("untrusted");
+    expect(String(toolResult)).not.toContain("<untrusted_data");
+    expect(String(toolResult)).not.toContain("<system-reminder>");
   });
 
   it("returns structured reading aid fields and keeps only safe unique source URLs", async () => {
