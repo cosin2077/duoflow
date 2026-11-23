@@ -249,7 +249,7 @@
   margin: 0 10px 9px 32px;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-provider > .wa-form-grid {
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 14px;
 }
@@ -407,7 +407,13 @@
   .wa-ref-provider
   .wa-form-grid
   > .wa-field
-  :is(> .wa-field-label, > .wa-set-field-head > .wa-field-label) {
+  > .wa-field-label,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-form-grid
+  > .wa-field
+  > .wa-set-field-head
+  > .wa-field-label {
   display: flex;
   align-items: center;
   gap: 6px;
