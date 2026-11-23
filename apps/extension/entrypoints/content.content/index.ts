@@ -142,12 +142,31 @@ export default defineContentScript({
     });
     let shellCheckQueued = false;
     let shellUnavailableReported = false;
+    let reattachWindowStart = 0;
+    let reattachAttemptsInWindow = 0;
+    const MAX_REATTACH_PER_WINDOW = 5;
+    const REATTACH_WINDOW_MS = 1_000;
     const ensurePageShellConnected = () => {
       shellCheckQueued = false;
       if (disposed || pageUiStateFor(document).snapshot() || ui.shadowHost.isConnected) {
         if (ui.shadowHost.isConnected) shellUnavailableReported = false;
         return;
       }
+      const now = Date.now();
+      if (now - reattachWindowStart > REATTACH_WINDOW_MS) {
+        reattachWindowStart = now;
+        reattachAttemptsInWindow = 0;
+      }
+      if (reattachAttemptsInWindow >= MAX_REATTACH_PER_WINDOW) {
+        if (!shellUnavailableReported) {
+          console.warn(
+            "[web-assist] Page shell reattachment paused after repeated host removals (stage: content-shell-watchdog)",
+          );
+          shellUnavailableReported = true;
+        }
+        return;
+      }
+      reattachAttemptsInWindow += 1;
       const anchor = pageShellReattachTarget(document);
       const action = pageShellWatchdogAction(shellMountState, {
         hostConnected: ui.shadowHost.isConnected,

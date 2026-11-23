@@ -417,9 +417,12 @@ function assertArchiveRestoreQuota(
 
 function encodeBase64(value: Uint8Array): string {
   if (typeof btoa === "function") {
-    let binary = "";
-    for (const byte of value) binary += String.fromCharCode(byte);
-    return btoa(binary);
+    const CHUNK_SIZE = 0x8000;
+    const chunks: string[] = [];
+    for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
+      chunks.push(String.fromCharCode(...value.subarray(offset, offset + CHUNK_SIZE)));
+    }
+    return btoa(chunks.join(""));
   }
   const buffer = (
     globalThis as unknown as {

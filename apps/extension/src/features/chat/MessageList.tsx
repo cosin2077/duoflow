@@ -279,6 +279,8 @@ function MessageContentParagraph({ children }: { children?: ReactNode }) {
   return <p className="wa-message-content">{children}</p>;
 }
 
+const ASSISTANT_MARKDOWN_COMPONENTS = { p: MessageContentParagraph };
+
 /** Streaming UI re-renders are throttled to this cadence; idle messages parse once. */
 const STREAM_CONTENT_SYNC_INTERVAL_MS = 250;
 
@@ -430,7 +432,7 @@ const CollapsibleAssistantContent = memo(
                   : undefined
           }
         >
-          <SafeMarkdown components={{ p: MessageContentParagraph }}>
+          <SafeMarkdown components={ASSISTANT_MARKDOWN_COMPONENTS}>
             {streaming ? displayedContent : message.content}
           </SafeMarkdown>
         </div>

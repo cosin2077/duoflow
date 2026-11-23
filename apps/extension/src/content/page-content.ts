@@ -129,8 +129,15 @@ function selectorHint(element: Element): string {
   return parts.join(" > ") || element.tagName.toLowerCase();
 }
 
-function isExcluded(element: Element): boolean {
+function isExcluded(element: Element, cache?: WeakMap<Element, boolean>): boolean {
+  const visited: Element[] = [];
   for (let current: Element | null = element; current; current = current.parentElement) {
+    const cached = cache?.get(current);
+    if (cached !== undefined) {
+      for (const node of visited) cache?.set(node, cached);
+      return cached;
+    }
+    visited.push(current);
     if (
       SKIP_TAGS.has(current.tagName) ||
       (current instanceof HTMLElement && current.hidden) ||
@@ -139,15 +146,20 @@ function isExcluded(element: Element): boolean {
       current.hasAttribute("data-web-assist-root") ||
       current.hasAttribute("data-web-assist-modification") ||
       current.getAttribute("contenteditable") === "true"
-    )
+    ) {
+      for (const node of visited) cache?.set(node, true);
       return true;
+    }
     const style = current.ownerDocument.defaultView?.getComputedStyle(current);
     if (
       style &&
       (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
-    )
+    ) {
+      for (const node of visited) cache?.set(node, true);
       return true;
+    }
   }
+  for (const node of visited) cache?.set(node, false);
   return false;
 }
 
@@ -767,6 +779,7 @@ export class PageContentService {
 
   private buildBlocks(root: Element, segment: PageContentSegment, range?: Range): Block[] {
     const groups = new Map<Element, Array<{ node: Text; text: string }>>();
+    const excludedCache = new WeakMap<Element, boolean>();
     const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let nodeCount = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -775,7 +788,7 @@ export class PageContentService {
         throw contentError("resource_limit", "页面文本节点超过索引上限");
       const textNode = node as Text;
       const parent = textNode.parentElement;
-      if (!parent || isExcluded(parent) || !textNode.nodeValue?.trim()) continue;
+      if (!parent || !textNode.nodeValue?.trim() || isExcluded(parent, excludedCache)) continue;
       let text = textNode.nodeValue ?? "";
       if (range) {
         if (!range.intersectsNode(textNode)) continue;

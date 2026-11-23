@@ -396,6 +396,60 @@ export class ConversationRepository {
     );
   }
 
+  /**
+   * O(1) single-message upsert for high-frequency streaming checkpoints: avoids loading,
+   * re-parsing, and diffing the entire conversation transcript every 120ms.
+   */
+  async upsertStreamingMessage(
+    conversationId: ConversationId,
+    messageInput: unknown,
+    updatedAt: number,
+    options: { lease?: ConversationLeaseAuthority } = {},
+  ): Promise<Conversation> {
+    const message = CanonicalMessageSchema.parse(messageInput);
+    if (message.conversationId !== conversationId) {
+      throw new Error("Streaming message does not match its conversation");
+    }
+    let persistedConversation: Conversation | undefined;
+    await this.database.transaction(
+      "rw",
+      [
+        this.database.conversations,
+        this.database.messages,
+        ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
+      ],
+      async () => {
+        const storedConversation = await this.database.conversations.get(conversationId);
+        if (!storedConversation) {
+          throw domainError("INTERNAL", "Run conversation is missing");
+        }
+        const currentConversation = ConversationSchema.parse(storedConversation);
+        if (options.lease !== undefined) {
+          const leaseRow = await this.database.conversationLeases.get(conversationId);
+          if (
+            leaseRow?.owner !== options.lease.owner ||
+            leaseRow.token !== options.lease.token ||
+            leaseRow.expiresAt <= this.now()
+          ) {
+            throw new Error("Conversation lease authority is stale");
+          }
+        }
+        const messageIds = currentConversation.messageIds.includes(message.id)
+          ? currentConversation.messageIds
+          : [...currentConversation.messageIds, message.id];
+        persistedConversation = ConversationSchema.parse({
+          ...currentConversation,
+          messageIds,
+          updatedAt,
+          revision: currentConversation.revision + 1,
+        });
+        await this.database.messages.put(message);
+        await this.database.conversations.put(persistedConversation);
+      },
+    );
+    return persistedConversation!;
+  }
+
   async setMessageCollapsed(messageId: CanonicalMessage["id"], collapsed: boolean): Promise<void> {
     await this.database.transaction("rw", this.database.messages, async () => {
       const stored = await this.database.messages.get(messageId);

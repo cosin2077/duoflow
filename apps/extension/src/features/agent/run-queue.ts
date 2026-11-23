@@ -286,9 +286,7 @@ export class RunQueueRepository {
   }
 
   async finishClaimForRun(runId: RunId, succeeded: boolean): Promise<void> {
-    const claims = await this.database.queueClaims
-      .filter((claim) => claim.ownerRunId === runId)
-      .toArray();
+    const claims = await this.database.queueClaims.where("ownerRunId").equals(runId).toArray();
     for (const claim of claims) {
       if (succeeded) {
         await this.completeClaim(claim.conversationId, claim.instructionId, claim.claimId);

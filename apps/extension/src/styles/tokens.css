@@ -2051,10 +2051,10 @@
 }
 @keyframes wa-stop-ring {
   from {
-    stroke-dashoffset: 0;
+    transform: rotate(0deg);
   }
   to {
-    stroke-dashoffset: -62.832;
+    transform: rotate(360deg);
   }
 }
 .wa-composer-stop:hover:not(:disabled) {

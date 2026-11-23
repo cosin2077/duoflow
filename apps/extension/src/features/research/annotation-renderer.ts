@@ -1729,7 +1729,12 @@ export class PageAnnotationRenderer {
       if (result.status === "rendered") this.renderedIds.add(result.id);
       if (result.status === "unresolved") this.unresolvedIds.add(result.id);
     }
-    this.observePageMutations(root);
+    if (records.length === 0) {
+      this.observer?.disconnect();
+      this.observer = undefined;
+    } else {
+      this.observePageMutations(root);
+    }
     return results;
   }
 

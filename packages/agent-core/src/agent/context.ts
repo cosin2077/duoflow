@@ -35,8 +35,20 @@ export {
  * selection and the hard input limit must agree, otherwise one can believe there is
  * budget left while the other has already crossed the limit.
  */
+function isCjkCodeUnit(code: number): boolean {
+  return (
+    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0xac00 && code <= 0xd7af) ||
+    (code >= 0xff00 && code <= 0xffef)
+  );
+}
+
 export function estimateTextTokens(value: string): number {
-  const cjk = value.match(/[\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/gu)?.length ?? 0;
+  let cjk = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (isCjkCodeUnit(value.charCodeAt(i))) cjk += 1;
+  }
   return Math.ceil((value.length - cjk) / 4 + cjk);
 }
 
@@ -110,27 +122,48 @@ export function findRecentHistorySplit(
   budget: number,
 ): number {
   if (messages.length < 2) return 0;
-  const tail = (start: number) => {
-    const result = messages.slice(start);
-    if (result[0]?.role !== "assistant") return result;
-    const anchor = messages.slice(0, start).findLast((message) => message.role === "user");
-    return anchor ? [anchor, ...result] : result;
-  };
-  const estimate = (value: readonly CanonicalMessage[]) =>
-    estimateModelRequestTokens({
-      messages: [...value],
-      tools: [],
-    });
-  if (estimate(messages) <= budget) return 0;
+  const emptyToolsTokens = estimateTextTokens("[]");
+  const costs = messages.map((message) => {
+    const toolCalls = message.toolCalls?.length ? JSON.stringify(message.toolCalls) : "";
+    return (
+      estimateModelContentTokens(message.content) +
+      estimateTextTokens(message.reasoning ?? "") +
+      estimateTextTokens(toolCalls)
+    );
+  });
+  let total = emptyToolsTokens;
+  for (const cost of costs) total += cost;
+  if (total <= budget) return 0;
+
+  // Precompute nearest preceding user message index for O(1) anchor lookup.
+  const precedingUserIndex = new Int32Array(messages.length);
+  let lastUser = -1;
+  for (let i = 0; i < messages.length; i += 1) {
+    precedingUserIndex[i] = lastUser;
+    if (messages[i]?.role === "user") lastUser = i;
+  }
+
   let best = -1;
+  let suffixTokens = emptyToolsTokens;
   for (let index = messages.length - 1; index >= 1; index--) {
-    if (!["user", "assistant"].includes(messages[index]?.role ?? "")) continue;
-    if (estimate(tail(index)) <= budget) best = index;
-    else if (best !== -1) break;
+    suffixTokens += costs[index] ?? 0;
+    const role = messages[index]?.role;
+    if (role !== "user" && role !== "assistant") continue;
+    let candidateTokens = suffixTokens;
+    if (role === "assistant") {
+      const anchor = precedingUserIndex[index] ?? -1;
+      if (anchor >= 0) candidateTokens += costs[anchor] ?? 0;
+    }
+    if (candidateTokens <= budget) {
+      best = index;
+    } else if (best !== -1 || suffixTokens > budget) {
+      break;
+    }
   }
   if (best !== -1) return best;
   for (let index = messages.length - 1; index >= 1; index--) {
-    if (["user", "assistant"].includes(messages[index]?.role ?? "")) return index;
+    const role = messages[index]?.role;
+    if (role === "user" || role === "assistant") return index;
   }
   return 0;
 }

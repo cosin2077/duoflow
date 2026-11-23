@@ -142,25 +142,41 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEYS.has(key.replace(/[_-]/gu, "").toLowerCase());
 }
 
+function utf8CodePointSize(codePoint: number): number {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
+}
+
 function utf8Size(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
+  let bytes = 0;
+  for (let i = 0; i < value.length; ) {
+    const cp = value.codePointAt(i)!;
+    bytes += utf8CodePointSize(cp);
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return bytes;
 }
 
 function splitUtf8(value: string, limit: number): string[] {
+  if (value.length === 0) return [""];
   const output: string[] = [];
-  let chunk = "";
+  let start = 0;
   let bytes = 0;
-  for (const point of value) {
-    const size = utf8Size(point);
-    if (chunk && bytes + size > limit) {
-      output.push(chunk);
-      chunk = "";
+  for (let i = 0; i < value.length; ) {
+    const cp = value.codePointAt(i)!;
+    const step = cp > 0xffff ? 2 : 1;
+    const size = utf8CodePointSize(cp);
+    if (i > start && bytes + size > limit) {
+      output.push(value.slice(start, i));
+      start = i;
       bytes = 0;
     }
-    chunk += point;
     bytes += size;
+    i += step;
   }
-  if (chunk || output.length === 0) output.push(chunk);
+  output.push(value.slice(start));
   return output;
 }
 

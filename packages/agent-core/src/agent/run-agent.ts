@@ -845,14 +845,17 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     const checkpointProgress = async (
       progress: Pick<CollectedRound, "content" | "reasoning" | "calls">,
     ) => {
+      const now = Date.now();
+      if (
+        lastStreamCheckpointAt > 0 &&
+        now - lastStreamCheckpointAt < STREAM_CHECKPOINT_INTERVAL_MS
+      ) {
+        return;
+      }
       if (!progress.content.trim() && !progress.reasoning.trim() && progress.calls.length === 0) {
         return;
       }
       emittedProgress = true;
-      const now = Date.now();
-      if (now - lastStreamCheckpointAt < STREAM_CHECKPOINT_INTERVAL_MS) {
-        return;
-      }
       lastStreamCheckpointAt = now;
       await options.checkpoint({
         type: "assistant-stream",

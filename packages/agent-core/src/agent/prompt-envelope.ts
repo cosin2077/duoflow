@@ -102,23 +102,22 @@ function unescapeXmlAttr(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
+const SYSTEM_REMINDER_TAG_PATTERN = /<(\/?)(system-reminder)(?=[\s>/])([^>\n]{0,256})>/giu;
+const BOUNDARY_TAG_PATTERN =
+  /<(\/?)(system-reminder|system|wa_control|wa_context|wa_data|untrusted_data|agent_status|page_context)(?=[\s>/])([^>\n]{0,256})>/giu;
+
 export function sanitizeSystemReminderTags(value: string): string {
   return value
     .replaceAll("\u2028", "\\u2028")
     .replaceAll("\u2029", "\\u2029")
-    .replace(/<\/(system-reminder)\b([^>]*)>/giu, "&lt;/$1$2&gt;")
-    .replace(/<(system-reminder)(\s[^>]*)?>/giu, "&lt;$1$2&gt;");
+    .replace(SYSTEM_REMINDER_TAG_PATTERN, "&lt;$1$2$3&gt;");
 }
 
 function sanitizeEnvelopeBody(body: string): string {
-  let sanitized = body.replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
-  for (const tag of BOUNDARY_TAGS_TO_NEUTRALIZE) {
-    const closePattern = new RegExp(`</(${tag})\\b([^>]*)>`, "giu");
-    sanitized = sanitized.replace(closePattern, "&lt;/$1$2&gt;");
-    const openPattern = new RegExp(`<(${tag})(\\s[^>]*)?>`, "giu");
-    sanitized = sanitized.replace(openPattern, "&lt;$1$2&gt;");
-  }
-  return sanitized;
+  return body
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
+    .replace(BOUNDARY_TAG_PATTERN, "&lt;$1$2$3&gt;");
 }
 
 function serializeEnvelopePayload(payload: unknown): string {

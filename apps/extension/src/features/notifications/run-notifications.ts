@@ -161,7 +161,11 @@ export class RunNotificationService {
     if (previous && previous.revision === run.revision && eventType === undefined) {
       return;
     }
+    const statusUnchanged = previous !== undefined && previous.status === run.status;
     this.runs.set(run.id, run);
+    if (statusUnchanged && eventType !== "runtime_recovered") {
+      return;
+    }
     try {
       await this.refreshBadge();
     } catch (error) {
@@ -169,7 +173,7 @@ export class RunNotificationService {
       else this.runs.delete(run.id);
       throw error;
     }
-    if (!previous || (previous.status === run.status && eventType === undefined)) return;
+    if (!previous || (statusUnchanged && eventType === undefined)) return;
     // The run state and the badge are already committed: a desktop notification that cannot be
     // created is a missing nicety, never a reason to roll the run back or to fail the caller.
     await this.notifySnapshot(run, previous.status, eventType);

@@ -1996,9 +1996,10 @@ export class AgentWorkflow {
         "rw",
         [database.conversations, database.runs, database.conversationLeases],
         async () => {
-          const related = (await database.runs.toArray()).filter(
-            (run) => run.conversationId === initial.conversation.id,
-          );
+          const related = await database.runs
+            .where("conversationId")
+            .equals(initial.conversation.id)
+            .toArray();
           if (
             related.some(
               (run) =>
@@ -2984,7 +2985,8 @@ export class AgentWorkflow {
     const aggregate = await this.conversations.get(conversationId);
     if (!aggregate) throw domainError("NOT_FOUND", "当前会话不存在");
     const runs = await this.options.database.runs
-      .filter((run) => run.conversationId === conversationId)
+      .where("conversationId")
+      .equals(conversationId)
       .toArray();
     const latestRun = runs.sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const profile = ProviderProfileSchema.parse({
@@ -4716,6 +4718,20 @@ export class AgentWorkflow {
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
+        if (storedMessage.status === "streaming") {
+          conversation = await this.conversations.upsertStreamingMessage(
+            initial.conversation.id,
+            storedMessage,
+            this.now(),
+            { lease: authority },
+          );
+          const existingIndex = messages.findIndex(({ id }) => id === storedMessage.id);
+          const nextMessages = [...messages];
+          if (existingIndex === -1) nextMessages.push(storedMessage);
+          else nextMessages[existingIndex] = storedMessage;
+          setMessages(nextMessages);
+          return;
+        }
         const current = await this.conversations.get(initial.conversation.id);
         if (!current) throw domainError("INTERNAL", "Run conversation is missing");
         const existingIndex = current.messages.findIndex(({ id }) => id === storedMessage.id);

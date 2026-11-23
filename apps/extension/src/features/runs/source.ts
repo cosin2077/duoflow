@@ -10,7 +10,7 @@ export interface BrowserRunSource {
 
 export function mergeRunSnapshot(runs: readonly AgentRun[], snapshot: AgentRun): AgentRun[] {
   const current = runs.find((run) => run.id === snapshot.id);
-  if (current && current.revision >= snapshot.revision) return [...runs];
+  if (current && current.revision >= snapshot.revision) return runs as AgentRun[];
   return [...runs.filter((run) => run.id !== snapshot.id), snapshot].sort(
     (left, right) => right.updatedAt - left.updatedAt,
   );

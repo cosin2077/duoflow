@@ -103,7 +103,15 @@ export function UserInputCard({
   >(undefined);
   valuesRef.current = values;
   useEffect(() => {
-    if (original.id === latest.current.id && original.revision < latest.current.revision) return;
+    if (
+      original.id === latest.current.id &&
+      (original.revision < latest.current.revision ||
+        (original.revision === latest.current.revision &&
+          original.status === latest.current.status &&
+          original.resumedRunId === latest.current.resumedRunId))
+    ) {
+      return;
+    }
     latest.current = original;
     setRequest(original);
     if (original.kind === "card" && !locallyChanged.current) setValues(defaultValues(original));

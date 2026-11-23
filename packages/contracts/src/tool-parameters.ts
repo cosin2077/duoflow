@@ -313,12 +313,14 @@ export function validateToolArguments(
       if (schema.uniqueItems && new Set(value.map(identity)).size !== value.length)
         argumentError(path, "数组元素必须唯一");
     } else if (typeof value === "string") {
-      const length = [...value].length;
-      if (
-        (typeof schema.minLength === "number" && length < schema.minLength) ||
-        (typeof schema.maxLength === "number" && length > schema.maxLength)
-      )
-        argumentError(path, "长度超限");
+      if (typeof schema.minLength === "number" || typeof schema.maxLength === "number") {
+        const length = [...value].length;
+        if (
+          (typeof schema.minLength === "number" && length < schema.minLength) ||
+          (typeof schema.maxLength === "number" && length > schema.maxLength)
+        )
+          argumentError(path, "长度超限");
+      }
       if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value))
         argumentError(path, "不符合pattern");
     } else if (typeof value === "number") {

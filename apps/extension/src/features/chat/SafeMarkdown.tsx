@@ -3,6 +3,7 @@ import {
   Children,
   type ComponentProps,
   isValidElement,
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -212,7 +213,9 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
   );
 }
 
-export function SafeMarkdown({
+const REMARK_PLUGINS = [remarkGfm];
+
+export const SafeMarkdown = memo(function SafeMarkdown({
   children,
   components,
 }: {
@@ -254,20 +257,24 @@ export function SafeMarkdown({
     },
     [uiRoot],
   );
+  const mergedComponents = useMemo<Components>(
+    () => ({
+      a: MarkdownLink,
+      ...components,
+      img: safeImage,
+      th: MarkdownTableHeader,
+      td: MarkdownTableCell,
+      pre: MarkdownCodeBlock,
+      table: MarkdownTable,
+    }),
+    [components, safeImage],
+  );
 
   return (
     <>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: MarkdownLink,
-          ...components,
-          img: safeImage,
-          th: MarkdownTableHeader,
-          td: MarkdownTableCell,
-          pre: MarkdownCodeBlock,
-          table: MarkdownTable,
-        }}
+        remarkPlugins={REMARK_PLUGINS}
+        components={mergedComponents}
         urlTransform={safeMarkdownUrlTransform}
       >
         {markdown}
@@ -277,4 +284,4 @@ export function SafeMarkdown({
       ) : null}
     </>
   );
-}
+});

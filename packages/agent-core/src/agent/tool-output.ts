@@ -80,28 +80,45 @@ const TOOL_RESULT_SEMANTIC_KEYS = new Set([
   "storageError",
   "resultRef",
 ]);
-const CJK_CHARACTER = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3000-\u303f\uff00-\uffef]/;
+function utf8CodePointBytes(codePoint: number): number {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
+}
+
+function isPreviewCjkCodePoint(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
+    (codePoint >= 0x3040 && codePoint <= 0x30ff) ||
+    (codePoint >= 0xac00 && codePoint <= 0xd7af) ||
+    (codePoint >= 0x3000 && codePoint <= 0x303f) ||
+    (codePoint >= 0xff00 && codePoint <= 0xffef)
+  );
+}
 
 function boundedFilePreview(value: unknown): string {
   const source = String(value ?? "");
-  const encoder = new TextEncoder();
-  let preview = "";
   let bytes = 0;
   let utf16Length = 0;
   let cjkCharacters = 0;
-  for (const character of source) {
-    const characterBytes = encoder.encode(character).byteLength;
-    const nextLength = utf16Length + character.length;
-    const nextCjkCharacters = cjkCharacters + Number(CJK_CHARACTER.test(character));
+  let endIndex = 0;
+  while (endIndex < source.length) {
+    const codePoint = source.codePointAt(endIndex)!;
+    const step = codePoint > 0xffff ? 2 : 1;
+    const characterBytes = utf8CodePointBytes(codePoint);
+    const nextLength = utf16Length + step;
+    const nextCjkCharacters = cjkCharacters + (isPreviewCjkCodePoint(codePoint) ? 1 : 0);
     const tokens = Math.ceil((nextLength - nextCjkCharacters) / 4 + nextCjkCharacters);
-    if (bytes + characterBytes > FILE_RESULT_PREVIEW_BYTES || tokens > FILE_RESULT_PREVIEW_TOKENS)
+    if (bytes + characterBytes > FILE_RESULT_PREVIEW_BYTES || tokens > FILE_RESULT_PREVIEW_TOKENS) {
       break;
-    preview += character;
+    }
     bytes += characterBytes;
     utf16Length = nextLength;
     cjkCharacters = nextCjkCharacters;
+    endIndex += step;
   }
-  return preview;
+  return endIndex === source.length ? source : source.slice(0, endIndex);
 }
 
 function projectFileToolResultForApi(value: Record<string, unknown>): Record<string, unknown> {
@@ -186,16 +203,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function truncateUtf8(value: string, maxBytes: number): string {
   if (maxBytes <= 0) return "";
-  const encoder = new TextEncoder();
-  let output = "";
   let bytes = 0;
-  for (const character of value) {
-    const characterBytes = encoder.encode(character).byteLength;
+  let endIndex = 0;
+  while (endIndex < value.length) {
+    const codePoint = value.codePointAt(endIndex)!;
+    const step = codePoint > 0xffff ? 2 : 1;
+    const characterBytes = utf8CodePointBytes(codePoint);
     if (bytes + characterBytes > maxBytes) break;
-    output += character;
     bytes += characterBytes;
+    endIndex += step;
   }
-  return output;
+  return endIndex === value.length ? value : value.slice(0, endIndex);
 }
 
 const MAX_RAW_OBSERVATION_CHARS = 205_000;

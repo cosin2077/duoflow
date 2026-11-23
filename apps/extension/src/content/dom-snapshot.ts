@@ -73,25 +73,44 @@ function implicitRole(element: Element): string {
   return "interactive";
 }
 
-function isHidden(element: Element): boolean {
+function isAncestorHidden(element: Element, cache?: WeakMap<Element, boolean>): boolean {
+  const visited: Element[] = [];
   for (let current: Element | null = element; current; ) {
-    const style = current.ownerDocument.defaultView?.getComputedStyle(current);
+    const cached = cache?.get(current);
+    if (cached !== undefined) {
+      for (const node of visited) cache?.set(node, cached);
+      return cached;
+    }
+    visited.push(current);
     if (
       current.hasAttribute("data-web-assist-root") ||
       current.hasAttribute("data-web-assist-owned") ||
       current.hasAttribute("hidden") ||
       current.getAttribute("aria-hidden") === "true" ||
-      current.hasAttribute("inert") ||
+      current.hasAttribute("inert")
+    ) {
+      for (const node of visited) cache?.set(node, true);
+      return true;
+    }
+    const style = current.ownerDocument.defaultView?.getComputedStyle(current);
+    if (
       style?.display === "none" ||
       style?.visibility === "hidden" ||
       style?.visibility === "collapse" ||
       style?.opacity === "0"
     ) {
+      for (const node of visited) cache?.set(node, true);
       return true;
     }
     const root = current.getRootNode();
     current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
+  for (const node of visited) cache?.set(node, false);
+  return false;
+}
+
+function isHidden(element: Element, ancestorCache?: WeakMap<Element, boolean>): boolean {
+  if (isAncestorHidden(element, ancestorCache)) return true;
   if (element.getClientRects().length > 0) {
     const bounds = element.getBoundingClientRect();
     if (bounds.width < 2 && bounds.height < 2) return true;
@@ -155,6 +174,7 @@ function collectBoundedElements(document: Document): { elements: Element[]; trun
   const elements: Element[] = [];
   let scanned = 0;
   let truncated = false;
+  const ancestorHiddenCache = new WeakMap<Element, boolean>();
 
   const visit = (root: Document | ShadowRoot, shadowDepth = 0): void => {
     const ownerDocument: Document =
@@ -171,7 +191,7 @@ function collectBoundedElements(document: Document): { elements: Element[]; trun
         return;
       }
       const element = current as Element;
-      if (element.matches(ACTIONABLE_SELECTOR) && !isHidden(element)) {
+      if (element.matches(ACTIONABLE_SELECTOR) && !isHidden(element, ancestorHiddenCache)) {
         if (elements.length === MAX_PAGE_SNAPSHOT_NODES) {
           truncated = true;
           return;
