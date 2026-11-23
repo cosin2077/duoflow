@@ -4,6 +4,7 @@ import {
   type ModelMessage,
   type ModelProvider,
   type ModelRequest,
+  stringifyUntrustedEnvelope,
 } from "@web-assist/agent-core";
 import type { PageTarget, ProviderProfile } from "@web-assist/contracts";
 import {
@@ -437,10 +438,7 @@ function matchesSchema(value: unknown, schema: ModelOutputSchema): boolean {
 }
 
 function untrustedPrompt(source: unknown): string {
-  return JSON.stringify({
-    __wa_message: { version: 1, kind: "data", source: "model-process-input", trust: "untrusted" },
-    payload: source,
-  });
+  return stringifyUntrustedEnvelope("model-process-input", source);
 }
 
 async function readStream(

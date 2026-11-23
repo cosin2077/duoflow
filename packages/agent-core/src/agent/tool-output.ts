@@ -198,7 +198,7 @@ function truncateUtf8(value: string, maxBytes: number): string {
   return output;
 }
 
-const MAX_RAW_OBSERVATION_CHARS = 120_000;
+const MAX_RAW_OBSERVATION_CHARS = 205_000;
 
 function boundRawObservation(observation: string): string {
   if (observation.length <= MAX_RAW_OBSERVATION_CHARS) return observation;
