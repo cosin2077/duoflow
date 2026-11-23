@@ -51,6 +51,8 @@ export interface ToolExecutionContext {
   toolAction?: string;
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
+  /** 会话创建时的固定归属 origin，用于跨源导航时保持同一会话文件工作区不断链。 */
+  workspaceOrigin?: string;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
   source?: "user" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   /** Approved, host-owned FileSystem data from a lifecycle hook; never supplied by the model. */

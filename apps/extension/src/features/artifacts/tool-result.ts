@@ -374,7 +374,7 @@ async function externalizeOrdinaryToolResult(
   const runId = String(context.parentRunId ?? "").trim();
   let origin = "";
   try {
-    const url = new URL(context.site);
+    const url = new URL(context.workspaceOrigin ?? context.site);
     if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password)
       origin = url.origin;
   } catch {

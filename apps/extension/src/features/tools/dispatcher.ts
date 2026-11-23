@@ -126,6 +126,7 @@ const RESEARCH_READ_TOOLS = new Set([
   "llm_process",
   "manage_memory",
   "file_system",
+  "verify_research",
   "wait",
 ]);
 const RESEARCH_FILE_READ_ACTIONS = new Set([
