@@ -182,7 +182,23 @@ export function inputElement(element: Element, value: string): void {
           })
         : value;
     setter.call(element, written);
-    if (element instanceof HTMLInputElement && written !== value && element.value !== written) {
+    const constrainedTypes = new Set([
+      "time",
+      "date",
+      "datetime-local",
+      "month",
+      "week",
+      "number",
+      "range",
+      "color",
+    ]);
+    const rejectedByBrowser =
+      element instanceof HTMLInputElement &&
+      ((written !== value && element.value !== written) ||
+        (constrainedTypes.has(element.type.toLowerCase()) &&
+          written.trim() !== "" &&
+          element.value !== written));
+    if (rejectedByBrowser) {
       throw new PageControlError(
         "NOT_FOUND",
         `The ${element.type} field rejected "${value}". Use ${constrainedInputHint(element.type, {

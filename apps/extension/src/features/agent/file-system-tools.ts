@@ -101,6 +101,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("search"),
       path: z.string().max(1_024).optional(),
+      fileRef: z.string().min(1).max(4_096).optional(),
       query: z.string().min(1).max(8_192),
       limit: z.number().int().min(1).max(100).optional(),
       cursor: z.string().max(65_536).optional(),

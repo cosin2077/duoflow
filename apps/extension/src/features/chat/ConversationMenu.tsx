@@ -558,6 +558,7 @@ export const ConversationMenu = memo(function ConversationMenu({
 
   const closeAndRestoreFocus = () => {
     setOpen(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
   };
 
   return (
@@ -846,7 +847,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                       <span className="wa-history-empty-icon">
                         <Clock3 aria-hidden="true" size={24} />
                       </span>
-                      <strong>还没有保存的会话</strong>
+                      <strong>{t("history.empty")}</strong>
                     </>
                   ) : conversationSearchPending ? (
                     "正在搜索会话正文…"

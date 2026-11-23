@@ -156,9 +156,9 @@ export default defineContentScript({
       if (action === "skip") return;
       if (action === "wait") {
         if (!shellUnavailableReported) {
-          console.warn("[web-assist] Page shell is temporarily unavailable", {
-            stage: "content-shell-watchdog",
-          });
+          console.warn(
+            "[web-assist] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
+          );
         }
         shellUnavailableReported = true;
         return;
@@ -169,11 +169,12 @@ export default defineContentScript({
         if (action === "mount") ui.mount();
         else anchor.append(ui.shadowHost);
         isolatePageShellHost(ui.shadowHost);
-      } catch {
+      } catch (error) {
         if (!shellUnavailableReported) {
-          console.warn("[web-assist] Page shell reattachment failed", {
-            stage: "content-shell-watchdog",
-          });
+          const detail = error instanceof Error ? error.message : String(error);
+          console.warn(
+            `[web-assist] Page shell reattachment failed (stage: content-shell-watchdog): ${detail}`,
+          );
         }
         shellUnavailableReported = true;
         return;
@@ -182,16 +183,14 @@ export default defineContentScript({
       }
       if (!ui.shadowHost.isConnected) {
         if (!shellUnavailableReported) {
-          console.warn("[web-assist] Page shell is temporarily unavailable", {
-            stage: "content-shell-watchdog",
-          });
+          console.warn(
+            "[web-assist] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
+          );
         }
         shellUnavailableReported = true;
         return;
       }
-      console.warn("[web-assist] Page shell reattached", {
-        stage: "content-shell-watchdog",
-      });
+      console.warn("[web-assist] Page shell reattached (stage: content-shell-watchdog)");
       shellUnavailableReported = false;
     };
     const shellObserver = new MutationObserver(() => {

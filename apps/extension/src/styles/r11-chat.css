@@ -1646,6 +1646,7 @@
 .wa-root :is(button, summary, input, textarea, select, [tabindex]):focus-visible,
 .wa-settings-view :is(button, summary, input, textarea, select, [tabindex]):focus-visible {
   outline: none;
+  box-shadow: 0 0 0 2px var(--wa-accent, #6366f1);
 }
 
 .wa-compact-starters {
