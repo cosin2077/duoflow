@@ -371,11 +371,12 @@
   /* The permission trigger is a labelled pill in both states; the toolbar only reflows. */
   height: 34px;
   min-height: 34px;
-  padding: 0 var(--wa-sm);
-  gap: var(--wa-xs);
-  color: var(--wa-ink-soft);
+  padding: 0 10px;
+  gap: 5px;
+  color: #42536e;
   font-size: var(--wa-font-xs);
-  font-weight: 400;
+  font-weight: 500;
+  line-height: 1;
 }
 /* Keep the permission trigger in the toolbar flow while a run is active. Flipping the wrapper to
    `block` changed which rule set matched the button, so the pill lost its surface and shrank. */
@@ -938,9 +939,9 @@
   max-height: var(--wa-2xl);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-  gap: var(--wa-xs) var(--wa-sm);
+  gap: 6px;
 }
-@media (max-width: 380px) {
+@media (max-width: 460px) {
   .wa-chat-shell.is-sidepanel .wa-composer-page-context {
     flex: none;
     width: 34px;
@@ -949,6 +950,23 @@
     justify-content: center;
   }
   .wa-chat-shell.is-sidepanel .wa-composer-page-context > span {
+    display: none;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn,
+  .wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control .wa-more-button {
+    padding: 0 9px;
+    gap: 5px;
+  }
+}
+@media (max-width: 380px) {
+  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn {
+    flex: none;
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn > span {
     display: none;
   }
 }
@@ -1670,19 +1688,33 @@
     0 0 0 2px rgb(81 119 204 / 0.08);
 }
 .wa-chat-shell .wa-composer .wa-composer-toolbar {
-  gap: var(--wa-sm);
+  gap: 6px;
 }
-/* One pill surface for the composer's secondary controls, in idle and while a run is active.
-   Scoping this to `:not(.is-active)` made every attachment and permission pill lose its surface
-   the moment a run started, which read as a different control set rather than the same one. */
+/* One unified surface for all secondary composer controls, in idle and while a run is active. */
 .wa-chat-shell .wa-composer-card .wa-attach-button,
 .wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button,
-.wa-chat-shell .wa-composer-page-context {
+.wa-chat-shell .wa-composer-page-context,
+.wa-chat-shell .wa-composer-teach-btn {
+  height: 34px;
   min-height: 34px;
   border: 1px solid #dce4ef;
   border-radius: 9px;
   background: #f8fafd;
   color: #42536e;
+}
+.wa-chat-shell .wa-composer-card .wa-attach-button:hover:not(:disabled),
+.wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:hover:not(:disabled),
+.wa-chat-shell .wa-composer-page-context:hover:not(:disabled),
+.wa-chat-shell .wa-composer-teach-btn:hover:not(:disabled) {
+  border-color: #c5d3e6;
+  background: #eff4fb;
+  color: #1f2d45;
+}
+.wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:disabled,
+.wa-chat-shell .wa-composer-page-context:disabled,
+.wa-chat-shell .wa-composer-teach-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
 }
 .wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
   border-color: #dce4ef !important;
@@ -1698,10 +1730,12 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--wa-space-6);
-  padding: 0 var(--wa-space-10);
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
   font-size: var(--wa-font-xs);
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
 }
 .wa-chat-shell .wa-composer-page-context > svg {
@@ -1784,10 +1818,19 @@
   }
   .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button,
   .wa-chat-shell .wa-composer .wa-composer-card .wa-permission-control .wa-more-button,
-  .wa-chat-shell .wa-composer-page-context {
+  .wa-chat-shell .wa-composer-page-context,
+  .wa-chat-shell .wa-composer-teach-btn {
     border-color: var(--wa-line);
     background: var(--wa-paper-muted);
     color: var(--wa-ink-soft);
+  }
+  .wa-chat-shell .wa-composer-card .wa-attach-button:hover:not(:disabled),
+  .wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:hover:not(:disabled),
+  .wa-chat-shell .wa-composer-page-context:hover:not(:disabled),
+  .wa-chat-shell .wa-composer-teach-btn:hover:not(:disabled) {
+    border-color: var(--wa-line-strong, var(--wa-line));
+    background: var(--wa-fill);
+    color: var(--wa-ink);
   }
   .wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
     border-color: var(--wa-line) !important;

@@ -283,26 +283,45 @@
   background: rgba(239, 68, 68, 0.1);
 }
 
-/* Composer explicit Teach button */
+/* Composer explicit Teach button — inherits shared composer secondary pill geometry */
 .wa-composer-teach-btn {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 28px;
+  height: 34px;
+  min-height: 34px;
   padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--wa-border, #e2e8f0);
-  background: var(--wa-surface, #ffffff);
-  color: var(--wa-text, #0f172a);
-  font-size: 12px;
+  border-radius: 9px;
+  border: 1px solid #dce4ef;
+  background: #f8fafd;
+  color: #42536e;
+  font-size: var(--wa-font-xs, 12px);
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    opacity 0.14s ease;
+}
+
+.wa-composer-teach-btn > svg {
+  flex: none;
 }
 
 .wa-composer-teach-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--wa-accent, #6366f1) 45%, var(--wa-border, #e2e8f0));
-  color: var(--wa-accent, #4f46e5);
+  border-color: #c5d3e6;
+  background: #eff4fb;
+  color: #1f2d45;
+}
+
+.wa-composer-teach-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
 }
 
 .wa-composer-teach-btn.is-recording {

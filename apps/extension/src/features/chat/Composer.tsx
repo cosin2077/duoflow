@@ -1010,6 +1010,7 @@ function ComposerSession({
               ref={contextTrigger}
               type="button"
               className="wa-composer-page-context"
+              title={t("composer.linkOtherPages")}
               aria-label={t("composer.linkOtherPages")}
               aria-description={active ? t("composer.linkOtherPagesDisabledDesc") : undefined}
               aria-haspopup="listbox"
@@ -1025,6 +1026,7 @@ function ComposerSession({
             <button
               type="button"
               className={`wa-composer-teach-btn${teachingActive ? " is-recording" : ""}`}
+              title={t("teach.buttonAria")}
               aria-label={t("teach.buttonAria")}
               aria-pressed={teachingActive}
               disabled={active || disabled || compacting}
