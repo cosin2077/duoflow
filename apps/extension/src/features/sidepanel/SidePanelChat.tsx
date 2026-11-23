@@ -1570,6 +1570,60 @@ export function SidePanelChat({
   const liveBrowsedLabel =
     liveBrowsedExtensionPage ?? (browsedTab ? pageLabel(browsedTab, t) : t("chat.currentPage"));
 
+  const crossSiteNewChatVisible = (() => {
+    if (hasLockedTask || !browsedTab?.url || !session?.run.target?.url) return false;
+    if (session.messages.length === 0) return false;
+    try {
+      const browsedHost = new URL(browsedTab.url).hostname;
+      const sessionHost = new URL(session.run.target.url).hostname;
+      return Boolean(browsedHost && sessionHost && browsedHost !== sessionHost);
+    } catch {
+      return false;
+    }
+  })();
+
+  const startNewConversation = () => {
+    if (editorStatus.current.busy) return;
+    const target = browsedTabRef.current;
+    const version = ++currentReadVersion.current;
+    setChangingTask(true);
+    void preserveCurrentDraft()
+      .then(async () => {
+        if (version !== currentReadVersion.current) return;
+        const bound = tabRef.current;
+        if (!sameTab(target, browsedTabRef.current)) {
+          setPageNotice("当前页面已切换，请重新新建会话。");
+          return;
+        }
+        let created: AgentSessionSnapshot | undefined;
+        if (target?.url && !unavailablePageHint(target.url)) {
+          const targetSource =
+            target.id === bound?.id
+              ? source
+              : (agentSource ?? createChromeAgentSource(target.id));
+          try {
+            created = await targetSource?.create(undefined, { reuseEmpty: true });
+          } catch (cause) {
+            throw new DraftTaskCreationError(cause);
+          }
+        }
+        if (version !== currentReadVersion.current) return;
+        if (!sameTab(target, bound)) switchTarget(target);
+        rememberRun(created?.run.id, target?.id, created?.conversation.id);
+        openedHistory.current = undefined;
+        sessionRef.current = created;
+        setSession(created);
+        setContextReferences([]);
+        setPendingApproval(undefined);
+        setDraftConversationId(created?.conversation.id ?? newConversationId());
+        if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
+      })
+      .catch((cause: unknown) =>
+        setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")),
+      )
+      .finally(() => setChangingTask(false));
+  };
+
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       {loadError !== undefined ? (
@@ -1676,6 +1730,16 @@ export function SidePanelChat({
                   ) : null}
                 </button>
               ) : null}
+              {crossSiteNewChatVisible ? (
+                <button
+                  type="button"
+                  className="wa-target-chip"
+                  disabled={editorStatus.current.busy}
+                  onClick={startNewConversation}
+                >
+                  <span className="wa-target-label">+ {t("chat.newConversation")}</span>
+                </button>
+              ) : null}
             </div>
             {pageNotice ? (
               <InlineNotice notice={pageNotice} onDismiss={dismissPageNotice} role="alert" />
@@ -1743,47 +1807,7 @@ export function SidePanelChat({
             )
             .finally(() => setChangingTask(false));
         }}
-        onNewConversation={() => {
-          if (editorStatus.current.busy) return;
-          const target = browsedTabRef.current;
-          const version = ++currentReadVersion.current;
-          setChangingTask(true);
-          void preserveCurrentDraft()
-            .then(async () => {
-              if (version !== currentReadVersion.current) return;
-              const bound = tabRef.current;
-              if (!sameTab(target, browsedTabRef.current)) {
-                setPageNotice("当前页面已切换，请重新新建会话。");
-                return;
-              }
-              let created: AgentSessionSnapshot | undefined;
-              if (target?.url && !unavailablePageHint(target.url)) {
-                const targetSource =
-                  target.id === bound?.id
-                    ? source
-                    : (agentSource ?? createChromeAgentSource(target.id));
-                try {
-                  created = await targetSource?.create(undefined, { reuseEmpty: true });
-                } catch (cause) {
-                  throw new DraftTaskCreationError(cause);
-                }
-              }
-              if (version !== currentReadVersion.current) return;
-              if (!sameTab(target, bound)) switchTarget(target);
-              rememberRun(created?.run.id, target?.id, created?.conversation.id);
-              openedHistory.current = undefined;
-              sessionRef.current = created;
-              setSession(created);
-              setContextReferences([]);
-              setPendingApproval(undefined);
-              setDraftConversationId(created?.conversation.id ?? newConversationId());
-              if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
-            })
-            .catch((cause: unknown) =>
-              setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")),
-            )
-            .finally(() => setChangingTask(false));
-        }}
+        onNewConversation={startNewConversation}
         onRenameConversation={(runId, value) =>
           run(async () => {
             if (!historySource) return;

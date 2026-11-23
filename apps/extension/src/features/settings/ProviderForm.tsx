@@ -904,28 +904,102 @@ export function ProviderForm({
       </SettingsField>
     </>
   );
+  const currentBaseUrl = watch("baseUrl");
+  const providerPresets = [
+    {
+      id: "openai",
+      label: "OpenAI",
+      kind: "openai-compatible" as const,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4.1-mini",
+    },
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      kind: "anthropic" as const,
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-sonnet-4-20250514",
+    },
+    {
+      id: "gemini",
+      label: "Gemini",
+      kind: "gemini" as const,
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+    },
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      kind: "openai-compatible" as const,
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    },
+    {
+      id: "openrouter",
+      label: "OpenRouter",
+      kind: "openai-compatible" as const,
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-4.1-mini",
+    },
+    {
+      id: "ollama",
+      label: "Ollama",
+      kind: "openai-compatible" as const,
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen2.5:14b",
+    },
+  ] as const;
+  const applyProviderPreset = (preset: (typeof providerPresets)[number]) => {
+    setValue("kind", preset.kind, { shouldDirty: true, shouldValidate: true });
+    setValue("baseUrl", preset.baseUrl, { shouldDirty: true, shouldValidate: true });
+    setValue("model", preset.model, { shouldDirty: true, shouldValidate: true });
+    scheduleAutoSave();
+  };
   const referenceProtocols = (
-    <fieldset className="wa-ref-protocols" aria-label={t("settings.provider.protocolAria")}>
-      {(
-        [
-          ["anthropic", "Anthropic", "Messages API"],
-          ["openai-compatible", t("settings.protocol.openaiCompatible"), "Chat Completions API"],
-          ["gemini", "Gemini", "Generate Content API"],
-        ] as const
-      ).map(([value, label, description]) => (
-        <label key={value}>
-          <input
-            type="radio"
-            className="wa-sr-only"
-            data-provider-field="true"
-            value={value}
-            {...register("kind")}
-          />
-          <strong>{label}</strong>
-          {!sidepanel && <small>{description}</small>}
-        </label>
-      ))}
-    </fieldset>
+    <>
+      <div className="wa-provider-presets" role="group" aria-label="Quick provider presets">
+        <span className="wa-provider-presets-label">
+          {t("settings.provider.heading").includes("推理") ? "快速预设" : "Presets"}
+        </span>
+        {providerPresets.map((preset) => {
+          const active =
+            currentBaseUrl.trim().replace(/\/+$/u, "").toLowerCase() ===
+            preset.baseUrl.toLowerCase();
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={`wa-provider-preset-btn${active ? " is-active" : ""}`}
+              aria-pressed={active}
+              onClick={() => applyProviderPreset(preset)}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+      <fieldset className="wa-ref-protocols" aria-label={t("settings.provider.protocolAria")}>
+        {(
+          [
+            ["anthropic", "Anthropic", "Messages API"],
+            ["openai-compatible", t("settings.protocol.openaiCompatible"), "Chat Completions API"],
+            ["gemini", "Gemini", "Generate Content API"],
+          ] as const
+        ).map(([value, label, description]) => (
+          <label key={value}>
+            <input
+              type="radio"
+              className="wa-sr-only"
+              data-provider-field="true"
+              value={value}
+              {...register("kind")}
+            />
+            <strong>{label}</strong>
+            {!sidepanel && <small>{description}</small>}
+          </label>
+        ))}
+      </fieldset>
+    </>
   );
   const quickConnectionPassed =
     sidepanel && testStatus?.kind === "success" && testStatus.latencyMs !== undefined;

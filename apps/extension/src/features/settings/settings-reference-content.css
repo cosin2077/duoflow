@@ -79,6 +79,44 @@
 .wa-settings-view[data-settings-reference] .wa-ref-protocols strong {
   word-break: keep-all;
 }
+.wa-provider-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-6);
+  margin: var(--wa-sm) 0 var(--wa-xs);
+}
+.wa-provider-presets-label {
+  color: var(--wa-ref-content-muted);
+  font-size: var(--wa-font-xs);
+  margin-right: var(--wa-xs);
+}
+.wa-provider-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--wa-space-10);
+  border: 1px solid var(--wa-ref-content-line);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-ref-content-card);
+  color: var(--wa-ref-content-ink);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+.wa-provider-preset-btn:hover {
+  border-color: var(--wa-ref-content-accent);
+  color: var(--wa-ref-content-accent);
+}
+.wa-provider-preset-btn.is-active {
+  border-color: var(--wa-ref-content-accent);
+  background: var(--wa-accent-soft);
+  color: var(--wa-ref-content-accent);
+}
 .wa-settings-view[data-settings-reference] .wa-ref-output {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

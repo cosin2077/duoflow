@@ -10,7 +10,7 @@ import {
   type UiLocalePreference,
 } from "@web-assist/contracts";
 import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@web-assist/i18n";
-import { Cpu, Settings2, Shield, Terminal } from "lucide-react";
+import { Cpu, Plug, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
@@ -154,6 +154,8 @@ const referenceCategoryBySection: Record<string, string> = {
   trajectory: "services",
   reflections: "services",
   runtime: "services",
+  services: "integrations",
+  "native-services": "integrations",
 };
 
 const referenceAdvancedSections = new Set([
@@ -169,12 +171,16 @@ const referenceAdvancedSections = new Set([
   "trajectory",
   "reflections",
   "runtime",
-  "services",
-  "native-services",
 ]);
 
 function referenceCategory(category: string | undefined, surface: "sidepanel" | "options") {
-  if (category === "model" || category === "agent" || category === "extensions") return category;
+  if (
+    category === "model" ||
+    category === "agent" ||
+    category === "extensions" ||
+    category === "integrations"
+  )
+    return category;
   if (category !== undefined) return "services";
   return surface === "sidepanel" ? "model" : "agent";
 }
@@ -280,7 +286,7 @@ export function SettingsView({
   const { siteKey, siteOrigin } = initialSiteContext ?? loadedSiteContext ?? {};
   const [companionOpen, setCompanionOpen] = useState(false);
   const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
-  const openAdvancedOnEntry = surface === "options" && desktopOptionsLayout;
+  const openAdvancedOnEntry = false;
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
   const [activeCategory, setActiveCategory] = useState(
@@ -804,7 +810,7 @@ export function SettingsView({
   };
   const saveProviderProfile = (nextProfile: ProviderProfile, options?: { clearApiKey?: boolean }) =>
     commitProvider(nextProfile, siteOverride, options);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const saveStatusFullText = hasInvalidSettings
     ? t("settings.save.invalid")
     : error || saveState === "error"
@@ -898,17 +904,29 @@ export function SettingsView({
     });
     save({ ...settingsRef.current, agent }, persistAgent(agent), true);
   };
+  const isZh = locale.toLowerCase().startsWith("zh");
   const localizedCategories = [
     { key: "agent", label: t("settings.cat.agent"), icon: <Shield size={16} /> },
     { key: "model", label: t("settings.cat.model"), icon: <Cpu size={16} /> },
     { key: "extensions", label: t("settings.cat.extensions"), icon: <Terminal size={16} /> },
     { key: "services", label: t("settings.cat.services"), icon: <Settings2 size={16} /> },
+    {
+      key: "integrations",
+      label: isZh ? "服务与集成" : "Integrations",
+      icon: <Plug size={16} />,
+    },
   ];
   const localizedHeadings: Record<string, readonly [string, string]> = {
     agent: [t("settings.head.agentTitle"), t("settings.head.agentDesc")],
     model: [t("settings.head.modelTitle"), t("settings.head.modelDesc")],
     extensions: [t("settings.head.extensionsTitle"), t("settings.head.extensionsDesc")],
     services: [t("settings.head.servicesTitle"), t("settings.head.servicesDesc")],
+    integrations: isZh
+      ? ["服务与外部集成", "连接本地服务、Google Drive 云备份、共享资料与 Native Companion。"]
+      : [
+          "Services & Integrations",
+          "Connect local server, Google Drive backup, shared store, and Native Companion.",
+        ],
   };
   const [referenceTitle, referenceDescription] = localizedHeadings[activeCategory] ??
     referenceOptionsHeadings[activeCategory] ?? [
@@ -1546,7 +1564,6 @@ export function SettingsView({
           <>
             <details
               className="wa-service-block wa-service-disclosure"
-              data-settings-level="advanced"
               open={companionOpen}
               onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
             >

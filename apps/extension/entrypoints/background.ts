@@ -788,27 +788,54 @@ export default defineBackground(() => {
     chromeDocumentId,
     url,
   }: AgentDocumentRecoveryInput) => {
-    const requestId = RequestIdSchema.parse(createId("request"));
-    const response = RpcResponseSchema.safeParse(
-      await chrome.tabs.sendMessage(
-        tabId,
-        {
-          version: 1,
-          id: requestId,
-          method: "document.identity",
-          params: {},
-        },
-        {
-          frameId,
-          ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
-        },
-      ),
-    );
-    if (!response.success || response.data.id !== requestId || !response.data.ok) {
-      return undefined;
+    const queryIdentity = async () => {
+      const requestId = RequestIdSchema.parse(createId("request"));
+      const response = RpcResponseSchema.safeParse(
+        await chrome.tabs.sendMessage(
+          tabId,
+          {
+            version: 1,
+            id: requestId,
+            method: "document.identity",
+            params: {},
+          },
+          {
+            frameId,
+            ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
+          },
+        ),
+      );
+      if (!response.success || response.data.id !== requestId || !response.data.ok) {
+        return undefined;
+      }
+      const registration = DocumentRegistrationSchema.safeParse(response.data.value);
+      return registration.success ? registration.data : undefined;
+    };
+
+    let identityData: ReturnType<typeof DocumentRegistrationSchema.parse> | undefined;
+    try {
+      identityData = await queryIdentity();
+    } catch {
+      // Content script may not be injected yet (e.g. tab was already open before extension reload).
+      // Best-effort auto-inject on regular http(s) top-level frames so the user doesn't need to refresh.
+      if (frameId === 0) {
+        const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+        const tabUrl = url ?? tab?.url;
+        if (tabUrl && /^https?:\/\//iu.test(tabUrl)) {
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId },
+              files: ["content-scripts/content.js"],
+            });
+            await new Promise((resolve) => setTimeout(resolve, 180));
+            identityData = await queryIdentity().catch(() => undefined);
+          } catch {
+            identityData = undefined;
+          }
+        }
+      }
     }
-    const registration = DocumentRegistrationSchema.safeParse(response.data.value);
-    if (!registration.success) return undefined;
+    if (!identityData) return undefined;
     return registerContentDocument(
       documents,
       {
@@ -817,7 +844,7 @@ export default defineBackground(() => {
         ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
         ...(url === undefined ? {} : { url }),
       },
-      registration.data,
+      identityData,
     );
   };
   const recoverOpenDocuments = async () => {
