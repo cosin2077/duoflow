@@ -489,9 +489,11 @@ export function SidePanelChat({
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
+  const runUpdatedAt = session?.run.updatedAt;
+  const runActivityPhase = session?.run.activity?.phase;
   const pendingApprovalId = pendingApproval?.id;
   const [recoveryRunId, setRecoveryRunId] = useState<AgentRun["id"]>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: run status and approval resolution changes can change recovery eligibility.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run status, live activity, and approval changes can change recovery eligibility.
   useEffect(() => {
     setRecoveryRunId(undefined);
     if (!runId || !activeSource?.recoveryPending) return;
@@ -505,7 +507,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [activeSource, runId, runStatus, pendingApprovalId]);
+  }, [activeSource, runId, runStatus, runUpdatedAt, runActivityPhase, pendingApprovalId]);
 
   const applySessionReceipt = (snapshot: AgentSessionSnapshot) => {
     const current = sessionRef.current;
@@ -2144,6 +2146,19 @@ export function SidePanelChat({
                     applySessionReceipt(snapshot);
                   })
                   .catch((cause) => {
+                    const msg = cause instanceof Error ? cause.message : "";
+                    if (/not waiting for recovery/iu.test(msg)) {
+                      setRecoveryRunId((current) =>
+                        current === currentRunId ? undefined : current,
+                      );
+                      void activeSource
+                        .get(currentRunId)
+                        .then((latest) => {
+                          if (latest) applySessionReceipt(latest);
+                        })
+                        .catch(() => undefined);
+                      return;
+                    }
                     if (sessionRef.current?.run.id === currentRunId)
                       setError(errorText(cause, t("chat.error.recoverTask"), t));
                   });

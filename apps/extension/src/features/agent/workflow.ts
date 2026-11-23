@@ -1048,6 +1048,7 @@ export class AgentWorkflow {
   private readonly toolCalls: ToolCallRepository;
   private readonly queue: RunQueueRepository;
   private readonly active = new Map<AgentRun["id"], ActiveRun>();
+  private readonly recovering = new Set<AgentRun["id"]>();
   private readonly settling = new Map<AgentRun["id"], Promise<void>>();
   private readonly compactingConversations = new Set<Conversation["id"]>();
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
@@ -4038,7 +4039,7 @@ export class AgentWorkflow {
   }
 
   async recoveryPending(runId: AgentRun["id"]): Promise<boolean> {
-    if (this.active.has(runId)) return false;
+    if (this.active.has(runId) || this.recovering.has(runId)) return false;
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return false;
     if (await this.automation.isFrozen(snapshot.conversation.id)) return false;
@@ -4054,6 +4055,15 @@ export class AgentWorkflow {
     decision: "resume" | "discard",
   ): Promise<AgentSessionSnapshot> {
     if (!(await this.recoveryPending(runId))) {
+      // Idempotent handling: if the run already resumed (e.g. startup auto-recovery or
+      // double-click raced the stale UI banner), returning the live snapshot is the right UX.
+      if (decision === "resume" && (this.active.has(runId) || this.recovering.has(runId))) {
+        return this.requireSnapshot(runId);
+      }
+      if (decision === "discard") {
+        const current = await this.getSnapshot(runId);
+        if (current && terminalStatuses.has(current.run.status)) return current;
+      }
       throw domainError("INVALID_CONFIGURATION", "The run is not waiting for recovery");
     }
     const snapshot = await this.requireSnapshot(runId);
@@ -4079,7 +4089,14 @@ export class AgentWorkflow {
   }
 
   async recoverRun(runId: AgentRun["id"]): Promise<void> {
-    return this.recoveryLease.run(runId, () => this.recoverRunLocked(runId));
+    return this.recoveryLease.run(runId, async () => {
+      this.recovering.add(runId);
+      try {
+        await this.recoverRunLocked(runId);
+      } finally {
+        this.recovering.delete(runId);
+      }
+    });
   }
 
   private async recoverRunLocked(runId: AgentRun["id"]): Promise<void> {

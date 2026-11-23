@@ -86,6 +86,11 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
     hint: "可能是网关或模型兼容问题，可重试或更换模型。",
   },
   {
+    test: /not waiting for recovery/iu,
+    summary: "该任务已在运行或已结束",
+    hint: "已自动同步最新任务状态，无需重复恢复。",
+  },
+  {
     test: /timed? ?out|超时|deadline|no valid stream event within|no output within|stream made no progress for/iu,
     summary: "请求超时",
     hint: "网络较慢或模型响应过久，可手动重试。",
