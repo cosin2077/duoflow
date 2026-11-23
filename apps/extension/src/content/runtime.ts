@@ -45,7 +45,14 @@ import {
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
+import { createSkillRecordingBar } from "./skill-recording-bar";
+import { createSkillRecordingCapture } from "./skill-recording-capture";
 import { PageTrajectoryObserver } from "./trajectory-observer";
+import {
+  SKILL_RECORDING_BROADCAST_TYPE,
+  type SkillRecordingSession,
+} from "../features/skill-recording/types";
+import { resolveLocale } from "@web-assist/i18n";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
@@ -787,6 +794,88 @@ export function installContentExecutor(): InstalledContentExecutor {
     network: (entry) => trajectory.network(entry),
     pointer: (data) => trajectory.pointer(data),
   });
+
+  // Phase 1/2: Background-first cross-page Skill Recording capture + localized draggable REC bar.
+  const skillRecordingBar = topDocument
+    ? createSkillRecordingBar<SkillRecordingSession>({
+        document,
+        locale: resolveLocale("system", chrome.i18n?.getUILanguage?.()) === "en" ? "en" : "zh-CN",
+        onPause: () => {
+          void background.call("skill-recording.manage", { action: "pause" }).catch(() => undefined);
+        },
+        onResume: () => {
+          void background.call("skill-recording.manage", { action: "resume" }).catch(() => undefined);
+        },
+        onFinish: (state) => {
+          void background
+            .call("skill-recording.manage", {
+              action: "stop",
+              conversationId: state.conversationId,
+              triggerSynthesis: true,
+            })
+            .catch(() => undefined);
+        },
+        onCancel: () => {
+          void background.call("skill-recording.manage", { action: "cancel" }).catch(() => undefined);
+        },
+      })
+    : undefined;
+
+  const skillRecordingCapture = createSkillRecordingCapture({
+    document,
+    window,
+    ...(topDocument ? {} : { framePath: `frame:${frameWindowIndex(window)}` }),
+    onCapture: (payload) => {
+      void background
+        .call("skill-recording.manage", {
+          action: "append_step",
+          step: payload.step,
+          ...(payload.coalesceKey ? { coalesceKey: payload.coalesceKey } : {}),
+          pageUrl: payload.pageUrl,
+        })
+        .catch(() => undefined);
+    },
+  });
+
+  const applySkillRecordingSession = (state: SkillRecordingSession | null | undefined) => {
+    skillRecordingBar?.update(state ?? null);
+    if (state?.status === "recording") {
+      skillRecordingCapture.start();
+    } else {
+      skillRecordingCapture.stop();
+    }
+  };
+
+  const onSkillRecordingBroadcast = (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      (message as { type?: unknown }).type === SKILL_RECORDING_BROADCAST_TYPE
+    ) {
+      applySkillRecordingSession(
+        (message as { state?: SkillRecordingSession | null }).state ?? null,
+      );
+    }
+  };
+  chrome.runtime.onMessage.addListener(onSkillRecordingBroadcast);
+
+  // Sync active recording immediately on page load so cross-page / reload flows never lose state.
+  void Promise.resolve()
+    .then(() => documentRegistrationReady())
+    .then(() => background.call("skill-recording.manage", { action: "status" }))
+    .then((result) => {
+      const state =
+        result && typeof result === "object" && "state" in result
+          ? ((result as { state?: SkillRecordingSession | null }).state ?? null)
+          : null;
+      applySkillRecordingSession(state);
+    })
+    .catch(() => undefined);
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
       throw domainError("STALE_TARGET", "The target document has been replaced");
@@ -1097,6 +1186,9 @@ export function installContentExecutor(): InstalledContentExecutor {
       annotationSettingsRequest += 1;
       chrome.runtime.onMessage.removeListener(onFrameOperationPointerMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
+      chrome.runtime.onMessage.removeListener(onSkillRecordingBroadcast);
+      skillRecordingCapture.dispose();
+      skillRecordingBar?.dispose();
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();
       if (onAutomationStorageChanged !== undefined) {

@@ -1,3 +1,4 @@
+import type { SkillRecordingSession } from "../features/skill-recording/types";
 import type { SkillRecordingState } from "./skill-recording";
 
 export const SKILL_RECORDING_FINISH_EVENT = "web-assist:skill-recording-finish";
@@ -9,23 +10,58 @@ export interface SkillRecordingFinishDetail {
   stepCount: number;
 }
 
+export type SkillRecordingBarState = SkillRecordingState | SkillRecordingSession;
+
 export interface SkillRecordingBar {
   readonly root: HTMLElement;
-  update(state: SkillRecordingState | null): void;
+  update(state: SkillRecordingBarState | null): void;
+  setLocale?(locale: "zh-CN" | "en"): void;
   dispose(): void;
 }
 
 const BAR_ROOT_ID = "webassist-skill-recording-bar";
 
+function barCopy(locale: "zh-CN" | "en") {
+  if (locale === "en") {
+    return {
+      recording: "Teaching",
+      paused: "Paused",
+      steps: (count: number) => `${count} ${count === 1 ? "step" : "steps"}`,
+      pause: "Pause",
+      resume: "Resume",
+      pauseAria: "Pause teaching",
+      resumeAria: "Resume teaching",
+      finish: "Finish & Create Skill",
+      cancelAria: "Cancel teaching",
+      dragTitle: "Drag to reposition",
+    };
+  }
+  return {
+    recording: "演示录制中",
+    paused: "录制已暂停",
+    steps: (count: number) => `已记录 ${count} 步`,
+    pause: "暂停",
+    resume: "继续",
+    pauseAria: "暂停录制",
+    resumeAria: "继续录制",
+    finish: "完成并生成 Skill",
+    cancelAria: "取消演示录制",
+    dragTitle: "拖动调整位置",
+  };
+}
+
 function barStyleText(): string {
   return `
 :host{position:fixed!important;left:50%!important;bottom:20px!important;transform:translateX(-50%)!important;z-index:2147483644!important;pointer-events:auto!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host([hidden]){display:none!important}
-.bar{display:flex!important;align-items:center!important;gap:8px!important;max-width:min(540px,calc(100vw - 24px))!important;padding:6px 8px 6px 12px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:999px!important;background:rgba(20,22,34,.9)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 8px 28px rgba(15,23,42,.28),0 1px 3px rgba(15,23,42,.18)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important}
+.bar{display:flex!important;align-items:center!important;gap:8px!important;max-width:min(560px,calc(100vw - 24px))!important;padding:6px 8px 6px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 10px 30px rgba(15,23,42,.32),0 1px 3px rgba(15,23,42,.2)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important;user-select:none!important;cursor:grab!important;transition:box-shadow 180ms ease,border-color 180ms ease!important}
+.bar:active{cursor:grabbing!important}
+.bar.pulse{border-color:rgba(129,140,248,.75)!important;box-shadow:0 0 0 4px rgba(99,102,241,.28),0 10px 30px rgba(15,23,42,.32)!important}
+.grip{flex:0 0 auto!important;color:rgba(148,163,184,.7)!important;font-size:11px!important;letter-spacing:-1px!important;padding-right:2px!important}
 .dot{flex:0 0 auto!important;width:8px!important;height:8px!important;border-radius:50%!important;background:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.24)!important;animation:wa-rec-pulse 1.2s ease-in-out infinite!important}
 .bar[data-status="paused"] .dot{background:#f59e0b!important;box-shadow:0 0 0 3px rgba(245,158,11,.2)!important;animation:none!important}
 .label{flex:1 1 auto!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;font-weight:500!important;color:#f1f5f9!important}
-.actions{display:inline-flex!important;align-items:center!important;gap:6px!important;flex:0 0 auto!important}
+.actions{display:inline-flex!important;align-items:center!important;gap:6px!important;flex:0 0 auto!important;cursor:default!important}
 button{display:inline-flex!important;align-items:center!important;justify-content:center!important;height:26px!important;padding:0 10px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#f8fafc!important;font:500 11.5px/1 sans-serif!important;cursor:pointer!important;transition:background 120ms ease,border-color 120ms ease!important}
 button:hover{background:rgba(255,255,255,.16)!important}
 button:focus-visible{outline:2px solid #93c5fd!important;outline-offset:2px!important}
@@ -38,15 +74,19 @@ button:focus-visible{outline:2px solid #93c5fd!important;outline-offset:2px!impo
   `.trim();
 }
 
-export function createSkillRecordingBar(options: {
+export function createSkillRecordingBar<T extends SkillRecordingBarState = SkillRecordingState>(options: {
   document: Document;
+  locale?: "zh-CN" | "en";
   onPause(): void;
   onResume(): void;
-  onFinish(state: SkillRecordingState): void;
+  onFinish(state: T): void;
   onCancel(): void;
 }): SkillRecordingBar {
   const { document } = options;
-  let current: SkillRecordingState | null = null;
+  let locale: "zh-CN" | "en" = options.locale ?? "zh-CN";
+  let current: SkillRecordingBarState | null = null;
+  let lastStepCount = -1;
+  let pulseTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   const root = document.createElement("div");
@@ -65,6 +105,11 @@ export function createSkillRecordingBar(options: {
   bar.setAttribute("role", "status");
   bar.setAttribute("aria-live", "polite");
 
+  const grip = document.createElement("span");
+  grip.className = "grip";
+  grip.textContent = "⋮⋮";
+  grip.setAttribute("aria-hidden", "true");
+
   const dot = document.createElement("span");
   dot.className = "dot";
   dot.setAttribute("aria-hidden", "true");
@@ -82,14 +127,51 @@ export function createSkillRecordingBar(options: {
   const finishButton = document.createElement("button");
   finishButton.type = "button";
   finishButton.className = "finish";
-  finishButton.textContent = "完成并生成 Skill";
 
   const cancelButton = document.createElement("button");
   cancelButton.type = "button";
   cancelButton.className = "cancel";
   cancelButton.textContent = "×";
-  cancelButton.setAttribute("aria-label", "取消演示录制");
-  cancelButton.title = "取消演示录制";
+
+  // Draggable pill support (ignores clicks on action buttons).
+  let dragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let originLeft = 0;
+  let originTop = 0;
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (!dragging) return;
+    const view = document.defaultView;
+    const maxLeft = Math.max(8, (view?.innerWidth ?? 1280) - root.offsetWidth - 8);
+    const maxTop = Math.max(8, (view?.innerHeight ?? 720) - root.offsetHeight - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, originLeft + (event.clientX - dragStartX)));
+    const nextTop = Math.min(maxTop, Math.max(8, originTop + (event.clientY - dragStartY)));
+    root.style.setProperty("left", `${nextLeft}px`, "important");
+    root.style.setProperty("top", `${nextTop}px`, "important");
+    root.style.setProperty("bottom", "auto", "important");
+    root.style.setProperty("transform", "none", "important");
+  };
+
+  const onPointerUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    document.defaultView?.removeEventListener("pointermove", onPointerMove);
+    document.defaultView?.removeEventListener("pointerup", onPointerUp);
+  };
+
+  bar.addEventListener("pointerdown", (event: PointerEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button")) return;
+    const rect = root.getBoundingClientRect();
+    dragging = true;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    originLeft = rect.left;
+    originTop = rect.top;
+    document.defaultView?.addEventListener("pointermove", onPointerMove);
+    document.defaultView?.addEventListener("pointerup", onPointerUp);
+  });
 
   toggleButton.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -101,7 +183,7 @@ export function createSkillRecordingBar(options: {
   finishButton.addEventListener("click", (event) => {
     event.stopPropagation();
     if (!current) return;
-    options.onFinish(current);
+    options.onFinish(current as T);
   });
 
   cancelButton.addEventListener("click", (event) => {
@@ -110,35 +192,64 @@ export function createSkillRecordingBar(options: {
   });
 
   actions.append(toggleButton, finishButton, cancelButton);
-  bar.append(dot, label, actions);
+  bar.append(grip, dot, label, actions);
   shadow.append(style, bar);
 
   const ensureMounted = () => {
     if (!root.isConnected) (document.documentElement ?? document.body)?.append(root);
   };
 
+  const render = () => {
+    if (disposed) return;
+    const copy = barCopy(locale);
+    finishButton.textContent = copy.finish;
+    cancelButton.setAttribute("aria-label", copy.cancelAria);
+    cancelButton.title = copy.cancelAria;
+    bar.title = copy.dragTitle;
+
+    if (!current || (current.status !== "recording" && current.status !== "paused")) {
+      root.hidden = true;
+      lastStepCount = -1;
+      return;
+    }
+    ensureMounted();
+    root.hidden = false;
+    bar.dataset.status = current.status;
+    const stepCount = current.steps.length;
+    if (lastStepCount >= 0 && stepCount > lastStepCount) {
+      bar.classList.add("pulse");
+      if (pulseTimer) clearTimeout(pulseTimer);
+      pulseTimer = setTimeout(() => bar.classList.remove("pulse"), 360);
+    }
+    lastStepCount = stepCount;
+
+    const prefix = current.status === "paused" ? copy.paused : copy.recording;
+    const goalSuffix = current.goal.trim() ? ` · ${current.goal.trim().slice(0, 24)}` : "";
+    label.textContent = `${prefix} · ${copy.steps(stepCount)}${goalSuffix}`;
+    toggleButton.textContent = current.status === "paused" ? copy.resume : copy.pause;
+    toggleButton.setAttribute(
+      "aria-label",
+      current.status === "paused" ? copy.resumeAria : copy.pauseAria,
+    );
+  };
+
+  render();
+
   return {
     root,
     update(state) {
-      if (disposed) return;
       current = state;
-      if (!state || (state.status !== "recording" && state.status !== "paused")) {
-        root.hidden = true;
-        return;
-      }
-      ensureMounted();
-      root.hidden = false;
-      bar.dataset.status = state.status;
-      const stepCount = state.steps.length;
-      const prefix = state.status === "paused" ? "录制已暂停" : "演示录制中";
-      const goalSuffix = state.goal.trim() ? ` · ${state.goal.trim().slice(0, 24)}` : "";
-      label.textContent = `${prefix} · 已记录 ${stepCount} 步${goalSuffix}`;
-      toggleButton.textContent = state.status === "paused" ? "继续" : "暂停";
-      toggleButton.setAttribute("aria-label", state.status === "paused" ? "继续录制" : "暂停录制");
+      render();
+    },
+    setLocale(nextLocale) {
+      locale = nextLocale;
+      render();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (pulseTimer) clearTimeout(pulseTimer);
+      onPointerUp();
       current = null;
       root.remove();
     },

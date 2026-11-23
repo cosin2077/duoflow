@@ -25,6 +25,10 @@ import {
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { setRpcTargetTab } from "../../platform/messaging/client";
+import { createChromeRpcClient } from "../../platform/messaging/client";
+import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
+import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
+import { useSkillRecording } from "../skill-recording/use-skill-recording";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
@@ -1626,6 +1630,91 @@ export function SidePanelChat({
       .finally(() => setChangingTask(false));
   };
 
+  const skillRpc = useMemo(() => createChromeRpcClient(), []);
+
+  const triggerSkillSynthesis = useCallback(
+    (synthesisPrompt: string) => {
+      void onSend({
+        conversationId,
+        text: synthesisPrompt,
+        artifactIds: [],
+        revision: 0,
+        updatedAt: Date.now(),
+      });
+    },
+    [conversationId, onSend],
+  );
+
+  const handleTeachingError = useCallback(
+    (message: string) => {
+      toastPush.current?.({
+        kind: "error",
+        title: t("teach.startFailed", { error: message }),
+      });
+    },
+    [t],
+  );
+
+  const skillRecording = useSkillRecording({
+    conversationId,
+    targetTabId: displayedPage?.id,
+    targetPageUrl: displayedPage?.url,
+    onSynthesisReady: triggerSkillSynthesis,
+    onError: handleTeachingError,
+  });
+
+  const handleStartTeaching = useCallback(
+    (goal?: string) => {
+      if (skillRecording.session) {
+        return;
+      }
+      void skillRecording.start(goal).then((ok) => {
+        if (ok) {
+          toastPush.current?.({ kind: "success", title: t("teach.startedNotice") });
+        }
+      });
+    },
+    [skillRecording, t],
+  );
+
+  const handleTestRunSkill = useCallback(
+    (skill: SkillDraftCardData) => {
+      const prompt = `请使用 run_skill_guide 试跑技能「${skill.name}」（scope: ${skill.scope}${skill.site ? `, site: ${skill.site}` : ""}），并在关键提交步骤前向我确认。`;
+      void onSend({
+        conversationId,
+        text: prompt,
+        artifactIds: [],
+        revision: 0,
+        updatedAt: Date.now(),
+      });
+    },
+    [conversationId, onSend],
+  );
+
+  const handlePublishSkill = useCallback(
+    async (skill: SkillDraftCardData): Promise<boolean> => {
+      try {
+        await skillRpc.call("settings.skills.publish", {
+          name: skill.name,
+          scope: skill.scope,
+          ...(skill.site ? { site: skill.site } : {}),
+        });
+        toastPush.current?.({
+          kind: "success",
+          title: `${skill.name} · ${t("teach.publishedBadge")}`,
+        });
+        return true;
+      } catch (cause) {
+        toastPush.current?.({
+          kind: "error",
+          title: errorText(cause, "发布技能失败"),
+        });
+        return false;
+      }
+    },
+    [skillRpc, t],
+  );
+
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       {loadError !== undefined ? (
@@ -1637,6 +1726,25 @@ export function SidePanelChat({
         </div>
       ) : null}
       <ChatShell
+        beforeComposer={
+          skillRecording.session ? (
+            <SkillRecordingPanel
+              session={skillRecording.session}
+              busy={skillRecording.busy}
+              onPause={() => void skillRecording.pause()}
+              onResume={() => void skillRecording.resume()}
+              onFinish={() => void skillRecording.finish()}
+              onCancel={() => void skillRecording.cancel()}
+              onUpdateGoal={(goal) => void skillRecording.updateGoal(goal)}
+              onUpdateStep={(stepId, patch) => void skillRecording.updateStep(stepId, patch)}
+              onDeleteStep={(stepId) => void skillRecording.deleteStep(stepId)}
+            />
+          ) : null
+        }
+        onStartTeaching={handleStartTeaching}
+        teachingActive={Boolean(skillRecording.session)}
+        onTestRunSkill={handleTestRunSkill}
+        onPublishSkill={handlePublishSkill}
         runningSendMode={runningSendMode}
         runStartedAt={
           session?.messages.findLast((message) => message.role === "user")?.createdAt ??

@@ -177,6 +177,11 @@ export interface ChatShellProps {
   onNotification?: ((toast: Omit<Toast, "id">) => void) | undefined;
   /** Page-owned notifications are shown below the header. */
   notificationSlot?: ReactNode;
+  beforeComposer?: ReactNode;
+  onStartTeaching?: ((goal?: string) => void) | undefined;
+  teachingActive?: boolean | undefined;
+  onTestRunSkill?: ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void) | undefined;
+  onPublishSkill?: ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => Promise<boolean>) | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -539,6 +544,11 @@ export function ChatShell({
   onSheetDrag,
   onToastReady,
   notificationSlot,
+  beforeComposer,
+  onStartTeaching,
+  teachingActive,
+  onTestRunSkill,
+  onPublishSkill,
   onNotification,
   conversationId,
   draftController,
@@ -1311,6 +1321,8 @@ export function ChatShell({
       <MessageList
         compact={sidepanel}
         runStartedAt={runStartedAt}
+        onTestRunSkill={onTestRunSkill}
+        onPublishSkill={onPublishSkill}
         footer={
           sidepanel && pendingApproval && onResolveApproval ? (
             <ApprovalPrompt
@@ -1545,6 +1557,7 @@ export function ChatShell({
                 })}
               </div>
             ) : null}
+            {beforeComposer}
             <DraftComposerSlot
               providerNotConfigured={providerNotConfigured}
               onDraftReadyChange={setDraftReady}
@@ -1554,6 +1567,8 @@ export function ChatShell({
               onPreviewAttachment={onPreviewArtifact}
               disabled={Boolean(editorDisabled)}
               variant={sidepanel ? "sidepanel" : "page"}
+              onStartTeaching={onStartTeaching}
+              teachingActive={teachingActive}
               onLoadArtifact={onLoadArtifact}
               permission={permission}
               running={isLiveRunning}

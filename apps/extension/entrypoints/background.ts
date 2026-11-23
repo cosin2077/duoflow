@@ -110,6 +110,12 @@ import {
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
+import { SkillRecordingBackgroundService } from "../src/features/skill-recording/background-service";
+import {
+  SKILL_RECORDING_BROADCAST_TYPE,
+  SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+  SkillRecordingRpcParamsSchema,
+} from "../src/features/skill-recording/types";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import { TaskOutcomeService } from "../src/features/agent/task-outcome";
@@ -3367,6 +3373,36 @@ export default defineBackground(() => {
           expectedRevision: input.expectedRevision,
           ...(input.site === undefined ? {} : { site: input.site }),
         }),
+    )
+    .register(
+      "settings.skills.publish",
+      skillCollectionScopeSchema
+        .extend({
+          name: z.string().min(1).max(80),
+        })
+        .strict(),
+      async (input) => {
+        const collection = await runtimeState.skillGuideCollection(input.scope, input.site);
+        const parsed = JSON.parse(collection.raw) as {
+          schemaVersion?: number;
+          skills?: Array<Record<string, unknown>>;
+        };
+        const list = Array.isArray(parsed.skills) ? parsed.skills : [];
+        const target = list.find((item) => item.name === input.name);
+        if (!target) {
+          throw domainError("NOT_FOUND", `找不到待发布技能：${input.name}`);
+        }
+        target.status = "published";
+        target.enabled = true;
+        target.updatedAt = Date.now();
+        await runtimeState.replaceSkillGuideCollection({
+          scope: input.scope,
+          raw: JSON.stringify(parsed),
+          expectedRevision: collection.revision,
+          ...(input.site === undefined ? {} : { site: input.site }),
+        });
+        return { published: true, name: input.name, scope: input.scope, site: input.site };
+      },
     );
 
   settingsRouter
@@ -3673,6 +3709,71 @@ export default defineBackground(() => {
     }
     return captureConsoleRoute(request, sender, authoritativeChromeDocumentId);
   };
+  const broadcastSkillRecordingState = (
+    state: import("../src/features/skill-recording/types").SkillRecordingSession | null,
+  ) => {
+    const payload = { type: SKILL_RECORDING_BROADCAST_TYPE, state };
+    void chrome.runtime.sendMessage(payload).catch(() => undefined);
+    const tabIds = state?.trackedTabIds ?? [];
+    if (tabIds.length > 0) {
+      for (const tabId of tabIds) {
+        void chrome.tabs.sendMessage(tabId, payload).catch(() => undefined);
+      }
+    } else {
+      void chrome.tabs
+        .query({})
+        .then((tabs) => {
+          for (const tab of tabs) {
+            if (tab.id !== undefined) {
+              void chrome.tabs.sendMessage(tab.id, payload).catch(() => undefined);
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+  };
+  const skillRecordingService = new SkillRecordingBackgroundService({
+    onBroadcast: broadcastSkillRecordingState,
+    onFinished: (session, synthesisPrompt) => {
+      void chrome.runtime
+        .sendMessage({
+          type: SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+          conversationId: session.conversationId,
+          state: session,
+          synthesisPrompt,
+        })
+        .catch(() => undefined);
+    },
+    artifactWriter: {
+      async saveRecording(session) {
+        if (!fileSystem) return undefined;
+        const origin = session.origin || "global";
+        const workspaceId = `origin:${origin}:conversation:${session.conversationId}`;
+        const path = `recordings/${session.id}.json`;
+        const saved = await fileSystem.execute(
+          {
+            action: "write",
+            path,
+            content: JSON.stringify(session, null, 2),
+            contentType: "application/json",
+            mode: "create",
+          },
+          {
+            workspaceId,
+            ownerConvId: session.conversationId,
+            operationId: `skill-recording-v2:${session.id}`,
+          },
+        );
+        const file = (saved as { file?: { path?: string; fileRef?: string; revision?: string } })
+          .file;
+        if (file?.path && file?.fileRef && file?.revision) {
+          return { path: file.path, fileRef: file.fileRef, revision: file.revision };
+        }
+        return undefined;
+      },
+    },
+  });
+
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,
     pagePluginRoute,
@@ -3721,6 +3822,94 @@ export default defineBackground(() => {
         frame?.documentId,
       )) ?? { accepted: 0 };
       void recorder;
+      return { version: 1 as const, id: request.id, ok: true as const, value };
+    },
+    skillRecording: async (request, sender) => {
+      const parsed = SkillRecordingRpcParamsSchema.safeParse(request.params);
+      if (!parsed.success) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: { code: "INVALID_MESSAGE", message: "无效的演示录制请求" },
+        };
+      }
+      const params = parsed.data;
+      const trusted = isTrustedExtensionPage(sender, chrome.runtime.id);
+      const senderTabId = sender.tab?.id;
+      const contentOnlyRestricted =
+        !trusted &&
+        (params.action === "start" ||
+          params.action === "update_step" ||
+          params.action === "delete_step" ||
+          params.action === "update_goal");
+      if (contentOnlyRestricted) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: { code: "PERMISSION_DENIED", message: "该录制操作需要受信任扩展页面权限" },
+        };
+      }
+      let value: unknown;
+      if (params.action === "start") {
+        let tabId = params.tabId ?? senderTabId;
+        let pageUrl = params.pageUrl ?? sender.tab?.url;
+        const isRecordableUrl = (u?: string) =>
+          Boolean(u && (u.startsWith("http://") || u.startsWith("https://")));
+        if (tabId === undefined || !isRecordableUrl(pageUrl)) {
+          const tabs = await chrome.tabs.query({}).catch(() => []);
+          const activeWebTab = tabs.find((t) => t.active && isRecordableUrl(t.url));
+          const fallbackWebTab = tabs.find((t) => isRecordableUrl(t.url));
+          const chosen = activeWebTab ?? fallbackWebTab;
+          if (chosen?.id !== undefined) {
+            tabId = chosen.id;
+            pageUrl = chosen.url;
+          }
+        }
+        value = await skillRecordingService.start({
+          conversationId: params.conversationId,
+          ...(params.goal === undefined ? {} : { goal: params.goal }),
+          ...(tabId === undefined ? {} : { tabId }),
+          ...(pageUrl === undefined ? {} : { pageUrl }),
+        });
+      } else if (params.action === "pause") {
+        value = await skillRecordingService.pause(params.conversationId);
+      } else if (params.action === "resume") {
+        value = await skillRecordingService.resume(params.conversationId);
+      } else if (params.action === "cancel") {
+        value = await skillRecordingService.cancel(params.conversationId);
+      } else if (params.action === "stop") {
+        value = await skillRecordingService.stop({
+          ...(params.conversationId === undefined ? {} : { conversationId: params.conversationId }),
+          ...(params.triggerSynthesis === undefined
+            ? {}
+            : { triggerSynthesis: params.triggerSynthesis }),
+        });
+      } else if (params.action === "status") {
+        const state = await skillRecordingService.getState({
+          ...(params.conversationId === undefined ? {} : { conversationId: params.conversationId }),
+          ...(params.tabId !== undefined
+            ? { tabId: params.tabId }
+            : !trusted && senderTabId !== undefined
+              ? { tabId: senderTabId }
+              : {}),
+        });
+        value = { ok: true, state };
+      } else if (params.action === "append_step") {
+        value = await skillRecordingService.appendStep({
+          ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
+          step: params.step,
+          ...(params.coalesceKey === undefined ? {} : { coalesceKey: params.coalesceKey }),
+          ...(params.pageUrl === undefined ? {} : { pageUrl: params.pageUrl }),
+        });
+      } else if (params.action === "update_step") {
+        value = await skillRecordingService.updateStep(params);
+      } else if (params.action === "delete_step") {
+        value = await skillRecordingService.deleteStep(params);
+      } else if (params.action === "update_goal") {
+        value = await skillRecordingService.updateGoal(params);
+      }
       return { version: 1 as const, id: request.id, ok: true as const, value };
     },
     publicSettings: publicSettingsRoute,
@@ -4438,6 +4627,37 @@ export default defineBackground(() => {
   };
   chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
+  chrome.tabs.onCreated.addListener((tab) => {
+    if (tab.id !== undefined && tab.openerTabId !== undefined) {
+      void skillRecordingService
+        .trackOpenerTab({ tabId: tab.id, openerTabId: tab.openerTabId })
+        .catch(() => undefined);
+    }
+  });
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.url) {
+      void skillRecordingService
+        .recordNavigation({ tabId, url: changeInfo.url })
+        .catch(() => undefined);
+    }
+    if (changeInfo.status === "complete") {
+      void skillRecordingService
+        .getState({ tabId })
+        .then((state) => {
+          if (state && (state.status === "recording" || state.status === "paused")) {
+            void chrome.tabs
+              .sendMessage(tabId, { type: SKILL_RECORDING_BROADCAST_TYPE, state })
+              .catch(() => undefined);
+          }
+          if (tab.url && state?.status === "recording") {
+            void skillRecordingService
+              .recordNavigation({ tabId, url: tab.url })
+              .catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    }
+  });
   chrome.tabs.onRemoved.addListener((tabId) => {
     const binding = documents.get(tabId, 0);
     remoteControlCoordinator.removeTab(tabId, binding?.chromeDocumentId ?? binding?.documentId);
