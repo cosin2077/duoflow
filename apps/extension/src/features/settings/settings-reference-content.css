@@ -395,10 +395,24 @@
   .wa-ref-provider
   .wa-form-grid
   > .wa-field
-  > .wa-field-label {
+  > .wa-set-field-head {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-provider
+  .wa-form-grid
+  > .wa-field
+  :is(> .wa-field-label, > .wa-set-field-head > .wa-field-label) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  margin: 0;
   color: var(--wa-ref-content-muted);
   font-size: 12px;
   font-weight: 500;
