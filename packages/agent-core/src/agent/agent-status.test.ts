@@ -143,7 +143,7 @@ describe("agent status model projection", () => {
 
     expect(formatted.length).toBeLessThanOrEqual(3_200);
     expect(formatted).toContain(
-      '<agent_status source="agent-status" trust="untrusted" ephemeral="true">',
+      '<agent_status source="runtime" ephemeral="true">',
     );
     expect(formatted).toContain("&lt;script&gt;");
     expect(formatted).not.toContain("<script>");
@@ -173,7 +173,7 @@ describe("agent status model projection", () => {
     expect(formatted).toContain("共享资料目录变化");
     expect(formatted).toContain("&lt;script&gt; &amp; notes");
     expect(formatted).not.toContain("<script>");
-    expect(formatted).toContain('trust="untrusted"');
+    expect(formatted).toContain('source="runtime"');
   });
 
   it("bounds shared JSON changes and formats them before active todo", () => {
@@ -303,7 +303,7 @@ describe("agent status model projection", () => {
     expect(formatted).toContain("工作文件：");
     expect(formatted).toContain("notes/plan.md");
     expect(formatted).toContain("待续读");
-    expect(formatted).toContain('trust="untrusted"');
+    expect(formatted).toContain('source="runtime"');
   });
 
   it("creates a transient message wrapped in system-reminder without putting status into a transcript", () => {
@@ -335,7 +335,7 @@ describe("agent status model projection", () => {
     });
     expect(message.content).toContain("<system-reminder>");
     expect(message.content).toContain(
-      '<agent_status source="agent-status" trust="untrusted" ephemeral="true">',
+      '<agent_status source="runtime" ephemeral="true">',
     );
     expect(message.content).toContain("当前阶段：tool");
     expect(message.content).toContain("阶段详情：page_snapshot");

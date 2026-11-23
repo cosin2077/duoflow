@@ -52,9 +52,18 @@ describe("ToolDiscoveryService", () => {
     await expect(
       first.resolve({ name: "write_report", arguments: {} }, context),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-    expect(await first.search({ query: "write_report" }, context)).toMatchObject({
-      tools: [definition],
+    const searched = await first.search({ query: "write_report" }, context);
+    expect(searched).toMatchObject({
+      tools: [
+        {
+          name: definition.name,
+          description: definition.description,
+          parameters: definition.parameters,
+        },
+      ],
     });
+    expect("capability" in ((searched.tools as Record<string, unknown>[])[0] ?? {})).toBe(false);
+    expect("runtime" in ((searched.tools as Record<string, unknown>[])[0] ?? {})).toBe(false);
     const recreated = new ToolDiscoveryService(database, async () => [definition]);
     await expect(
       recreated.resolve({ name: "write_report", arguments: { content: "fixture" } }, context),
