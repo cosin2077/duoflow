@@ -1999,9 +1999,11 @@
   background: transparent;
 }
 .wa-settings-options .wa-data-service .wa-data-actions > button:disabled {
-  border-color: var(--wa-line-subtle);
-  color: var(--wa-ink-faint);
-  background: var(--wa-fill);
+  border-color: var(--wa-line);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 .wa-settings-options .wa-service-stack .wa-drive-code-row {
   display: flex;

@@ -705,6 +705,7 @@ function ComposerSession({
           pendingAttachments > 0 ||
           !canSubmit
         }
+        onClick={(event) => event.currentTarget.blur()}
       >
         {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
       </button>
