@@ -205,7 +205,7 @@
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-provider
   > .wa-form-grid
-  > .wa-field:not([data-settings-level])
+  > .wa-field:not([data-settings-level]):not(:has(#wa-provider-api-key))
   > small:not([role]) {
   display: none;
 }

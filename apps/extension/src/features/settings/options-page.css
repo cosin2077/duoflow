@@ -1278,6 +1278,10 @@
 }
 .wa-settings-options .wa-secret-input:has(.wa-site-toggle) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle) > input {
+  grid-area: 1 / 1;
 }
 .wa-settings-options .wa-secret-input > input {
   box-sizing: border-box;

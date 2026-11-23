@@ -210,24 +210,25 @@ export function ShortcutsView({
           <small>{t("settings.shortcuts.editInChromeHint")}</small>
         </div>
       </div>
-      <div className="wa-shortcut-check-row" data-settings-level="advanced">
-        <input
-          id="wa-host-selection"
-          type="checkbox"
-          disabled={!siteKey}
-          checked={siteKey ? Boolean(draft.hostSelectionBySite[siteKey]) : false}
-          onChange={(event) =>
-            commit("hostSelectionBySite", {
-              ...draft.hostSelectionBySite,
-              ...(siteKey ? { [siteKey]: event.currentTarget.checked } : {}),
-            })
-          }
-        />
-        <label htmlFor="wa-host-selection">
-          {t("settings.shortcuts.hostSelection")}
-          <small>{t("settings.shortcuts.hostSelectionHint")}</small>
-        </label>
-      </div>
+      {siteKey ? (
+        <div className="wa-shortcut-check-row" data-settings-level="advanced">
+          <input
+            id="wa-host-selection"
+            type="checkbox"
+            checked={Boolean(draft.hostSelectionBySite[siteKey])}
+            onChange={(event) =>
+              commit("hostSelectionBySite", {
+                ...draft.hostSelectionBySite,
+                [siteKey]: event.currentTarget.checked,
+              })
+            }
+          />
+          <label htmlFor="wa-host-selection">
+            {t("settings.shortcuts.hostSelection")}
+            <small>{t("settings.shortcuts.hostSelectionHint")}</small>
+          </label>
+        </div>
+      ) : null}
       {agent !== undefined && onAgentChange !== undefined ? (
         <div className="wa-capability-row">
           <label className="wa-capability-copy" htmlFor="wa-hold-to-explain">
@@ -257,20 +258,20 @@ export function ShortcutsView({
               />
               <span className="wa-switch-track" aria-hidden="true" />
             </label>
-            <SiteOverrideButton
-              active={siteAgentOverride !== undefined}
-              disabled={siteKey === undefined || onSiteAgentOverrideChange === undefined}
-              label={t("settings.shortcuts.holdToExplain")}
-              scopeKey="holdToExplainEnabled"
-              onClick={() => {
-                if (onSiteAgentOverrideChange === undefined) return;
-                onSiteAgentOverrideChange(
-                  siteAgentOverride === undefined
-                    ? { holdToExplainEnabled: agent.holdToExplainEnabled }
-                    : undefined,
-                );
-              }}
-            />
+            {siteKey !== undefined && onSiteAgentOverrideChange !== undefined ? (
+              <SiteOverrideButton
+                active={siteAgentOverride !== undefined}
+                label={t("settings.shortcuts.holdToExplain")}
+                scopeKey="holdToExplainEnabled"
+                onClick={() => {
+                  onSiteAgentOverrideChange(
+                    siteAgentOverride === undefined
+                      ? { holdToExplainEnabled: agent.holdToExplainEnabled }
+                      : undefined,
+                  );
+                }}
+              />
+            ) : null}
           </div>
         </div>
       ) : null}

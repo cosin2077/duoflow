@@ -66,8 +66,6 @@ export function DataSettingsView({
   const diagnosticSource = () => diagnosticsSource ?? createChromeDiagnosticSource();
   const modeLabel =
     configMode === "merge" ? t("settings.data.modeMerge") : t("settings.data.modeReplace");
-  const nextModeLabel =
-    configMode === "merge" ? t("settings.data.modeReplace") : t("settings.data.modeMerge");
   return (
     <SettingsSection
       className="wa-service-block wa-data-service"
@@ -83,167 +81,183 @@ export function DataSettingsView({
         </header>
       }
     >
-      <SettingsField label={t("settings.data.configTransferLabel")}>
-        <div className="wa-set-file-picker">
-          <span title={configFile?.name}>
-            {configFile?.name ?? t("settings.data.noConfigFile")}
-          </span>
-          <SettingsButton type="button" onClick={() => configFileInput.current?.click()}>
-            {t("settings.data.chooseConfig")}
-          </SettingsButton>
-          <input
-            ref={configFileInput}
-            className="wa-set-file-input"
-            type="file"
-            accept=".json,application/json"
-            aria-label={t("settings.data.chooseConfigAria")}
-            onChange={(event) => setConfigFile(event.currentTarget.files?.[0])}
-          />
+      <div className="wa-data-subsection">
+        <SettingsField label={t("settings.data.configTransferLabel")}>
+          <div className="wa-set-file-picker">
+            <span title={configFile?.name}>
+              {configFile?.name ?? t("settings.data.noConfigFile")}
+            </span>
+            <SettingsButton type="button" onClick={() => configFileInput.current?.click()}>
+              {t("settings.data.chooseConfig")}
+            </SettingsButton>
+            <input
+              ref={configFileInput}
+              className="wa-set-file-input"
+              type="file"
+              accept=".json,application/json"
+              aria-label={t("settings.data.chooseConfigAria")}
+              onChange={(event) => setConfigFile(event.currentTarget.files?.[0])}
+            />
+          </div>
+        </SettingsField>
+        <div className="wa-data-actions">
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            onClick={() =>
+              run(async () => {
+                const exporter = backupSource().exportConfig;
+                if (!exporter) throw new Error(t("settings.data.exportConfigUnsupported"));
+                const result = await exporter();
+                return t("settings.data.exportConfigDone", {
+                  size: formatBytes(result.bytes),
+                  fileName: result.fileName,
+                });
+              })
+            }
+          >
+            <FileJson aria-hidden="true" />
+            {t("settings.data.exportConfigBtn")}
+          </button>
+          <div className="wa-set-seg" role="group" aria-label={t("settings.data.configTransferLabel")}>
+            <button
+              type="button"
+              aria-pressed={configMode === "merge"}
+              onClick={() => setConfigMode("merge")}
+            >
+              {t("settings.data.modeMerge")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={configMode === "replace"}
+              onClick={() => setConfigMode("replace")}
+            >
+              {t("settings.data.modeReplace")}
+            </button>
+          </div>
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            disabled={!configFile}
+            onClick={() =>
+              run(async () => {
+                const importer = backupSource().importConfig;
+                if (!importer) throw new Error(t("settings.data.importConfigUnsupported"));
+                if (!configFile) throw new Error(t("settings.data.selectConfigFirst"));
+                const summary = await importer(configFile, configMode);
+                return t("settings.data.importConfigDone", {
+                  mode:
+                    summary.mode === "replace"
+                      ? t("settings.data.modeReplace")
+                      : t("settings.data.modeMerge"),
+                  profiles: summary.profiles,
+                  memories: summary.memories,
+                  skills: summary.skills,
+                });
+              })
+            }
+          >
+            <Upload aria-hidden="true" />
+            {t("settings.data.importConfigBtn", { mode: modeLabel })}
+          </button>
         </div>
-      </SettingsField>
-      <div className="wa-data-actions">
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() =>
-            run(async () => {
-              const exporter = backupSource().exportConfig;
-              if (!exporter) throw new Error(t("settings.data.exportConfigUnsupported"));
-              const result = await exporter();
-              return t("settings.data.exportConfigDone", {
-                size: formatBytes(result.bytes),
-                fileName: result.fileName,
-              });
-            })
-          }
-        >
-          <FileJson aria-hidden="true" />
-          {t("settings.data.exportConfigBtn")}
-        </button>
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() =>
-            run(async () => {
-              const importer = backupSource().importConfig;
-              if (!importer) throw new Error(t("settings.data.importConfigUnsupported"));
-              if (!configFile) throw new Error(t("settings.data.selectConfigFirst"));
-              const summary = await importer(configFile, configMode);
-              return t("settings.data.importConfigDone", {
-                mode:
-                  summary.mode === "replace"
-                    ? t("settings.data.modeReplace")
-                    : t("settings.data.modeMerge"),
-                profiles: summary.profiles,
-                memories: summary.memories,
-                skills: summary.skills,
-              });
-            })
-          }
-        >
-          <Upload aria-hidden="true" />
-          {t("settings.data.importConfigBtn", { mode: modeLabel })}
-        </button>
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() => setConfigMode((current) => (current === "merge" ? "replace" : "merge"))}
-        >
-          {t("settings.data.switchModeBtn", { mode: nextModeLabel })}
-        </button>
       </div>
-      <SettingsField
-        label={t("settings.data.backupPasswordLabel")}
-        id="wa-local-backup-password"
-        optionsTag="label"
-        optionsClassName="wa-field"
-      >
-        <SecretInput
-          bare
+      <hr className="wa-data-divider" />
+      <div className="wa-data-subsection">
+        <SettingsField
+          label={t("settings.data.backupPasswordLabel")}
           id="wa-local-backup-password"
-          label={t("settings.data.backupPasswordShort")}
-          autoComplete="new-password"
-          value={passphrase}
-          onChange={(event) => setPassphrase(event.currentTarget.value)}
-        />
-      </SettingsField>
-      <SettingsField label={t("settings.data.chooseBackupLabel")}>
-        <div className="wa-set-file-picker">
-          <span title={file?.name}>{file?.name ?? t("settings.data.noFileSelected")}</span>
-          <SettingsButton type="button" onClick={() => fileInput.current?.click()}>
-            {t("settings.data.chooseFile")}
-          </SettingsButton>
-          <input
-            ref={fileInput}
-            className="wa-set-file-input"
-            type="file"
-            accept=".webassist,application/json"
-            aria-label={t("settings.data.chooseBackupLabel")}
-            onChange={(event) => setFile(event.currentTarget.files?.[0])}
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <SecretInput
+            bare
+            id="wa-local-backup-password"
+            label={t("settings.data.backupPasswordShort")}
+            autoComplete="new-password"
+            value={passphrase}
+            onChange={(event) => setPassphrase(event.currentTarget.value)}
           />
+        </SettingsField>
+        <SettingsField label={t("settings.data.chooseBackupLabel")}>
+          <div className="wa-set-file-picker">
+            <span title={file?.name}>{file?.name ?? t("settings.data.noFileSelected")}</span>
+            <SettingsButton type="button" onClick={() => fileInput.current?.click()}>
+              {t("settings.data.chooseFile")}
+            </SettingsButton>
+            <input
+              ref={fileInput}
+              className="wa-set-file-input"
+              type="file"
+              accept=".webassist,application/json"
+              aria-label={t("settings.data.chooseBackupLabel")}
+              onChange={(event) => setFile(event.currentTarget.files?.[0])}
+            />
+          </div>
+        </SettingsField>
+        <div className="wa-data-actions">
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            onClick={() =>
+              run(async () => {
+                const result = await backupSource().exportBackup(requirePassphrase());
+                return t("settings.data.exportBackupDone", {
+                  size: formatBytes(result.bytes),
+                  fileName: result.fileName,
+                });
+              })
+            }
+          >
+            <Download aria-hidden="true" />
+            {t("settings.data.exportBackupBtn")}
+          </button>
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            disabled={!file}
+            onClick={() =>
+              run(async () => {
+                if (!file) throw new Error(t("settings.data.selectBackupFirst"));
+                await backupSource().importBackup(file, requirePassphrase());
+                return t("settings.data.importBackupDone");
+              })
+            }
+          >
+            <Upload aria-hidden="true" />
+            {t("settings.data.importBackupBtn")}
+          </button>
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            onClick={() =>
+              run(async () => {
+                const estimate = await backupSource().estimateStorage();
+                return `${formatBytes(estimate.usage)} / ${formatBytes(estimate.quota)}`;
+              })
+            }
+          >
+            <Database aria-hidden="true" />
+            {t("settings.data.checkStorageBtn")}
+          </button>
+          <button
+            className={sidepanel ? "wa-set-btn" : undefined}
+            type="button"
+            {...(sidepanel ? {} : { "data-settings-level": "advanced" })}
+            onClick={() =>
+              run(async () => {
+                const result = await diagnosticSource().exportDiagnostics();
+                return t("settings.data.exportDiagDone", {
+                  size: formatBytes(result.bytes),
+                  fileName: result.fileName,
+                });
+              })
+            }
+          >
+            <FileWarning aria-hidden="true" />
+            {t("settings.data.exportDiagBtn")}
+          </button>
         </div>
-      </SettingsField>
-      <div className="wa-data-actions">
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() =>
-            run(async () => {
-              const result = await backupSource().exportBackup(requirePassphrase());
-              return t("settings.data.exportBackupDone", {
-                size: formatBytes(result.bytes),
-                fileName: result.fileName,
-              });
-            })
-          }
-        >
-          <Download aria-hidden="true" />
-          {t("settings.data.exportBackupBtn")}
-        </button>
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() =>
-            run(async () => {
-              if (!file) throw new Error(t("settings.data.selectBackupFirst"));
-              await backupSource().importBackup(file, requirePassphrase());
-              return t("settings.data.importBackupDone");
-            })
-          }
-        >
-          <Upload aria-hidden="true" />
-          {t("settings.data.importBackupBtn")}
-        </button>
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          onClick={() =>
-            run(async () => {
-              const estimate = await backupSource().estimateStorage();
-              return `${formatBytes(estimate.usage)} / ${formatBytes(estimate.quota)}`;
-            })
-          }
-        >
-          <Database aria-hidden="true" />
-          {t("settings.data.checkStorageBtn")}
-        </button>
-        <button
-          className={sidepanel ? "wa-set-btn" : undefined}
-          type="button"
-          {...(sidepanel ? {} : { "data-settings-level": "advanced" })}
-          onClick={() =>
-            run(async () => {
-              const result = await diagnosticSource().exportDiagnostics();
-              return t("settings.data.exportDiagDone", {
-                size: formatBytes(result.bytes),
-                fileName: result.fileName,
-              });
-            })
-          }
-        >
-          <FileWarning aria-hidden="true" />
-          {t("settings.data.exportDiagBtn")}
-        </button>
       </div>
       {status ? <p role="status">{status}</p> : null}
       {error ? <p role="alert">{error}</p> : null}

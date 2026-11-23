@@ -237,7 +237,11 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     try {
       const now = Date.now();
       const existing = selected;
-      const origin = siteOrigin ?? (typeof location !== "undefined" ? location.origin : "");
+      const fallbackOrigin =
+        typeof location !== "undefined" && /^https?:$/u.test(location.protocol)
+          ? location.origin
+          : "";
+      const origin = siteOrigin ?? fallbackOrigin;
       const existingScope = existing?.scope;
       // Opening the draft already disambiguated the default name; this catches a user who typed
       // it back or a draft built from another entry point.

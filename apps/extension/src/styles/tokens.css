@@ -7404,8 +7404,9 @@ button.is-copied {
     animation: none;
   }
 }
-/* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-[data-tip]:is(button, label, summary) {
+/* Instant hover labels for icon-only page toolbars (native title tooltips are slow).
+   Use :where() so 0-specificity relative positioning never overrides absolute/fixed icon buttons. */
+:where([data-tip]:is(button, label, summary)) {
   position: relative;
 }
 button[data-tip]:not([aria-expanded="true"]):hover::after,

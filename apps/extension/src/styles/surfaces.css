@@ -2189,6 +2189,7 @@ summary:focus-visible,
   transform: none;
 }
 .wa-provider-form .wa-site-toggle {
+  position: absolute;
   opacity: 1;
   /* Keep centering independent of the shared button :active transform. */
   top: calc(50% - 16px);
@@ -2230,6 +2231,17 @@ summary:focus-visible,
 .wa-provider-form .wa-field > small,
 .wa-provider-form .wa-field > [role="alert"] {
   grid-column: 2;
+}
+.wa-data-subsection {
+  display: grid;
+  gap: var(--wa-sm);
+}
+.wa-data-divider {
+  width: 100%;
+  height: 1px;
+  border: 0;
+  margin: var(--wa-md) 0;
+  background: var(--wa-settings-line);
 }
 .wa-provider-actions,
 .wa-data-actions {
