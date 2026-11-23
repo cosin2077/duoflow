@@ -5,7 +5,7 @@ import {
   type ModelMessage,
   type ModelProvider,
   OpenAiCompatibleProvider,
-  projectToolOutput,
+  stringifyUntrustedEnvelope,
 } from "@web-assist/agent-core";
 import {
   type CanonicalMessage,
@@ -218,19 +218,19 @@ async function attachmentNote(
   const label = artifactLabel(id, artifact);
   const tool = `attachment:${artifact.name ?? id}`;
   if (!isTextArtifact(artifact)) {
-    const note = projectToolOutput({
-      tool,
-      trust: "local-file",
-      observation: `附件文件 ${label}：二进制文件，仅提供元数据`,
-    });
+    const note = stringifyUntrustedEnvelope(
+      "local-file",
+      `附件文件 ${label}：二进制文件，仅提供元数据`,
+      { tool },
+    );
     return { note, used: 0 };
   }
   if (maxCharacters <= 0) {
-    const note = projectToolOutput({
-      tool,
-      trust: "local-file",
-      observation: `附件文件 ${label}：本轮文本附件预算已用完，正文未发送`,
-    });
+    const note = stringifyUntrustedEnvelope(
+      "local-file",
+      `附件文件 ${label}：本轮文本附件预算已用完，正文未发送`,
+      { tool },
+    );
     return { note, used: 0 };
   }
   try {
@@ -238,21 +238,21 @@ async function attachmentNote(
     const decoded = new TextDecoder().decode(await blobBytes(readable, signal));
     const content = textPrefixWithoutSplitSurrogate(decoded, maxCharacters);
     const truncated = readable.size < artifact.blob.size || decoded.length > maxCharacters;
-    const note = projectToolOutput({
-      tool,
-      trust: "local-file",
-      observation: content
+    const note = stringifyUntrustedEnvelope(
+      "local-file",
+      content
         ? `附件文件 ${label}，内容如下${truncated ? "（正文已截断，未提供完整原文）" : ""}：\n${content}`
         : `附件文件 ${label}：空文本文件${truncated ? "（正文已截断，未提供完整原文）" : ""}`,
-    });
+      { tool },
+    );
     return { note, used: content.length };
   } catch {
     signal?.throwIfAborted();
-    const note = projectToolOutput({
-      tool,
-      trust: "local-file",
-      observation: `附件文件 ${label}：文本读取失败，仅提供元数据`,
-    });
+    const note = stringifyUntrustedEnvelope(
+      "local-file",
+      `附件文件 ${label}：文本读取失败，仅提供元数据`,
+      { tool },
+    );
     return { note, used: 0 };
   }
 }
