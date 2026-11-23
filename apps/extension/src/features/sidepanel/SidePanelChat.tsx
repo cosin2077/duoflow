@@ -1709,7 +1709,7 @@ export function SidePanelChat({
 
   const handleTestRunSkill = useCallback(
     (skill: SkillDraftCardData) => {
-      const prompt = `请使用 run_skill_guide 试跑技能「${skill.name}」（scope: ${skill.scope}${skill.site ? `, site: ${skill.site}` : ""}），并在关键提交步骤前向我确认。`;
+      const prompt = `请使用 \`run_skill_guide\`（若未直接暴露，请先通过 \`search_tools\` 发现再用 \`call_tool\` 调用）试跑技能「${skill.name}」（scope: ${skill.scope}${skill.site ? `, site: ${skill.site}` : ""}），并在关键提交步骤前向我确认。`;
       void onSend({
         conversationId,
         text: prompt,

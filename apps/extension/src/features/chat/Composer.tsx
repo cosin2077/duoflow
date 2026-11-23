@@ -1027,7 +1027,7 @@ function ComposerSession({
               className={`wa-composer-teach-btn${teachingActive ? " is-recording" : ""}`}
               aria-label={t("teach.buttonAria")}
               aria-pressed={teachingActive}
-              disabled={disabled || compacting}
+              disabled={active || disabled || compacting}
               onClick={() => onStartTeaching()}
             >
               <CircleDot size={14} aria-hidden="true" />

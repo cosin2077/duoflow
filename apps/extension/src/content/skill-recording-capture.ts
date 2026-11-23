@@ -163,7 +163,9 @@ function findSemanticRegion(element: Element): string | undefined {
     "";
   const cleaned = sanitizedLabel(explicit, 80);
   if (cleaned) return cleaned;
-  const role = landmark.getAttribute("role") || landmark.tagName.toLowerCase();
+  const role = (landmark.getAttribute("role") || landmark.tagName.toLowerCase()).toLowerCase();
+  // Bare structural tags like "section" or "article" without a heading/label add noise without semantic value.
+  if (role === "section" || role === "article") return undefined;
   return role;
 }
 

@@ -637,6 +637,7 @@ function buildRuntimeModelContext(
       ...requestHistory,
     ],
     tools: directTools,
+    allTools: combinedTools,
     transient: [] as CanonicalMessage[],
   };
 }
@@ -5376,6 +5377,7 @@ export class AgentWorkflow {
             (await this.queue.listPending(conversationId)).length > 0,
           messages: preparedContext.messages,
           tools: preparedContext.tools,
+          allTools: preparedContext.allTools,
           provider: wrappedProvider,
           ...(this.options.prepareModelMessages === undefined
             ? {}
@@ -5447,7 +5449,11 @@ export class AgentWorkflow {
               this.now(),
               Boolean(latestRun.target?.documentId),
             );
-            return { messages: nextContext.messages, tools: nextContext.tools };
+            return {
+              messages: nextContext.messages,
+              tools: nextContext.tools,
+              allTools: nextContext.allTools,
+            };
           },
           getContextCalibrationFactor,
           onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {

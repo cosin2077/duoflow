@@ -358,7 +358,12 @@ function failure(request: RpcRequest, error: unknown): RpcResponse {
       ? parsed.data
       : error instanceof LatestRequestError
         ? domainError("INVALID_CONFIGURATION", error.message)
-        : domainError("INTERNAL", "The agent request failed"),
+        : domainError(
+            "INTERNAL",
+            error instanceof Error && error.message.trim()
+              ? error.message.trim()
+              : "The agent request failed",
+          ),
   };
 }
 

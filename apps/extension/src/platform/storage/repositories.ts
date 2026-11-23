@@ -401,7 +401,9 @@ export class ConversationRepository {
       const stored = await this.database.messages.get(messageId);
       if (stored === undefined) throw new Error("Conversation message is missing");
       const message = CanonicalMessageSchema.parse(stored);
-      if (message.role !== "assistant") throw new Error("Only assistant messages can be collapsed");
+      if (message.role !== "assistant" && message.role !== "user") {
+        throw new Error("Only user or assistant messages can be collapsed");
+      }
       await this.database.messages.put({ ...message, collapsed });
     });
   }

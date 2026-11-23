@@ -60,8 +60,24 @@ function sameTarget(
   );
 }
 
+function defaultRecordingGoal(session: SkillRecordingSession): string {
+  const trimmed = session.goal.trim();
+  if (trimmed) return trimmed;
+  if (session.origin) {
+    try {
+      const host = new URL(session.origin).hostname;
+      if (host) return `${host} 页面操作流程`;
+    } catch {
+      // Fall back below.
+    }
+  }
+  return "网页操作流程";
+}
+
+const GENERIC_REGION_TAGS = new Set(["section", "article", "div", "main"]);
+
 export function buildSkillSynthesisPrompt(session: SkillRecordingSession): string {
-  const goalText = session.goal.trim() || "未命名网页操作流程";
+  const goalText = defaultRecordingGoal(session);
   const lines: string[] = [
     `我已完成网页演示教学（目标：${goalText}，共 ${session.steps.length} 步）。`,
   ];
@@ -78,14 +94,16 @@ export function buildSkillSynthesisPrompt(session: SkillRecordingSession): strin
     } else if (step.sampleValue && !step.sensitive) {
       parts.push(`（固定值/示例: ${JSON.stringify(step.sampleValue)}）`);
     }
-    if (step.target?.region) parts.push(`（区域: ${step.target.region}）`);
+    if (step.target?.region && !GENERIC_REGION_TAGS.has(step.target.region.toLowerCase())) {
+      parts.push(`（区域: ${step.target.region}）`);
+    }
     if (step.url && step.action === "navigate") parts.push(`→ ${step.url}`);
     if (step.note?.trim()) parts.push(`【用户备注: ${step.note.trim()}】`);
     lines.push(parts.join(" "));
   });
   lines.push(
     "",
-    '请直接基于上述演示步骤调用 `manage_skills`（action: "create"）整理并保存一份可复用的技能指南草稿（包含清晰的 parameters、preconditions、steps 和 successCriteria），并在回复中简要列出提取的参数与步骤，方便我直接试跑或发布。',
+    '请基于上述演示步骤调用 `manage_skills`（若未直接暴露，请先通过 `search_tools` 发现再用 `call_tool` 调用，action: "create"）整理并保存一份可复用的技能指南草稿（包含清晰的 parameters、preconditions、steps 和 successCriteria），并在回复中简要列出提取的参数与步骤，方便我直接试跑或发布。',
   );
   return lines.join("\n");
 }
