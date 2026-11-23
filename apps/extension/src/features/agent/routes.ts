@@ -510,6 +510,23 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         unboundExtensionRequest
           ? undefined
           : targetForSender(sender, options.documents, options.recoverDocument);
+      const resolveBestEffortTarget = async (): Promise<StartAgentInput["target"]> => {
+        if (unboundExtensionRequest) return undefined;
+        try {
+          return await targetForSender(sender, options.documents, options.recoverDocument);
+        } catch (error) {
+          if (
+            trustedPage &&
+            error !== null &&
+            typeof error === "object" &&
+            "code" in error &&
+            (error as { code?: unknown }).code === "STALE_TARGET"
+          ) {
+            return undefined;
+          }
+          throw error;
+        }
+      };
       if (request.method === "agent.approval.view") {
         const report = ApprovalViewSchema.parse(request.params);
         if (
@@ -583,14 +600,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.context.tabs": {
           z.object({}).strict().parse(request.params);
-          const currentTab = await resolveOptionalTarget();
+          const currentTabId = trustedPage
+            ? sender.tab?.id
+            : (await resolveOptionalTarget())?.tabId;
           if (!options.listContextTabs) return success(request, []);
           const tabs = await options.listContextTabs();
           return success(
             request,
             tabs.filter(
               (tab) =>
-                (currentTab === undefined || tab.id !== currentTab.tabId) &&
+                (currentTabId === undefined || tab.id !== currentTabId) &&
                 /^https?:\/\//iu.test(tab.url) &&
                 tab.title.trim().length > 0,
             ),
@@ -601,8 +620,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             .object({ tabId: z.number().int().nonnegative() })
             .strict()
             .parse(request.params);
-          const currentTab = await resolveOptionalTarget();
-          if (currentTab !== undefined && tabId === currentTab.tabId)
+          const currentTabId = trustedPage
+            ? sender.tab?.id
+            : (await resolveOptionalTarget())?.tabId;
+          if (currentTabId !== undefined && tabId === currentTabId)
             throw domainError("PERMISSION_DENIED", "当前页面已经作为任务目标");
           if (!options.readContextTab) throw domainError("NOT_FOUND", "页面上下文不可用");
           const page = await options.readContextTab(tabId);
@@ -1073,7 +1094,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(
             request,
             await workflow.createDraft(
-              await resolveOptionalTarget(),
+              await resolveBestEffortTarget(),
               conversationId,
               reuseEmpty === undefined ? {} : { reuseEmpty },
             ),
@@ -1211,8 +1232,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                           : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = await resolveOptionalTarget();
-          if (!trustedPage && snapshot.run.target?.tabId !== target?.tabId) {
+          const nonTrustedTarget = trustedPage ? undefined : await resolveOptionalTarget();
+          if (!trustedPage && snapshot.run.target?.tabId !== nonTrustedTarget?.tabId) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.rename") {
@@ -1265,11 +1286,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           if (request.method === "agent.fork") {
             const { messageId } = MessageActionSchema.parse(request.params);
+            const forkTarget = nonTrustedTarget ?? (await resolveBestEffortTarget());
             return success(
               request,
-              await workflow.forkConversation(parsedRun.runId, messageId, target),
+              await workflow.forkConversation(parsedRun.runId, messageId, forkTarget),
             );
           }
+          const target = nonTrustedTarget ?? (await resolveOptionalTarget());
           if (routed.sender !== rawSender && target !== undefined && liveTargetUrl !== undefined) {
             const boundPage = pageIdentity(target.url);
             if (boundPage !== undefined && boundPage !== pageIdentity(liveTargetUrl))
