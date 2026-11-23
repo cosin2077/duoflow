@@ -288,6 +288,16 @@ export function createModelMessagePreparer({
       currentMessageIndex < 0
         ? messages.findLastIndex((message) => message.role === "user")
         : currentMessageIndex;
+    // 在单轮长任务中，历史截图超过 12 条消息（约 6 轮工具调用）或已有更新截图时自动省略，避免每轮重复携带数十 KB base64。
+    const MAX_TOOL_SCREENSHOT_AGE_MESSAGES = 12;
+    let latestToolScreenshotIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const candidate = messages[index];
+      if (candidate?.role === "tool" && candidate.modelArtifactIds.length > 0) {
+        latestToolScreenshotIndex = index;
+        break;
+      }
+    }
     for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
       const modelMessage = toModelMessage(message);
@@ -310,7 +320,9 @@ export function createModelMessagePreparer({
           if (
             message.role === "tool" &&
             artifact.kind === "screenshot" &&
-            messageIndex < currentUserIndex
+            (messageIndex < currentUserIndex ||
+              (latestToolScreenshotIndex >= 0 && messageIndex < latestToolScreenshotIndex) ||
+              messages.length - 1 - messageIndex > MAX_TOOL_SCREENSHOT_AGE_MESSAGES)
           ) {
             historicalScreenshots += 1;
             continue;

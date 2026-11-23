@@ -698,6 +698,103 @@ describe("UserScriptExecutor", () => {
     expect(userScripts.register).toHaveBeenCalledOnce();
     expect(userScripts.execute).not.toHaveBeenCalled();
   });
+
+  it("writes and appends raw string output directly to workspace files without JSON double-escaping", async () => {
+    const userScripts = api();
+    let batch = 0;
+    userScripts.execute = vi.fn(async () => {
+      batch += 1;
+      return [
+        {
+          documentId: "doc-1",
+          frameId: 0,
+          result:
+            batch === 1
+              ? '{"id":"1","text":"第一条"}\n{"id":"2","text":"第二条"}\n'
+              : '{"id":"3","text":"第三条"}\n',
+        },
+      ];
+    });
+    const stored = new Map<string, { content: string; revision: string }>();
+    const fakeFileSystem = {
+      execute: vi.fn(async (action: Record<string, unknown>) => {
+        const path = String(action.path);
+        if (action.action === "stat") {
+          const entry = stored.get(path);
+          if (!entry) throw Object.assign(new Error("文件不存在"), { code: "file_not_found" });
+          return { file: { path, revision: entry.revision, bytes: entry.content.length } };
+        }
+        if (action.action === "write") {
+          const content = String(action.content ?? "");
+          const revision = `revision_v${stored.size + 1}`;
+          stored.set(path, { content, revision });
+          return { file: { path, revision, bytes: content.length } };
+        }
+        if (action.action === "append") {
+          const entry = stored.get(path);
+          if (!entry || entry.revision !== action.expectedRevision) {
+            throw Object.assign(new Error("文件 revision 冲突"), { code: "file_conflict" });
+          }
+          const content = entry.content + String(action.content ?? "");
+          const revision = `revision_v${stored.size + 2}`;
+          stored.set(path, { content, revision });
+          return { file: { path, revision, bytes: content.length } };
+        }
+        throw new Error(`Unexpected action ${String(action.action)}`);
+      }),
+    };
+    const registry = registerEnhancedControlTool(
+      new ToolRegistry(),
+      new UserScriptExecutor(userScripts, async () => ({ enabled: true, acknowledgedAt: 10 })),
+      fakeFileSystem as never,
+    );
+    const registered = registry.get("run_js");
+    const makeCall = (idSuffix: string) =>
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId,
+        name: "run_js",
+        arguments: {
+          world: "MAIN",
+          code: "window.__export()",
+          output: { path: "posts.jsonl", mode: "append" },
+        },
+        capability: registered?.definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "planned",
+        idempotencyKey: `provider_call_output_${idSuffix}`,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+    const first = await registered?.execute(makeCall("1"), {
+      approvalGranted: true,
+      conversationId: "conv_test",
+      site: context.site,
+      target: context.target,
+    });
+    const second = await registered?.execute(makeCall("2"), {
+      approvalGranted: true,
+      conversationId: "conv_test",
+      site: context.site,
+      target: context.target,
+    });
+
+    expect(JSON.parse(first?.observation ?? "{}")).toMatchObject({
+      ok: true,
+      output: { mode: "create", file: { path: "posts.jsonl" } },
+    });
+    expect(JSON.parse(second?.observation ?? "{}")).toMatchObject({
+      ok: true,
+      output: { mode: "append", file: { path: "posts.jsonl" } },
+    });
+    const finalContent = stored.get("posts.jsonl")?.content ?? "";
+    expect(finalContent.split("\n").filter(Boolean)).toEqual([
+      '{"id":"1","text":"第一条"}',
+      '{"id":"2","text":"第二条"}',
+      '{"id":"3","text":"第三条"}',
+    ]);
+  });
 });
 
 describe("UserScriptExecutor authoritative injection guard", () => {

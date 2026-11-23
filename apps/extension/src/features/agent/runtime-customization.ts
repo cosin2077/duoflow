@@ -35,7 +35,7 @@ function buildBaseSystemPrompt(options: {
 
   if (options.hasPageTarget) {
     const pageWriteRule = options.enhancedControlEnabled
-      ? "- 不可逆或对外写入操作必须先向用户说明影响并等待确认。run_js 和自定义代码工具仅在结构化工具不足时使用。"
+      ? "- 不可逆或对外写入操作必须先向用户说明影响并等待确认。run_js 和自定义代码工具仅在结构化工具不足时使用；大批量页面数据落盘/断点续传优先用 run_js 的 output（mode: append/replace/create）直写工作区文件，避免把大量正文塞进上下文；后台标签页虚拟列表若因浏览器节流停止加载，可短暂切到前台（browser_tab_update activate）恢复渲染，完成后切回。"
       : "- 不可逆或对外写入操作必须先向用户说明影响并等待确认。";
     sections.push(
       [

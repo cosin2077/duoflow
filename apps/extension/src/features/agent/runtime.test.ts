@@ -271,6 +271,28 @@ describe("agent provider selection", () => {
     expect(historical).toHaveLength(2);
     expect(JSON.stringify(historical)).not.toContain("aW1hZ2U=");
     expect(JSON.stringify(historical)).toContain("历史截图图片已省略");
+
+    // 单轮长任务中超过 12 条消息的旧截图也应自动省略，避免每轮重复发送 base64。
+    const longRunMessages = [
+      newRequest,
+      toolMessage,
+      ...Array.from({ length: 13 }, (_, idx) =>
+        CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId,
+          role: idx % 2 === 0 ? "assistant" : "tool",
+          content: `step ${idx}`,
+          createdAt: 10 + idx,
+          updatedAt: 10 + idx,
+        }),
+      ),
+    ];
+    const prunedLongRun = await historyPrepare(longRunMessages, {
+      signal: new AbortController().signal,
+      currentMessageId: newRequest.id,
+    });
+    expect(JSON.stringify(prunedLongRun)).not.toContain("aW1hZ2U=");
+    expect(JSON.stringify(prunedLongRun)).toContain("历史截图图片已省略");
   });
 
   it("projects bounded text attachments and binary metadata without leaking binary bytes", async () => {
