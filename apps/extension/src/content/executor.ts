@@ -416,7 +416,8 @@ function pageHtml(
   document: Document,
   selector: string | undefined,
   maxLength: number,
-): { html: string; totalLength: number; truncated: boolean } {
+  offset = 0,
+): { html: string; totalLength: number; offset: number; nextOffset: number | null; truncated: boolean } {
   let complete: string;
   if (selector) {
     let elements: Element[];
@@ -429,10 +430,15 @@ function pageHtml(
   } else {
     complete = document.documentElement?.outerHTML ?? "";
   }
+  const start = Math.max(0, Math.min(offset, complete.length));
+  const end = Math.min(complete.length, start + maxLength);
+  const truncated = end < complete.length;
   return {
-    html: complete.slice(0, maxLength),
+    html: complete.slice(start, end),
     totalLength: complete.length,
-    truncated: complete.length > maxLength,
+    offset: start,
+    nextOffset: truncated ? end : null,
+    truncated,
   };
 }
 
@@ -1235,7 +1241,7 @@ export class ContentPageExecutor {
       case "resolveText":
         return this.pageContent.resolve(command);
       case "getPageHtml":
-        return pageHtml(this.document, command.selector, command.maxLength);
+        return pageHtml(this.document, command.selector, command.maxLength, command.offset);
       case "getMouseActivity":
         return this.mouseActivity.snapshot(command.limit);
       case "resolveTextQuote":

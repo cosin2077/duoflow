@@ -74,6 +74,43 @@ function scrollMessageListToBottom(boundary: HTMLElement, smooth: boolean): void
 
 import { toolOutputSourceLabel } from "./tool-presentation";
 
+function formatUserInputAnswerSummary(
+  content: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string | null {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("{") || !trimmed.includes('"requestId"') || !trimmed.includes('"answers"')) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      requestId?: unknown;
+      answers?: Record<string, unknown>;
+    };
+    if (
+      typeof parsed.requestId !== "string" ||
+      !parsed.answers ||
+      typeof parsed.answers !== "object" ||
+      Array.isArray(parsed.answers)
+    ) {
+      return null;
+    }
+    const entries = Object.entries(parsed.answers);
+    const hasProtectedFill = entries.some(
+      ([, v]) =>
+        typeof v === "object" &&
+        v !== null &&
+        "filled" in v &&
+        (v as { filled?: unknown }).filled === true,
+    );
+    return hasProtectedFill
+      ? t("chat.userInputProtectedSubmitted", { count: entries.length })
+      : t("chat.userInputSubmitted", { count: entries.length });
+  } catch {
+    return null;
+  }
+}
+
 function formatMessageTime(timestamp: number): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
@@ -1182,6 +1219,11 @@ export const MessageList = memo(function MessageList({
                           {message.content ? (
                             message.contextSummary ? (
                               <ContextSummaryCard message={message} />
+                            ) : message.role === "user" &&
+                              formatUserInputAnswerSummary(message.content, t) ? (
+                              <div className="wa-message-content wa-user-input-receipt">
+                                {formatUserInputAnswerSummary(message.content, t)}
+                              </div>
                             ) : (
                               <CollapsibleAssistantContent
                                 message={message}

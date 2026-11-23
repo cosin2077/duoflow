@@ -298,6 +298,7 @@ const PageHtmlSchema = z
   .object({
     selector: z.string().trim().min(1).max(4_000).optional(),
     maxLength: z.number().int().min(1).max(200_000).default(10_000),
+    offset: z.number().int().min(0).max(50_000_000).default(0),
   })
   .strict();
 const MouseActivitySchema = z
@@ -1658,6 +1659,12 @@ export function registerPageTools(
             maximum: 200_000,
             default: 10_000,
             description: "返回长度上限（字符），默认 10000，最大 200000",
+          },
+          offset: {
+            type: "integer",
+            minimum: 0,
+            default: 0,
+            description: "起始字符偏移量（分页续读截断 HTML 时使用，传入上次返回的 nextOffset）",
           },
         }),
         contentRead,

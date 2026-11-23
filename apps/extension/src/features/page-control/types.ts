@@ -282,6 +282,7 @@ export const GetPageHtmlCommandSchema = z
     type: z.literal("getPageHtml"),
     selector: z.string().trim().min(1).max(4_000).optional(),
     maxLength: z.number().int().min(1).max(200_000),
+    offset: z.number().int().min(0).max(50_000_000).default(0),
   })
   .strict();
 export const GetMouseActivityCommandSchema = z

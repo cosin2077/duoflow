@@ -649,7 +649,9 @@ export class PageContentService {
     ownerConvId: string,
     currentPageKey: string,
   ): Snapshot {
-    const scope = input.scope ?? "main";
+    const scope =
+      input.scope ??
+      (input.selector !== undefined || input.idx !== undefined ? "element" : "main");
     let root: Element | null = this.document.body ?? this.document.documentElement;
     if (!root) throw contentError("text_not_found", "页面没有可读取正文");
     if (scope === "element") {
