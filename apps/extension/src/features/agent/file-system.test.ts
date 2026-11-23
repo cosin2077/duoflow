@@ -1150,4 +1150,42 @@ describe("FileSystemService", () => {
     };
     expect(finalRead.content).toBe('{"a":1}\n{"a":2}\n{"a":3}\n{"a":4}');
   });
+
+  it("JSONL 连续 append 自动补齐换行并回收中间历史版本避免配额膨胀", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-jsonl-append-gc" };
+    let rev = (
+      (await service.execute(
+        { action: "write", path: "posts.jsonl", content: '{"id":1}' },
+        context,
+      )) as { file: { revision: string } }
+    ).file.revision;
+
+    for (let i = 2; i <= 8; i += 1) {
+      rev = (
+        (await service.execute(
+          {
+            action: "append",
+            path: "posts.jsonl",
+            content: JSON.stringify({ id: i }),
+            expectedRevision: rev,
+          },
+          context,
+        )) as { file: { revision: string } }
+      ).file.revision;
+    }
+
+    const read = (await service.execute({ action: "read", path: "posts.jsonl" }, context)) as {
+      content: string;
+    };
+    expect(read.content.split("\n")).toHaveLength(8);
+    expect(JSON.parse(read.content.split("\n")[7] ?? "{}")).toEqual({ id: 8 });
+
+    const info = (await service.execute({ action: "info" }, context)) as {
+      entries: number;
+      versions: number;
+    };
+    expect(info.entries).toBe(1);
+    expect(info.versions).toBeLessThanOrEqual(3);
+  });
 });

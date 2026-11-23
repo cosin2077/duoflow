@@ -3220,10 +3220,10 @@ label.wa-attach-button:focus-within {
 }
 .wa-file-workspace-dialog {
   position: relative;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   width: min(100%, 42rem);
   max-height: min(85%, 40rem);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
   border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-md);
@@ -3233,6 +3233,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-file-workspace-header,
 .wa-file-workspace-footer {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3244,6 +3245,10 @@ label.wa-attach-button:focus-within {
   border-top: 1px solid var(--wa-line);
   border-bottom: 0;
   justify-content: flex-end;
+}
+.wa-file-workspace-footer button {
+  padding: 0 var(--wa-space-10);
+  font-size: var(--wa-font-xs);
 }
 .wa-file-workspace-title,
 .wa-file-workspace-actions,
@@ -3281,7 +3286,8 @@ label.wa-attach-button:focus-within {
   color: var(--wa-error-ink);
 }
 .wa-file-workspace-body {
-  min-height: 8rem;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: var(--wa-sm);
 }
