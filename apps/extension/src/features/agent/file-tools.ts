@@ -46,13 +46,22 @@ function createdFileContext(call: ToolCall, context: ToolExecutionContext): File
   };
 }
 
-function createdFileAction(input: z.infer<typeof CreateFileSchema>, callId: string) {
+function numberedOutputPath(safeName: string, attempt: number): string {
+  if (attempt <= 1) return `outputs/${safeName}`;
+  const dot = safeName.lastIndexOf(".");
+  if (dot > 0 && dot < safeName.length - 1) {
+    return `outputs/${safeName.slice(0, dot)}-${attempt}${safeName.slice(dot)}`;
+  }
+  return `outputs/${safeName}-${attempt}`;
+}
+
+function createdFileAction(input: z.infer<typeof CreateFileSchema>, _callId: string, attempt = 1) {
   const safeName = input.filename.replace(/[^\w\u4e00-\u9fff.\- ]/gu, "_").trim();
   if (!safeName) throw domainError("INVALID_MESSAGE", "文件名无效");
   if (input.fileRef !== undefined) return { action: "stat" as const, fileRef: input.fileRef };
   return {
     action: "write" as const,
-    path: `outputs/${callId.replace(/[^A-Za-z0-9_-]/gu, "_")}-${safeName}`,
+    path: numberedOutputPath(safeName, attempt),
     content: fileContent(input.filename, input.content ?? "", fileMimeType(input.filename)),
     contentType: fileMimeType(input.filename),
     mode: "create" as const,
@@ -417,9 +426,9 @@ export interface FileToolRuntimeDependencies {
 function fileSystemWorkspaceId(context: { site: string; conversationId?: string }): string {
   const conversationId = context.conversationId?.trim();
   if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  let origin = context.site;
+  let origin = context.workspaceOrigin ?? context.site;
   try {
-    origin = new URL(context.site).origin;
+    origin = new URL(origin).origin;
   } catch {
     // Keep non-URL site identifiers isolated as provided by the host.
   }
@@ -533,11 +542,24 @@ export function registerFileTools(
         const name = input.filename;
         const mimeType = fileMimeType(name);
         if (dependencies.fileSystem && context.conversationId) {
-          const action = createdFileAction(input, call.id);
-          const saved = await dependencies.fileSystem.execute(
-            action,
-            createdFileContext(call, context),
-          );
+          const baseContext = createdFileContext(call, context);
+          let action = createdFileAction(input, call.id, 1);
+          let saved: unknown;
+          if (action.action === "write") {
+            for (let attempt = 1; attempt <= 20; attempt += 1) {
+              action = createdFileAction(input, call.id, attempt);
+              try {
+                saved = await dependencies.fileSystem.execute(action, baseContext);
+                break;
+              } catch (error) {
+                const code = (error as { code?: string })?.code;
+                if (code === "file_conflict" && attempt < 20) continue;
+                throw error;
+              }
+            }
+          } else {
+            saved = await dependencies.fileSystem.execute(action, baseContext);
+          }
           const file = (saved as { file?: Record<string, unknown> }).file;
           const preview = await dependencies.fileSystem.execute(
             {

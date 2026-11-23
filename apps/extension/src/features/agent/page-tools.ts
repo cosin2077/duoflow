@@ -455,12 +455,17 @@ function hideUndelegatedResourceRefs(value: unknown, context: ToolExecutionConte
   return result;
 }
 
-function pageFileSystemWorkspaceId(context: { site: string; conversationId?: string }): string {
+function pageFileSystemWorkspaceId(context: {
+  site: string;
+  workspaceOrigin?: string;
+  conversationId?: string;
+}): string {
   const conversationId = context.conversationId?.trim();
   if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  let origin = context.site;
+  const sourceSite = context.workspaceOrigin ?? context.site;
+  let origin = sourceSite;
   try {
-    origin = new URL(context.site).origin;
+    origin = new URL(sourceSite).origin;
   } catch {
     // Keep non-URL site identifiers isolated as provided by the host.
   }

@@ -24,7 +24,7 @@ export type FileInfo = {
   workspaceId: string;
   entries: number;
   versions: number;
-  usage: { workspaceBytes: number };
+  usage: { workspaceBytes: number; activeBytes?: number };
 };
 
 export interface FileWorkspaceSource {

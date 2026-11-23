@@ -3836,6 +3836,9 @@ export class AgentWorkflow {
         verifyWriteLease: () => this.durableConversationLease.verify(snapshot.conversation.id),
         mode: snapshot.run.mode,
         site: snapshot.run.target?.url ?? "about:blank",
+        ...(snapshot.conversation.siteOrigin === undefined
+          ? {}
+          : { workspaceOrigin: snapshot.conversation.siteOrigin }),
         source: snapshot.run.source ?? "user",
         surface: "agent",
         conversationId: snapshot.run.conversationId,
@@ -5063,6 +5066,9 @@ export class AgentWorkflow {
       return {
         mode: run.mode,
         site: run.target?.url ?? "about:blank",
+        ...(initial.conversation.siteOrigin === undefined
+          ? {}
+          : { workspaceOrigin: initial.conversation.siteOrigin }),
         fullAccessEnabled,
         source: initial.run.source ?? "user",
         surface: "agent",

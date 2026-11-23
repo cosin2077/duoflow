@@ -1212,4 +1212,46 @@ describe("FileSystemService", () => {
       count: 2,
     });
   });
+
+  it("多 chunk 大文件支持按块范围读取首行与 tailLines，且 info 区分 activeBytes", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-multi-chunk-range" };
+    // 构造超过 256 KiB（2 个 chunk）的 JSONL 文件
+    const lines = Array.from({ length: 4000 }, (_, idx) =>
+      JSON.stringify({ id: idx + 1, pad: "x".repeat(64) }),
+    );
+    await service.execute(
+      { action: "write", path: "big.jsonl", content: `${lines.join("\n")}\n` },
+      context,
+    );
+    await service.execute(
+      { action: "write", path: "artifacts/tool-results/call_1.txt", content: "y".repeat(2048) },
+      context,
+    );
+
+    const head = (await service.execute(
+      { action: "read", path: "big.jsonl", range: { startLine: 1, endLine: 2 } },
+      context,
+    )) as { content: string; complete: boolean };
+    expect(head.content.trim().split("\n")).toHaveLength(2);
+    expect(JSON.parse(head.content.trim().split("\n")[0] ?? "{}").id).toBe(1);
+    expect(head.complete).toBe(false);
+
+    const tail = (await service.execute(
+      { action: "read", path: "big.jsonl", range: { tailLines: 3 } },
+      context,
+    )) as { content: string; complete: boolean };
+    const tailIds = tail.content
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).id);
+    expect(tailIds).toEqual([3998, 3999, 4000]);
+    expect(tail.complete).toBe(true);
+
+    const info = (await service.execute({ action: "info" }, context)) as {
+      usage: { workspaceBytes: number; activeBytes: number };
+    };
+    expect(info.usage.activeBytes).toBeLessThan(info.usage.workspaceBytes);
+    expect(info.usage.workspaceBytes - info.usage.activeBytes).toBe(2048);
+  });
 });

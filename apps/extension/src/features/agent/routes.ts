@@ -328,7 +328,10 @@ function fileAccessOrigin(value: string | undefined): string | undefined {
 
 function fileContext(snapshot: AgentSessionSnapshot, operationId?: string) {
   return {
-    workspaceId: fileWorkspaceId(snapshot.conversation.id, snapshot.run.target?.url),
+    workspaceId: fileWorkspaceId(
+      snapshot.conversation.id,
+      snapshot.conversation.siteOrigin ?? snapshot.run.target?.url,
+    ),
     ownerConvId: snapshot.conversation.id,
     ...(operationId === undefined ? {} : { operationId }),
     source: "user" as const,

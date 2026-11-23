@@ -116,7 +116,10 @@ export function registerEnhancedControlTool(
     if (!fileSystem) {
       throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem，无法直写文件");
     }
-    const workspaceId = workspaceIdFor(context.site, context.conversationId);
+    const workspaceId = workspaceIdFor(
+      context.workspaceOrigin ?? context.site,
+      context.conversationId,
+    );
     const result = await executor.execute(
       { ...request, rawOutput: true },
       executionContext,

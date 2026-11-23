@@ -602,6 +602,7 @@ describe("page tool registry", () => {
         "var_save",
         "verify_html",
         "verify_js",
+        "verify_research",
         "wait",
         "wait_for",
         "web_extract",

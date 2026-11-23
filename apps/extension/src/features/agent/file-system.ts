@@ -710,6 +710,33 @@ export class FileSystemService {
     return output;
   }
 
+  private async readChunkRange(
+    version: FileSystemVersionRecord,
+    startChunkIndex: number,
+    endChunkIndex: number,
+    context: FileContext,
+  ): Promise<Uint8Array> {
+    const workspaceId = contextValue(context).workspaceId;
+    const chunks = await this.database.fileSystemChunks
+      .where("[workspaceId+versionId+chunkIndex]")
+      .between(
+        [workspaceId, version.versionId, startChunkIndex],
+        [workspaceId, version.versionId, endChunkIndex],
+        true,
+        true,
+      )
+      .sortBy("chunkIndex");
+    const totalBytes = chunks.reduce((sum, chunk) => sum + chunk.bytes.byteLength, 0);
+    const output = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      assertSignal(context.signal);
+      output.set(new Uint8Array(chunk.bytes), offset);
+      offset += chunk.bytes.byteLength;
+    }
+    return output;
+  }
+
   private async textFor(
     version: FileSystemVersionRecord,
     context: FileContext,
@@ -753,11 +780,18 @@ export class FileSystemService {
     const entries = (
       await this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).toArray()
     ).filter((entry) => !entry.deletedAt);
+    const versionById = new Map(versions.map((version) => [version.versionId, version]));
+    const activeBytes = entries
+      .filter((entry) => !entry.path.startsWith("artifacts/tool-results/"))
+      .reduce((sum, entry) => sum + (versionById.get(entry.currentVersionId)?.bytes ?? 0), 0);
     return {
       workspaceId: ctx.workspaceId,
       entries: entries.length,
       versions: versions.length,
-      usage: { workspaceBytes: versions.reduce((sum, version) => sum + version.bytes, 0) },
+      usage: {
+        workspaceBytes: versions.reduce((sum, version) => sum + version.bytes, 0),
+        activeBytes,
+      },
     };
   }
 
@@ -1150,10 +1184,169 @@ export class FileSystemService {
           target = { fileRef: String(cursor.fileRef || "") };
         }
         const version = await this.versionFor(target, ctx);
-        const content = await this.textFor(version, ctx);
-        if (content === null) result = { file: metadata(version), content: null };
-        else {
+        if (version.encoding !== "utf-8") {
+          result = { file: metadata(version), content: null };
+        } else {
           let range = raw.range ?? {};
+          const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
+          const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
+          const requestedBytes = Number(raw.maxBytes);
+          const maxBytes =
+            Number.isFinite(requestedBytes) && requestedBytes > 0
+              ? Math.min(MAX_READ_BYTES, Math.max(1, Math.floor(requestedBytes)))
+              : DEFAULT_READ_BYTES;
+
+          // 大文件（多 chunk）按需读取尾块（tailLines）或首块（offset=0 / startLine=1），避免全量加载几十 MiB。
+          if (
+            version.chunks.length > 1 &&
+            raw.cursor === undefined &&
+            range.tailLines !== undefined
+          ) {
+            const tailLines = range.tailLines;
+            if (!Number.isSafeInteger(tailLines) || tailLines < 1)
+              throw fsError("range_invalid", "tailLines 必须为正整数");
+            const lastChunkIdx = version.chunks.length - 1;
+            const collectedChunks: Uint8Array[] = [];
+            let newlineCount = 0;
+            let firstLoadedChunk = lastChunkIdx;
+            for (let idx = lastChunkIdx; idx >= 0; idx -= 1) {
+              const part = await this.readChunkRange(version, idx, idx, ctx);
+              collectedChunks.unshift(part);
+              firstLoadedChunk = idx;
+              for (let b = 0; b < part.byteLength; b += 1) {
+                if (part[b] === 0x0a) newlineCount += 1;
+              }
+              if (newlineCount >= tailLines + 1) break;
+            }
+            const mergedLen = collectedChunks.reduce((sum, part) => sum + part.byteLength, 0);
+            const merged = new Uint8Array(mergedLen);
+            let pos = 0;
+            for (const part of collectedChunks) {
+              merged.set(part, pos);
+              pos += part.byteLength;
+            }
+            const tailDecoded = new TextDecoder().decode(merged);
+            const rawLines = tailDecoded.split("\n");
+            const hasTrailingNewline = tailDecoded.endsWith("\n");
+            const logicalLines = hasTrailingNewline ? rawLines.slice(0, -1) : rawLines;
+            const sliceStartLine = Math.max(0, logicalLines.length - tailLines);
+            const sliced =
+              logicalLines.slice(sliceStartLine).join("\n") + (hasTrailingNewline ? "\n" : "");
+            const boundedText = sliced.slice(0, limit);
+            const boundedLength = boundedReadPrefixLength(
+              boundedText,
+              limit,
+              maxOutputTokens,
+              maxBytes,
+            );
+            const value = boundedText.slice(0, boundedLength);
+            const linesInValue = value.split("\n").length - (value.endsWith("\n") ? 1 : 0);
+            result = {
+              file: metadata(version),
+              content: value,
+              range: {
+                offset: Math.max(0, version.bytes - new TextEncoder().encode(sliced).byteLength),
+                end: version.bytes,
+                startLine: firstLoadedChunk === 0 ? sliceStartLine + 1 : 1,
+                endLine:
+                  firstLoadedChunk === 0
+                    ? sliceStartLine + Math.max(1, linesInValue)
+                    : Math.max(1, linesInValue),
+              },
+              complete: true,
+              nextCursor: null,
+            };
+            break;
+          }
+          if (
+            version.chunks.length > 1 &&
+            raw.cursor === undefined &&
+            range.tailLines === undefined &&
+            (range.offset === undefined || range.offset === 0) &&
+            (range.startLine === undefined || range.startLine === 1)
+          ) {
+            const targetEndLine = range.endLine;
+            if (
+              targetEndLine !== undefined &&
+              (!Number.isSafeInteger(targetEndLine) || targetEndLine < 1)
+            ) {
+              throw fsError("range_invalid", "行范围无效");
+            }
+            const parts: Uint8Array[] = [];
+            let decoded = "";
+            let loadedAll = false;
+            for (let idx = 0; idx < version.chunks.length; idx += 1) {
+              const part = await this.readChunkRange(version, idx, idx, ctx);
+              parts.push(part);
+              const totalLen = parts.reduce((sum, p) => sum + p.byteLength, 0);
+              const merged = new Uint8Array(totalLen);
+              let pos = 0;
+              for (const p of parts) {
+                merged.set(p, pos);
+                pos += p.byteLength;
+              }
+              decoded = new TextDecoder().decode(merged);
+              const enoughChars = decoded.length >= limit + 1;
+              const enoughLines =
+                targetEndLine === undefined || decoded.split("\n").length > targetEndLine;
+              if (idx === version.chunks.length - 1) {
+                loadedAll = true;
+                break;
+              }
+              if (enoughChars && enoughLines) break;
+            }
+            let effectiveLimit = limit;
+            if (targetEndLine !== undefined) {
+              const lines = decoded.split("\n");
+              const requestedEnd = Math.min(targetEndLine, lines.length);
+              const requested = lines.slice(0, requestedEnd).join("\n");
+              effectiveLimit = Math.min(
+                limit,
+                requested.length + (requestedEnd < lines.length ? 1 : 0),
+              );
+            }
+            const boundedText = decoded.slice(0, effectiveLimit);
+            const boundedLength = boundedReadPrefixLength(
+              boundedText,
+              effectiveLimit,
+              maxOutputTokens,
+              maxBytes,
+            );
+            if (boundedLength === 0 && decoded.length > 0) {
+              throw fsError(
+                "read_budget_too_small",
+                "read token/byte budget is too small for the next character",
+              );
+            }
+            const value = boundedText.slice(0, boundedLength);
+            const end = value.length;
+            const complete = loadedAll && end >= decoded.length;
+            const linesInValue = value.split("\n").length;
+            const trailingLineBreak = value.endsWith("\n") ? 1 : 0;
+            result = {
+              file: metadata(version),
+              content: value,
+              range: {
+                offset: 0,
+                end,
+                startLine: 1,
+                endLine: Math.max(1, linesInValue - trailingLineBreak),
+              },
+              complete,
+              nextCursor: complete
+                ? null
+                : encodeCursor({
+                    kind: "read",
+                    workspaceId: ctx.workspaceId,
+                    fileRef: version.fileRef,
+                    revision: version.revision,
+                    offset: end,
+                  }),
+            };
+            break;
+          }
+
+          const content = (await this.textFor(version, ctx)) ?? "";
           let offset = 0;
           if (raw.cursor !== undefined) {
             const cursor = decodeCursor(raw.cursor);
@@ -1204,17 +1397,11 @@ export class FileSystemService {
           }
           if (!Number.isSafeInteger(offset) || offset < 0 || offset > content.length)
             throw fsError("range_invalid", "UTF-16 offset 无效");
-          const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
-          const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
-          const requestedBytes = Number(raw.maxBytes);
-          const maxBytes =
-            Number.isFinite(requestedBytes) && requestedBytes > 0
-              ? Math.min(MAX_READ_BYTES, Math.max(1, Math.floor(requestedBytes)))
-              : DEFAULT_READ_BYTES;
-          const boundedText = content.slice(offset, offset + limit);
+          const effectiveLimit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
+          const boundedText = content.slice(offset, offset + effectiveLimit);
           const boundedLength = boundedReadPrefixLength(
             boundedText,
-            limit,
+            effectiveLimit,
             maxOutputTokens,
             maxBytes,
           );

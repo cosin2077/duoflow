@@ -227,9 +227,17 @@ export function FileWorkspaceDialog({
           <div className="wa-file-workspace-title">
             <FolderOpen aria-hidden="true" size={16} />
             <strong>文件工作区</strong>
-            <span>
+            <span
+              title={
+                info &&
+                info.usage.activeBytes !== undefined &&
+                info.usage.workspaceBytes > info.usage.activeBytes
+                  ? `工作区总占用 ${sizeLabel(info.usage.workspaceBytes)}（含历史版本与内部缓存）`
+                  : undefined
+              }
+            >
               {info
-                ? `本页 ${page?.entries.length ?? 0} 个文件 · 工作区 ${sizeLabel(info.usage.workspaceBytes)}`
+                ? `本页 ${page?.entries.length ?? 0} 个文件 · ${sizeLabel(info.usage.activeBytes ?? info.usage.workspaceBytes)}`
                 : ""}
             </span>
           </div>

@@ -269,7 +269,6 @@ const fileSystemParameters = objectParameters(
         "append",
         "edit",
         "remove",
-        "verify_research",
       ],
     },
     scope: { type: "string", enum: ["conversation"] },
@@ -382,7 +381,7 @@ function workspaceId(context: ToolExecutionContext): string {
 
 function siteOrigin(context: ToolExecutionContext): string {
   try {
-    const url = new URL(context.site);
+    const url = new URL(context.workspaceOrigin ?? context.site);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
       throw new Error("invalid origin");
     }
@@ -615,7 +614,7 @@ export function registerFileSystemTool(
   registry.register(
     defineTool(
       "file_system",
-      "管理同源会话文件工作区（单文件上限 30 MiB，工作区上限 64 MiB）。仅在用户要求保存/导出/整理文件或读写已有工作区文件时使用；普通问答直接回答。stat 返回文件元信息与文本 lineCount；read 支持 range.startLine/endLine 或 range.tailLines 读末尾行；write 默认 mode=create，覆盖已有文件须传 mode=replace 与 expectedRevision；append/edit/单文件 remove 须传 expectedRevision（批量清理临时文件可用 remove + paths 数组）；.jsonl 自动按行校验 JSON 且 append 自动补齐换行。verify_research 核验研究产物。跨站共享 JSON 用 global_store，待办交接用 memo。",
+      "管理会话文件工作区（单文件上限 30 MiB，工作区上限 64 MiB，同一会话跨站导航保持连续）。仅在用户要求保存/导出/整理文件或读写已有工作区文件时使用；普通问答直接回答。stat 返回文件元信息与文本 lineCount；read 支持 range.startLine/endLine 或 range.tailLines 读末尾行；write 默认 mode=create，覆盖已有文件须传 mode=replace 与 expectedRevision；append/edit/单文件 remove 须传 expectedRevision（批量清理临时文件可用 remove + paths 数组）；.jsonl 自动按行校验 JSON 且 append 自动补齐换行。跨站共享 JSON 用 global_store，待办交接用 memo。",
       fileSystemParameters,
       fileSystemRead,
     ),
@@ -762,6 +761,42 @@ export function registerFileSystemTool(
     (call) => {
       const raw = call.arguments as Record<string, unknown>;
       return fileSystemCapabilityFor(String(raw.action));
+    },
+  );
+  registry.register(
+    defineTool(
+      "verify_research",
+      "核验当前深度研究任务的本地来源、引文与报告引用结构；仅检查引用完整性，不证明来源真实性。",
+      objectParameters({}, []),
+      fileSystemRead,
+    ),
+    async (call, context) => {
+      if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
+      if (context.surface === "subagent" || context.researchMode !== true) {
+        return {
+          observation: JSON.stringify({
+            ok: false,
+            code: "research_scope_denied",
+            error: "仅当前深度调研任务可核验研究产物",
+          }),
+        };
+      }
+      if (!context.taskCycleId) {
+        return {
+          observation: JSON.stringify({
+            ok: false,
+            code: "research_task_missing",
+            error: "缺少当前研究任务周期标识",
+          }),
+        };
+      }
+      const file = fileContext(context, call);
+      const result = await verifyResearchArtifacts(service, {
+        workspaceId: file.workspaceId,
+        taskCycleId: context.taskCycleId,
+        ...(file.signal === undefined ? {} : { signal: file.signal }),
+      });
+      return { observation: JSON.stringify(result) };
     },
   );
   return registry;
