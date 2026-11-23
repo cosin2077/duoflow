@@ -53,6 +53,7 @@ export interface ConversationListItem {
   storageStatus?: "saved" | "dirty" | "saving";
   taskError?: AgentTaskError;
   recoveryPending?: boolean;
+  unreadCompleted?: boolean;
 }
 
 export interface ConversationMenuProps {
@@ -927,6 +928,12 @@ export const ConversationMenu = memo(function ConversationMenu({
                                       className="wa-history-running-dot"
                                       role="img"
                                       aria-label="运行中"
+                                    />
+                                  ) : sidepanel && conversation.unreadCompleted ? (
+                                    <span
+                                      className="wa-history-completed-dot"
+                                      role="img"
+                                      aria-label="已完成（未读）"
                                     />
                                   ) : null}
                                   {conversation.sourceLabel ? (
