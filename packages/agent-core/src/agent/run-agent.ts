@@ -139,6 +139,12 @@ export interface RunAgentOptions {
   sessionId?: string;
   messages: CanonicalMessage[];
   tools: ToolDefinition[];
+  /**
+   * Full executable tool catalog (direct + deferred tools). When provided, `tools` is
+   * sent to the model provider while `allTools` is used to look up frozen definitions
+   * and policy metadata for resolved deferred tool calls (e.g. via `call_tool`).
+   */
+  allTools?: ToolDefinition[];
   provider: ModelProvider;
   dispatcher: AgentToolDispatcher;
   prepareMessages?(
@@ -176,7 +182,9 @@ export interface RunAgentOptions {
   afterToolRound?(context: {
     signal: AbortSignal;
   }): Promise<
-    CanonicalMessage[] | { messages?: CanonicalMessage[]; tools?: ToolDefinition[] } | undefined
+    | CanonicalMessage[]
+    | { messages?: CanonicalMessage[]; tools?: ToolDefinition[]; allTools?: ToolDefinition[] }
+    | undefined
   >;
   verifyAuthority?(): Promise<boolean>;
   steering?: SteeringQueue;
@@ -691,6 +699,7 @@ async function collectRoundWithRetry(
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
   const transcript = [...options.messages];
   let activeTools = options.tools;
+  let executableTools = options.allTools ?? options.tools;
   let providerContextRecoveryAttempted = false;
   let learnedCalibrationFactor = 1;
   const readCalibrationFactor = () =>
@@ -1049,7 +1058,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           : proposed;
         // Resolve only name/arguments. Capability and digest ALWAYS come from the real,
         // frozen target definition; callers cannot supply or downgrade policy metadata.
-        const definition = activeTools.find((tool) => tool.name === resolved.name);
+        const definition =
+          activeTools.find((tool) => tool.name === resolved.name) ??
+          executableTools.find((tool) => tool.name === resolved.name);
         if (!definition) throw new Error(`Model requested an unknown tool: ${resolved.name}`);
         proposed.name = resolved.name;
         proposed.arguments = resolved.arguments;
@@ -1321,7 +1332,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         signal.throwIfAborted();
         await verifyAuthority();
         toolCalls += 1;
-        const definition = activeTools.find((tool) => tool.name === call.name);
+        const definition =
+          activeTools.find((tool) => tool.name === call.name) ??
+          executableTools.find((tool) => tool.name === call.name);
         if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
         if (!result.ok) monitorHandoffUserId = undefined;
         if (
@@ -1457,6 +1470,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       } else if (refreshed) {
         if (refreshed.messages) transcript.splice(0, transcript.length, ...refreshed.messages);
         if (refreshed.tools) activeTools = refreshed.tools;
+        if (refreshed.allTools) executableTools = refreshed.allTools;
+        else if (refreshed.tools) executableTools = refreshed.tools;
       }
     }
   }
