@@ -6,6 +6,7 @@ export const SKILL_RECORDING_FINISH_BROADCAST_TYPE = "web-assist:skill-recording
 
 export const SkillRecordingActionSchema = z.enum([
   "click",
+  "hover",
   "input",
   "select",
   "check",
@@ -25,6 +26,7 @@ export const SkillRecordingTargetSchema = z
     type: z.string().max(40).optional(),
     testId: z.string().max(120).optional(),
     region: z.string().max(160).optional(),
+    anchor: z.string().max(160).optional(),
     selector: z.string().max(260).optional(),
     framePath: z.string().max(160).optional(),
   })
@@ -44,6 +46,7 @@ export const SkillRecordingStepSchema = z
     key: z.string().max(32).optional(),
     state: z.boolean().optional(),
     url: z.string().max(500).optional(),
+    effect: z.string().max(200).optional(),
     note: z.string().max(400).optional(),
     edits: z.number().int().min(1).max(999).optional(),
     at: z.number().int().nonnegative(),

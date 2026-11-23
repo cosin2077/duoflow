@@ -74,6 +74,13 @@ function scrollMessageListToBottom(boundary: HTMLElement, smooth: boolean): void
 
 import { toolOutputSourceLabel } from "./tool-presentation";
 
+function formatSkillRecordingUserSummary(content: string): string | null {
+  const match = content.trim().match(/^我已完成网页演示教学（目标：(.+?)，共\s*(\d+)\s*步）。/u);
+  if (!match) return null;
+  const [, goal, count] = match;
+  return `已完成演示教学：${goal}（共 ${count} 步）`;
+}
+
 function formatUserInputAnswerSummary(
   content: string,
   t: ReturnType<typeof useI18n>["t"],
@@ -1222,6 +1229,11 @@ export const MessageList = memo(function MessageList({
                           {message.content ? (
                             message.contextSummary ? (
                               <ContextSummaryCard message={message} />
+                            ) : message.role === "user" &&
+                              formatSkillRecordingUserSummary(message.content) ? (
+                              <div className="wa-message-content wa-user-input-receipt">
+                                {formatSkillRecordingUserSummary(message.content)}
+                              </div>
                             ) : message.role === "user" &&
                               formatUserInputAnswerSummary(message.content, t) ? (
                               <div className="wa-message-content wa-user-input-receipt">

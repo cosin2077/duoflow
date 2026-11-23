@@ -169,6 +169,20 @@ function findSemanticRegion(element: Element): string | undefined {
   return role;
 }
 
+function findContextAnchor(element: Element, ownName: string): string | undefined {
+  const container = element.closest(
+    'li, tr, article, [role="listitem"], [role="row"], [role="dialog"], [class*="card" i], [class*="plan" i], [class*="tier" i], [class*="item" i]',
+  );
+  if (!container || container === element || isWebAssistOwned(container)) return undefined;
+  const heading = container.querySelector(
+    'h1, h2, h3, h4, h5, th, legend, [role="heading"], [class*="title" i], [class*="name" i]',
+  );
+  if (!heading || heading === element || element.contains(heading)) return undefined;
+  const label = sanitizedLabel((heading as HTMLElement).innerText || heading.textContent || "", 60);
+  if (!label || label === ownName) return undefined;
+  return label;
+}
+
 function buildStableSelector(element: Element): string | undefined {
   const testId =
     element.getAttribute("data-testid") ||
@@ -234,6 +248,7 @@ export function describeRichTarget(element: Element, framePath?: string): SkillR
     100,
   );
   const region = findSemanticRegion(element);
+  const anchor = findContextAnchor(element, name);
   const selector = buildStableSelector(element);
 
   const target: SkillRecordingTarget = { tag };
@@ -249,6 +264,7 @@ export function describeRichTarget(element: Element, framePath?: string): SkillR
   }
   if (testId) target.testId = testId;
   if (region) target.region = region;
+  if (anchor && anchor !== region) target.anchor = anchor;
   if (selector) target.selector = selector;
   if (framePath) target.framePath = framePath;
   return target;
@@ -297,6 +313,23 @@ export function createSkillRecordingCapture(
   let paramSeq = 0;
   const paramMap = new Map<string, string>();
 
+  // Causal hover buffer: records hover triggers that actually reveal new DOM elements/popovers.
+  interface HoverCandidate {
+    trigger: Element;
+    at: number;
+    revealed: Set<Element>;
+  }
+  const hoverCandidates: HoverCandidate[] = [];
+  let mutationObserver: MutationObserver | null = null;
+
+  // Debounced text input buffer so typing doesn't spam one RPC per keystroke.
+  let pendingInput: {
+    step: Omit<SkillRecordingStep, "id" | "at">;
+    element: Element;
+    coalesceKey: string;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+
   const nextParam = (key: string, prefix: "input" | "choice") => {
     const full = `${prefix}:${key}`;
     const existing = paramMap.get(full);
@@ -322,6 +355,78 @@ export function createSkillRecordingCapture(
     });
   };
 
+  const flushPendingInput = () => {
+    if (!pendingInput) return;
+    const current = pendingInput;
+    pendingInput = null;
+    clearTimeout(current.timer);
+    emitCapture(current.step, current.element, current.coalesceKey);
+  };
+
+  const pruneHoverCandidates = (now: number) => {
+    while (hoverCandidates.length > 0) {
+      const oldest = hoverCandidates[0];
+      if (!oldest || now - oldest.at <= 3500) break;
+      hoverCandidates.shift();
+    }
+    while (hoverCandidates.length > 8) {
+      hoverCandidates.shift();
+    }
+  };
+
+  const onPointerOver = (event: Event) => {
+    if (!active) return;
+    const raw = deepEventTarget(event);
+    if (!raw || isWebAssistOwned(raw) || isSensitiveElement(raw)) return;
+    const trigger = findMeaningfulTarget(raw, window);
+    if (!trigger || isWebAssistOwned(trigger) || isSensitiveElement(trigger)) return;
+    const now = Date.now();
+    pruneHoverCandidates(now);
+    const last = hoverCandidates.at(-1);
+    if (last && last.trigger === trigger) {
+      last.at = now;
+      return;
+    }
+    hoverCandidates.push({ trigger, at: now, revealed: new Set() });
+  };
+
+  const handleMutations = (records: MutationRecord[]) => {
+    if (!active || hoverCandidates.length === 0) return;
+    const now = Date.now();
+    pruneHoverCandidates(now);
+    const latestHover = hoverCandidates.at(-1);
+    if (!latestHover || now - latestHover.at > 1500) return;
+    for (const record of records) {
+      if (record.type === "childList") {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && !isWebAssistOwned(node)) {
+            latestHover.revealed.add(node);
+          }
+        }
+      } else if (record.type === "attributes" && record.target instanceof Element) {
+        if (!isWebAssistOwned(record.target)) {
+          latestHover.revealed.add(record.target);
+        }
+      }
+    }
+  };
+
+  const findCausalHoverTrigger = (clicked: Element): Element | null => {
+    const now = Date.now();
+    pruneHoverCandidates(now);
+    for (let i = hoverCandidates.length - 1; i >= 0; i -= 1) {
+      const candidate = hoverCandidates[i];
+      if (!candidate || candidate.trigger === clicked || !candidate.trigger.isConnected) continue;
+      if (candidate.revealed.size === 0) continue;
+      for (const revealed of candidate.revealed) {
+        if (revealed === clicked || revealed.contains(clicked)) {
+          return candidate.trigger;
+        }
+      }
+    }
+    return null;
+  };
+
   const onCompositionStart = () => {
     composing = true;
   };
@@ -333,10 +438,34 @@ export function createSkillRecordingCapture(
 
   const onClick = (event: Event) => {
     if (!active || !event.isTrusted) return;
+    flushPendingInput();
     const raw = deepEventTarget(event);
     if (!raw || isSensitiveElement(raw)) return;
     const target = findMeaningfulTarget(raw, window);
     if (!target || isSensitiveElement(target)) return;
+
+    // Causal hover: if clicking an element that was revealed by hovering a trigger, emit hover first.
+    const hoverTrigger = findCausalHoverTrigger(target);
+    if (hoverTrigger) {
+      const hoverDescribed = describeRichTarget(hoverTrigger, framePath);
+      const hoverLabel =
+        hoverDescribed.name ||
+        hoverDescribed.placeholder ||
+        hoverDescribed.label ||
+        hoverDescribed.testId ||
+        hoverDescribed.role ||
+        hoverDescribed.tag ||
+        "菜单项";
+      emitCapture(
+        {
+          action: "hover",
+          target: hoverDescribed,
+          instruction: `悬停在“${hoverLabel}”`,
+        },
+        hoverTrigger,
+      );
+      hoverCandidates.length = 0;
+    }
 
     const described = describeRichTarget(target, framePath);
     const label =
@@ -385,19 +514,37 @@ export function createSkillRecordingCapture(
     const valueSensitive = sensitive || isSensitiveSampleValue(rawValue);
     const safeSample = valueSensitive ? undefined : sanitizedLabel(rawValue, 80) || undefined;
 
-    emitCapture(
-      {
-        action: "input",
-        target: described,
-        parameter,
-        isParameter: true,
-        ...(valueSensitive ? { sensitive: true } : {}),
-        ...(safeSample ? { sampleValue: safeSample } : {}),
-        instruction: valueSensitive ? `在“${fieldLabel}”输入敏感参数` : `在“${fieldLabel}”输入内容`,
-      },
-      target,
-      `input:${key}`,
-    );
+    const step: Omit<SkillRecordingStep, "id" | "at"> = {
+      action: "input",
+      target: described,
+      parameter,
+      isParameter: true,
+      ...(valueSensitive ? { sensitive: true } : {}),
+      ...(safeSample ? { sampleValue: safeSample } : {}),
+      instruction: valueSensitive ? `在“${fieldLabel}”输入敏感参数` : `在“${fieldLabel}”输入内容`,
+    };
+    const coalesceKey = `input:${key}`;
+
+    // If switching to a different input field, flush the previous field immediately.
+    if (pendingInput && pendingInput.coalesceKey !== coalesceKey) {
+      flushPendingInput();
+    } else if (pendingInput) {
+      clearTimeout(pendingInput.timer);
+    }
+
+    // For `change` events (blur/commit), emit immediately; for `input`, debounce 260ms.
+    if (event.type === "change" || event.type === "compositionend") {
+      pendingInput = null;
+      emitCapture(step, target, coalesceKey);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (pendingInput?.coalesceKey === coalesceKey) {
+        flushPendingInput();
+      }
+    }, 260);
+    pendingInput = { step, element: target, coalesceKey, timer };
   };
 
   const onChange = (event: Event) => {
@@ -473,28 +620,33 @@ export function createSkillRecordingCapture(
   const onKeyDown = (event: Event) => {
     if (!active || !event.isTrusted || composing) return;
     const keyboard = event as KeyboardEvent;
-    if (keyboard.key !== "Enter" && keyboard.key !== "Escape") return;
+    const isCommandK = (keyboard.ctrlKey || keyboard.metaKey) && keyboard.key.toLowerCase() === "k";
+    const isSubmitShortcut = (keyboard.ctrlKey || keyboard.metaKey) && keyboard.key === "Enter";
+    if (keyboard.key !== "Enter" && keyboard.key !== "Escape" && !isCommandK) return;
+    flushPendingInput();
     const raw = deepEventTarget(event);
     if (!raw || isWebAssistOwned(raw)) return;
     // Do not record Enter inside multi-line textarea (normal newline) unless Ctrl/Meta pressed.
-    if (
-      keyboard.key === "Enter" &&
-      raw.tagName === "TEXTAREA" &&
-      !keyboard.ctrlKey &&
-      !keyboard.metaKey
-    ) {
+    if (keyboard.key === "Enter" && raw.tagName === "TEXTAREA" && !isSubmitShortcut) {
       return;
     }
     const target = findMeaningfulTarget(raw, window) ?? raw;
     const described = describeRichTarget(target, framePath);
     const label =
       described.name || described.placeholder || described.label || described.tag || "页面";
+    const keyLabel = isCommandK ? "Cmd/Ctrl+K" : isSubmitShortcut ? "Cmd/Ctrl+Enter" : keyboard.key;
     emitCapture(
       {
         action: "keypress",
-        key: keyboard.key,
+        key: keyLabel,
         target: described,
-        instruction: keyboard.key === "Enter" ? `在“${label}”按回车确认` : `按 Escape 关闭/取消`,
+        instruction: isCommandK
+          ? "按 Cmd/Ctrl+K 打开命令/搜索面板"
+          : isSubmitShortcut
+            ? `在“${label}”按 Cmd/Ctrl+Enter 提交`
+            : keyboard.key === "Enter"
+              ? `在“${label}”按回车确认`
+              : `按 Escape 关闭/取消`,
       },
       target,
     );
@@ -504,18 +656,34 @@ export function createSkillRecordingCapture(
     if (active) return;
     active = true;
     composing = false;
+    hoverCandidates.length = 0;
+    document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("click", onClick, true);
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("compositionstart", onCompositionStart, true);
     document.addEventListener("compositionend", onCompositionEnd, true);
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      mutationObserver = new MutationObserver(handleMutations);
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["aria-expanded", "data-state", "hidden", "class", "style"],
+      });
+    }
   };
 
   const stop = () => {
     if (!active) return;
+    flushPendingInput();
     active = false;
     composing = false;
+    hoverCandidates.length = 0;
+    mutationObserver?.disconnect();
+    mutationObserver = null;
+    document.removeEventListener("pointerover", onPointerOver, true);
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onChange, true);
