@@ -415,7 +415,7 @@ export function PermissionsView({
             <SafetySubgroupTitle>{t("settings.permissions.groupDisplay")}</SafetySubgroupTitle>
             <CapabilityRow
               id="wa-usage-stats"
-              label={t("settings.quick.showUsageStats")}
+              label={t("settings.quick.showUsage")}
               description={t("settings.permissions.usageStatsDesc")}
               checked={capabilities.showUsageStats}
               onChange={(showUsageStats) =>
