@@ -205,7 +205,7 @@ export class NativeHttpObserver {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.work(() => this.persist()).catch(() => undefined);
-    }, 100);
+    }, 2_000);
   }
   private async persist() {
     if (!this.dirty) return;

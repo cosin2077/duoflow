@@ -296,8 +296,10 @@ export function SidePanelChat({
   const [settingsRevision, setSettingsRevision] = useState(0);
   useEffect(() => {
     if (!hasChrome || !chrome.storage?.onChanged) return;
-    const listener = (_changes: unknown, area: string) => {
-      if (area === "local") setSettingsRevision((value) => value + 1);
+    const listener = (changes: Record<string, unknown>, area: string) => {
+      if (area === "local" && (!changes || "settings.v1" in changes)) {
+        setSettingsRevision((value) => value + 1);
+      }
     };
     chrome.storage.onChanged.addListener(listener);
     return () => chrome.storage.onChanged.removeListener(listener);
@@ -575,7 +577,6 @@ export function SidePanelChat({
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
-  const runUpdatedAt = session?.run.updatedAt;
   const runActivityPhase = session?.run.activity?.phase;
   const pendingApprovalId = pendingApproval?.id;
   const [recoveryRunId, setRecoveryRunId] = useState<AgentRun["id"]>();
@@ -593,7 +594,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [activeSource, runId, runStatus, runUpdatedAt, runActivityPhase, pendingApprovalId]);
+  }, [activeSource, runId, runStatus, runActivityPhase, pendingApprovalId]);
 
   const applySessionReceipt = (snapshot: AgentSessionSnapshot) => {
     const current = sessionRef.current;
@@ -1515,18 +1516,21 @@ export function SidePanelChat({
   }, [queueRunId, sessionStatus, sessionMessages]);
   const reloadQueue = useCallback(() => {
     if (!queueRunId || !activeSource) {
-      setQueued([]);
+      setQueued((current) => (current.length === 0 ? current : []));
       return;
     }
     void Promise.resolve()
       .then(() => activeSource.listQueue(queueRunId))
-      .then((items) => setQueued(Array.isArray(items) ? items : []))
+      .then((items) => {
+        const next = Array.isArray(items) ? items : [];
+        setQueued((current) => (current.length === 0 && next.length === 0 ? current : next));
+      })
       .catch(() => undefined);
   }, [activeSource, queueRunId]);
   useEffect(() => {
-    void queueVersion;
+    void sessionStatus;
     reloadQueue();
-  }, [reloadQueue, queueVersion]);
+  }, [reloadQueue, sessionStatus]);
   const sendRunInstruction = async (
     message: string,
     kind: "queue" | "steer",

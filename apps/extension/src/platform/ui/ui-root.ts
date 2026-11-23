@@ -158,6 +158,14 @@ export function ensureUiOverlayContainer(root: HTMLElement | ShadowRoot): HTMLEl
 }
 
 const tooltipPlacementRoots = new WeakSet<HTMLElement | ShadowRoot>();
+const tooltipMeasureContexts = new WeakMap<Document, CanvasRenderingContext2D | null>();
+
+function getTooltipMeasureContext(doc: Document): CanvasRenderingContext2D | null {
+  if (tooltipMeasureContexts.has(doc)) return tooltipMeasureContexts.get(doc) ?? null;
+  const context = doc.createElement("canvas").getContext("2d");
+  tooltipMeasureContexts.set(doc, context);
+  return context;
+}
 
 function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
   if (tooltipPlacementRoots.has(root)) return;
@@ -169,8 +177,7 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
     const text = target.dataset.tip ?? "";
     if (typeof view.CanvasRenderingContext2D !== "undefined") {
       const style = view.getComputedStyle(target);
-      const canvas = target.ownerDocument.createElement("canvas");
-      const context = canvas.getContext("2d");
+      const context = getTooltipMeasureContext(target.ownerDocument);
       if (context) {
         const fontSize = style.getPropertyValue("--wa-font-2xs").trim() || "11px";
         context.font = `${fontSize} ${style.fontFamily}`;
@@ -205,9 +212,11 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
           item instanceof HTMLElement && item.matches(":where(button, label, summary)[data-tip]"),
       );
     // Disabled buttons suppress pointerover in Chromium and dispatch it to their parent;
-    // resolve the disabled trigger under the pointer so its tooltip is still clamped and placed.
+    // only run elementFromPoint when the hovered container actually holds a disabled tip button.
     if (
       !target &&
+      event.target instanceof Element &&
+      event.target.querySelector("button:disabled[data-tip]") &&
       "clientX" in event &&
       "clientY" in event &&
       typeof event.clientX === "number" &&
@@ -224,11 +233,18 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
     if (!target) return;
     positionTarget(target);
   };
+  let scrollFrame = 0;
   const updateOnScroll = () => {
-    const hovered = root.querySelector<HTMLElement>(
-      ".wa-message-actions button[data-tip-viewport-positioned]:hover",
-    );
-    if (hovered) positionTarget(hovered);
+    if (scrollFrame) return;
+    const view = root instanceof ShadowRoot ? root.host.ownerDocument.defaultView : root.ownerDocument.defaultView;
+    const raf = view?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => setTimeout(cb, 16));
+    scrollFrame = raf(() => {
+      scrollFrame = 0;
+      const hovered = root.querySelector<HTMLElement>(
+        ".wa-message-actions button[data-tip-viewport-positioned]:hover",
+      );
+      if (hovered) positionTarget(hovered);
+    });
   };
   root.addEventListener("pointerover", update, true);
   root.addEventListener("focusin", update, true);

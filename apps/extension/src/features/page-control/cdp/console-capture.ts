@@ -319,22 +319,33 @@ export function installPageConsoleCaptureBridge(
   };
 
   target.addEventListener("message", onMessage);
+  let readyAttempts = 0;
+  const MAX_READY_ATTEMPTS = 12;
   const announceReady = () => {
+    if (disposed || mainWorldReady || readyAttempts >= MAX_READY_ATTEMPTS) return;
+    readyAttempts += 1;
+    const retryDelay = Math.min(
+      PAGE_CONSOLE_RETRY_DELAY_MS * 2 ** Math.min(readyAttempts - 1, 4),
+      15_000,
+    );
     void ensureReady()
       .then(() => {
-        if (disposed) return;
-        readyTimer = target.setTimeout(() => {
-          readyTimer = undefined;
-          announceReady();
-        }, PAGE_CONSOLE_RETRY_DELAY_MS);
+        if (disposed || mainWorldReady) return;
+        if (readyAttempts < MAX_READY_ATTEMPTS) {
+          readyTimer = target.setTimeout(() => {
+            readyTimer = undefined;
+            announceReady();
+          }, retryDelay);
+        }
         sendReady();
       })
       .catch(() => {
-        if (disposed || readyTimer !== undefined) return;
+        if (disposed || mainWorldReady || readyTimer !== undefined || readyAttempts >= MAX_READY_ATTEMPTS)
+          return;
         readyTimer = target.setTimeout(() => {
           readyTimer = undefined;
           announceReady();
-        }, PAGE_CONSOLE_RETRY_DELAY_MS);
+        }, retryDelay);
       });
   };
   announceReady();

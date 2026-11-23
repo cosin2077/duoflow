@@ -82,9 +82,12 @@ export function ResearchAnchorIcons({
   const hoverCloseTimer = useRef<number | undefined>(undefined);
   const confirmButtons = useRef(new Map<string, HTMLButtonElement>());
   const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+  const resolvedRangeCache = useRef(
+    new Map<string, { anchorKey: string; range: Range | null }>(),
+  );
   const positions = useMemo<PositionedAnchor[]>(() => {
     void revision;
-    if (hideIcons) return [];
+    if (hideIcons || records.length === 0) return [];
     const next: PositionedAnchor[] = [];
     let previousBottom = 0;
     const topClearance = stickyTopHeaderClearance(document);
@@ -103,8 +106,24 @@ export function ResearchAnchorIcons({
       rect.right > 0 &&
       rect.left < window.innerWidth;
     const resolvedTargets: Array<{ record: ResearchAnchorRecord; target: DOMRect }> = [];
+    const activeIds = new Set<string>();
     for (const record of records) {
-      const range = resolveTextQuote(record.anchor, document.body);
+      activeIds.add(record.id);
+      const anchorKey = `${record.anchor.exact}\0${record.anchor.prefix ?? ""}\0${record.anchor.suffix ?? ""}`;
+      const cached = resolvedRangeCache.current.get(record.id);
+      let range: Range | null;
+      if (
+        cached &&
+        cached.anchorKey === anchorKey &&
+        cached.range &&
+        cached.range.startContainer.isConnected &&
+        cached.range.endContainer.isConnected
+      ) {
+        range = cached.range;
+      } else {
+        range = resolveTextQuote(record.anchor, document.body);
+        resolvedRangeCache.current.set(record.id, { anchorKey, range });
+      }
       if (!range) continue;
       let rects: DOMRect[] = [];
       try {
@@ -251,7 +270,9 @@ export function ResearchAnchorIcons({
     };
   }, [confirmationId, deletingId, openAnchorIds, records]);
 
+  const hasVisibleAnchorRecords = !hideIcons && records.length > 0;
   useEffect(() => {
+    if (!hasVisibleAnchorRecords) return;
     let frame = 0;
     const refresh = () => {
       if (frame) return;
@@ -260,7 +281,7 @@ export function ResearchAnchorIcons({
         setRevision((current) => current + 1);
       });
     };
-    document.addEventListener("scroll", refresh, true);
+    document.addEventListener("scroll", refresh, { capture: true, passive: true });
     window.addEventListener("resize", refresh, { passive: true });
     window.visualViewport?.addEventListener("scroll", refresh);
     window.visualViewport?.addEventListener("resize", refresh);
@@ -271,7 +292,7 @@ export function ResearchAnchorIcons({
       window.visualViewport?.removeEventListener("resize", refresh);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [hasVisibleAnchorRecords]);
 
   useEffect(() => {
     if (!confirmationId) return;

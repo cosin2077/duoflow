@@ -46,9 +46,10 @@ function errorMessage(error: unknown): string {
 function nextIntervalAt(task: RuntimeTask, at: number): number | null {
   if (task.schedule.type !== "interval") return null;
   const interval = task.schedule.intervalMs;
-  let next = (task.nextRunAt ?? at) + interval;
-  while (next <= at) next += interval;
-  return next;
+  const base = task.nextRunAt ?? at;
+  if (base + interval > at) return base + interval;
+  const steps = Math.floor((at - base) / interval) + 1;
+  return base + steps * interval;
 }
 
 function isUncertain(error: unknown): boolean {

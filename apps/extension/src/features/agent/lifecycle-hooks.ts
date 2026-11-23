@@ -754,6 +754,11 @@ export function createLifecycleHookManager(
     )
       return;
     observer = new MutationObserver((records) => {
+      if (
+        !hooks.some((hook) => hook.enabled && hook.triggers.includes("elements_available"))
+      ) {
+        return;
+      }
       const roots = records.flatMap(
         (record) =>
           [...record.addedNodes].filter(
@@ -771,7 +776,10 @@ export function createLifecycleHookManager(
         )
           continue;
         const pending = pendingRoots.get(hook.id) ?? new Set<Element>();
-        for (const root of roots) pending.add(root);
+        for (const root of roots) {
+          if (pending.size >= 200) break;
+          pending.add(root);
+        }
         pendingRoots.set(hook.id, pending);
         schedule(hook);
       }

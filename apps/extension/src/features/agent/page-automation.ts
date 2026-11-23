@@ -530,6 +530,16 @@ export function createPageAutomationManager(
     )
       return;
     observer = new MutationObserver((records) => {
+      if (
+        !rules.some(
+          (rule) =>
+            rule.enabled &&
+            rule.triggers.includes("elements_available") &&
+            !blockedRuleIds.has(ruleIdentity(rule)),
+        )
+      ) {
+        return;
+      }
       const addedRoots = records.flatMap((record) =>
         [...record.addedNodes]
           .filter((node) => node.nodeType === Node.ELEMENT_NODE)
@@ -547,7 +557,10 @@ export function createPageAutomationManager(
         )
           continue;
         const roots = pendingRootsByRule.get(identity) ?? new Set<Element>();
-        for (const root of addedRoots) roots.add(root);
+        for (const root of addedRoots) {
+          if (roots.size >= 200) break;
+          roots.add(root);
+        }
         pendingRootsByRule.set(identity, roots);
         scheduleElementRule(rule);
       }

@@ -87,20 +87,41 @@ export interface NetworkSnapshot {
   shown: number;
 }
 
-function redactStructured(value: unknown, key = "", depth = 0): unknown {
+function redactStructured(
+  value: unknown,
+  key = "",
+  depth = 0,
+  budget = { remaining: 4_000 },
+): unknown {
   if (depth > 32) return "[nested value omitted]";
   if (SENSITIVE_PARAMETER.test(key)) return "[redacted]";
-  if (Array.isArray(value)) return value.map((item) => redactStructured(item, "", depth + 1));
+  if (budget.remaining <= 0) return "[truncated]";
+  budget.remaining -= 1;
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (budget.remaining <= 0) {
+        out.push("[truncated]");
+        break;
+      }
+      out.push(redactStructured(item, "", depth + 1, budget));
+    }
+    return out;
+  }
   if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([childKey, childValue]) => [
-        childKey,
-        redactStructured(childValue, childKey, depth + 1),
-      ]),
-    );
+    const out: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value)) {
+      if (budget.remaining <= 0) {
+        out._truncated = true;
+        break;
+      }
+      out[childKey] = redactStructured(childValue, childKey, depth + 1, budget);
+    }
+    return out;
   }
   if (typeof value === "string") {
-    return value
+    const bounded = value.length > MAX_SUMMARY_CHARS * 2 ? value.slice(0, MAX_SUMMARY_CHARS * 2) : value;
+    return bounded
       .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[redacted]")
       .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[redacted]")
       .replace(
@@ -317,6 +338,22 @@ function selectorFor(element: Element): string {
 
 const PRIVATE_FIELD_SELECTOR = 'input,textarea,select,[contenteditable],[role="textbox"]';
 
+function boundedTextContent(element: Element, maxChars = 160): string {
+  const doc = element.ownerDocument;
+  if (!doc || typeof doc.createTreeWalker !== "function") {
+    return (element.textContent ?? "").slice(0, maxChars);
+  }
+  const walker = doc.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
+  let out = "";
+  let nodes = 0;
+  for (let node = walker.nextNode(); node && nodes < 32 && out.length < maxChars; node = walker.nextNode()) {
+    nodes += 1;
+    const raw = node.nodeValue;
+    if (raw) out += raw;
+  }
+  return out.slice(0, maxChars);
+}
+
 function renderedText(element: Element): string {
   const form = element.closest(PRIVATE_FIELD_SELECTOR);
   if (form || element.querySelector(PRIVATE_FIELD_SELECTOR)) {
@@ -327,9 +364,7 @@ function renderedText(element: Element): string {
       ""
     );
   }
-  return "innerText" in element && typeof element.innerText === "string"
-    ? element.innerText
-    : (element.textContent ?? "");
+  return boundedTextContent(element, 160);
 }
 
 function elementText(element: Element): string {
@@ -350,6 +385,7 @@ function elementText(element: Element): string {
 interface BufferedObservation {
   order: number;
   entry: NetworkObservation;
+  size?: number;
   pageSequence?: number;
 }
 interface NetworkBarrierResult {
@@ -556,20 +592,24 @@ export class NetworkObserver {
       /* Recording cannot change observation or traffic. */
     }
   }
+  private totalBufferChars = 0;
+
   private push(entry: NetworkObservation, pageSequence?: number, capture = true): void {
     if (capture) this.notify(entry, pageSequence);
+    const size = entrySize(entry);
     this.entries.push({
       entry,
       order: ++this.observationOrder,
+      size,
       ...(pageSequence === undefined ? {} : { pageSequence }),
     });
-    let size = this.entries.reduce((total, item) => total + entrySize(item.entry), 0);
+    this.totalBufferChars += size;
     while (
       this.entries.length > MAX_ENTRIES ||
-      (size > MAX_BUFFER_CHARS && this.entries.length > 20)
+      (this.totalBufferChars > MAX_BUFFER_CHARS && this.entries.length > 20)
     ) {
       const removed = this.entries.shift();
-      if (removed) size -= entrySize(removed.entry);
+      if (removed) this.totalBufferChars = Math.max(0, this.totalBufferChars - (removed.size ?? entrySize(removed.entry)));
     }
   }
 

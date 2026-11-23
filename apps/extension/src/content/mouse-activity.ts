@@ -62,13 +62,29 @@ function compactText(value: string): string {
   return value.replace(/\s+/gu, " ").trim().slice(0, 60);
 }
 
+function boundedElementText(element: Element, maxChars = 120): string {
+  const doc = element.ownerDocument;
+  if (!doc || typeof doc.createTreeWalker !== "function") {
+    return (element.textContent ?? "").slice(0, maxChars);
+  }
+  const walker = doc.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
+  let out = "";
+  let nodes = 0;
+  for (let node = walker.nextNode(); node && nodes < 16 && out.length < maxChars; node = walker.nextNode()) {
+    nodes += 1;
+    const raw = node.nodeValue;
+    if (raw) out += raw;
+  }
+  return out;
+}
+
 function safeElementText(element: Element): string {
   const attribute = ["aria-label", "title", "placeholder", "alt"]
     .map((name) => element.getAttribute(name) ?? "")
     .find((value) => compactText(value).length > 0);
   if (attribute !== undefined) return compactText(attribute);
   if (element.matches(PRIVATE_CONTENT_SELECTOR)) return "";
-  return compactText(element.textContent ?? "");
+  return compactText(boundedElementText(element, 120));
 }
 
 function summarizeElement(element: Element): { tag: string; text: string } {
@@ -107,19 +123,19 @@ export class MouseActivityTracker {
     if (this.disposed) return;
     const position = this.position(event);
     this.lastPosition = position;
-    if (
-      event
-        .composedPath()
-        .some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))
-    ) {
-      return;
-    }
     const last = this.lastSample;
     if (
       this.lastSampleTarget === undefined ||
       last === undefined ||
       Date.now() - last.timestamp <= 5_000 ||
       Math.abs(position.x - last.x) + Math.abs(position.y - last.y) <= 40
+    ) {
+      return;
+    }
+    if (
+      event
+        .composedPath()
+        .some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))
     ) {
       return;
     }
@@ -137,14 +153,22 @@ export class MouseActivityTracker {
   private record(event: MouseEvent, explicitTarget?: Element): void {
     if (this.disposed) return;
     const { x, y } = this.position(event);
+    const timestamp = Date.now();
+    const last = this.lastSample;
     const raw = explicitTarget ?? eventElement(event);
     if (raw === null || raw === undefined) return;
     const target = normalizeElement(raw);
     if (target === null || target.ownerDocument !== this.document) return;
-    const timestamp = Date.now();
+    if (
+      target === this.lastSampleTarget &&
+      last !== undefined &&
+      Math.abs(x - last.x) + Math.abs(y - last.y) < 12 &&
+      timestamp - last.timestamp < 250
+    ) {
+      return;
+    }
     const summary = summarizeElement(target);
     const key = `${summary.tag}|${summary.text}`;
-    const last = this.lastSample;
     if (
       last?.key === key &&
       Math.abs(x - last.x) + Math.abs(y - last.y) < 12 &&
@@ -153,7 +177,9 @@ export class MouseActivityTracker {
       return;
     }
     this.samples.push({ key, ...summary, timestamp, x, y });
-    if (this.samples.length > MAX_TRAIL_SAMPLES) this.samples.shift();
+    if (this.samples.length > MAX_TRAIL_SAMPLES) {
+      this.samples.splice(0, this.samples.length - MAX_TRAIL_SAMPLES);
+    }
     this.lastSample = { key, timestamp, x, y };
     this.lastSampleTarget = target;
   }

@@ -215,10 +215,25 @@ export function RunsView({
     const source = runSource ?? (initialRuns.length === 0 ? chromeBrowserRunSource : undefined);
     if (!source) return;
     let active = true;
+    const pendingSnapshots = new Map<AgentRun["id"], AgentRun>();
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushPending = () => {
+      flushTimer = undefined;
+      if (!active || pendingSnapshots.size === 0) return;
+      const batch = [...pendingSnapshots.values()];
+      pendingSnapshots.clear();
+      setRuns((current) => batch.reduce(mergeRunSnapshot, current));
+      setSelectedId((current) => current ?? batch[0]?.id);
+    };
     const applySnapshot = (snapshot: AgentRun) => {
       if (!active) return;
-      setRuns((current) => mergeRunSnapshot(current, snapshot));
-      setSelectedId((current) => current ?? snapshot.id);
+      const existing = pendingSnapshots.get(snapshot.id);
+      if (!existing || snapshot.revision >= existing.revision) {
+        pendingSnapshots.set(snapshot.id, snapshot);
+      }
+      if (flushTimer === undefined) {
+        flushTimer = setTimeout(flushPending, 250);
+      }
     };
     const unsubscribe = source.subscribe(applySnapshot);
     void source
@@ -231,6 +246,7 @@ export function RunsView({
       .catch(() => undefined);
     return () => {
       active = false;
+      if (flushTimer !== undefined) clearTimeout(flushTimer);
       unsubscribe();
     };
   }, [initialRuns.length, runSource]);
