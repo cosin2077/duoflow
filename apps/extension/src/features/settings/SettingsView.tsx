@@ -743,20 +743,21 @@ export function SettingsView({
     save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
   };
 
+  const inlineSiteKey = surface === "sidepanel" ? siteKey : undefined;
   const globalProfile = findActiveProvider(settings);
   const siteOverride =
-    siteKey === undefined ? undefined : settings.providers.siteOverrides[siteKey];
+    inlineSiteKey === undefined ? undefined : settings.providers.siteOverrides[inlineSiteKey];
   const profile =
-    globalProfile === undefined || siteKey === undefined
+    globalProfile === undefined || inlineSiteKey === undefined
       ? globalProfile
-      : findProviderForSite(settings, `https://${siteKey}/`);
+      : findProviderForSite(settings, `https://${inlineSiteKey}/`);
   const commitProvider = (
     nextEffectiveProfile: ProviderProfile,
     nextSiteOverride: ProviderSiteOverride | undefined,
     options?: { clearApiKey?: boolean },
   ) => {
     const current = settingsRef.current;
-    const activeSiteKey = siteKey;
+    const activeSiteKey = inlineSiteKey;
     const currentGlobalProfile = findActiveProvider(current);
     const configuration =
       currentGlobalProfile === undefined
@@ -925,7 +926,7 @@ export function SettingsView({
       settings={settings.shortcuts}
       agent={settings.agent}
       resetSignal={formResetRevision}
-      {...(siteKey === undefined ? {} : { siteKey })}
+      {...(inlineSiteKey === undefined ? {} : { siteKey: inlineSiteKey })}
       onSave={(shortcuts) =>
         save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
       }
@@ -1234,7 +1235,7 @@ export function SettingsView({
             onSearchSave={(search) => saveServices({ search })}
             onConversationCount={() => settingsSource.countConversations()}
             resetSignal={formResetRevision}
-            {...(siteKey === undefined ? {} : { siteKey })}
+            {...(inlineSiteKey === undefined ? {} : { siteKey: inlineSiteKey })}
             {...(siteOverride === undefined ? {} : { siteOverride })}
             onSiteOverrideChange={(nextOverride, effectiveProfile) =>
               commitProvider(effectiveProfile, nextOverride)

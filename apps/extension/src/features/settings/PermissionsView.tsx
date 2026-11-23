@@ -322,19 +322,9 @@ export function PermissionsView({
               help={t("settings.permissions.transportHelp")}
             >
               <div className="wa-capability-transport-control">
-                <SettingsSelect
-                  id="wa-permissionsview-2"
-                  ariaLabel={t("settings.permissions.transport")}
-                  value="fetch"
-                  options={[{ value: "fetch", label: t("settings.permissions.transportValue") }]}
-                  disabled
-                  onChange={() => undefined}
-                />
-                <WebAssistIcon
-                  className="wa-capability-transport-indicator"
-                  name="pin"
-                  aria-hidden="true"
-                />
+                <output id="wa-permissionsview-2" className="wa-status-pill is-ready">
+                  {t("settings.permissions.transportValue")}
+                </output>
               </div>
             </SettingsField>
           </div>
@@ -517,13 +507,6 @@ export function NativePermissionsView({
     return (
       <SettingsGroup title={t("settings.permissions.nativeTitle")} section="native-permissions">
         <PermissionSwitch
-          label={t("settings.permissions.enhancedControl")}
-          description={t("settings.permissions.enhancedControlDesc")}
-          permission={permissions.enhancedControl}
-          availability={permissionAvailability.enhancedControl}
-          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
-        />
-        <PermissionSwitch
           label="Native Companion"
           description={t("settings.permissions.companionDescShort")}
           permission={permissions.companion}
@@ -536,13 +519,6 @@ export function NativePermissionsView({
     <section className="wa-settings-section" data-settings-section="native-permissions">
       <details className="wa-capability-advanced">
         <summary>{t("settings.permissions.nativeTitle")}</summary>
-        <PermissionSwitch
-          label={t("settings.permissions.enhancedControl")}
-          description={t("settings.permissions.enhancedControlDesc")}
-          permission={permissions.enhancedControl}
-          availability={permissionAvailability.enhancedControl}
-          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
-        />
         <PermissionSwitch
           label="Native Companion"
           description={t("settings.permissions.companionDesc")}
