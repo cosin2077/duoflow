@@ -55,7 +55,7 @@ import { OptionsSettingsLayout } from "./OptionsSettingsLayout";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
 import { NativePermissionsView, PermissionsView } from "./PermissionsView";
-import { NativeProviderSettings, ProviderForm } from "./ProviderForm";
+import { ProviderForm } from "./ProviderForm";
 import {
   availablePermissions,
   type PermissionAvailability,
@@ -1508,12 +1508,6 @@ export function SettingsView({
           {surface === "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
         </div>
       </SettingsSection>
-      <NativeProviderSettings
-        {...(profile === undefined ? {} : { profile })}
-        onSave={(nextProfile) => {
-          void saveProviderProfile(nextProfile);
-        }}
-      />
       <NativePermissionsView
         permissions={settings.permissions}
         permissionAvailability={permissionAvailability}

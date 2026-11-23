@@ -645,7 +645,21 @@ export function ProviderForm({
   const advancedFields = (
     <>
       <SettingsField
-        label="Context 窗口"
+        label={t("settings.provider.profileName")}
+        id="wa-provider-name"
+        optionsTag="label"
+        optionsClassName="wa-field"
+        advanced
+      >
+        <input
+          id="wa-provider-name"
+          aria-label={t("settings.provider.profileName")}
+          data-provider-field="true"
+          {...register("name")}
+        />
+      </SettingsField>
+      <SettingsField
+        label={t("settings.provider.contextWindow")}
         id="wa-context-window"
         optionsTag="label"
         optionsClassName="wa-field"
