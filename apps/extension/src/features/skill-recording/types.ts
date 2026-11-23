@@ -163,6 +163,12 @@ export const SkillRecordingRpcParamsSchema = z.discriminatedUnion("action", [
       goal: z.string().max(500),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("annotate_step_effect"),
+      effect: z.string().min(1).max(200),
+    })
+    .strict(),
 ]);
 export type SkillRecordingRpcParams = z.infer<typeof SkillRecordingRpcParamsSchema>;
 

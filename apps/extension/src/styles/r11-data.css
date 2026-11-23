@@ -786,6 +786,10 @@
   font-weight: 500;
   cursor: pointer;
 }
+.wa-source-workspace .wa-source-empty-card .wa-source-primary-btn:hover:not(:disabled) {
+  background: var(--wa-accent-strong);
+  color: #fff;
+}
 .wa-source-workspace .wa-source-empty-card .wa-source-primary-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;

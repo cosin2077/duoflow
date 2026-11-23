@@ -113,6 +113,12 @@
   color: #fff;
 }
 
+.wa-hook-approval-actions button.is-primary:hover:not(:disabled) {
+  border-color: #3730a3;
+  background: #4338ca;
+  color: #fff;
+}
+
 .wa-hook-approval-actions button:disabled {
   opacity: 0.6;
   cursor: wait;

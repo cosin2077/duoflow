@@ -3328,6 +3328,11 @@ summary:focus-visible,
   color: #fff;
   background: var(--wa-settings-accent);
 }
+.wa-settings-button.wa-primary-command:hover:not(:disabled) {
+  border-color: var(--wa-accent-strong, #4f46e5);
+  color: #fff;
+  background: var(--wa-accent-strong, #4f46e5);
+}
 .wa-settings-button.wa-danger-command {
   border-color: var(--wa-settings-danger-border);
   color: var(--wa-settings-danger);

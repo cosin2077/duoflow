@@ -524,11 +524,13 @@ export class ToolDispatcher {
       (capability.effect !== "read" ||
         capability.risk === "high" ||
         capability.risk === "critical");
-    if (fullAccess && capability.effect !== "read") approvalGranted = true;
+    const preAuthorized = registered.isPreAuthorized?.(call, context) === true;
+    if ((fullAccess || preAuthorized) && capability.effect !== "read") approvalGranted = true;
     const approvalRequired =
-      (!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
-      requiresExplicitConfirmation(call, context) ||
-      registered.requiresApproval?.(call, context) === true;
+      !preAuthorized &&
+      ((!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
+        requiresExplicitConfirmation(call, context) ||
+        registered.requiresApproval?.(call, context) === true);
     if (checkApproval && approvalRequired) {
       if (
         registered.prepareApproval &&

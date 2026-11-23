@@ -841,6 +841,14 @@ export function installContentExecutor(): InstalledContentExecutor {
         })
         .catch(() => undefined);
     },
+    onStepEffect: (effect) => {
+      void background
+        .call("skill-recording.manage", {
+          action: "annotate_step_effect",
+          effect,
+        })
+        .catch(() => undefined);
+    },
   });
 
   const applySkillRecordingSession = (state: SkillRecordingSession | null | undefined) => {

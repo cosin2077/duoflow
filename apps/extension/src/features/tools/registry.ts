@@ -107,6 +107,16 @@ export interface RegisteredTool {
       source?: ToolExecutionContext["source"];
     },
   ) => boolean;
+  isPreAuthorized?: (
+    call: ToolCall,
+    context: {
+      conversationId?: string;
+      mode: RunMode;
+      site: string;
+      surface?: ToolExecutionContext["surface"];
+      source?: ToolExecutionContext["source"];
+    },
+  ) => boolean;
 }
 
 export class ToolRegistry {
@@ -118,6 +128,7 @@ export class ToolRegistry {
     classifyCapability?: RegisteredTool["classifyCapability"],
     requiresApproval?: RegisteredTool["requiresApproval"],
     validateInput?: RegisteredTool["validateInput"],
+    isPreAuthorized?: RegisteredTool["isPreAuthorized"],
   ): this {
     if (this.tools.has(definition.name))
       throw new Error(`Tool already registered: ${definition.name}`);
@@ -127,6 +138,7 @@ export class ToolRegistry {
       ...(classifyCapability === undefined ? {} : { classifyCapability }),
       ...(requiresApproval === undefined ? {} : { requiresApproval }),
       ...(validateInput === undefined ? {} : { validateInput }),
+      ...(isPreAuthorized === undefined ? {} : { isPreAuthorized }),
     });
     return this;
   }
