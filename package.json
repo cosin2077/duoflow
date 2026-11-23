@@ -2,6 +2,14 @@
   "name": "web-assist-workspace",
   "version": "0.1.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cosin2077/web-assist.git"
+  },
+  "homepage": "https://github.com/cosin2077/web-assist#readme",
+  "bugs": {
+    "url": "https://github.com/cosin2077/web-assist/issues"
+  },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "branding:sync": "node scripts/sync-branding.mjs",

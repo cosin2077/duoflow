@@ -205,7 +205,10 @@
 }
 
 .wa-teach-step-note {
+  border: 0;
+  font: inherit;
   font-size: 11px;
+  text-align: left;
   color: var(--wa-accent, #4f46e5);
   background: color-mix(in srgb, var(--wa-accent, #6366f1) 8%, transparent);
   padding: 2px 6px;

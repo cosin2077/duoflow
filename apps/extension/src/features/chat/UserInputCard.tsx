@@ -333,12 +333,18 @@ export function UserInputCard({
     storedValidation.current = { key: storedKey, result: stored };
     if (stored.ok && JSON.stringify(draft.values) === JSON.stringify(stored.values)) return;
     // Longer than a keystroke: the draft RPC returns a whole AgentSessionSnapshot per call.
-    cancelDraftTimer();
+    const clearTimer = () => {
+      if (draftTimer.current !== undefined) {
+        window.clearTimeout(draftTimer.current);
+        draftTimer.current = undefined;
+      }
+    };
+    clearTimer();
     draftTimer.current = window.setTimeout(() => {
       draftTimer.current = undefined;
       persistRef.current();
     }, 500);
-    return cancelDraftTimer;
+    return clearTimer;
   }, [values, pending, onChange, request.kind, request.revision, request.spec.fields]);
   const disabled = busy || (!pending && !filling) || !onChange;
   return (

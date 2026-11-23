@@ -417,7 +417,13 @@ function pageHtml(
   selector: string | undefined,
   maxLength: number,
   offset = 0,
-): { html: string; totalLength: number; offset: number; nextOffset: number | null; truncated: boolean } {
+): {
+  html: string;
+  totalLength: number;
+  offset: number;
+  nextOffset: number | null;
+  truncated: boolean;
+} {
   let complete: string;
   if (selector) {
     let elements: Element[];

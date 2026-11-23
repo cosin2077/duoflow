@@ -957,7 +957,7 @@ export function ProviderForm({
   };
   const referenceProtocols = (
     <>
-      <div className="wa-provider-presets" role="group" aria-label="Quick provider presets">
+      <fieldset className="wa-provider-presets" aria-label="Quick provider presets">
         <span className="wa-provider-presets-label">
           {t("settings.provider.heading").includes("推理") ? "快速预设" : "Presets"}
         </span>
@@ -977,7 +977,7 @@ export function ProviderForm({
             </button>
           );
         })}
-      </div>
+      </fieldset>
       <fieldset className="wa-ref-protocols" aria-label={t("settings.provider.protocolAria")}>
         {(
           [

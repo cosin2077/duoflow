@@ -267,7 +267,8 @@ describe("Agent runtime customization", () => {
       },
     );
     const globalMemory = JSON.stringify(
-      JSON.parse(parsePromptEnvelopeXml(runtime.contextMessages[0] ?? "")?.payload ?? "null").global,
+      JSON.parse(parsePromptEnvelopeXml(runtime.contextMessages[0] ?? "")?.payload ?? "null")
+        .global,
     );
 
     expect(globalMemory).toContain("compacted history");

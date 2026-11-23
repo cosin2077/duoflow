@@ -17,9 +17,7 @@ export interface SkillRecordingSessionStorage {
 }
 
 export interface SkillRecordingArtifactWriter {
-  saveRecording(
-    session: SkillRecordingSession,
-  ): Promise<SkillRecordingArtifact | undefined>;
+  saveRecording(session: SkillRecordingSession): Promise<SkillRecordingArtifact | undefined>;
 }
 
 export interface SkillRecordingBackgroundDependencies {
@@ -87,7 +85,7 @@ export function buildSkillSynthesisPrompt(session: SkillRecordingSession): strin
   });
   lines.push(
     "",
-    "请直接基于上述演示步骤调用 `manage_skills`（action: \"create\"）整理并保存一份可复用的技能指南草稿（包含清晰的 parameters、preconditions、steps 和 successCriteria），并在回复中简要列出提取的参数与步骤，方便我直接试跑或发布。",
+    '请直接基于上述演示步骤调用 `manage_skills`（action: "create"）整理并保存一份可复用的技能指南草稿（包含清晰的 parameters、preconditions、steps 和 successCriteria），并在回复中简要列出提取的参数与步骤，方便我直接试跑或发布。',
   );
   return lines.join("\n");
 }
@@ -396,7 +394,11 @@ export class SkillRecordingBackgroundService {
     const previous = state.steps.at(-1);
     const now = this.now();
     // Deduplicate rapid redirect / duplicate navigate events to the same sanitized URL.
-    if (previous?.action === "navigate" && previous.url === sanitizedUrl && now - previous.at < 3000) {
+    if (
+      previous?.action === "navigate" &&
+      previous.url === sanitizedUrl &&
+      now - previous.at < 3000
+    ) {
       return false;
     }
     if (state.steps.length < MAX_STEPS) {

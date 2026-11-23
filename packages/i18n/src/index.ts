@@ -86,6 +86,8 @@ export function translate<K extends MessageKey>(
 }
 
 export type Translator = <K extends MessageKey>(key: K, ...args: TranslateArgs<K>) => string;
+export type TranslateFn = Translator;
+export type LocaleCode = SupportedLocale;
 
 export function createTranslator(locale: SupportedLocale): Translator {
   return (key, ...args) => translate(locale, key, ...args);

@@ -243,7 +243,10 @@ export function registerToolDiscovery(
       "search_tools",
       "搜索当前运行可用工具并读取完整定义；发现绑定运行和文档，下一步用 call_tool 调用。",
       objectParameters(
-        { query: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 20, default: 8 } },
+        {
+          query: { type: "string" },
+          limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+        },
         ["query"],
       ),
       {

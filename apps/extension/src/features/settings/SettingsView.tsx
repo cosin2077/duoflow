@@ -54,7 +54,7 @@ import {
 import { OptionsSettingsLayout } from "./OptionsSettingsLayout";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
-import { PermissionsView, PermissionSwitch } from "./PermissionsView";
+import { PermissionSwitch, PermissionsView } from "./PermissionsView";
 import { ProviderForm } from "./ProviderForm";
 import {
   availablePermissions,
@@ -388,14 +388,7 @@ export function SettingsView({
     return () => {
       active = false;
     };
-  }, [
-    settingsSource,
-    openAdvancedOnEntry,
-    initialSiteContext,
-    desktopOptionsLayout,
-    initialCategory,
-    initialSection,
-  ]);
+  }, [settingsSource, initialSiteContext, desktopOptionsLayout, initialCategory, initialSection]);
   useEffect(() => {
     if (settingsSource.subscribe === undefined) return;
     return settingsSource.subscribe((next) => {
@@ -409,7 +402,7 @@ export function SettingsView({
         setShowAdvanced(next.agent.showAdvancedSettings);
       setFormResetRevision((revision) => revision + 1);
     });
-  }, [settingsSource, openAdvancedOnEntry]);
+  }, [settingsSource]);
   useEffect(
     () => () => {
       if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);

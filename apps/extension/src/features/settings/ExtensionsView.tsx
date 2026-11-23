@@ -369,11 +369,11 @@ export function ExtensionsView({
         </nav>
       )}
       {!sidepanel ? (
-        <div className="wa-extension-site-bar" role="region" aria-label="站点作用域管理">
+        <section className="wa-extension-site-bar" aria-label="站点作用域管理">
           <div className="wa-extension-site-bar-head">
             <div className="wa-extension-site-bar-meta">
               <span className="wa-extension-site-bar-title">查看范围</span>
-              <div className="wa-extension-site-pills" role="group" aria-label="已保存站点">
+              <fieldset className="wa-extension-site-pills" aria-label="已保存站点">
                 <button
                   type="button"
                   aria-pressed={!siteKey}
@@ -400,7 +400,7 @@ export function ExtensionsView({
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
             </div>
             <button
               type="button"
@@ -451,7 +451,7 @@ export function ExtensionsView({
               {newSiteError}
             </p>
           ) : null}
-        </div>
+        </section>
       ) : null}
       {sidepanel || activeSection === "tools" ? (
         <ExtensionBlock
@@ -528,7 +528,9 @@ export function ExtensionsView({
                 value={draft.systemPrompt}
                 placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
                 spellCheck={false}
-                onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
+                onChange={(event) =>
+                  setDraft({ ...draft, systemPrompt: event.currentTarget.value })
+                }
                 onBlur={flush}
               />
             </label>
@@ -591,7 +593,9 @@ export function ExtensionsView({
                 value={draft.globalMemory}
                 placeholder={"- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"}
                 spellCheck={false}
-                onChange={(event) => setDraft({ ...draft, globalMemory: event.currentTarget.value })}
+                onChange={(event) =>
+                  setDraft({ ...draft, globalMemory: event.currentTarget.value })
+                }
                 onBlur={flush}
               />
             </label>

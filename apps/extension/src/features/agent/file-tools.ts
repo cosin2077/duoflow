@@ -423,7 +423,11 @@ export interface FileToolRuntimeDependencies {
   fileSystem?: FileSystemService;
 }
 
-function fileSystemWorkspaceId(context: { site: string; conversationId?: string }): string {
+function fileSystemWorkspaceId(context: {
+  site: string;
+  workspaceOrigin?: string;
+  conversationId?: string;
+}): string {
   const conversationId = context.conversationId?.trim();
   if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
   let origin = context.workspaceOrigin ?? context.site;

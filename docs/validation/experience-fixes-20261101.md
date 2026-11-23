@@ -1,6 +1,6 @@
 # 真实体验问题修复与验证（2026-11-01）
 
-基线为 `87e605dca803e3db41b5907a0ccbffdb2046c8c4`，实现分支为 `fix/experience-20261101`，使用独立工作树 `/root/worktrees/experience-fixes-20261101`。原始体验报告位于 `/root/web-assist-experience/review-20261101/REPORT.md`。本轮未改版本号；油猴行为差异只追加记录到 `upgrade.md` 与 `docs/alignment.md`。
+基线为 `87e605dca803e3db41b5907a0ccbffdb2046c8c4`，实现分支为 `fix/experience-20261101`（使用独立工作树）。本轮未改版本号；油猴行为差异只追加记录到 `upgrade.md` 与 `docs/alignment.md`。
 
 原报告六项已修复；收尾真实体验和全量测试又确认两项问题 R-007、R-008，也已修复。当前范围没有待处理的已确认阻塞项；下述未验证范围仍保留。
 
@@ -68,7 +68,7 @@ Linux Chrome `154.0.8037.97`，有头独立 `managed-task` profile，实际通�
 
 ## 产物、清理与边界
 
-宿主产物在 `/root/web-assist-experience/fixes-20261101/`：`logs/`、`reviews/`、14 张 `evidence/` 截图、`manifest.json`、`build-info.json` 与可加载的 `web-assist-fixed-20261101.zip`。这些为宿主本地证据，未把截图和测试包写入产品仓库。
+宿主产物（`logs/`、`reviews/`、14 张 `evidence/` 截图、`manifest.json`、`build-info.json` 与可加载的测试 zip）保留在本地归档目录，未把截图和测试包写入产品仓库。
 
 已通过产品按钮清除真实与合成测试凭据并重载核验。`managed-task` 已释放并停止，127.0.0.1:18761 测试服务已停止，本任务 Desktop 解压目录已移除；常用 main 环境保留。主工作树他人的 `AGENTS.md` 和 `docs/reviews/cr-20261101.md` 未纳入本轮提交。
 

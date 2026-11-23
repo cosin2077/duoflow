@@ -3,6 +3,8 @@ import type { MessageCatalog } from "./zh-CN";
 export const en = {
   // Common actions
   "common.save": "Save",
+  "common.saving": "Saving…",
+  "common.loading": "Loading…",
   "common.cancel": "Cancel",
   "common.close": "Close",
   "common.confirm": "Confirm",
@@ -13,6 +15,9 @@ export const en = {
   "common.settings": "Settings",
   "common.tasks": "Tasks",
   "common.back": "Back",
+  "nav.settings": "Settings",
+  "settings.closeSettings": "Close settings",
+  "settings.status.service": "Services",
 
   // Language & Options settings
   "settings.language.label": "Interface language",
@@ -1252,8 +1257,10 @@ export const en = {
   "teach.panelTitle": "Teaching Agent",
   "teach.panelPaused": "Teaching Paused",
   "teach.stepCount": "{count} steps",
-  "teach.goalPlaceholder": "Briefly describe what you are demonstrating (e.g. Submit weekly timesheet)",
-  "teach.tip": "Use the page normally · Works across pages & new tabs · Passwords & OTPs are auto-redacted",
+  "teach.goalPlaceholder":
+    "Briefly describe what you are demonstrating (e.g. Submit weekly timesheet)",
+  "teach.tip":
+    "Use the page normally · Works across pages & new tabs · Passwords & OTPs are auto-redacted",
   "teach.emptySteps": "Waiting for your first action… Elements briefly highlight when captured.",
   "teach.pause": "Pause",
   "teach.resume": "Resume",
@@ -1282,7 +1289,8 @@ export const en = {
   "history.viewsAria": "Workspace views",
   "history.empty": "No saved chats yet",
   "chat.userInputSubmitted": "✓ Submitted form ({count} field(s))",
-  "chat.userInputProtectedSubmitted": "✓ Submitted protected form ({count} field(s), password filled directly)",
+  "chat.userInputProtectedSubmitted":
+    "✓ Submitted protected form ({count} field(s), password filled directly)",
   "trace.thinking": "Thinking…",
   "trace.thoughtFor": "Thought for {seconds}s",
   "trace.generating": "Generating…",

@@ -201,7 +201,9 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
     .strict()
     .refine(
       (value) =>
-        (value.path !== undefined && value.expectedRevision !== undefined && value.paths === undefined) ||
+        (value.path !== undefined &&
+          value.expectedRevision !== undefined &&
+          value.paths === undefined) ||
         (value.paths !== undefined && value.path === undefined),
       {
         message: "remove 单文件删除须同时提供 path 与 expectedRevision；批量清理请提供 paths 数组",
@@ -327,7 +329,8 @@ const fileSystemParameters = objectParameters(
       type: "string",
       minLength: 1,
       maxLength: 1_024,
-      description: "乐观锁版本号（来自 list/stat/write 返回的 file.revision）；write(replace)、append、edit、单文件 remove 必填",
+      description:
+        "乐观锁版本号（来自 list/stat/write 返回的 file.revision）；write(replace)、append、edit、单文件 remove 必填",
     },
     sourceRef: {
       type: "object",
@@ -760,7 +763,11 @@ export function registerFileSystemTool(
                 : error.code === "storage_quota_exceeded" || error.code === "file_too_large"
                   ? "QUOTA_EXCEEDED"
                   : "INVALID_MESSAGE";
-          throw domainError(domainCode, `file_system 失败（${error.code}）：${error.message}`, false);
+          throw domainError(
+            domainCode,
+            `file_system 失败（${error.code}）：${error.message}`,
+            false,
+          );
         }
         throw error;
       }

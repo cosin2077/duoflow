@@ -14,8 +14,8 @@ function fakeTool(name: string): ToolDefinition {
       executor: "background",
       replay: "safe",
       permissions: [],
-      runtime: { outputTrust: "generated-data", timeoutMs: 30_000, surfaces: ["agent"] },
     },
+    runtime: { outputTrust: "generated-data", timeoutMs: 30_000, surfaces: ["agent"] },
   };
 }
 

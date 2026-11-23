@@ -7,7 +7,7 @@
 
 - Server：`web-assist-server` 0.23.0，`node dist/main.js --port 8787`，地址 `http://127.0.0.1:8787/web-assist`，`/api/health/live|ready` 均 200。
 - 鉴权：`wa_auth_users.env`（`user|token|password`，已 gitignore）。油猴与扩展都在设置里填「Server 地址」= `<basePath>`（不含 `/api`）+ 用户 token（Bearer）/用户名密码（Basic）。
-- 测试 LLM：OpenAI-compatible 网关，模型必须写完整路由串 `glm-5.3-flash::dsv4::gemini::aigate`。
+- 测试 LLM：OpenAI-compatible 网关，模型填写网关要求的完整路由串（例如 `<provider>::<model>`）。
 - 单测需要 Node ≥ 22（`Promise.withResolvers`）；Node 20 下 ~40 个取消/超时类用例必挂，非业务回归。
 
 ## 1. 已修复的实测 Bug（本轮）

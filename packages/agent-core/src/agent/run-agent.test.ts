@@ -10,13 +10,13 @@ import { normalizeProviderError, ProviderStreamError } from "../providers/errors
 import { GeminiProvider } from "../providers/gemini";
 import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
 import type { ModelEvent, ModelMessage, ModelProvider, ModelRequest } from "../providers/types";
+import { parsePromptEnvelopeXml } from "./prompt-envelope";
 import {
   type AgentCheckpoint,
   type AgentToolDispatcher,
   projectToolMessages,
   runAgent,
 } from "./run-agent";
-import { parsePromptEnvelopeXml } from "./prompt-envelope";
 import { SteeringQueue } from "./steering";
 
 function userMessage(content = "Inspect this page") {

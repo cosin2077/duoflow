@@ -1,13 +1,5 @@
-import {
-  Check,
-  MessageSquarePlus,
-  Pause,
-  Play,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
-import { useState } from "react";
+import { Check, MessageSquarePlus, Pause, Play, Sparkles, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { SkillRecordingSession, SkillRecordingStep } from "./types";
 import "./skill-recording-ui.css";
@@ -38,8 +30,14 @@ function StepRow({
   const { t } = useI18n();
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(step.note ?? "");
-  const canToggleParam =
-    (step.action === "input" || step.action === "select") && !step.sensitive;
+  const noteInputRef = useRef<HTMLInputElement>(null);
+  const canToggleParam = (step.action === "input" || step.action === "select") && !step.sensitive;
+
+  useEffect(() => {
+    if (editingNote) {
+      noteInputRef.current?.focus();
+    }
+  }, [editingNote]);
 
   const commitNote = () => {
     setEditingNote(false);
@@ -66,18 +64,18 @@ function StepRow({
           ) : null}
         </div>
         {step.note && !editingNote ? (
-          <div className="wa-teach-step-note" onClick={() => setEditingNote(true)}>
+          <button type="button" className="wa-teach-step-note" onClick={() => setEditingNote(true)}>
             {step.note}
-          </div>
+          </button>
         ) : null}
         {editingNote ? (
           <div className="wa-teach-note-editor">
             <input
+              ref={noteInputRef}
               type="text"
               className="wa-teach-note-input"
               value={noteDraft}
               placeholder={t("teach.notePlaceholder")}
-              autoFocus
               onChange={(event) => setNoteDraft(event.currentTarget.value)}
               onBlur={commitNote}
               onKeyDown={(event) => {
@@ -170,7 +168,11 @@ export function SkillRecordingPanel({
             disabled={busy}
             onClick={paused ? onResume : onPause}
           >
-            {paused ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}
+            {paused ? (
+              <Play size={12} aria-hidden="true" />
+            ) : (
+              <Pause size={12} aria-hidden="true" />
+            )}
             <span>{paused ? t("teach.resume") : t("teach.pause")}</span>
           </button>
           <button

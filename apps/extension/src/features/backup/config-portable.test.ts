@@ -33,7 +33,7 @@ describe("config-portable (two-layer config export/import)", () => {
             name: "Primary",
             kind: "openai-compatible",
             baseUrl: "https://api.example.test/v1",
-            model: "aigate",
+            model: "gpt-4o-mini",
             apiKey: "sk-super-secret-source",
           }),
           ProviderProfileSchema.parse({
@@ -114,7 +114,7 @@ describe("config-portable (two-layer config export/import)", () => {
         name: "Local Primary",
         kind: "openai-compatible",
         baseUrl: "https://api.example.test/v1",
-        model: "aigate",
+        model: "gpt-4o-mini",
         apiKey: "sk-local-preserved-key",
       }),
     );

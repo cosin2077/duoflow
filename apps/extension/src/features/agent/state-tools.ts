@@ -1544,7 +1544,8 @@ export function registerStateTools(
                 description: { type: "string", description: "简短用途与触发条件（1-2000字）" },
                 content: {
                   type: "string",
-                  description: "Markdown 流程指南或 SKILL.md 正文（与 steps 至少提供其一，最多50000字）",
+                  description:
+                    "Markdown 流程指南或 SKILL.md 正文（与 steps 至少提供其一，最多50000字）",
                 },
                 steps: {
                   type: "array",

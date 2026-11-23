@@ -180,8 +180,12 @@ export interface ChatShellProps {
   beforeComposer?: ReactNode;
   onStartTeaching?: ((goal?: string) => void) | undefined;
   teachingActive?: boolean | undefined;
-  onTestRunSkill?: ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void) | undefined;
-  onPublishSkill?: ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => Promise<boolean>) | undefined;
+  onTestRunSkill?:
+    | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
+    | undefined;
+  onPublishSkill?:
+    | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => Promise<boolean>)
+    | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(

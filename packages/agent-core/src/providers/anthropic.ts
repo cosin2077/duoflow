@@ -104,9 +104,7 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
           ? [{ type: "text", text: previous.content }]
           : previous.content;
       const nextBlocks: AnthropicContentBlock[] =
-        typeof mappedContent === "string"
-          ? [{ type: "text", text: mappedContent }]
-          : mappedContent;
+        typeof mappedContent === "string" ? [{ type: "text", text: mappedContent }] : mappedContent;
       previous.content = [...prevBlocks, ...nextBlocks];
       continue;
     }
@@ -188,7 +186,9 @@ export class AnthropicProvider implements ModelProvider {
                 } else if (target.content.length > 0) {
                   const lastBlock = target.content[target.content.length - 1];
                   if (lastBlock) {
-                    (lastBlock as AnthropicContentBlock & { cache_control?: unknown }).cache_control = {
+                    (
+                      lastBlock as AnthropicContentBlock & { cache_control?: unknown }
+                    ).cache_control = {
                       type: "ephemeral",
                     };
                   }
@@ -201,9 +201,7 @@ export class AnthropicProvider implements ModelProvider {
             name: tool.name,
             description: tool.description,
             input_schema: tool.parameters,
-            ...(index === request.tools.length - 1
-              ? { cache_control: { type: "ephemeral" } }
-              : {}),
+            ...(index === request.tools.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
           })),
         }),
       },

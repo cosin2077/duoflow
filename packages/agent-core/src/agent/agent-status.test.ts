@@ -142,9 +142,7 @@ describe("agent status model projection", () => {
     const formatted = formatAgentStatusForModel(snapshot);
 
     expect(formatted.length).toBeLessThanOrEqual(3_200);
-    expect(formatted).toContain(
-      '<agent_status source="runtime" ephemeral="true">',
-    );
+    expect(formatted).toContain('<agent_status source="runtime" ephemeral="true">');
     expect(formatted).toContain("&lt;script&gt;");
     expect(formatted).not.toContain("<script>");
 
@@ -334,9 +332,7 @@ describe("agent status model projection", () => {
       updatedAt: 12,
     });
     expect(message.content).toContain("<system-reminder>");
-    expect(message.content).toContain(
-      '<agent_status source="runtime" ephemeral="true">',
-    );
+    expect(message.content).toContain('<agent_status source="runtime" ephemeral="true">');
     expect(message.content).toContain("当前阶段：tool");
     expect(message.content).toContain("阶段详情：page_snapshot");
     expect(message.content).toContain('<page_context source="page" trust="untrusted">');

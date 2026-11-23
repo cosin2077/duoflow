@@ -52,8 +52,7 @@ export function extractSkillDraftFromToolResult(
           ? "draft"
           : null;
     if (!status) return null;
-    const scope =
-      candidate.scope === "global" || callArgs?.scope === "global" ? "global" : "site";
+    const scope = candidate.scope === "global" || callArgs?.scope === "global" ? "global" : "site";
     const site =
       typeof candidate.site === "string"
         ? candidate.site
@@ -75,8 +74,7 @@ export function extractSkillDraftFromToolResult(
         : Array.isArray(callArgs?.steps)
           ? callArgs.steps
           : [];
-    const paramsCandidate =
-      candidate.parameters ?? callArgs?.newParameters ?? callArgs?.parameters;
+    const paramsCandidate = candidate.parameters ?? callArgs?.newParameters ?? callArgs?.parameters;
     const paramsObj =
       paramsCandidate && typeof paramsCandidate === "object" && !Array.isArray(paramsCandidate)
         ? (paramsCandidate as Record<string, unknown>)
@@ -122,7 +120,8 @@ export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardPr
           </span>
         </div>
         <span className="wa-skill-draft-meta">
-          {skill.site ? skill.site : skill.scope} · {t("teach.stepSummary", { count: skill.stepCount })}
+          {skill.site ? skill.site : skill.scope} ·{" "}
+          {t("teach.stepSummary", { count: skill.stepCount })}
         </span>
       </div>
       {skill.description ? <p className="wa-skill-draft-desc">{skill.description}</p> : null}

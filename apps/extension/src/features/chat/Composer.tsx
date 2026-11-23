@@ -41,8 +41,8 @@ import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
-import { formatErrorSummary } from "./error-presentation";
 import type { ConversationDraftController } from "./draft-controller";
+import { formatErrorSummary } from "./error-presentation";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
@@ -643,9 +643,7 @@ function ComposerSession({
         .then((view) => {
           if (view.attachmentWarnings?.length) setNotice(view.attachmentWarnings.join("；"));
         })
-        .catch((error: unknown) =>
-          setNotice(formatErrorSummary(error, t("composer.attachError"))),
-        )
+        .catch((error: unknown) => setNotice(formatErrorSummary(error, t("composer.attachError"))))
         .finally(() => setPendingAttachments((count) => count - 1));
     },
     [conversationId, draftController, disabled, setNotice, t],
