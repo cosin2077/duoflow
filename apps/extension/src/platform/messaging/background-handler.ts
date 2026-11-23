@@ -61,6 +61,7 @@ export interface BackgroundMessageHandlerDependencies {
   lifecycleHooks?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   captureRecording?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  skillRecording?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   captureNativeHttp?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   captureConsole(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown> | unknown;
   routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
@@ -307,6 +308,11 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
       if (!dependencies.captureRecording)
         return failure(request, "PERMISSION_DENIED", "执行记录不可用");
       return dependencies.captureRecording(request, sender);
+    }
+    if (request.method === "skill-recording.manage") {
+      if (!dependencies.skillRecording)
+        return failure(request, "PERMISSION_DENIED", "演示录制服务不可用");
+      return dependencies.skillRecording(request, sender);
     }
     if (request.method === "page.automation.load" || request.method === "page.automation.save") {
       if (dependencies.pageAutomation === undefined) {

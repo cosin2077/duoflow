@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { SidePanelApp } from "../../src/app/SidePanelApp";
 import menuStyles from "../../src/features/chat/sidepanel-menus.css?inline";
 import settingsStyles from "../../src/features/settings/sidepanel-settings-r11.css?inline";
+import skillRecordingStyles from "../../src/features/skill-recording/skill-recording-ui.css?inline";
 import { $ui, ensureOpenUiShadowRoot } from "../../src/platform/ui/ui-root";
 import dataStyles from "../../src/styles/r11-data.css?inline";
 import sharedStyles from "../../src/styles/shared.css?inline";
@@ -21,6 +22,7 @@ const root = ensureOpenUiShadowRoot(host, [
   menuStyles,
   dataStyles,
   settingsStyles,
+  skillRecordingStyles,
 ]);
 
 createRoot(root).render(

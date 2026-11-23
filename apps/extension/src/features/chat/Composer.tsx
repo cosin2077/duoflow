@@ -7,6 +7,7 @@ import type {
 } from "@web-assist/contracts";
 import {
   ArrowUp,
+  CircleDot,
   CornerUpRight,
   Globe,
   Image as ImageIcon,
@@ -117,6 +118,8 @@ export interface ComposerProps {
   historyMessageCount?: number | undefined;
   onCommandHelp?: (() => void) | undefined;
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
+  onStartTeaching?: ((goal?: string) => void) | undefined;
+  teachingActive?: boolean | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
 }
@@ -157,6 +160,8 @@ function ComposerSession({
   historyMessageCount = 3,
   onCommandHelp,
   onExport,
+  onStartTeaching,
+  teachingActive = false,
   variant = "page",
 }: ComposerProps) {
   const { t } = useI18n();
@@ -478,6 +483,11 @@ function ComposerSession({
     if (parsed?.command.action === "help") {
       onCommandHelp?.();
       void draftController.setText(conversationId, "");
+      return;
+    }
+    if (parsed?.command.action === "record" && onStartTeaching) {
+      void draftController.setText(conversationId, "");
+      onStartTeaching(parsed.args || undefined);
       return;
     }
     if (parsed?.command.action === "new") {
@@ -1011,6 +1021,19 @@ function ComposerSession({
             >
               <Link2 size={15} aria-hidden="true" />
               <span>{t("composer.linkOtherPagesButton")}</span>
+            </button>
+          ) : null}
+          {onStartTeaching ? (
+            <button
+              type="button"
+              className={`wa-composer-teach-btn${teachingActive ? " is-recording" : ""}`}
+              aria-label={t("teach.buttonAria")}
+              aria-pressed={teachingActive}
+              disabled={disabled || compacting}
+              onClick={() => onStartTeaching()}
+            >
+              <CircleDot size={14} aria-hidden="true" />
+              <span>{teachingActive ? t("teach.buttonActive") : t("teach.button")}</span>
             </button>
           ) : null}
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>

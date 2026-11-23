@@ -49,6 +49,11 @@ import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
+import {
+  extractSkillDraftFromToolResult,
+  SkillDraftCard,
+  type SkillDraftCardData,
+} from "../skill-recording/SkillDraftCard";
 
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
@@ -461,6 +466,8 @@ export interface MessageListProps {
   /** R7/P3: the only stop entry on a read-only follow surface (its composer is replaced). */
   onStop?: (() => void) | undefined;
   activity?: ConversationActivityState | undefined;
+  onTestRunSkill?: ((skill: SkillDraftCardData) => void) | undefined;
+  onPublishSkill?: ((skill: SkillDraftCardData) => Promise<boolean>) | undefined;
 }
 
 export const MessageList = memo(function MessageList({
@@ -492,6 +499,8 @@ export const MessageList = memo(function MessageList({
   stopping = false,
   onStop,
   activity,
+  onTestRunSkill,
+  onPublishSkill,
   compactionFeedback,
   onRetryCompact,
 }: MessageListProps) {
@@ -1146,6 +1155,30 @@ export const MessageList = memo(function MessageList({
                               activity={messageStreaming ? activity : undefined}
                             />
                           ) : null}
+                          {onTestRunSkill && onPublishSkill && toolResults?.length
+                            ? toolResults
+                                .map((result) => {
+                                  const matchedCall = message.toolCalls?.find(
+                                    (call) =>
+                                      call.id === result.toolResult?.toolCallId &&
+                                      call.name === "manage_skills",
+                                  );
+                                  if (!matchedCall) return null;
+                                  const draft = extractSkillDraftFromToolResult(
+                                    result.content,
+                                    matchedCall.arguments,
+                                  );
+                                  if (!draft) return null;
+                                  return (
+                                    <SkillDraftCard
+                                      key={result.id}
+                                      skill={draft}
+                                      onTestRun={onTestRunSkill}
+                                      onPublish={onPublishSkill}
+                                    />
+                                  );
+                                })
+                            : null}
                           {message.content ? (
                             message.contextSummary ? (
                               <ContextSummaryCard message={message} />
