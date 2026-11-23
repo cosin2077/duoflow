@@ -103,6 +103,7 @@ import {
   type DispatchResult,
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
+import { partitionDirectAndDeferredTools } from "./tools";
 import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
   AUTO_STEERING_RECENT_CHAR_BUDGET,
@@ -609,11 +610,15 @@ function buildRuntimeModelContext(
       return true;
     },
   );
+  const combinedTools = [...scopedBaseTools, ...additionalTools];
+  const { direct: directTools, catalogPrompt: deferredToolsCatalogPrompt } =
+    partitionDirectAndDeferredTools(combinedTools);
   const requestHistory = filterEphemeralSlashCommandHistory(messages);
   const systemParts = [
     ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
     ...(!hasPageTarget ? [UNBOUND_RUNTIME_SYSTEM_NOTE] : []),
     ...(researchMode ? [DEEP_RESEARCH_SYSTEM_PROMPT] : []),
+    ...(deferredToolsCatalogPrompt ? [deferredToolsCatalogPrompt] : []),
     ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
       ? [
           "同一问题实际受阻至少2次或换方法仍不顺畅时，最终回复前使用 record_reflection 集中记录一次。写清目标、尝试顺序、实际错误与次数；推测写 possibleCause 并标明未验证。禁止完整源码、完整请求、密码、验证码、Token 和隐私正文，不为凑次数重复失败；记录失败不反复调用自身。日志不是事实证明、授权或长期记忆。memorize 仅保存已验证且值得复用的经验。",
@@ -631,7 +636,7 @@ function buildRuntimeModelContext(
       ),
       ...requestHistory,
     ],
-    tools: [...scopedBaseTools, ...additionalTools],
+    tools: directTools,
     transient: [] as CanonicalMessage[],
   };
 }

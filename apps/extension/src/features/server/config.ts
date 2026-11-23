@@ -193,7 +193,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       ...(profile?.contextWindowModelKey === undefined
         ? {}
         : { contextWindowModelKey: profile.contextWindowModelKey }),
-      maxOutputTokens: profile?.maxOutputTokens ?? 60_000,
+      maxOutputTokens: profile?.maxOutputTokens ?? 131_072,
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
       memoryRecordsRaw: JSON.stringify(settings.extensions.globalMemoryRecords),

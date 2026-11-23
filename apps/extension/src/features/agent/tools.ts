@@ -217,6 +217,74 @@ export const pageSourceToolNames = new Set([
   "page_source_overlay_remove",
 ]);
 
+export const CORE_DIRECT_TOOL_NAMES = new Set([
+  // Page reading & interaction
+  "page_snapshot",
+  "get_page_text",
+  "get_element_text",
+  "click_element",
+  "click_at",
+  "input_text",
+  "press_key",
+  "select_option",
+  "hover_element",
+  "scroll",
+  "wait",
+  "wait_for",
+  "navigate",
+  "go_back",
+  // Web search & extraction
+  "web_search",
+  "web_search_batch",
+  "web_extract",
+  "fetch_url",
+  // Visual, files, user interaction, status & sub-agent
+  "take_screenshot",
+  "file_system",
+  "read_result",
+  "ask_user",
+  "update_agent_status",
+  "spawn_sub_agent",
+  // Tool discovery, memory & reflection
+  "search_tools",
+  "call_tool",
+  "memorize",
+  "record_reflection",
+]);
+
+const DEFERRED_TOOL_FOLD_THRESHOLD = 32;
+
+export function partitionDirectAndDeferredTools(tools: readonly ToolDefinition[]): {
+  direct: ToolDefinition[];
+  deferred: ToolDefinition[];
+  catalogPrompt?: string;
+} {
+  const names = new Set(tools.map((tool) => tool.name));
+  const hasDiscoveryProxy = names.has("search_tools") && names.has("call_tool");
+  if (!hasDiscoveryProxy || tools.length <= DEFERRED_TOOL_FOLD_THRESHOLD) {
+    return { direct: [...tools], deferred: [] };
+  }
+  const direct: ToolDefinition[] = [];
+  const deferred: ToolDefinition[] = [];
+  for (const tool of tools) {
+    if (CORE_DIRECT_TOOL_NAMES.has(tool.name)) {
+      direct.push(tool);
+    } else {
+      deferred.push(tool);
+    }
+  }
+  if (deferred.length === 0) {
+    return { direct, deferred };
+  }
+  const deferredNames = deferred.map((tool) => tool.name).join(", ");
+  return {
+    direct,
+    deferred,
+    catalogPrompt:
+      `按需发现工具（共 ${deferred.length} 个低频或扩展工具已折叠 Schema；需要时先调用 search_tools 获取完整定义，再用 call_tool 调用）：${deferredNames}`,
+  };
+}
+
 export function splitBrowserToolDefinitions(
   definitions: ToolDefinition[],
   availability: {

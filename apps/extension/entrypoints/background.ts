@@ -256,7 +256,7 @@ import { approvalSitePattern, GrantService } from "../src/features/tools/grants"
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
 import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
-import { nextRequestContext } from "../src/features/trajectory/next-request-context";
+import { buildExportedLlmRequestPayload } from "../src/features/trajectory/export-latest-request";
 import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
@@ -3100,41 +3100,39 @@ export default defineBackground(() => {
           .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
           .trim()
           .slice(0, 80) || "conversation";
-      const context =
-        recorded && recordedResponse
-          ? nextRequestContext(recorded.record.body as Record<string, unknown>, recordedResponse)
-          : undefined;
       const requestId = `rebuilt_${Date.now()}`;
-      const blob = new Blob(
-        [
-          JSON.stringify(
-            {
-              schemaVersion: 2,
-              source: "rebuilt-on-demand",
-              timestamp: new Date().toISOString(),
-              conversationId: rebuilt.conversationId,
-              ...(rebuilt.runId ? { runId: rebuilt.runId } : {}),
-              requestId,
-              model: rebuilt.model,
-              providerKind: rebuilt.providerKind,
-              body: rebuilt.body,
-              ...(recorded
-                ? {
-                    lastRecordedExchange: {
-                      ...recorded.record,
-                      ...(context ? { nextRequestContext: context } : {}),
-                    },
-                  }
-                : {}),
-            },
-            null,
-            2,
-          ),
-        ],
-        {
-          type: "application/json;charset=utf-8",
-        },
-      );
+      const exportPayload = buildExportedLlmRequestPayload({
+        conversationId: rebuilt.conversationId,
+        ...(rebuilt.runId ? { runId: rebuilt.runId } : {}),
+        requestId,
+        timestamp: new Date().toISOString(),
+        model: rebuilt.model,
+        providerKind: rebuilt.providerKind,
+        body: rebuilt.body as Record<string, unknown>,
+        ...(recorded
+          ? {
+              recorded: {
+                timestamp: recorded.record.timestamp,
+                ...(recorded.record.traceId ? { traceId: recorded.record.traceId } : {}),
+                requestId: recorded.record.requestId,
+                ...(recorded.record.attempt !== undefined
+                  ? { attempt: recorded.record.attempt }
+                  : {}),
+                ...(recorded.record.model ? { model: recorded.record.model } : {}),
+                ...(recorded.record.providerKind
+                  ? { providerKind: recorded.record.providerKind }
+                  : {}),
+                ...(recorded.record.body && typeof recorded.record.body === "object"
+                  ? { body: recorded.record.body as Record<string, unknown> }
+                  : {}),
+                ...(recordedResponse ? { response: recordedResponse } : {}),
+              },
+            }
+          : {}),
+      });
+      const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
       const downloadId = await persistentDownloads.download(blob, `${stem}-llm-request.json`);
       return {
         downloadId,

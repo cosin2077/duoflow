@@ -1,3 +1,4 @@
+import { parsePromptEnvelopeXml } from "@web-assist/agent-core";
 import { CustomToolSchema, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -48,9 +49,14 @@ describe("RuntimeCustomizationService", () => {
     expect(customization.systemPrompt).toContain("先列证据。");
     expect(customization.systemPrompt).not.toContain("<MEMORY>");
     const contextMessages = Reflect.get(customization, "contextMessages");
-    expect(JSON.parse(String(contextMessages?.[0]))).toMatchObject({
-      __wa_message: { kind: "context", source: "memory", trust: "persistent" },
-      payload: { global: { overview: ["使用中文。"] } },
+    const parsedContext = parsePromptEnvelopeXml(String(contextMessages?.[0]));
+    expect(parsedContext).toMatchObject({
+      tag: "wa_context",
+      kind: "context",
+      attrs: { source: "memory", trust: "persistent" },
+    });
+    expect(JSON.parse(parsedContext?.payload ?? "")).toMatchObject({
+      global: { overview: ["使用中文。"] },
     });
     expect(customization.tools.map(({ definition }) => definition.name)).toEqual([
       "collect_titles",
