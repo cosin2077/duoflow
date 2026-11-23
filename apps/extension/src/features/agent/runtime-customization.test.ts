@@ -127,19 +127,17 @@ describe("Agent runtime customization", () => {
     );
 
     expect(runtime.systemPrompt).toContain("通用浏览器 Agent");
-    expect(runtime.systemPrompt).toContain("系统级提醒与消息协议（XML 标签边界）");
+    expect(runtime.systemPrompt).toContain("## 意图理解与执行原则");
+    expect(runtime.systemPrompt).toContain("## 系统级提醒（`<system-reminder>`）");
     expect(runtime.systemPrompt).toContain('trust="user"');
-    expect(runtime.systemPrompt).toContain("manage_tools 管理可调用JS能力");
-    expect(runtime.systemPrompt).toContain("memorize 默认使用 site");
-    expect(runtime.systemPrompt).toContain("明确跨站点可复用时才使用 global");
-    expect(runtime.systemPrompt).toContain(
-      "跨源导航与 Service Worker 重启后仍保留完整 canonical history",
-    );
-    expect(runtime.systemPrompt).toContain("新建 Tab 是独立执行上下文");
-    expect(runtime.systemPrompt).toContain("Agent 状态栏");
+    expect(runtime.systemPrompt).toContain("`manage_tools` 管理可执行 JS 工具");
+    expect(runtime.systemPrompt).toContain("`memorize`（默认 `site`");
+    expect(runtime.systemPrompt).toContain("仅明确跨站点可复用时才用 `global`");
+    expect(runtime.systemPrompt).toContain("刷新、跨源导航或 Service Worker 重启后均保留完整历史");
+    expect(runtime.systemPrompt).toContain("新建 Tab 是独立上下文");
     expect(runtime.systemPrompt).toContain("<system-reminder>");
-    expect(runtime.systemPrompt).toContain("<agent_status");
-    expect(runtime.systemPrompt).toContain("<page_context>");
+    expect(runtime.systemPrompt).toContain('<agent_status source="runtime"');
+    expect(runtime.systemPrompt).toContain('<page_context source="page"');
     expect(runtime.systemPrompt).toContain("全局要求：先列证据。");
     expect(runtime.systemPrompt).toContain("本站要求：引用标题。");
     expect(runtime.systemPrompt).not.toContain("<MEMORY>");

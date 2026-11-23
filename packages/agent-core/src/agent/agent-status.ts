@@ -458,7 +458,7 @@ export function formatAgentStatusForModel(
   const wrap = (body: string) =>
     [
       "<system-reminder>",
-      '<agent_status source="agent-status" trust="untrusted" ephemeral="true">',
+      '<agent_status source="runtime" ephemeral="true">',
       body,
       "</agent_status>",
       "</system-reminder>",

@@ -3120,7 +3120,7 @@ describe("AgentWorkflow", () => {
       const text = String(message.content);
       return (
         text.includes("<system-reminder>") &&
-        text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+        text.includes('<agent_status source="runtime" ephemeral="true">')
       );
     });
     expect(String(statusMessage?.content)).toContain("当前阶段：requesting");
@@ -3247,7 +3247,7 @@ describe("AgentWorkflow", () => {
       const text = String(message.content);
       return (
         text.includes("<system-reminder>") &&
-        text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+        text.includes('<agent_status source="runtime" ephemeral="true">')
       );
     });
     const statusText = String(statusMessage?.content);

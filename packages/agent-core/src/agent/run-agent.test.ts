@@ -1735,7 +1735,7 @@ describe("runAgent", () => {
           const text = String(content);
           return (
             text.includes("<system-reminder>") &&
-            text.includes('<agent_status source="agent-status" trust="untrusted" ephemeral="true">')
+            text.includes('<agent_status source="runtime" ephemeral="true">')
           );
         }),
       ).toHaveLength(1);

@@ -191,7 +191,11 @@ export class ToolDiscoveryService {
     });
     return {
       ok: true,
-      tools: definitions,
+      tools: definitions.map(({ name, description, parameters }) => ({
+        name,
+        description,
+        parameters,
+      })),
       count: definitions.length,
       matched: !relaxed,
       instruction: relaxed
