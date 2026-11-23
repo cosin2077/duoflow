@@ -402,6 +402,10 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
 }
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button:hover:not(:disabled) {
+  color: var(--wa-on-accent);
+  background: var(--wa-accent-strong);
+}
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved {
   visibility: hidden;
   pointer-events: none;

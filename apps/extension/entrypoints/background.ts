@@ -3879,11 +3879,20 @@ export default defineBackground(() => {
       } else if (params.action === "cancel") {
         value = await skillRecordingService.cancel(params.conversationId);
       } else if (params.action === "stop") {
-        value = await skillRecordingService.stop({
+        const stopped = await skillRecordingService.stop({
           ...(params.conversationId === undefined ? {} : { conversationId: params.conversationId }),
           ...(params.triggerSynthesis === undefined
             ? {}
             : { triggerSynthesis: params.triggerSynthesis }),
+        });
+        if (stopped.ok && stopped.state) {
+          runtimeState.authorizeSkillSynthesis(stopped.state.conversationId, stopped.state.origin);
+        }
+        value = stopped;
+      } else if (params.action === "annotate_step_effect") {
+        value = await skillRecordingService.annotateLatestStepEffect({
+          ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
+          effect: params.effect,
         });
       } else if (params.action === "status") {
         const state = await skillRecordingService.getState({

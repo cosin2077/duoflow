@@ -108,9 +108,20 @@ export function buildSkillSynthesisPrompt(session: SkillRecordingSession): strin
     if (step.note?.trim()) parts.push(`【用户备注: ${step.note.trim()}】`);
     lines.push(parts.join(" "));
   });
+  const recordedHost = (() => {
+    if (!session.origin) return "";
+    try {
+      return new URL(session.origin).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  const scopeInstruction = recordedHost
+    ? `\`scope: "site", site: "${recordedHost}"\``
+    : '`scope: "global"`';
   lines.push(
     "",
-    '以上摘要已包含全部步骤与关键定位信息，无需再去 `file_system` 读取原始录制文件。请直接调用 `manage_skills`（若未直接暴露，请先通过 `search_tools` 发现再用 `call_tool` 调用；`action: "create"`，并明确传入顶层 `scope: "site"`，若当前会话未绑定站点则传 `scope: "global"`，以及 `skill: { name, description, content, steps, preconditions, successCriteria, parameters }`）整理并保存一份可复用的技能指南草稿，完成后在回复中简要列出技能名称、参数与步骤，方便我直接试跑或发布。',
+    `以上摘要已包含全部步骤与关键定位信息，无需再去 \`file_system\` 读取原始录制文件。请直接调用 \`manage_skills\`（若未直接暴露，请先通过 \`search_tools\` 发现再用 \`call_tool\` 调用；\`action: "create"\`，顶层传入 ${scopeInstruction}，以及 \`skill: { name, description, content, steps, preconditions, successCriteria, parameters }\`）整理并保存一份可复用的技能指南草稿，完成后在回复中简要列出技能名称、参数与步骤，方便我直接试跑或启用。`,
   );
   return lines.join("\n");
 }
@@ -406,6 +417,32 @@ export class SkillRecordingBackgroundService {
     state.steps.push(nextStep);
     this.lastCoalesceKey = coalesceKey;
     state.updatedAt = now;
+    await this.persistAndBroadcast();
+    return { ok: true, state: structuredClone(state) };
+  }
+
+  async annotateLatestStepEffect(input: {
+    tabId?: number | undefined;
+    effect: string;
+  }): Promise<SkillRecordingRpcResult> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") {
+      return { ok: false, code: "not_recording", error: "当前未在录制中" };
+    }
+    if (
+      input.tabId !== undefined &&
+      state.trackedTabIds.length > 0 &&
+      !state.trackedTabIds.includes(input.tabId)
+    ) {
+      return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
+    }
+    const latest = state.steps.at(-1);
+    const cleaned = input.effect.trim().slice(0, 200);
+    if (!latest || !cleaned || latest.effect) {
+      return { ok: true, state: structuredClone(state) };
+    }
+    latest.effect = cleaned;
+    state.updatedAt = this.now();
     await this.persistAndBroadcast();
     return { ok: true, state: structuredClone(state) };
   }

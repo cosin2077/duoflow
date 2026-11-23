@@ -2447,6 +2447,11 @@
   border-color: transparent;
   color: #fff;
 }
+.wa-root .wa-stop-confirm-actions .is-danger:hover:not(:disabled) {
+  background: var(--wa-error-ink, #b91c1c);
+  border-color: transparent;
+  color: #fff;
+}
 .wa-root .wa-stop-confirm-actions .is-danger:focus-visible {
   outline: none;
   box-shadow: var(--wa-stop-focus-shadow);
@@ -2847,6 +2852,10 @@
 .wa-queue-edit-bar .wa-queue-save {
   color: var(--wa-on-accent);
   background: var(--wa-accent);
+}
+.wa-queue-edit-bar .wa-queue-save:hover:not(:disabled) {
+  color: var(--wa-on-accent);
+  background: var(--wa-accent-strong);
 }
 .wa-queue-delete-confirm {
   font-size: var(--wa-font-xs);
@@ -3431,6 +3440,12 @@ label.wa-attach-button:focus-within {
   border-color: var(--wa-error-ink);
   color: #fff;
   background: var(--wa-error);
+}
+.wa-file-workspace-confirm-actions button.is-danger:hover:not(:disabled),
+.wa-confirm-actions button.is-danger:hover:not(:disabled) {
+  border-color: var(--wa-error-ink);
+  color: #fff;
+  background: var(--wa-error-ink, #b91c1c);
 }
 .wa-conversation-item-copy strong,
 .wa-conversation-item-copy small {
@@ -6336,6 +6351,11 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-user-input-card button[aria-selected="true"] {
   border-color: var(--wa-accent);
   background: var(--wa-accent);
+  color: #fff;
+}
+.wa-user-input-card button[aria-selected="true"]:hover:not(:disabled) {
+  border-color: var(--wa-accent-strong);
+  background: var(--wa-accent-strong);
   color: #fff;
 }
 .wa-user-input-card button:focus-visible {

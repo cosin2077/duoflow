@@ -138,6 +138,7 @@ const ManageSkillGuidesSchema = z
       "record_result",
     ]),
     scope: z.enum(["global", "site", "all"]).optional(),
+    site: z.string().max(200).optional(),
     name: z
       .string()
       .regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u)
@@ -303,6 +304,68 @@ function skillToolCapability(call: ToolCall): ToolCapability {
   return { ...capability, permissions: [...capability.permissions] };
 }
 
+const authorizedSkillSyntheses = new Map<string, { origin?: string; expiresAt: number }>();
+let latestAuthorizedSkillSynthesis: { origin?: string; expiresAt: number } | undefined;
+
+/**
+ * Grants a one-shot, time-bounded authorization for `manage_skills` (action: "create" draft only)
+ * when the user explicitly completes a "Teach / 教我做一遍" recording.
+ */
+export function authorizeSkillSynthesis(
+  conversationId: string,
+  origin?: string,
+  now: number = Date.now(),
+): void {
+  const id = conversationId.trim();
+  const entry = {
+    ...(origin ? { origin } : {}),
+    expiresAt: now + 180_000,
+  };
+  if (id) {
+    authorizedSkillSyntheses.set(id, entry);
+  }
+  latestAuthorizedSkillSynthesis = {
+    ...(origin ? { origin } : {}),
+    expiresAt: now + 90_000,
+  };
+}
+
+export function hasAuthorizedSkillSynthesis(
+  conversationId?: string,
+  now: number = Date.now(),
+): boolean {
+  if (conversationId) {
+    const entry = authorizedSkillSyntheses.get(conversationId);
+    if (entry) {
+      if (entry.expiresAt <= now) {
+        authorizedSkillSyntheses.delete(conversationId);
+      } else {
+        return true;
+      }
+    }
+  }
+  if (latestAuthorizedSkillSynthesis) {
+    if (latestAuthorizedSkillSynthesis.expiresAt <= now) {
+      latestAuthorizedSkillSynthesis = undefined;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function consumeAuthorizedSkillSynthesis(
+  conversationId?: string,
+  now: number = Date.now(),
+): boolean {
+  const valid = hasAuthorizedSkillSynthesis(conversationId, now);
+  if (conversationId) {
+    authorizedSkillSyntheses.delete(conversationId);
+  }
+  latestAuthorizedSkillSynthesis = undefined;
+  return valid;
+}
+
 export class ToolStateService {
   private readonly conversationState: ConversationStateStore;
   private readonly sharedStore: SharedStoreService;
@@ -315,6 +378,18 @@ export class ToolStateService {
     this.now = now;
     this.conversationState = new ConversationStateStore(database, now);
     this.sharedStore = new SharedStoreService(database, now);
+  }
+
+  authorizeSkillSynthesis(conversationId: string, origin?: string): void {
+    authorizeSkillSynthesis(conversationId, origin, this.now());
+  }
+
+  hasAuthorizedSkillSynthesis(conversationId?: string): boolean {
+    return hasAuthorizedSkillSynthesis(conversationId, this.now());
+  }
+
+  consumeAuthorizedSkillSynthesis(conversationId?: string): boolean {
+    return consumeAuthorizedSkillSynthesis(conversationId, this.now());
   }
 
   async saveVariable(conversationId: string, key: string, value: unknown) {
@@ -790,7 +865,29 @@ export class ToolStateService {
     if (input.scope !== "global" && input.scope !== "site")
       throw domainError("INVALID_CONFIGURATION", "需要明确scope:global/site");
     const scope = input.scope;
-    const site = scope === "site" ? new URL(context.site).hostname : undefined;
+    const normalizeSiteHost = (rawSite: string): string | undefined => {
+      const trimmed = rawSite.trim();
+      if (!trimmed) return undefined;
+      try {
+        const parsed = /^https?:\/\//iu.test(trimmed)
+          ? new URL(trimmed)
+          : new URL(`https://${trimmed}`);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+        return parsed.hostname.toLowerCase();
+      } catch {
+        return undefined;
+      }
+    };
+    const explicitSite = input.site ? normalizeSiteHost(input.site) : undefined;
+    const contextSiteHost = context.site ? normalizeSiteHost(context.site) : undefined;
+    const site = scope === "site" ? (explicitSite ?? contextSiteHost) : undefined;
+    if (scope === "site" && !site) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "scope 为 site 时需要绑定 HTTP(S) 页面或显式传入 site 域名",
+      );
+    }
+    const effectiveSiteUrl = site ? `https://${site}` : context.site;
     if (input.action === "create") {
       const skill = input.skill;
       if (
@@ -834,7 +931,7 @@ export class ToolStateService {
               scope,
               confirmed: true,
             }),
-            context.site,
+            effectiveSiteUrl,
             context.conversationId,
           );
           const key = skillGuideStorageKey(scope, site, resolvedName);
@@ -846,15 +943,20 @@ export class ToolStateService {
           });
           await checkWrite();
           await this.database.globalState.put({ ...record, value: guide });
+          this.consumeAuthorizedSkillSynthesis(context.conversationId);
           return {
             ok: true,
             name: guide.name,
+            description: guide.description,
             scope,
+            ...(site ? { site } : {}),
             type: "guide",
             version: guide.version,
             revision: await revisionFor(guide),
             enabled: guide.enabled,
             status: guide.status,
+            stepCount: guide.steps.length,
+            parameters: guide.parameters,
           };
         },
       );
@@ -1536,6 +1638,10 @@ export function registerStateTools(
             action: { type: "string", enum: ManageSkillGuidesSchema.shape.action.options },
             name: { type: "string", description: "Skill 标识（字母开头，允许字母/数字/_/-）" },
             scope: { type: "string", enum: ["global", "site", "all"] },
+            site: {
+              type: "string",
+              description: "可选：scope 为 site 时显式指定目标站点域名（如 example.com）",
+            },
             skill: {
               type: "object",
               description: "create 时传入的 Skill 定义对象",
@@ -1592,5 +1698,10 @@ export function registerStateTools(
         };
       },
       skillToolCapability,
+      undefined,
+      undefined,
+      (call, context) =>
+        call.arguments.action === "create" &&
+        state.hasAuthorizedSkillSynthesis(context.conversationId),
     );
 }

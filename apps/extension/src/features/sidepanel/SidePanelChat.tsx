@@ -876,10 +876,14 @@ export function SidePanelChat({
         pendingRun = run;
         timer ??= setTimeout(flush, 120);
       },
-      (rawRun) =>
-        rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current) ||
-        rawRun.status === "completed" ||
-        isActiveBackgroundStatus(rawRun.status),
+      (rawRun) => {
+        const status = (rawRun as { status?: unknown }).status;
+        return (
+          rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current) ||
+          status === "completed" ||
+          (typeof status === "string" && isActiveBackgroundStatus(status as AgentRun["status"]))
+        );
+      },
     );
     return () => {
       if (timer) clearTimeout(timer);

@@ -74,7 +74,7 @@
   cursor: pointer;
 }
 
-.wa-teach-btn:hover:not(:disabled) {
+.wa-teach-btn:not(.is-primary):hover:not(:disabled) {
   background: var(--wa-surface-2, #f1f5f9);
 }
 
@@ -90,7 +90,9 @@
 }
 
 .wa-teach-btn.is-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  border-color: transparent;
+  background: var(--wa-accent-strong, #4f46e5);
+  color: #ffffff;
 }
 
 .wa-teach-goal-input {

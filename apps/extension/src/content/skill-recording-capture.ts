@@ -12,6 +12,7 @@ export interface SkillRecordingCaptureOptions {
   document: Document;
   window: Window;
   onCapture: (payload: CapturedStepPayload) => void;
+  onStepEffect?: (effect: string) => void;
   highlightOnCapture?: boolean;
   framePath?: string;
 }
@@ -306,12 +307,16 @@ function flashElementHighlight(doc: Document, element: Element): void {
 export function createSkillRecordingCapture(
   options: SkillRecordingCaptureOptions,
 ): SkillRecordingCaptureHandle {
-  const { document, window, onCapture, framePath } = options;
+  const { document, window, onCapture, onStepEffect, framePath } = options;
   const highlightOnCapture = options.highlightOnCapture ?? true;
   let active = false;
   let composing = false;
   let paramSeq = 0;
   const paramMap = new Map<string, string>();
+  let lastClickLabel = "";
+  let lastClickAt = 0;
+  let effectWindowUntil = 0;
+  let effectReported = false;
 
   // Causal hover buffer: records hover triggers that actually reveal new DOM elements/popovers.
   interface HoverCandidate {
@@ -390,9 +395,71 @@ export function createSkillRecordingCapture(
     hoverCandidates.push({ trigger, at: now, revealed: new Set() });
   };
 
+  const extractEffectSummary = (element: Element): string | undefined => {
+    if (isWebAssistOwned(element) || isSensitiveElement(element)) return undefined;
+    const feedbackEl = element.matches(
+      'dialog, [role="dialog"], [role="alertdialog"], [role="alert"], [role="status"], [class*="toast" i], [class*="snackbar" i], [class*="notice" i], [class*="modal" i]',
+    )
+      ? element
+      : element.querySelector(
+          'dialog, [role="dialog"], [role="alertdialog"], [role="alert"], [role="status"], [class*="toast" i], [class*="snackbar" i]',
+        );
+    if (!feedbackEl || isWebAssistOwned(feedbackEl)) return undefined;
+    const isDialog = feedbackEl.matches(
+      'dialog, [role="dialog"], [role="alertdialog"], [class*="modal" i]',
+    );
+    const titleNode = isDialog ? feedbackEl.querySelector("h1, h2, h3, [role='heading']") : null;
+    const rawText = String(
+      (titleNode as HTMLElement | null)?.innerText ??
+        titleNode?.textContent ??
+        (feedbackEl as HTMLElement).innerText ??
+        feedbackEl.textContent ??
+        "",
+    );
+    if (!rawText.trim() || isSensitiveSampleValue(rawText)) return undefined;
+    const cleaned = sanitizedLabel(rawText, 72);
+    if (cleaned.length < 2) return undefined;
+    return isDialog ? `打开弹窗「${cleaned}」` : `出现提示「${cleaned}」`;
+  };
+
   const handleMutations = (records: MutationRecord[]) => {
-    if (!active || hoverCandidates.length === 0) return;
+    if (!active) return;
     const now = Date.now();
+    // 1. Post-click causal effect observation (Toast / Status / Dialog)
+    if (onStepEffect && !effectReported && now <= effectWindowUntil) {
+      for (const record of records) {
+        if (record.type === "childList") {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element) {
+              const summary = extractEffectSummary(node);
+              if (summary) {
+                effectReported = true;
+                onStepEffect(summary);
+                break;
+              }
+            } else if (node.parentElement) {
+              const summary = extractEffectSummary(node.parentElement);
+              if (summary) {
+                effectReported = true;
+                onStepEffect(summary);
+                break;
+              }
+            }
+          }
+        } else if (record.type === "attributes" && record.target instanceof Element) {
+          const summary = extractEffectSummary(record.target);
+          if (summary) {
+            effectReported = true;
+            onStepEffect(summary);
+            break;
+          }
+        }
+        if (effectReported) break;
+      }
+    }
+
+    // 2. Causal hover DOM reveal tracking
+    if (hoverCandidates.length === 0) return;
     pruneHoverCandidates(now);
     const latestHover = hoverCandidates.at(-1);
     if (!latestHover || now - latestHover.at > 1500) return;
@@ -414,12 +481,42 @@ export function createSkillRecordingCapture(
   const findCausalHoverTrigger = (clicked: Element): Element | null => {
     const now = Date.now();
     pruneHoverCandidates(now);
+    // Pass 1: exact causal proof via MutationObserver revealed nodes (JS-driven hover menus)
     for (let i = hoverCandidates.length - 1; i >= 0; i -= 1) {
       const candidate = hoverCandidates[i];
       if (!candidate || candidate.trigger === clicked || !candidate.trigger.isConnected) continue;
       if (candidate.revealed.size === 0) continue;
       for (const revealed of candidate.revealed) {
         if (revealed === clicked || revealed.contains(clicked)) {
+          return candidate.trigger;
+        }
+      }
+    }
+    // Pass 2: pure CSS `:hover` dropdown fallback (no DOM mutation occurred, but clicked item is
+    // inside a submenu/dropdown container sharing a wrapper with a recently hovered trigger).
+    const menuContainer = clicked.closest(
+      '[role="menu"], [role="listbox"], [class*="submenu" i], [class*="dropdown" i], [class*="popover" i], [class*="menu" i]',
+    );
+    if (menuContainer) {
+      for (let i = hoverCandidates.length - 1; i >= 0; i -= 1) {
+        const candidate = hoverCandidates[i];
+        if (
+          !candidate ||
+          now - candidate.at > 2500 ||
+          candidate.trigger === clicked ||
+          !candidate.trigger.isConnected
+        ) {
+          continue;
+        }
+        if (menuContainer.contains(candidate.trigger)) continue;
+        const sharedWrapper = candidate.trigger.closest(
+          '[class*="dropdown" i], [class*="menu" i], li, nav',
+        );
+        if (
+          sharedWrapper &&
+          sharedWrapper.contains(menuContainer) &&
+          sharedWrapper.contains(clicked)
+        ) {
           return candidate.trigger;
         }
       }
@@ -476,6 +573,10 @@ export function createSkillRecordingCapture(
       described.role ||
       described.tag ||
       "页面元素";
+    lastClickLabel = label;
+    lastClickAt = Date.now();
+    effectWindowUntil = lastClickAt + 500;
+    effectReported = false;
     emitCapture(
       {
         action: "click",
@@ -550,7 +651,32 @@ export function createSkillRecordingCapture(
   const onChange = (event: Event) => {
     if (!active || !event.isTrusted) return;
     const raw = deepEventTarget(event);
-    if (!raw) return;
+    if (!raw || isWebAssistOwned(raw)) return;
+
+    // Hidden `<input type="file">` triggered by clicking a custom styled upload button
+    // may not match visible interactive heuristics; always capture it directly.
+    if (
+      raw.tagName === "INPUT" &&
+      ((raw as HTMLInputElement).type ?? "").toLowerCase() === "file"
+    ) {
+      const described = describeRichTarget(raw, framePath);
+      const inheritedLabel =
+        lastClickLabel && Date.now() - lastClickAt < 10_000 ? lastClickLabel : "";
+      const fieldLabel =
+        described.name || described.label || described.placeholder || inheritedLabel || "上传文件";
+      emitCapture(
+        {
+          action: "upload",
+          target: described,
+          parameter: "attachment",
+          isParameter: true,
+          instruction: `在“${fieldLabel}”上传文件`,
+        },
+        raw,
+      );
+      return;
+    }
+
     const target = findMeaningfulTarget(raw, window);
     if (!target) return;
 
@@ -652,6 +778,22 @@ export function createSkillRecordingCapture(
     );
   };
 
+  const onPaste = (event: Event) => {
+    if (!active || !event.isTrusted) return;
+    const raw = deepEventTarget(event);
+    if (!raw || isWebAssistOwned(raw)) return;
+    // Wait a tick for the pasted text to land in the input / contenteditable editor.
+    setTimeout(() => {
+      if (!active || !raw.isConnected) return;
+      onInput({
+        type: "input",
+        target: raw,
+        isTrusted: true,
+        composedPath: () => [raw],
+      } as unknown as Event);
+    }, 80);
+  };
+
   const start = () => {
     if (active) return;
     active = true;
@@ -661,6 +803,7 @@ export function createSkillRecordingCapture(
     document.addEventListener("click", onClick, true);
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChange, true);
+    document.addEventListener("paste", onPaste, true);
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("compositionstart", onCompositionStart, true);
     document.addEventListener("compositionend", onCompositionEnd, true);
@@ -687,6 +830,7 @@ export function createSkillRecordingCapture(
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onChange, true);
+    document.removeEventListener("paste", onPaste, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("compositionstart", onCompositionStart, true);
     document.removeEventListener("compositionend", onCompositionEnd, true);

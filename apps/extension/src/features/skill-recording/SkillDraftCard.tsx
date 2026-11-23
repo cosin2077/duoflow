@@ -59,25 +59,45 @@ export function extractSkillDraftFromToolResult(
         : typeof callArgs?.site === "string"
           ? callArgs.site
           : undefined;
+    const callSkill =
+      callArgs?.skill && typeof callArgs.skill === "object" && !Array.isArray(callArgs.skill)
+        ? (callArgs.skill as Record<string, unknown>)
+        : undefined;
     const description =
       typeof candidate.description === "string"
         ? candidate.description
-        : typeof callArgs?.newDescription === "string"
-          ? callArgs.newDescription
-          : typeof callArgs?.description === "string"
-            ? callArgs.description
-            : "";
+        : typeof callSkill?.description === "string"
+          ? callSkill.description
+          : typeof callArgs?.newDescription === "string"
+            ? callArgs.newDescription
+            : typeof callArgs?.description === "string"
+              ? callArgs.description
+              : "";
     const steps = Array.isArray(candidate.steps)
       ? candidate.steps
-      : Array.isArray(callArgs?.newSteps)
-        ? callArgs.newSteps
-        : Array.isArray(callArgs?.steps)
-          ? callArgs.steps
-          : [];
-    const paramsCandidate = candidate.parameters ?? callArgs?.newParameters ?? callArgs?.parameters;
+      : Array.isArray(callSkill?.steps)
+        ? callSkill.steps
+        : Array.isArray(callArgs?.newSteps)
+          ? callArgs.newSteps
+          : Array.isArray(callArgs?.steps)
+            ? callArgs.steps
+            : [];
+    const stepCount =
+      typeof candidate.stepCount === "number" && Number.isFinite(candidate.stepCount)
+        ? candidate.stepCount
+        : steps.length;
+    const paramsCandidate =
+      candidate.parameters ??
+      callSkill?.parameters ??
+      callArgs?.newParameters ??
+      callArgs?.parameters;
     const paramsObj =
       paramsCandidate && typeof paramsCandidate === "object" && !Array.isArray(paramsCandidate)
-        ? (paramsCandidate as Record<string, unknown>)
+        ? (paramsCandidate as { properties?: unknown }).properties &&
+          typeof (paramsCandidate as { properties?: unknown }).properties === "object" &&
+          !Array.isArray((paramsCandidate as { properties?: unknown }).properties)
+          ? (paramsCandidate as { properties: Record<string, unknown> }).properties
+          : (paramsCandidate as Record<string, unknown>)
         : {};
     return {
       name,
@@ -85,7 +105,7 @@ export function extractSkillDraftFromToolResult(
       scope,
       ...(site ? { site } : {}),
       status,
-      stepCount: steps.length,
+      stepCount,
       parameters: Object.keys(paramsObj),
     };
   } catch {
