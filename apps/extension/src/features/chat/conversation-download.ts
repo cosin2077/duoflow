@@ -67,6 +67,26 @@ export function downloadText(
   doc: Document = document,
 ) {
   const url = URL.createObjectURL(new Blob([text], { type }));
+  const revokeLater = () => setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  if (typeof chrome !== "undefined" && chrome.downloads?.download) {
+    try {
+      chrome.downloads.download({ url, filename, saveAs: false }, () => {
+        if (chrome.runtime?.lastError) {
+          const anchor = doc.createElement("a");
+          anchor.href = url;
+          anchor.download = filename;
+          anchor.style.display = "none";
+          (doc.body ?? doc.documentElement).append(anchor);
+          anchor.click();
+          anchor.remove();
+        }
+        revokeLater();
+      });
+      return;
+    } catch {
+      // Fall back to anchor download below.
+    }
+  }
   const anchor = doc.createElement("a");
   anchor.href = url;
   anchor.download = filename;
@@ -74,7 +94,7 @@ export function downloadText(
   (doc.body ?? doc.documentElement).append(anchor);
   anchor.click();
   anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  revokeLater();
 }
 
 export function exportFileBase(title: string): string {

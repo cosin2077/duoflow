@@ -1212,6 +1212,27 @@ export const zhCN = {
   "teach.publishing": "发布中…",
   "teach.stepSummary": "{count} 个步骤",
   "teach.paramsLabel": "参数",
+
+  // History drawer & Trace
+  "history.workspace": "工作台",
+  "history.title": "历史会话",
+  "history.closeTitle": "关闭{title}",
+  "history.viewsAria": "工作台视图",
+  "trace.thinking": "思考中…",
+  "trace.thoughtFor": "已思考 {seconds} 秒",
+  "trace.generating": "生成中…",
+  "trace.waitingApproval": "等待授权",
+  "trace.runningTool": "执行工具",
+  "trace.readingPage": "读取页面内容",
+  "trace.processing": "正在处理",
+  "trace.completed": "已完成",
+  "trace.stopped": "已停止",
+  "trace.failed": "失败",
+  "trace.partialFailed": "部分失败",
+  "trace.limitReached": "已达上限",
+  "trace.incomplete": "未完整",
+  "trace.uncertain": "待核验",
+  "trace.stepsCount": "{count} 步",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

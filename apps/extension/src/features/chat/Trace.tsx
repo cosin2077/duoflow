@@ -14,6 +14,7 @@ import {
   Square,
 } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
   firstSentence,
@@ -229,28 +230,25 @@ export const Trace = memo(function Trace({
         : runOutcome === "error"
           ? "执行出错，请查看错误消息"
           : undefined);
+  const { t } = useI18n();
   const lastToolCall = toolCalls.at(-1);
   const terminalStatus =
     runOutcome === "aborted"
-      ? "已停止"
+      ? t("trace.stopped")
       : runOutcome === "limit"
-        ? "已达上限"
+        ? t("trace.limitReached")
         : incompleteReason
-          ? "未完整"
+          ? t("trace.incomplete")
           : traceError || runOutcome === "error"
-            ? "失败"
+            ? t("trace.failed")
             : failedCalls.length > 0
-              ? "部分失败"
+              ? t("trace.partialFailed")
               : uncertainCalls.length > 0
-                ? "待核验"
-                : // A finished run says so, and carries its elapsed time, so "运行中" never lingers
-                  // after the answer stopped growing.
-                  `已完成${runDurationMs === undefined ? "" : ` · 用时 ${(runDurationMs / 1000).toFixed(1)}s`}`;
+                ? t("trace.uncertain")
+                : `${t("trace.completed")}${runDurationMs === undefined ? "" : ` · ${(runDurationMs / 1000).toFixed(1)}s`}`;
   const failed =
-    terminalStatus === "失败" ||
-    terminalStatus === "部分失败" ||
-    terminalStatus === "已达上限" ||
-    terminalStatus === "未完整";
+    Boolean(traceError || runOutcome === "error" || runOutcome === "limit" || incompleteReason) ||
+    failedCalls.length > 0;
   const firstFailedCall = failedCalls[0] ?? uncertainCalls[0];
   const traceFailureReason =
     runFailureReason || (firstFailedCall ? failureForCall(firstFailedCall) : "");
@@ -296,16 +294,18 @@ export const Trace = memo(function Trace({
   ]);
   const compactSummary = traceFailureReason
     ? runOutcome === "aborted"
-      ? "已停止"
+      ? t("trace.stopped")
       : `${terminalStatus} · ${traceFailureReason}`
     : toolCalls.length
-      ? `${toolCalls.every((call) => readingTools.has(call.name)) ? "读取页面内容" : lastToolCall ? toolSummary(lastToolCall) : "执行工具"} · ${toolCalls.length} 步`
+      ? `${toolCalls.every((call) => readingTools.has(call.name)) ? t("trace.readingPage") : lastToolCall ? toolSummary(lastToolCall) : t("trace.runningTool")} · ${t("trace.stepsCount", { count: toolCalls.length })}`
       : normalizedReasoning
         ? thinking
-          ? "正在思考"
+          ? t("trace.thinking")
           : traceDurationMs === undefined
-            ? "思考过程"
-            : `已思考 ${Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1)))} 秒`
+            ? t("trace.thinking")
+            : t("trace.thoughtFor", {
+                seconds: Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1))),
+              })
         : (activeSummary ?? terminalStatus);
   const compactDone =
     !thinking &&
@@ -357,15 +357,15 @@ export const Trace = memo(function Trace({
               className={`wa-execution-trace-status${streaming ? " is-active" : ""}${failed ? " is-failed" : ""}`}
             >
               {thinking
-                ? "思考中…"
+                ? t("trace.thinking")
                 : streaming
                   ? activity?.phase === "streaming"
-                    ? "生成中…"
+                    ? t("trace.generating")
                     : activity?.phase === "approval"
-                      ? "等待授权"
+                      ? t("trace.waitingApproval")
                       : activity?.phase === "tool"
-                        ? "执行工具"
-                        : "正在处理"
+                        ? t("trace.runningTool")
+                        : t("trace.processing")
                   : terminalStatus}
             </span>
             <span className="wa-execution-trace-summary" title={traceSummary}>

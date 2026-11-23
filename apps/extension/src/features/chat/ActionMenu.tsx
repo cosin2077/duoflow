@@ -133,8 +133,10 @@ export function ActionMenu({
       )
         setOpen(false);
     };
+    const openedAt = Date.now();
     const viewport = () => setOpen(false);
     const scroll = (event: Event) => {
+      if (Date.now() - openedAt < 260) return;
       if (!event.composedPath().includes(menu.current as EventTarget)) setOpen(false);
     };
     const another = (event: Event) => {
