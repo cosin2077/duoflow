@@ -338,6 +338,35 @@ function selectorFor(element: Element): string {
 
 const PRIVATE_FIELD_SELECTOR = 'input,textarea,select,[contenteditable],[role="textbox"]';
 
+function isHiddenForObservation(node: Node, root: Element): boolean {
+  for (
+    let current: Element | null = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    current && current !== root;
+    current = current.parentElement
+  ) {
+    if (
+      (current instanceof HTMLElement && current.hidden) ||
+      current.hasAttribute("hidden") ||
+      current.getAttribute("aria-hidden") === "true" ||
+      current.tagName === "STYLE" ||
+      current.tagName === "SCRIPT" ||
+      current.tagName === "NOSCRIPT" ||
+      current.tagName === "TEMPLATE"
+    ) {
+      return true;
+    }
+    const inlineStyle = (current as HTMLElement).style;
+    if (inlineStyle?.display === "none" || inlineStyle?.visibility === "hidden") {
+      return true;
+    }
+    const computed = current.ownerDocument?.defaultView?.getComputedStyle?.(current);
+    if (computed && (computed.display === "none" || computed.visibility === "hidden")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function boundedTextContent(element: Element, maxChars = 160): string {
   const doc = element.ownerDocument;
   if (!doc || typeof doc.createTreeWalker !== "function") {
@@ -346,10 +375,15 @@ function boundedTextContent(element: Element, maxChars = 160): string {
   const walker = doc.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
   let out = "";
   let nodes = 0;
-  for (let node = walker.nextNode(); node && nodes < 32 && out.length < maxChars; node = walker.nextNode()) {
+  for (
+    let node = walker.nextNode();
+    node && nodes < 32 && out.length < maxChars;
+    node = walker.nextNode()
+  ) {
     nodes += 1;
     const raw = node.nodeValue;
-    if (raw) out += raw;
+    if (!raw || !raw.trim() || isHiddenForObservation(node, element)) continue;
+    out += out.length > 0 ? ` ${raw.trim()}` : raw.trim();
   }
   return out.slice(0, maxChars);
 }
