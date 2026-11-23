@@ -1809,7 +1809,17 @@ export class FileSystemService {
           : source?.content);
       if (typeof suffix !== "string")
         throw fsError("file_not_text", "append 只支持文本 content/sourceRef");
-      content = previous + suffix;
+      const mime = current.contentType.split(";")[0]?.trim().toLowerCase();
+      const isJsonl = mime === "application/x-ndjson" || mime === "application/jsonl";
+      const separator =
+        isJsonl &&
+        previous.length > 0 &&
+        !previous.endsWith("\n") &&
+        suffix.length > 0 &&
+        !suffix.startsWith("\n")
+          ? "\n"
+          : "";
+      content = previous + separator + suffix;
       contentType = current.contentType;
     } else if (raw.action === "edit") {
       if (!current) throw fsError("file_not_found", "文件不存在");
@@ -1949,7 +1959,40 @@ export class FileSystemService {
       updatedAt: now,
     };
     return this.commitWrite(raw, ctx, fingerprint, current?.revision, async () => {
-      const existingVersions = await this.database.fileSystemVersions.toArray();
+      let existingVersions = await this.database.fileSystemVersions.toArray();
+      const workspaceEntries = await this.database.fileSystemEntries
+        .where("workspaceId")
+        .equals(ctx.workspaceId)
+        .toArray();
+      const activeVersionIds = new Set(
+        workspaceEntries.filter((item) => !item.deletedAt).map((item) => item.currentVersionId),
+      );
+      // 多次 append 产生大量中间历史副本时，回收同文件最旧的非活跃中间版本，避免 O(N^2) 空间膨胀击穿 64 MiB 工作区配额。
+      const sameFileSuperseded = existingVersions
+        .filter(
+          (item) =>
+            item.workspaceId === ctx.workspaceId &&
+            item.fileId === fileId &&
+            !activeVersionIds.has(item.versionId),
+        )
+        .sort((left, right) => left.createdAt - right.createdAt);
+      const pruneTargets: FileSystemVersionRecord[] = [];
+      if (raw.action === "append" && sameFileSuperseded.length > 1) {
+        pruneTargets.push(...sameFileSuperseded.slice(0, sameFileSuperseded.length - 1));
+      }
+      const pruneIds = new Set(pruneTargets.map((item) => item.versionId));
+      if (pruneTargets.length > 0) {
+        for (const stale of pruneTargets) {
+          await this.database.fileSystemVersions.delete([stale.workspaceId, stale.versionId]);
+          await this.database.fileSystemChunks
+            .where("[workspaceId+versionId]")
+            .equals([stale.workspaceId, stale.versionId])
+            .delete();
+        }
+        existingVersions = existingVersions.filter(
+          (item) => !(item.workspaceId === ctx.workspaceId && pruneIds.has(item.versionId)),
+        );
+      }
       const workspaceBytes = existingVersions
         .filter((version) => version.workspaceId === ctx.workspaceId)
         .reduce((sum, version) => sum + version.bytes, 0);
