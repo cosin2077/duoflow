@@ -21,6 +21,7 @@ const fileRangeSchema = z
     limit: z.number().int().positive().optional(),
     startLine: z.number().int().positive().optional(),
     endLine: z.number().int().positive().optional(),
+    tailLines: z.number().int().positive().optional(),
   })
   .strict();
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
@@ -193,10 +194,19 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("remove"),
-      path: z.string().min(1).max(1_024),
-      expectedRevision: z.string().min(1).max(1_024),
+      path: z.string().min(1).max(1_024).optional(),
+      paths: z.array(z.string().min(1).max(1_024)).min(1).max(50).optional(),
+      expectedRevision: z.string().min(1).max(1_024).optional(),
     })
-    .strict(),
+    .strict()
+    .refine(
+      (value) =>
+        (value.path !== undefined && value.expectedRevision !== undefined && value.paths === undefined) ||
+        (value.paths !== undefined && value.path === undefined),
+      {
+        message: "remove 单文件删除须同时提供 path 与 expectedRevision；批量清理请提供 paths 数组",
+      },
+    ),
 ]);
 
 type FileSystemToolInput = z.output<typeof fileSystemInputSchema>;
@@ -269,8 +279,14 @@ const fileSystemParameters = objectParameters(
       maxLength: 512,
       description: "conversation 只读操作可指定 workspaces 返回的同源工作区",
     },
-    offset: { type: "integer", minimum: 0 },
-    path: { type: "string", maxLength: 1_024 },
+    path: { type: "string", maxLength: 1_024, description: "相对路径（不含前导 / 或 ..）" },
+    paths: {
+      type: "array",
+      minItems: 1,
+      maxItems: 50,
+      items: { type: "string", minLength: 1, maxLength: 1_024 },
+      description: "仅 action=remove 批量删除临时文件时使用，无需逐一提供 expectedRevision",
+    },
     fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
     range: {
       type: "object",
@@ -283,6 +299,11 @@ const fileSystemParameters = objectParameters(
         },
         startLine: { type: "integer", minimum: 1, description: "起始行号（从 1 开始）" },
         endLine: { type: "integer", minimum: 1, description: "结束行号（含）" },
+        tailLines: {
+          type: "integer",
+          minimum: 1,
+          description: "读取文件末尾 N 行（适合 JSONL/日志断点续传核对最新记录）",
+        },
       },
       additionalProperties: false,
     },
@@ -298,24 +319,30 @@ const fileSystemParameters = objectParameters(
     caseSensitive: { type: "boolean" },
     content: { type: "string", maxLength: 30 * 1024 * 1024 },
     contentType: { type: "string", maxLength: 256 },
-    mode: { type: "string", enum: ["create", "replace"] },
-    expectedRevision: { type: "string", minLength: 1, maxLength: 1_024 },
+    mode: {
+      type: "string",
+      enum: ["create", "replace"],
+      description: "write 写入模式：默认 create；覆盖已有文件须传 replace 并提供 expectedRevision",
+    },
+    expectedRevision: {
+      type: "string",
+      minLength: 1,
+      maxLength: 1_024,
+      description: "乐观锁版本号（来自 list/stat/write 返回的 file.revision）；write(replace)、append、edit、单文件 remove 必填",
+    },
     sourceRef: {
       type: "object",
+      description:
+        "从已有文件或工具产物直接复制/追加正文：kind=local_file/file 时提供 path 或 fileRef；kind=page_text/model_result/attachment 时提供 ref 或 id",
       properties: {
         kind: {
           type: "string",
           enum: [
-            "local",
             "local_file",
             "file",
-            "file_version",
             "page_text",
             "model_result",
-            "upload",
-            "upload_attachment",
             "attachment",
-            "text",
             "result",
             "capture",
           ],
@@ -324,7 +351,6 @@ const fileSystemParameters = objectParameters(
         ref: { type: "string", minLength: 1, maxLength: 4_096 },
         id: { type: "string", minLength: 1, maxLength: 4_096 },
         path: { type: "string", minLength: 1, maxLength: 1_024 },
-        range: { type: "object", additionalProperties: false },
       },
       required: ["kind"],
       additionalProperties: false,
@@ -335,13 +361,11 @@ const fileSystemParameters = objectParameters(
       items: {
         type: "object",
         properties: {
-          find: { type: "string", minLength: 1, maxLength: 100_000 },
-          oldText: { type: "string", minLength: 1, maxLength: 100_000 },
-          replacement: { type: "string", maxLength: 100_000 },
-          newText: { type: "string", maxLength: 100_000 },
-          text: { type: "string", maxLength: 100_000 },
+          find: { type: "string", minLength: 1, maxLength: 100_000, description: "要匹配的原文" },
+          replacement: { type: "string", maxLength: 100_000, description: "替换后的新文本" },
           replaceAll: { type: "boolean", description: "设为 true 时替换所有非重叠匹配项" },
         },
+        required: ["find", "replacement"],
         additionalProperties: false,
       },
     },
@@ -545,7 +569,7 @@ function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<stri
         ? { ...(next.range as Record<string, unknown>) }
         : {};
     let touchedRange = false;
-    for (const key of ["offset", "limit", "startLine", "endLine"] as const) {
+    for (const key of ["offset", "limit", "startLine", "endLine", "tailLines"] as const) {
       if (next[key] !== undefined) {
         if (existingRange[key] === undefined) existingRange[key] = next[key];
         delete next[key];
@@ -591,7 +615,7 @@ export function registerFileSystemTool(
   registry.register(
     defineTool(
       "file_system",
-      "管理同源会话文件工作区。仅在用户要求保存/导出/整理文件、或任务需要读写已有工作区文件时使用；普通阅读、总结、问答等只读任务直接回答，不要调用本工具。当前会话可读写，workspaces 列出同源会话工作区；指定其他 workspaceId 时只读。修改已有文件须携带 expectedRevision；长正文按行或 offset/limit 范围读取。verify_research 核验当前任务的研究产物。文件引用不会联网。跨站 JSON 数据使用 global_store，交接说明与待办使用 memo。",
+      "管理同源会话文件工作区（单文件上限 30 MiB，工作区上限 64 MiB）。仅在用户要求保存/导出/整理文件或读写已有工作区文件时使用；普通问答直接回答。stat 返回文件元信息与文本 lineCount；read 支持 range.startLine/endLine 或 range.tailLines 读末尾行；write 默认 mode=create，覆盖已有文件须传 mode=replace 与 expectedRevision；append/edit/单文件 remove 须传 expectedRevision（批量清理临时文件可用 remove + paths 数组）；.jsonl 自动按行校验 JSON 且 append 自动补齐换行。verify_research 核验研究产物。跨站共享 JSON 用 global_store，待办交接用 memo。",
       fileSystemParameters,
       fileSystemRead,
     ),
