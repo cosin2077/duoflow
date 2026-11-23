@@ -800,14 +800,27 @@ export class FileSystemService {
     options: { workspaceId?: string; limit?: number; cursor?: string } = {},
   ) {
     let origin: string;
-    try {
-      const url = new URL(originInput);
-      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-        throw new Error("invalid origin");
+    const rawOrigin = originInput.trim();
+    if (rawOrigin === "about:blank" || rawOrigin === "file:") {
+      origin = rawOrigin;
+    } else {
+      try {
+        const url = new URL(rawOrigin);
+        if (url.username || url.password) {
+          throw new Error("invalid origin");
+        }
+        if (["http:", "https:", "chrome-extension:"].includes(url.protocol)) {
+          origin = url.origin;
+        } else if (url.protocol === "file:") {
+          origin = "file:";
+        } else if (url.protocol === "about:") {
+          origin = "about:blank";
+        } else {
+          throw new Error("invalid origin");
+        }
+      } catch {
+        throw fsError("file_scope_denied", "工作区目录站点标识无效");
       }
-      origin = url.origin;
-    } catch {
-      throw fsError("file_scope_denied", "工作区目录必须绑定 HTTP(S) origin");
     }
 
     const prefix = `origin:${origin}:conversation:`;

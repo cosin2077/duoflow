@@ -380,14 +380,21 @@ function workspaceId(context: ToolExecutionContext): string {
 }
 
 function siteOrigin(context: ToolExecutionContext): string {
+  const raw = (context.workspaceOrigin ?? context.site ?? "").trim();
+  if (!raw || raw === "about:blank") return "about:blank";
   try {
-    const url = new URL(context.workspaceOrigin ?? context.site);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    const url = new URL(raw);
+    if (url.username || url.password) {
       throw new Error("invalid origin");
     }
-    return url.origin;
+    if (["http:", "https:", "chrome-extension:"].includes(url.protocol)) {
+      return url.origin;
+    }
+    if (url.protocol === "file:") return "file:";
+    if (url.protocol === "about:") return "about:blank";
+    throw new Error("unsupported protocol");
   } catch {
-    throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定 HTTP(S) 站点");
+    throw domainError("PERMISSION_DENIED", "FileSystem 站点标识无效");
   }
 }
 
