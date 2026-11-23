@@ -1550,7 +1550,7 @@ export function registerStateTools(
                 steps: {
                   type: "array",
                   description:
-                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'input'|'select'|'check'|'upload'|'navigate'|'wait'|'verify', instruction, target? }",
+                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'hover'|'input'|'select'|'check'|'upload'|'navigate'|'keypress'|'wait'|'verify', instruction, target? }",
                   items: { type: "object" },
                 },
                 preconditions: { type: "array", items: { type: "string" } },

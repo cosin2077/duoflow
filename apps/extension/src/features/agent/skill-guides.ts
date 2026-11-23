@@ -4,11 +4,13 @@ const SkillNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const SkillScopeSchema = z.enum(["global", "site"]);
 const SkillStepActionSchema = z.enum([
   "click",
+  "hover",
   "input",
   "select",
   "check",
   "upload",
   "navigate",
+  "keypress",
   "wait",
   "verify",
   "note",
@@ -19,6 +21,7 @@ const SkillStepTargetSchema = z
     name: z.string().max(160).optional(),
     label: z.string().max(160).optional(),
     region: z.string().max(160).optional(),
+    anchor: z.string().max(160).optional(),
     selector: z.string().max(240).optional(),
     tag: z.string().max(32).optional(),
     placeholder: z.string().max(100).optional(),

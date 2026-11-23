@@ -94,16 +94,23 @@ export function buildSkillSynthesisPrompt(session: SkillRecordingSession): strin
     } else if (step.sampleValue && !step.sensitive) {
       parts.push(`（固定值/示例: ${JSON.stringify(step.sampleValue)}）`);
     }
+    if (step.target?.anchor) {
+      parts.push(`（所属: ${step.target.anchor}）`);
+    }
+    if (step.target?.selector) {
+      parts.push(`（selector: ${step.target.selector}）`);
+    }
     if (step.target?.region && !GENERIC_REGION_TAGS.has(step.target.region.toLowerCase())) {
       parts.push(`（区域: ${step.target.region}）`);
     }
+    if (step.effect?.trim()) parts.push(`（结果: ${step.effect.trim()}）`);
     if (step.url && step.action === "navigate") parts.push(`→ ${step.url}`);
     if (step.note?.trim()) parts.push(`【用户备注: ${step.note.trim()}】`);
     lines.push(parts.join(" "));
   });
   lines.push(
     "",
-    '请基于上述演示步骤调用 `manage_skills`（若未直接暴露，请先通过 `search_tools` 发现再用 `call_tool` 调用，action: "create"）整理并保存一份可复用的技能指南草稿（包含清晰的 parameters、preconditions、steps 和 successCriteria），并在回复中简要列出提取的参数与步骤，方便我直接试跑或发布。',
+    '以上摘要已包含全部步骤与关键定位信息，无需再去 `file_system` 读取原始录制文件。请直接调用 `manage_skills`（若未直接暴露，请先通过 `search_tools` 发现再用 `call_tool` 调用；`action: "create"`，并明确传入顶层 `scope: "site"`，若当前会话未绑定站点则传 `scope: "global"`，以及 `skill: { name, description, content, steps, preconditions, successCriteria, parameters }`）整理并保存一份可复用的技能指南草稿，完成后在回复中简要列出技能名称、参数与步骤，方便我直接试跑或发布。',
   );
   return lines.join("\n");
 }
@@ -367,11 +374,12 @@ export class SkillRecordingBackgroundService {
     }
 
     // Automa/Playwright pattern: prune redundant immediately-preceding click on the same control
-    // when upload/check/select fires right after clicking the control.
+    // when input/upload/check/select fires right after clicking the control.
     if (
       previous &&
       previous.action === "click" &&
-      (input.step.action === "upload" ||
+      (input.step.action === "input" ||
+        input.step.action === "upload" ||
         input.step.action === "check" ||
         input.step.action === "select") &&
       sameTarget(previous.target, input.step.target) &&
