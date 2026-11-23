@@ -324,10 +324,10 @@ export function installPageConsoleCaptureBridge(
   const announceReady = () => {
     if (disposed || mainWorldReady || readyAttempts >= MAX_READY_ATTEMPTS) return;
     readyAttempts += 1;
-    const retryDelay = Math.min(
-      PAGE_CONSOLE_RETRY_DELAY_MS * 2 ** Math.min(readyAttempts - 1, 4),
-      15_000,
-    );
+    const retryDelay =
+      readyAttempts <= 5
+        ? PAGE_CONSOLE_RETRY_DELAY_MS
+        : Math.min(PAGE_CONSOLE_RETRY_DELAY_MS * 2 ** (readyAttempts - 5), 15_000);
     void ensureReady()
       .then(() => {
         if (disposed || mainWorldReady) return;

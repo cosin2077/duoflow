@@ -227,12 +227,15 @@ export function RunsView({
     };
     const applySnapshot = (snapshot: AgentRun) => {
       if (!active) return;
+      if (flushTimer === undefined) {
+        setRuns((current) => mergeRunSnapshot(current, snapshot));
+        setSelectedId((current) => current ?? snapshot.id);
+        flushTimer = setTimeout(flushPending, 250);
+        return;
+      }
       const existing = pendingSnapshots.get(snapshot.id);
       if (!existing || snapshot.revision >= existing.revision) {
         pendingSnapshots.set(snapshot.id, snapshot);
-      }
-      if (flushTimer === undefined) {
-        flushTimer = setTimeout(flushPending, 250);
       }
     };
     const unsubscribe = source.subscribe(applySnapshot);
