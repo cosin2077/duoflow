@@ -76,6 +76,11 @@ import {
   unavailablePageHint,
 } from "./sidepanel-chat-helpers";
 import { pageIdentity } from "./target-identity";
+import {
+  isActiveBackgroundStatus,
+  readStoredUnreadCompleted,
+  writeStoredUnreadCompleted,
+} from "./unread-completed";
 
 export { extensionPageLabel, isExtensionPageUrl };
 
@@ -346,8 +351,37 @@ export function SidePanelChat({
   );
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
   const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [unreadCompleted, setUnreadCompleted] =
+    useState<Record<string, string>>(readStoredUnreadCompleted);
+  const knownActiveConversationsRef = useRef<Set<string>>(new Set());
+  const markConversationUnreadCompleted = useCallback(
+    (conversationId: string, completedRunId: string) => {
+      setUnreadCompleted((current) => {
+        if (current[conversationId] === completedRunId) return current;
+        const next = { ...current, [conversationId]: completedRunId };
+        writeStoredUnreadCompleted(next);
+        return next;
+      });
+    },
+    [],
+  );
+  const clearConversationUnreadCompleted = useCallback((conversationId: string | undefined) => {
+    if (!conversationId) return;
+    setUnreadCompleted((current) => {
+      if (!(conversationId in current)) return current;
+      const { [conversationId]: _removed, ...rest } = current;
+      writeStoredUnreadCompleted(rest);
+      return rest;
+    });
+  }, []);
   const historyReadVersion = useRef(0);
   const openedHistory = useRef<ConversationId | undefined>(undefined);
+  const activeConversationIdForUnread = session?.conversation.id;
+  useEffect(() => {
+    if (!activeConversationIdForUnread) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    clearConversationUnreadCompleted(activeConversationIdForUnread);
+  }, [activeConversationIdForUnread, clearConversationUnreadCompleted]);
   // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
   // streaming path used to hand it a new identity four times per second.
   const conversationItems = useMemo(
@@ -361,9 +395,13 @@ export function SidePanelChat({
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
         hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
+        unreadCompleted:
+          r.status === "completed" &&
+          unreadCompleted[conversation.id] !== undefined &&
+          conversation.id !== activeConversationIdForUnread,
         ...(messages.length > 0 ? { messages } : {}),
       })),
-    [history, t],
+    [activeConversationIdForUnread, history, t, unreadCompleted],
   );
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
@@ -470,8 +508,36 @@ export function SidePanelChat({
     if (historyReadVersion.current !== version) return;
     setHistoryStatus(listed ? "ready" : "error");
     if (!listed) return;
-    setHistory((current) => mergeSnapshotLists(current, listed));
-  }, [historySource]);
+    setHistory((current) => {
+      const merged = mergeSnapshotLists(current, listed);
+      const activeConvId = sessionRef.current?.conversation.id ?? draftIdRef.current;
+      const previousByConv = new Map(current.map((entry) => [entry.conversation.id, entry]));
+      for (const entry of merged) {
+        const convId = entry.conversation.id;
+        if (isActiveBackgroundStatus(entry.run.status)) {
+          knownActiveConversationsRef.current.add(convId);
+          clearConversationUnreadCompleted(convId);
+          continue;
+        }
+        if (entry.run.status === "completed") {
+          const prevStatus = previousByConv.get(convId)?.run.status;
+          const wasActive =
+            knownActiveConversationsRef.current.has(convId) ||
+            (prevStatus !== undefined && isActiveBackgroundStatus(prevStatus));
+          if (wasActive) {
+            knownActiveConversationsRef.current.delete(convId);
+            if (
+              convId !== activeConvId ||
+              (typeof document !== "undefined" && document.visibilityState === "hidden")
+            ) {
+              markConversationUnreadCompleted(convId, entry.run.id);
+            }
+          }
+        }
+      }
+      return merged;
+    });
+  }, [clearConversationUnreadCompleted, historySource, markConversationUnreadCompleted]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates its in-flight history reads.
   useEffect(
     () => () => {
@@ -484,11 +550,18 @@ export function SidePanelChat({
    * full refresh per delta is the expensive part of the loop, not the render. Replace only the
    * entry the flush already holds a fresh snapshot for.
    */
-  const replaceHistoryEntry = useCallback((snapshot: AgentSessionSnapshot) => {
-    const summary: AgentSessionSnapshot =
-      snapshot.messages.length === 0 ? snapshot : { ...snapshot, messages: [] };
-    setHistory((current) => mergeSnapshotIntoList(current, summary));
-  }, []);
+  const replaceHistoryEntry = useCallback(
+    (snapshot: AgentSessionSnapshot) => {
+      if (isActiveBackgroundStatus(snapshot.run.status)) {
+        knownActiveConversationsRef.current.add(snapshot.conversation.id);
+        clearConversationUnreadCompleted(snapshot.conversation.id);
+      }
+      const summary: AgentSessionSnapshot =
+        snapshot.messages.length === 0 ? snapshot : { ...snapshot, messages: [] };
+      setHistory((current) => mergeSnapshotIntoList(current, summary));
+    },
+    [clearConversationUnreadCompleted],
+  );
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
@@ -746,7 +819,45 @@ export function SidePanelChat({
     const unsubscribe = streamSource.subscribe(
       (run) => {
         const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
-        if (run.conversationId !== activeConversationId) return;
+        if (run.conversationId !== activeConversationId) {
+          if (isActiveBackgroundStatus(run.status)) {
+            knownActiveConversationsRef.current.add(run.conversationId);
+            clearConversationUnreadCompleted(run.conversationId);
+          } else if (run.status === "completed") {
+            knownActiveConversationsRef.current.delete(run.conversationId);
+            markConversationUnreadCompleted(run.conversationId, run.id);
+          }
+          setHistory((current) => {
+            const index = current.findIndex(
+              (entry) => entry.conversation.id === run.conversationId,
+            );
+            if (index < 0) return current;
+            const existing = current[index];
+            if (!existing) return current;
+            if (existing.run.id === run.id && existing.run.status === run.status) return current;
+            const next = [...current];
+            next[index] = {
+              ...existing,
+              run: { ...existing.run, ...run },
+              conversation: {
+                ...existing.conversation,
+                updatedAt: Math.max(existing.conversation.updatedAt, run.updatedAt),
+              },
+            };
+            return next;
+          });
+          return;
+        }
+        if (
+          run.status === "completed" &&
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden"
+        ) {
+          markConversationUnreadCompleted(run.conversationId, run.id);
+        } else if (isActiveBackgroundStatus(run.status)) {
+          knownActiveConversationsRef.current.add(run.conversationId);
+          clearConversationUnreadCompleted(run.conversationId);
+        }
         if (
           run.target?.tabId !== undefined &&
           tabRef.current?.id !== undefined &&
@@ -766,13 +877,23 @@ export function SidePanelChat({
         timer ??= setTimeout(flush, 120);
       },
       (rawRun) =>
-        rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current),
+        rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current) ||
+        rawRun.status === "completed" ||
+        isActiveBackgroundStatus(rawRun.status),
     );
     return () => {
       if (timer) clearTimeout(timer);
       unsubscribe();
     };
-  }, [activeSource, historySource, rememberRun, replaceHistoryEntry, source]);
+  }, [
+    activeSource,
+    clearConversationUnreadCompleted,
+    historySource,
+    markConversationUnreadCompleted,
+    rememberRun,
+    replaceHistoryEntry,
+    source,
+  ]);
 
   const sessionRunId = session?.run.id;
   const sessionRunStatus = session?.run.status;
@@ -1917,6 +2038,8 @@ export function SidePanelChat({
         conversationHistoryStatus={historySource ? historyStatus : "ready"}
         onSelectConversation={(runId) => {
           if (editorStatus.current.busy || !historySource) return;
+          const selectedEntry = history.find((entry) => entry.run.id === runId);
+          clearConversationUnreadCompleted(selectedEntry?.conversation.id);
           const version = ++currentReadVersion.current;
           setChangingTask(true);
           const loadSnapshot = historySource.getHistory?.(runId) ?? historySource.get(runId);
@@ -1974,6 +2097,8 @@ export function SidePanelChat({
           run(async () => {
             if (!historySource) return;
             await (historySource.deleteHistory?.(runId) ?? historySource.delete(runId));
+            const deletedEntry = history.find((entry) => entry.run.id === runId);
+            clearConversationUnreadCompleted(deletedEntry?.conversation.id);
             setHistory((current) => current.filter((entry) => entry.run.id !== runId));
             if (sessionRef.current?.run.id === runId) {
               sessionRef.current = undefined;

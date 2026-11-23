@@ -2276,4 +2276,67 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("shows a green unread dot when an unfocused background conversation completes and clears it on click", async () => {
+    const user = userEvent.setup();
+    globalThis.localStorage?.removeItem("wa.unreadCompletedConversations.v1");
+    const focused = snapshot(1, "completed", ["当前聚焦会话", "已完成回复"]);
+    const backgroundRunning = snapshot(2, "running", ["后台运行中会话"]);
+    const backgroundCompleted = snapshot(
+      2,
+      "completed",
+      ["后台运行中会话", "后台已跑完"],
+      backgroundRunning.conversation.id,
+    );
+    backgroundCompleted.run.id = backgroundRunning.run.id;
+    backgroundCompleted.run.revision = 2;
+
+    let currentList = [focused, backgroundRunning];
+    let emitRun: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => focused,
+          list: async () => currentList,
+          listHistory: async () => currentList,
+          get: async (id) => (id === backgroundCompleted.run.id ? backgroundCompleted : focused),
+          getHistory: async (id) =>
+            id === backgroundCompleted.run.id ? backgroundCompleted : focused,
+          subscribe(listener) {
+            emitRun = listener;
+            return () => undefined;
+          },
+        })}
+        tabSource={tabs()}
+      />,
+    );
+
+    await screen.findByText("已完成回复");
+    await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+    const drawer = await screen.findByRole("dialog", { name: "历史会话" });
+    expect(within(drawer).getByRole("img", { name: "运行中" })).toBeInTheDocument();
+    expect(within(drawer).queryByRole("img", { name: "已完成（未读）" })).not.toBeInTheDocument();
+
+    // Background conversation finishes while user is still focused on `focused`.
+    currentList = [focused, backgroundCompleted];
+    act(() => {
+      emitRun(backgroundCompleted.run);
+    });
+
+    await waitFor(() => {
+      expect(within(drawer).queryByRole("img", { name: "运行中" })).not.toBeInTheDocument();
+      expect(within(drawer).getByRole("img", { name: "已完成（未读）" })).toBeInTheDocument();
+    });
+
+    // Clicking into the background conversation clears the green unread dot.
+    await user.click(within(drawer).getByText("后台运行中会话"));
+    await screen.findByText("后台已跑完");
+
+    await user.click(await screen.findByRole("button", { name: "打开历史会话" }));
+    const reopenedDrawer = await screen.findByRole("dialog", { name: "历史会话" });
+    expect(
+      within(reopenedDrawer).queryByRole("img", { name: "已完成（未读）" }),
+    ).not.toBeInTheDocument();
+  });
 });

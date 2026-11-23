@@ -121,16 +121,21 @@
 .wa-chat-shell.is-sidepanel .wa-history-current-check {
   display: none;
 }
-.wa-history-running-dot {
+.wa-history-running-dot,
+.wa-history-completed-dot {
   display: none;
 }
-.wa-chat-shell.is-sidepanel .wa-history-running-dot {
+.wa-chat-shell.is-sidepanel .wa-history-running-dot,
+.wa-chat-shell.is-sidepanel .wa-history-completed-dot {
   display: inline-block;
   width: var(--wa-radius-sm);
   height: var(--wa-radius-sm);
   margin-right: var(--wa-sm);
   border-radius: var(--wa-radius-round);
   background: var(--wa-accent);
+}
+.wa-chat-shell.is-sidepanel .wa-history-completed-dot {
+  background: var(--wa-success);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-item {
   min-height: 36px;
