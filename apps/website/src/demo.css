@@ -2883,9 +2883,59 @@
 }
 .mock-x-banner {
   position: relative;
-  height: 62px;
-  background: linear-gradient(135deg, #0b132b 0%, #1c2541 48%, #090d16 100%);
+  height: 126px;
+  background: #090d16;
   overflow: hidden;
+}
+.mock-x-banner-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.mock-x-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.mock-x-avatar.av-elon {
+  overflow: hidden;
+  padding: 0;
+}
+.mock-x-link {
+  color: #1d9bf0;
+}
+.mock-x-video-thumb {
+  position: relative;
+  margin-top: 8px;
+  border-radius: 10px;
+  overflow: hidden;
+  height: 128px;
+  background: #000000;
+}
+.mock-x-video-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mock-x-play-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(29, 155, 240, 0.92);
+  color: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  border: 2px solid #ffffff;
 }
 .mock-x-banner-glow {
   position: absolute;
@@ -2893,6 +2943,8 @@
   background: radial-gradient(circle at 75% 40%, rgba(29, 155, 240, 0.35), transparent 60%);
 }
 .mock-x-prof-meta {
+  position: relative;
+  z-index: 2;
   padding: 0 14px 10px;
 }
 .mock-x-prof-row {
