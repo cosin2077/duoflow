@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AnnotationRecordSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,7 @@ describe("SidePanelClipsView", () => {
     );
 
     expect(await screen.findByText("重要架构结论")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "定位原文：重要架构结论" }));
+    await user.click(screen.getByRole("button", { name: "定位原文: 重要架构结论" }));
     expect(sendMessage).toHaveBeenCalledWith(
       5,
       {
@@ -79,8 +79,10 @@ describe("SidePanelClipsView", () => {
       ),
     );
 
-    await user.click(screen.getByRole("button", { name: "删除注释：重要架构结论" }));
-    await user.click(screen.getByRole("button", { name: "确认删除注释：重要架构结论" }));
+    await user.click(screen.getByRole("button", { name: "删除摘录：重要架构结论" }));
+    await user.click(
+      within(screen.getByRole("alert")).getByRole("button", { name: "删除摘录：重要架构结论" }),
+    );
     await waitFor(() =>
       expect(deleteAnnotation).toHaveBeenCalledWith(annotation.id, "https://example.test/guide"),
     );

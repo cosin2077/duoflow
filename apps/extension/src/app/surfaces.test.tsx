@@ -435,6 +435,7 @@ describe("OptionsApp", () => {
     const user = userEvent.setup();
     const snapshot = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
+      agent: { showAdvancedSettings: true },
     });
     const settingsSource = {
       countConversations: vi.fn(async () => 0),
@@ -452,7 +453,8 @@ describe("OptionsApp", () => {
       saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
-    const enable = screen.getByRole("switch", { name: "增强页面控制" });
+    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    const enable = await screen.findByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
     await waitFor(() =>
       expect(settingsSource.savePermissions).toHaveBeenCalledWith(
@@ -487,6 +489,7 @@ describe("OptionsApp", () => {
         ],
         activeProfileId: "saved",
       },
+      agent: { showAdvancedSettings: true },
     });
     const settingsSource = {
       countConversations: vi.fn(async () => 0),
@@ -522,7 +525,8 @@ describe("OptionsApp", () => {
       ),
     );
 
-    await user.click(screen.getByRole("switch", { name: "增强页面控制" }));
+    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    await user.click(await screen.findByRole("switch", { name: "启用 run_js 工具" }));
 
     await waitFor(() =>
       expect(settingsSource.savePermissions).toHaveBeenLastCalledWith(
@@ -535,7 +539,10 @@ describe("OptionsApp", () => {
 
   it("rolls back Enhanced Page Control and reports when Chrome User Scripts are unavailable", async () => {
     const user = userEvent.setup();
-    const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      agent: { showAdvancedSettings: true },
+    });
     const settingsSource = {
       countConversations: vi.fn(async () => 0),
       load: vi.fn(async () => snapshot),
@@ -556,7 +563,8 @@ describe("OptionsApp", () => {
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
-    const enable = screen.getByRole("switch", { name: "增强页面控制" });
+    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    const enable = await screen.findByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
 
     expect(await screen.findByText("请在 Chrome 扩展详情中启用 User Scripts")).toHaveAttribute(

@@ -120,7 +120,10 @@ describe("registerFileSystemTool", () => {
         } as unknown as ToolCall,
         context,
       ),
-    ).rejects.toMatchObject({ code: "cursor_invalid" });
+    ).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+      message: expect.stringContaining("cursor_invalid"),
+    });
   });
 
   it("shares a model-round FileSystem read budget across separate tool calls", async () => {
