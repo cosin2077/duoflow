@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 
@@ -47,10 +48,10 @@ test("searches a tool and preserves actual mutation approval before the proxy ex
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
     await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("navigation", { name: `${PRODUCT_NAME} 导航` })
       .getByRole("button", { name: "任务" })
       .click();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("DISCOVERY_APPROVAL");
@@ -121,7 +122,7 @@ test("applies the persisted output budget and super compact before the next requ
       return { content: "全量压缩后继续完成" };
     return undefined;
   };
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("SUPER_COMPACT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();

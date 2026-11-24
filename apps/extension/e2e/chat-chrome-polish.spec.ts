@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("keeps the collapsed status pill aligned to either FAB edge", async ({
@@ -25,12 +26,12 @@ test("keeps the collapsed status pill aligned to either FAB edge", async ({
   await moveToTop("right");
   await page.mouse.click(5, 5);
   await page.keyboard.press("x");
-  const panel = page.getByRole("dialog", { name: "Web Assist 面板" });
+  const panel = page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
   await expect(panel).toBeVisible();
   await panel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("NOTIFICATION_ACTIVE");
   await panel.getByRole("button", { name: "发送指令" }).click();
   await expect(anchor).toHaveAttribute("data-phase", "waiting");
-  await panel.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await panel.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
   await expect(pill).toHaveText("等待响应");
 
   for (const side of ["right", "left"] as const) {
@@ -76,8 +77,8 @@ test("anchors one reply footer after tool steps and keeps the sidepanel controls
   };
 
   const { page } = extension;
-  await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
-  const panel = page.getByRole("dialog", { name: "Web Assist 面板" });
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}`, exact: true }).click();
+  const panel = page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
   const measureComposer = () =>
     panel.evaluate((container) => {
       const origin = container.getBoundingClientRect();
@@ -158,7 +159,7 @@ test("anchors one reply footer after tool steps and keeps the sidepanel controls
     )
     .toBe(true);
   await page.screenshot({ path: testInfo.outputPath("page-tooltip-320-dark.png") });
-  await panel.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await panel.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   for (const [width, colorScheme] of [

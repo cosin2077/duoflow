@@ -219,7 +219,7 @@ for (const [path, target] of [
   ["/privacy.html", "/privacy/"],
   ["/tos.html", "/tos/"],
   ["/en", "/en/"],
-  ["/favicon.svg", "/web-assist-logo.svg"],
+  ["/favicon.svg", "/duoflow-logo.svg"],
 ]) {
   const response = await request(path, { redirect: "manual" });
   check(
@@ -254,7 +254,7 @@ const cached = await request("/", {
   headers: { "Accept-Encoding": "gzip", "If-None-Match": index.headers.get("etag") },
 });
 check(cached.status === 304, "ETag conditional requests must return 304");
-const logo = await request("/web-assist-logo.png");
+const logo = await request("/duoflow-logo.png");
 check(
   logo.status === 200 && logo.headers.get("content-type") === "image/png",
   "Canonical logo must be served as PNG",
@@ -272,7 +272,7 @@ check(
 if (expectedLogoSha256)
   check(logoSha256 === expectedLogoSha256, "Served logo must match the expected canonical image");
 const legacyLogo = await request("/favicon.svg");
-const vectorLogo = await request("/web-assist-logo.svg");
+const vectorLogo = await request("/duoflow-logo.svg");
 check(
   vectorLogo.status === 200 && vectorLogo.headers.get("content-type") === "image/svg+xml",
   "The canonical viewfinder SVG must be available",
@@ -290,7 +290,7 @@ check(
 );
 for (const [route, html] of pageBodies) {
   check(
-    html.includes('<link rel="icon" href="/web-assist-logo.svg" type="image/svg+xml">'),
+    html.includes('<link rel="icon" href="/duoflow-logo.svg" type="image/svg+xml">'),
     `${route} must use the canonical favicon`,
   );
 }

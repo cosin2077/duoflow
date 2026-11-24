@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -20,11 +21,11 @@ test("controls side-panel speech without a Server TTS request", async ({
   providerServer.agentResponder = () => ({ content: "用于验证朗读操作的回复。" });
   try {
     const page = extension.page;
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("请回复一句测试文本");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("completed");
-    await page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
     await isolateSidepanelEditorPort(page);
     await extension.context.addInitScript(() => {
       if (!location.pathname.endsWith("sidepanel.html")) return;

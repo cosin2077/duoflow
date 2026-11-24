@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./fixtures/extension";
@@ -25,7 +26,7 @@ test("loads the explicitly selected live development extension", async ({ extens
   });
   expect(server.status).toBe(200);
   expect(server.text).toContain("WebSocket");
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.locator(".wa-page-panel")).toBeVisible();
   const screenshot = test.info().outputPath("development-extension-loaded.png");
   await extension.page.screenshot({ path: screenshot });

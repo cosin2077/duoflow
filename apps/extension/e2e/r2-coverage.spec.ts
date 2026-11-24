@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defaultPanelWidth } from "../src/features/chat/panel-geometry";
@@ -23,7 +24,7 @@ test("aborts an idle partial provider stream after the real timeout and offers m
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("R2 partial output before timeout", { exact: true })).toBeVisible();
@@ -53,7 +54,7 @@ test("retry resends the failed prompt from history and completes", async ({
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const composer = page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
@@ -80,7 +81,7 @@ test("side-panel task detail shows the unique held in-page run by identity", asy
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("R2 side-panel task is running", { exact: true })).toBeVisible();
@@ -147,13 +148,13 @@ test("page shell retains one host across open, reload, and body replacement", as
   const host = page.locator("[data-web-assist-root]");
   await page.goto(`${providerServer.primaryUrl}/basic`);
   await expect(host).toHaveCount(1);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(page.locator(".wa-page-panel")).toBeVisible();
   await expect(host).toHaveCount(1);
 
   await page.reload();
   await expect(host).toHaveCount(1);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(page.locator(".wa-page-panel")).toBeVisible();
   await expect(host).toHaveCount(1);
 
@@ -189,7 +190,7 @@ test("page shell remains in the viewport under transformed body and direct-child
       // Each case starts at the default desktop geometry. Resizing an existing
       // panel to mobile deliberately clamps its remembered desktop width.
       await page.reload();
-      await page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await expect(panel).toBeVisible();
       await expect
         .poll(async () => panel.boundingBox().then((box) => box?.width ?? 0))
@@ -326,7 +327,7 @@ test.describe("classic scrollbar overlays", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(viewport.width - viewport.clientWidth).toBe(17);
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await measureIdleToolbar(page, page.locator(".wa-composer"));
     expect(
       await page.locator(".wa-page-root").evaluate((root) => root.getBoundingClientRect().width),
@@ -386,7 +387,7 @@ test("Tab from page content enters the visible in-page Agent panel", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const outsideInput = page.getByRole("textbox", { name: "E2E input" });
   await outsideInput.focus();
   await expect(outsideInput).toBeFocused();
@@ -412,7 +413,7 @@ test("in-page send is disabled for an empty draft and enabled only for a nonempt
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
   const composer = page.getByRole("combobox", { name: "给 Agent 的指令" });
   const send = page.getByRole("button", { name: "发送指令", exact: true });

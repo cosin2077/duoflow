@@ -155,7 +155,7 @@ describe("createDiagnosticSource", () => {
     const result = await source.exportDiagnostics();
     const serialized = new TextDecoder().decode(downloaded);
 
-    expect(result).toMatchObject({ fileName: "web-assist-diagnostics.json" });
+    expect(result).toMatchObject({ fileName: "duoflow-diagnostics.json" });
     expect(serialized).toContain('"runs": 2');
     expect(serialized).toContain('"buildId": "0123456789abcdef"');
     expect(serialized).not.toContain("diagnostic-secret");

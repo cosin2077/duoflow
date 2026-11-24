@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -9,7 +10,7 @@ test("workbench follows the reference layout and keeps its controls reachable", 
   providerServer.agentResponder = ({ prompt }) => ({ content: `已完成：${prompt}` });
   const page = extension.page;
   await page.setViewportSize({ width: 1280, height: 820 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const shell = page.locator(".wa-page-panel .wa-chat-shell");
   const prompts = [
     "总结当前页",

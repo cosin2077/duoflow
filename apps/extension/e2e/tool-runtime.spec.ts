@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
 
@@ -43,7 +44,7 @@ test("rejects a hot-replaced page tool before granting its former definition", a
       ),
     )
     .toBe(true);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await registerPageSiteToolsWithApproval(extension.page, registration("写入第一版页面标记", "v1"));
 
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("HOT_REPLACE_TOOL");
@@ -58,7 +59,7 @@ test("rejects a hot-replaced page tool before granting its former definition", a
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
     await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("navigation", { name: `${PRODUCT_NAME} 导航` })
       .getByRole("button", { name: "任务" })
       .click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();

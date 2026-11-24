@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm";
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -957,7 +958,7 @@ describe("shared contracts", () => {
     });
 
     expect(settings.permissions).toEqual({
-      remoteControl: { enabled: false, clientName: "Web Assist Browser" },
+      remoteControl: { enabled: false, clientName: `${PRODUCT_NAME} Browser` },
       browserControl: { enabled: false },
       pageSource: { enabled: false },
       enhancedControl: { enabled: false },

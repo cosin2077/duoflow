@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
@@ -62,7 +63,7 @@ test("registers an independent monitor, restores after worker restart and saves 
     document.body.append(element);
   });
   await check();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MONITOR_PRICE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   const approval = extension.page.getByRole("button", { name: "批准并继续" });

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("requires trusted approval before a MAIN-world user script runs", async ({
@@ -8,7 +9,7 @@ test("requires trusted approval before a MAIN-world user script runs", async ({
   await extension.enableEnhancedControl();
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("ENHANCED_MAIN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
@@ -19,7 +20,7 @@ test("requires trusted approval before a MAIN-world user script runs", async ({
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   await sidepanel
-    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("navigation", { name: `${PRODUCT_NAME} 导航` })
     .getByRole("button", { name: "任务" })
     .click();
   await expect(sidepanel.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();

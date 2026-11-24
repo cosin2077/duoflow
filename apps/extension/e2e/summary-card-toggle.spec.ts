@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 /**
@@ -33,7 +34,7 @@ test("keeps the compaction summary collapsible however long it is", async ({
   const page = extension.page;
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.keyboard.press("x");
-  const panel = page.getByRole("dialog", { name: "Web Assist 面板" });
+  const panel = page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
   await expect(panel).toBeVisible();
   const input = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   for (const prompt of ["第一轮", "第二轮", "第三轮"]) {

@@ -151,7 +151,7 @@ export function checkButtonAccessibleNames(options = {}) {
 }
 
 export function runAudit() {
-  console.log("=== Web Assist Accessible Button Names Audit (WP8-B) ===\n");
+  console.log("=== DuoFlow Accessible Button Names Audit (WP8-B) ===\n");
   const result = checkButtonAccessibleNames();
   console.log(`Scanned ${result.totalFiles} files, ${result.totalButtons} <button> elements.`);
   if (result.passed) {

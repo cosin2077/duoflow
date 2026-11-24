@@ -1,9 +1,9 @@
 {
   "name": "@web-assist/server",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "private": true,
   "type": "module",
-  "description": "Web Assist Server runtime",
+  "description": "DuoFlow Server runtime",
   "engines": {
     "node": ">=22"
   },

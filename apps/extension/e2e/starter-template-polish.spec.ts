@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("starter presets stay compact and the mini drag handle reorders deliberately", async ({
@@ -6,7 +7,7 @@ test("starter presets stay compact and the mini drag handle reorders deliberatel
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.setViewportSize({ width: 320, height: 520 });
   const shell = page.locator(".wa-page-panel .wa-chat-shell");
   const chips = shell.locator(".wa-compact-starters > button");
@@ -76,7 +77,7 @@ test("wider short panels show four presets in two compact columns", async ({
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.setViewportSize({ width: 720, height: 520 });
   await page.getByRole("button", { name: "最大化对话面板" }).click();
   const grid = page.locator(".wa-page-panel .wa-r9-template-list");
@@ -97,7 +98,7 @@ test("a compact starter sends the same prompt as the full card", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = () => ({ content: "快捷预设已执行" });
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.setViewportSize({ width: 320, height: 520 });
   const panel = page.locator(".wa-page-panel");
   await panel.locator(".wa-compact-starters").getByRole("button", { name: "总结当前页" }).click();
@@ -114,7 +115,7 @@ test("the floating page panel stops shrinking before the composer becomes crampe
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = page.locator(".wa-page-panel");
   const handle = panel.locator('[data-edge="se"]');
   const bounds = await handle.boundingBox();

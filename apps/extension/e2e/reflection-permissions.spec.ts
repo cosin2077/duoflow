@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test.afterEach(({ providerServer }) => {
@@ -56,7 +57,7 @@ test("persists permission before the first message, blocks synthetic changes and
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = () => ({ hold: true, progress: "PERMISSION_RUNNING" });
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const trigger = page.getByRole("button", { name: "会话运行权限：跟随全局设置" });
   await trigger.click();
   await page
@@ -88,7 +89,7 @@ test("persists permission before the first message, blocks synthetic changes and
     expect.objectContaining({ mode: "read_only", fullAccessEnabled: false }),
   );
   await page.reload();
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(readOnly).toBeEnabled();
   await page.getByRole("button", { name: "新建会话", exact: true }).click();
   await expect(readOnly).toBeEnabled();
@@ -107,7 +108,7 @@ test("keeps page composer touch targets at 44px at 390px without losing the runn
   providerServer.agentResponder = () => ({ hold: true, progress: "TOUCH_PERMISSION_RUNNING" });
   const page = extension.page;
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const composer = page.locator(".wa-composer");
   for (const selector of [
     ".wa-attach-button",
@@ -174,7 +175,7 @@ test("records a sanitized local diagnostic in read-only mode and exports it from
           },
         };
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("button", { name: "会话运行权限：跟随全局设置" }).click();
   await page.getByRole("menuitemradio", { name: "只读", exact: true }).click();
   await expect(page.getByRole("button", { name: "会话运行权限：只读" })).toBeEnabled();

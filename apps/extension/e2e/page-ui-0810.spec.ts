@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("dismisses this document without stopping its task, keeps SPA hidden and restores after reload", async ({
@@ -8,20 +9,20 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
   providerServer.agentResponder = () => ({ hold: true, progress: "PAGE_DISMISS_RUNNING" });
   try {
     const page = extension.page;
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_DISMISS_RUNNING");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
     const dismissFromMenu = async () => {
       await page.getByRole("button", { name: "更多对话操作", exact: true }).click();
-      await page.getByRole("menuitem", { name: "关闭本页 Web Assist", exact: true }).click();
+      await page.getByRole("menuitem", { name: `关闭本页 ${PRODUCT_NAME}`, exact: true }).click();
     };
     await dismissFromMenu();
-    const confirmation = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
+    const confirmation = page.getByRole("alertdialog", { name: `关闭本页 ${PRODUCT_NAME}` });
     await expect(confirmation.getByRole("button", { name: "取消" })).toBeFocused();
     await confirmation.getByRole("button", { name: "取消" }).click();
     await expect(confirmation).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "Web Assist 面板" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` })).toBeVisible();
     await dismissFromMenu();
     await confirmation.getByRole("button", { name: "确认关闭本页" }).click();
     await expect(page.locator(".wa-page-root")).toBeHidden();
@@ -41,12 +42,16 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
     const other = await extension.context.newPage();
     try {
       await other.goto(`${providerServer.primaryUrl}/basic`);
-      await expect(other.getByRole("button", { name: /打开 Web Assist/u })).toBeVisible();
+      await expect(
+        other.getByRole("button", { name: new RegExp(`打开 ${PRODUCT_NAME}`, "u") }),
+      ).toBeVisible();
     } finally {
       await other.close();
     }
     await page.goto(`${providerServer.primaryUrl}/basic`);
-    await expect(page.getByRole("button", { name: /打开 Web Assist/u })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: new RegExp(`打开 ${PRODUCT_NAME}`, "u") }),
+    ).toBeVisible();
   } finally {
     delete providerServer.agentResponder;
   }
@@ -57,15 +62,15 @@ test("keeps the page-only hide action available by keyboard in the expanded head
 }, testInfo) => {
   const page = extension.page;
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("button", { name: "最大化对话面板" }).click();
   const menu = page.getByRole("button", { name: "更多页面操作", exact: true });
   await menu.focus();
   await menu.press("ArrowDown");
-  const hide = page.getByRole("menuitem", { name: "关闭本页 Web Assist", exact: true });
+  const hide = page.getByRole("menuitem", { name: `关闭本页 ${PRODUCT_NAME}`, exact: true });
   await expect(hide).toBeFocused();
   await hide.press("Enter");
-  const dialog = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
+  const dialog = page.getByRole("alertdialog", { name: `关闭本页 ${PRODUCT_NAME}` });
   await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath("page-hide-confirmation-wide.png") });
   await page.keyboard.press("Escape");
@@ -77,7 +82,7 @@ test("snaps the native FAB, preserves position, supports keyboard tools and stay
   extension,
 }, testInfo) => {
   const page = extension.page;
-  const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+  const launcher = page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   await expect(launcher).toBeVisible();
   const bounds = await launcher.boundingBox();
   if (!bounds) throw new Error("FAB bounds missing");
@@ -107,7 +112,7 @@ test("snaps the native FAB, preserves position, supports keyboard tools and stay
   await tools.close();
   await page.bringToFront();
   await launcher.click();
-  await page.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
   await expect(launcher).toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
@@ -141,7 +146,7 @@ test("shows a pending interaction as paused attention, then clears it after trus
         };
   try {
     const page = extension.page;
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("ATTENTION_FORM");
     await page.getByRole("button", { name: "发送指令" }).click();
     const card = page.locator(".wa-user-input-card");
@@ -149,10 +154,10 @@ test("shows a pending interaction as paused attention, then clears it after trus
     await expect(page.locator(".wa-fab-anchor")).toHaveAttribute("data-state", "paused");
     await expect(page.locator(".wa-fab-anchor")).toHaveAttribute("data-phase", "attention");
     await expect(page.locator(".wa-fab")).toHaveAttribute("aria-busy", "false");
-    await page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
     await expect(page.locator(".af-pill")).toHaveText("等待你回复");
     await expect(page.locator(".af-pill")).toBeVisible();
-    await page.getByRole("button", { name: /打开 Web Assist/u }).click();
+    await page.getByRole("button", { name: new RegExp(`打开 ${PRODUCT_NAME}`, "u") }).click();
     await card.getByLabel("名称").fill("已填写");
     await card.getByRole("button", { name: "提交并继续" }).click();
     await expect(page.getByText("ATTENTION_RESUMED", { exact: true })).toBeVisible();

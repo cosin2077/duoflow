@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +44,6 @@ describe("native agent FAB expanded state", () => {
     );
     const anchor = view.container.querySelector(".wa-fab-anchor");
     expect(anchor).not.toHaveAttribute("data-expanded");
-    expect(screen.getByRole("button", { name: "打开 Web Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeInTheDocument();
   });
 });

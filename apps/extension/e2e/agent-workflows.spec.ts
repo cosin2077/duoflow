@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -6,7 +7,7 @@ async function reserve(extension: ExtensionHarness) {
 }
 
 async function openAgent(page: import("@playwright/test").Page): Promise<void> {
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 }
 
 async function send(page: import("@playwright/test").Page, prompt: string): Promise<void> {

@@ -32,8 +32,8 @@ if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error("Unexpected exten
 if (buildInfo.format !== "web-assist-build" || buildInfo.version !== manifest.version) {
   throw new Error("Build a matching DuoFlow MV3 extension before packaging.");
 }
-const websiteLogo = await readFile(new URL("../public/web-assist-logo.png", import.meta.url));
-for (const filename of ["web-assist-logo.png", "icon-128.png"]) {
+const websiteLogo = await readFile(new URL("../public/duoflow-logo.png", import.meta.url));
+for (const filename of ["duoflow-logo.png", "icon-128.png"]) {
   const packagedLogo = await readFile(join(source, "icons", filename));
   if (!packagedLogo.equals(websiteLogo)) {
     throw new Error(

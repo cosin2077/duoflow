@@ -49,7 +49,7 @@ export function createChromeBackupSource(
         },
       );
       const encrypted = await exportEncryptedBackup(payload, passphrase);
-      const fileName = `web-assist-${new Date(payload.createdAt).toISOString().slice(0, 10)}.webassist`;
+      const fileName = `duoflow-${new Date(payload.createdAt).toISOString().slice(0, 10)}.webassist`;
       triggerDownload(encrypted, fileName);
       return { fileName, bytes: encrypted.byteLength };
     },
@@ -65,7 +65,7 @@ export function createChromeBackupSource(
     async exportConfig() {
       const payload = await createConfigExport(database, await settings.getSnapshot(), Date.now());
       const bytes = serializeConfigExport(payload);
-      const fileName = `web-assist-config-${new Date(payload.createdAt).toISOString().slice(0, 10)}.json`;
+      const fileName = `duoflow-config-${new Date(payload.createdAt).toISOString().slice(0, 10)}.json`;
       triggerDownload(bytes, fileName);
       return { fileName, bytes: bytes.byteLength };
     },

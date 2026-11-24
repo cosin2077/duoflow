@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -9,7 +10,7 @@ test("selecting an open page adds its visible text to the next agent request", a
   const otherPage = await extension.context.newPage();
   await otherPage.goto(`${providerServer.primaryUrl}/annotation-retry`);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("请总结关联页 @");
   await expect(extension.page.getByRole("listbox", { name: "选择关联页面" })).toBeVisible();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).press("Enter");

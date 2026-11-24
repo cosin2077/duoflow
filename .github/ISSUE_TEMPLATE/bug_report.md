@@ -6,7 +6,7 @@ labels: bug
 ---
 
 ## Environment
-- Web Assist version:
+- DuoFlow version:
 - Chrome version:
 - OS:
 - Model provider / protocol (e.g. OpenAI-compatible, Anthropic, Gemini):

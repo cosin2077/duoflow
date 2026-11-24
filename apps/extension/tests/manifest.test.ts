@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { describe, expect, it } from "vitest";
 
 import config from "../wxt.config";
@@ -26,9 +27,11 @@ describe("extension manifest", () => {
     );
     expect(manifest.optional_permissions).not.toContain("downloads");
     expect(manifest.host_permissions).toContain("<all_urls>");
+    expect(manifest.key).toEqual(expect.any(String));
+    expect((manifest.key as string).length).toBeGreaterThan(200);
     expect(manifest.web_accessible_resources).toEqual([
       {
-        resources: ["icons/web-assist-logo.png"],
+        resources: ["icons/duoflow-logo.png"],
         matches: ["http://*/*", "https://*/*"],
       },
     ]);
@@ -36,7 +39,7 @@ describe("extension manifest", () => {
       extension_pages: "script-src 'self'; object-src 'self'",
     });
     expect(manifest.action).toEqual({
-      default_title: "Web Assist",
+      default_title: PRODUCT_NAME,
       default_icon: {
         "16": "icons/icon-16.png",
         "32": "icons/icon-32.png",
@@ -46,12 +49,15 @@ describe("extension manifest", () => {
     expect(manifest.action).not.toHaveProperty("default_popup");
   });
 
-  it("gives every user-facing command a suggested key and a Chinese description", () => {
+  it("gives every user-facing command a suggested key and a localized Chinese description", () => {
     const manifest = config.manifest as Record<string, unknown>;
     const commands = manifest.commands as Record<
       string,
       { suggested_key?: { default?: string; mac?: string }; description?: string }
     >;
+    const zhCatalog = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../public/_locales/zh_CN/messages.json"), "utf8"),
+    ) as Record<string, { message?: string }>;
 
     for (const name of ["_execute_action", "toggle-agent"]) {
       const command = commands[name];
@@ -59,7 +65,9 @@ describe("extension manifest", () => {
       expect(command?.suggested_key?.default).toMatch(/^Alt\+Shift\+\w$/u);
       expect(command?.suggested_key?.mac).toMatch(/^Command\+Shift\+\w$/u);
       expect(command?.description).toBeTruthy();
-      expect(command?.description).toMatch(/\p{Script=Han}/u);
+      const msgKey = command?.description?.match(/^__MSG_(.+)__$/u)?.[1];
+      const resolvedDescription = msgKey ? zhCatalog[msgKey]?.message : command?.description;
+      expect(resolvedDescription).toMatch(/\p{Script=Han}/u);
     }
   });
 

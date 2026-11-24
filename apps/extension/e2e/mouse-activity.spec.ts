@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -15,7 +16,7 @@ test("reports useful mouse activity without form values and resets it on navigat
   await extension.page.getByLabel("E2E input").fill("never-expose-this-secret");
   await extension.page.getByLabel("E2E input").hover();
   await extension.page.mouse.move(18, 42);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MOUSE_ACTIVITY");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
@@ -28,7 +29,7 @@ test("reports useful mouse activity without form values and resets it on navigat
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 
   await extension.page.reload();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("MOUSE_ACTIVITY_RESET");

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -28,7 +29,7 @@ test("requires a user grant before autonomous cookie reveal", async ({
       : undefined;
 
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(request);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
 
@@ -71,7 +72,7 @@ test("submits notify_user through the native browser tool and reports its notifi
   };
 
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(request);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
 

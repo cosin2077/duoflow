@@ -4,9 +4,8 @@
 
 ## 项目背景
 
-- 本项目是 Chrome 原生 MV3 扩展（WXT + React），由油猴 userscript 时代的原型演进而来；现已自包含，构建、测试、运行**不依赖任何相邻仓库**。历史文档中出现的 `../web-assist-server`、`../wuji-bot` 是已合并/退役的原型位置，仅作历史记录。
+- 本项目（DuoFlow）是 Chrome 原生 MV3 扩展（WXT + React），由油猴 userscript 时代的原型演进而来；现已自包含，构建、测试、运行**不依赖任何相邻仓库**。历史文档中出现的 `../web-assist-server`、`../wuji-bot` 是已合并/退役的原型位置，仅作历史记录。
 - 油猴原型受 userscript 环境限制的妥协，在本项目上都应按原生扩展能力完全、优雅地实现，而不是复刻限制。
-- 实现了值得记录的原生增强或与原型的明确设计差异时，简洁记录到 `upgrade.md`。
 
 ## 工作约定
 
@@ -26,6 +25,6 @@
 
 ## UI/UX 与验证
 
-- UI 改动遵循 [Web Assist UI/UX 规范](docs/design/README.md)。先复用已有设计 token 与共享组件，按改动覆盖实际入口。
+- UI 改动遵循 [DuoFlow UI/UX 规范](docs/design/README.md)。先复用已有设计 token 与共享组件，按改动覆盖实际入口。
 - 每轮代码改动运行测试和构建。按 [验收与 Agent Eval](docs/agent-evaluation.md) 选取受影响的专项评估。完整视觉评审或真实模型评估按改动范围触发。
 - LLM 测试凭据不入库：模型地址、密钥等本机测试配置写在未跟踪的本地文件里，不进 git，不在日志与消息中回显。

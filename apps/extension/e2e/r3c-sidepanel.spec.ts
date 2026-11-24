@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
@@ -60,7 +61,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   const report: Record<string, unknown> = {};
 
   // First create a task conversation from page or sidepanel so we have task data
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("分析当前页面结构并列出要点");
@@ -267,7 +268,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   for (const w of WIDTHS) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
-    const capsule = sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true });
+    const capsule = sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true });
     await expect(capsule).toBeVisible();
     await expect(sidepanel.locator(".wa-r9-run-state")).toContainText("已暂停");
     const capsuleOverflow = await overflowReport(sidepanel);
@@ -276,9 +277,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   }
 
   // The capsule enables the extension and offers an undo toast.
-  await sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true }).click();
-  await expect(sidepanel.getByText("Web Assist 已开启")).toBeVisible();
-  await expect(sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true })).toHaveCount(
+  await sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true }).click();
+  await expect(sidepanel.getByText(`${PRODUCT_NAME} 已开启`)).toBeVisible();
+  await expect(sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true })).toHaveCount(
     0,
   );
 

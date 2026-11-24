@@ -269,8 +269,8 @@ function openSidePanelHistory(source: Element): void {
 
 function webAssistLogoUrl(): string {
   return typeof chrome !== "undefined" && chrome.runtime?.getURL
-    ? chrome.runtime.getURL("icons/web-assist-logo.png")
-    : "/icons/web-assist-logo.png";
+    ? chrome.runtime.getURL("icons/duoflow-logo.png")
+    : "/icons/duoflow-logo.png";
 }
 
 /**

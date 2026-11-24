@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -56,7 +57,7 @@ test("deep research refuses a full-access FileSystem write outside its task dire
     return { content: "RESEARCH_SCOPE_WRITE completed" };
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await sendPrompt(extension.page, `/research ${prompt}`);
     await expect(
       extension.page.getByText("RESEARCH_SCOPE_WRITE completed", { exact: true }),
@@ -107,7 +108,7 @@ test("externalizes a large result and lets the model read the same FileSystem fi
     return { content: "TOOL_RESULT_FILE_REF_READ_OK" };
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await sendPrompt(extension.page, prompt);
     await expect
       .poll(async () =>
@@ -188,7 +189,7 @@ test("a repeated trusted Enter cannot approve the next tool request", async ({
       : { content: "APPROVAL_REPEAT_KEY completed" };
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await sendPrompt(extension.page, prompt);
     await expect(extension.page.locator(".wa-approval-prompt:visible")).toBeVisible();
 

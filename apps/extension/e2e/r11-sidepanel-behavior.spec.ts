@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
 
@@ -10,7 +11,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
-  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
   if (await close.isVisible()) await close.click();
   const tabId = await (await extension.worker()).evaluate(
     async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
@@ -98,7 +99,7 @@ test("R11 real stream keeps the primary composer control stable, persists queued
   test.setTimeout(90_000);
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.bringToFront();
-  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
   if (await close.isVisible()) await close.click();
   const tabId = await (await extension.worker()).evaluate(
     async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
@@ -268,7 +269,7 @@ test("R11 expanding a long sidepanel reply preserves its horizontal position", a
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.bringToFront();
-  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
   if (await close.isVisible()) await close.click();
   const tabId = await (await extension.worker()).evaluate(
     async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
@@ -313,7 +314,7 @@ test("R11 hovering message actions keeps them in flow above the next message", a
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
-  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
   if (await close.isVisible()) await close.click();
   const tabId = await (await extension.worker()).evaluate(
     async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,

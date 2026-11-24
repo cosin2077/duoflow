@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -34,7 +35,7 @@ test("falls back to browser speech when Companion TTS is unavailable", async ({
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TTS_BROWSER");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 

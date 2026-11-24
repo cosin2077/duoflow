@@ -34,7 +34,7 @@ export function createDiagnosticSource(
         ...(build ? { build } : {}),
       });
       const data = new TextEncoder().encode(JSON.stringify(report, null, 2));
-      const fileName = "web-assist-diagnostics.json";
+      const fileName = "duoflow-diagnostics.json";
       dependencies.download(data, fileName);
       return { fileName, bytes: data.byteLength };
     },

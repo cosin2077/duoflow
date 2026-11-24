@@ -182,7 +182,7 @@ export function starterTemplateVisual(
       displayLabel,
       displayPrompt,
       desc,
-      badge,
+      ...(badge !== undefined ? { badge } : {}),
       accessibleName,
     };
   }

@@ -32,7 +32,7 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   assert.equal(openapi.statusCode, 200);
   const document = openapi.json();
   assert.equal(document.openapi, "3.1.0");
-  assert.equal(document.info.title, "Web Assist Server");
+  assert.equal(document.info.title, "DuoFlow Server");
   assert.equal(document.info.version, SERVER_VERSION);
   assert.deepEqual(Object.keys(document.components.securitySchemes).sort(), [
     "basicAuth",
@@ -91,8 +91,8 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   const docs = await app.inject({ method: "GET", url: `${API}/docs/`, headers: { authorization } });
   assert.equal(docs.statusCode, 200);
   assert.match(String(docs.headers["content-type"]), /^text\/html/);
-  assert.match(docs.body, /Web Assist Server|scalar/i);
-  assert.match(docs.body, /<title>Web Assist Server · API 文档<\/title>/);
+  assert.match(docs.body, /DuoFlow Server|scalar/i);
+  assert.match(docs.body, /<title>DuoFlow Server · API 文档<\/title>/);
   assert.match(docs.body, /<link rel="icon" type="image\/png" href="data:image\/png;base64,/);
   assert.match(docs.body, /<header class="wa-server-brand"><img src="data:image\/png;base64,/);
   const expectedLogo = await readFile(new URL("../../assets/web-assist-icon.png", import.meta.url));

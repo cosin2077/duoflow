@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 const LONG_REPLY = Array.from(
@@ -14,7 +15,7 @@ test("R7 P2 expands new long replies and floats the scroll action at the scrolle
   const page = extension.page;
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
   await panel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("生成长回复");

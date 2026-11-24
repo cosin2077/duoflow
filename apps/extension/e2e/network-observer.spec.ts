@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -60,7 +61,7 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
       )
       .toBe(true);
     await expect(extension.page.getByText("network-dom-result", { exact: true })).toBeVisible();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const observation = await readNetwork(extension, "NETWORK_OBSERVER_READ");
     const result = JSON.parse(observation) as {
       entries: Array<{
@@ -196,7 +197,7 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.evaluate(
       ({ fetchMarker, xhrMarker }) => {
         Reflect.set(window, "networkBarrierDone", { fetch: false, xhr: false });
@@ -281,7 +282,7 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
     expect(providerServer.barrierRequests.get(fetchMarker)).toBe(1);
     expect(providerServer.barrierRequests.get(xhrMarker)).toBe(1);
     await extension.page.reload();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const navigated = await execute("NETWORK_BARRIER_NAVIGATED");
     expect(navigated.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
   } finally {
@@ -319,7 +320,7 @@ test("retains accessible click text and XHR status when the original binary body
     await expect
       .poll(() => extension.page.evaluate(() => Reflect.get(window, "binaryFixtureBytes")))
       .toBe(4);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const before = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -428,7 +429,7 @@ test("attributes WebSocket prototype and borrowed sends to the actual connection
         { marker: `${marker}-first`, body: `prototype-${marker}` },
         { marker: `${marker}-second`, body: `borrowed-${marker}` },
       ]);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -486,9 +487,9 @@ test("records visible DOM text and unambiguous selectors despite repeated page m
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await clearNetwork(extension, "NETWORK_VISIBLE_TARGET_CLEAR");
-    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
     await extension.page.evaluate(() => {
       const section = document.createElement("section");
       section.id = "duplicate-marker-fixture";
@@ -499,7 +500,7 @@ test("records visible DOM text and unambiguous selectors despite repeated page m
     await extension.page
       .getByRole("button", { name: "Visible target fixture", exact: true })
       .click();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -600,7 +601,7 @@ for (const apiDescriptor of ["data", "accessor"] as const) {
         configurable: false,
         ...(apiDescriptor === "data" ? { writable: true } : {}),
       });
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
       await extension.page
         .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -709,7 +710,7 @@ test("keeps real page responses usable when diagnostic headers, clone or samplin
       if (result.mode === "no-body") expect(result.text).toBe("");
       else expect(result.text).toContain("network-fixture-response");
     }
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const observation = await readNetwork(extension, "NETWORK_DIAGNOSTIC_FAILURE");
     const entries = (
       JSON.parse(observation) as {
@@ -824,7 +825,7 @@ for (const failureKind of ["setter", "getter", "reentrant-setter"] as const) {
       expect(
         await extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture")),
       ).toMatchObject({ originalNative: true, accepted: 1 });
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       const observation = await readNetwork(extension, "NETWORK_RETRY_READY");
       const entries = (
         JSON.parse(observation) as {
@@ -892,7 +893,7 @@ test("rejects same-origin iframe diagnostic messages while retaining the top doc
     await extension.page.evaluate(async (marker) => {
       await (await fetch(`/network-data?marker=${marker}-top`)).text();
     }, marker);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const observation = await readNetwork(extension, "NETWORK_IFRAME_BOUNDARY");
     expect(observation).not.toContain(`/iframe-forged-${marker}`);
     expect(observation).toContain(`${marker}-top`);
@@ -921,9 +922,9 @@ test("excludes real editable contents and owned pointer controls while retaining
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await clearNetwork(extension, "NETWORK_EDITABLE_PRIVACY_CLEAR");
-    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
     await extension.page.evaluate(() => {
       const article = document.createElement("article");
       article.setAttribute("aria-label", "Public card label");
@@ -957,7 +958,7 @@ test("excludes real editable contents and owned pointer controls while retaining
       document.body.append(publicNode);
       await (await fetch(`/network-data?marker=${marker}`)).text();
     }, marker);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const observation = await readNetwork(extension, "NETWORK_EDITABLE_PRIVACY");
     expect(observation).not.toContain("fixture-private-");
     expect(observation).toContain("Public card label");

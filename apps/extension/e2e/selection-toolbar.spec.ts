@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -20,7 +21,7 @@ test.beforeEach(async ({ extension, providerServer }) => {
   if (extension.page.url() !== pageUrl) {
     await extension.page.goto(pageUrl, { waitUntil: "domcontentloaded" });
   }
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await check();
 });
 

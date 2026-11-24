@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
@@ -80,7 +81,7 @@ for (const { width, dark } of [
         : { content: "已收到普通消息" };
     await extension.configureProvider(providerServer.primaryUrl);
     const page = extension.page;
-    const close = page.getByRole("button", { name: "关闭 Web Assist" });
+    const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
     if (await close.isVisible()) await close.click();
     await isolateSidepanelEditorPort(page);
     const panel = await extension.openExtensionPage("sidepanel.html");
@@ -288,7 +289,7 @@ test("R6 compression persists summary metadata, shows progress/success and warns
     return { content: `页面分析完成。${"已核对表单字段及校验流程。".repeat(180)}` };
   };
   await extension.configureProvider(providerServer.primaryUrl);
-  const close = extension.page.getByRole("button", { name: "关闭 Web Assist" });
+  const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
   if (await close.isVisible()) await close.click();
   await isolateSidepanelEditorPort(extension.page);
   const panel = await extension.openExtensionPage("sidepanel.html");

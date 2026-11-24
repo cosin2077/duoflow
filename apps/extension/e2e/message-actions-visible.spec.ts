@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -11,7 +12,7 @@ test("message actions stay visible in page and side panel without hover", async 
   try {
     const page = extension.page;
     await page.setViewportSize({ width: 400, height: 700 });
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const pageShell = page.locator(".wa-page-panel .wa-chat-shell");
     await pageShell.getByRole("combobox", { name: "给 Agent 的指令" }).fill("检查消息操作");
     await pageShell.getByRole("button", { name: "发送指令" }).click();

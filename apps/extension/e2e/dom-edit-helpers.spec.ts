@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -58,7 +59,7 @@ test("inserts sanitized HTML only after approval and cleans it up when its run s
 
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("DOM_EDIT_SANITIZE");

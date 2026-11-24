@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("restores saved agent numeric fields after loading settings", async ({ extension }) => {
@@ -37,9 +38,9 @@ test("opens Options directly from Page Chat at desktop and narrow sizes", async 
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     if (width === 1280) {
-      await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
+      await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}`, exact: true }).click();
     } else {
-      await expect(page.getByRole("dialog", { name: "Web Assist 面板" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` })).toBeVisible();
     }
     for (const entry of ["onboarding", "settings"]) {
       const opened = extension.context.waitForEvent("page");
@@ -105,8 +106,8 @@ test("keeps the composer inside the page panel at desktop and narrow sizes", asy
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const panel = extension.page.getByRole("region", { name: "Web Assist 对话" });
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
+  const panel = extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` });
   const editor = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   for (const width of [1280, 360]) {
     await extension.page.setViewportSize({ width, height: 800 });

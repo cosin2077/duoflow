@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
@@ -22,8 +23,8 @@ for (const running of [false, true]) {
     );
     await extension.page.goto("https://github.com/cosin2077/web-assist/pull/42");
     await extension.page.bringToFront();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
-    const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
+    const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
     if (await close.isVisible()) await close.click();
     const tabId = await (await extension.worker()).evaluate(
       async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,

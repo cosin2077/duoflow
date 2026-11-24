@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("uses two Escape steps, keeps the confirmation on top when opted in, and persists don't-remind across reload", async ({
@@ -12,7 +13,7 @@ test("uses two Escape steps, keeps the confirmation on top when opted in, and pe
   await extension.rpc("settings.agent.save", {
     settings: { ...currentSettings.agent, skipSettingsCloseConfirmation: false },
   });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const opened = extension.context.waitForEvent("page");
   // Default 1280 viewport: the settings entry is a header button.
   await extension.page.getByRole("button", { name: "打开设置", exact: true }).click();
@@ -66,14 +67,14 @@ test("starts new long tables expanded and persists an explicit collapse across r
         }
       : undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("LONG_TABLE_STATE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
     await expect.poll(async () => (await extension.runStatuses()).includes("completed")).toBe(true);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const toggle = extension.page.locator(".wa-message-content-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const message = toggle.locator("..");
@@ -88,7 +89,7 @@ test("starts new long tables expanded and persists an explicit collapse across r
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await extension.page.reload();
     // Reload restores the open panel from sessionStorage; the launcher is absent.
-    const restored = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
+    const restored = extension.page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
     await expect(restored).toBeVisible();
     await expect(message).toHaveClass(/is-collapsed/);
     await toggle.click();

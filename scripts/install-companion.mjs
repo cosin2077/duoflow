@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -18,7 +19,26 @@ const BROWSER_DIRECTORIES = {
 export function resolveCompanionPaths(userHome = homedir(), browser = "chrome") {
   const browserDirectory = BROWSER_DIRECTORIES[browser];
   if (!browserDirectory) throw new Error("Unsupported Companion browser target");
-  const hostDirectory = join(userHome, "Library", "Application Support", "Web Assist", "companion");
+  const defaultHostDirectory = join(
+    userHome,
+    "Library",
+    "Application Support",
+    "DuoFlow",
+    "companion",
+  );
+  const legacyHostDirectory = join(
+    userHome,
+    "Library",
+    "Application Support",
+    "Web Assist",
+    "companion",
+  );
+  // Reuse an existing legacy Web Assist companion directory when upgrading in place
+  // so existing installations do not end up split across two directories.
+  const hostDirectory =
+    !existsSync(defaultHostDirectory) && existsSync(legacyHostDirectory)
+      ? legacyHostDirectory
+      : defaultHostDirectory;
   const manifestDirectory = join(
     userHome,
     "Library",
@@ -105,7 +125,7 @@ await import("./host.mjs");
   await chmod(paths.executable, 0o700);
   await atomicJson(paths.manifest, {
     name: HOST_NAME,
-    description: "Web Assist Native Companion",
+    description: "DuoFlow Native Companion",
     path: paths.executable,
     type: "stdio",
     allowed_origins: [`chrome-extension://${extensionId}/`],

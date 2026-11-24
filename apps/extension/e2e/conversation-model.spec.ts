@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -17,7 +18,7 @@ test("sets and clears the persisted conversation model without sending slash com
       .map((row) => row.body as { model?: string; messages?: Array<{ content?: unknown }> })
       .find((body) => body.messages?.some((message) => message.content === prompt));
   try {
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await check();
     const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
     const submit = async (text: string) => {
@@ -35,7 +36,7 @@ test("sets and clears the persisted conversation model without sending slash com
     await expect(page.getByText("done MODEL_NEXT", { exact: true })).toBeVisible();
     expect(requestFor("MODEL_NEXT")?.model).toBe("next-model");
     await page.reload();
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await submit("/model");
     await expect(page.getByText(/当前会话模型：next-model/u)).toBeVisible();
     await expect(input).toHaveValue("");

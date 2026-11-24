@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -31,7 +32,7 @@ function harness() {
       onTools={onTools}
     />,
   );
-  const button = screen.getByRole("button", { name: "打开 Web Assist" });
+  const button = screen.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   return { ...view, onPositionChange, onToggle, onTools, button };
 }
 

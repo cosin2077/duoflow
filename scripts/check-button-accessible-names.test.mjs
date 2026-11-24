@@ -53,8 +53,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // Shared settings help trigger replaces layout-expanding explanations (+1).
     // 0.90.0 removes the entire Apps runtime (AppsView + connect/Drive UI) (-10); 366 now.
     // 0.90.11–0.90.21 adds the floating skill recording bar actions and recent UI controls (+3); 369 now.
-    369,
-    "Expected exactly 369 buttons across src and entrypoints",
+    // 0.91–0.95 adds Welcome showcase, Quick Start presets, settings search, and teaching controls (+33); 402 now.
+    402,
+    "Expected exactly 402 buttons across src and entrypoints",
   );
 });
 

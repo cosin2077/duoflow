@@ -31,7 +31,7 @@ test("installs a user-level host manifest, executable, and confined configuratio
 
   assert.deepEqual(manifest, {
     name: "com.web_assist.companion",
-    description: "Web Assist Native Companion",
+    description: "DuoFlow Native Companion",
     path: paths.executable,
     type: "stdio",
     allowed_origins: [`chrome-extension://${extensionId}/`],

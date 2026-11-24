@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { createHash } from "node:crypto";
 
 import { expect, test } from "./fixtures/extension";
@@ -6,7 +7,7 @@ import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtur
 import { selectOption } from "./fixtures/select-option";
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   const bounds = await page.locator(selector).boundingBox();
   if (!bounds) throw new Error(`Selection target is missing: ${selector}`);
   const y = bounds.y + bounds.height / 2;
@@ -35,7 +36,7 @@ async function holdSelectText(
 }
 
 async function openAgent(page: import("@playwright/test").Page): Promise<void> {
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 }
 
 test("preserves paragraph structure and layout when highlighting and restoring a partial selection", async ({
@@ -50,7 +51,7 @@ test("preserves paragraph structure and layout when highlighting and restoring a
     }),
   );
   await page.goto(`${providerServer.primaryUrl}/highlight-structure`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   const measure = () =>
     page.locator("article").evaluate((article) => ({
       text: article.textContent,
@@ -93,7 +94,7 @@ test.beforeEach(async ({ extension, providerServer }) => {
   if (extension.page.url() !== pageUrl) {
     await extension.page.goto(pageUrl, { waitUntil: "domcontentloaded" });
   }
-  const openButton = extension.page.getByRole("button", { name: "打开 Web Assist" });
+  const openButton = extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   if (!(await openButton.isVisible())) {
     await extension.page.reload({ waitUntil: "domcontentloaded" });
   }
@@ -146,7 +147,7 @@ test("stores cross-block selection annotations as a recoverable group", async ({
     }),
   );
   await page.goto(`${providerServer.primaryUrl}/multi-block-selection`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   const points = await page.evaluate(() => {
     const first = document.querySelector("#first")?.firstChild;
     const second = document.querySelector("#second")?.firstChild;
@@ -387,7 +388,7 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   await library.screenshot({ path: testInfo.outputPath("clip-library-narrow-resized.png") });
 
   await extension.page.getByRole("button", { name: "关闭工作台" }).click();
-  await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "更多对话操作" }).click();
   await extension.page.getByRole("menuitem", { name: "历史会话" }).click();
@@ -451,7 +452,7 @@ test("translates a selection inline, restores its marker, and promotes the resul
   expect(resized?.height).toBeGreaterThan(moved.height);
   await extension.page.getByRole("button", { name: "打开主会话" }).click();
 
-  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   await expect(
     extension.page
       .getByTestId("message-scroll-boundary")
@@ -474,7 +475,7 @@ test("cancels a hold-to-explain request and keeps the page marker retryable", as
 }, testInfo) => {
   expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await extension.page.goto(`${providerServer.primaryUrl}/reading-aid-cancel`);
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await holdSelectText(extension.page, "h1");
 
   const card = extension.page.getByRole("dialog", { name: "解释" });

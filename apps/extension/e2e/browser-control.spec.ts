@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("lists ordinary and protected tabs through the native browser control tool", async ({
@@ -10,7 +11,7 @@ test("lists ordinary and protected tabs through the native browser control tool"
   await protectedPage.goto("chrome://extensions/");
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("BROWSER_TAB_LIST");
@@ -56,7 +57,7 @@ test("activates a target tab and focuses its other Chrome window", async ({
         ),
       )
       .toBe(false);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill(`BROWSER_TAB_ACTIVATE:${windows.targetTabId}`);

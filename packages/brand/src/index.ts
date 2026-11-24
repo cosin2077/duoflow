@@ -11,8 +11,7 @@
  * - Dexie database name and `chrome.storage` keys (`web-assist:shared-store`, `web-assist.*`)
  * - runtime message channels (`web-assist.shell.ask-ui`, `web-assist.settings.changed`, ...)
  * - the `--wa-*` CSS custom properties, `wa-*` class names and `wa_*` storage prefixes
- * - workspace package names (`@web-assist/*`) and the extension's unpacked directory name
- *   (no manifest `key`, so the unpacked extension ID is derived from that path)
+ * - workspace package names (`@web-assist/*`)
  *
  * The five static entrypoint `<title>` elements and `apps/website/src/legal/terms.html` are
  * plain HTML read outside the bundler; they are the remaining manual spots on a rename.
@@ -26,7 +25,7 @@ export const PRODUCT_NAME_SHORT: string = PRODUCT_NAME;
 export const PRODUCT_DESCRIPTION = "Human + AI browser workflow duo. Native Chrome MV3 agent.";
 
 /**
- * The product name with an optional Chinese suffix: `product(" 设置")` → "Web Assist 设置".
+ * The product name with an optional Chinese suffix: `product(" 设置")` → "DuoFlow 设置".
  * Used for labels, titles and aria names that combine the brand with a surface name.
  */
 export function product(suffix = ""): string {
@@ -34,7 +33,7 @@ export function product(suffix = ""): string {
 }
 
 /**
- * "打开 Web Assist", plus an optional trailing detail: `openProduct("，就绪")`.
+ * "打开 DuoFlow", plus an optional trailing detail: `openProduct("，就绪")`.
  * This phrasing repeats across context menus, the launcher and their tests.
  */
 export function openProduct(detail = ""): string {

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
@@ -18,7 +19,7 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
   }) => {
     const marker = `passive-${field}-${crypto.randomUUID()}`;
     await extension.configureProvider(providerServer.primaryUrl);
-    await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+    await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
     const result = await extension.page.evaluate(
       async ({ field, marker }) => {
         const iframe = document.createElement("iframe");
@@ -99,7 +100,7 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
         : { name: "network_log", args: { limit: 100 } };
     };
     try {
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(marker);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect(
@@ -171,7 +172,7 @@ test("preserves real XHR header coercion and host extra arguments", async ({
   providerServer,
 }) => {
   const marker = `passive-xhr-${crypto.randomUUID()}`;
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const result = await extension.page.evaluate(async (marker) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/network-passive?marker=${marker}`);
@@ -215,7 +216,7 @@ test("preserves real XHR.open object conversion and request state", async ({
   providerServer,
 }) => {
   const marker = `passive-open-${crypto.randomUUID()}`;
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const actual = await extension.page.evaluate(async (marker) => {
     const xhr = new XMLHttpRequest();
     let conversions = 0;
@@ -255,7 +256,7 @@ test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker resta
 }) => {
   const marker = `native-product-${crypto.randomUUID()}`;
   await extension.configureProvider(providerServer.primaryUrl);
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const actual = await extension.page.evaluate(async (marker) => {
     const controller = new AbortController();
     let reflection = 0;
@@ -329,7 +330,7 @@ test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker resta
     };
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const first = await send(marker);
     const requests = first.nativeHttp?.entries.filter((row) => row.url.includes(marker)) ?? [];
     expect(first.nativeHttp).toMatchObject({ source: "chrome.webRequest", api: "unknown" });

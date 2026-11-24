@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
@@ -24,7 +25,7 @@ test("registers the toolbar action and opens the Side Panel on the conversation 
       sidepanel.getByRole("button", { name: "会话标题：打开历史与重命名" }),
     ).toBeVisible();
     await expect(sidepanel.getByRole("button", { name: "更多对话操作" })).toBeVisible();
-    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
   } finally {
     await sidepanel.close();
@@ -45,7 +46,7 @@ test("returns from Side Panel settings to the conversation and keeps tasks reach
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
     await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
     await sidepanel.getByRole("button", { name: "返回对话" }).click();
-    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   } finally {
     await sidepanel.close();
   }
@@ -58,7 +59,7 @@ test("injects one persistent page shell and registers the cross-origin frame exe
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByRole("heading", { name: "新对话" })).toBeVisible();
 
   await extension.page.reload();
@@ -105,7 +106,7 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("保留这段未发送的草稿");
 
@@ -116,7 +117,7 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
   });
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
-  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   await expect(composer).toHaveValue("保留这段未发送的草稿");
 });
 
@@ -125,22 +126,22 @@ test("reattaches the live page Agent when the host page removes its shadow host"
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("主面板重挂后仍需保留的草稿");
 
   await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
-  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   await expect(composer).toHaveValue("主面板重挂后仍需保留的草稿");
 });
 
 test("keeps the injected agent within a narrow viewport", async ({ extension }, testInfo) => {
   await extension.page.setViewportSize({ width: 360, height: 800 });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
-  const panel = extension.page.getByRole("region", { name: "Web Assist 对话" });
+  const panel = extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` });
   await expect(panel).toBeVisible();
   await expect
     .poll(async () => {
@@ -191,11 +192,11 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
   extension,
 }, testInfo) => {
   await extension.page.setViewportSize({ width: 1280, height: 900 });
-  const launcher = extension.page.getByRole("button", { name: "打开 Web Assist" });
+  const launcher = extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   const launcherBounds = await launcher.boundingBox();
   expect(launcherBounds?.width).toBe(64);
   expect(launcherBounds?.height).toBe(64);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = extension.page.locator(".wa-page-panel");
   await expect
     .poll(async () => {
@@ -253,7 +254,7 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MARKDOWN_IMAGES");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
@@ -314,7 +315,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByRole("heading", { name: "新对话" })).toBeVisible();
   await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
 
@@ -413,9 +414,9 @@ test("centers the starter-template dialog over the full page viewport", async ({
   await expect(dialog).toHaveCount(0);
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
   await extension.page.reload();
-  const pageChat = extension.page.getByRole("dialog", { name: "Web Assist 面板" });
+  const pageChat = extension.page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
   if (!(await pageChat.isVisible()))
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
   await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
   const cancelDialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });
@@ -441,7 +442,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
 });
 
 test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("button", { name: "工作台" }).click();
   const dialog = extension.page.getByRole("dialog", { name: "工作台" });
   await expect(dialog).toBeVisible();
@@ -475,7 +476,7 @@ test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extens
 
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {
   const options = await extension.openExtensionPage("options.html");
-  await expect(options.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+  await expect(options.getByRole("heading", { name: PRODUCT_NAME })).toBeVisible();
   await options
     .getByRole("navigation", { name: "设置分类" })
     .getByRole("button", { name: "服务与备份", exact: true })
@@ -491,7 +492,7 @@ test("renders real settings and exports a redacted diagnostic download", async (
   await expect(nativeServices.getByRole("heading", { name: "数据与备份" })).toBeVisible();
   await nativeServices.getByRole("button", { name: "导出脱敏诊断" }).click();
 
-  expect((await download).suggestedFilename()).toBe("web-assist-diagnostics.json");
+  expect((await download).suggestedFilename()).toBe("duoflow-diagnostics.json");
 });
 
 for (const viewport of [
@@ -502,7 +503,7 @@ for (const viewport of [
     extension,
   }) => {
     await extension.page.setViewportSize(viewport);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const panel = extension.page.locator(".wa-page-panel");
     await panel.evaluate(async (element) => {
       await Promise.all(
@@ -535,8 +536,8 @@ for (const viewport of [
     await extension.page.getByRole("button", { name: "恢复原始尺寸" }).click();
     await expect.poll(() => panel.boundingBox()).toEqual(initial);
     await expect(maximize).toHaveAttribute("aria-pressed", "false");
-    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await expect.poll(() => panel.boundingBox()).toEqual(initial);
   });
 }

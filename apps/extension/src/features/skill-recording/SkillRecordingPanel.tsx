@@ -91,7 +91,7 @@ function StepRow({
             <button
               type="button"
               className="wa-teach-mini-btn"
-              aria-label={t("common.done")}
+              aria-label={t("common.confirm")}
               onClick={commitNote}
             >
               <Check size={12} aria-hidden="true" />

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test.afterEach(({ providerServer }) => {
@@ -15,7 +16,7 @@ for (const mode of ["full", "mini"] as const) {
       prompt === "PARTIAL_STOP" ? { hold: true, progress: "已生成的部分内容" } : undefined;
 
     await extension.configureProvider(providerServer.primaryUrl);
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     if (mode === "mini") {
       await page.getByRole("button", { name: "最小化为迷你条" }).click();
       await expect(page.getByRole("button", { name: "拖动迷你助手" })).toBeVisible();
@@ -65,7 +66,7 @@ test("stops while the provider has not produced an answer", async ({
   providerServer.agentResponder = ({ prompt }) =>
     prompt === "STOP_BEFORE_CONTENT" ? { hold: true } : undefined;
   await extension.configureProvider(providerServer.primaryUrl);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("STOP_BEFORE_CONTENT");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requests.get("STOP_BEFORE_CONTENT")).toBe(1);
@@ -87,7 +88,7 @@ test("stops while waiting for a page action approval", async ({
   const page = extension.page;
   await extension.configureProvider(providerServer.primaryUrl);
   await page.goto(`${providerServer.primaryUrl}/trusted-input`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_KEY");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();

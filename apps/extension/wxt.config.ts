@@ -14,6 +14,10 @@ export default defineConfig({
     },
   },
   manifest: {
+    // Pinned 2048-bit RSA public key (SPKI DER base64) so unpacked installations
+    // keep a stable extension ID (jckbjahfnkccjblakbdfcpbbdllbdoga) across directories
+    // and upgrades, preserving chrome.storage and IndexedDB data.
+    key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRoJEaW72sftnKsD2h4e8ruu1j3zTADlU4iI/JSFdjHKWYwDPznOtaeksPnZ8cJE+Z2+0+kssFxl5oQ6iOePlJqWDdnrkb9DaXJho9boya1Pf5f7eYeyyyVVbndtPeRxBOL/CvmMNofH8dMa2qkocFerkS5JCY/b36ieKfPaSKDlW7F7K3gIoMndQ00L0Gll/fmMI1oXewtxlOXPdI5IarSF7W1PL+g82ocrR/TH5C1HyOXJx3UB+/BVw8uBJFQiXC7JWhEC8oSaBufybGXAl9+bw+iUrmXSKedy4SJiilLjtn9r3/7CXB0JhcneMzJ2gf5x0c6EFHdKexBobYaoUwIDAQAB",
     default_locale: "en",
     name: PRODUCT_NAME,
     short_name: PRODUCT_NAME_SHORT,
@@ -53,7 +57,7 @@ export default defineConfig({
     // extension, so it must stay the only exposed resource.
     web_accessible_resources: [
       {
-        resources: ["icons/web-assist-logo.png"],
+        resources: ["icons/duoflow-logo.png"],
         matches: ["http://*/*", "https://*/*"],
       },
     ],

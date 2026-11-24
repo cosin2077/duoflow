@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { startMagnetServer } from "./fixtures/magnet-server";
 
@@ -21,7 +22,7 @@ test("uses the live extension and real Server for successful indexes, failures a
   try {
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.configureServer(server.url, "synthetic-magnet-token");
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     for (const [position, keyword] of [
       "Fixture",
       "HTTP_502",

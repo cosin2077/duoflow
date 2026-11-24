@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -104,7 +105,7 @@ test("keeps the Agent run across an indexed link click to a replacement document
     return { content: "链接导航后 Agent 已继续" };
   };
 
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CLICK_LINK_NAVIGATION");
@@ -113,7 +114,7 @@ test("keeps the Agent run across an indexed link click to a replacement document
   await expect(extension.page).toHaveURL(destination);
   await check();
   await expect(extension.page.getByRole("heading", { name: "跨域导航后的页面" })).toBeVisible();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByText("链接导航后 Agent 已继续")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   expect(planningErrors).toEqual([]);

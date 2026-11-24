@@ -108,7 +108,7 @@ export function WelcomeApp() {
     <main className="wa-welcome">
       <header className="wa-welcome-hero">
         <img
-          src={chrome.runtime.getURL("icons/web-assist-logo.png")}
+          src={chrome.runtime.getURL("icons/duoflow-logo.png")}
           alt=""
           width={72}
           height={72}
