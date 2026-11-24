@@ -3,8 +3,20 @@ import type { Locale } from "./html.ts";
 import { arrow, check, escapeHtml, icon, logo } from "./html.ts";
 
 const shieldIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v6c0 5 3.4 8.7 7 9.9 3.6-1.2 7-4.9 7-9.9V6z"/></svg>`;
-const historyIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>`;
 const plusIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>`;
+const menuLinesIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
+const chevronDownSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>`;
+const paperclipSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
+const linkSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2m6 0h2a5 5 0 1 1 0 10h-2M8 12h8"/></svg>`;
+const teachDotSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>`;
+const globeSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
+const sparklesSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>`;
+const boxSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>`;
+const copyMiniSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const editMiniSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
+const retryMiniSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>`;
+const playMiniSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+const forkMiniSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9m6 4v2"/></svg>`;
 const xLogoSvg = `<svg class="x-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`;
 const xVerifiedSvg = `<svg class="x-verified" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#1d9bf0" stroke="none" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"/></svg>`;
 const xSearchSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
@@ -23,13 +35,17 @@ function renderXMetrics(replies: string, reposts: string, likes: string, views: 
 function renderTrace(
   steps: readonly { tool: string; label: string; ms: string; stepKey?: string }[],
   summary: string,
+  reasoning?: string,
 ): string {
-  return `<div class="demo-trace" data-demo-trace aria-label="${escapeHtml(summary)}"><div class="demo-trace-head"><span class="demo-trace-dot" aria-hidden="true"></span><strong data-trace-summary>${escapeHtml(summary)}</strong></div><ul class="demo-trace-list">${steps
+  const reasoningRow = reasoning
+    ? `<div class="demo-trace-reasoning"><span class="demo-trace-r-icon" aria-hidden="true">${sparklesSvg}</span><span class="demo-trace-r-text">${escapeHtml(reasoning)}</span></div>`
+    : "";
+  return `<div class="demo-trace" data-demo-trace aria-label="${escapeHtml(summary)}"><button type="button" class="demo-trace-head" data-trace-toggle aria-expanded="true"><span class="demo-trace-head-icon" aria-hidden="true"><span class="demo-trace-check">${check}</span><span class="demo-trace-spin"></span></span><strong data-trace-summary>${escapeHtml(summary)}</strong><span class="demo-trace-chev" aria-hidden="true">${chevronDownSvg}</span></button><div class="demo-trace-body" data-trace-body>${reasoningRow}<ul class="demo-trace-list">${steps
     .map(
       (step, idx) =>
-        `<li data-trace-step="${step.stepKey ?? idx}" data-step-state="done"><span class="demo-trace-icon" aria-hidden="true"><span class="demo-trace-check">${check}</span><span class="demo-trace-spin"></span></span><code>${escapeHtml(step.tool)}</code><span data-step-label>${escapeHtml(step.label)}</span><time data-step-time>${escapeHtml(step.ms)}</time></li>`,
+        `<li data-trace-step="${step.stepKey ?? idx}" data-step-state="done"><span class="demo-trace-icon" aria-hidden="true"><span class="demo-trace-box">${boxSvg}</span><span class="demo-trace-spin"></span></span><code>${escapeHtml(step.tool)}</code><span data-step-label>${escapeHtml(step.label)}</span><time data-step-time>${escapeHtml(step.ms)}</time></li>`,
     )
-    .join("")}</ul></div>`;
+    .join("")}</ul></div></div>`;
 }
 
 function renderGhostCursor(label: string): string {
@@ -278,7 +294,7 @@ export function productDemo(locale: Locale): string {
           </aside>
         </div>
       </div>`,
-      answer: `<div class="demo-reasoning" data-demo-reasoning><span class="demo-reasoning-tag">${t("推理规划", "Reasoning")}</span><p>${t("① 在 X.com 右侧搜索框输入 @elonmusk 并进入主页 → ② 持续滚动时间线按 ID 去重采集 100 条 → ③ 聚类互动热点并导出 CSV。", "1) Search @elonmusk & open profile → 2) Auto-scroll & deduplicate 100 posts → 3) Cluster themes & export CSV.")}</p></div>${renderTrace(
+      answer: `${renderTrace(
         [
           {
             stepKey: "search",
@@ -300,6 +316,10 @@ export function productDemo(locale: Locale): string {
           },
         ],
         t("已执行 3 步 · 38s", "3 steps · 38s"),
+        t(
+          "在 X.com 右侧搜索框输入 @elonmusk 并进入主页 → 持续滚动按 ID 去重采集 100 条 → 聚类热点并导出 CSV。",
+          "Search @elonmusk & open profile → Auto-scroll & deduplicate 100 posts → Cluster themes & export CSV.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题：Starship & 火星（34%）、xAI / Grok（29%）、Tesla FSD & Optimus（26%）。", "Top themes: Starship & Mars (34%), xAI / Grok (29%), Tesla FSD & Optimus (26%).")}</li><li>${t("最高互动帖：Starship Flight 8 回收确认（418K 赞 · 38.2M 浏览）。", "Top post: Starship Flight 8 booster catch (418K likes · 38.2M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的示例 CSV（UTF-8 BOM，Excel 直接打开）。", "Click below to download the structured sample CSV (UTF-8 BOM).")}</p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button></div>`,
     },
     {
@@ -609,11 +629,57 @@ export function productDemo(locale: Locale): string {
       <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address" data-demo-address>${icon("lock")}<span data-demo-address-text>${s.address}</span></span><div class="demo-bar-controls"><button type="button" class="demo-bar-btn" data-demo-skip>${t("直达结果", "Skip")}</button><button type="button" class="demo-bar-btn" data-demo-replay aria-label="${t("重播演示", "Replay demo")}">${replaySvg}<span>${t("重播", "Replay")}</span></button></div></div>
       <div class="demo-browser-body"><div class="demo-page">${s.page}<button type="button" class="demo-page-fab" data-demo-open aria-label="${t("重新打开示例对话", "Reopen example conversation")}" aria-controls="demo-chat-${s.key}" hidden>${logo}</button></div>
       <section class="demo-chat" id="demo-chat-${s.key}" aria-label="${t(`${PRODUCT_NAME} 对话示例`, `${PRODUCT_NAME} example conversation`)}">
-        <header class="demo-chat-header">${logo}<div class="demo-chat-title"><strong>${s.title}</strong></div><div class="demo-chat-chrome" aria-hidden="true"><span class="demo-chrome-icon has-unread" data-bg-tip="${t("后台会话已完成：竞品定价调研 ✓", "Background run done: Competitor audit ✓")}">${historyIcon}<i class="demo-unread-dot"></i></span><span class="demo-chrome-icon">${plusIcon}</span></div><button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
-        <div class="demo-page-context" aria-hidden="true"><span class="demo-target-chip" data-target-chip><i class="demo-target-dot" data-target-dot></i><span data-target-chip-text>${s.tabBadge}</span></span><span class="demo-model-pill">Claude Sonnet 4 · BYOK</span></div>
-        <div class="demo-activity-bar" data-activity-bar data-phase="idle" hidden aria-hidden="true"><span class="demo-act-dot"></span><strong data-act-phase>${s.activityPhase}</strong><span data-act-detail>${s.activityDetail}</span><time data-act-time>${s.activityTime}</time></div>
-        <div class="demo-messages" data-demo-messages><div class="demo-user-message" data-demo-user hidden>${s.prompt}</div><div class="demo-assistant-message" tabindex="-1" data-demo-result hidden><div class="demo-speaker">${logo}<strong>${PRODUCT_NAME}</strong><span class="demo-model-tag">MV3 Agent</span></div>${s.answer}</div><div class="demo-empty" data-demo-empty><div class="demo-empty-mark">${logo}<strong>${PRODUCT_NAME}</strong></div><p>${t("正在输入指令并启动 Agent 演练…", "Typing prompt and starting live Agent run…")}</p></div></div>
-        <div class="demo-composer-area"><p class="demo-run-status sr-only" data-demo-status role="status"></p><form class="demo-composer" data-demo-form data-prompt-text="${escapeHtml(s.prompt)}"><p class="demo-preset" id="demo-prompt-${s.key}" data-composer-input data-placeholder="${t(`给 ${PRODUCT_NAME} 发消息…`, `Message ${PRODUCT_NAME}…`)}">${t(`给 ${PRODUCT_NAME} 发消息…`, `Message ${PRODUCT_NAME}…`)}</p><div class="demo-composer-tools"><span class="demo-permission">${icon("lock")}${s.permission}</span><button type="submit" class="demo-send-circle" data-demo-send aria-label="${t("发送或重播", "Send or replay")}">${sendUpSvg}</button></div></form></div>
+        <header class="demo-chat-header">
+          <div class="demo-chat-title"><strong>${s.title}</strong><span class="demo-title-chev" aria-hidden="true">${chevronDownSvg}</span></div>
+          <div class="demo-chat-chrome">
+            <span class="demo-run-state" data-run-state="ready" aria-hidden="true"><i class="demo-run-dot"></i><span data-run-state-text>${t("就绪", "Ready")}</span></span>
+            <span class="demo-chrome-icon" aria-hidden="true">${plusIcon}</span>
+            <span class="demo-chrome-icon has-unread" aria-hidden="true" data-bg-tip="${t("后台会话已完成：竞品定价调研 ✓", "Background run done: Competitor audit ✓")}">${menuLinesIcon}<i class="demo-unread-dot"></i></span>
+            <button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+          </div>
+        </header>
+        <div class="demo-messages" data-demo-messages>
+          <div class="demo-user-wrap" data-demo-user hidden>
+            <div class="demo-user-message">${s.prompt}</div>
+            <div class="demo-msg-actions is-user" aria-hidden="true"><span>${editMiniSvg}</span><span>${copyMiniSvg}</span><span>${retryMiniSvg}</span></div>
+          </div>
+          <div class="demo-assistant-message" tabindex="-1" data-demo-result hidden>
+            <div class="demo-agent-label" aria-hidden="true"><i class="demo-agent-dot"></i><span>Agent</span></div>
+            ${s.answer}
+            <div class="demo-msg-actions is-assistant" data-demo-msg-actions aria-hidden="true"><span>${copyMiniSvg}</span><span>${playMiniSvg}</span><span>${retryMiniSvg}</span><span>${forkMiniSvg}</span></div>
+          </div>
+          <div class="demo-empty" data-demo-empty>
+            <strong class="demo-welcome-title">${t("我能帮什么忙？", "How can I help?")}</strong>
+            <span class="demo-welcome-sub">${t("我可以阅读当前页面并协助操作。", "I can read and interact with the current page.")}</span>
+            <div class="demo-welcome-head"><span>${t("快速开始", "Quick start")}</span><span>${t("编辑", "Edit")}</span></div>
+            <div class="demo-welcome-cards" aria-hidden="true">
+              <div><span class="demo-wc-ico">${icon("read")}</span><span><b>${t("用大白话解释", "Explain in plain terms")}</b><i>${t("把复杂概念拆解成直观说明", "Break down complex ideas simply")}</i></span></div>
+              <div><span class="demo-wc-ico">${icon("write")}</span><span><b>${t("总结当前页面", "Summarize this page")}</b><i>${t("提炼核心观点与关键结论", "Distill core points and takeaways")}</i></span></div>
+              <div><span class="demo-wc-ico">${icon("server")}</span><span><b>${t("提取关键信息", "Extract key info")}</b><i>${t("整理表格、列表或结构化数据", "Organize tables, lists, or key facts")}</i></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="demo-composer-slot">
+          <div class="demo-page-context" aria-hidden="true">
+            <span class="demo-target-chip" data-target-chip><span class="demo-target-ico" data-target-dot>${globeSvg}</span><span data-target-chip-text>${s.tabBadge}</span></span>
+            <span class="demo-activity-inline" data-activity-bar data-phase="idle" hidden><strong data-act-phase>${s.activityPhase}</strong><span data-act-detail>${s.activityDetail}</span><time data-act-time>${s.activityTime}</time></span>
+          </div>
+          <div class="demo-composer-area">
+            <p class="demo-run-status sr-only" data-demo-status role="status"></p>
+            <form class="demo-composer" data-demo-form data-prompt-text="${escapeHtml(s.prompt)}">
+              <p class="demo-preset" id="demo-prompt-${s.key}" data-composer-input data-placeholder="${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}">${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}</p>
+              <div class="demo-composer-tools">
+                <div class="demo-composer-left" aria-hidden="true">
+                  <span class="demo-tool-btn is-icon">${paperclipSvg}</span>
+                  <span class="demo-tool-btn is-icon">${linkSvg}</span>
+                  <span class="demo-tool-btn">${teachDotSvg}<span>${t("教我做", "Teach")}</span></span>
+                  <span class="demo-tool-btn">${shieldIcon}<span>${s.permission}</span>${chevronDownSvg}</span>
+                </div>
+                <button type="submit" class="demo-send-circle" data-demo-send aria-label="${t("发送或重播", "Send or replay")}">${sendUpSvg}</button>
+              </div>
+            </form>
+          </div>
+        </div>
       </section></div>
     </section>`,
       )

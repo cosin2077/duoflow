@@ -283,7 +283,12 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
   const actBar = scenario.querySelector<HTMLElement>("[data-activity-bar]");
   const actPhase = scenario.querySelector<HTMLElement>("[data-act-phase]");
   const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
+  const runState = scenario.querySelector<HTMLElement>("[data-run-state]");
+  const runStateText = scenario.querySelector<HTMLElement>("[data-run-state-text]");
+  const traceEl = scenario.querySelector<HTMLElement>("[data-demo-trace]");
+  const msgActions = scenario.querySelector<HTMLElement>("[data-demo-msg-actions]");
   const composerInput = scenario.querySelector<HTMLElement>("[data-composer-input]");
+  const sendBtn = scenario.querySelector<HTMLButtonElement>("[data-demo-send]");
   const pageBefore = scenario.querySelector<HTMLElement>("[data-demo-page-before]");
   const pageAfter = scenario.querySelector<HTMLElement>("[data-demo-page-after]");
   const approval = scenario.querySelector<HTMLElement>("[data-demo-approval]");
@@ -292,11 +297,34 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
   const hoursEl = scenario.querySelector<HTMLElement>("[data-live-hours]");
 
   if (stage) hideGhost(stage);
-  if (composerInput) composerInput.textContent = composerInput.dataset.placeholder ?? "";
+  if (composerInput) {
+    composerInput.textContent = composerInput.dataset.placeholder ?? "";
+    composerInput.classList.remove("is-typing");
+  }
+  sendBtn?.classList.remove("is-has-text", "is-pressing");
   if (empty) empty.hidden = true;
   if (user) user.hidden = false;
   if (result) result.hidden = false;
   if (finalEl) finalEl.hidden = false;
+  if (msgActions) msgActions.hidden = false;
+  if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
+  if (runState) runState.dataset.runState = scenario.dataset.demoScenario === "teach" ? "approval" : "ready";
+  if (runStateText) {
+    runStateText.textContent =
+      scenario.dataset.demoScenario === "teach"
+        ? zh
+          ? "等待确认"
+          : "Approval"
+        : zh
+          ? "就绪"
+          : "Ready";
+  }
   if (pageBefore && pageAfter) {
     pageBefore.hidden = true;
     pageAfter.hidden = false;
@@ -369,6 +397,10 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   const actDetail = scenario.querySelector<HTMLElement>("[data-act-detail]");
   const actTime = scenario.querySelector<HTMLElement>("[data-act-time]");
   const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
+  const runState = scenario.querySelector<HTMLElement>("[data-run-state]");
+  const runStateText = scenario.querySelector<HTMLElement>("[data-run-state-text]");
+  const traceEl = scenario.querySelector<HTMLElement>("[data-demo-trace]");
+  const msgActions = scenario.querySelector<HTMLElement>("[data-demo-msg-actions]");
   const traceSummary = scenario.querySelector<HTMLElement>("[data-trace-summary]");
   const traceSteps = [...scenario.querySelectorAll<HTMLElement>("[data-trace-step]")];
   const form = scenario.querySelector<HTMLFormElement>("[data-demo-form]");
@@ -380,11 +412,39 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   const outcome = scenario.querySelector<HTMLElement>("[data-demo-decision-result]");
   const pageStatus = scenario.querySelector<HTMLElement>("[data-demo-page-status]");
 
+  const setRunState = (state: "ready" | "running" | "approval") => {
+    if (runState) runState.dataset.runState = state;
+    if (runStateText) {
+      runStateText.textContent =
+        state === "running"
+          ? zh
+            ? "执行中"
+            : "Running"
+          : state === "approval"
+            ? zh
+              ? "等待确认"
+              : "Approval"
+            : zh
+              ? "就绪"
+              : "Ready";
+    }
+  };
+
   // 1) Reset EVERYTHING to a clean from-zero state!
   if (user) user.hidden = true;
   if (result) result.hidden = true;
   if (finalEl) finalEl.hidden = true;
+  if (msgActions) msgActions.hidden = true;
   if (empty) empty.hidden = false;
+  if (traceEl) {
+    traceEl.dataset.traceState = "running";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "true");
+    if (tBody) tBody.hidden = false;
+  }
+  setRunState("ready");
+  sendBtn?.classList.remove("is-has-text", "is-pressing");
   if (actBar) {
     actBar.hidden = true;
     actBar.dataset.phase = "idle";
@@ -428,7 +488,10 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   // 2) Auto-type prompt into real DuoFlow Composer (200ms → 1150ms)
   const fullPrompt = form?.dataset.promptText ?? "";
   const previewLen = Math.min(fullPrompt.length, 28);
-  if (composerInput) composerInput.textContent = "";
+  if (composerInput) {
+    composerInput.textContent = "";
+    composerInput.classList.add("is-typing");
+  }
   const chunks = 8;
   for (let i = 1; i <= chunks; i += 1) {
     schedule(scenario, 180 + i * 105, () => {
@@ -436,17 +499,22 @@ function runScenarioChoreography(scenario: HTMLElement): void {
         const end = Math.round((fullPrompt.length * i) / chunks);
         composerInput.textContent = fullPrompt.slice(0, Math.max(previewLen * (i / chunks), end));
       }
+      sendBtn?.classList.add("is-has-text");
     });
   }
   schedule(scenario, 1120, () => sendBtn?.classList.add("is-pressing"));
 
   // 3) Send user message & start Agent execution (1300ms)
   schedule(scenario, 1300, () => {
-    sendBtn?.classList.remove("is-pressing");
-    if (composerInput) composerInput.textContent = composerInput.dataset.placeholder ?? "";
+    sendBtn?.classList.remove("is-pressing", "is-has-text");
+    if (composerInput) {
+      composerInput.textContent = composerInput.dataset.placeholder ?? "";
+      composerInput.classList.remove("is-typing");
+    }
     if (empty) empty.hidden = true;
     if (user) user.hidden = false;
     if (result) result.hidden = false;
+    setRunState("running");
     if (actBar) {
       actBar.hidden = false;
       actBar.dataset.phase = "running";
@@ -579,12 +647,21 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     schedule(scenario, 37800, () => {
       setStep(stepExport, "done", "1.8s");
       targetDot?.classList.remove("is-spinning");
+      setRunState("ready");
+      if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
       if (actBar) actBar.dataset.phase = "completed";
       if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
       if (actDetail) actDetail.textContent = zh ? "已采集 100 / 100 条并导出 CSV" : "Collected 100 / 100 posts & exported CSV";
       if (actTime) actTime.textContent = "38s";
       if (traceSummary) traceSummary.textContent = zh ? "已执行 3 步 · 38s" : "3 steps · 38s";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       hideGhost(stage);
       scrollMessagesBottom(scenario);
     });
@@ -611,9 +688,11 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setStep(traceSteps[2], "running", "—");
       moveGhostTo(stage, submitBtn, true);
       targetDot?.classList.remove("is-spinning");
+      setRunState("approval");
       if (actPhase) actPhase.textContent = zh ? "等待确认" : "Awaiting approval";
       if (actDetail) actDetail.textContent = zh ? "已填好工时，等待你确认提交" : "Timesheet filled, waiting for approval";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       scrollMessagesBottom(scenario);
     });
     schedule(scenario, 6600, () => hideGhost(stage));
@@ -636,10 +715,19 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     schedule(scenario, 3800, () => {
       setStep(traceSteps[1], "done", "38ms");
       targetDot?.classList.remove("is-spinning");
+      setRunState("ready");
+      if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
       if (actBar) actBar.dataset.phase = "completed";
       if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
       if (actTime) actTime.textContent = "3s";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       scrollMessagesBottom(scenario);
     });
     schedule(scenario, 5200, () => hideGhost(stage));
@@ -672,9 +760,18 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setStep(traceSteps[0], "done", "640ms");
       setStep(traceSteps[1], "done", "24ms");
       targetDot?.classList.remove("is-spinning");
+      setRunState("ready");
+      if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
       if (actBar) actBar.dataset.phase = "completed";
       if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       hideGhost(stage);
       scrollMessagesBottom(scenario);
     });
@@ -695,10 +792,19 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setStep(traceSteps[0], "done", "210ms");
       setStep(traceSteps[1], "done", "85ms");
       targetDot?.classList.remove("is-spinning");
+      setRunState("ready");
+      if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
       if (actBar) actBar.dataset.phase = "completed";
       if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
       if (actTime) actTime.textContent = "3s";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       hideGhost(stage);
       scrollMessagesBottom(scenario);
     });
@@ -721,10 +827,19 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setStep(traceSteps[0], "done", "1.4s");
       setStep(traceSteps[1], "done", "110ms");
       targetDot?.classList.remove("is-spinning");
+      setRunState("ready");
+      if (traceEl) {
+    traceEl.dataset.traceState = "done";
+    const tBtn = traceEl.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+    const tBody = traceEl.querySelector<HTMLElement>("[data-trace-body]");
+    if (tBtn) tBtn.setAttribute("aria-expanded", "false");
+    if (tBody) tBody.hidden = true;
+  }
       if (actBar) actBar.dataset.phase = "completed";
       if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
       if (actTime) actTime.textContent = "5s";
       if (finalEl) finalEl.hidden = false;
+      if (msgActions) msgActions.hidden = false;
       hideGhost(stage);
       scrollMessagesBottom(scenario);
     });
@@ -768,6 +883,16 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
           injectedToast.hidden = true;
         });
       }
+    });
+  }
+  // Collapsible inline execution trace (matches real DuoFlow Side Panel)
+  const traceToggle = scenario.querySelector<HTMLButtonElement>("[data-trace-toggle]");
+  const traceBody = scenario.querySelector<HTMLElement>("[data-trace-body]");
+  if (traceToggle && traceBody) {
+    traceToggle.addEventListener("click", () => {
+      const open = traceToggle.getAttribute("aria-expanded") !== "true";
+      traceToggle.setAttribute("aria-expanded", String(open));
+      traceBody.hidden = !open;
     });
   }
   const chat = scenario.querySelector<HTMLElement>(".demo-chat");
