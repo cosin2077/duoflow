@@ -268,68 +268,204 @@ function hideGhost(stage: HTMLElement): void {
   stage.querySelector<HTMLElement>("[data-ai-viewfinder]")?.classList.remove("is-locked");
 }
 
+function scrollMessagesBottom(scenario: HTMLElement): void {
+  const box = scenario.querySelector<HTMLElement>("[data-demo-messages]");
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function finishScenarioImmediately(scenario: HTMLElement): void {
+  clearScenarioTimers(scenario);
+  const stage = scenario.querySelector<HTMLElement>("[data-magic-stage]");
+  const user = scenario.querySelector<HTMLElement>("[data-demo-user]");
+  const result = scenario.querySelector<HTMLElement>("[data-demo-result]");
+  const finalEl = scenario.querySelector<HTMLElement>("[data-demo-final]");
+  const empty = scenario.querySelector<HTMLElement>("[data-demo-empty]");
+  const actBar = scenario.querySelector<HTMLElement>("[data-activity-bar]");
+  const actPhase = scenario.querySelector<HTMLElement>("[data-act-phase]");
+  const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
+  const composerInput = scenario.querySelector<HTMLElement>("[data-composer-input]");
+  const pageBefore = scenario.querySelector<HTMLElement>("[data-demo-page-before]");
+  const pageAfter = scenario.querySelector<HTMLElement>("[data-demo-page-after]");
+  const approval = scenario.querySelector<HTMLElement>("[data-demo-approval]");
+  const outcome = scenario.querySelector<HTMLElement>("[data-demo-decision-result]");
+  const pageStatus = scenario.querySelector<HTMLElement>("[data-demo-page-status]");
+  const hoursEl = scenario.querySelector<HTMLElement>("[data-live-hours]");
+
+  if (stage) hideGhost(stage);
+  if (composerInput) composerInput.textContent = composerInput.dataset.placeholder ?? "";
+  if (empty) empty.hidden = true;
+  if (user) user.hidden = false;
+  if (result) result.hidden = false;
+  if (finalEl) finalEl.hidden = false;
+  if (pageBefore && pageAfter) {
+    pageBefore.hidden = true;
+    pageAfter.hidden = false;
+  }
+  if (approval && outcome && pageStatus) {
+    approval.hidden = false;
+    outcome.hidden = true;
+    pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
+    pageStatus.classList.remove("is-approved");
+  }
+  if (hoursEl) hoursEl.textContent = "40h";
+  for (const li of scenario.querySelectorAll<HTMLElement>("[data-trace-step]")) {
+    li.dataset.stepState = "done";
+  }
+  targetDot?.classList.remove("is-spinning");
+  if (actBar) {
+    actBar.hidden = false;
+    actBar.dataset.phase = "completed";
+  }
+  if (actPhase && scenario.dataset.demoScenario !== "teach") {
+    actPhase.textContent = zh ? "已完成" : "Completed";
+  }
+  if (scenario.dataset.demoScenario === "xcollect" && stage) {
+    const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
+    const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
+    const dropdown = stage.querySelector<HTMLElement>("[data-x-dropdown]");
+    const caret = stage.querySelector<HTMLElement>("[data-x-caret]");
+    const track = stage.querySelector<HTMLElement>("[data-x-track]");
+    const hud = stage.querySelector<HTMLElement>("[data-x-hud]");
+    const hudText = stage.querySelector<HTMLElement>("[data-x-hud-text]");
+    const hudPct = stage.querySelector<HTMLElement>("[data-x-hud-pct]");
+    const addrText = scenario.querySelector<HTMLElement>("[data-demo-address-text]");
+    const chipText = scenario.querySelector<HTMLElement>("[data-target-chip-text]");
+    if (dropdown) dropdown.hidden = true;
+    if (caret) caret.hidden = true;
+    if (homeView) homeView.hidden = true;
+    if (profileView) profileView.hidden = false;
+    if (addrText) addrText.textContent = "x.com / elonmusk";
+    if (chipText) chipText.textContent = "x.com/elonmusk";
+    if (track) track.style.transform = "translateY(-940px)";
+    if (hudText)
+      hudText.textContent = zh
+        ? "✓ 已采集 100 / 100 条帖子（已去重）"
+        : "✓ Collected 100 / 100 posts (deduplicated)";
+    if (hudPct) hudPct.textContent = "100%";
+    hud?.classList.add("is-done");
+    for (const p of stage.querySelectorAll<HTMLElement>("[data-x-post]"))
+      p.classList.add("is-captured");
+  }
+  scrollMessagesBottom(scenario);
+}
+
 function runScenarioChoreography(scenario: HTMLElement): void {
   clearScenarioTimers(scenario);
   const stage = scenario.querySelector<HTMLElement>("[data-magic-stage]");
-  if (!stage || reducedMotion.matches) return;
+  if (!stage) return;
+  if (reducedMotion.matches) {
+    finishScenarioImmediately(scenario);
+    return;
+  }
+
   hideGhost(stage);
   const key = scenario.dataset.demoScenario;
+  const user = scenario.querySelector<HTMLElement>("[data-demo-user]");
+  const result = scenario.querySelector<HTMLElement>("[data-demo-result]");
+  const finalEl = scenario.querySelector<HTMLElement>("[data-demo-final]");
+  const empty = scenario.querySelector<HTMLElement>("[data-demo-empty]");
+  const actBar = scenario.querySelector<HTMLElement>("[data-activity-bar]");
+  const actPhase = scenario.querySelector<HTMLElement>("[data-act-phase]");
+  const actDetail = scenario.querySelector<HTMLElement>("[data-act-detail]");
+  const actTime = scenario.querySelector<HTMLElement>("[data-act-time]");
+  const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
+  const traceSummary = scenario.querySelector<HTMLElement>("[data-trace-summary]");
+  const traceSteps = [...scenario.querySelectorAll<HTMLElement>("[data-trace-step]")];
+  const form = scenario.querySelector<HTMLFormElement>("[data-demo-form]");
+  const composerInput = scenario.querySelector<HTMLElement>("[data-composer-input]");
+  const sendBtn = scenario.querySelector<HTMLButtonElement>("[data-demo-send]");
+  const pageBefore = scenario.querySelector<HTMLElement>("[data-demo-page-before]");
+  const pageAfter = scenario.querySelector<HTMLElement>("[data-demo-page-after]");
+  const approval = scenario.querySelector<HTMLElement>("[data-demo-approval]");
+  const outcome = scenario.querySelector<HTMLElement>("[data-demo-decision-result]");
+  const pageStatus = scenario.querySelector<HTMLElement>("[data-demo-page-status]");
 
-  if (key === "teach") {
-    const hoursEl = stage.querySelector<HTMLElement>("[data-live-hours]");
-    const cells = [...stage.querySelectorAll<HTMLElement>("[data-day-cell]")];
-    const submitBtn = stage.querySelector<HTMLElement>("[data-target-submit]");
-    if (hoursEl) hoursEl.textContent = "0h";
-    cells.forEach((cell, idx) => {
-      schedule(scenario, 350 + idx * 520, () => {
-        moveGhostTo(stage, cell, true);
-        if (hoursEl) hoursEl.textContent = `${(idx + 1) * 8}h`;
-      });
+  // 1) Reset EVERYTHING to a clean from-zero state!
+  if (user) user.hidden = true;
+  if (result) result.hidden = true;
+  if (finalEl) finalEl.hidden = true;
+  if (empty) empty.hidden = false;
+  if (actBar) {
+    actBar.hidden = true;
+    actBar.dataset.phase = "idle";
+  }
+  targetDot?.classList.remove("is-spinning");
+  if (pageBefore && pageAfter) {
+    pageBefore.hidden = false;
+    pageAfter.hidden = true;
+  }
+  if (approval && outcome && pageStatus) {
+    approval.hidden = false;
+    outcome.hidden = true;
+    pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
+    pageStatus.classList.remove("is-approved");
+  }
+  for (const li of traceSteps) li.dataset.stepState = "pending";
+
+  if (key === "xcollect") {
+    const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
+    const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
+    const dropdown = stage.querySelector<HTMLElement>("[data-x-dropdown]");
+    const caret = stage.querySelector<HTMLElement>("[data-x-caret]");
+    const searchText = stage.querySelector<HTMLElement>("[data-x-search-text]");
+    const addrText = scenario.querySelector<HTMLElement>("[data-demo-address-text]");
+    const chipText = scenario.querySelector<HTMLElement>("[data-target-chip-text]");
+    const track = stage.querySelector<HTMLElement>("[data-x-track]");
+    const hud = stage.querySelector<HTMLElement>("[data-x-hud]");
+    if (homeView) homeView.hidden = false;
+    if (profileView) profileView.hidden = true;
+    if (dropdown) dropdown.hidden = true;
+    if (caret) caret.hidden = true;
+    if (searchText) searchText.textContent = zh ? "搜索" : "Search";
+    if (addrText) addrText.textContent = "x.com / home";
+    if (chipText) chipText.textContent = "x.com/home";
+    if (track) track.style.transform = "translateY(0px)";
+    hud?.classList.remove("is-done");
+    for (const p of stage.querySelectorAll<HTMLElement>("[data-x-post]"))
+      p.classList.remove("is-captured");
+  }
+
+  // 2) Auto-type prompt into real DuoFlow Composer (200ms → 1150ms)
+  const fullPrompt = form?.dataset.promptText ?? "";
+  const previewLen = Math.min(fullPrompt.length, 28);
+  if (composerInput) composerInput.textContent = "";
+  const chunks = 8;
+  for (let i = 1; i <= chunks; i += 1) {
+    schedule(scenario, 180 + i * 105, () => {
+      if (composerInput) {
+        const end = Math.round((fullPrompt.length * i) / chunks);
+        composerInput.textContent = fullPrompt.slice(0, Math.max(previewLen * (i / chunks), end));
+      }
     });
-    schedule(scenario, 350 + cells.length * 520 + 260, () => {
-      moveGhostTo(stage, submitBtn, true);
-    });
-    schedule(scenario, 5600, () => hideGhost(stage));
-  } else if (key === "overlay") {
-    const injectedBtn = stage.querySelector<HTMLElement>("[data-injected-md-copy]");
-    schedule(scenario, 450, () => moveGhostTo(stage, injectedBtn, true));
-    schedule(scenario, 3400, () => hideGhost(stage));
-  } else if (key === "extract") {
-    const pager = [...stage.querySelectorAll<HTMLElement>("[data-live-pager] span")];
-    const countEl = stage.querySelector<HTMLElement>("[data-live-row-count]");
-    const labelEl = stage.querySelector<HTMLElement>("[data-live-page-label]");
-    const counts = [3, 6, 8, 10, 12];
-    pager.forEach((dot, idx) => {
-      schedule(scenario, 300 + idx * 560, () => {
-        for (const other of pager) other.classList.toggle("is-current", other === dot);
-        moveGhostTo(stage, dot, true);
-        if (countEl) {
-          countEl.textContent = zh
-            ? `${counts[idx]} 条已去重`
-            : `${counts[idx]} deduplicated`;
-        }
-        if (labelEl) {
-          labelEl.textContent = zh
-            ? `自动翻页采集 · ${idx + 1} / 5 页`
-            : `AUTO-PAGINATING · ${idx + 1} / 5 PAGES`;
-        }
-      });
-    });
-    schedule(scenario, 4300, () => hideGhost(stage));
-  } else if (key === "compare") {
-    const tabs = [...stage.querySelectorAll<HTMLElement>("[data-mock-tab]")];
-    tabs.forEach((tab, idx) => {
-      schedule(scenario, 320 + idx * 620, () => moveGhostTo(stage, tab, true));
-    });
-    schedule(scenario, 3500, () => hideGhost(stage));
-  } else if (key === "research") {
-    const bars = [...stage.querySelectorAll<HTMLElement>(".mock-bar")];
-    bars.forEach((bar, idx) => {
-      schedule(scenario, 380 + idx * 620, () => moveGhostTo(stage, bar, true));
-    });
-    schedule(scenario, 3700, () => hideGhost(stage));
-  } else if (key === "xcollect") {
-    const resultEl = scenario.querySelector<HTMLElement>("[data-demo-result]");
+  }
+  schedule(scenario, 1120, () => sendBtn?.classList.add("is-pressing"));
+
+  // 3) Send user message & start Agent execution (1300ms)
+  schedule(scenario, 1300, () => {
+    sendBtn?.classList.remove("is-pressing");
+    if (composerInput) composerInput.textContent = composerInput.dataset.placeholder ?? "";
+    if (empty) empty.hidden = true;
+    if (user) user.hidden = false;
+    if (result) result.hidden = false;
+    if (actBar) {
+      actBar.hidden = false;
+      actBar.dataset.phase = "running";
+    }
+    targetDot?.classList.add("is-spinning");
+    if (actPhase) actPhase.textContent = zh ? "正在思考" : "Thinking";
+    if (actTime) actTime.textContent = "0s";
+    scrollMessagesBottom(scenario);
+  });
+
+  const setStep = (el: HTMLElement | undefined | null, state: "pending" | "running" | "done", time?: string) => {
+    if (!el) return;
+    el.dataset.stepState = state;
+    const tEl = el.querySelector<HTMLElement>("[data-step-time]");
+    if (tEl && time !== undefined) tEl.textContent = time;
+  };
+
+  // 4) Scenario-specific live execution + reveal [data-demo-final] ONLY when tools complete!
+  if (key === "xcollect") {
     const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
     const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
     const searchBox = stage.querySelector<HTMLElement>("[data-x-search]");
@@ -343,62 +479,20 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     const hud = stage.querySelector<HTMLElement>("[data-x-hud]");
     const addrText = scenario.querySelector<HTMLElement>("[data-demo-address-text]");
     const chipText = scenario.querySelector<HTMLElement>("[data-target-chip-text]");
-    const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
-    const actBar = scenario.querySelector<HTMLElement>("[data-activity-bar]");
-    const actPhase = scenario.querySelector<HTMLElement>("[data-act-phase]");
-    const actDetail = scenario.querySelector<HTMLElement>("[data-act-detail]");
-    const actTime = scenario.querySelector<HTMLElement>("[data-act-time]");
-    const traceSummary = scenario.querySelector<HTMLElement>("[data-trace-summary]");
-    const stepSearch = scenario.querySelector<HTMLElement>('[data-trace-step="search"]');
-    const stepScroll = scenario.querySelector<HTMLElement>('[data-trace-step="scroll"]');
-    const stepExport = scenario.querySelector<HTMLElement>('[data-trace-step="export"]');
     const navHome = stage.querySelector<HTMLElement>('[data-x-nav="home"]');
     const navProfile = stage.querySelector<HTMLElement>('[data-x-nav="profile"]');
     const posts = [...stage.querySelectorAll<HTMLElement>("[data-x-post]")];
-
-    const setStep = (el: HTMLElement | null, state: "pending" | "running" | "done", time?: string) => {
-      if (!el) return;
-      el.dataset.stepState = state;
-      const tEl = el.querySelector<HTMLElement>("[data-step-time]");
-      if (tEl && time !== undefined) tEl.textContent = time;
-    };
-
-    // Always reset cleanly to x.com/home first
-    if (homeView) homeView.hidden = false;
-    if (profileView) profileView.hidden = true;
-    if (dropdown) dropdown.hidden = true;
-    if (caret) caret.hidden = true;
-    if (searchText) searchText.textContent = zh ? "搜索" : "Search";
-    if (addrText) addrText.textContent = "x.com / home";
-    if (chipText) chipText.textContent = "x.com/home";
-    navHome?.classList.add("is-active");
-    navProfile?.classList.remove("is-active");
-    if (track) track.style.transform = "translateY(0px)";
-    hud?.classList.remove("is-done");
-    for (const p of posts) p.classList.remove("is-captured");
-
-    if (!resultEl || resultEl.hidden) return;
-
-    // Live 38-second elapsed clock for long-horizon agent realism
-    const startTs = Date.now();
-    targetDot?.classList.add("is-spinning");
-    if (actBar) actBar.dataset.phase = "running";
-    if (actPhase) actPhase.textContent = zh ? "正在规划" : "Planning";
-    if (actDetail) actDetail.textContent = zh ? "解析任务：定位 @elonmusk 并采集 100 推" : "Planning search & 100-post capture";
-    if (actTime) actTime.textContent = "0s";
-    if (traceSummary) traceSummary.textContent = zh ? "执行中 · 步骤 1 / 3" : "Running · Step 1 / 3";
-    setStep(stepSearch, "running", "…");
-    setStep(stepScroll, "pending", "—");
-    setStep(stepExport, "pending", "—");
+    const [stepSearch, stepScroll, stepExport] = traceSteps;
 
     for (let sec = 1; sec <= 38; sec += 1) {
-      schedule(scenario, sec * 1000, () => {
-        if (actTime) actTime.textContent = `${Math.min(38, Math.round((Date.now() - startTs) / 1000))}s`;
+      schedule(scenario, 1300 + sec * 1000, () => {
+        if (actTime) actTime.textContent = `${sec}s`;
       });
     }
 
-    // Stage 1 (1.2s → 6.8s): Move cursor to X Search box & type "@elonmusk" slowly
-    schedule(scenario, 1200, () => {
+    schedule(scenario, 1800, () => {
+      setStep(stepSearch, "running", "…");
+      if (traceSummary) traceSummary.textContent = zh ? "执行中 · 步骤 1 / 3" : "Running · Step 1 / 3";
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
       if (actDetail) actDetail.textContent = zh ? "search_x · 输入 @elonmusk" : "search_x · Typing @elonmusk";
       moveGhostTo(stage, searchBox, true);
@@ -407,19 +501,17 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     });
     const query = "@elonmusk";
     for (let c = 1; c <= query.length; c += 1) {
-      schedule(scenario, 1800 + c * 220, () => {
+      schedule(scenario, 2300 + c * 220, () => {
         if (searchText) searchText.textContent = query.slice(0, c);
       });
     }
-    // Stage 2 (4.4s → 7.4s): Open dropdown & lock onto @elonmusk
-    schedule(scenario, 4300, () => {
+    schedule(scenario, 4700, () => {
       if (dropdown) dropdown.hidden = false;
     });
-    schedule(scenario, 5100, () => {
+    schedule(scenario, 5500, () => {
       moveGhostTo(stage, resultItem, true);
     });
-    // Stage 3 (7.2s): Navigate to x.com/elonmusk profile & start scrolling capture
-    schedule(scenario, 7200, () => {
+    schedule(scenario, 7400, () => {
       if (dropdown) dropdown.hidden = true;
       if (caret) caret.hidden = true;
       if (homeView) homeView.hidden = true;
@@ -437,19 +529,18 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       hideGhost(stage);
     });
 
-    // Stage 4 (9.2s → 35.5s): ~26s calm, continuous scroll through 8 detailed tweets up to 100/100
     const scrollSteps = [
-      { y: -110, count: 14, postIdx: 0 },
-      { y: -250, count: 28, postIdx: 1 },
-      { y: -410, count: 43, postIdx: 2 },
-      { y: -540, count: 58, postIdx: 3 },
-      { y: -670, count: 72, postIdx: 4 },
-      { y: -800, count: 86, postIdx: 5 },
-      { y: -930, count: 94, postIdx: 6 },
-      { y: -1040, count: 100, postIdx: 7 },
+      { y: -90, count: 14, postIdx: 0 },
+      { y: -220, count: 28, postIdx: 1 },
+      { y: -360, count: 43, postIdx: 2 },
+      { y: -490, count: 58, postIdx: 3 },
+      { y: -620, count: 72, postIdx: 4 },
+      { y: -740, count: 86, postIdx: 5 },
+      { y: -850, count: 94, postIdx: 6 },
+      { y: -940, count: 100, postIdx: 7 },
     ];
     scrollSteps.forEach((step, idx) => {
-      schedule(scenario, 9200 + idx * 3400, () => {
+      schedule(scenario, 9400 + idx * 3300, () => {
         if (track) track.style.transform = `translateY(${step.y}px)`;
         const targetPost = posts[step.postIdx];
         if (targetPost) {
@@ -485,8 +576,7 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       });
     });
 
-    // Stage 5 (37.5s): Finalize export & mark completed
-    schedule(scenario, 37500, () => {
+    schedule(scenario, 37800, () => {
       setStep(stepExport, "done", "1.8s");
       targetDot?.classList.remove("is-spinning");
       if (actBar) actBar.dataset.phase = "completed";
@@ -494,7 +584,149 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       if (actDetail) actDetail.textContent = zh ? "已采集 100 / 100 条并导出 CSV" : "Collected 100 / 100 posts & exported CSV";
       if (actTime) actTime.textContent = "38s";
       if (traceSummary) traceSummary.textContent = zh ? "已执行 3 步 · 38s" : "3 steps · 38s";
+      if (finalEl) finalEl.hidden = false;
       hideGhost(stage);
+      scrollMessagesBottom(scenario);
+    });
+  } else if (key === "teach") {
+    const hoursEl = stage.querySelector<HTMLElement>("[data-live-hours]");
+    const cells = [...stage.querySelectorAll<HTMLElement>("[data-day-cell]")];
+    const submitBtn = stage.querySelector<HTMLElement>("[data-target-submit]");
+    if (hoursEl) hoursEl.textContent = "0h";
+    schedule(scenario, 1600, () => {
+      setStep(traceSteps[0], "done", "42ms");
+      setStep(traceSteps[1], "running", "…");
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+      if (actDetail) actDetail.textContent = zh ? "fill_fields · 逐日填充 8h" : "fill_fields · Filling 8h/day";
+    });
+    cells.forEach((cell, idx) => {
+      schedule(scenario, 2000 + idx * 520, () => {
+        moveGhostTo(stage, cell, true);
+        if (hoursEl) hoursEl.textContent = `${(idx + 1) * 8}h`;
+        if (actTime) actTime.textContent = `${idx + 1}s`;
+      });
+    });
+    schedule(scenario, 4800, () => {
+      setStep(traceSteps[1], "done", "185ms");
+      setStep(traceSteps[2], "running", "—");
+      moveGhostTo(stage, submitBtn, true);
+      targetDot?.classList.remove("is-spinning");
+      if (actPhase) actPhase.textContent = zh ? "等待确认" : "Awaiting approval";
+      if (actDetail) actDetail.textContent = zh ? "已填好工时，等待你确认提交" : "Timesheet filled, waiting for approval";
+      if (finalEl) finalEl.hidden = false;
+      scrollMessagesBottom(scenario);
+    });
+    schedule(scenario, 6600, () => hideGhost(stage));
+  } else if (key === "overlay") {
+    schedule(scenario, 1700, () => {
+      setStep(traceSteps[0], "running", "…");
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+      if (actDetail) actDetail.textContent = zh ? "page_snapshot · 扫描干扰区块" : "page_snapshot · Locating clutter";
+    });
+    schedule(scenario, 2700, () => {
+      setStep(traceSteps[0], "done", "96ms");
+      setStep(traceSteps[1], "running", "…");
+      if (pageBefore && pageAfter) {
+        pageBefore.hidden = true;
+        pageAfter.hidden = false;
+      }
+      const injectedBtn = stage.querySelector<HTMLElement>("[data-injected-md-copy]");
+      moveGhostTo(stage, injectedBtn, true);
+    });
+    schedule(scenario, 3800, () => {
+      setStep(traceSteps[1], "done", "38ms");
+      targetDot?.classList.remove("is-spinning");
+      if (actBar) actBar.dataset.phase = "completed";
+      if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
+      if (actTime) actTime.textContent = "3s";
+      if (finalEl) finalEl.hidden = false;
+      scrollMessagesBottom(scenario);
+    });
+    schedule(scenario, 5200, () => hideGhost(stage));
+  } else if (key === "extract") {
+    schedule(scenario, 1650, () => {
+      setStep(traceSteps[0], "running", "…");
+      if (pageBefore && pageAfter) {
+        pageBefore.hidden = true;
+        pageAfter.hidden = false;
+      }
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+    });
+    const pager = [...stage.querySelectorAll<HTMLElement>("[data-live-pager] span")];
+    const countEl = stage.querySelector<HTMLElement>("[data-live-row-count]");
+    const labelEl = stage.querySelector<HTMLElement>("[data-live-page-label]");
+    const counts = [3, 6, 8, 10, 12];
+    pager.forEach((dot, idx) => {
+      schedule(scenario, 1950 + idx * 560, () => {
+        for (const other of pager) other.classList.toggle("is-current", other === dot);
+        moveGhostTo(stage, dot, true);
+        if (countEl) countEl.textContent = zh ? `${counts[idx]} 条已去重` : `${counts[idx]} deduplicated`;
+        if (labelEl)
+          labelEl.textContent = zh
+            ? `自动翻页采集 · ${idx + 1} / 5 页`
+            : `AUTO-PAGINATING · ${idx + 1} / 5 PAGES`;
+        if (actTime) actTime.textContent = `${idx + 1}s`;
+      });
+    });
+    schedule(scenario, 4900, () => {
+      setStep(traceSteps[0], "done", "640ms");
+      setStep(traceSteps[1], "done", "24ms");
+      targetDot?.classList.remove("is-spinning");
+      if (actBar) actBar.dataset.phase = "completed";
+      if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
+      if (finalEl) finalEl.hidden = false;
+      hideGhost(stage);
+      scrollMessagesBottom(scenario);
+    });
+  } else if (key === "compare") {
+    const tabs = [...stage.querySelectorAll<HTMLElement>("[data-mock-tab]")];
+    schedule(scenario, 1650, () => {
+      setStep(traceSteps[0], "running", "…");
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+    });
+    tabs.forEach((tab, idx) => {
+      schedule(scenario, 1900 + idx * 600, () => moveGhostTo(stage, tab, true));
+    });
+    schedule(scenario, 3800, () => {
+      if (pageBefore && pageAfter) {
+        pageBefore.hidden = true;
+        pageAfter.hidden = false;
+      }
+      setStep(traceSteps[0], "done", "210ms");
+      setStep(traceSteps[1], "done", "85ms");
+      targetDot?.classList.remove("is-spinning");
+      if (actBar) actBar.dataset.phase = "completed";
+      if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
+      if (actTime) actTime.textContent = "3s";
+      if (finalEl) finalEl.hidden = false;
+      hideGhost(stage);
+      scrollMessagesBottom(scenario);
+    });
+  } else if (key === "research") {
+    schedule(scenario, 1650, () => {
+      setStep(traceSteps[0], "running", "…");
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+    });
+    schedule(scenario, 2500, () => {
+      if (pageBefore && pageAfter) {
+        pageBefore.hidden = true;
+        pageAfter.hidden = false;
+      }
+      const bars = [...stage.querySelectorAll<HTMLElement>(".mock-bar")];
+      bars.forEach((bar, idx) => {
+        schedule(scenario, 200 + idx * 550, () => moveGhostTo(stage, bar, true));
+      });
+    });
+    schedule(scenario, 4600, () => {
+      setStep(traceSteps[0], "done", "1.4s");
+      setStep(traceSteps[1], "done", "110ms");
+      targetDot?.classList.remove("is-spinning");
+      if (actBar) actBar.dataset.phase = "completed";
+      if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
+      if (actTime) actTime.textContent = "5s";
+      if (finalEl) finalEl.hidden = false;
+      hideGhost(stage);
+      scrollMessagesBottom(scenario);
     });
   }
 }
@@ -571,36 +803,23 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
     .querySelector<HTMLFormElement>("[data-demo-form]")
     ?.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (!result || !empty || !status) return;
-      result.hidden = false;
-      empty.hidden = true;
-      if (pageBefore && pageAfter) {
-        pageBefore.hidden = true;
-        pageAfter.hidden = false;
-      }
-      if (user) user.hidden = false;
-      if (sendLabel) sendLabel.textContent = zh ? "重播示例" : "Replay example";
-      pageStatus?.classList.remove("is-approved");
       triggerDemoAnimation(scenario);
-      if (approval && outcome && pageStatus) {
-        approval.hidden = false;
-        outcome.hidden = true;
-        pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
-        if (pageField) pageField.textContent = zh ? "周一至周五 · 40 小时" : "Mon–Fri · 40h";
-        if (description)
-          description.textContent = zh
-            ? "已按学会的技能填好本周工时。点击最终提交前，需要你的确认。"
-            : "Timesheet filled using your learned skill. Submitting needs your approval.";
-        status.textContent = zh
-          ? "等待你确认示例提交。"
-          : "Waiting for your approval of the example submission.";
-      } else {
-        status.textContent = zh
-          ? "示例回答已生成，未调用模型。"
-          : "Preset answer ready. No model was called.";
+    });
+  scenario
+    .querySelector<HTMLButtonElement>("[data-demo-replay]")
+    ?.addEventListener("click", () => {
+      triggerDemoAnimation(scenario);
+    });
+  scenario
+    .querySelector<HTMLButtonElement>("[data-demo-skip]")
+    ?.addEventListener("click", () => {
+      finishScenarioImmediately(scenario);
+      if (approval && description) {
+        description.textContent = zh
+          ? "已按学会的技能填好本周工时。点击最终提交前，需要你的确认。"
+          : "Timesheet filled using your learned skill. Submitting needs your approval.";
       }
-      result.focus({ preventScroll: true });
-      result.scrollIntoView({ block: "nearest", behavior: "instant" });
+      result?.focus({ preventScroll: true });
     });
   for (const button of scenario.querySelectorAll<HTMLButtonElement>("[data-demo-decision]")) {
     button.addEventListener("click", () => {

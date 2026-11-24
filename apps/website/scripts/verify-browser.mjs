@@ -30,39 +30,22 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
           .click();
         const panel = page.locator(`#demo-panel-${key}`);
         check(await panel.isVisible(), `${language}/${width}/${key}: selected panel visible`);
-        if (key !== "xcollect") {
-          check(
-            await panel.locator("[data-demo-user]").isHidden(),
-            "An unsent example must not display a sent message",
-          );
-          await panel
-            .getByRole("button", { name: zh ? "发送示例" : "Send example", exact: true })
-            .click();
-          check(
-            await panel.locator("[data-demo-result]").isVisible(),
-            "Sending must reveal the result",
-          );
-          check(
-            await panel.locator("[data-demo-user]").isVisible(),
-            "Sending must reveal the user message",
-          );
-          check(
-            await panel
-              .getByRole("button", { name: zh ? "重播示例" : "Replay example", exact: true })
-              .isVisible(),
-            "A completed send must become replay",
-          );
-        }
+        await panel.locator("[data-demo-skip]").click();
+        check(
+          await panel.locator("[data-demo-result]").isVisible(),
+          "Skip must reveal the result",
+        );
+        check(
+          await panel.locator("[data-demo-user]").isVisible(),
+          "Skip must reveal the user message",
+        );
         if (key === "teach") {
-          await panel
-            .getByRole("button", { name: zh ? "重播示例" : "Replay example", exact: true })
-            .click();
           await page.keyboard.press("Tab");
           check(
             await panel
               .getByRole("button", { name: zh ? "拒绝" : "Reject", exact: true })
               .evaluate((el) => el === document.activeElement),
-            "Approval choices must be reachable immediately after sending",
+            "Approval choices must be reachable immediately after skip",
           );
           await page.keyboard.press("Enter");
           check(
@@ -70,12 +53,10 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
               (zh ? "尚未提交" : "Not submitted"),
             "Rejection must leave the example unsubmitted",
           );
-          await panel
-            .getByRole("button", { name: zh ? "重播示例" : "Replay example", exact: true })
-            .click();
+          await panel.locator("[data-demo-skip]").click();
           check(
             await panel.locator("[data-demo-decision-result]").isHidden(),
-            "Replay must clear the old outcome",
+            "Reset must clear the old outcome",
           );
           await panel
             .getByRole("button", { name: zh ? "批准并继续" : "Approve and continue", exact: true })
@@ -102,6 +83,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
     const preview = page.locator("#demo-panel-xcollect");
+    await preview.locator("[data-demo-skip]").click();
     await preview
       .getByRole("button", { name: zh ? "关闭示例对话" : "Close example conversation" })
       .click();
