@@ -217,6 +217,40 @@ svg {
   width: 15px;
   height: 15px;
 }
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--ink-secondary);
+  transition:
+    color 150ms,
+    border-color 150ms,
+    background 150ms,
+    transform 150ms;
+}
+.theme-toggle:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--soft);
+}
+.theme-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.theme-toggle .icon-moon {
+  display: none;
+}
+:root[data-theme="light"] .theme-toggle .icon-sun {
+  display: none;
+}
+:root[data-theme="light"] .theme-toggle .icon-moon {
+  display: block;
+}
 .language-link {
   display: grid;
   place-items: center;
@@ -1811,6 +1845,121 @@ code {
     gap: 12px;
     margin-top: 16px;
   }
+}
+
+/* Light Theme (Linear / Apple Crisp Light) */
+:root[data-theme="light"] {
+  --canvas: #ffffff;
+  --surface: #f7f8fa;
+  --surface-raised: #ffffff;
+  --surface-hover: #eef1f6;
+  --ink: #0f172a;
+  --ink-secondary: #475569;
+  --muted: #64748b;
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --soft: rgba(15, 23, 42, 0.04);
+  --blue: #2563eb;
+  --blue-bright: #2563eb;
+  --blue-soft: rgba(37, 99, 235, 0.08);
+  --blue-border: rgba(37, 99, 235, 0.28);
+  --green: #10b981;
+  color-scheme: light;
+}
+:root[data-theme="light"] .site-header {
+  background: rgba(255, 255, 255, 0.84);
+}
+:root[data-theme="light"] .nav-panel {
+  background: #ffffff;
+  box-shadow:
+    0 20px 50px -15px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"] .nav-panel-aside,
+:root[data-theme="light"] .capability-rail {
+  background: #f8fafc;
+}
+:root[data-theme="light"] .nav-feature:hover {
+  background: #f1f5f9;
+}
+:root[data-theme="light"] .button {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+:root[data-theme="light"] .button:hover {
+  background: #1e293b;
+  border-color: #1e293b;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+}
+:root[data-theme="light"] .button-secondary {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+:root[data-theme="light"] .button-secondary:hover {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.28);
+}
+:root[data-theme="light"] .github-link,
+:root[data-theme="light"] .language-link,
+:root[data-theme="light"] .theme-toggle {
+  background: #ffffff;
+}
+:root[data-theme="light"] .hero-backdrop {
+  background:
+    radial-gradient(ellipse 75% 48% at 50% -8%, rgba(37, 99, 235, 0.11), transparent 68%),
+    linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    64px 64px,
+    64px 64px;
+}
+:root[data-theme="light"] .hero-pill {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+:root[data-theme="light"] .hero-copy h1,
+:root[data-theme="light"] .closing-section h2 {
+  background: linear-gradient(180deg, #0f172a 20%, #334155 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+:root[data-theme="light"] .provider-strip {
+  background: #f8fafc;
+}
+:root[data-theme="light"] .capability-showcase {
+  box-shadow: 0 16px 48px -24px rgba(15, 23, 42, 0.12);
+}
+:root[data-theme="light"] .control-card > div:first-child {
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(37, 99, 235, 0.05), transparent 70%),
+    #f8fafc;
+}
+:root[data-theme="light"] .provider-option,
+:root[data-theme="light"] .permission-row {
+  background: #ffffff;
+}
+:root[data-theme="light"] .permission-selected {
+  background: var(--blue-soft);
+}
+:root[data-theme="light"] .closing-section {
+  background:
+    radial-gradient(ellipse 65% 70% at 50% 0%, rgba(37, 99, 235, 0.09), transparent 72%),
+    #f8fafc;
+}
+:root[data-theme="light"] .code-block {
+  background: #f8fafc;
+}
+:root[data-theme="light"] .code-block pre {
+  color: #1e293b;
+}
+:root[data-theme="light"] .inline-code {
+  background: #f1f5f9;
 }
 
 @media (prefers-reduced-motion: reduce) {
