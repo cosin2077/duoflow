@@ -98,8 +98,8 @@ function setup() {
   });
   const installed = installPageToolApi(target);
   const api = installed.api;
-  const bridgeApi = target.webAssistBridge;
-  if (!bridgeApi) throw new Error("webAssistBridge 未安装");
+  const bridgeApi = target.duoflowBridge;
+  if (!bridgeApi) throw new Error("duoflowBridge 未安装");
   const channel = `${PAGE_TOOL_CHANNEL}:${crypto.randomUUID()}`;
 
   const send = (payload: Record<string, unknown>, options: SendOptions = {}) => {

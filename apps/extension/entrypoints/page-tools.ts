@@ -7,7 +7,7 @@ export default defineUnlistedScript(() => {
   };
   const installed = target[key];
   if (installed !== undefined) {
-    if (installed.api === window.webAssistAgent) installed.activate();
+    if (installed.api === window.duoflowAgent) installed.activate();
   } else {
     target[key] = installPageToolApi();
   }

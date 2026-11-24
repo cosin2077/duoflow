@@ -304,27 +304,6 @@ async function actionFingerprint(action: FileAction): Promise<string> {
   return `sha256:${digest.sha256}`;
 }
 
-function legacyFingerprintValue(value: unknown): unknown {
-  if (value instanceof Uint8Array) return { __bytes: Array.from(value) };
-  if (value instanceof ArrayBuffer) return { __bytes: Array.from(new Uint8Array(value)) };
-  if (typeof Blob !== "undefined" && value instanceof Blob) {
-    return { __blob: { size: value.size, type: value.type } };
-  }
-  if (Array.isArray(value)) return value.map(legacyFingerprintValue);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, child]) => [key, legacyFingerprintValue(child)]),
-    );
-  }
-  return value;
-}
-
-function legacyActionFingerprint(action: FileAction): string {
-  return JSON.stringify(legacyFingerprintValue(action));
-}
-
 function encodeCursor(value: unknown): string {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   let binary = "";
@@ -1520,7 +1499,6 @@ export class FileSystemService {
         );
         let afterPath = "";
         let afterType = "";
-        let legacyOffset: number | undefined;
         if (raw.cursor !== undefined) {
           const cursor = decodeCursor(raw.cursor);
           if (
@@ -1534,21 +1512,16 @@ export class FileSystemService {
             const after = cursor.after as { path?: unknown; type?: unknown };
             afterPath = String(after.path ?? "");
             afterType = String(after.type ?? "");
-          } else if (typeof cursor.offset === "number") {
-            legacyOffset = cursor.offset;
           } else if (cursor.after !== undefined) {
             afterPath = String(cursor.after);
           }
         }
         const afterEntry = { path: afterPath, type: afterType };
-        const available =
-          legacyOffset === undefined
-            ? entries.filter(
-                (entry) =>
-                  entry.path.localeCompare(afterEntry.path) > 0 ||
-                  (entry.path === afterEntry.path && entry.type.localeCompare(afterEntry.type) > 0),
-              )
-            : entries.slice(legacyOffset);
+        const available = entries.filter(
+          (entry) =>
+            entry.path.localeCompare(afterEntry.path) > 0 ||
+            (entry.path === afterEntry.path && entry.type.localeCompare(afterEntry.type) > 0),
+        );
         const selected = available.slice(0, limit);
         const last = selected.at(-1);
         result = {
@@ -1896,14 +1869,7 @@ export class FileSystemService {
     ]);
     if (!previous) return;
     if (previous.fingerprint !== undefined && previous.fingerprint !== fingerprint) {
-      if (previous.fingerprint.startsWith("sha256:"))
-        throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
-      const legacyCanonical = JSON.stringify(await Dexie.waitFor(fingerprintValue(raw)));
-      if (
-        previous.fingerprint !== legacyCanonical &&
-        previous.fingerprint !== legacyActionFingerprint(raw)
-      )
-        throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
+      throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
     }
     return previous;
   }

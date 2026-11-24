@@ -39,7 +39,7 @@ export interface RegisterPageToolsInput {
 
 /**
  * Compatibility shape used by the upstream userscript's public page bridge.
- * The extension keeps its stricter manifest based API (`webAssistAgent`) and
+ * The extension keeps its stricter manifest based API (`duoflowAgent`) and
  * adapts this shape to the same permissioned page-tool registry.
  */
 export interface DuoFlowBridgeRegistration {
@@ -97,8 +97,8 @@ interface InstalledPageTool {
 }
 
 interface PageApiWindow extends Window {
-  webAssistAgent?: DuoFlowAgentPageApi;
-  webAssistBridge?: DuoFlowBridgePageApi;
+  duoflowAgent?: DuoFlowAgentPageApi;
+  duoflowBridge?: DuoFlowBridgePageApi;
 }
 
 type PendingPluginRequest = {
@@ -381,11 +381,11 @@ export function installPageToolApi(target: PageApiWindow = window): {
   activate(): void;
   dispose(): void;
 } {
-  if (target.webAssistAgent !== undefined) {
-    throw new Error("window.webAssistAgent 已被页面占用，拒绝安装不可信桥接");
+  if (target.duoflowAgent !== undefined) {
+    throw new Error("window.duoflowAgent 已被页面占用，拒绝安装不可信桥接");
   }
-  if (target.webAssistBridge !== undefined) {
-    throw new Error("window.webAssistBridge 已被页面占用，拒绝安装不可信桥接");
+  if (target.duoflowBridge !== undefined) {
+    throw new Error("window.duoflowBridge 已被页面占用，拒绝安装不可信桥接");
   }
   let active = false;
   const tools = new Map<string, InstalledPageTool>();
@@ -600,7 +600,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
       return requestPlugin("page.runtime.plugin.unregister", { id });
     },
   });
-  Object.defineProperty(target, "webAssistAgent", {
+  Object.defineProperty(target, "duoflowAgent", {
     configurable: false,
     enumerable: false,
     value: api,
@@ -608,8 +608,8 @@ export function installPageToolApi(target: PageApiWindow = window): {
   });
 
   // Upstream 0.62.0 renamed the public userscript bridge to
-  // `webAssistBridge.registerTools`. Keep the extension's richer
-  // `webAssistAgent` contract while accepting the upstream registration shape
+  // `duoflowBridge.registerTools`. Keep the extension's richer
+  // `duoflowAgent` contract while accepting the upstream registration shape
   // and compiling string implementations in the page world.
   {
     const bridge: DuoFlowBridgePageApi = Object.freeze({
@@ -780,7 +780,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
         };
       },
     });
-    Object.defineProperty(target, "webAssistBridge", {
+    Object.defineProperty(target, "duoflowBridge", {
       configurable: false,
       enumerable: false,
       value: bridge,
@@ -967,7 +967,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
     if (active) return;
     active = true;
     target.addEventListener("message", onMessage);
-    target.dispatchEvent(new Event("web-assist-agent-ready"));
+    target.dispatchEvent(new Event("duoflow-agent-ready"));
   };
   const dispose = () => {
     if (!active) return;
