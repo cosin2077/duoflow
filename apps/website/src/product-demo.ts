@@ -2,8 +2,20 @@ import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Locale } from "./html.ts";
 import { arrow, check, escapeHtml, icon, logo } from "./html.ts";
 
-// Scenario controls are website navigation. The preview follows the extension's
-// ChatShell, Composer and ApprovalPrompt rather than inventing a workspace UI.
+const shieldIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v6c0 5 3.4 8.7 7 9.9 3.6-1.2 7-4.9 7-9.9V6z"/></svg>`;
+const historyIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>`;
+const plusIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>`;
+
+function renderTrace(steps: readonly { tool: string; label: string; ms: string }[], summary: string): string {
+  return `<div class="demo-trace" aria-label="${escapeHtml(summary)}"><div class="demo-trace-head"><span class="demo-trace-dot" aria-hidden="true"></span><strong>${escapeHtml(summary)}</strong></div><ul class="demo-trace-list">${steps
+    .map(
+      (step) =>
+        `<li><span class="demo-trace-check" aria-hidden="true">${check}</span><code>${escapeHtml(step.tool)}</code><span>${escapeHtml(step.label)}</span><time>${escapeHtml(step.ms)}</time></li>`,
+    )
+    .join("")}</ul></div>`;
+}
+
+// Pixel-faithful DuoFlow Side Panel + realistic web app views for all 5 flagship workflows.
 export function productDemo(locale: Locale): string {
   const en = locale === "en";
   const t = (zh: string, english: string) => (en ? english : zh);
@@ -51,80 +63,224 @@ export function productDemo(locale: Locale): string {
     "跨页对比结论（官网示例）：方案 B 综合性价比最高（¥199/月，含团队协作与 API），方案 A 适合个人轻量试用，方案 C 仅在需要私有部署时考虑。",
     "Cross-tab comparison summary (website example): Plan B offers the best overall value ($29/mo with team sync & API), Plan A fits solo light usage, and Plan C is only needed for private hosting.",
   );
+
   const scenarios = [
     {
       key: "teach",
       label: t("教我做一遍", "Teach me once"),
       symbol: "act" as const,
-      address: "oa.example.com / timesheet",
+      address: "oa.example.com / timesheet / 2026-w47",
+      tabBadge: "oa.example.com",
       permission: t("按需确认", "Ask as needed"),
       title: t("演示学技能 · 工时提报", "Teach a skill · Timesheet"),
       prompt: t(
         `用刚才学会的工时提报技能，帮我把这周工时填了：项目填 ${PRODUCT_NAME}，周一到周五每天 8 小时，填完先别点最终提交让我确认。`,
         `Use the timesheet skill I just taught you: set project to ${PRODUCT_NAME}, 8h/day Mon–Fri, and ask before final submit.`,
       ),
-      page: `<article class="demo-document"><span class="demo-document-kicker">${t("已录制技能 · 4 个语义步骤", "LEARNED SKILL · 4 SEMANTIC STEPS")}</span><h3>${t("每周工时提报", "Weekly timesheet")}</h3><p>${t("演示一遍流程即可沉淀为可复用技能，支持参数替换，提交前自动交给你确认。", "Demonstrate a flow once to save a reusable parameterized skill with human confirmation before submit.")}</p><dl class="demo-page-fields"><div><dt>${t("项目", "Project")}</dt><dd>${PRODUCT_NAME}</dd></div><div><dt>${t("本周工时", "Weekly hours")}</dt><dd data-demo-field-state>${t("周一至周五 · 40 小时", "Mon–Fri · 40h")}</dd></div></dl><p class="demo-page-state" data-demo-page-status>${t("尚未提交", "Not submitted")}</p><span class="demo-selection-label">${t("表单示例，不连接真实系统", "Example form, disconnected from real systems")}</span></article>`,
-      answer: `<p data-demo-action-description>${t("已按学会的技能填好本周工时。点击最终提交前，需要你的确认。", "Timesheet filled using your learned skill. Submitting needs your approval.")}</p><section class="demo-approval" data-demo-approval aria-labelledby="demo-approval-title-teach"><h3 id="demo-approval-title-teach">${icon("lock")}${t("Agent 请求权限", "Agent requests permission")}</h3><strong>${t("提交本周工时表", "Submit weekly timesheet")}</strong><dl><div><dt>${t("目标元素", "Target")}</dt><dd>${t("“确认提交”按钮", "“Submit timesheet” button")}</dd></div><div><dt>${t("填写内容", "Values")}</dt><dd>${PRODUCT_NAME} · ${t("40 小时", "40h")}</dd></div></dl><p>${t("拒绝后不会提交。此处只改变官网示例状态。", "Rejecting leaves it unsubmitted. These controls only update this website example.")}</p><div class="demo-approval-actions"><button type="button" data-demo-decision="reject">${t("拒绝", "Reject")}</button><button type="button" data-demo-decision="approve">${t("批准并继续", "Approve and continue")}</button></div></section><p class="demo-decision-result" data-demo-decision-result tabindex="-1" hidden></p>`,
+      page: `<div class="mock-webapp">
+        <div class="mock-webapp-bar"><strong>${t("OA 工时系统", "Workday OA")}</strong><span class="mock-tag">2026 · W47</span><span class="demo-page-state" data-demo-page-status>${t("尚未提交", "Not submitted")}</span></div>
+        <div class="mock-webapp-body">
+          <div class="mock-form-header"><div><span class="demo-document-kicker">${t("已录制技能 · 4 个语义步骤", "LEARNED SKILL · 4 SEMANTIC STEPS")}</span><h3>${t("每周工时提报", "Weekly timesheet")}</h3></div><span class="mock-skill-pill">${t("技能匹配 100%", "Skill matched")}</span></div>
+          <div class="mock-week-grid" aria-hidden="true">
+            <div><span>${t("周一", "Mon")}</span><strong>8h</strong></div>
+            <div><span>${t("周二", "Tue")}</span><strong>8h</strong></div>
+            <div><span>${t("周三", "Wed")}</span><strong>8h</strong></div>
+            <div><span>${t("周四", "Thu")}</span><strong>8h</strong></div>
+            <div><span>${t("周五", "Fri")}</span><strong>8h</strong></div>
+          </div>
+          <dl class="demo-page-fields"><div><dt>${t("项目", "Project")}</dt><dd>${PRODUCT_NAME}</dd></div><div><dt>${t("本周工时", "Weekly hours")}</dt><dd data-demo-field-state>${t("周一至周五 · 40 小时", "Mon–Fri · 40h")}</dd></div></dl>
+          <div class="mock-form-footer"><span class="demo-selection-label">${t("表单示例，不连接真实系统", "Example form, disconnected from real systems")}</span><span class="mock-submit-ghost">${t("确认提交", "Submit timesheet")}</span></div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          { tool: "skill_match", label: t("命中技能：每周工时提报", "Matched: weekly-timesheet"), ms: "42ms" },
+          { tool: "fill_fields", label: t("已填充项目与 5 天工时", "Filled project & 5 weekdays"), ms: "185ms" },
+          { tool: "click_commit", label: t("拦截高风险提交，等待确认", "Paused submit for approval"), ms: "—" },
+        ],
+        t("已执行 2 步 · 等待确认", "2 steps run · Awaiting approval"),
+      )}<p data-demo-action-description>${t("已按学会的技能填好本周工时。点击最终提交前，需要你的确认。", "Timesheet filled using your learned skill. Submitting needs your approval.")}</p><section class="demo-approval" data-demo-approval aria-labelledby="demo-approval-title-teach"><h3 id="demo-approval-title-teach">${shieldIcon}${t("Agent 请求权限", "Agent requests permission")}</h3><strong>${t("提交本周工时表", "Submit weekly timesheet")}</strong><dl><div><dt>${t("目标元素", "Target")}</dt><dd>${t("“确认提交”按钮", "“Submit timesheet” button")}</dd></div><div><dt>${t("填写内容", "Values")}</dt><dd>${PRODUCT_NAME} · ${t("40 小时", "40h")}</dd></div></dl><p>${t("拒绝后不会提交。此处只改变官网示例状态。", "Rejecting leaves it unsubmitted. These controls only update this website example.")}</p><div class="demo-approval-actions"><button type="button" data-demo-decision="reject">${t("拒绝", "Reject")}</button><button type="button" data-demo-decision="approve">${t("批准并继续", "Approve and continue")}</button></div></section><p class="demo-decision-result" data-demo-decision-result tabindex="-1" hidden></p>`,
     },
     {
       key: "overlay",
       label: t("改造当前页面", "Restyle this page"),
       symbol: "sliders" as const,
-      address: "docs.example.com / portal",
+      address: "docs.example.com / portal / api-limits",
+      tabBadge: "docs.example.com",
       permission: t("按需确认", "Ask as needed"),
       title: t("实时重构网页界面", "Live page restyle"),
       prompt: t(
         "帮我改造当前页面：隐藏右侧推荐栏和底部悬浮横幅，把正文区拉宽居中，并在表格右上角加一个「复制为 Markdown」按钮。",
         "Restyle this page: hide the right sidebar and sticky banner, widen and center the article, and add a 'Copy as Markdown' button to the table.",
       ),
-      page: `<article class="demo-document"><span class="demo-document-kicker">${t("实时样式与功能注入 · 示例页面", "LIVE OVERLAY · EXAMPLE PAGE")}</span><h3>${t("老旧后台文档页", "Cluttered portal page")}</h3><div data-demo-page-before><p>${t("页面被右侧推荐栏和底部悬浮横幅挤压成窄条，且表格没有导出按钮。", "The main content is squeezed by a promo sidebar and sticky bottom banner, with no table export button.")}</p><div class="demo-mock-clutter"><span>${t("右侧推荐广告栏（待隐藏）", "Promo sidebar (clutter)")}</span><span>${t("底部悬浮横幅（待隐藏）", "Sticky bottom banner (clutter)")}</span></div><span class="demo-selection-label">${t("发送右侧示例指令，观察页面实时变化", "Send the preset prompt to watch the page transform")}</span></div><div data-demo-page-after hidden><p>${t("已清理 2 处干扰区块并将正文拉宽居中，同时为表格挂载了新功能按钮。", "Removed 2 distracting blocks, widened the reading column, and injected a new helper button.")}</p><mark>${t("实时生效：广告侧栏已隐藏 · 正文 820px 居中", "Applied live: clutter hidden · body widened to 820px")}</mark><span class="demo-mock-injected-btn">${t("已注入按钮：一键复制为 Markdown", "Injected button: Copy as Markdown")}</span><span class="demo-selection-label">${t("无需写油猴脚本，可随时撤销或保存", "No userscript coding required; revert or save anytime")}</span></div></article>`,
-      answer: `<h3>${t("已完成页面改造并实时预览。", "Page restyle applied for live preview.")}</h3><ol><li>${t("隐藏右侧推荐栏与底部悬浮横幅。", "Hid right recommendation sidebar and sticky bottom banner.")}</li><li>${t("正文宽度扩展至 820px 并居中排版。", "Widened and centered the main reading column to 820px.")}</li><li>${t("在表格右上角注入「复制为 Markdown」按钮。", "Injected a 'Copy as Markdown' action button on the table.")}</li></ol><p class="demo-grounding">${t("仅在当前页面预览；如需刷新后自动生效可保存为站点脚本。", "Previewed on this page; optionally save as a site script to persist across reloads.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(cssDiff)}">${t("复制最小 CSS Diff", "Copy minimal CSS diff")}${icon("write")}</button>`,
+      page: `<div class="mock-webapp">
+        <div class="mock-webapp-bar"><strong>${t("内部文档门户", "Legacy Portal Docs")}</strong><span class="mock-tag">v2.4</span></div>
+        <div class="mock-webapp-body">
+          <div data-demo-page-before>
+            <div class="mock-portal-split">
+              <div class="mock-portal-main">
+                <span class="demo-document-kicker">${t("改造前 · 干扰多", "BEFORE · CLUTTERED")}</span>
+                <h3>${t("接口限流配额表", "API Rate Quotas")}</h3>
+                <div class="mock-mini-grid"><div><span>Tier</span><span>RPM</span></div><div><span>Free</span><span>60</span></div><div><span>Pro</span><span>1,200</span></div></div>
+              </div>
+              <aside class="mock-ad-rail" aria-hidden="true"><span>AD</span><small>${t("右侧推荐广告栏", "Promo sidebar")}</small></aside>
+            </div>
+            <div class="mock-sticky-ad" aria-hidden="true">${t("底部悬浮横幅（挤压视野）", "Sticky bottom promo banner")}</div>
+            <span class="demo-selection-label">${t("发送右侧示例指令，观察页面实时重构", "Send the preset prompt to watch the page transform live")}</span>
+          </div>
+          <div data-demo-page-after hidden>
+            <div class="mock-portal-clean">
+              <div class="mock-clean-head">
+                <div><span class="demo-document-kicker">${t("已注入覆盖层 · 820px 居中", "LIVE OVERLAY · 820PX CENTERED")}</span><h3>${t("接口限流配额表", "API Rate Quotas")}</h3></div>
+                <span class="demo-mock-injected-btn">${t("复制为 Markdown", "Copy as Markdown")}</span>
+              </div>
+              <div class="mock-mini-grid is-wide"><div><span>Tier</span><span>RPM</span><span>Burst</span></div><div><span>Free</span><span>60</span><span>10/s</span></div><div><span>Pro</span><span>1,200</span><span>80/s</span></div></div>
+              <mark>${t("已实时隐藏 2 处广告区块并注入导出按钮，可随时撤销或存为站点脚本。", "Hid 2 clutter blocks & injected table export live; revert or save anytime.")}</mark>
+            </div>
+          </div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          { tool: "page_snapshot", label: t("定位广告侧栏、横幅与表格节点", "Located sidebar, banner & table"), ms: "96ms" },
+          { tool: "inject_overlay", label: t("应用最小 CSS Diff 并挂载按钮", "Applied CSS diff & helper button"), ms: "38ms" },
+        ],
+        t("已执行 2 步 · 134ms", "2 steps · 134ms"),
+      )}<h3>${t("已完成页面改造并实时预览。", "Page restyle applied for live preview.")}</h3><ol><li>${t("隐藏右侧推荐栏与底部悬浮横幅。", "Hid right recommendation sidebar and sticky bottom banner.")}</li><li>${t("正文宽度扩展至 820px 并居中排版。", "Widened and centered the main reading column to 820px.")}</li><li>${t("在表格右上角注入「复制为 Markdown」按钮。", "Injected a 'Copy as Markdown' action button on the table.")}</li></ol><p class="demo-grounding">${t("仅在当前页面预览；如需刷新后自动生效可保存为站点脚本。", "Previewed on this page; optionally save as a site script to persist across reloads.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(cssDiff)}">${t("复制最小 CSS Diff", "Copy minimal CSS diff")}${icon("write")}</button>`,
     },
     {
       key: "compare",
       label: t("跨页对比看板", "Cross-tab board"),
       symbol: "write" as const,
       address: t("3 个关联标签页 · 竞品选型", "3 linked tabs · plan comparison"),
+      tabBadge: t("3 个关联标签页", "3 linked tabs"),
       permission: t("只读", "Read only"),
       title: t("交互式对比看板", "Interactive comparison board"),
       prompt: t(
         "读取我关联的这几个标签页，统一提取名称、价格、核心亮点和明显短板，生成一个可筛选、可排序的交互式对比看板。",
         "Read my linked tabs, extract name, price, highlights, and drawbacks, and generate a filterable comparison board.",
       ),
-      page: `<article class="demo-document"><span class="demo-document-kicker">${t("跨标签页协同 · 3 个已关联页面", "MULTI-TAB · 3 LINKED TABS")}</span><h3>${t("云服务方案横评", "SaaS plan comparison")}</h3><div data-demo-page-before><p>${t("打开了 3 个定价标签页，信息分散在各自的长页面里，来回切换很难横向比对。", "3 pricing tabs are open across separate pages—hard to compare side by side.")}</p><dl class="demo-page-fields"><div><dt>Tab 1</dt><dd>${t("方案 A 定价页", "Plan A pricing")}</dd></div><div><dt>Tab 2</dt><dd>${t("方案 B 定价页", "Plan B pricing")}</dd></div><div><dt>Tab 3</dt><dd>${t("方案 C 定价页", "Plan C pricing")}</dd></div></dl><span class="demo-selection-label">${t("发送右侧示例指令，统一提取到交互看板", "Send the prompt to merge all 3 tabs into a filterable board")}</span></div><div data-demo-page-after hidden><p>${t("已从 3 个关联标签页提取统一字段，右侧可直接按特性筛选。", "Extracted structured fields from all 3 linked tabs—filter live on the right.")}</p><dl class="demo-page-fields"><div><dt>${t("方案 A", "Plan A")}</dt><dd>${t("¥99/月 · 个人轻量", "$15/mo · Solo")}</dd></div><div><dt>${t("方案 B（推荐）", "Plan B (Best value)")}</dt><dd>${t("¥199/月 · 团队 + API", "$29/mo · Team + API")}</dd></div><div><dt>${t("方案 C", "Plan C")}</dt><dd>${t("¥599/月 · 私有部署 + API", "$89/mo · Private + API")}</dd></div></dl><span class="demo-selection-label">${t("自动保留各方案原始链接，开箱即用", "Preserves original source links; works out of the box")}</span></div></article>`,
-      answer: `<h3>${t("已生成交互式对比看板（点击标签实时筛选）。", "Interactive comparison board ready (click to filter).")}</h3><div class="demo-filter-bar" data-demo-filter-group role="group" aria-label="${t("筛选对比方案", "Filter compared plans")}"><button type="button" data-filter-value="all" aria-pressed="true">${t("全部 (3)", "All (3)")}</button><button type="button" data-filter-value="team" aria-pressed="false">${t("含团队协作", "Team sync")}</button><button type="button" data-filter-value="api" aria-pressed="false">${t("含 API", "Includes API")}</button></div><table class="demo-mini-table"><thead><tr><th>${t("方案", "Plan")}</th><th>${t("价格", "Price")}</th><th>${t("核心特性", "Highlights")}</th></tr></thead><tbody><tr data-plan-tags="all"><td>${t("方案 A", "Plan A")}</td><td>${t("¥99/月", "$15/mo")}</td><td>${t("个人轻量试用", "Solo light usage")}</td></tr><tr data-plan-tags="all team api"><td><strong>${t("方案 B · 推荐", "Plan B · Pick")}</strong></td><td>${t("¥199/月", "$29/mo")}</td><td>${t("团队协作 + API", "Team sync + API")}</td></tr><tr data-plan-tags="all team api"><td>${t("方案 C", "Plan C")}</td><td>${t("¥599/月", "$89/mo")}</td><td>${t("私有部署 + API", "Private host + API")}</td></tr></tbody></table><p class="demo-grounding">${t("依据：已关联的 3 个标签页内容。", "Based on the 3 linked browser tabs.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(compareSummary)}">${t("复制对比结论", "Copy comparison summary")}${icon("write")}</button>`,
+      page: `<div class="mock-webapp">
+        <div class="mock-tabs-strip" aria-hidden="true">
+          <span class="is-linked"><i></i>${t("方案 A 定价", "Plan A")}</span>
+          <span class="is-linked is-active"><i></i>${t("方案 B 定价", "Plan B")}</span>
+          <span class="is-linked"><i></i>${t("方案 C 定价", "Plan C")}</span>
+        </div>
+        <div class="mock-webapp-body">
+          <div data-demo-page-before>
+            <span class="demo-document-kicker">${t("3 个分散标签页 · 未整合", "3 SEPARATE PRICING TABS")}</span>
+            <h3>${t("云服务方案横评", "SaaS plan comparison")}</h3>
+            <div class="mock-tab-cards">
+              <div><strong>Tab 1</strong><span>${t("方案 A · 长定价页", "Plan A pricing")}</span></div>
+              <div><strong>Tab 2</strong><span>${t("方案 B · 长定价页", "Plan B pricing")}</span></div>
+              <div><strong>Tab 3</strong><span>${t("方案 C · 长定价页", "Plan C pricing")}</span></div>
+            </div>
+            <span class="demo-selection-label">${t("发送右侧指令，自动提取统一字段并生成筛选看板", "Send the prompt to merge all 3 tabs into a filterable board")}</span>
+          </div>
+          <div data-demo-page-after hidden>
+            <span class="demo-document-kicker">${t("跨页提取完成 · 保留原链接", "MERGED FROM 3 LINKED TABS")}</span>
+            <h3>${t("云服务方案横评", "SaaS plan comparison")}</h3>
+            <dl class="demo-page-fields"><div><dt>${t("方案 A", "Plan A")}</dt><dd>${t("¥99/月 · 个人轻量", "$15/mo · Solo")}</dd></div><div><dt>${t("方案 B（推荐）", "Plan B (Best value)")}</dt><dd>${t("¥199/月 · 团队 + API", "$29/mo · Team + API")}</dd></div><div><dt>${t("方案 C", "Plan C")}</dt><dd>${t("¥599/月 · 私有部署 + API", "$89/mo · Private + API")}</dd></div></dl>
+            <span class="demo-selection-label">${t("右侧可直接点击筛选标签实时过滤", "Click filter pills on the right to slice live")}</span>
+          </div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          { tool: "read_tabs", label: t("并发读取 3 个已关联标签页", "Read 3 linked tabs in parallel"), ms: "210ms" },
+          { tool: "normalize_schema", label: t("对齐价格、团队与 API 字段", "Aligned price, team & API schema"), ms: "85ms" },
+        ],
+        t("已执行 2 步 · 295ms", "2 steps · 295ms"),
+      )}<h3>${t("已生成交互式对比看板（点击标签实时筛选）。", "Interactive comparison board ready (click to filter).")}</h3><div class="demo-filter-bar" data-demo-filter-group role="group" aria-label="${t("筛选对比方案", "Filter compared plans")}"><button type="button" data-filter-value="all" aria-pressed="true">${t("全部 (3)", "All (3)")}</button><button type="button" data-filter-value="team" aria-pressed="false">${t("含团队协作", "Team sync")}</button><button type="button" data-filter-value="api" aria-pressed="false">${t("含 API", "Includes API")}</button></div><table class="demo-mini-table"><thead><tr><th>${t("方案", "Plan")}</th><th>${t("价格", "Price")}</th><th>${t("核心特性", "Highlights")}</th></tr></thead><tbody><tr data-plan-tags="all"><td>${t("方案 A", "Plan A")}</td><td>${t("¥99/月", "$15/mo")}</td><td>${t("个人轻量试用", "Solo light usage")}</td></tr><tr data-plan-tags="all team api"><td><strong>${t("方案 B · 推荐", "Plan B · Pick")}</strong></td><td>${t("¥199/月", "$29/mo")}</td><td>${t("团队协作 + API", "Team sync + API")}</td></tr><tr data-plan-tags="all team api"><td>${t("方案 C", "Plan C")}</td><td>${t("¥599/月", "$89/mo")}</td><td>${t("私有部署 + API", "Private host + API")}</td></tr></tbody></table><p class="demo-grounding">${t("依据：已关联的 3 个标签页内容。", "Based on the 3 linked browser tabs.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(compareSummary)}">${t("复制对比结论", "Copy comparison summary")}${icon("write")}</button>`,
     },
     {
       key: "extract",
       label: t("翻页导出 CSV", "Paginate to CSV"),
       symbol: "server" as const,
-      address: "shop.example.com / list?page=1..5",
+      address: "shop.example.com / catalog?page=1..5",
+      tabBadge: "shop.example.com",
       permission: t("按需确认", "Ask as needed"),
       title: t("自动翻页流式采集", "Auto-paginate & export CSV"),
       prompt: t(
         "帮我自动翻阅当前列表的前 5 页，提取标题、价格、发布时间、状态和详情链接，自动去重后导出成 CSV 文件供我下载。",
         "Paginate through the first 5 pages of this list, extract title, price, date, status, and URL, deduplicate, and export a CSV.",
       ),
-      page: `<article class="demo-document"><span class="demo-document-kicker">${t("无导出按钮列表 · 示例页面", "NO-EXPORT LIST · EXAMPLE PAGE")}</span><h3>${t("商品价格监控列表", "Product price catalog")}</h3><div data-demo-page-before><p>${t("当前位于第 1 页（共 5 页），页面不提供导出表格按钮，手工复制既慢又易错行。", "Currently on page 1 of 5 with no export button—manual copy-paste is slow and error-prone.")}</p><dl class="demo-page-fields"><div><dt>${t("当前页码", "Current page")}</dt><dd>${t("第 1 / 5 页", "Page 1 / 5")}</dd></div><div><dt>${t("导出状态", "Export status")}</dt><dd>${t("等待采集", "Waiting to capture")}</dd></div></dl><span class="demo-selection-label">${t("发送右侧示例指令，自动翻页并生成 CSV", "Send the prompt to auto-paginate and build the CSV")}</span></div><div data-demo-page-after hidden><p>${t("已自动翻阅 5 页并按详情链接去重，打包为带 UTF-8 BOM 的示例 CSV 文件。", "Auto-paginated 5 pages, deduplicated by URL, and packed a UTF-8 BOM CSV file.")}</p><dl class="demo-page-fields"><div><dt>${t("已采集页数", "Pages scanned")}</dt><dd>${t("5 / 5 页", "5 / 5 pages")}</dd></div><div><dt>${t("示例导出行数", "Sample CSV rows")}</dt><dd>${t("12 条示例记录（已去重）", "12 deduplicated sample rows")}</dd></div></dl><span class="demo-selection-label">${t("点击右侧按钮可直接下载 12 行真实 CSV", "Click on the right to download the 12-row sample CSV")}</span></div></article>`,
-      answer: `<h3>${t("前 5 页采集完成（示例导出 12 条去重记录）。", "5 pages scanned (12 deduplicated sample rows).")}</h3><ol><li>${t("已按详情链接去重，并规范价格与日期列格式。", "Deduplicated by item URL with clean price and date columns.")}</li><li>${t("已添加 UTF-8 BOM，Excel 双击打开不乱码。", "Encoded with UTF-8 BOM so Excel opens cleanly.")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载包含 12 条真实示例数据的 CSV 文件。", "Click below to download the 12-row sample CSV file.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-list-5pages.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(csvContent)}">${icon("write")}<span>${t("下载 duoflow-list-5pages.csv", "Download duoflow-list-5pages.csv")}</span>${arrow}</button>`,
+      page: `<div class="mock-webapp">
+        <div class="mock-webapp-bar"><strong>${t("商品价格监控列表", "Product Price Catalog")}</strong><span class="mock-tag">${t("无导出按钮", "No export")}</span></div>
+        <div class="mock-webapp-body">
+          <div data-demo-page-before>
+            <span class="demo-document-kicker">${t("分页列表 · 当前第 1 / 5 页", "PAGINATED LIST · PAGE 1 OF 5")}</span>
+            <div class="mock-mini-grid is-wide">
+              <div><span>${t("商品", "Item")}</span><span>${t("价格", "Price")}</span><span>${t("状态", "Status")}</span></div>
+              <div><span>${t("机械键盘 75%", "75% Keyboard")}</span><span>${t("¥399", "$59")}</span><span>${t("现货", "In stock")}</span></div>
+              <div><span>${t("人体工学升降桌", "Standing Desk")}</span><span>${t("¥1299", "$189")}</span><span>${t("现货", "In stock")}</span></div>
+              <div><span>${t("4K IPS 显示器", "4K IPS Monitor")}</span><span>${t("¥1899", "$269")}</span><span>${t("预售", "Pre-order")}</span></div>
+            </div>
+            <div class="mock-pagination" aria-hidden="true"><span class="is-current">1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+            <span class="demo-selection-label">${t("发送右侧示例指令，自动翻阅 5 页并打包 CSV", "Send the prompt to auto-paginate 5 pages and pack CSV")}</span>
+          </div>
+          <div data-demo-page-after hidden>
+            <span class="demo-document-kicker">${t("采集完成 · 5 / 5 页已去重", "CAPTURE DONE · 5 / 5 PAGES")}</span>
+            <div class="mock-progress-bar" aria-hidden="true"><span></span></div>
+            <dl class="demo-page-fields"><div><dt>${t("已采集页数", "Pages scanned")}</dt><dd>${t("5 / 5 页", "5 / 5 pages")}</dd></div><div><dt>${t("导出记录", "Deduplicated rows")}</dt><dd>${t("12 条示例记录（UTF-8 BOM）", "12 sample rows (UTF-8 BOM)")}</dd></div></dl>
+            <span class="demo-selection-label">${t("点击右侧按钮可直接下载 12 行真实 CSV", "Click on the right to download the 12-row sample CSV")}</span>
+          </div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          { tool: "paginate_scan", label: t("自动翻阅第 1–5 页列表", "Scanned pages 1–5 automatically"), ms: "640ms" },
+          { tool: "export_csv", label: t("按 URL 去重并写入 UTF-8 BOM", "Deduplicated & built UTF-8 BOM CSV"), ms: "24ms" },
+        ],
+        t("已执行 2 步 · 664ms", "2 steps · 664ms"),
+      )}<h3>${t("前 5 页采集完成（示例导出 12 条去重记录）。", "5 pages scanned (12 deduplicated sample rows).")}</h3><ol><li>${t("已按详情链接去重，并规范价格与日期列格式。", "Deduplicated by item URL with clean price and date columns.")}</li><li>${t("已添加 UTF-8 BOM，Excel 双击打开不乱码。", "Encoded with UTF-8 BOM so Excel opens cleanly.")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载包含 12 条真实示例数据的 CSV 文件。", "Click below to download the 12-row sample CSV file.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-list-5pages.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(csvContent)}">${icon("write")}<span>${t("下载 duoflow-list-5pages.csv", "Download duoflow-list-5pages.csv")}</span>${arrow}</button>`,
     },
     {
       key: "research",
       label: t("深度可溯源调研", "Cited research"),
       symbol: "read" as const,
       address: "research / local-llm-engines",
+      tabBadge: "/research",
       permission: t("只读", "Read only"),
       title: t("/research 证据链报告", "/research evidence report"),
       prompt: t(
         "/research 对比当前主流本地 LLM 推理引擎（vLLM、SGLang、llama.cpp、Ollama）在吞吐量、显存占用和部署门槛上的差异，输出带可追溯来源的决策报告。",
         "/research Compare local LLM inference engines (vLLM, SGLang, llama.cpp, Ollama) on throughput, VRAM, and setup effort, with traceable citations.",
       ),
-      page: `<article class="demo-document"><span class="demo-document-kicker">${t("深度调研 · 证据与论断分离核验", "DEEP RESEARCH · TRACEABLE CITATIONS")}</span><h3>${t("本地 LLM 推理引擎横评", "Local LLM inference engines")}</h3><div data-demo-page-before><p>${t("拒绝 AI 编造数据与张冠李戴——输入 /research 启动多源深挖核验，每条结论都绑定原始来源。", "Avoid hallucinated benchmarks—run /research for multi-source synthesis with traceable citations.")}</p><span class="demo-selection-label">${t("发送右侧示例指令，查看带来源编号的调研报告", "Send the prompt to view the cited research report")}</span></div><div data-demo-page-after hidden><p>${t("已交叉核验 12 篇一手文档与基准测试，每条结论均绑定可回溯的来源编号。", "Cross-checked 12 primary docs & benchmarks with traceable source references.")}</p><mark>${t("核验结论：vLLM（高并发吞吐）、SGLang（前缀复用与结构化输出）、llama.cpp / Ollama（个人设备零门槛）。", "Verified findings: vLLM (high throughput), SGLang (prefix reuse & structured output), llama.cpp / Ollama (easiest desktop setup).")}</mark><span class="demo-selection-label">${t("每条论断均绑定来源编号", "Every claim links back to a verified source")}</span></div></article>`,
-      answer: `<h3>${t("已生成带证据链的对比决策报告。", "Evidence-backed comparison report ready.")}</h3><ol><li>${t("高并发在线服务优先 vLLM / SGLang，显存与前缀复用优势显著 [来源 1][来源 2]。", "Choose vLLM / SGLang for high-concurrency serving and prefix reuse [Source 1][Source 2].")}</li><li>${t("个人电脑与快速原型优先 Ollama / llama.cpp，部署门槛最低 [来源 3]。", "Choose Ollama / llama.cpp for local desktops and fastest setup [Source 3].")}</li></ol><p class="demo-grounding">${t("依据：12 份已核验公开文档与基准来源。", "Grounded in 12 verified public documentation & benchmark sources.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-research-report.md" data-content="${escapeHtml(researchReport)}">${icon("write")}<span>${t("下载 duoflow-research-report.md", "Download duoflow-research-report.md")}</span>${arrow}</button>`,
+      page: `<div class="mock-webapp">
+        <div class="mock-webapp-bar"><strong>${t("深度调研工作区", "Deep Research Workspace")}</strong><span class="mock-tag">/research</span></div>
+        <div class="mock-webapp-body">
+          <div data-demo-page-before>
+            <span class="demo-document-kicker">${t("证据与论断分离核验", "TRACEABLE CITATIONS")}</span>
+            <h3>${t("本地 LLM 推理引擎横评", "Local LLM inference engines")}</h3>
+            <p>${t("拒绝 AI 编造数据与张冠李戴——输入 /research 启动多源深挖核验，每条结论都绑定原始来源。", "Avoid hallucinated benchmarks—run /research for multi-source synthesis with traceable citations.")}</p>
+            <div class="mock-source-pills" aria-hidden="true"><span>vLLM Docs</span><span>SGLang Paper</span><span>llama.cpp</span><span>Ollama</span></div>
+            <span class="demo-selection-label">${t("发送右侧示例指令，查看带来源编号的调研报告", "Send the prompt to view the cited research report")}</span>
+          </div>
+          <div data-demo-page-after hidden>
+            <span class="demo-document-kicker">${t("已核验 12 篇一手来源", "12 PRIMARY SOURCES VERIFIED")}</span>
+            <h3>${t("高并发吞吐 vs 上手门槛", "Throughput vs Setup Ease")}</h3>
+            <div class="mock-bars" aria-hidden="true">
+              <div><span>vLLM <code>[1]</code></span><div class="mock-bar"><i class="w-92"></i></div></div>
+              <div><span>SGLang <code>[2]</code></span><div class="mock-bar"><i class="w-88"></i></div></div>
+              <div><span>Ollama <code>[3]</code></span><div class="mock-bar"><i class="w-64"></i></div></div>
+            </div>
+            <mark>${t("每条结论均绑定可回溯的一手来源编号，支持一键导出 Markdown。", "Every claim links back to a verified primary source, ready to export as Markdown.")}</mark>
+          </div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          { tool: "web_research", label: t("检索并核验 12 份公开文档与基准", "Verified 12 docs & benchmarks"), ms: "1.4s" },
+          { tool: "cite_claims", label: t("为每条结论绑定可回溯来源编号", "Bound claims to source citations"), ms: "110ms" },
+        ],
+        t("已执行 2 步 · 1.5s", "2 steps · 1.5s"),
+      )}<h3>${t("已生成带证据链的对比决策报告。", "Evidence-backed comparison report ready.")}</h3><ol><li>${t("高并发在线服务优先 vLLM / SGLang，显存与前缀复用优势显著 [来源 1][来源 2]。", "Choose vLLM / SGLang for high-concurrency serving and prefix reuse [Source 1][Source 2].")}</li><li>${t("个人电脑与快速原型优先 Ollama / llama.cpp，部署门槛最低 [来源 3]。", "Choose Ollama / llama.cpp for local desktops and fastest setup [Source 3].")}</li></ol><p class="demo-grounding">${t("依据：12 份已核验公开文档与基准来源。", "Grounded in 12 verified public documentation & benchmark sources.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-research-report.md" data-content="${escapeHtml(researchReport)}">${icon("write")}<span>${t("下载 duoflow-research-report.md", "Download duoflow-research-report.md")}</span>${arrow}</button>`,
     },
   ] as const;
+
   return `<section class="browser-demo" id="demo" aria-labelledby="demo-heading" aria-describedby="demo-note">
-    <div class="demo-intro"><h2 id="demo-heading">${t("常见使用场景", "Common Use Cases")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("看看它能在网页旁帮你做什么 · 本地预设，不调用模型或操作真实网页", "See what it can do beside your page · Local preset, no model calls or real page actions")}</p></div>
+    <div class="demo-intro"><h2 id="demo-heading">${t("5 个交互场景", "5 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("与扩展「快速开始」同源 · 本地预设，不调用模型或操作真实网页", "Same flows as Quick Start · Local preset, no model calls or real page actions")}</p></div>
     <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}</button>`).join("")}</div>
     ${scenarios
       .map(
@@ -132,16 +288,16 @@ export function productDemo(locale: Locale): string {
           s,
           i,
         ) => `<section class="demo-scenario" role="tabpanel" id="demo-panel-${s.key}" aria-labelledby="demo-tab-${s.key}" tabindex="0" data-demo-scenario="${s.key}" ${i ? "hidden" : ""}>
-      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address">${icon("lock")}${s.address}</span><span class="demo-browser-label">${t("示例网页", "Example page")}</span></div>
+      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address">${icon("lock")}${s.address}</span><span class="demo-browser-label">${t("Chrome 侧栏实景预览", "Chrome side-panel preview")}</span></div>
       <div class="demo-browser-body"><div class="demo-page">${s.page}<button type="button" class="demo-page-fab" data-demo-open aria-label="${t("重新打开示例对话", "Reopen example conversation")}" aria-controls="demo-chat-${s.key}" hidden>${logo}</button></div>
-      <section class="demo-chat" id="demo-chat-${s.key}" aria-label="${t(`${PRODUCT_NAME} 对话示例`, `${PRODUCT_NAME} example conversation`)}"><header class="demo-chat-header">${logo}<strong>${s.title}</strong><button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
-        <div class="demo-messages"><div class="demo-user-message" data-demo-user ${i ? "hidden" : ""}>${s.prompt}</div><div class="demo-assistant-message" tabindex="-1" data-demo-result ${i ? "hidden" : ""}><div class="demo-speaker">${logo}<strong>${PRODUCT_NAME}</strong></div>${s.answer}</div><p class="demo-empty" data-demo-empty ${i ? "" : "hidden"}>${t("发送下面的预设指令，看看助手如何回应。", "Send the preset prompt below to see the assistant’s response.")}</p></div>
+      <section class="demo-chat" id="demo-chat-${s.key}" aria-label="${t(`${PRODUCT_NAME} 对话示例`, `${PRODUCT_NAME} example conversation`)}"><header class="demo-chat-header">${logo}<div class="demo-chat-title"><strong>${s.title}</strong><span class="demo-chat-context">${s.tabBadge}</span></div><div class="demo-chat-chrome" aria-hidden="true"><span class="demo-chrome-icon has-unread" title="${t("后台会话已完成", "Background run completed")}">${historyIcon}<i class="demo-unread-dot"></i></span><span class="demo-chrome-icon">${plusIcon}</span></div><button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
+        <div class="demo-messages"><div class="demo-user-message" data-demo-user ${i ? "hidden" : ""}>${s.prompt}</div><div class="demo-assistant-message" tabindex="-1" data-demo-result ${i ? "hidden" : ""}><div class="demo-speaker">${logo}<strong>${PRODUCT_NAME}</strong><span class="demo-model-tag">BYOK</span></div>${s.answer}</div><p class="demo-empty" data-demo-empty ${i ? "" : "hidden"}>${t("发送下面的预设指令，看看 DuoFlow 如何与页面协同。", "Send the preset prompt below to watch DuoFlow work with the page.")}</p></div>
         <div class="demo-composer-area"><p class="demo-run-status" data-demo-status role="status">${i ? t("等待发送示例", "Ready to send the example") : t("预设回答已展示，可以重播示例。", "Preset answer shown. You can replay the example.")}</p><form class="demo-composer" data-demo-form><span class="demo-composer-label" id="demo-prompt-label-${s.key}">${t("预设指令", "Preset prompt")}</span><p class="demo-preset" id="demo-prompt-${s.key}" aria-labelledby="demo-prompt-label-${s.key}">${s.prompt}</p><div class="demo-composer-tools"><span class="demo-permission">${icon("lock")}${s.permission}</span><button type="submit" class="demo-send"><span data-demo-send-label>${i ? t("发送示例", "Send example") : t("重播示例", "Replay example")}</span>${arrow}</button></div></form></div>
       </section></div>
     </section>`,
       )
       .join("")}
-    <div class="demo-caption"><span>${t("这些场景只是起点——装上后可从「快速开始」试手，或直接用自然语言探索更多用法。", "These use cases are just a starting point—try them in Quick Start or explore freely on your own pages.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
+    <div class="demo-caption"><span>${t("安装后首屏「快速开始」已内置同款 5 个入口，点一下即可在你自己的网页里复现。", "All 5 workflows are built into Quick Start—click once to reproduce them on your own pages.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
   </section>`;
 }
 
