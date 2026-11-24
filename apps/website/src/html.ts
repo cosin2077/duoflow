@@ -56,25 +56,25 @@ export function header(locale: Locale, page = ""): string {
     [
       "read",
       "research",
-      en ? "Page intelligence" : "网页理解",
-      en ? "Ask questions in context" : "在上下文中读懂信息",
+      en ? "Cited research" : "深度调研与溯源",
+      en ? "Multi-source reports with traceable links" : "多源核验，每条结论可点回原文",
     ],
     [
       "write",
       "writing",
-      en ? "Writing in chat" : "对话改写",
-      en ? "From first thought to final draft" : "让想法成为清楚的表达",
+      en ? "Restyle & compare" : "改造页面与跨页整合",
+      en ? "Live page overlays and tab comparison boards" : "实时改造网页，或将多标签页聚合成看板",
     ],
     [
       "act",
       "actions",
-      en ? "Browser actions" : "浏览器任务",
-      en ? "A clear path to the next step" : "把工作推进到下一步",
+      en ? "Teach & automate" : "演示学技能与采集",
+      en ? "Record reusable skills and paginate to CSV" : "演示一遍学技能，或自动翻页导出 CSV",
     ],
   ] as const;
   return `<a class="skip-link" href="#main">${en ? "Skip to content" : "跳转到内容"}</a>
     <header class="site-header" id="top">
-      <div class="announcement"><a href="${home}#workflow">${en ? "Read, write and act — right beside your page" : "读网页、改文字、做任务。就在你正在看的页面旁。"}${arrow}</a><button type="button" class="announcement-close" aria-label="${en ? "Dismiss announcement" : "关闭公告"}" data-dismiss-announcement hidden><span aria-hidden="true">×</span></button></div>
+      <div class="announcement"><a href="${home}#demo">${en ? "Teach skills, restyle pages, compare tabs & export CSV — right in Chrome" : "演示学技能、改网页、跨页看板、翻页导 CSV — 就在 Chrome 侧栏"}${arrow}</a><button type="button" class="announcement-close" aria-label="${en ? "Dismiss announcement" : "关闭公告"}" data-dismiss-announcement hidden><span aria-hidden="true">×</span></button></div>
       <div class="container header-inner">
         <a class="brand" href="${home}" aria-label="${PRODUCT_NAME} ${en ? "home" : "首页"}">${logo}<span>${PRODUCT_NAME}</span></a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="${en ? "Open navigation" : "打开导航"}" data-open-label="${en ? "Open navigation" : "打开导航"}" data-close-label="${en ? "Close navigation" : "关闭导航"}" hidden><span></span><span></span></button>
@@ -96,7 +96,7 @@ export function footer(locale: Locale): string {
   return `<footer class="site-footer"><div class="container">
     <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>${PRODUCT_NAME}</span></a><p>${en ? "Your AI assistant.<br>Right beside the page." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
     <div class="footer-links"><div><span>${en ? "Explore" : "探索产品"}</span><a href="${home}#product">${en ? "Capabilities" : "产品能力"}</a><a href="${home}#demo">${en ? "Interactive demo" : "交互演示"}</a><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}</a></div>
-    <div><span>${en ? "Resources" : "了解更多"}</span><a href="${home}#faq">${en ? "Common questions" : "常见问题"}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}</a><a href="/tos/">${en ? "Terms of service" : "服务条款（英文）"}</a></div>
+    <div><span>${en ? "Resources" : "了解更多"}</span><a href="${home}#faq">${en ? "Common questions" : "常见问题"}</a><a href="https://github.com/cosin2077/web-assist" target="_blank" rel="noopener noreferrer">${en ? "GitHub (MIT)" : "GitHub 开源仓库（MIT）"}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}</a><a href="/tos/">${en ? "Terms of service" : "服务条款（英文）"}</a></div>
     <div><span>${en ? "Say hello" : "联系团队"}</span><a href="mailto:${SITE_CONTACT}">${en ? "Get in touch" : "邮件联系"}${arrow}</a><span class="footer-contact">${SITE_CONTACT}</span></div></div></div>
     <div class="footer-bottom"><span>© 2026 ${PRODUCT_NAME}</span><span>${en ? "Built for the way you work." : "为你的工作方式而生。"}</span><a href="#top">${en ? "Back to top" : "返回顶部"}<span aria-hidden="true">↑</span></a></div>
   </div></footer>`;
@@ -126,7 +126,8 @@ export function document(page: Page): string {
 <meta name="theme-color" content="#ffffff"><meta name="color-scheme" content="light">
 ${page.noindex ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${origin}${page.path}">`}
 ${page.alternative ? `<link rel="alternate" hreflang="${page.locale === "zh" ? "en" : "zh-CN"}" href="${origin}${page.alternative}"><link rel="alternate" hreflang="${language}" href="${origin}${page.path}">` : ""}
-<meta property="og:type" content="website"><meta property="og:site_name" content="${PRODUCT_NAME}"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:type" content="website"><meta property="og:locale" content="${page.locale === "en" ? "en_US" : "zh_CN"}"><meta property="og:site_name" content="${PRODUCT_NAME}"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${image}">
+<link rel="preload" href="/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/web-assist-logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css"><script type="module" src="/client.ts"></script>
 </head><body>${page.body}</body></html>`;

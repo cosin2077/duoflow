@@ -7,8 +7,9 @@ const extensionPackage = JSON.parse(
 export const DISTRIBUTION_VERSION = extensionPackage.version;
 export const UPSTREAM_CLIENT_VERSION = "0.83.0";
 
-export function versionSentence(locale: "zh" | "en"): string {
+export function versionSentence(locale: "zh" | "en", releaseVersion?: string): string {
+  const version = releaseVersion ?? DISTRIBUTION_VERSION;
   return locale === "en"
-    ? `Distributed package ${DISTRIBUTION_VERSION}; being aligned with userscript Client ${UPSTREAM_CLIENT_VERSION}.`
-    : `分发包 ${DISTRIBUTION_VERSION}；以油猴 Client ${UPSTREAM_CLIENT_VERSION} 为对齐基准。`;
+    ? `Current release v${version} · Native Chrome MV3 extension.`
+    : `当前分发版本 v${version} · Chrome 原生 MV3 扩展。`;
 }

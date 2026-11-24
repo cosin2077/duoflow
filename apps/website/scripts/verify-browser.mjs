@@ -23,7 +23,10 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
         ["extract", zh ? "翻页导出 CSV" : "Paginate to CSV"],
         ["research", zh ? "深度可溯源调研" : "Cited research"],
       ]) {
-        await page.getByRole("tab", { name: label, exact: true }).click();
+        await page
+          .locator(".demo-scenarios")
+          .getByRole("tab", { name: label, exact: true })
+          .click();
         const panel = page.locator(`#demo-panel-${key}`);
         check(await panel.isVisible(), `${language}/${width}/${key}: selected panel visible`);
         if (key !== "teach") {

@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 
 function argument(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -61,6 +62,8 @@ const securityHeaders = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 
+const compressibleExts = new Set([".html", ".css", ".js", ".json", ".svg", ".txt", ".xml"]);
+
 async function sendFile(req, res, filename, statusCode = 200) {
   const file = await realpath(resolve(root, filename));
   const withinRoot = relative(root, file);
@@ -68,22 +71,41 @@ async function sendFile(req, res, filename, statusCode = 200) {
     throw new Error("Invalid static file path.");
   const metadata = await stat(file);
   if (!metadata.isFile()) throw new Error("Invalid static file.");
-  const etag = `W/"${metadata.size}-${Math.floor(metadata.mtimeMs)}"`;
+  const ext = extname(file);
+  const acceptEncoding = String(req.headers["accept-encoding"] ?? "");
+  const encoding =
+    compressibleExts.has(ext) && metadata.size >= 512
+      ? /\bbr\b/i.test(acceptEncoding)
+        ? "br"
+        : /\bgzip\b/i.test(acceptEncoding)
+          ? "gzip"
+          : null
+      : null;
+  const etag = `W/"${metadata.size}-${Math.floor(metadata.mtimeMs)}${encoding ? `-${encoding}` : ""}"`;
   const headers = {
     ...securityHeaders,
-    "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream",
+    "Content-Type": contentTypes[ext] ?? "application/octet-stream",
     "Cache-Control": filename.startsWith("assets/")
       ? "public, max-age=31536000, immutable, no-transform"
       : "no-cache, no-transform",
     ETag: etag,
   };
+  if (compressibleExts.has(ext)) headers.Vary = "Accept-Encoding";
   if (statusCode === 200 && req.headers["if-none-match"] === etag) {
     res.writeHead(304, headers);
     res.end();
     return;
   }
-  if (extname(file) === ".zip")
+  if (ext === ".zip")
     headers["Content-Disposition"] = `attachment; filename="${filename.split("/").pop()}"`;
+  if (encoding) {
+    const raw = await readFile(file);
+    const body = encoding === "br" ? brotliCompressSync(raw) : gzipSync(raw);
+    headers["Content-Encoding"] = encoding;
+    res.writeHead(statusCode, { ...headers, "Content-Length": body.byteLength });
+    res.end(req.method === "HEAD" ? undefined : body);
+    return;
+  }
   res.writeHead(statusCode, { ...headers, "Content-Length": metadata.size });
   if (req.method === "HEAD") res.end();
   else await pipeline(createReadStream(file), res);

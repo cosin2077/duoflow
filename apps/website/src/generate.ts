@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "@web-assist/brand";
 import { home } from "./home.ts";
 import type { Locale, Page } from "./html.ts";
-import { document, escapeHtml, footer, header, pathFor } from "./html.ts";
+import { document, escapeHtml, footer, header, pathFor, SITE_ORIGIN } from "./html.ts";
 import type { ExtensionRelease } from "./install.ts";
 import { install } from "./install.ts";
 import { privacy } from "./privacy.ts";
@@ -132,6 +132,25 @@ for (const page of pages) {
 for (const filename of ["client.ts", "styles.css", "demo.css"]) {
   await copyFile(new URL(filename, import.meta.url), new URL(`.pages/${filename}`, root));
 }
+await writeFile(
+  new URL("public/robots.txt", root),
+  `User-agent: *\nAllow: /\nDisallow: /404/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
+);
+const sitemapEntries = [
+  ["/", "/en/"],
+  ["/install/", "/en/install/"],
+  ["/privacy/", "/en/privacy/"],
+]
+  .flatMap(([zhPath, enPath]) => [
+    `  <url><loc>${SITE_ORIGIN}${zhPath}</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}${zhPath}"/><xhtml:link rel="alternate" hreflang="en" href="${SITE_ORIGIN}${enPath}"/></url>`,
+    `  <url><loc>${SITE_ORIGIN}${enPath}</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="${SITE_ORIGIN}${zhPath}"/><xhtml:link rel="alternate" hreflang="en" href="${SITE_ORIGIN}${enPath}"/></url>`,
+  ])
+  .concat([`  <url><loc>${SITE_ORIGIN}/tos/</loc></url>`])
+  .join("\n");
+await writeFile(
+  new URL("public/sitemap.xml", root),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapEntries}\n</urlset>\n`,
+);
 console.log(
   `Generated ${pages.length} static pages in ${fileURLToPath(new URL(".pages/", root))}${release ? `; extension v${release.version}` : "; without a download bundle"}.`,
 );
