@@ -1,3 +1,51 @@
+const themeStorageKey = "duoflow.website.theme";
+const themeToggle = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
+const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
+
+function resolveInitialTheme(): "dark" | "light" {
+  try {
+    const stored = localStorage.getItem(themeStorageKey);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    /* Storage unavailable; fall back to default dark. */
+  }
+  return "dark";
+}
+function applyTheme(theme: "dark" | "light", persist = false): void {
+  document.documentElement.dataset.theme = theme;
+  if (themeColorMeta) themeColorMeta.content = theme === "light" ? "#ffffff" : "#08090a";
+  if (themeToggle) {
+    themeToggle.setAttribute(
+      "aria-label",
+      theme === "light"
+        ? (themeToggle.dataset.lightLabel ?? "Switch to dark mode")
+        : (themeToggle.dataset.darkLabel ?? "Switch to light mode"),
+    );
+    themeToggle.setAttribute("aria-pressed", String(theme === "light"));
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(themeStorageKey, theme);
+    } catch {
+      /* Optional preference. */
+    }
+  }
+}
+applyTheme(resolveInitialTheme());
+themeToggle?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  applyTheme(next, true);
+});
+prefersLight.addEventListener("change", (event) => {
+  try {
+    if (localStorage.getItem(themeStorageKey)) return;
+  } catch {
+    /* Ignore storage errors. */
+  }
+  applyTheme(event.matches ? "light" : "dark");
+});
+
 const menu = document.querySelector<HTMLButtonElement>(".menu-toggle");
 const navigation = document.querySelector<HTMLElement>("#navigation");
 const disclosures = [...document.querySelectorAll<HTMLButtonElement>("[data-menu]")];
@@ -117,7 +165,12 @@ function activateTab(tab: HTMLButtonElement, focus = false): void {
     candidate.setAttribute("aria-selected", String(selected));
     candidate.tabIndex = selected ? 0 : -1;
     const panel = document.getElementById(candidate.getAttribute("aria-controls") ?? "");
-    if (panel) panel.hidden = !selected;
+    if (panel) {
+      panel.hidden = !selected;
+      if (selected && panel.hasAttribute("data-demo-scenario")) {
+        triggerDemoAnimation(panel);
+      }
+    }
   }
   if (focus) tab.focus();
 }
@@ -170,8 +223,14 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
       showHashPanel(true);
   });
 }
+function triggerDemoAnimation(scenario: HTMLElement): void {
+  scenario.classList.remove("is-playing");
+  void scenario.offsetWidth;
+  scenario.classList.add("is-playing");
+}
 const zh = document.documentElement.lang.startsWith("zh");
 for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenario]")) {
+  if (!scenario.hidden) triggerDemoAnimation(scenario);
   const chat = scenario.querySelector<HTMLElement>(".demo-chat");
   const open = scenario.querySelector<HTMLButtonElement>("[data-demo-open]");
   const close = scenario.querySelector<HTMLButtonElement>("[data-demo-close]");
@@ -214,6 +273,8 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
       }
       if (user) user.hidden = false;
       if (sendLabel) sendLabel.textContent = zh ? "重播示例" : "Replay example";
+      pageStatus?.classList.remove("is-approved");
+      triggerDemoAnimation(scenario);
       if (approval && outcome && pageStatus) {
         approval.hidden = false;
         outcome.hidden = true;
@@ -254,6 +315,7 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
         : zh
           ? "尚未提交"
           : "Not submitted";
+      pageStatus.classList.toggle("is-approved", approved);
       if (description)
         description.textContent = approved
           ? zh
@@ -279,7 +341,13 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
         }
         for (const row of rows) {
           const tags = (row.dataset.planTags ?? "").split(/\s+/);
-          row.hidden = value !== "all" && !tags.includes(value);
+          const shouldHide = value !== "all" && !tags.includes(value);
+          row.hidden = shouldHide;
+          if (!shouldHide) {
+            row.classList.remove("is-row-enter");
+            void row.offsetWidth;
+            row.classList.add("is-row-enter");
+          }
         }
       });
     }
