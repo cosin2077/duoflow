@@ -124,7 +124,7 @@ export function productDemo(locale: Locale): string {
     },
   ] as const;
   return `<section class="browser-demo" id="demo" aria-labelledby="demo-heading" aria-describedby="demo-note">
-    <div class="demo-intro"><h2 id="demo-heading">${t("5 个交互场景，先在浏览器里直接感受。", "Five flagship workflows—try them live below.")}</h2><p id="demo-note">${t("与扩展首屏「快速开始」同源，安装后点一下即可复现。当前为本地预设，不调用模型或操作真实网页。", "Matches the extension’s Quick Start cards. Local preset content; no model calls or real page actions.")}</p></div>
+    <div class="demo-intro"><h2 id="demo-heading">${t("常见使用场景", "Common Use Cases")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("看看它能在网页旁帮你做什么 · 本地预设，不调用模型或操作真实网页", "See what it can do beside your page · Local preset, no model calls or real page actions")}</p></div>
     <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}</button>`).join("")}</div>
     ${scenarios
       .map(
@@ -141,7 +141,7 @@ export function productDemo(locale: Locale): string {
     </section>`,
       )
       .join("")}
-    <div class="demo-caption"><span>${t("安装后首屏「快速开始」已内置同款 5 个入口，点一下即可在你自己的网页里复现。", "All 5 workflows are built into Quick Start—click once to reproduce them on your own pages.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
+    <div class="demo-caption"><span>${t("这些场景只是起点——装上后可从「快速开始」试手，或直接用自然语言探索更多用法。", "These use cases are just a starting point—try them in Quick Start or explore freely on your own pages.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
   </section>`;
 }
 
