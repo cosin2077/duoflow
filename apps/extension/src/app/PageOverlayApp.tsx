@@ -937,7 +937,7 @@ export function PageOverlayApp({
       const hasPoint = Number.isFinite(x) && Number.isFinite(y);
       const marks = document.querySelectorAll<HTMLElement>("mark[data-duoflow-research]");
       for (const mark of marks) {
-        const id = mark.dataset.webAssistResearch;
+        const id = mark.dataset.duoflowResearch;
         if (!id || byId.has(id)) continue;
         let matched = Boolean(target && (mark === target || mark.contains(target)));
         if (!matched) {
@@ -1056,7 +1056,7 @@ export function PageOverlayApp({
           : null;
       if (!target) return;
       if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
-      const id = target.dataset.webAssistResearch;
+      const id = target.dataset.duoflowResearch;
       if (!id) return;
       const clickTarget = event.target instanceof Element ? event.target : target;
       const researchCandidates = collectResearchOverlapCandidates(

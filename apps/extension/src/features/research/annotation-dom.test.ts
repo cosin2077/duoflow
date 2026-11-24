@@ -206,7 +206,7 @@ describe("annotation renderers", () => {
     expect(unresolved).toEqual([]);
     const marks = [...article.querySelectorAll<HTMLElement>("mark[data-duoflow-research]")];
     for (const anchor of anchors) {
-      const fragments = marks.filter(({ dataset }) => dataset.webAssistResearch === anchor.id);
+      const fragments = marks.filter(({ dataset }) => dataset.duoflowResearch === anchor.id);
       expect(fragments.map(({ textContent }) => textContent).join("")).toBe(anchor.anchor.exact);
       expect(fragments.every(({ style }) => style.backgroundColor === "transparent")).toBe(true);
       expect(fragments.every(({ style }) => style.textDecoration.includes("dotted"))).toBe(true);

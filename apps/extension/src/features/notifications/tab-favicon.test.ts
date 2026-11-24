@@ -63,8 +63,8 @@ describe("document favicon broker", () => {
     const link = document.createElement("link");
     link.rel = "icon";
     link.href = "data:image/svg+xml,badge";
-    link.dataset.webAssistStatus = "running";
-    link.dataset.webAssistOriginalFaviconHref = url;
+    link.dataset.duoflowStatus = "running";
+    link.dataset.duoflowOriginalFaviconHref = url;
     document.head.append(link);
     expect(documentFaviconUrls()).toContain(url);
     link.remove();

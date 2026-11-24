@@ -135,7 +135,7 @@ function paintHighlightRanges(
   rangesByColor: ReadonlyMap<AnnotationColor, Range[]>,
 ): void {
   for (const color of colors) {
-    const name = `web-assist-${color}`;
+    const name = `duoflow-${color}`;
     const ranges = rangesByColor.get(color);
     if (ranges?.length) registry.set(name, createHighlight(...ranges));
     else registry.delete(name);
@@ -143,7 +143,7 @@ function paintHighlightRanges(
 }
 
 function clearHighlightRanges(registry: HighlightRegistry): void {
-  for (const color of colors) registry.delete(`web-assist-${color}`);
+  for (const color of colors) registry.delete(`duoflow-${color}`);
 }
 
 export interface BrowserAnnotationRenderer {
@@ -158,7 +158,7 @@ export class ResearchAnchorRenderer {
     const scope = root instanceof Document || root instanceof HTMLElement ? root : root.parentNode;
     const existing = [
       ...(scope?.querySelectorAll<HTMLElement>("mark[data-duoflow-research]") ?? []),
-    ].filter((mark) => mark.dataset.webAssistResearch === id);
+    ].filter((mark) => mark.dataset.duoflowResearch === id);
     for (const mark of existing) unwrapMark(mark);
   }
 
@@ -210,7 +210,7 @@ export class ResearchAnchorRenderer {
         mark.style.textDecoration = `${lineStyle} underline 1.5px ${lineColor}`;
         mark.style.textUnderlineOffset = "0.2em";
         mark.style.textDecorationSkipInk = "none";
-        mark.dataset.webAssistResearch = record.id;
+        mark.dataset.duoflowResearch = record.id;
         mark.title =
           record.kind === "translation"
             ? "翻译（点击查看）"
@@ -281,7 +281,7 @@ export class MarkAnnotationRenderer implements BrowserAnnotationRenderer {
     for (const { annotation, range } of resolved) {
       try {
         const mark = (root.ownerDocument ?? document).createElement("mark");
-        mark.dataset.webAssistHighlight = annotation.color;
+        mark.dataset.duoflowHighlight = annotation.color;
         const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
         if (!wrapped.resolved) {
           unresolved.push(annotation);
@@ -660,8 +660,8 @@ class PageAnnotationCard {
     if (this.host?.isConnected) return;
     this.observeUiRoots();
     const host = this.document.createElement("div");
-    host.dataset.webAssistAnnotationCard = "true";
-    host.dataset.webAssistRoot = "true";
+    host.dataset.duoflowAnnotationCard = "true";
+    host.dataset.duoflowRoot = "true";
     host.style.cssText =
       "position:fixed;z-index:2147483646;inset:0 auto auto 0;pointer-events:none;max-width:calc(100vw - 16px)";
     const shadow = host.attachShadow({ mode: "open" });
@@ -1465,7 +1465,7 @@ export class PageAnnotationRenderer {
           action: "note" | "removeNote" | "color" | "delete",
           value?: string,
         ) => {
-          const anchorId = this.card.currentAnchor?.dataset.webAssistAnnotationV3;
+          const anchorId = this.card.currentAnchor?.dataset.duoflowAnnotationV3;
           const pinned = this.card.isPinned;
           const groupId = records[0]?.groupId;
           const updated = await onMutate(records, action, value);
@@ -1587,7 +1587,7 @@ export class PageAnnotationRenderer {
     const native = this.highlightEngine === "highlight" ? nativeHighlights() : undefined;
     const rangesByColor = new Map<AnnotationColor, Range[]>();
     for (const mark of this.marks) {
-      const record = this.records.get(mark.dataset.webAssistAnnotationV3 ?? "");
+      const record = this.records.get(mark.dataset.duoflowAnnotationV3 ?? "");
       if (record?.presentation.style !== "highlight") continue;
       const color = record.presentation.color === "auto" ? "yellow" : record.presentation.color;
       mark.style.backgroundColor = native
@@ -1665,7 +1665,7 @@ export class PageAnnotationRenderer {
             tabIndex: element.getAttribute("tabindex"),
           });
         }
-        element.dataset.webAssistAnnotationV3 = record.id;
+        element.dataset.duoflowAnnotationV3 = record.id;
         element.style.outline = `2px solid ${this.color(record.presentation.color)}`;
         this.attachInteractions(element, record, true);
         results.push({ id: record.id, status: "rendered" });
@@ -1695,8 +1695,8 @@ export class PageAnnotationRenderer {
           continue;
         }
         const mark = (root.ownerDocument ?? root).createElement("mark");
-        mark.dataset.webAssistAnnotationV3 = record.id;
-        mark.dataset.webAssistAnnotationStyle = record.presentation.style;
+        mark.dataset.duoflowAnnotationV3 = record.id;
+        mark.dataset.duoflowAnnotationStyle = record.presentation.style;
         mark.style.color = "inherit";
         mark.style.userSelect = "text";
         mark.style.borderRadius = "2px";
@@ -1771,7 +1771,7 @@ export class PageAnnotationRenderer {
     this.unresolvedIds.clear();
     for (const mark of this.marks.splice(0)) unwrapMark(mark);
     for (const [element, previous] of this.outlined) {
-      if (previous.marker === null) delete element.dataset.webAssistAnnotationV3;
+      if (previous.marker === null) delete element.dataset.duoflowAnnotationV3;
       else element.setAttribute("data-duoflow-annotation-v3", previous.marker);
       if (previous.title === null) element.removeAttribute("title");
       else element.setAttribute("title", previous.title);
@@ -1803,7 +1803,7 @@ export class PageAnnotationRenderer {
       const record = this.records.get(id);
       if (!record || record.tombstone) continue;
       const fragments = allElements.filter(
-        (candidate) => candidate.dataset.webAssistAnnotationV3 === id && candidate.isConnected,
+        (candidate) => candidate.dataset.duoflowAnnotationV3 === id && candidate.isConnected,
       );
       if (fragments.length === 0) return false;
       if (record.target.kind === "text") {
@@ -2140,7 +2140,7 @@ export class PageAnnotationRenderer {
       "[data-duoflow-annotation-v3]",
     );
     return [...candidates].filter((candidate) =>
-      ids.includes(candidate.dataset.webAssistAnnotationV3 ?? ""),
+      ids.includes(candidate.dataset.duoflowAnnotationV3 ?? ""),
     );
   }
 

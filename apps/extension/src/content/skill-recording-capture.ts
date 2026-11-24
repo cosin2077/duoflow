@@ -277,7 +277,7 @@ function flashElementHighlight(doc: Document, element: Element): void {
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const host = doc.createElement("div");
     host.dataset.waOwned = "duoflow";
-    host.dataset.webAssistOwned = "duoflow";
+    host.dataset.duoflowOwned = "duoflow";
     host.style.cssText =
       [
         "position:fixed",

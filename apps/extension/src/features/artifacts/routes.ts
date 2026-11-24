@@ -64,7 +64,7 @@ export function registerArtifactRoutes<T extends RpcRouter>(
       const artifact = await artifacts.get(id);
       if (!artifact) throw domainError("NOT_FOUND", "Artifact not found");
       return {
-        downloadId: await downloads.download(artifact.blob, artifact.name ?? "web-assist-artifact"),
+        downloadId: await downloads.download(artifact.blob, artifact.name ?? "duoflow-artifact"),
       };
     })
     .register("artifact.get", z.object({ id: ArtifactIdSchema }).strict(), async ({ id }) => {

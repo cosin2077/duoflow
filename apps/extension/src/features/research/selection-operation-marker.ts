@@ -54,7 +54,7 @@ function layoutMarker(registry: SelectionOperationRegistry, marker: MarkerEntry)
   while (marker.nodes.length < rects.length) {
     const node = registry.ownerDocument.createElement("span");
     node.setAttribute("aria-hidden", "true");
-    node.dataset.webAssistSelectionOperation = marker.action;
+    node.dataset.duoflowSelectionOperation = marker.action;
     node.style.setProperty("position", "fixed", "important");
     node.style.setProperty("display", "block", "important");
     node.style.setProperty("pointer-events", "none", "important");
@@ -86,7 +86,7 @@ function createRegistry(ownerDocument: Document): SelectionOperationRegistry | u
   if (!parent) return undefined;
 
   const layer = ownerDocument.createElement("div");
-  layer.dataset.webAssistSelectionOperationLayer = "true";
+  layer.dataset.duoflowSelectionOperationLayer = "true";
   layer.style.setProperty("position", "fixed", "important");
   layer.style.setProperty("inset", "0", "important");
   layer.style.setProperty("z-index", "2147482999", "important");

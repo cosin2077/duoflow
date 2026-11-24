@@ -24,8 +24,8 @@ export function documentFaviconUrls(): string[] {
   ];
   return [
     ...links.map((link) => {
-      const href = link.dataset.webAssistStatus
-        ? link.dataset.webAssistOriginalFaviconHref
+      const href = link.dataset.duoflowStatus
+        ? link.dataset.duoflowOriginalFaviconHref
         : link.getAttribute("href");
       try {
         return new URL(href || "/favicon.ico", document.baseURI).href;

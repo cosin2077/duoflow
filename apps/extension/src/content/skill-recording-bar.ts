@@ -93,9 +93,9 @@ export function createSkillRecordingBar<
 
   const root = document.createElement("div");
   root.id = BAR_ROOT_ID;
-  root.dataset.webAssistOwned = "duoflow";
+  root.dataset.duoflowOwned = "duoflow";
   root.dataset.waOwned = "duoflow";
-  root.dataset.webAssistSurface = "skill-recording-bar";
+  root.dataset.duoflowSurface = "skill-recording-bar";
   root.hidden = true;
 
   const shadow = root.attachShadow({ mode: "open" });

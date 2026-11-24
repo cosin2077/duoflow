@@ -236,7 +236,7 @@ describe("ResearchAnchorIcons", () => {
     const article = document.createElement("article");
     const agent = record("agent");
     const mark = document.createElement("mark");
-    mark.dataset.webAssistResearch = agent.id;
+    mark.dataset.duoflowResearch = agent.id;
     mark.textContent = "目标文本";
     article.append(mark);
     document.body.append(article);
@@ -351,7 +351,7 @@ describe("ResearchAnchorIcons", () => {
     const article = document.createElement("article");
     const agent = record("agent");
     const mark = document.createElement("mark");
-    mark.dataset.webAssistResearch = agent.id;
+    mark.dataset.duoflowResearch = agent.id;
     mark.textContent = "目标文本";
     article.append(mark);
     document.body.append(article);

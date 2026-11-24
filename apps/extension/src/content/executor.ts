@@ -1346,7 +1346,7 @@ export class ContentPageExecutor {
           const mark = record
             ? [
                 ...this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]"),
-              ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id)
+              ].find((candidate) => candidate.dataset.duoflowAnnotationV3 === record.id)
             : undefined;
           mark?.scrollIntoView?.({
             block: "center",

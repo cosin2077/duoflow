@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "web-assist-companion": "./dist/index.js"
+    "duoflow-companion": "./dist/index.js"
   },
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js --sourcemap",

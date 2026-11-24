@@ -11,7 +11,7 @@ afterEach(() => {
 
 function shadowInput() {
   const host = document.createElement("div");
-  host.dataset.webAssistRoot = "";
+  host.dataset.duoflowRoot = "";
   const shadow = host.attachShadow({ mode: "open" });
   const input = document.createElement("textarea");
   shadow.append(input);

@@ -105,7 +105,7 @@ function findLeadTextElement(
 ): HTMLElement | undefined {
   let node: Element | null = heading.nextElementSibling;
   while (node) {
-    if (node instanceof HTMLElement && node.dataset.webAssistOwned === undefined) {
+    if (node instanceof HTMLElement && node.dataset.duoflowOwned === undefined) {
       const rect = node.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < viewportHeight) {
         return node;
@@ -321,7 +321,7 @@ function installStyle(document: Document, parent: ShadowRoot): HTMLStyleElement 
   if (existing instanceof HTMLStyleElement) return existing;
   const style = document.createElement("style");
   style.id = POINTER_STYLE_ID;
-  style.dataset.webAssistOwned = "true";
+  style.dataset.duoflowOwned = "true";
   style.textContent = styleText();
   parent.append(style);
   return style;
@@ -345,9 +345,9 @@ function createPointerRoot(document: Document): {
 } {
   const root = document.createElement("div");
   root.id = POINTER_ROOT_ID;
-  root.dataset.webAssistOwned = "duoflow";
-  root.dataset.webAssistPointerRoot = "true";
-  root.dataset.webAssistSurface = "operation-pointer";
+  root.dataset.duoflowOwned = "duoflow";
+  root.dataset.duoflowPointerRoot = "true";
+  root.dataset.duoflowSurface = "operation-pointer";
   for (const [key, value] of Object.entries({
     all: "initial",
     display: "block",
@@ -449,8 +449,8 @@ function createPointerRoot(document: Document): {
   cursor.append(svg);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
-  highlight.dataset.webAssistOwned = "duoflow";
-  highlight.dataset.webAssistSurface = "operation-pointer";
+  highlight.dataset.duoflowOwned = "duoflow";
+  highlight.dataset.duoflowSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
   shadow.append(ambient, trail, highlight, ring, cursor, status);
   (document.documentElement ?? document.body)?.append(root);
@@ -1195,8 +1195,8 @@ export function createAgentOperationPointer(
     for (const rect of visibleRects) {
       const marker = document.createElement("span");
       marker.className = "wa-agent-operation-pointer__highlight-rect";
-      marker.dataset.webAssistOwned = "duoflow";
-      marker.dataset.webAssistSurface = "operation-pointer";
+      marker.dataset.duoflowOwned = "duoflow";
+      marker.dataset.duoflowSurface = "operation-pointer";
       marker.style.pointerEvents = "none";
       marker.style.left = `${rect.left}px`;
       marker.style.top = `${rect.top}px`;
@@ -1385,7 +1385,7 @@ export function createAgentOperationPointer(
       clearHighlightTimers();
       highlight.replaceChildren();
       root.remove();
-      if (style.dataset.webAssistOwned === "true") style.remove();
+      if (style.dataset.duoflowOwned === "true") style.remove();
     },
   };
 }
