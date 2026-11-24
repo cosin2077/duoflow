@@ -1987,7 +1987,9 @@ export function SettingsView({
                 </aside>
                 <div className="wa-options-content">
                   <header className="wa-options-page-heading">
-                    <span className="wa-options-page-eyebrow">WEB ASSIST / SETTINGS</span>
+                    <span className="wa-options-page-eyebrow">
+                      {PRODUCT_NAME.toUpperCase()} / SETTINGS
+                    </span>
                     <h2>{settingsCategories.find(([key]) => key === activeCategory)?.[1]}</h2>
                     <p>{optionsCategoryDescriptions[activeCategory]}</p>
                   </header>

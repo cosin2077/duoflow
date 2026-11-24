@@ -114,7 +114,7 @@ const EXPECTED_NATIVE_UPGRADES = {
     testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
     requiredLocalEvidence: ["DuoFlow Server", "DuoFlow Server · API 文档"],
     nativeUpgrade: "OpenAPI 文档标题、描述与 Scalar 页眉同步品牌升级为 DuoFlow Server。",
-    reviewNotes: "保持 /web-assist/api 路径与鉴权契约不变，仅更新对外可见的产品品牌名称。",
+    reviewNotes: "保持鉴权与路由结构契约不变（默认挂载路径已升级为 /duoflow/api），并更新对外可见的产品品牌名称。",
   },
   "server/http/archive-contracts": {
     testPaths: ["apps/server/test/http/openapi-contract.test.ts"],

@@ -1,5 +1,5 @@
 [Unit]
-Description=Web Assist Server
+Description=DuoFlow Server
 After=network-online.target
 Wants=network-online.target
 

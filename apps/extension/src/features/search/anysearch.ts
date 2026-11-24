@@ -282,7 +282,7 @@ export class AnySearchProvider implements SearchProvider {
     return new HttpMcpConnector({
       endpoint: ANYSEARCH_ENDPOINT,
       headers: {
-        "x-anysearch-client": `web-assist/${DUOFLOW_VERSION}`,
+        "x-anysearch-client": `duoflow/${DUOFLOW_VERSION}`,
         ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
       },
       fetch: this.fetchImplementation,
