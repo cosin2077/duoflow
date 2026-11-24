@@ -11,7 +11,7 @@ export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://duoflow.baser
   "",
 );
 export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "hello@example.com";
-export const GITHUB_REPO_URL = "https://github.com/cosin2077/web-assist";
+export const GITHUB_REPO_URL = "https://github.com/cosin2077/duoflow";
 
 export function escapeHtml(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => {
