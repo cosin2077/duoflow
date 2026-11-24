@@ -109,7 +109,7 @@ export default defineContentScript({
       hasMounted: false,
     };
     const ui = await createShadowRootUi(ctx, {
-      name: "duoflow",
+      name: "duoflow-ui",
       position: "overlay",
       anchor: PAGE_SHELL_UI_ANCHOR,
       zIndex: 2147483642,

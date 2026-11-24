@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AnnotationRecordSchema,
@@ -108,7 +108,7 @@ describe("ClipLibrary", () => {
     await user.click(screen.getByRole("button", { name: "解释" }));
     expect(screen.getByText("explanation source")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "查看解释：explanation source" }),
+      screen.getByRole("button", { name: "查看详情：explanation source" }),
     ).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "搜索摘录" }), "不存在");
     expect(screen.getByText("没有匹配的摘录")).toBeInTheDocument();
@@ -119,19 +119,21 @@ describe("ClipLibrary", () => {
     const user = userEvent.setup();
     render(<StatefulClipLibrary entries={clipEntries()} {...handlers} />);
 
-    await user.click(screen.getByRole("button", { name: "定位原文：当前页高亮" }));
+    await user.click(screen.getByRole("button", { name: "定位原文: 当前页高亮" }));
     await user.click(screen.getByRole("button", { name: "切换颜色：当前页高亮" }));
     await user.click(screen.getByRole("button", { name: "添加注释：当前页高亮" }));
-    await user.click(screen.getByRole("button", { name: "查看翻译：translation source" }));
-    await user.click(screen.getByRole("button", { name: "重新翻译：translation source" }));
+    await user.click(screen.getByRole("button", { name: "查看详情：translation source" }));
+    await user.click(screen.getByRole("button", { name: "重新生成：translation source" }));
     await user.click(screen.getByRole("button", { name: "打开会话：Agent 来源" }));
-    await user.click(screen.getByRole("button", { name: "删除问 Agent：Agent 来源" }));
+    await user.click(screen.getByRole("button", { name: "删除摘录：Agent 来源" }));
 
     expect(handlers.onDelete).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "确认删除这条问 Agent 记录及其绑定的完整主会话？",
     );
-    await user.click(screen.getByRole("button", { name: "确认删除问 Agent：Agent 来源" }));
+    await user.click(
+      within(screen.getByRole("alert")).getByRole("button", { name: "删除摘录：Agent 来源" }),
+    );
 
     expect(handlers.onLocate).toHaveBeenCalledOnce();
     expect(handlers.onCycleAnnotationColor).toHaveBeenCalledOnce();
