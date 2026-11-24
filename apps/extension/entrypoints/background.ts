@@ -290,7 +290,7 @@ import {
   SettingsStore,
 } from "../src/platform/storage/settings";
 
-const REMOTE_CONTROL_ALARM = "web-assist-remote-control";
+const REMOTE_CONTROL_ALARM = "duoflow-remote-control";
 type LifecycleHookToolCallRequest = {
   hookId: string;
   revision: number;

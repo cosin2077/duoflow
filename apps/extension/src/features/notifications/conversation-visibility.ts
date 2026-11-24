@@ -1,4 +1,4 @@
-const STORAGE_KEY = "webAssist.conversationVisibility";
+const STORAGE_KEY = "duoflow.conversationVisibility";
 const ENTRY_TTL_MS = 60_000;
 
 interface VisibilityEntry {

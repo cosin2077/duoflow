@@ -198,16 +198,13 @@ describe.skipIf(!source)("complete pinned console capture region", () => {
     });
   }
   it.each([
-    "[duoflow]",
-    "[duoflow] internal",
-    "%c[duoflow] internal",
-    "  %c[WEB-ASSIST] internal\n",
     "[web-assistant] page",
+    "[duoflow-page] page",
     "prefix [duoflow] page",
     "[duoflow]page",
     "[web-aſſist] page",
     "[web-aſsiſt] page",
-  ])("filters only the original diagnostic prefix: %s", (text) => {
+  ])("captures ordinary page logs identically to upstream: %s", (text) => {
     const oracle = upstream();
     const extension = native();
     try {
@@ -220,6 +217,31 @@ describe.skipIf(!source)("complete pinned console capture region", () => {
     } finally {
       extension.dispose();
     }
+  });
+  it.each([
+    "[duoflow]",
+    "[duoflow] internal",
+    "%c[duoflow] internal",
+    "  %c[DUOFLOW] internal\n",
+  ])("filters DuoFlow's own diagnostic prefix while preserving native console call: %s", (text) => {
+    const extension = native();
+    try {
+      extension.console.log(text);
+      expect(extension.read()).toEqual([]);
+      expect(extension.calls).toHaveLength(1);
+    } finally {
+      extension.dispose();
+    }
+  });
+  it.each([
+    "[web-assist]",
+    "[web-assist] internal",
+    "%c[web-assist] internal",
+    "  %c[WEB-ASSIST] internal\n",
+  ])("upstream oracle filters its own legacy [web-assist] diagnostic prefix: %s", (text) => {
+    const oracle = upstream();
+    oracle.console.log(text);
+    expect(oracle.read()).toEqual([]);
   });
   it("preserves the latest 500 calls, insertion order, clear, and fresh logs", () => {
     const oracle = upstream();

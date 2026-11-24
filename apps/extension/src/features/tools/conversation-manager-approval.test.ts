@@ -229,7 +229,7 @@ describe("explicit conversation manager approval", () => {
       async () => true,
     );
     expect(await restarted.permits(h.call, h.context)).toBe(false);
-    h.state["webAssist.conversationManagerApprovals"] = {
+    h.state["duoflow.conversationManagerApprovals"] = {
       views: { evil: { conversationId: "conversation-one" } },
       permits: [],
     };

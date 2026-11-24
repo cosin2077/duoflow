@@ -7,7 +7,7 @@ import {
 
 import { RuntimeTaskRepository } from "../../platform/storage/repositories";
 
-export const RUNTIME_TASK_ALARM = "web-assist-runtime-tasks";
+export const RUNTIME_TASK_ALARM = "duoflow-runtime-tasks";
 
 interface AlarmAdapter {
   create(name: string, info: { when: number }): Promise<void> | void;

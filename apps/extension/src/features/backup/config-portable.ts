@@ -14,7 +14,7 @@ import type { SettingsStore } from "../../platform/storage/settings";
 export const ConfigPortableSchema = z
   .object({
     schemaVersion: z.literal(1),
-    kind: z.enum(["duoflow-config", "web-assist-config"]),
+    kind: z.literal("duoflow-config"),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),

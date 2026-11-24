@@ -1,7 +1,7 @@
 export const OFFSCREEN_CLIPBOARD_REASON = "CLIPBOARD";
 export const OFFSCREEN_BLOBS_REASON = "BLOBS";
 
-export const OFFSCREEN_LEASES_KEY = "webAssist.offscreen.persistentLeases.v1";
+export const OFFSCREEN_LEASES_KEY = "duoflow.offscreen.persistentLeases.v1";
 
 interface OffscreenApi {
   hasDocument(): Promise<boolean>;

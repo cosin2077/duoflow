@@ -16,8 +16,8 @@ async function readRecoveryState({ id, extensionId }: { id: string; extensionId:
       request.onsuccess = () => resolveRecord(request.result);
       request.onerror = () => reject(request.error);
     });
-    const leases = (await chrome.storage.local.get("webAssist.offscreen.persistentLeases.v1"))[
-      "webAssist.offscreen.persistentLeases.v1"
+    const leases = (await chrome.storage.local.get("duoflow.offscreen.persistentLeases.v1"))[
+      "duoflow.offscreen.persistentLeases.v1"
     ];
     const items = await chrome.downloads.search({});
     const download = items.find((item) =>

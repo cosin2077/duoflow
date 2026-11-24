@@ -21,7 +21,7 @@ WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
   pnpm --filter @duoflow/server start
 ```
 
-完整环境变量见 [.env.example](./.env.example)。生产部署使用 [deploy/deploy-release.sh](./deploy/deploy-release.sh) 和 [systemd unit](./deploy/systemd/duoflow-server.service)，脚本包含固定 revision、构建、鉴权文件安装、动态 Server 子目录/Node 路径渲染、健康探针和失败诊断。
+完整环境变量见 [.env.example](./.env.example)。生产部署使用 [deploy/deploy-release.sh](./deploy/deploy-release.sh) 和 [systemd unit](./deploy/systemd/web-assist.service)，脚本包含固定 revision、构建、鉴权文件安装、动态 Server 子目录/Node 路径渲染、健康探针和失败诊断。
 
 部署脚本要求单独的鉴权文件（每行 `username|password|token`），默认读取 `.env` 同目录的
 `wa_auth_users.env`；也可以用 `WA_DEPLOY_AUTH_FILE=/path/to/wa_auth_users.env` 显式指定。
