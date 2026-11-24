@@ -33,17 +33,17 @@ function renderXMetrics(replies: string, reposts: string, likes: string, views: 
 }
 
 function renderTrace(
-  steps: readonly { tool: string; label: string; ms: string; stepKey?: string }[],
+  steps: readonly { tool: string; label: string; ms: string; result?: string; stepKey?: string }[],
   summary: string,
   reasoning?: string,
 ): string {
   const reasoningRow = reasoning
-    ? `<div class="demo-trace-reasoning"><span class="demo-trace-r-icon" aria-hidden="true">${sparklesSvg}</span><span class="demo-trace-r-text">${escapeHtml(reasoning)}</span></div>`
+    ? `<div class="demo-trace-reasoning" data-trace-reasoning data-full-text="${escapeHtml(reasoning)}"><span class="demo-trace-r-icon" aria-hidden="true">${sparklesSvg}</span><span class="demo-trace-r-text" data-reasoning-text>${escapeHtml(reasoning)}</span><time class="demo-trace-r-time" data-reasoning-time>1.2s</time></div>`
     : "";
   return `<div class="demo-trace" data-demo-trace aria-label="${escapeHtml(summary)}"><button type="button" class="demo-trace-head" data-trace-toggle aria-expanded="true"><span class="demo-trace-head-icon" aria-hidden="true"><span class="demo-trace-check">${check}</span><span class="demo-trace-spin"></span></span><strong data-trace-summary>${escapeHtml(summary)}</strong><span class="demo-trace-chev" aria-hidden="true">${chevronDownSvg}</span></button><div class="demo-trace-body" data-trace-body>${reasoningRow}<ul class="demo-trace-list">${steps
     .map(
       (step, idx) =>
-        `<li data-trace-step="${step.stepKey ?? idx}" data-step-state="done"><span class="demo-trace-icon" aria-hidden="true"><span class="demo-trace-box">${boxSvg}</span><span class="demo-trace-spin"></span></span><code>${escapeHtml(step.tool)}</code><span data-step-label>${escapeHtml(step.label)}</span><time data-step-time>${escapeHtml(step.ms)}</time></li>`,
+        `<li data-trace-step="${step.stepKey ?? idx}" data-step-state="done"><span class="demo-trace-icon" aria-hidden="true"><span class="demo-trace-box">${boxSvg}</span><span class="demo-trace-spin"></span></span><code>${escapeHtml(step.tool)}</code><span class="demo-step-copy"><span data-step-label>${escapeHtml(step.label)}</span>${step.result ? `<span class="demo-trace-result" data-step-result> → ${escapeHtml(step.result)}</span>` : ""}</span><time data-step-time>${escapeHtml(step.ms)}</time></li>`,
     )
     .join("")}</ul></div></div>`;
 }
@@ -299,26 +299,29 @@ export function productDemo(locale: Locale): string {
           {
             stepKey: "search",
             tool: "search_x",
-            label: t("在 X 搜索框输入 @elonmusk 并进入主页", "Typed @elonmusk & opened profile"),
+            label: t("在 X 搜索框输入 @elonmusk", "Type @elonmusk in Search"),
+            result: t("已打开 @elonmusk 主页", "Opened @elonmusk profile"),
             ms: "4.8s",
           },
           {
             stepKey: "scroll",
             tool: "scroll_collect",
-            label: t("持续滚动时间线，去重采集 100 / 100 条", "Scrolled feed & collected 100 / 100"),
-            ms: "31.4s",
+            label: t("持续滚动时间线提取帖子", "Auto-scroll & extract posts"),
+            result: t("去重采集 100 / 100 条", "100 / 100 deduplicated"),
+            ms: "27.8s",
           },
           {
             stepKey: "export",
             tool: "export_csv",
-            label: t("按互动量聚类并生成 UTF-8 BOM CSV", "Ranked themes & built UTF-8 BOM CSV"),
+            label: t("聚类互动热点并写入 CSV", "Cluster themes & write CSV"),
+            result: t("UTF-8 BOM 已生成", "UTF-8 BOM ready"),
             ms: "1.8s",
           },
         ],
         t("已执行 3 步 · 38s", "3 steps · 38s"),
         t(
-          "在 X.com 右侧搜索框输入 @elonmusk 并进入主页 → 持续滚动按 ID 去重采集 100 条 → 聚类热点并导出 CSV。",
-          "Search @elonmusk & open profile → Auto-scroll & deduplicate 100 posts → Cluster themes & export CSV.",
+          "先在 X.com 右侧搜索框定位 @elonmusk 并进入主页，再持续自动滚动提取互动指标、按帖子 ID 去重至 100 条，最后聚类高频话题并导出 CSV。",
+          "Locate Search on x.com/home to open @elonmusk, auto-scroll to capture & deduplicate 100 posts with metrics, then cluster themes & export CSV.",
         ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题：Starship & 火星（34%）、xAI / Grok（29%）、Tesla FSD & Optimus（26%）。", "Top themes: Starship & Mars (34%), xAI / Grok (29%), Tesla FSD & Optimus (26%).")}</li><li>${t("最高互动帖：Starship Flight 8 回收确认（418K 赞 · 38.2M 浏览）。", "Top post: Starship Flight 8 booster catch (418K likes · 38.2M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的示例 CSV（UTF-8 BOM，Excel 直接打开）。", "Click below to download the structured sample CSV (UTF-8 BOM).")}</p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button></div>`,
     },
@@ -358,21 +361,28 @@ export function productDemo(locale: Locale): string {
         [
           {
             tool: "skill_match",
-            label: t("命中技能：每周工时提报（4 步）", "Matched: weekly-timesheet (4 steps)"),
+            label: t("检索已录制技能库", "Match learned skills"),
+            result: t("命中 weekly-timesheet（4 步）", "Matched weekly-timesheet"),
             ms: "42ms",
           },
           {
             tool: "fill_fields",
-            label: t("已填充项目编码与 5 天工时", "Filled project code & 5 weekdays"),
+            label: t("填入项目编码与周一至周五工时", "Fill project code & Mon–Fri 8h"),
+            result: t("累计 40h 已校对", "40h verified"),
             ms: "185ms",
           },
           {
             tool: "click_commit",
-            label: t("拦截高风险提交，等待人工确认", "Paused submit for human approval"),
+            label: t("触发最终提交按钮", "Click Submit timesheet"),
+            result: t("已拦截，等待人工批准", "Paused for approval"),
             ms: "—",
           },
         ],
         t("已执行 2 步 · 等待确认", "2 steps run · Awaiting approval"),
+        t(
+          "检测到当前位于 ERP 工时页，匹配到用户此前演示录制的「每周工时提报」技能；将按参数填好 5 天 × 8h，并在点击最终提交前暂停请求确认。",
+          "Detected ERP timesheet page and matched the learned weekly-timesheet skill; filling 5×8h and pausing before final submit for user confirmation.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><p data-demo-action-description>${t("已按学会的技能填好本周工时。点击最终提交前，需要你的确认。", "Timesheet filled using your learned skill. Submitting needs your approval.")}</p><section class="demo-approval" data-demo-approval aria-labelledby="demo-approval-title-teach"><h3 id="demo-approval-title-teach">${shieldIcon}${t("Agent 请求权限", "Agent requests permission")}</h3><strong>${t("提交本周工时表", "Submit weekly timesheet")}</strong><dl><div><dt>${t("目标元素", "Target")}</dt><dd>${t("“确认提交”按钮", "“Submit timesheet” button")}</dd></div><div><dt>${t("填写内容", "Values")}</dt><dd>${PRODUCT_NAME} · ${t("40 小时", "40h")}</dd></div></dl><p>${t("拒绝后不会提交。此处只改变官网示例状态。", "Rejecting leaves it unsubmitted. These controls only update this website example.")}</p><div class="demo-approval-actions"><button type="button" data-demo-decision="reject">${t("拒绝", "Reject")}</button><button type="button" data-demo-decision="approve">${t("批准并继续", "Approve and continue")}</button></div></section><p class="demo-decision-result" data-demo-decision-result tabindex="-1" hidden></p></div>`,
     },
     {
@@ -424,16 +434,22 @@ export function productDemo(locale: Locale): string {
         [
           {
             tool: "page_snapshot",
-            label: t("定位广告侧栏、悬浮横幅与 4 列表格", "Located ad rail, banner & 4-col table"),
+            label: t("扫描文档页 DOM 结构", "Inspect docs DOM tree"),
+            result: t("定位 2 处广告与 4 列表格", "Found 2 ads & 4-col table"),
             ms: "96ms",
           },
           {
             tool: "inject_overlay",
-            label: t("隐藏干扰节点并挂载真实导出按钮", "Hid clutter & mounted export button"),
+            label: t("注入覆盖样式与导出按钮", "Inject CSS & export button"),
+            result: t("已隐藏广告并挂载按钮", "Clutter hidden & mounted"),
             ms: "38ms",
           },
         ],
         t("已执行 2 步 · 134ms", "2 steps · 134ms"),
+        t(
+          "先读取当前文档页 DOM，识别挤压正文的右侧广告栏与底部横幅，再通过非破坏性覆盖层隐藏干扰项、拉宽正文至 820px 并挂载 Markdown 复制按钮。",
+          "Inspect the docs DOM to isolate the ad rail and sticky banner, then apply a non-destructive overlay widening the article to 820px and mounting a Markdown copy button.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成页面改造并实时预览。", "Page restyle applied for live preview.")}</h3><ol><li>${t("隐藏右侧推荐栏与底部悬浮横幅。", "Hid right recommendation sidebar and sticky bottom banner.")}</li><li>${t("正文宽度扩展至 820px 并居中排版。", "Widened and centered the main reading column to 820px.")}</li><li>${t("在表格右上角注入「复制为 Markdown」按钮。", "Injected a 'Copy as Markdown' action button on the table.")}</li></ol><p class="demo-grounding">${t("仅在当前页面预览；如需刷新后自动生效可保存为站点脚本。", "Previewed on this page; optionally save as a site script to persist across reloads.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(cssDiff)}">${t("复制最小 CSS Diff", "Copy minimal CSS diff")}${icon("write")}</button></div>`,
     },
     {
@@ -490,16 +506,22 @@ export function productDemo(locale: Locale): string {
         [
           {
             tool: "read_tabs",
-            label: t("并发读取 3 个已关联定价标签页", "Read 3 linked pricing tabs in parallel"),
+            label: t("并发读取 3 个关联定价页", "Read 3 linked pricing tabs"),
+            result: t("提取 3 套方案全部字段", "Extracted all 3 plans"),
             ms: "210ms",
           },
           {
             tool: "normalize_schema",
-            label: t("对齐价格、SLA、团队与 API 字段", "Aligned price, SLA, team & API"),
+            label: t("对齐价格、SLA 与 API 字段", "Normalize price, SLA & API"),
+            result: t("已生成可筛选对比矩阵", "Filterable matrix ready"),
             ms: "85ms",
           },
         ],
         t("已执行 2 步 · 295ms", "2 steps · 295ms"),
+        t(
+          "用户关联了 3 个竞品定价标签页；我将并发抓取各页套餐名称、月费、SLA 与团队/API 能力，统一字段后生成可实时筛选的横评看板。",
+          "3 pricing tabs are linked; reading all 3 in parallel to align plan names, pricing, SLA, and team/API features into one filterable board.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("已生成交互式对比看板（点击标签实时筛选）。", "Interactive comparison board ready (click to filter).")}</h3><div class="demo-filter-bar" data-demo-filter-group role="group" aria-label="${t("筛选对比方案", "Filter compared plans")}"><button type="button" data-filter-value="all" aria-pressed="true">${t("全部 (3)", "All (3)")}</button><button type="button" data-filter-value="team" aria-pressed="false">${t("含团队协作", "Team sync")}</button><button type="button" data-filter-value="api" aria-pressed="false">${t("含 API", "Includes API")}</button></div><table class="demo-mini-table"><thead><tr><th>${t("方案", "Plan")}</th><th>${t("价格", "Price")}</th><th>${t("核心特性", "Highlights")}</th></tr></thead><tbody><tr data-plan-tags="all"><td>${t("方案 A", "Plan A")}</td><td>${t("¥99/月", "$15/mo")}</td><td>${t("个人轻量试用", "Solo light usage")}</td></tr><tr data-plan-tags="all team api"><td><strong>${t("方案 B · 推荐", "Plan B · Pick")}</strong></td><td>${t("¥199/月", "$29/mo")}</td><td>${t("团队协作 + API", "Team sync + API")}</td></tr><tr data-plan-tags="all team api"><td>${t("方案 C", "Plan C")}</td><td>${t("¥599/月", "$89/mo")}</td><td>${t("私有部署 + API", "Private host + API")}</td></tr></tbody></table><p class="demo-grounding">${t("依据：已关联的 3 个标签页内容。", "Based on the 3 linked browser tabs.")}</p><button type="button" class="demo-text-button" data-copy-demo data-content="${escapeHtml(compareSummary)}">${t("复制对比结论", "Copy comparison summary")}${icon("write")}</button></div>`,
     },
     {
@@ -545,16 +567,22 @@ export function productDemo(locale: Locale): string {
         [
           {
             tool: "paginate_scan",
-            label: t("自动点击下一页，遍历第 1–5 页", "Auto-clicked Next across pages 1–5"),
+            label: t("自动点击下一页遍历 1–5 页", "Auto-paginate pages 1–5"),
+            result: t("采集 12 条完整 SKU", "12 SKUs extracted"),
             ms: "640ms",
           },
           {
             tool: "export_csv",
-            label: t("按 URL 去重并写入 UTF-8 BOM", "Deduplicated & built UTF-8 BOM CSV"),
+            label: t("按详情 URL 去重并编码", "Deduplicate by URL & encode"),
+            result: t("UTF-8 BOM CSV 已就绪", "UTF-8 BOM CSV ready"),
             ms: "24ms",
           },
         ],
         t("已执行 2 步 · 664ms", "2 steps · 664ms"),
+        t(
+          "后台商品表缺少原生导出按钮；将依次点击 1→5 页分页控件提取标题、价格、发布时间与状态，按详情链接去重并输出 Excel 可直接打开的 UTF-8 BOM CSV。",
+          "No native export button found; stepping through pages 1→5 to extract title, price, date, and status, deduplicating by URL, and writing UTF-8 BOM CSV.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("前 5 页采集完成（示例导出 12 条去重记录）。", "5 pages scanned (12 deduplicated sample rows).")}</h3><ol><li>${t("已按详情链接去重，并规范价格与日期列格式。", "Deduplicated by item URL with clean price and date columns.")}</li><li>${t("已添加 UTF-8 BOM，Excel 双击打开不乱码。", "Encoded with UTF-8 BOM so Excel opens cleanly.")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载包含 12 条真实示例数据的 CSV 文件。", "Click below to download the 12-row sample CSV file.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-list-5pages.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(csvContent)}">${icon("write")}<span>${t("下载 duoflow-list-5pages.csv", "Download duoflow-list-5pages.csv")}</span>${arrow}</button></div>`,
     },
     {
@@ -603,16 +631,22 @@ export function productDemo(locale: Locale): string {
         [
           {
             tool: "web_research",
-            label: t("检索并交叉核验 12 份公开文档与基准", "Cross-checked 12 docs & benchmarks"),
+            label: t("检索并交叉核验一手来源", "Cross-check primary sources"),
+            result: t("已核验 12 份文档与基准", "12 docs & benchmarks verified"),
             ms: "1.4s",
           },
           {
             tool: "cite_claims",
-            label: t("为每条结论绑定可回溯来源编号", "Bound every claim to source citations"),
+            label: t("为每条结论绑定来源编号", "Bind claim-level citations"),
+            result: t("证据链覆盖率 100%", "100% claim coverage"),
             ms: "110ms",
           },
         ],
         t("已执行 2 步 · 1.5s", "2 steps · 1.5s"),
+        t(
+          "已触发 /research 深度调研模式：将分别检索 vLLM、SGLang、llama.cpp 与 Ollama 的官方文档及公开吞吐基准，交叉核验指标并逐条绑定可回溯出处。",
+          "Triggered /research mode: querying primary docs and benchmarks for vLLM, SGLang, llama.cpp, and Ollama to cross-check metrics with claim-level citations.",
+        ),
       )}<div class="demo-final-answer" data-demo-final><h3>${t("已生成带证据链的对比决策报告。", "Evidence-backed comparison report ready.")}</h3><ol><li>${t("高并发在线服务优先 vLLM / SGLang，显存与前缀复用优势显著 [来源 1][来源 2]。", "Choose vLLM / SGLang for high-concurrency serving and prefix reuse [Source 1][Source 2].")}</li><li>${t("个人电脑与快速原型优先 Ollama / llama.cpp，部署门槛最低 [来源 3]。", "Choose Ollama / llama.cpp for local desktops and fastest setup [Source 3].")}</li></ol><p class="demo-grounding">${t("依据：12 份已核验公开文档与基准来源。", "Grounded in 12 verified public documentation & benchmark sources.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-research-report.md" data-content="${escapeHtml(researchReport)}">${icon("write")}<span>${t("下载 duoflow-research-report.md", "Download duoflow-research-report.md")}</span>${arrow}</button></div>`,
     },
   ] as const;
@@ -648,6 +682,7 @@ export function productDemo(locale: Locale): string {
             ${s.answer}
             <div class="demo-msg-actions is-assistant" data-demo-msg-actions aria-hidden="true"><span>${copyMiniSvg}</span><span>${playMiniSvg}</span><span>${retryMiniSvg}</span><span>${forkMiniSvg}</span></div>
           </div>
+          <div class="demo-progress-row" data-demo-progress hidden aria-hidden="true"><span class="demo-progress-spinner"></span><span class="demo-progress-text" data-progress-text>${t("正在思考…", "Thinking…")}</span><time class="demo-progress-time" data-progress-time>0.0s</time></div>
           <div class="demo-empty" data-demo-empty>
             <strong class="demo-welcome-title">${t("我能帮什么忙？", "How can I help?")}</strong>
             <span class="demo-welcome-sub">${t("我可以阅读当前页面并协助操作。", "I can read and interact with the current page.")}</span>
@@ -666,8 +701,8 @@ export function productDemo(locale: Locale): string {
           </div>
           <div class="demo-composer-area">
             <p class="demo-run-status sr-only" data-demo-status role="status"></p>
-            <form class="demo-composer" data-demo-form data-prompt-text="${escapeHtml(s.prompt)}">
-              <p class="demo-preset" id="demo-prompt-${s.key}" data-composer-input data-placeholder="${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}">${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}</p>
+            <form class="demo-composer" data-demo-form data-running="false" data-prompt-text="${escapeHtml(s.prompt)}">
+              <p class="demo-preset" id="demo-prompt-${s.key}" data-composer-input data-placeholder="${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}" data-running-placeholder="${t("运行中，可输入下一条指令排队或插话…", "Running — type to queue or steer…")}">${t("关于这个页面问点什么，或输入 / 使用指令", "Ask about this page, or type / for commands")}</p>
               <div class="demo-composer-tools">
                 <div class="demo-composer-left" aria-hidden="true">
                   <span class="demo-tool-btn is-icon">${paperclipSvg}</span>
@@ -675,7 +710,7 @@ export function productDemo(locale: Locale): string {
                   <span class="demo-tool-btn">${teachDotSvg}<span>${t("教我做", "Teach")}</span></span>
                   <span class="demo-tool-btn">${shieldIcon}<span>${s.permission}</span>${chevronDownSvg}</span>
                 </div>
-                <button type="submit" class="demo-send-circle" data-demo-send aria-label="${t("发送或重播", "Send or replay")}">${sendUpSvg}</button>
+                <button type="submit" class="demo-send-circle" data-demo-send aria-label="${t("发送或重播", "Send or replay")}">${sendUpSvg}<span class="demo-stop-square" aria-hidden="true"></span></button>
               </div>
             </form>
           </div>
