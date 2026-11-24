@@ -4,7 +4,7 @@ import {
   type ConversationId,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { isOlderSnapshot, mergeSnapshotIntoList, mergeSnapshotLists } from "./session-snapshots";
 

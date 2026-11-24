@@ -1,10 +1,10 @@
-import { estimateTextTokens } from "@web-assist/agent-core";
+import { estimateTextTokens } from "@duoflow/agent-core";
 import {
   domainError,
   getToolImageResult,
   MAX_IMAGE_OBSERVATION_BYTES,
   ScreenshotToolMetadataSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { FileContext, FileSystemService } from "../agent/file-system";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
 import { assetOriginAllowed } from "../tools/registry";

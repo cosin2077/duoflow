@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { describe, expect, it } from "vitest";
 
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";

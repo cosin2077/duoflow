@@ -1,4 +1,4 @@
-import { domainError, type PageTarget, type ToolCall } from "@web-assist/contracts";
+import { domainError, type PageTarget, type ToolCall } from "@duoflow/contracts";
 import { parse as parseJavaScript } from "acorn";
 import { type DefaultTreeAdapterMap, type ParserError, parse as parseHtml } from "parse5";
 import { z } from "zod";

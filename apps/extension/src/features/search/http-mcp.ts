@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 
 const McpContentSchema = z.object({ type: z.string(), text: z.string().optional() }).passthrough();

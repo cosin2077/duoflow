@@ -1,4 +1,4 @@
-import { classifyRecovery } from "@web-assist/agent-core";
+import { classifyRecovery } from "@duoflow/agent-core";
 import type {
   AgentRun,
   ConversationActivityPhase,
@@ -7,11 +7,11 @@ import type {
   RunEventType,
   RunId,
   ToolCall,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type {
   ConversationLeaseAuthority,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { RunService, type RunServiceOptions } from "./run-service";
 
@@ -19,12 +19,12 @@ const terminalStatuses = new Set(["completed", "failed", "aborted"]);
 
 export class AgentSupervisor {
   private constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly runs: RunService,
   ) {}
 
   static async open(
-    database: WebAssistDatabase,
+    database: DuoFlowDatabase,
     options: RunServiceOptions = {},
   ): Promise<AgentSupervisor> {
     const supervisor = new AgentSupervisor(database, new RunService(database, options));

@@ -1,6 +1,6 @@
-import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import { domainError, type SettingsSnapshot } from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { sanitizeDiagnosticData } from "../trajectory/recorder";
 import { defineTool } from "./tool-definition";
@@ -145,7 +145,7 @@ export class ReflectionLog {
   private readonly timeoutMs: number;
   private readonly now: () => number;
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly loadSettings?: () => Promise<SettingsSnapshot>,
     private readonly options: ReflectionLogOptions = {},
   ) {
@@ -328,7 +328,7 @@ export class ReflectionLog {
       return;
     }
     if (timing.outcome === "ok" && timing.ms < this.timeoutMs / 2) return;
-    console.warn("[web-assist] 反思写入计时", payload);
+    console.warn("[duoflow] 反思写入计时", payload);
   }
 }
 

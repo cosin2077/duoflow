@@ -67,7 +67,7 @@ else
 fi
 run_pnpm install --frozen-lockfile
 if [ -n "$server_subdir" ]; then
-  run_pnpm --filter @web-assist/server build
+  run_pnpm --filter @duoflow/server build
 else
   run_pnpm build
 fi

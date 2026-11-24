@@ -1,11 +1,11 @@
 import { z } from "zod";
 
-export const FRAME_OPERATION_POINTER_REGISTER = "web-assist.operation-pointer.register";
-export const FRAME_OPERATION_POINTER_ACTION = "web-assist.operation-pointer.action";
-export const FRAME_OPERATION_POINTER_REGISTERED = "web-assist.operation-pointer.registered";
-export const FRAME_OPERATION_POINTER_RELAY = "web-assist.operation-pointer.relay";
-export const FRAME_OPERATION_POINTER_RESOLVE = "web-assist.operation-pointer.resolve";
-export const FRAME_OPERATION_POINTER_INDEX = "web-assist.operation-pointer.index";
+export const FRAME_OPERATION_POINTER_REGISTER = "duoflow.operation-pointer.register";
+export const FRAME_OPERATION_POINTER_ACTION = "duoflow.operation-pointer.action";
+export const FRAME_OPERATION_POINTER_REGISTERED = "duoflow.operation-pointer.registered";
+export const FRAME_OPERATION_POINTER_RELAY = "duoflow.operation-pointer.relay";
+export const FRAME_OPERATION_POINTER_RESOLVE = "duoflow.operation-pointer.resolve";
+export const FRAME_OPERATION_POINTER_INDEX = "duoflow.operation-pointer.index";
 
 const RectSchema = z
   .object({

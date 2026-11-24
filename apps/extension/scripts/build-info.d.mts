@@ -1,5 +1,5 @@
 export interface BuildInfo {
-  format: "web-assist-build";
+  format: "duoflow-build";
   version: string;
   buildId: string;
   bundleHash: string;

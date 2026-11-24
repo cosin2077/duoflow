@@ -3,9 +3,9 @@ import {
   createOffscreenDownloadHandler,
   handleOffscreenClipboardMessage,
 } from "../../src/features/clipboard/offscreen-handler";
-import { WebAssistDatabase } from "../../src/platform/storage/database";
+import { DuoFlowDatabase } from "../../src/platform/storage/database";
 
-const database = new WebAssistDatabase();
+const database = new DuoFlowDatabase();
 const handleDownloadMessage = createOffscreenDownloadHandler(database, URL);
 
 chrome.runtime.onMessage.addListener((message, sender) => {

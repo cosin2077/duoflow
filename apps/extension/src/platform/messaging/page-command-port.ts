@@ -4,14 +4,14 @@ import {
   type PageTarget,
   RequestIdSchema,
   RpcResponseSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { type PageCommand, PageCommandSchema } from "../../features/page-control/types";
 import { RpcClientError } from "./client";
 import { onPortDisconnect } from "./port-disconnect";
 import type { ClientRuntimePort } from "./streams";
 
-export const PAGE_COMMAND_PORT = "web-assist.page-command";
+export const PAGE_COMMAND_PORT = "duoflow.page-command";
 const RequestSchema = z
   .object({
     version: z.literal(1),

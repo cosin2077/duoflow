@@ -74,7 +74,7 @@ test("runs a persisted lifecycle hook asynchronously in its exact-origin MAIN wo
     expect.objectContaining({ id: hook.id }),
   ]);
   await extension.page.goto(`${providerServer.secondaryUrl}/basic`);
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await expect
     .poll(() =>
       extension.page.evaluate(
@@ -327,12 +327,12 @@ test("requires per-call approval before an isolated Hook can run a browser tool"
   try {
     await extension.page.goto(pageUrl, { waitUntil: "commit" });
     await expect(extension.page.locator("html")).toHaveAttribute("data-hook-tool-started", "true");
-    const approvalHost = extension.page.locator("[data-web-assist-hook-approval]");
+    const approvalHost = extension.page.locator("[data-duoflow-hook-approval]");
     await expect(approvalHost).toHaveAttribute("data-state", "pending");
     await expect
       .poll(() =>
         extension.page.evaluate(() => {
-          const host = document.querySelector<HTMLElement>("[data-web-assist-hook-approval]");
+          const host = document.querySelector<HTMLElement>("[data-duoflow-hook-approval]");
           return host !== null && host.shadowRoot === null;
         }),
       )
@@ -340,7 +340,7 @@ test("requires per-call approval before an isolated Hook can run a browser tool"
     await expect
       .poll(() =>
         extension.page.evaluate(() =>
-          document.activeElement?.matches("[data-web-assist-hook-approval]"),
+          document.activeElement?.matches("[data-duoflow-hook-approval]"),
         ),
       )
       .toBe(true);
@@ -364,7 +364,7 @@ test("requires per-call approval before an isolated Hook can run a browser tool"
     await expect
       .poll(() =>
         extension.page.evaluate(() =>
-          document.activeElement?.matches("[data-web-assist-hook-approval]"),
+          document.activeElement?.matches("[data-duoflow-hook-approval]"),
         ),
       )
       .toBe(true);
@@ -402,7 +402,7 @@ test("streams a Hook FileSystem write through approval and reads the committed b
   await extension.enableEnhancedControl();
   const pageUrl = `${providerServer.primaryUrl}/basic`;
   await extension.page.goto(pageUrl);
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   const draft = await pageRpc<{ run: { id: string } }>(extension, "agent.new", {});
   const runId = draft.run.id;
   const hook = {
@@ -455,7 +455,7 @@ test("streams a Hook FileSystem write through approval and reads the committed b
       "data-hook-file-stream-started",
       "true",
     );
-    const approvalHost = extension.page.locator("[data-web-assist-hook-approval]");
+    const approvalHost = extension.page.locator("[data-duoflow-hook-approval]");
     await expect(approvalHost).toHaveAttribute("data-state", "pending");
     await extension.page.keyboard.press("Tab");
     await extension.page.keyboard.press("Enter");

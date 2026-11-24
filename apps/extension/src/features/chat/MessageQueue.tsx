@@ -1,4 +1,4 @@
-import type { QueuedInstruction, QueuedInstructionId } from "@web-assist/contracts";
+import type { QueuedInstruction, QueuedInstructionId } from "@duoflow/contracts";
 import { GripVertical, Pencil, X, Zap } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

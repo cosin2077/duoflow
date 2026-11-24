@@ -197,21 +197,21 @@ describe("DriveClient", () => {
         new Response(
           JSON.stringify({
             files: [
-              { id: "newest", name: "web-assist-backup.webassist", modifiedTime: "2026-08-21" },
+              { id: "newest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" },
             ],
           }),
           { status: 200 },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: "newest", name: "web-assist-backup.webassist" }), {
+        new Response(JSON.stringify({ id: "newest", name: "duoflow-backup.duoflow" }), {
           status: 200,
           headers: { etag: '"revision-1"' },
         }),
       )
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ id: "newest", name: "web-assist-backup.webassist", size: "4" }),
+          JSON.stringify({ id: "newest", name: "duoflow-backup.duoflow", size: "4" }),
           { status: 200 },
         ),
       );
@@ -223,7 +223,7 @@ describe("DriveClient", () => {
     });
 
     const listUrl = new URL(String(request.mock.calls[0]?.[0]));
-    expect(listUrl.searchParams.get("q")).toContain("name = 'web-assist-backup.webassist'");
+    expect(listUrl.searchParams.get("q")).toContain("name = 'duoflow-backup.duoflow'");
     expect(listUrl.searchParams.get("orderBy")).toBe("modifiedTime desc");
     expect(String(request.mock.calls[2]?.[0])).toContain("/upload/drive/v3/files/newest");
     expect(request.mock.calls[2]?.[1]?.method).toBe("PATCH");
@@ -242,7 +242,7 @@ describe("DriveClient", () => {
         new Response(
           JSON.stringify({
             files: [
-              { id: "latest", name: "web-assist-backup.webassist", modifiedTime: "2026-08-21" },
+              { id: "latest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" },
             ],
           }),
           { status: 200 },
@@ -260,8 +260,8 @@ describe("DriveClient", () => {
       new Response(
         JSON.stringify({
           files: [
-            { id: "one", name: "web-assist-backup.webassist" },
-            { id: "two", name: "web-assist-backup.webassist" },
+            { id: "one", name: "duoflow-backup.duoflow" },
+            { id: "two", name: "duoflow-backup.duoflow" },
           ],
         }),
         { status: 200 },

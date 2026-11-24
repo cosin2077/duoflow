@@ -338,7 +338,7 @@ describe("CdpPageController", () => {
       message: {
         source: "console-api",
         level: "log",
-        text: "%c[web-assist] 导航恢复 · 保存完成",
+        text: "%c[duoflow] 导航恢复 · 保存完成",
         timestamp: 3,
       },
     });

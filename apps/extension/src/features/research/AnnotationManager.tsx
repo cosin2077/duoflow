@@ -1,4 +1,4 @@
-import type { AnnotationColor, AnnotationRecord } from "@web-assist/contracts";
+import type { AnnotationColor, AnnotationRecord } from "@duoflow/contracts";
 import { Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

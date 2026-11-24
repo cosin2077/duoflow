@@ -44,7 +44,7 @@ describe("PageContentService", () => {
         <p>第二段是较长的正文，重复词语。</p>
         <p>第二段是较长的正文，重复词语。</p>
       </main>
-      <div data-web-assist-root><p>不应返回的助手内容</p></div>
+      <div data-duoflow-root><p>不应返回的助手内容</p></div>
       <input value="secret" />
     `;
     const service = new PageContentService(document, "document-1", () => {

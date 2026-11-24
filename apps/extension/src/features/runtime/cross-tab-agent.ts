@@ -4,13 +4,13 @@ import type {
   CanonicalMessage,
   Conversation,
   PageTarget,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import {
   type CrossPageEnvelope,
   CrossPageEnvelopeSchema,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/document-registry";
 
@@ -63,7 +63,7 @@ interface CrossTabSnapshot {
 }
 
 interface CrossTabAgentDependencies {
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   documents: { list(): DocumentBinding[] };
   workflow: CrossTabWorkflow;
   loadSettings(): Promise<AgentBehaviorSettings>;

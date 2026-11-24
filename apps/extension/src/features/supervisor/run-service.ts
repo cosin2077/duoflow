@@ -1,4 +1,4 @@
-import { transitionRun } from "@web-assist/agent-core";
+import { transitionRun } from "@duoflow/agent-core";
 import {
   type AgentRun,
   AgentRunSchema,
@@ -6,12 +6,12 @@ import {
   type RunEvent,
   type RunEventType,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie, { type Transaction } from "dexie";
 
 import type {
   ConversationLeaseAuthority,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { RunRepository } from "../../platform/storage/repositories";
 import { commitRunTransition } from "../../platform/storage/transactions";
@@ -62,7 +62,7 @@ export class RunService {
   private readonly publicationQueues = new WeakMap<Transaction, PublicationQueue>();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly options: RunServiceOptions = {},
   ) {
     this.repository = new RunRepository(database);
@@ -354,7 +354,7 @@ export class RunService {
     const context = { stage, runId: event.runId, eventId: event.id, eventType: event.type };
     try {
       if (this.options.onPublicationError) this.options.onPublicationError(error, context);
-      else console.error("[web-assist] Run publication failed", context, error);
+      else console.error("[duoflow] Run publication failed", context, error);
     } catch {
       // Observers and diagnostics cannot roll back a committed run or stop the queue.
     }

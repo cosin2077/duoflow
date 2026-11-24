@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { WEB_ASSIST_VERSION } from "../../version";
+import { DUOFLOW_VERSION } from "../../version";
 import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
 
 export function ReflectionSettings() {
@@ -37,7 +37,7 @@ export function ReflectionSettings() {
         const blob = new Blob(
           [
             JSON.stringify(
-              { ...(report as object), extensionVersion: WEB_ASSIST_VERSION, exportedAt },
+              { ...(report as object), extensionVersion: DUOFLOW_VERSION, exportedAt },
               null,
               2,
             ),

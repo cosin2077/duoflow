@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
-import { createId, SettingsSnapshotSchema, ToolCallSchema } from "@web-assist/contracts";
+import { createId, SettingsSnapshotSchema, ToolCallSchema } from "@duoflow/contracts";
 import { parse } from "acorn";
 import { afterEach, describe, expect, it } from "vitest";
 import { upstreamRepository } from "../../../../../scripts/upstream-snapshot.mjs";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { MemoryService } from "../research/memory";
 import { ToolRegistry } from "../tools/registry";
@@ -87,12 +87,12 @@ function oracle() {
     ({run:manageMemory,text:scope=>latestMemoryForScope(scope)});
   `) as { run(args: Record<string, unknown>): Promise<Result>; text(scope: string): string };
 }
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   for (const database of databases.splice(0)) await database.delete();
 });
 function native() {
-  const database = new WebAssistDatabase(`memory-parity-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`memory-parity-${crypto.randomUUID()}`);
   databases.push(database);
   let snapshot = SettingsSnapshotSchema.parse({
     providers: { profiles: [] },

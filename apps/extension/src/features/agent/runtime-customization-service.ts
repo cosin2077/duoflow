@@ -7,7 +7,7 @@ import {
   type SettingsSnapshot,
   type StoredSkill,
   type ToolDefinition,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { DynamicExtensionGateway } from "../extensions/gateway";
 import { pageToolDefinition } from "../extensions/manifest";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";

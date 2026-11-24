@@ -1,4 +1,4 @@
-import type { AgentBehaviorSettings, CanonicalMessage } from "@web-assist/contracts";
+import type { AgentBehaviorSettings, CanonicalMessage } from "@duoflow/contracts";
 
 export function projectHistoryForDisplay(
   messages: readonly CanonicalMessage[],

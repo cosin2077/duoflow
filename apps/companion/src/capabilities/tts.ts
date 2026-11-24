@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { domainError, NativeTtsSpeakParamsSchema } from "@web-assist/contracts";
+import { domainError, NativeTtsSpeakParamsSchema } from "@duoflow/contracts";
 
 const execFileAsync = promisify(execFile);
 

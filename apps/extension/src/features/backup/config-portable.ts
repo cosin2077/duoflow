@@ -5,16 +5,16 @@ import {
   SettingsSnapshotSchema,
   type StoredSkill,
   StoredSkillSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { withoutProviderSecrets } from "../../platform/storage/provider-secrets";
 import type { SettingsStore } from "../../platform/storage/settings";
 
 export const ConfigPortableSchema = z
   .object({
     schemaVersion: z.literal(1),
-    kind: z.literal("web-assist-config"),
+    kind: z.literal("duoflow-config"),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
@@ -53,7 +53,7 @@ function desensitizedSettings(settings: SettingsSnapshot): SettingsSnapshot {
 }
 
 export async function createConfigExport(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: SettingsSnapshot,
   createdAt = Date.now(),
 ): Promise<ConfigPortable> {
@@ -63,7 +63,7 @@ export async function createConfigExport(
   ]);
   return ConfigPortableSchema.parse({
     schemaVersion: 1,
-    kind: "web-assist-config",
+    kind: "duoflow-config",
     createdAt,
     settings: desensitizedSettings(settings),
     memories,
@@ -144,7 +144,7 @@ function mergeProviderProfiles(
 }
 
 export async function importConfigSnapshot(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settingsStore: SettingsStore,
   raw: string,
   mode: ConfigImportMode = "merge",

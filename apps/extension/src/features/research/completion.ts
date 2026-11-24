@@ -5,7 +5,7 @@ import {
   type ModelProvider,
   projectToolOutput,
   stringifyUntrustedEnvelope,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   createId,
   domainError,
@@ -15,7 +15,7 @@ import {
   ReadingAidSourceSchema,
   type ToolDefinition,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { type SearchProvider, SearchQuerySchema } from "../search/provider";

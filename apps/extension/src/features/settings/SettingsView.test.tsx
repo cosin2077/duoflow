@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { selectOption } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
@@ -9,7 +9,7 @@ import {
   ProviderProfileSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OptionsApp as OptionsAppComponent } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";

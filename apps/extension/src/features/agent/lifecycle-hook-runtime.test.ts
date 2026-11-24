@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationStateStore } from "./conversation-state";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
@@ -47,7 +47,7 @@ function createStorageWatchPort(portSender: chrome.runtime.MessageSender = sende
   const onDisconnect = new TestEvent<[]>();
   const posted: unknown[] = [];
   return {
-    name: "web-assist.lifecycle-hook-storage-watch",
+    name: "duoflow.lifecycle-hook-storage-watch",
     sender: portSender,
     onMessage,
     onDisconnect,
@@ -499,7 +499,7 @@ describe("LifecycleHookRuntimeBroker", () => {
   });
 
   it("restores a document-bound grant and staged chunks in a new broker instance", async () => {
-    const database = new WebAssistDatabase(`lifecycle-hook-recovery-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`lifecycle-hook-recovery-${crypto.randomUUID()}`);
     const persistence = new DexieLifecycleHookRuntimePersistence(database);
     const makeBroker = () =>
       new LifecycleHookRuntimeBroker({
@@ -679,7 +679,7 @@ describe("LifecycleHookRuntimeBroker", () => {
   });
 
   it("keeps runtime state scoped to the tab's conversation with upstream TTL and eviction rules", async () => {
-    const database = new WebAssistDatabase(`lifecycle-hook-state-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`lifecycle-hook-state-${crypto.randomUUID()}`);
     const persistence = new DexieLifecycleHookRuntimePersistence(database);
     let now = 1_800_000_000_000;
     const stateBroker = new LifecycleHookRuntimeBroker({

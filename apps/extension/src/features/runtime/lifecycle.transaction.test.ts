@@ -5,21 +5,21 @@ import {
   createId,
   type RunEvent,
   type RuntimeEventEnvelope,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RemoteControlTaskRepository } from "../../platform/storage/repositories";
 import { reportRecoveredRunTerminal } from "../remote-control/recovery";
 import { RunService } from "../supervisor/run-service";
 import { RuntimeEventBus } from "./event-bus";
 import { connectRunLifecycle } from "./lifecycle";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 async function setup() {
-  const database = new WebAssistDatabase(`lifecycle-transaction-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`lifecycle-transaction-${crypto.randomUUID()}`);
   databases.push(database);
   const service = new RunService(database);
   const bus = new RuntimeEventBus(database);
@@ -204,7 +204,7 @@ describe("committed run lifecycle", () => {
   });
 
   it("persists cancellation and queries remote tasks outside the stop transaction", async () => {
-    const database = new WebAssistDatabase(`lifecycle-transaction-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`lifecycle-transaction-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new RunService(database);
     const bus = new RuntimeEventBus(database);

@@ -21,7 +21,7 @@ import {
   SettingsSnapshotSchema,
   StoredSkillSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import {
@@ -127,7 +127,7 @@ export const PortableBackupSchema = z
 
 export const EncryptedBackupEnvelopeSchema = z
   .object({
-    format: z.literal("web-assist-backup"),
+    format: z.literal("duoflow-backup"),
     version: z.literal(1),
     crypto: z
       .object({

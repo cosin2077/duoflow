@@ -9,10 +9,10 @@ export interface OverlapCandidate {
   start: number;
 }
 
-export const WEB_ASSIST_COLLECT_OVERLAP_EVENT = "web-assist:collect-overlap";
-export const WEB_ASSIST_OPEN_OVERLAP_EVENT = "web-assist:open-overlap";
-export const WEB_ASSIST_DISMISS_V3_CARD_EVENT = "web-assist:dismiss-v3-card";
-export const WEB_ASSIST_V3_CARD_OPENED_EVENT = "web-assist:v3-card-opened";
+export const DUOFLOW_COLLECT_OVERLAP_EVENT = "duoflow:collect-overlap";
+export const DUOFLOW_OPEN_OVERLAP_EVENT = "duoflow:open-overlap";
+export const DUOFLOW_DISMISS_V3_CARD_EVENT = "duoflow:dismiss-v3-card";
+export const DUOFLOW_V3_CARD_OPENED_EVENT = "duoflow:v3-card-opened";
 
 export interface CollectOverlapDetail {
   target: Element | null;

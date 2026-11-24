@@ -253,10 +253,10 @@ describe("bounded sampling and DOM history", () => {
   });
 
   it("keeps only five DOM summaries, includes added text, and excludes removed extension UI", async () => {
-    document.body.innerHTML = "<div data-web-assist-root><span>private UI</span></div>";
+    document.body.innerHTML = "<div data-duoflow-root><span>private UI</span></div>";
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
     const observer = new NetworkObserver(performance, window, document);
-    document.querySelector("[data-web-assist-root]")?.remove();
+    document.querySelector("[data-duoflow-root]")?.remove();
     for (let index = 0; index < 8; index++) {
       const article = document.createElement("article");
       article.textContent = `added-${index}`;
@@ -555,7 +555,7 @@ describe("network observation ownership and failures", () => {
     vi.setSystemTime(1000);
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
     document.body.innerHTML =
-      '<div onclick="fixture()" data-testid="click-owner"><span>Nested action</span></div><div data-web-assist-root><button>Private UI</button></div>';
+      '<div onclick="fixture()" data-testid="click-owner"><span>Nested action</span></div><div data-duoflow-root><button>Private UI</button></div>';
     const observer = new NetworkObserver(performance, window, document);
     const onClick = Reflect.get(observer, "onClick") as (
       event: Pick<MouseEvent, "isTrusted" | "target">,

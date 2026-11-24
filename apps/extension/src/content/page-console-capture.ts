@@ -5,7 +5,7 @@ import {
   PAGE_CONSOLE_CAPTURE_CHANNEL,
   PAGE_CONSOLE_CLEAR_CHANNEL,
   PAGE_CONSOLE_FLUSH_CHANNEL,
-  WEB_ASSIST_CONSOLE_PREFIX,
+  DUOFLOW_CONSOLE_PREFIX,
 } from "./page-console-channel";
 
 type ConsoleLevel = "log" | "info" | "warn" | "error" | "debug";
@@ -28,7 +28,7 @@ function serializeConsoleArgument(value: unknown): string {
 
 function isWebAssistLog(args: unknown[]): boolean {
   try {
-    return WEB_ASSIST_CONSOLE_PREFIX.test(String(args[0] ?? "").trim());
+    return DUOFLOW_CONSOLE_PREFIX.test(String(args[0] ?? "").trim());
   } catch {
     return false;
   }

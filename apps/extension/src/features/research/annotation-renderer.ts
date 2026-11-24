@@ -3,7 +3,7 @@ import type {
   AnnotationRecord,
   PageAnnotationRecord,
   ResearchAnchorRecord,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import {
   type CollectOverlapDetail,
@@ -13,10 +13,10 @@ import {
   type OpenOverlapDetail,
   type OverlapCandidate,
   overlapCandidateLabel,
-  WEB_ASSIST_COLLECT_OVERLAP_EVENT,
-  WEB_ASSIST_DISMISS_V3_CARD_EVENT,
-  WEB_ASSIST_OPEN_OVERLAP_EVENT,
-  WEB_ASSIST_V3_CARD_OPENED_EVENT,
+  DUOFLOW_COLLECT_OVERLAP_EVENT,
+  DUOFLOW_DISMISS_V3_CARD_EVENT,
+  DUOFLOW_OPEN_OVERLAP_EVENT,
+  DUOFLOW_V3_CARD_OPENED_EVENT,
 } from "./overlap-candidates";
 import { appendSafeMarkdown } from "./safe-markdown";
 import { normalizeQuoteText, resolveTextQuote } from "./text-quote";
@@ -52,7 +52,7 @@ function hasLightHostInk(element: Element | null): boolean {
 }
 
 function hasOpenResearchCard(document: Document): boolean {
-  for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root],.wa-root")) {
+  for (const host of document.querySelectorAll<HTMLElement>("[data-duoflow-root],.wa-root")) {
     if (host.shadowRoot?.querySelector(".wa-research-card")) return true;
   }
   return Boolean(document.querySelector(".wa-research-card"));
@@ -157,7 +157,7 @@ export class ResearchAnchorRenderer {
   private removeExistingRecordMark(root: Node, id: string): void {
     const scope = root instanceof Document || root instanceof HTMLElement ? root : root.parentNode;
     const existing = [
-      ...(scope?.querySelectorAll<HTMLElement>("mark[data-web-assist-research]") ?? []),
+      ...(scope?.querySelectorAll<HTMLElement>("mark[data-duoflow-research]") ?? []),
     ].filter((mark) => mark.dataset.webAssistResearch === id);
     for (const mark of existing) unwrapMark(mark);
   }
@@ -351,7 +351,7 @@ function hasBlockingWebAssistUi(document: Document): boolean {
       )
     )
       return true;
-    for (const host of root.querySelectorAll<HTMLElement>("[data-web-assist-root],.wa-root")) {
+    for (const host of root.querySelectorAll<HTMLElement>("[data-duoflow-root],.wa-root")) {
       if (host.shadowRoot && !roots.includes(host.shadowRoot)) roots.push(host.shadowRoot);
     }
   }
@@ -763,7 +763,7 @@ class PageAnnotationCard {
       const target = this.eventElement(event.target);
       if (
         this.visible &&
-        !target?.closest("[data-web-assist-annotation-card]") &&
+        !target?.closest("[data-duoflow-annotation-card]") &&
         !this.isAnnotationTarget(target)
       )
         this.dismiss(true);
@@ -850,7 +850,7 @@ class PageAnnotationCard {
     const Observer = this.document.defaultView?.MutationObserver;
     if (!Observer) return;
     for (const rootHost of this.document.querySelectorAll<HTMLElement>(
-      "[data-web-assist-root],.wa-root",
+      "[data-duoflow-root],.wa-root",
     )) {
       const root = rootHost.shadowRoot;
       if (!root) continue;
@@ -1052,7 +1052,7 @@ class PageAnnotationCard {
 
   private isAnnotationTarget(target: EventTarget | Element | null | undefined): boolean {
     const element = target instanceof Element ? target : null;
-    return !!element?.closest("[data-web-assist-annotation-v3]");
+    return !!element?.closest("[data-duoflow-annotation-v3]");
   }
 
   private appendMutationActions(section: HTMLElement, record: PageAnnotationRecord): void {
@@ -1509,7 +1509,7 @@ export class PageAnnotationRenderer {
       if (!(event instanceof CustomEvent) || !event.detail) return;
       const detail = event.detail as CollectOverlapDetail;
       const target = detail.target instanceof HTMLElement ? detail.target : null;
-      const v3Trigger = target?.closest<HTMLElement>("[data-web-assist-annotation-v3]") ?? null;
+      const v3Trigger = target?.closest<HTMLElement>("[data-duoflow-annotation-v3]") ?? null;
       const matched = this.findCandidatesAtPoint(v3Trigger, {
         ...(detail.clientX === undefined ? {} : { clientX: detail.clientX }),
         ...(detail.clientY === undefined ? {} : { clientY: detail.clientY }),
@@ -1546,13 +1546,13 @@ export class PageAnnotationRenderer {
     const onDismissV3Card = () => {
       this.card.dismiss(true);
     };
-    this.document.addEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
-    this.document.addEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
-    this.document.addEventListener(WEB_ASSIST_DISMISS_V3_CARD_EVENT, onDismissV3Card);
+    this.document.addEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+    this.document.addEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
+    this.document.addEventListener(DUOFLOW_DISMISS_V3_CARD_EVENT, onDismissV3Card);
     this.bridgeDisposers.push(() => {
-      this.document.removeEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
-      this.document.removeEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
-      this.document.removeEventListener(WEB_ASSIST_DISMISS_V3_CARD_EVENT, onDismissV3Card);
+      this.document.removeEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+      this.document.removeEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
+      this.document.removeEventListener(DUOFLOW_DISMISS_V3_CARD_EVENT, onDismissV3Card);
     });
   }
 
@@ -1660,7 +1660,7 @@ export class PageAnnotationRenderer {
         if (!this.outlined.has(element)) {
           this.outlined.set(element, {
             outline: element.style.outline,
-            marker: element.getAttribute("data-web-assist-annotation-v3"),
+            marker: element.getAttribute("data-duoflow-annotation-v3"),
             title: element.getAttribute("title"),
             tabIndex: element.getAttribute("tabindex"),
           });
@@ -1772,7 +1772,7 @@ export class PageAnnotationRenderer {
     for (const mark of this.marks.splice(0)) unwrapMark(mark);
     for (const [element, previous] of this.outlined) {
       if (previous.marker === null) delete element.dataset.webAssistAnnotationV3;
-      else element.setAttribute("data-web-assist-annotation-v3", previous.marker);
+      else element.setAttribute("data-duoflow-annotation-v3", previous.marker);
       if (previous.title === null) element.removeAttribute("title");
       else element.setAttribute("title", previous.title);
       if (previous.tabIndex === null) element.removeAttribute("tabindex");
@@ -1797,7 +1797,7 @@ export class PageAnnotationRenderer {
   private renderedTargetsStillPresent(): boolean {
     if (this.unresolvedIds.size > 0) return false;
     const allElements = [
-      ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
+      ...this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]"),
     ];
     for (const id of this.renderedIds) {
       const record = this.records.get(id);
@@ -1821,7 +1821,7 @@ export class PageAnnotationRenderer {
     const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
         node.parentElement?.closest(
-          "[data-web-assist-root],.wa-root,[data-web-assist-annotation-card],.wa-annotation-card",
+          "[data-duoflow-root],.wa-root,[data-duoflow-annotation-card],.wa-annotation-card",
         )
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
@@ -1843,7 +1843,7 @@ export class PageAnnotationRenderer {
       const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
       return Boolean(
         element?.closest(
-          "[data-web-assist-root],.wa-root,[data-web-assist-annotation-card],.wa-annotation-card",
+          "[data-duoflow-root],.wa-root,[data-duoflow-annotation-card],.wa-annotation-card",
         ),
       );
     };
@@ -1916,7 +1916,7 @@ export class PageAnnotationRenderer {
       x: anchorRect?.left ?? 16,
       y: (anchorRect?.bottom ?? 16) + 8,
     };
-    this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+    this.document.dispatchEvent(new CustomEvent(DUOFLOW_OPEN_OVERLAP_EVENT, { detail }));
   }
 
   private collectExternalOverlap(
@@ -1931,7 +1931,7 @@ export class PageAnnotationRenderer {
       v3Candidates: v3Candidates.map((candidate) => this.toOverlapCandidate(candidate)),
       researchCandidates: [],
     };
-    this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_COLLECT_OVERLAP_EVENT, { detail }));
+    this.document.dispatchEvent(new CustomEvent(DUOFLOW_COLLECT_OVERLAP_EVENT, { detail }));
     if (detail.researchCandidates.length === 0) return [];
     return mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
   }
@@ -1968,7 +1968,7 @@ export class PageAnnotationRenderer {
               x: bounds.left,
               y: bounds.bottom + 8,
             };
-            this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+            this.document.dispatchEvent(new CustomEvent(DUOFLOW_OPEN_OVERLAP_EVENT, { detail }));
             return;
           }
           const active =
@@ -1980,11 +1980,11 @@ export class PageAnnotationRenderer {
             : [active];
           const anchor =
             active.id === record.id ? element : (this.findRenderedAnchor([active.id]) ?? element);
-          this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_V3_CARD_OPENED_EVENT));
+          this.document.dispatchEvent(new CustomEvent(DUOFLOW_V3_CARD_OPENED_EVENT));
           this.card.scheduleShow(grouped, anchor, true, candidates, event, merged);
           return;
         }
-        this.document.dispatchEvent(new CustomEvent(WEB_ASSIST_V3_CARD_OPENED_EVENT));
+        this.document.dispatchEvent(new CustomEvent(DUOFLOW_V3_CARD_OPENED_EVENT));
       }
       const active = candidates[0] ?? record;
       const grouped = active.groupId
@@ -2015,7 +2015,7 @@ export class PageAnnotationRenderer {
       if (event.button !== 0 || this.isInteractionLocked()) return;
       if (
         event.target instanceof Element &&
-        event.target.closest("[data-web-assist-annotation-v3]") !== element
+        event.target.closest("[data-duoflow-annotation-v3]") !== element
       )
         return;
       if (event.detail > 0 && this.document.getSelection()?.isCollapsed === false) return;
@@ -2057,7 +2057,7 @@ export class PageAnnotationRenderer {
   }
 
   private cardHostContains(target: Node): boolean {
-    const host = this.document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const host = this.document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     return Boolean(
       host && (target === host || host.contains(target) || host.shadowRoot?.contains(target)),
     );
@@ -2137,7 +2137,7 @@ export class PageAnnotationRenderer {
 
   private findRenderedAnchors(ids: readonly string[]): HTMLElement[] {
     const candidates = this.document.querySelectorAll<HTMLElement>(
-      "[data-web-assist-annotation-v3]",
+      "[data-duoflow-annotation-v3]",
     );
     return [...candidates].filter((candidate) =>
       ids.includes(candidate.dataset.webAssistAnnotationV3 ?? ""),

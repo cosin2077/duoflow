@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
 
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { RpcRouter } from "../../platform/messaging/router";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SharedStoreService } from "./shared-store";
 import { registerSharedStoreManagerRoutes } from "./shared-store-routes";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup() {
-  const database = new WebAssistDatabase(`shared-store-routes-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`shared-store-routes-${crypto.randomUUID()}`);
   databases.push(database);
   const service = new SharedStoreService(database, () => 100);
   const router = registerSharedStoreManagerRoutes(new RpcRouter(), service);

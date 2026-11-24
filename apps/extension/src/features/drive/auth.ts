@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";

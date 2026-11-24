@@ -169,7 +169,7 @@ describe("MouseActivityTracker", () => {
   it("ignores events from the Web Assist light and shadow roots", () => {
     const lightRoot = append(
       document,
-      "<div data-web-assist-root><button>Extension light button</button></div>",
+      "<div data-duoflow-root><button>Extension light button</button></div>",
     );
     const lightButton = lightRoot.querySelector("button");
     if (!lightButton) throw new Error("light DOM button is missing");

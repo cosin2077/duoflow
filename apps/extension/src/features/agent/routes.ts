@@ -32,7 +32,7 @@ import {
   RunModeSchema,
   type UserInputCommand,
   UserInputCommandSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { isTrustedExtensionPage } from "../settings/access";
 import { pageIdentity } from "../sidepanel/target-identity";
@@ -63,7 +63,7 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   createDraft(
     target: StartAgentInput["target"],
-    conversationId?: import("@web-assist/contracts").ConversationId,
+    conversationId?: import("@duoflow/contracts").ConversationId,
     options?: { reuseEmpty?: boolean },
   ): Promise<AgentSessionSnapshot>;
   continueDraft(
@@ -112,7 +112,7 @@ interface AgentRouteWorkflow {
   ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
   setConversationPermission?(
     runId: AgentRun["id"],
-    mode: import("@web-assist/contracts").RunMode | undefined,
+    mode: import("@duoflow/contracts").RunMode | undefined,
   ): Promise<AgentSessionSnapshot>;
   setConversationModel?(
     runId: AgentRun["id"],

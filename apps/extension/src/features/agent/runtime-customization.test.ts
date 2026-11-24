@@ -1,12 +1,12 @@
 import { createRequire } from "node:module";
-import { parsePromptEnvelopeXml } from "@web-assist/agent-core";
+import { parsePromptEnvelopeXml } from "@duoflow/agent-core";
 import {
   CustomToolSchema,
   createId,
   MemoryEntrySchema,
   SettingsSnapshotSchema,
   StoredSkillSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { UserScriptExecutor, type UserScriptsApi } from "../enhanced-control/user-scripts";
 import {
@@ -734,7 +734,7 @@ describe("Agent runtime customization", () => {
           target: {
             tabId: 3,
             frameId: 0,
-            documentId: "web-assist-document-3",
+            documentId: "duoflow-document-3",
             chromeDocumentId: "chrome-document-3",
           },
           approvalGranted: true,

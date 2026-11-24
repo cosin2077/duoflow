@@ -139,7 +139,7 @@ export const chromeScreenshotCaptureSource: ScreenshotCaptureSource = {
       sourceWidth,
       sourceHeight,
     );
-    const name = `web-assist-shot-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+    const name = `duoflow-shot-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
     return new File([await canvasBlob(canvas)], name, { type: "image/png" });
   },
   async copy(file) {

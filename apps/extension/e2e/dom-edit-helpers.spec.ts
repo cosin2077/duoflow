@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
-const acceptanceBackend = process.env.WEB_ASSIST_E2E_EXTENSION_PATH?.endsWith("chrome-mv3-dev")
+const acceptanceBackend = process.env.DUOFLOW_E2E_EXTENSION_PATH?.endsWith("chrome-mv3-dev")
   ? "playwright-live-wxt-dev"
   : "playwright-live-wxt-production";
 

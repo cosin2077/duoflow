@@ -4,18 +4,18 @@ import {
   SettingsSnapshotSchema,
   ToolCallSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { createSessionToolCallProtection } from "../tools/tool-call-protection";
 import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const database = () => {
-  const db = new WebAssistDatabase(`reflection-${crypto.randomUUID()}`);
+  const db = new DuoFlowDatabase(`reflection-${crypto.randomUUID()}`);
   databases.push(db);
   return db;
 };

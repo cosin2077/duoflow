@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { createMemoryArtifactSource } from "../features/artifacts/source";
 import { ChatShell } from "../features/chat/ChatShell";

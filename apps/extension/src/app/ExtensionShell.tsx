@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { Bookmark, Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { SidePanelSubHeader } from "../features/sidepanel/SidePanelUI";

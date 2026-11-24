@@ -15,7 +15,7 @@ test("托管 Drive broker 按 scope 启动、轮询并一次性消费授权结�
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async (input, init) => {
       const item = { url: String(input), method: String(init?.method || "GET") } as {
         url: string;
@@ -84,7 +84,7 @@ test("托管 Drive broker 按 scope 启动、轮询并一次性消费授权结�
   const exchangeRequest = requests.find((request) =>
     request.url.includes("/oauth/google/handoff/exchange"),
   );
-  assert.equal(JSON.parse(exchangeRequest?.body || "{}").client_id, "web-assist");
+  assert.equal(JSON.parse(exchangeRequest?.body || "{}").client_id, "duoflow");
   assert.equal(JSON.parse(exchangeRequest?.body || "{}").scope, "drive.file");
 });
 
@@ -94,7 +94,7 @@ test("Drive broker 拒绝带 query 的服务地址，避免路径拼接产生错
       new DriveAuthBroker({
         baseUrl: "https://drive-auth.example.test?tenant=test",
         apiKey: "broker-secret",
-        clientId: "web-assist",
+        clientId: "duoflow",
       }),
     (error: unknown) =>
       error instanceof DriveAuthBrokerError && error.code === "DRIVE_AUTH_CONFIG_INVALID",
@@ -105,7 +105,7 @@ test("Drive broker 按当前 handoff start 契约从授权 URL 核对精确权�
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     randomState: () => "state-missing-scope",
     now: () => 1000,
     fetchImpl: async () =>
@@ -126,7 +126,7 @@ test("Drive broker 拒绝 handoff start 顶层 scope 与授权 URL scope 不匹�
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     randomState: () => "state-scope-mismatch",
     now: () => 1000,
     fetchImpl: async () =>
@@ -151,7 +151,7 @@ test("Drive broker 拒绝授权 URL 中重复的 scope 参数", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     randomState: () => "state-duplicate-scope",
     now: () => 1000,
     fetchImpl: async () =>
@@ -181,7 +181,7 @@ test("托管 Drive broker 拒绝跨用户轮询并按 scope 刷新", async () =>
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test/",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async (input, init) => {
       const item = { url: String(input), method: String(init?.method || "GET") } as {
         url: string;
@@ -236,7 +236,7 @@ test("Drive broker refresh 缺失 scope 时继承请求权限，额外 scope 仍
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () => response(200, responseBody),
     now: () => 1000,
   });
@@ -267,7 +267,7 @@ test("Drive broker 将失效 refresh token 映射为重新授权", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () => response(400, { error: "authorization_failed" }),
   });
   await assert.rejects(
@@ -285,7 +285,7 @@ test("Drive broker 将下游 scope/回调配置错误映射为可诊断错误", 
   const scopeBroker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () => response(403, { error: "scope_not_allowed" }),
   });
   await assert.rejects(
@@ -301,7 +301,7 @@ test("Drive broker 将下游 scope/回调配置错误映射为可诊断错误", 
   const handoffBroker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () => response(503, { error: "handoff_not_configured" }),
   });
   await assert.rejects(
@@ -324,7 +324,7 @@ test("重复回调或并发轮询只兑换一次 handoff code", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     randomState: () => "state-concurrent",
     now: () => 1000,
     fetchImpl: async (input) => {
@@ -369,7 +369,7 @@ test("并发 poll 只向一个调用方交付已完成 token", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     randomState: () => "state-poll-race",
     now: () => 1000,
     fetchImpl: async (input) => {
@@ -417,7 +417,7 @@ test("handoff 兑换跨过事务 TTL 后不会交付 token", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     ttlMs: 30_000,
     randomState: () => "state-expiring-exchange",
     now: () => now,
@@ -478,7 +478,7 @@ test("兑换在 TTL 内完成但最终 poll 越过 TTL 时不会交付 token", a
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     ttlMs: 30_000,
     randomState: () => "state-delivery-expired",
     now: clock,
@@ -526,7 +526,7 @@ test("Drive auth 响应体未结束时也会按请求超时失败", async () => 
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     timeoutMs: 1000,
     fetchImpl: async (_input, init) =>
       ({
@@ -555,7 +555,7 @@ test("Drive auth 请求超时会取消仍在读取的响应流", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     timeoutMs: 1000,
     fetchImpl: async () => {
       const stream = new ReadableStream<Uint8Array>({
@@ -576,7 +576,7 @@ test("Drive auth 拒绝超出上限的响应体", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () =>
       new Response(JSON.stringify({ padding: "x".repeat(70 * 1024) }), { status: 200 }),
   });
@@ -594,7 +594,7 @@ test("Drive auth 在无 ReadableStream 的响应实现中同样限制响应体",
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",
-    clientId: "web-assist",
+    clientId: "duoflow",
     fetchImpl: async () =>
       ({
         status: 200,

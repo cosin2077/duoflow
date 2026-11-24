@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
 import { textContrast } from "./helpers/text-contrast";

@@ -6,7 +6,7 @@ import type {
   PageContentResolveQuery,
   PageContentScope,
   PageContentSegment,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 type PageContentErrorCode =
   | "invalid_arguments"
@@ -143,8 +143,8 @@ function isExcluded(element: Element, cache?: WeakMap<Element, boolean>): boolea
       (current instanceof HTMLElement && current.hidden) ||
       current.getAttribute("aria-hidden") === "true" ||
       current.hasAttribute("inert") ||
-      current.hasAttribute("data-web-assist-root") ||
-      current.hasAttribute("data-web-assist-modification") ||
+      current.hasAttribute("data-duoflow-root") ||
+      current.hasAttribute("data-duoflow-modification") ||
       current.getAttribute("contenteditable") === "true"
     ) {
       for (const node of visited) cache?.set(node, true);

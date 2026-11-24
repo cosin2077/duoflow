@@ -44,7 +44,7 @@ function isElement(value: EventTarget | null): value is Element {
 
 function eventElement(event: MouseEvent): Element | null {
   const path = event.composedPath();
-  if (path.some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))) {
+  if (path.some((item) => isElement(item) && item.matches(".wa-root, [data-duoflow-root]"))) {
     return null;
   }
   for (const item of path) {
@@ -54,7 +54,7 @@ function eventElement(event: MouseEvent): Element | null {
 }
 
 function normalizeElement(element: Element): Element | null {
-  if (element.closest(".wa-root, [data-web-assist-root]")) return null;
+  if (element.closest(".wa-root, [data-duoflow-root]")) return null;
   return element.closest(INTERACTIVE_SELECTOR) ?? element.closest(BLOCK_SELECTOR) ?? element;
 }
 
@@ -135,7 +135,7 @@ export class MouseActivityTracker {
     if (
       event
         .composedPath()
-        .some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))
+        .some((item) => isElement(item) && item.matches(".wa-root, [data-duoflow-root]"))
     ) {
       return;
     }

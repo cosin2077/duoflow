@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -124,7 +124,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     if (!location.pathname.endsWith("sidepanel.html")) return;
     const connect = chrome.runtime.connect.bind(chrome.runtime);
     chrome.runtime.connect = ((info: { name?: string }) => {
-      if (info.name !== "web-assist.conversation-editors") return connect(info);
+      if (info.name !== "duoflow.conversation-editors") return connect(info);
       const listeners = new Set<(message: unknown) => void>();
       const emit = (message: unknown) =>
         queueMicrotask(() => {

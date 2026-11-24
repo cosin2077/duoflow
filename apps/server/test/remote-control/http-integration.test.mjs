@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
-const BASE = "/web-assist/api";
+const BASE = "/duoflow/api";
 const { createRemoteTaskStore } = await import("../../dist/remote-control/task-coordinator.js");
 const { JsonRemoteTaskRepository } = await import(
   "../../dist/remote-control/json-task-repository.js"
@@ -149,23 +149,23 @@ test("Remote Control 完成 create -> pull -> accept -> running -> completed", a
   assert.equal(final.task.result, "页面检查完成");
 });
 
-test("Server /tools 声明可校验的 xWebAssist 能力元数据", async (t) => {
+test("Server /tools 声明可校验的 xDuoFlow 能力元数据", async (t) => {
   const { url } = await startServer(t);
   const response = await fetch(`${url}/tools`);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.ok(body.tools.length > 0);
   for (const tool of body.tools) {
-    assert.ok(tool.xWebAssist && typeof tool.xWebAssist === "object", tool.function?.name);
+    assert.ok(tool.xDuoFlow && typeof tool.xDuoFlow === "object", tool.function?.name);
     assert.match(
-      tool.xWebAssist.risk,
+      tool.xDuoFlow.risk,
       /^(READ|PAGE_REVERSIBLE|PAGE_COMMIT|PERSISTENT_WRITE|NAVIGATION|CODE_EXEC|PRIVILEGED_IO)$/,
     );
     assert.match(
-      tool.xWebAssist.outputTrust,
+      tool.xDuoFlow.outputTrust,
       /^(trusted-status|page|web|cross-tab|server|attachment)$/,
     );
-    assert.ok(tool.xWebAssist.timeoutMs >= 1000 && tool.xWebAssist.timeoutMs <= 900000);
+    assert.ok(tool.xDuoFlow.timeoutMs >= 1000 && tool.xDuoFlow.timeoutMs <= 900000);
   }
 });
 

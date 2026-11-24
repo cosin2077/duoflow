@@ -204,7 +204,7 @@ export async function fetchHttpOnce(
       {
         method: "GET",
         ...(options.signal ? { signal: options.signal } : {}),
-        headers: { "user-agent": `web-assist-server/${SERVER_VERSION}` },
+        headers: { "user-agent": `duoflow-server/${SERVER_VERSION}` },
         lookup(_hostname, lookupOptions, callback) {
           if (lookupOptions?.all) callback(null, [...addresses]);
           else callback(null, selected.address, selected.family);

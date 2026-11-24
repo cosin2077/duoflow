@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -83,7 +83,7 @@ test("options density and older notifications work in the loaded extension", asy
       if (tab?.id === undefined) throw new Error("test tab missing");
       for (let index = 1; index <= 5; index++)
         await chrome.tabs.sendMessage(tab.id, {
-          type: "web-assist.shell.notify",
+          type: "duoflow.shell.notify",
           kind: "error",
           message: `测试错误 ${index}`,
         });

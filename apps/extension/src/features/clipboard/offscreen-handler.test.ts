@@ -11,7 +11,7 @@ describe("offscreen clipboard handler", () => {
     await expect(
       handleOffscreenClipboardMessage(
         {
-          type: "web-assist.offscreen.clipboard.write",
+          type: "duoflow.offscreen.clipboard.write",
           requestId: "request-1",
           text: "complete text",
         },
@@ -35,7 +35,7 @@ describe("offscreen clipboard handler", () => {
     await expect(
       handleOffscreenClipboardMessage(
         {
-          type: "web-assist.offscreen.clipboard.write",
+          type: "duoflow.offscreen.clipboard.write",
           requestId: "request-2",
           text: "content",
         },
@@ -62,7 +62,7 @@ describe("offscreen download handler", () => {
 
     await expect(
       handle({
-        type: "web-assist.offscreen.download.prepare",
+        type: "duoflow.offscreen.download.prepare",
         requestId: "prepare-1",
         downloadId: "download-1",
       }),
@@ -77,7 +77,7 @@ describe("offscreen download handler", () => {
 
     await expect(
       handle({
-        type: "web-assist.offscreen.download.revoke",
+        type: "duoflow.offscreen.download.revoke",
         requestId: "revoke-1",
         downloadId: "download-1",
       }),
@@ -93,7 +93,7 @@ describe("offscreen download handler", () => {
 
     await expect(
       handle({
-        type: "web-assist.offscreen.download.prepare",
+        type: "duoflow.offscreen.download.prepare",
         requestId: "prepare-1",
         downloadId: "missing",
       }),

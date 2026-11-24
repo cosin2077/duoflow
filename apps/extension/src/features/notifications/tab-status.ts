@@ -1,4 +1,4 @@
-import type { AgentRun, CanonicalMessage } from "@web-assist/contracts";
+import type { AgentRun, CanonicalMessage } from "@duoflow/contracts";
 import { currentTaskCycleId } from "../agent/task-usage";
 
 type ManagedStatus = "running" | "approval" | "input" | "success" | "error";

@@ -1,4 +1,4 @@
-import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@duoflow/contracts";
 import {
   selectCanonicalRunsByConversation,
   shouldPreferConversationRun,
@@ -7,7 +7,7 @@ import { isTrustedExtensionPage } from "../../features/settings/access";
 import { onPortDisconnect } from "./port-disconnect";
 import type { RpcRouter } from "./router";
 
-export const RUN_SNAPSHOT_PORT = "web-assist.run-snapshots";
+export const RUN_SNAPSHOT_PORT = "duoflow.run-snapshots";
 
 interface MessageEvent {
   addListener(listener: (message: unknown) => void): void;

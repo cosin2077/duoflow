@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { companionPermissionRevoked, revokeCompanionPermission } from "./permission-revocation";

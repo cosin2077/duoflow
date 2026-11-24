@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import type { AgentRun } from "@duoflow/contracts";
 
 const TERMINAL_RUN_STATUSES = new Set<AgentRun["status"]>(["completed", "failed", "aborted"]);
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
 import { createContext, Script } from "node:vm";
-import { AgentRunSchema, type ConversationActivityPhase, createId } from "@web-assist/contracts";
+import { AgentRunSchema, type ConversationActivityPhase, createId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import {

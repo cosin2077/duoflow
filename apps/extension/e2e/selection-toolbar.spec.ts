@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -29,7 +29,7 @@ test("selection toolbar stays above a host overlay and inside a narrow viewport"
   extension,
   providerServer,
 }, testInfo) => {
-  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+  expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   const page = extension.page;
   await page.route("**/selection-toolbar-fixture", (route) =>
     route.fulfill({
@@ -76,9 +76,9 @@ test("selection toolbar stays above a host overlay and inside a narrow viewport"
   await page.screenshot({ path: testInfo.outputPath("selection-toolbar-top-layer.png") });
 
   await toolbar.getByRole("button", { name: "高亮", exact: true }).click();
-  await expect(page.locator("mark[data-web-assist-annotation-v3]")).toBeVisible();
+  await expect(page.locator("mark[data-duoflow-annotation-v3]")).toBeVisible();
   await expect.poll(() => extension.annotations(page.url())).toHaveLength(1);
-  await expect(page.locator("mark[data-web-assist-highlight]")).toHaveCount(0);
+  await expect(page.locator("mark[data-duoflow-highlight]")).toHaveCount(0);
 });
 
 test("enters the selection toolbar with Tab and dismisses it with Escape", async ({
@@ -100,7 +100,7 @@ test("selection toolbar follows a selected range while the document scrolls", as
   extension,
   providerServer,
 }, testInfo) => {
-  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+  expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   const page = extension.page;
   await page.route("**/selection-scroll-fixture", (route) =>
     route.fulfill({

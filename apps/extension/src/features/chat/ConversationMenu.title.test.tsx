@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, expect, it } from "vitest";
 import { ConversationMenu } from "./ConversationMenu";
 

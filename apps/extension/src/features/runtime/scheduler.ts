@@ -3,7 +3,7 @@ import {
   type RuntimeTaskAction,
   RuntimeTaskDefinitionSchema,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { RuntimeTaskRepository } from "../../platform/storage/repositories";
 
@@ -72,7 +72,7 @@ export class RuntimeScheduler {
   }
 
   static open(
-    database: import("../../platform/storage/database").WebAssistDatabase,
+    database: import("../../platform/storage/database").DuoFlowDatabase,
     options: Omit<SchedulerOptions, "repository">,
   ): RuntimeScheduler {
     return new RuntimeScheduler({ ...options, repository: new RuntimeTaskRepository(database) });

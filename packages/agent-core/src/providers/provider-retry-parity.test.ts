@@ -7,7 +7,7 @@ import {
   resolveProviderContextInputLimit,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { computeModelRetryDelayMs } from "../agent/run-agent";

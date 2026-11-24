@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 

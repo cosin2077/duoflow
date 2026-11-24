@@ -8,7 +8,7 @@ import {
   NativeToolsCallParamsSchema,
   type ToolDefinition,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 const MAX_OUTPUT_BYTES = 256 * 1024;

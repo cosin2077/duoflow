@@ -1,4 +1,4 @@
-import type { ConversationId } from "@web-assist/contracts";
+import type { ConversationId } from "@duoflow/contracts";
 import type {
   ConversationLeaseAuthority,
   ConversationLeaseRecord,

@@ -7,8 +7,8 @@ import type { ArchiveAdapter } from "./archive-transfer";
 // created before the cross-runtime contract was fixed.
 const CHUNK_PREFIX = "wa-archive-chunk-";
 const SNAPSHOT_PREFIX = "wa-archive-snapshot-";
-const LEGACY_CHUNK_PREFIX = "web-assist-archive-chunk-";
-const LEGACY_SNAPSHOT_PREFIX = "web-assist-archive-snapshot-";
+const LEGACY_CHUNK_PREFIX = "duoflow-archive-chunk-";
+const LEGACY_SNAPSHOT_PREFIX = "duoflow-archive-snapshot-";
 const SNAPSHOT_RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
 const CHUNK_RESPONSE_MAX_BYTES = 2 * 512 * 1024 + 4096;
 

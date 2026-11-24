@@ -5,14 +5,14 @@ import {
   ProviderProfileSchema,
   SettingsSnapshotSchema,
   StoredSkillSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createConfigExport, importConfigSnapshot } from "./config-portable";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -20,8 +20,8 @@ afterEach(async () => {
 
 describe("config-portable (two-layer config export/import)", () => {
   it("strips API keys and server secrets on export and merges without touching conversations or local keys", async () => {
-    const sourceDb = new WebAssistDatabase(`config-src-${crypto.randomUUID()}`);
-    const targetDb = new WebAssistDatabase(`config-dst-${crypto.randomUUID()}`);
+    const sourceDb = new DuoFlowDatabase(`config-src-${crypto.randomUUID()}`);
+    const targetDb = new DuoFlowDatabase(`config-dst-${crypto.randomUUID()}`);
     databases.push(sourceDb, targetDb);
 
     const sourceSettings = SettingsSnapshotSchema.parse({

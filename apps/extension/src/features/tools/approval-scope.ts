@@ -1,4 +1,4 @@
-import type { ToolCall } from "@web-assist/contracts";
+import type { ToolCall } from "@duoflow/contracts";
 
 export type ApprovalScope = "once" | "conversation";
 export interface ApprovalSelection {

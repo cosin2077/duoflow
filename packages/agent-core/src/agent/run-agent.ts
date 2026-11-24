@@ -11,7 +11,7 @@ import {
   type ToolDefinition,
   type ToolOutputTrust,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { isContextWindowExceededError, ProviderStreamError } from "../providers/errors";
 import {
   isNormalModelCompletion,

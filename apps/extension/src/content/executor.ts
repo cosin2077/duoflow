@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { PageAnnotationRecord } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { PageAnnotationRecord } from "@duoflow/contracts";
 import type { LifecycleHookCommand, LifecycleHookManager } from "../features/agent/lifecycle-hooks";
 import type {
   OperationPointerActivity,
@@ -156,7 +156,7 @@ function isExtensionMutationTarget(node: Node): boolean {
   const element = node instanceof Element ? node : node.parentElement;
   return (
     element !== null &&
-    element.closest("[data-web-assist-root], [data-web-assist-owned], .wa-root") !== null
+    element.closest("[data-duoflow-root], [data-duoflow-owned], .wa-root") !== null
   );
 }
 
@@ -212,7 +212,7 @@ function notifyReadingAidChange(
     | { action: "remove"; ids: string[] },
 ): void {
   document.defaultView?.dispatchEvent(
-    new CustomEvent("web-assist:reading-aid-changed", { detail }),
+    new CustomEvent("duoflow:reading-aid-changed", { detail }),
   );
 }
 
@@ -404,7 +404,7 @@ function pageText(document: Document, maxChars: number): { text: string; truncat
   const body = document.body.cloneNode(true);
   if (!(body instanceof HTMLElement)) return { text: "", truncated: false };
   for (const excluded of body.querySelectorAll(
-    "script,style,noscript,[data-web-assist-root],[data-web-assist-modification]",
+    "script,style,noscript,[data-duoflow-root],[data-duoflow-modification]",
   )) {
     excluded.remove();
   }
@@ -1345,7 +1345,7 @@ export class ContentPageExecutor {
                 this.pageAnnotations.get(command.id));
           const mark = record
             ? [
-                ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
+                ...this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]"),
               ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id)
             : undefined;
           mark?.scrollIntoView?.({
@@ -1390,7 +1390,7 @@ export class ContentPageExecutor {
       case "revealResearchAnchor": {
         const detail: { id: string; revealed: boolean } = { id: command.id, revealed: false };
         this.document.defaultView?.dispatchEvent(
-          new CustomEvent("web-assist:research-anchor-reveal", { detail }),
+          new CustomEvent("duoflow:research-anchor-reveal", { detail }),
         );
         return { revealed: detail.revealed };
       }

@@ -3,7 +3,7 @@ import type {
   RunEvent,
   RuntimeEventEnvelope,
   RuntimeLifecycleEventType,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 interface RunSnapshotSource {
   subscribeSnapshots(listener: (run: AgentRun, event: RunEvent) => void): () => void;

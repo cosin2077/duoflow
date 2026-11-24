@@ -1,14 +1,14 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { domainError, type PageTarget } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { domainError, type PageTarget } from "@duoflow/contracts";
 
 export const SCREENSHOT_OWNED_UI_SELECTOR = [
   "#webassist-root",
   "#webassist-toasts",
-  '[data-wa-owned="web-assist"]',
-  "[data-web-assist-root]",
-  "[data-web-assist-hook-approval]",
-  "[data-web-assist-pointer-root]",
-  "[data-web-assist-owned]",
+  '[data-wa-owned="duoflow"]',
+  "[data-duoflow-root]",
+  "[data-duoflow-hook-approval]",
+  "[data-duoflow-pointer-root]",
+  "[data-duoflow-owned]",
   ".wa-root",
 ].join(", ");
 

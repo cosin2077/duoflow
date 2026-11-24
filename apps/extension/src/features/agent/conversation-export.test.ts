@@ -9,15 +9,15 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { SubAgentRunRecordSchema, WebAssistDatabase } from "../../platform/storage/database";
+import { SubAgentRunRecordSchema, DuoFlowDatabase } from "../../platform/storage/database";
 import { ArtifactService } from "../artifacts/service";
 import { ToolRegistry } from "../tools/registry";
 import { registerConversationExportTool } from "./conversation-export";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
 interface DownloadOptions {
   url: string;
@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 function setup(settings?: SettingsSnapshot, artifactReader?: Pick<ArtifactService, "get">) {
-  const database = new WebAssistDatabase(`conversation-export-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`conversation-export-${crypto.randomUUID()}`);
   databases.push(database);
   const download = vi.fn(async (_options: DownloadOptions) => 7);
   const registry = registerConversationExportTool(
@@ -52,7 +52,7 @@ function setup(settings?: SettingsSnapshot, artifactReader?: Pick<ArtifactServic
 }
 
 async function addConversation(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   input: {
     title?: string;
     messages: Array<Partial<CanonicalMessage> & Pick<CanonicalMessage, "id" | "role" | "content">>;

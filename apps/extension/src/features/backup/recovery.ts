@@ -1,6 +1,6 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { recoverPendingRestore } from "./import";
 
 /** Derived from the recovery entry point so this module never duplicates its contract. */
@@ -22,7 +22,7 @@ export interface RestoreRecovery {
 }
 
 export function createRestoreRecovery(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: BackupSettingsStore,
   options: {
     warn?: (message: string) => void;

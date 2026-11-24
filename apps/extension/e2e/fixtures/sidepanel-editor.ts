@@ -8,7 +8,7 @@ export async function isolateSidepanelEditorPort(page: Page) {
     if (!location.pathname.endsWith("sidepanel.html")) return;
     const connect = chrome.runtime.connect.bind(chrome.runtime);
     chrome.runtime.connect = ((info: { name?: string }) => {
-      if (info.name !== "web-assist.conversation-editors") return connect(info);
+      if (info.name !== "duoflow.conversation-editors") return connect(info);
       const listeners = new Set<(message: unknown) => void>();
       const emit = (message: unknown) =>
         queueMicrotask(() => {

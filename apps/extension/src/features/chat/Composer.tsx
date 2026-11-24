@@ -4,7 +4,7 @@ import type {
   ConversationDraft,
   ConversationId,
   RunMode,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   ArrowUp,
   CircleDot,
@@ -48,7 +48,7 @@ import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
-import { WebAssistIcon } from "./WebAssistIcon";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 
 type RelatedPage = { title: string; url: string; text: string };
 export interface ComposerContextReference {
@@ -992,7 +992,7 @@ function ComposerSession({
               className="wa-icon-button wa-attach-button"
               data-tip={t("composer.addAttachment")}
             >
-              <WebAssistIcon name="paperclip" aria-hidden="true" />
+              <DuoFlowIcon name="paperclip" aria-hidden="true" />
               <input
                 ref={fileInput}
                 type="file"

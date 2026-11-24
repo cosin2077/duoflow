@@ -51,7 +51,7 @@ describe("ChromeLifecycleHookToolApprovalSource", () => {
     expect(observed).toEqual([[request]]);
 
     channel.emit({
-      type: "web-assist.lifecycle-hook-tool-approval.dismiss",
+      type: "duoflow.lifecycle-hook-tool-approval.dismiss",
       requestId: request.requestId,
     });
     expect(observed.at(-1)).toEqual([]);

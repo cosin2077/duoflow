@@ -2,8 +2,8 @@ import { z } from "zod";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { Toast } from "./page-toasts";
 
-export const SIDE_PANEL_NOTIFICATION_PORT = "web-assist.sidepanel-notifications";
-export const FORWARD_PAGE_NOTIFICATION = "web-assist.forward-page-notification";
+export const SIDE_PANEL_NOTIFICATION_PORT = "duoflow.sidepanel-notifications";
+export const FORWARD_PAGE_NOTIFICATION = "duoflow.forward-page-notification";
 
 const notificationSchema = z.object({
   id: z.string().min(1).max(240),

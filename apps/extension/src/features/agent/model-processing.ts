@@ -5,8 +5,8 @@ import {
   type ModelProvider,
   type ModelRequest,
   stringifyUntrustedEnvelope,
-} from "@web-assist/agent-core";
-import type { PageTarget, ProviderProfile } from "@web-assist/contracts";
+} from "@duoflow/agent-core";
+import type { PageTarget, ProviderProfile } from "@duoflow/contracts";
 import {
   canonicalSha256Digest,
   type ModelItem,
@@ -17,7 +17,7 @@ import {
   mergeLlmHeaders,
   ProviderProfileSchema,
   ReadModelResultInputSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { awaitSignal } from "../../platform/async/await-signal";
 
 export type ProcessingContext = {

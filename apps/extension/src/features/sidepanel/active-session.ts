@@ -1,4 +1,4 @@
-import type { AgentRun, ConversationId } from "@web-assist/contracts";
+import type { AgentRun, ConversationId } from "@duoflow/contracts";
 
 export interface SidePanelActiveSession {
   runId?: AgentRun["id"] | undefined;

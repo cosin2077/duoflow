@@ -4,7 +4,7 @@ import {
   createId,
   RunEventSchema,
   type RunEventType,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { classifyRecovery } from "./recovery";

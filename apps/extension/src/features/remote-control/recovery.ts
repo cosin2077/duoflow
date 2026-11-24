@@ -1,4 +1,4 @@
-import type { AgentRun, RemoteTask } from "@web-assist/contracts";
+import type { AgentRun, RemoteTask } from "@duoflow/contracts";
 
 import type { StoredRemoteTask } from "../../platform/storage/database";
 

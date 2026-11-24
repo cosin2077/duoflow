@@ -13,7 +13,7 @@ import {
   type NativeResponse,
   NativeToolsCallParamsSchema,
   NativeTtsSpeakParamsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 interface FilesystemService {
   read(input: unknown, signal?: AbortSignal): Promise<unknown>;

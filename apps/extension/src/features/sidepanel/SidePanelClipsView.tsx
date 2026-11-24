@@ -2,7 +2,7 @@ import type {
   AnnotationColor,
   AnnotationRecord,
   ResearchAnchorRecord,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { ClipLibrary } from "../research/ClipLibrary";
@@ -104,7 +104,7 @@ export function SidePanelClipsView({
           ?.sendMessage?.(
             activeTab.id,
             {
-              type: "web-assist.shell.reveal-clip",
+              type: "duoflow.shell.reveal-clip",
               kind: entry.kind,
               sourceId: entry.sourceId,
             },

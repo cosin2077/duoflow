@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { RpcRouter } from "../../platform/messaging/router";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import type { DocumentBinding } from "../supervisor/document-registry";
 import { PageAnnotationRenderer } from "./annotation-renderer";
 import {
@@ -13,7 +13,7 @@ import {
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
 import { registerResearchRoutes } from "./routes";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const renderers: PageAnnotationRenderer[] = [];
 afterEach(async () => {
   for (const renderer of renderers.splice(0)) renderer.clear();
@@ -51,7 +51,7 @@ it("notifies only the current top documents matching the normalized page", async
     [
       first,
       {
-        type: "web-assist.annotations.changed",
+        type: "duoflow.annotations.changed",
         documentId: first.documentId,
         pageKey: "https://example.test/review",
       },
@@ -59,7 +59,7 @@ it("notifies only the current top documents matching the normalized page", async
     [
       second,
       {
-        type: "web-assist.annotations.changed",
+        type: "duoflow.annotations.changed",
         documentId: second.documentId,
         pageKey: "https://example.test/review",
       },
@@ -94,7 +94,7 @@ it("rejects stale-document and unrelated-page notifications before reloading rec
   let currentUrl = "https://example.test/review#section";
   const handler = createAnnotationChangeHandler("current-doc", () => currentUrl, reconcile);
   const valid = {
-    type: "web-assist.annotations.changed",
+    type: "duoflow.annotations.changed",
     documentId: "current-doc",
     pageKey: "https://example.test/review",
   };
@@ -138,7 +138,7 @@ it("does not report a committed mutation as failed when a recipient tab closes",
 });
 
 it("reconciles a restored V3 highlight after deleting its workbench projection", async () => {
-  const database = new WebAssistDatabase(`annotation-sync-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`annotation-sync-${crypto.randomUUID()}`);
   databases.push(database);
   document.body.innerHTML = "<p>A saved passage for this review.</p>";
   const pageUrl = "https://example.test/review#first";
@@ -176,12 +176,12 @@ it("reconciles a restored V3 highlight after deleting its workbench projection",
   const id = (created.value as { id: string }).id;
   // This is the independent content renderer's state after a page reload.
   renderer.render((await service.list({ pageUrl })).items, document.body);
-  expect(document.querySelectorAll("[data-web-assist-annotation-v3]")).toHaveLength(1);
+  expect(document.querySelectorAll("[data-duoflow-annotation-v3]")).toHaveLength(1);
 
   const updated = await dispatch("research.annotation.update", { id, pageUrl, color: "blue" });
   expect(updated.ok).toBe(true);
   expect(
-    (document.querySelector("[data-web-assist-annotation-v3]") as HTMLElement).style
+    (document.querySelector("[data-duoflow-annotation-v3]") as HTMLElement).style
       .backgroundColor,
   ).not.toBe("rgb(246, 201, 69)");
 
@@ -191,12 +191,12 @@ it("reconciles a restored V3 highlight after deleting its workbench projection",
   });
   expect(deleted.ok).toBe(true);
   expect((await service.list({ pageUrl })).items).toHaveLength(0);
-  expect(document.querySelectorAll("[data-web-assist-annotation-v3]")).toHaveLength(0);
+  expect(document.querySelectorAll("[data-duoflow-annotation-v3]")).toHaveLength(0);
   expect(document.querySelector("p")?.textContent).toBe("A saved passage for this review.");
 });
 
 it("publishes user V3 batch changes and undo after storage commits", async () => {
-  const database = new WebAssistDatabase(`annotation-undo-sync-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`annotation-undo-sync-${crypto.randomUUID()}`);
   databases.push(database);
   const url = "https://example.test/undo";
   const observed: number[] = [];

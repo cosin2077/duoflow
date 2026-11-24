@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/artifacts/preview";

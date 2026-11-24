@@ -1,4 +1,4 @@
-import { createId, type ToolApprovalContext } from "@web-assist/contracts";
+import { createId, type ToolApprovalContext } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ServerClient, type ServerFetcher } from "../server/client";
 import { ServerHttpError } from "../server/types";
@@ -29,7 +29,7 @@ const connection = {
   tools: [
     {
       type: "function" as const,
-      xWebAssist: {
+      xDuoFlow: {
         risk: "PRIVILEGED_IO" as const,
         outputTrust: "server" as const,
         timeoutMs: 60_000,
@@ -38,7 +38,7 @@ const connection = {
     },
     {
       type: "function" as const,
-      xWebAssist: {
+      xDuoFlow: {
         risk: "PERSISTENT_WRITE" as const,
         outputTrust: "server" as const,
         timeoutMs: 60_000,
@@ -70,7 +70,7 @@ describe("Server tools", () => {
           ...connection.tools,
           {
             type: "function",
-            xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+            xDuoFlow: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
             function: {
               name: "server_shell",
               description: "shell",
@@ -206,7 +206,7 @@ describe("Server tools", () => {
         tools: [
           {
             type: "function",
-            xWebAssist: {
+            xDuoFlow: {
               risk: "READ",
               outputTrust: "trusted-status",
               timeoutMs: 8_000,
@@ -238,7 +238,7 @@ describe("Server tools", () => {
         tools: [
           {
             type: "function",
-            xWebAssist: {
+            xDuoFlow: {
               risk: "PRIVILEGED_IO",
               outputTrust: "trusted-status",
               timeoutMs: 60_000,
@@ -273,7 +273,7 @@ describe("Server tools", () => {
         tools: [
           {
             type: "function",
-            xWebAssist: {
+            xDuoFlow: {
               risk: "PAGE_REVERSIBLE",
               outputTrust: "trusted-status",
               timeoutMs: 30_000,
@@ -321,7 +321,7 @@ describe("Server tools", () => {
       tools: [
         {
           type: "function" as const,
-          xWebAssist: {
+          xDuoFlow: {
             risk: "CODE_EXEC" as const,
             outputTrust: "web" as const,
             timeoutMs: 120_000,
@@ -441,7 +441,7 @@ describe("Server tools", () => {
           tools: [
             {
               type: "function",
-              xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+              xDuoFlow: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
               function: {
                 name: "server_shell",
                 description: "shell",

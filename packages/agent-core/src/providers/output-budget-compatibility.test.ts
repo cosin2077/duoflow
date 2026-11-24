@@ -1,4 +1,4 @@
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { OpenAiCompatibleProvider } from "./openai-compatible";
 import type { ModelRequest } from "./types";

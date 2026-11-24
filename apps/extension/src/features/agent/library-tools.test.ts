@@ -7,19 +7,19 @@ import {
   PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { PageAnnotationRepository, PageAnnotationService } from "../research/annotation-v3";
 import { ToolRegistry } from "../tools/registry";
 import { registerAgentLibraryTool } from "./library-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const pageUrl = "https://example.test/article";
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-library-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-library-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
@@ -55,7 +55,7 @@ type LibraryOverrides = Omit<
   "database" | "pageAnnotations"
 >;
 
-function setup(database: WebAssistDatabase, overrides: LibraryOverrides = {}) {
+function setup(database: DuoFlowDatabase, overrides: LibraryOverrides = {}) {
   const registry = new ToolRegistry();
   const service = new PageAnnotationService(new PageAnnotationRepository(database));
   registerAgentLibraryTool(registry, {

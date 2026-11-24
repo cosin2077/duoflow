@@ -1,4 +1,4 @@
-import { type PageProvidedTool, PageProvidedToolSchema } from "@web-assist/contracts";
+import { type PageProvidedTool, PageProvidedToolSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 import { PAGE_TOOL_CHANNEL } from "./page-tool-api";

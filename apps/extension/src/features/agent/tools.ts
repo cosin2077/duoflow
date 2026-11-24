@@ -4,10 +4,10 @@ import {
   domainError,
   type PageTarget,
   type ToolDefinition,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { createRpcClient } from "../../platform/messaging/client";
 import { chromePageVerification } from "../../platform/messaging/page-command-port";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import { bytesToBase64 } from "../backup/types";
 import { registerBrowserControlTools } from "../browser-control/tools";
@@ -54,7 +54,7 @@ import { registerUserInputTools } from "./user-input";
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
 
 function createUploadAttachmentResolver(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   artifacts: BrowserToolDependencies["artifacts"],
 ): UploadAttachmentResolver {
   // One service per resolver, not per upload: it is stateless over the shared database.
@@ -130,7 +130,7 @@ function createUploadAttachmentResolver(
 export interface BrowserToolDependencies {
   discovery?: ToolDiscoveryService;
   monitor?: PageMonitorService;
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   memories?: MemoryService;
   search: SearchProvider;
   fetch: typeof fetch;

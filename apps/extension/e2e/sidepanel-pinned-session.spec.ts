@@ -1,4 +1,4 @@
-import { type AgentRun, ConversationDraftSchema } from "@web-assist/contracts";
+import { type AgentRun, ConversationDraftSchema } from "@duoflow/contracts";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 
 test("super compaction updates the visible transcript in side panel and wide read-only tab", async ({

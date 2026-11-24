@@ -1,4 +1,4 @@
-import type { PageTarget } from "@web-assist/contracts";
+import type { PageTarget } from "@duoflow/contracts";
 
 import type { PageCommand } from "../page-control/types";
 import { normalizePageKey } from "./text-quote";

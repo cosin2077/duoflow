@@ -1,4 +1,4 @@
-import type { PageTarget } from "@web-assist/contracts";
+import type { PageTarget } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { createScreenshotUiIsolation, SCREENSHOT_OWNED_UI_SELECTOR } from "./screenshot-ui";

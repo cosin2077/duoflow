@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { CustomToolSchema, canonicalSha256Digest } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { CustomToolSchema, canonicalSha256Digest } from "@duoflow/contracts";
 
 export interface CustomToolConfigManifest {
   host: string;

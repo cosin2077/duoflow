@@ -1,10 +1,10 @@
-import { deriveConversationActivity } from "@web-assist/agent-core";
+import { deriveConversationActivity } from "@duoflow/agent-core";
 import {
   type CanonicalMessage,
   type ConversationActivityState,
   DEFAULT_STARTER_TEMPLATES,
   type StarterTemplate,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   ArrowDown,
   Check,
@@ -53,7 +53,7 @@ import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
 import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
-import { WebAssistIcon } from "./WebAssistIcon";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
@@ -1342,7 +1342,7 @@ export const MessageList = memo(function MessageList({
                           {copiedId === message.id ? (
                             <Check aria-hidden="true" size={14} />
                           ) : (
-                            <WebAssistIcon name="copy" aria-hidden="true" />
+                            <DuoFlowIcon name="copy" aria-hidden="true" />
                           )}
                         </button>
                         {copyFailedId === message.id ? (
@@ -1371,7 +1371,7 @@ export const MessageList = memo(function MessageList({
                               void Promise.resolve(onRegenerate(message)).catch(() => undefined)
                             }
                           >
-                            <WebAssistIcon name="refresh" aria-hidden="true" />
+                            <DuoFlowIcon name="refresh" aria-hidden="true" />
                           </button>
                         ) : null}
                         {message.role === "assistant" ? (
@@ -1381,7 +1381,7 @@ export const MessageList = memo(function MessageList({
                             data-tip="分叉"
                             onClick={() => onFork?.(message)}
                           >
-                            <WebAssistIcon name="fork" aria-hidden="true" />
+                            <DuoFlowIcon name="fork" aria-hidden="true" />
                           </button>
                         ) : null}
                         <time

@@ -2,7 +2,7 @@ import {
   AnnotationRecordSchema,
   createId,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { buildClipEntries, filterClipEntries } from "./clips";

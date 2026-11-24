@@ -4,21 +4,21 @@ import {
   MemoryEntrySchema,
   SettingsSnapshotSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { MemoryService } from "../research/memory";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerMemoryTools } from "./memory-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   for (const database of databases.splice(0)) await database.delete();
 });
 function setup(legacy = false) {
-  const database = new WebAssistDatabase(`memory-manager-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`memory-manager-${crypto.randomUUID()}`);
   databases.push(database);
   const memories = new MemoryService(database);
   let snapshot = SettingsSnapshotSchema.parse({

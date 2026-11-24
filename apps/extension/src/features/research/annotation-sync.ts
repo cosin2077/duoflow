@@ -2,7 +2,7 @@ import type { DocumentBinding } from "../supervisor/document-registry";
 import { normalizePageKey } from "./text-quote";
 
 export interface AnnotationChangeMessage {
-  type: "web-assist.annotations.changed";
+  type: "duoflow.annotations.changed";
   documentId: string;
   pageKey: string;
 }
@@ -24,7 +24,7 @@ export async function notifyAnnotationChange(
   const results = await Promise.allSettled(
     matching.map(async (binding) =>
       send(binding, {
-        type: "web-assist.annotations.changed",
+        type: "duoflow.annotations.changed",
         documentId: binding.documentId,
         pageKey,
       }),
@@ -32,7 +32,7 @@ export async function notifyAnnotationChange(
   );
   // A closed or navigating tab must not turn an already committed mutation into a failed save.
   if (results.some((result) => result.status === "rejected")) {
-    console.warn("[web-assist] 标注已保存，但部分页面未能同步显示");
+    console.warn("[duoflow] 标注已保存，但部分页面未能同步显示");
   }
 }
 
@@ -46,7 +46,7 @@ export function createAnnotationChangeHandler(
       !message ||
       typeof message !== "object" ||
       !("type" in message) ||
-      message.type !== "web-assist.annotations.changed" ||
+      message.type !== "duoflow.annotations.changed" ||
       !("documentId" in message) ||
       message.documentId !== documentId ||
       !("pageKey" in message) ||
@@ -56,7 +56,7 @@ export function createAnnotationChangeHandler(
     const pageUrl = currentPageUrl();
     if (message.pageKey !== normalizePageKey(pageUrl)) return;
     void reconcile(pageUrl).catch(() => {
-      console.warn("[web-assist] 标注已保存，但当前页面同步失败，请刷新页面");
+      console.warn("[duoflow] 标注已保存，但当前页面同步失败，请刷新页面");
     });
     return undefined;
   };

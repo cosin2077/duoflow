@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import type { AgentRun } from "@duoflow/contracts";
 
 interface SidePanelBrowserApis {
   tabs: {
@@ -24,7 +24,7 @@ export function createSidePanelBrowserActions(apis: SidePanelBrowserApis): SideP
     async openPageAgent() {
       const tabId = (await apis.tabs.query({ active: true, currentWindow: true }))[0]?.id;
       if (tabId === undefined) throw new Error("找不到可用的当前网页");
-      await apis.tabs.sendMessage(tabId, { type: "web-assist.shell.open" });
+      await apis.tabs.sendMessage(tabId, { type: "duoflow.shell.open" });
     },
     async focusRunTarget(run) {
       const target = run.target;

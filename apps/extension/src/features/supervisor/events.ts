@@ -5,7 +5,7 @@ import {
   RunEventIdSchema,
   RunEventSchema,
   type RunEventType,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export function createRunEvent(
   run: AgentRun,

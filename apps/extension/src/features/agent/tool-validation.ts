@@ -1,4 +1,4 @@
-import { DomainErrorSchema, domainError, ToolValidationError } from "@web-assist/contracts";
+import { DomainErrorSchema, domainError, ToolValidationError } from "@duoflow/contracts";
 import { parse } from "acorn";
 import { z } from "zod";
 

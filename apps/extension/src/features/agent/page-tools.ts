@@ -1,10 +1,10 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   domainError,
   PageContentResolveQuerySchema,
   type PageTarget,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { abortableDelay } from "../../platform/async/abortable-delay";
 import { RpcClientError } from "../../platform/messaging/client";

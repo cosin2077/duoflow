@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import type { ToolOutputTrust } from "@web-assist/contracts";
+import type { ToolOutputTrust } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 

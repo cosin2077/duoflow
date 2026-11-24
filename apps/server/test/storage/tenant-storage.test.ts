@@ -9,7 +9,7 @@ test("同一用户名映射稳定且不同用户隔离", () => {
   const alice = storagePaths("/srv/data", { username: "alice" }, true);
   const bob = storagePaths("/srv/data", { username: "bob" }, true);
   assert.notEqual(alice.base, bob.base);
-  assert.equal(alice.files.startsWith(path.join("/srv/data", "web-assist-data", "users")), true);
+  assert.equal(alice.files.startsWith(path.join("/srv/data", "duoflow-data", "users")), true);
   assert.equal(alice.serverWorkspace, path.join(alice.base, "server-workspace"));
   assert.equal(bob.serverWorkspace, path.join(bob.base, "server-workspace"));
   assert.notEqual(alice.serverWorkspace, bob.serverWorkspace);

@@ -1,4 +1,4 @@
-import type { RemoteTask } from "@web-assist/contracts";
+import type { RemoteTask } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { RemoteTaskExecutor } from "./executor";

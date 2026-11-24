@@ -1,12 +1,12 @@
-import { estimateTextTokens } from "@web-assist/agent-core";
-import type { PageTarget } from "@web-assist/contracts";
+import { estimateTextTokens } from "@duoflow/agent-core";
+import type { PageTarget } from "@duoflow/contracts";
 import Dexie from "dexie";
 import type {
   FileSystemChunkRecord,
   FileSystemEntryRecord,
   FileSystemOperationRecord,
   FileSystemVersionRecord,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { fileContentType, validateFileText } from "./file-content-type";
 
@@ -466,7 +466,7 @@ export class FileSystemService {
   private readonly makeId: (prefix: string) => string;
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly options: FileSystemServiceOptions = {},
   ) {
     this.now = options.now ?? Date.now;

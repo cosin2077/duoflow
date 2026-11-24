@@ -1,4 +1,4 @@
-import type { MonitorObservation } from "@web-assist/contracts";
+import type { MonitorObservation } from "@duoflow/contracts";
 import { isSensitiveField } from "./redaction";
 
 export function observeMonitor(document: Document, selector: string): MonitorObservation {
@@ -14,7 +14,7 @@ export function observeMonitor(document: Document, selector: string): MonitorObs
   try {
     const elements = [...document.querySelectorAll(selector)].filter(
       (element) =>
-        !element.closest("[data-web-assist-root],#webassist-root,[data-web-assist-host],.wa-root"),
+        !element.closest("[data-duoflow-root],#webassist-root,[data-duoflow-host],.wa-root"),
     );
     result.exists = elements.length > 0;
     if (elements.length !== 1)
@@ -42,7 +42,7 @@ export function observeMonitor(document: Document, selector: string): MonitorObs
     }
     const copy = element.cloneNode(true) as Element;
     for (const owned of copy.querySelectorAll(
-      '#webassist-root,#webassist-toasts,.wa-root,[data-wa-owned="web-assist"],[data-wa-annotation-ui="true"]',
+      '#webassist-root,#webassist-toasts,.wa-root,[data-wa-owned="duoflow"],[data-wa-annotation-ui="true"]',
     ))
       owned.remove();
     const text = (

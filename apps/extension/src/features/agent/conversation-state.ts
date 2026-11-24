@@ -1,7 +1,7 @@
 import {
   type ToolVariableRecord,
   toolVariableRecordId,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 
 export const CONVERSATION_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -42,7 +42,7 @@ function toStateRecord(record: ToolVariableRecord): ConversationStateRecord {
 
 export class ConversationStateStore {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

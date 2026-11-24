@@ -8,8 +8,8 @@ import {
 } from "react";
 
 export const UI_ROOT_SELECTOR = ".wa-root";
-export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-web-assist-overlay-root";
-export const UI_SHADOW_MOUNT_ATTRIBUTE = "data-web-assist-shadow-mount";
+export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-duoflow-overlay-root";
+export const UI_SHADOW_MOUNT_ATTRIBUTE = "data-duoflow-shadow-mount";
 
 /** Mount extension surfaces behind an open ShadowRoot so host page styles cannot bleed in. */
 export function ensureOpenUiShadowRoot(

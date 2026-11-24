@@ -15,7 +15,7 @@ import {
   type RunEventType,
   type ToolCall,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
@@ -42,7 +42,7 @@ export interface AgentSource {
   deleteHistory?(runId: AgentRun["id"]): Promise<void>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   create(
-    conversationId?: import("@web-assist/contracts").ConversationId,
+    conversationId?: import("@duoflow/contracts").ConversationId,
     options?: { reuseEmpty?: boolean },
   ): Promise<AgentSessionSnapshot>;
   start(
@@ -50,7 +50,7 @@ export interface AgentSource {
     draftRunId?: AgentRun["id"],
     artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
     environment?: AgentEnvironmentContext,
-    conversationId?: import("@web-assist/contracts").ConversationId,
+    conversationId?: import("@duoflow/contracts").ConversationId,
     pageBinding?: { url: string; previousTabId?: number },
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
@@ -71,7 +71,7 @@ export interface AgentSource {
   ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
   setConversationPermission?(
     runId: AgentRun["id"],
-    mode: import("@web-assist/contracts").RunMode | undefined,
+    mode: import("@duoflow/contracts").RunMode | undefined,
   ): Promise<AgentSessionSnapshot>;
   setConversationModel?(
     runId: AgentRun["id"],
@@ -150,7 +150,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
       const parsed = AgentSessionSnapshotSchema.safeParse(entry);
       if (parsed.success) return [parsed.data];
       // The snapshot can contain user content: log the position, never the payload.
-      console.warn("[web-assist] 跳过无效的任务快照", { index });
+      console.warn("[duoflow] 跳过无效的任务快照", { index });
       return [];
     });
   };

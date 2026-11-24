@@ -1,4 +1,4 @@
-import { canonicalSha256Digest, domainError } from "@web-assist/contracts";
+import { canonicalSha256Digest, domainError } from "@duoflow/contracts";
 import { type Node, parse } from "acorn";
 
 const SENSITIVE_NAME =

@@ -6,7 +6,7 @@ import {
   type RunEventType,
   type RunId,
   type SessionId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { type RuntimePort, registerRunSnapshotPort } from "./ports";
 
@@ -33,7 +33,7 @@ function createMockPort(): RuntimePort & { posted: unknown[]; disconnect: () => 
   const posted: unknown[] = [];
   const disconnectListeners = new Set<() => void>();
   return {
-    name: "web-assist.run-snapshots",
+    name: "duoflow.run-snapshots",
     posted,
     postMessage(message: unknown) {
       posted.push(message);

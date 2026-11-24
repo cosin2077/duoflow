@@ -8,19 +8,19 @@ import {
   type ModelProvider,
   type ModelRequest,
   parsePromptEnvelopeXml,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   AnnotationRecordSchema,
   createId,
   PageAnnotationRecordSchema,
   type ProviderProfile,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PageOverlayApp } from "../../app/PageOverlayApp";
 import { RpcRouter } from "../../platform/messaging/router";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SearchProvider } from "../search/provider";
 import { AnnotationManager } from "./AnnotationManager";
@@ -46,7 +46,7 @@ import { TranslationCard } from "./TranslationCard";
 import { createTextQuote, normalizePageKey, resolveTextQuote } from "./text-quote";
 import { TranslationService } from "./translation";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const NativePointerEvent = globalThis.PointerEvent;
 
 class TestPointerEvent extends MouseEvent {
@@ -73,7 +73,7 @@ afterAll(() => {
 });
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-research-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-research-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
@@ -1052,7 +1052,7 @@ describe("AnnotationRenderer", () => {
       article,
     );
 
-    expect(registry.set).toHaveBeenCalledWith("web-assist-yellow", {
+    expect(registry.set).toHaveBeenCalledWith("duoflow-yellow", {
       ranges: [expect.objectContaining({})],
     });
     expect(unresolved).toHaveLength(1);
@@ -1074,7 +1074,7 @@ describe("AnnotationRenderer", () => {
     const renderer = new MarkAnnotationRenderer();
 
     expect(renderer.render([annotation], article)).toEqual([]);
-    expect(article.querySelector("mark[data-web-assist-highlight='green']")).toHaveTextContent(
+    expect(article.querySelector("mark[data-duoflow-highlight='green']")).toHaveTextContent(
       "目标",
     );
 
@@ -1132,7 +1132,7 @@ describe("AnnotationRenderer", () => {
     first.render([record], article);
     second.render([record], article);
 
-    expect(article.querySelectorAll("mark[data-web-assist-research]")).toHaveLength(1);
+    expect(article.querySelectorAll("mark[data-duoflow-research]")).toHaveLength(1);
     expect(article.querySelector("mark mark")).toBeNull();
   });
 
@@ -1156,7 +1156,7 @@ describe("AnnotationRenderer", () => {
 
     renderer.render([record], article);
 
-    expect(article.querySelector("mark[data-web-assist-research]")).toHaveAttribute(
+    expect(article.querySelector("mark[data-duoflow-research]")).toHaveAttribute(
       "title",
       "解释（点击查看）",
     );
@@ -1899,7 +1899,7 @@ describe("SelectionToolbar", () => {
     expect(source.createAnnotation).not.toHaveBeenCalled();
     expect(source.updateAnnotation).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(article.querySelector("mark")?.getAttribute("data-web-assist-highlight")).toBe(
+      expect(article.querySelector("mark")?.getAttribute("data-duoflow-highlight")).toBe(
         "yellow",
       ),
     );

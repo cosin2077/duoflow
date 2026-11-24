@@ -1,4 +1,4 @@
-import { domainError, validateToolArguments } from "@web-assist/contracts";
+import { domainError, validateToolArguments } from "@duoflow/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext } from "../tools/registry";
 import { assertManagementContext, assertManagementWrite } from "./extension-management-tools";

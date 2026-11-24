@@ -1,4 +1,4 @@
-import { ProviderProfileSchema, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { ProviderProfileSchema, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { findProviderForSite } from "./model";

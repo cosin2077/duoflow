@@ -6,7 +6,7 @@ import {
   RemoteTaskSchema,
   RemoteWsServerMessageSchema,
   RemoteWsTicketResponseSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { serverRequestHeaders } from "../server/client";
 import { serverApiUrl } from "../server/types";

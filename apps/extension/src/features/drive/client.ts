@@ -1,8 +1,8 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 
 const API_ROOT = "https://www.googleapis.com";
-const BACKUP_NAME = "web-assist-backup.webassist";
+const BACKUP_NAME = "duoflow-backup.duoflow";
 const DRIVE_REQUEST_TIMEOUT_MS = 30_000;
 
 const DriveFileSchema = z

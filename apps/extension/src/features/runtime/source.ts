@@ -1,4 +1,4 @@
-import { RuntimeTaskSchema } from "@web-assist/contracts";
+import { RuntimeTaskSchema } from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 

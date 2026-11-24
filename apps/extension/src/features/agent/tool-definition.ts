@@ -3,7 +3,7 @@ import {
   type ToolDefinition,
   ToolDefinitionSchema,
   type ToolRuntimePolicy,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export function defineTool(
   name: string,

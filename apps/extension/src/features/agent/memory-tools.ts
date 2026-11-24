@@ -3,7 +3,7 @@ import {
   MemoryIdSchema,
   type ToolCall,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { LegacyMemoryManager } from "../research/legacy-memory-manager";

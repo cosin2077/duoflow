@@ -5,16 +5,16 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "./database";
+import { DuoFlowDatabase } from "./database";
 import { ConversationRepository } from "./repositories";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`agent-status-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`agent-status-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
@@ -23,7 +23,7 @@ afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
-async function seed(database: WebAssistDatabase) {
+async function seed(database: DuoFlowDatabase) {
   const conversationId = createId("conversation");
   const run = AgentRunSchema.parse({
     id: createId("run"),

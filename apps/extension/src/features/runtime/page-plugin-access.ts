@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 import type { DocumentRegistry } from "../supervisor/document-registry";
 

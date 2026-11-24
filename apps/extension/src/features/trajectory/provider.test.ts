@@ -2,8 +2,8 @@ import {
   type ModelEvent,
   type ModelProvider,
   OpenAiCompatibleProvider,
-} from "@web-assist/agent-core";
-import { createId, ProviderProfileSchema } from "@web-assist/contracts";
+} from "@duoflow/agent-core";
+import { createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { instrumentModelProvider } from "./provider";
 

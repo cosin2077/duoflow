@@ -6,7 +6,7 @@ import type {
   ToolCall,
   ToolCapability,
   ToolDefinition,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 /**
  * Three-state image origin policy, deliberately not `string[] | undefined`:

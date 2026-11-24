@@ -1,4 +1,4 @@
-import type { ServiceSettings } from "@web-assist/contracts";
+import type { ServiceSettings } from "@duoflow/contracts";
 import { SettingsField } from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
 

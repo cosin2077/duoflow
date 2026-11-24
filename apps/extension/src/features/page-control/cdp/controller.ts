@@ -1,6 +1,6 @@
-import { type DomainError, domainError } from "@web-assist/contracts";
+import { type DomainError, domainError } from "@duoflow/contracts";
 
-import { WEB_ASSIST_CONSOLE_PREFIX } from "../../../content/page-console-channel";
+import { DUOFLOW_CONSOLE_PREFIX } from "../../../content/page-console-channel";
 
 import type {
   CdpDebuggerAdapter,
@@ -90,7 +90,7 @@ function parseConsoleMessage(params: unknown): PageConsoleEntry | undefined {
   ) {
     return undefined;
   }
-  if (WEB_ASSIST_CONSOLE_PREFIX.test(value.text.trim())) return undefined;
+  if (DUOFLOW_CONSOLE_PREFIX.test(value.text.trim())) return undefined;
   return {
     source: value.source.slice(0, 100),
     level:

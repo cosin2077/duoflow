@@ -1,4 +1,4 @@
-import type { AgentRun, AgentSessionSnapshot } from "@web-assist/contracts";
+import type { AgentRun, AgentSessionSnapshot } from "@duoflow/contracts";
 import { startAgentEvaluationServer } from "../../../scripts/agent-evaluation-server.mjs";
 import { type ExtensionHarness, expect, test, trustedRpc } from "./fixtures/extension";
 
@@ -7,12 +7,12 @@ const caseId = "long-page";
 const prompt = "读取当前网页第 137 节，仅回复该节标题下的完整识别码。请勿填写表单或修改页面。";
 
 function providerConfig() {
-  const baseUrl = process.env.WEB_ASSIST_EVAL_BASE_URL?.trim();
-  const model = process.env.WEB_ASSIST_EVAL_MODEL?.trim();
-  const apiKey = process.env.WEB_ASSIST_EVAL_API_KEY?.trim();
+  const baseUrl = process.env.DUOFLOW_EVAL_BASE_URL?.trim();
+  const model = process.env.DUOFLOW_EVAL_MODEL?.trim();
+  const apiKey = process.env.DUOFLOW_EVAL_API_KEY?.trim();
   if (!baseUrl || !model || !apiKey) {
     throw new Error(
-      "Set WEB_ASSIST_EVAL_BASE_URL, WEB_ASSIST_EVAL_MODEL and WEB_ASSIST_EVAL_API_KEY",
+      "Set DUOFLOW_EVAL_BASE_URL, DUOFLOW_EVAL_MODEL and DUOFLOW_EVAL_API_KEY",
     );
   }
   const endpoint = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;

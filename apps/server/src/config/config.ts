@@ -161,7 +161,7 @@ function parseDriveAuthValue(schema: z.ZodType<string>, value: string, name: str
 }
 
 // API 挂载根（不含 /api 后缀，与 userscript「Server 地址」约定一致：API_MOUNT = basePath + "/api"）。
-// 纯切换：默认 /web-assist，旧路径 /remote/assist 不再存在。
+// 纯切换：默认 /duoflow，旧路径 /remote/assist 不再存在。
 function normalizeBasePath(value: string, name: string): string {
   const normalized = value.trim().replace(/\/+$/, "");
   if (
@@ -169,7 +169,7 @@ function normalizeBasePath(value: string, name: string): string {
     normalized.split("/").some((segment) => segment === "." || segment === "..") ||
     normalized.endsWith("/api")
   ) {
-    throw new Error(`${name} 配置无效：应为以 / 开头的路径且不含 . 段与 /api 后缀，如 /web-assist`);
+    throw new Error(`${name} 配置无效：应为以 / 开头的路径且不含 . 段与 /api 后缀，如 /duoflow`);
   }
   return normalized;
 }
@@ -186,7 +186,7 @@ function findServerRoot(): string {
   // 报错文案沿用上游原文：scripts/audit-upstream-server-parity.mjs 按转译后 AST 逐模块对账，
   // 改动这里的字符串会让 server/config/config 从“与上游一致”变成“偏离”，需要重新登记。
   // 这是内部报错里出现的旧目录名，不构成对外暴露，不必为了措辞改写。
-  throw new Error("无法定位 web-assist-server 根目录（未找到 package.json）");
+  throw new Error("无法定位 duoflow-server 根目录（未找到 package.json）");
 }
 
 export function loadConfig(
@@ -212,7 +212,7 @@ export function loadConfig(
   );
   const portRaw = cliValue(argv, "--port") ?? env.WA_PORT ?? "8787";
   const basePath = normalizeBasePath(
-    cliValue(argv, "--base-path") ?? (env.WA_BASE_PATH?.trim() || "/web-assist"),
+    cliValue(argv, "--base-path") ?? (env.WA_BASE_PATH?.trim() || "/duoflow"),
     "WA_BASE_PATH",
   );
   const driveAuthUrlRaw = env.WA_DRIVE_AUTH_URL?.trim() || "";

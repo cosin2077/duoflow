@@ -1,4 +1,4 @@
-import { createId, mergeLlmHeaders, type ProviderProfile } from "@web-assist/contracts";
+import { createId, mergeLlmHeaders, type ProviderProfile } from "@duoflow/contracts";
 
 import { normalizeProviderError, ProviderStreamError, providerHttpError } from "./errors";
 import type { ModelHttpObservation, ModelHttpObserver, ProviderFetch } from "./types";

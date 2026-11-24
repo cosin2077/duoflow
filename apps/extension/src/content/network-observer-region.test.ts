@@ -770,7 +770,7 @@ describe.skipIf(!source)("remaining complete pinned network region behaviors", (
     }
   });
 
-  it.each(["data-web-assist-pointer-root", "data-web-assist-hook-approval"])(
+  it.each(["data-duoflow-pointer-root", "data-duoflow-hook-approval"])(
     "excludes owned %s controls from page click diagnostics",
     (attribute) => {
       vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);

@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { PNG } from "pngjs";

@@ -70,7 +70,7 @@ export default defineContentScript({
         }
         return false;
       }
-      if (message.type === "web-assist.settings.changed") {
+      if (message.type === "duoflow.settings.changed") {
         if (
           "agentOperationPointerEnabled" in message &&
           typeof message.agentOperationPointerEnabled === "boolean"
@@ -86,11 +86,11 @@ export default defineContentScript({
         ) {
           installedExecutor.executor.setOperationPointerPace(message.agentOperationPointerPace);
         }
-        window.dispatchEvent(new Event("web-assist:settings-changed"));
+        window.dispatchEvent(new Event("duoflow:settings-changed"));
         return;
       }
       if (
-        message.type === "web-assist.server-tts" &&
+        message.type === "duoflow.server-tts" &&
         "dataUrl" in message &&
         typeof message.dataUrl === "string" &&
         message.dataUrl.startsWith("data:audio/")
@@ -109,7 +109,7 @@ export default defineContentScript({
       hasMounted: false,
     };
     const ui = await createShadowRootUi(ctx, {
-      name: "web-assist",
+      name: "duoflow",
       position: "overlay",
       anchor: PAGE_SHELL_UI_ANCHOR,
       zIndex: 2147483642,
@@ -160,7 +160,7 @@ export default defineContentScript({
       if (reattachAttemptsInWindow >= MAX_REATTACH_PER_WINDOW) {
         if (!shellUnavailableReported) {
           console.warn(
-            "[web-assist] Page shell reattachment paused after repeated host removals (stage: content-shell-watchdog)",
+            "[duoflow] Page shell reattachment paused after repeated host removals (stage: content-shell-watchdog)",
           );
           shellUnavailableReported = true;
         }
@@ -176,7 +176,7 @@ export default defineContentScript({
       if (action === "wait") {
         if (!shellUnavailableReported) {
           console.warn(
-            "[web-assist] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
+            "[duoflow] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
           );
         }
         shellUnavailableReported = true;
@@ -192,7 +192,7 @@ export default defineContentScript({
         if (!shellUnavailableReported) {
           const detail = error instanceof Error ? error.message : String(error);
           console.warn(
-            `[web-assist] Page shell reattachment failed (stage: content-shell-watchdog): ${detail}`,
+            `[duoflow] Page shell reattachment failed (stage: content-shell-watchdog): ${detail}`,
           );
         }
         shellUnavailableReported = true;
@@ -203,13 +203,13 @@ export default defineContentScript({
       if (!ui.shadowHost.isConnected) {
         if (!shellUnavailableReported) {
           console.warn(
-            "[web-assist] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
+            "[duoflow] Page shell is temporarily unavailable (stage: content-shell-watchdog)",
           );
         }
         shellUnavailableReported = true;
         return;
       }
-      console.warn("[web-assist] Page shell reattached (stage: content-shell-watchdog)");
+      console.warn("[duoflow] Page shell reattached (stage: content-shell-watchdog)");
       shellUnavailableReported = false;
     };
     const shellObserver = new MutationObserver(() => {

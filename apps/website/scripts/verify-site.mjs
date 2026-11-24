@@ -346,7 +346,7 @@ if (metadata.status === 200) {
     );
     check(
       html.includes(`href="mailto:${SITE_CONTACT}"`) &&
-        html.includes("pnpm --filter @web-assist/extension build"),
+        html.includes("pnpm --filter @duoflow/extension build"),
       `${route} must offer contact and source-build alternatives`,
     );
   }

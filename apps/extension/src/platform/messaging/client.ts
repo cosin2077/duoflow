@@ -5,7 +5,7 @@ import {
   RequestIdSchema,
   type RpcRequest,
   RpcResponseSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export type RpcTransport = (request: RpcRequest) => Promise<unknown>;
 

@@ -1,4 +1,4 @@
-import type { SettingsSnapshot } from "@web-assist/contracts";
+import type { SettingsSnapshot } from "@duoflow/contracts";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { AboutView } from "./AboutView";
 import { findActiveProvider } from "./model";

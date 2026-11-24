@@ -9,7 +9,7 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
   type ShortcutSettings,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";

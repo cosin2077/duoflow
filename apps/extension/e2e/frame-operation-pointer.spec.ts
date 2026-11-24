@@ -204,7 +204,7 @@ test("legitimate runtime sender with wrong token cannot relay an action", async 
       world: "ISOLATED",
       func: () =>
         chrome.runtime.sendMessage({
-          type: "web-assist.operation-pointer.action",
+          type: "duoflow.operation-pointer.action",
           token: "123e4567-e89b-42d3-a456-426614174099",
           action: "伪造点击",
           rect: { left: 1, top: 2, width: 30, height: 20 },
@@ -275,7 +275,7 @@ for (const crossOrigin of [false, true]) {
     const forge = async () =>
       leaf.evaluate(() => {
         const fake = {
-          type: "web-assist.operation-pointer.relay",
+          type: "duoflow.operation-pointer.relay",
           token: "123e4567-e89b-42d3-a456-426614174099",
           frameId: 1,
           documentId: "forged",

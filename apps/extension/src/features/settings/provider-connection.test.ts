@@ -1,5 +1,5 @@
-import { OpenAiCompatibleProvider } from "@web-assist/agent-core";
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { OpenAiCompatibleProvider } from "@duoflow/agent-core";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { presentProviderConnectionError, testProviderConnection } from "./provider-connection";

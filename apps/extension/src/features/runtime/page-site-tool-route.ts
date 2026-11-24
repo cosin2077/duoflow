@@ -5,7 +5,7 @@ import {
   RpcRequestSchema,
   type RpcResponse,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import type { LifecycleHookToolApproval } from "../agent/lifecycle-hook-tool-approval";
 import { validateCustomToolImplementation } from "../agent/runtime-customization";

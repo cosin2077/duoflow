@@ -43,7 +43,7 @@ describe("createSkillRecordingBar", () => {
       const recording = makeState();
       bar.update(recording);
       expect(bar.root.hidden).toBe(false);
-      expect(bar.root.dataset.waOwned).toBe("web-assist");
+      expect(bar.root.dataset.waOwned).toBe("duoflow");
       const shadow = bar.root.shadowRoot;
       expect(shadow).not.toBeNull();
       expect(shadow?.querySelector(".label")?.textContent).toBe(

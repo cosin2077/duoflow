@@ -1,4 +1,4 @@
-import type { CanonicalMessage, Conversation, TaskUsage } from "@web-assist/contracts";
+import type { CanonicalMessage, Conversation, TaskUsage } from "@duoflow/contracts";
 import type { UsageCounters } from "./usage-counters";
 
 export function currentTaskCycleId(

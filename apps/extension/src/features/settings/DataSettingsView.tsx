@@ -189,7 +189,7 @@ export function DataSettingsView({
               ref={fileInput}
               className="wa-set-file-input"
               type="file"
-              accept=".webassist,application/json"
+              accept=".duoflow,application/json"
               aria-label={t("settings.data.chooseBackupLabel")}
               onChange={(event) => setFile(event.currentTarget.files?.[0])}
             />

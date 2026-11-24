@@ -1,7 +1,7 @@
 import type { SkillRecordingSession } from "../features/skill-recording/types";
 import type { SkillRecordingState } from "./skill-recording";
 
-export const SKILL_RECORDING_FINISH_EVENT = "web-assist:skill-recording-finish";
+export const SKILL_RECORDING_FINISH_EVENT = "duoflow:skill-recording-finish";
 
 export interface SkillRecordingFinishDetail {
   conversationId: string;
@@ -93,8 +93,8 @@ export function createSkillRecordingBar<
 
   const root = document.createElement("div");
   root.id = BAR_ROOT_ID;
-  root.dataset.webAssistOwned = "web-assist";
-  root.dataset.waOwned = "web-assist";
+  root.dataset.webAssistOwned = "duoflow";
+  root.dataset.waOwned = "duoflow";
   root.dataset.webAssistSurface = "skill-recording-bar";
   root.hidden = true;
 

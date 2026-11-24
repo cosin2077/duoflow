@@ -12,10 +12,10 @@ import {
   readingAidTranslation,
   type TextQuoteAnchor,
   TextQuoteAnchorSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie from "dexie";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { normalizePageKey } from "./text-quote";
 
 export const MAX_READING_AIDS = 200;
@@ -331,7 +331,7 @@ export class ReadingAidService {
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

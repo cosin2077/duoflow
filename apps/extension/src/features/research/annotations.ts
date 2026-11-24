@@ -7,9 +7,9 @@ import {
   type PageAnnotationPresentation,
   PageAnnotationRecordSchema,
   type TextQuoteAnchor,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { normalizePageKey } from "./text-quote";
 
 export const V3_ANNOTATION_COLORS = ["yellow", "green", "blue", "pink"] as const;
@@ -62,7 +62,7 @@ export interface CreateAnnotationInput {
 
 export class AnnotationService {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

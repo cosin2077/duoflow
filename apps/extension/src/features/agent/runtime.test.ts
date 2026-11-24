@@ -4,15 +4,15 @@ import {
   type ModelProvider,
   OpenAiCompatibleProvider,
   parsePromptEnvelopeXml,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   CanonicalMessageSchema,
   createId,
   ProviderProfileSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { StoredArtifactSchema, WebAssistDatabase } from "../../platform/storage/database";
+import { StoredArtifactSchema, DuoFlowDatabase } from "../../platform/storage/database";
 import type { CreateArtifactInput } from "../artifacts/service";
 import { registerEnhancedControlTool } from "../enhanced-control/tool";
 import { UserScriptExecutor } from "../enhanced-control/user-scripts";
@@ -53,7 +53,7 @@ function browserDependencies(
   } = {},
 ): BrowserToolDependencies {
   return {
-    database: new WebAssistDatabase(`web-assist-runtime-${crypto.randomUUID()}`),
+    database: new DuoFlowDatabase(`web-assist-runtime-${crypto.randomUUID()}`),
     search: {
       search: vi.fn(async () => ({ provider: "fixture", tool: "search" as const, text: "" })),
       batchSearch: vi.fn(async () => ({

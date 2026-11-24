@@ -4,13 +4,13 @@ import {
   DomainErrorSchema,
   type PageTarget,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import {
   type BackgroundTabTaskEnvelope,
   BackgroundTabTaskEnvelopeSchema,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/document-registry";
 
@@ -22,7 +22,7 @@ const terminalEnvelopeStatuses = new Set<BackgroundTabTaskEnvelope["status"]>([
   "cancelled",
 ]);
 
-export const BACKGROUND_TAB_TASK_SWEEP_ALARM = "web-assist:background-tab-task-sweep";
+export const BACKGROUND_TAB_TASK_SWEEP_ALARM = "duoflow:background-tab-task-sweep";
 export const BACKGROUND_TAB_TASK_PREPARING_TTL_MS = 30 * 60 * 1_000;
 export const BACKGROUND_TAB_TASK_RUNNING_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 export const BACKGROUND_TAB_DOCUMENT_READY_TIMEOUT_MS = 30_000;
@@ -119,7 +119,7 @@ function ignore(stage: string, report?: (stage: string, error: unknown) => void)
   };
 }
 
-export function createBackgroundTabTaskPersistence(database: WebAssistDatabase) {
+export function createBackgroundTabTaskPersistence(database: DuoFlowDatabase) {
   return {
     async saveEnvelope(envelope: BackgroundTabTaskEnvelope): Promise<void> {
       await database.transaction("rw", database.backgroundTabTasks, async () => {

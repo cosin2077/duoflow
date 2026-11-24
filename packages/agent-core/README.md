@@ -1,4 +1,4 @@
-# @web-assist/agent-core
+# @duoflow/agent-core
 
 DuoFlow 的 Agent 运行时逻辑：Run 状态机、上下文预算、多 Provider 流式客户端与子 Agent 委派。不依赖 `chrome.*`，所有浏览器能力通过注入给出，因此整包可在 Node 下直接跑 Vitest。
 
@@ -24,6 +24,6 @@ DuoFlow 的 Agent 运行时逻辑：Run 状态机、上下文预算、多 Provid
 ## 开发
 
 ```bash
-pnpm --filter @web-assist/agent-core test
-pnpm --filter @web-assist/agent-core typecheck
+pnpm --filter @duoflow/agent-core test
+pnpm --filter @duoflow/agent-core typecheck
 ```

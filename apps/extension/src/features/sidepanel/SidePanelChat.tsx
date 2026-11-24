@@ -10,7 +10,7 @@ import {
   type RunMode,
   type StarterTemplate,
   type ToolCall,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { CircleAlert, Globe } from "lucide-react";
 import {
   useCallback,
@@ -2398,7 +2398,7 @@ export function SidePanelChat({
                   ?.sendMessage?.(
                     targetTabId,
                     {
-                      type: "web-assist.shell.region-capture",
+                      type: "duoflow.shell.region-capture",
                       captureId,
                       conversationId: conversationRef.current,
                     },

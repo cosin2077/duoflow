@@ -1,4 +1,4 @@
-import { type BrowserTabSummary, domainError } from "@web-assist/contracts";
+import { type BrowserTabSummary, domainError } from "@duoflow/contracts";
 import { z } from "zod";
 import { defineTool, objectParameters } from "../agent/tool-definition";
 import type { ToolRegistry } from "../tools/registry";

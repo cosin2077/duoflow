@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type AgentStorageCatalogFile,
   AgentStorageCatalogSchema,
@@ -11,9 +11,9 @@ import {
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { FileSystemOperationRecord, WebAssistDatabase } from "../../platform/storage/database";
+import type { FileSystemOperationRecord, DuoFlowDatabase } from "../../platform/storage/database";
 import type {
   AgentStorageImportRollbackSnapshot,
   AgentStorageService,
@@ -307,7 +307,7 @@ function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
 }
 
 async function restoreLocalAgentStorageCatalog(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   files: AgentStorageCatalogFile[],
 ): Promise<void> {
   await database.transaction("rw", database.globalState, async () => {
@@ -334,7 +334,7 @@ async function restoreLocalAgentStorageCatalog(
 }
 
 async function importSiteConversations(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   sites: Array<{
     data: {
       origin: string;
@@ -433,7 +433,7 @@ function fileSystemWorkspaceIdsForOrigin(
 }
 
 async function captureFileSystemRollback(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   fileSystem: FileSystemService | undefined,
   validated: ValidatedExtensionArchive,
 ): Promise<ExtensionArchiveFileSystemRollback | undefined> {
@@ -468,7 +468,7 @@ async function captureFileSystemRollback(
 }
 
 export async function restoreExtensionArchiveSideEffects(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   snapshotInput: unknown,
   options: {
     fileSystem?: FileSystemService;
@@ -618,7 +618,7 @@ function parseUpstreamMemoRecords(
 }
 
 async function restoreUpstreamArchiveGlobals(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: {
     getSnapshot(): Promise<SettingsSnapshot>;
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
@@ -629,7 +629,7 @@ async function restoreUpstreamArchiveGlobals(
   const siteData = plainRecord(globals.siteData) ?? {};
   const currentSettings = await settings.getSnapshot();
   const restored = applyServerConfigPayloadReport(currentSettings, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings,
     siteData,
   });
@@ -668,7 +668,7 @@ async function restoreUpstreamArchiveGlobals(
 }
 
 export async function createExtensionArchive(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: SettingsSnapshot,
   device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: `${PRODUCT_NAME} Browser` },
   createdAt = Date.now(),
@@ -867,7 +867,7 @@ export async function createExtensionArchive(
   }
   const knownOrigins = [...groups.keys()].sort();
   const manifest = ArchiveManifestSchema.parse({
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id: `snapshot_${randomHex(16)}`,
     createdAt,
@@ -896,7 +896,7 @@ function isUnavailableProviderError(error: unknown): boolean {
 }
 
 async function restoreExtensionArchiveUnlocked(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: {
     getSnapshot(): Promise<SettingsSnapshot>;
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
@@ -1022,7 +1022,7 @@ async function restoreExtensionArchiveUnlocked(
 }
 
 export function restoreExtensionArchive(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: {
     getSnapshot(): Promise<SettingsSnapshot>;
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;

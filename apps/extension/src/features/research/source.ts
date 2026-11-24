@@ -10,7 +10,7 @@ import {
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
   type TextQuoteAnchor,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";

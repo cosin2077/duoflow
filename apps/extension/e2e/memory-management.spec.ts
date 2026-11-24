@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { MemoryEntry, SettingsSnapshot } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { MemoryEntry, SettingsSnapshot } from "@duoflow/contracts";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";

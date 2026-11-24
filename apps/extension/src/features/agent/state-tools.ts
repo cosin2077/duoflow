@@ -6,10 +6,10 @@ import {
   StoredSkillSchema,
   type ToolCall,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie from "dexie";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { ConversationStateStore } from "./conversation-state";
 import {
@@ -372,7 +372,7 @@ export class ToolStateService {
   private readonly now: () => number;
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     now: () => number = Date.now,
   ) {
     this.now = now;

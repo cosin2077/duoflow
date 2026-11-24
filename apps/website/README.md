@@ -13,13 +13,13 @@ pnpm install --frozen-lockfile
 pnpm website:dev
 ```
 
-访问 `http://127.0.0.1:4321/`（如容器环境触发 `inotify` 上限，可使用 `CHOKIDAR_USEPOLLING=1 pnpm website:dev` 或先构建再运行 `pnpm --filter @web-assist/website start`）。
+访问 `http://127.0.0.1:4321/`（如容器环境触发 `inotify` 上限，可使用 `CHOKIDAR_USEPOLLING=1 pnpm website:dev` 或先构建再运行 `pnpm --filter @duoflow/website start`）。
 
 常用命令：
 
 ```bash
-pnpm --filter @web-assist/website typecheck
-pnpm --filter @web-assist/website test
+pnpm --filter @duoflow/website typecheck
+pnpm --filter @duoflow/website test
 pnpm website:build
 pnpm website:preview
 ```
@@ -34,14 +34,14 @@ WA_SITE_CONTACT=hello@example.com \
 pnpm website:release
 ```
 
-产物输出在 `apps/website/dist/` 与 `apps/website/release/web-assist-website-<version>.tar.gz`（附 `.sha256`）。
+产物输出在 `apps/website/dist/` 与 `apps/website/release/duoflow-website-<version>.tar.gz`（附 `.sha256`）。
 
 启动内置零依赖静态服务（支持 Brotli / Gzip、`Vary: Accept-Encoding`、CSP、ETag、308 重定向与 `/health`）并运行自动化验收：
 
 ```bash
-pnpm --filter @web-assist/website start
+pnpm --filter @duoflow/website start
 # 另一终端
-pnpm --filter @web-assist/website verify http://127.0.0.1:8790 --require-download
+pnpm --filter @duoflow/website verify http://127.0.0.1:8790 --require-download
 ```
 
 `scripts/verify-browser.mjs` 提供基于 Playwright 的双语多视口浏览器交互回归。

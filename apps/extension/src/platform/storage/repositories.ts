@@ -20,7 +20,7 @@ import {
   type ToolCall,
   type ToolCallId,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { currentTaskCycleId } from "../../features/agent/task-usage";
 import {
@@ -35,11 +35,11 @@ import {
   type StoredRemoteTask,
   type SubAgentRunRecord,
   SubAgentRunRecordSchema,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "./database";
 
 export class RunRepository {
-  constructor(private readonly database: WebAssistDatabase) {}
+  constructor(private readonly database: DuoFlowDatabase) {}
 
   async save(input: unknown): Promise<AgentRun> {
     const run = AgentRunSchema.parse(input);
@@ -82,7 +82,7 @@ export type ConversationLeaseRecoverResult =
 
 export class ConversationLeaseRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -199,7 +199,7 @@ export class ConversationLeaseRepository {
 
 export class ConversationAutomationRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -243,7 +243,7 @@ export class ConversationAutomationRepository {
 
 export class ConversationRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -601,7 +601,7 @@ export class ConversationRepository {
 }
 
 export class ArtifactRepository {
-  constructor(private readonly database: WebAssistDatabase) {}
+  constructor(private readonly database: DuoFlowDatabase) {}
 
   async put(input: unknown, blobInput: unknown, signal?: AbortSignal): Promise<StoredArtifact> {
     signal?.throwIfAborted();
@@ -656,7 +656,7 @@ export class ArtifactRepository {
 }
 
 export class ToolCallRepository {
-  constructor(private readonly database: WebAssistDatabase) {}
+  constructor(private readonly database: DuoFlowDatabase) {}
 
   async save(input: unknown): Promise<ToolCall> {
     const call = ToolCallSchema.parse(input);
@@ -703,7 +703,7 @@ export class ToolCallRepository {
 
 export class SubAgentRunRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -752,7 +752,7 @@ export class SubAgentRunRepository {
 
 export class RuntimeTaskRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -873,7 +873,7 @@ export class RuntimeTaskRepository {
 
 export class RemoteControlTaskRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

@@ -1,4 +1,4 @@
-import { ReadingAidSourceSchema } from "@web-assist/contracts";
+import { ReadingAidSourceSchema } from "@duoflow/contracts";
 import { z } from "zod";
 import type { BackgroundMessageSender } from "../../platform/messaging/background-handler";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
@@ -6,7 +6,7 @@ import type { RuntimePort } from "../../platform/messaging/ports";
 import type { ClientRuntimePort } from "../../platform/messaging/streams";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 
-export const TRANSLATION_STREAM_PORT = "web-assist.translation-stream";
+export const TRANSLATION_STREAM_PORT = "duoflow.translation-stream";
 type StreamableResearchCompletionInput = Exclude<ResearchCompletionInput, { kind: "ask" }>;
 const ContextSchema = z
   .object({

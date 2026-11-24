@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import net from "node:net";
@@ -49,7 +49,7 @@ async function startServer(
       WA_AUTH_USERS: "",
       WA_AUTH_USERNAME: "",
       WA_AUTH_PASSWORD: "",
-      WA_BASE_PATH: "/web-assist",
+      WA_BASE_PATH: "/duoflow",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -67,7 +67,7 @@ async function startServer(
       throw new Error(`Server exited before readiness (${child.exitCode}): ${diagnostics}`);
     }
     try {
-      const response = await fetch(`${origin}/web-assist/api/health/live`);
+      const response = await fetch(`${origin}/duoflow/api/health/live`);
       if (response.ok) break;
     } catch {
       // Server is still starting.
@@ -77,7 +77,7 @@ async function startServer(
   if (child.exitCode !== null) {
     throw new Error(`Server exited before readiness (${child.exitCode}): ${diagnostics}`);
   }
-  const ready = await fetch(`${origin}/web-assist/api/health/live`).catch(() => undefined);
+  const ready = await fetch(`${origin}/duoflow/api/health/live`).catch(() => undefined);
   if (!ready?.ok) throw new Error(`Server readiness timeout: ${diagnostics}`);
   const close = async () => {
     if (child.exitCode !== null) return;
@@ -105,7 +105,7 @@ test("recovers an upstream Remote Control task after the extension Worker restar
   const token = "remote-e2e-token";
   const server = await startServer(root, token);
   const origin = server.origin;
-  const api = `${origin}/web-assist/api`;
+  const api = `${origin}/duoflow/api`;
   const request = (endpoint: string, body?: unknown) =>
     fetch(`${api}${endpoint}`, {
       method: body === undefined ? "GET" : "POST",

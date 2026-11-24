@@ -30,7 +30,7 @@ export function useConversationApprovalView(
           // Surfaces without a page (side panel) cannot hold a per-conversation approval view;
           // the one-time approval still works, so this is expected, not a warning.
           if (code === "PERMISSION_DENIED") return;
-          console.info("[web-assist] approval view unavailable", code);
+          console.info("[duoflow] approval view unavailable", code);
         });
     };
     const open = () => report(conversationId);

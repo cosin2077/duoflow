@@ -1,15 +1,15 @@
 import "fake-indexeddb/auto";
 
-import type { RuntimeLifecycleEventType } from "@web-assist/contracts";
+import type { RuntimeLifecycleEventType } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RuntimeEventBus } from "./event-bus";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup(retainPerScope?: number) {
-  const database = new WebAssistDatabase(`web-assist-runtime-events-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-runtime-events-${crypto.randomUUID()}`);
   databases.push(database);
   return {
     database,

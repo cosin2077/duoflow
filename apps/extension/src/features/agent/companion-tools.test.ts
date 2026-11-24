@@ -1,4 +1,4 @@
-import { createId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, ToolCallSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { createCompanionTools, loadCompanionTools } from "./companion-tools";

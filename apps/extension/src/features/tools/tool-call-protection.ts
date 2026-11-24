@@ -5,14 +5,14 @@ import {
   type SettingsSnapshot,
   type ToolCall,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { extensionRevision } from "../agent/extension-source-protection";
 import { sanitizeReflectionData } from "../agent/reflection-log";
 import { projectExtensionCallArguments } from "./extension-call-protection";
 import type { SessionStorageArea } from "./grants";
 
-const STORAGE_PREFIX = "web-assist.tool-call-arguments.";
+const STORAGE_PREFIX = "duoflow.tool-call-arguments.";
 const SENSITIVE_ARGUMENT_KEY =
   /(?:authorization|cookie|password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|approval(?:[_-]?id)?|commandhash)/iu;
 

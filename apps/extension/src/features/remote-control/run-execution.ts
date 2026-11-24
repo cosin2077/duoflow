@@ -1,4 +1,4 @@
-import type { AgentRun, PageTarget, RunId } from "@web-assist/contracts";
+import type { AgentRun, PageTarget, RunId } from "@duoflow/contracts";
 
 interface RemoteAgentRunDependencies {
   getRun(runId: RunId): Promise<AgentRun | undefined>;

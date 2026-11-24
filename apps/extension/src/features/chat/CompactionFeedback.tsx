@@ -1,4 +1,4 @@
-import type { CanonicalMessage } from "@web-assist/contracts";
+import type { CanonicalMessage } from "@duoflow/contracts";
 import { Check, ChevronDown, CircleX, Layers, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

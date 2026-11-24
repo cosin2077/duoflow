@@ -1,12 +1,12 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import "fake-indexeddb/auto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
+import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@duoflow/contracts";
 import { PNG } from "pngjs";
 import { describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 
 import {
   connectRunNotifications,
@@ -64,7 +64,7 @@ function harness(
 describe("RunNotificationService", () => {
   it("uses the saved conversation title and only the target hostname in completion notifications", async () => {
     const active = run("waiting_model");
-    const database = new WebAssistDatabase();
+    const database = new DuoFlowDatabase();
     try {
       await database.conversations.put({
         id: active.conversationId,

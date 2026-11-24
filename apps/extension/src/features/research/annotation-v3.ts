@@ -13,9 +13,9 @@ import {
   PageAnnotationOperationSchema,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { normalizePageKey } from "./text-quote";
 
 const MAX_ORIGIN_ITEMS = 5_000;
@@ -255,7 +255,7 @@ function commitResult(
 
 export class PageAnnotationRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -888,7 +888,7 @@ export class PageAnnotationService {
     try {
       await this.onCommitted?.(pageUrl, documentId);
     } catch {
-      console.warn("[web-assist] 标注已保存，但页面显示同步失败");
+      console.warn("[duoflow] 标注已保存，但页面显示同步失败");
     }
   }
 

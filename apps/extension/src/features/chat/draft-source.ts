@@ -3,7 +3,7 @@ import {
   type ConversationDraft,
   ConversationDraftSchema,
   type ConversationId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import type { ConsumedConversationDraft, ConversationDraftPatch } from "./drafts";

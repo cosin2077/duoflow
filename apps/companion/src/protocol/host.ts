@@ -1,4 +1,4 @@
-import { domainError, type NativeResponse } from "@web-assist/contracts";
+import { domainError, type NativeResponse } from "@duoflow/contracts";
 
 import { encodeResponseFrames, FrameDecoder, NativeProtocolError } from "./framing.js";
 

@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { parseServerLoadResult, parseServerStatusResult, parseServerTtsResult } from "./source";

@@ -61,7 +61,7 @@ const HARD_DENY_CASES: ReadonlyArray<readonly [string, string]> = [
   ["全盘放开权限", "chmod -R 777 /"],
   ["读凭据 .env", "cat /srv/web-assist/.env"],
   ["读鉴权文件", "cat wa_auth_users.env"],
-  ["读数据目录", "tar czf /tmp/x.tgz web-assist-data/"],
+  ["读数据目录", "tar czf /tmp/x.tgz duoflow-data/"],
 ];
 
 test("L1 分类（零执行）：灾难模式与保护路径命中即拒", () => {
@@ -72,7 +72,7 @@ test("L1 分类（零执行）：灾难模式与保护路径命中即拒", () =>
     assert.equal(verdict.layer, "hard", `${name} 应为 L1 层`);
   }
   // cwd 指向保护目录同样拦截（命令本身无歧义）
-  const viaCwd = classifyHardRules("ls -la", "/var/lib/web-assist/web-assist-data");
+  const viaCwd = classifyHardRules("ls -la", "/var/lib/web-assist/duoflow-data");
   assert.ok(viaCwd, "cwd 指向保护目录应硬拒");
 });
 
@@ -241,7 +241,7 @@ test("多用户模式 Server Workspace 按用户隔离", async () => {
     const workspaceA = gateway.workspaceFor({ username: "alice" });
     const workspaceB = gateway.workspaceFor({ username: "bob" });
     assert.notEqual(workspaceA, workspaceB);
-    assert.match(workspaceA, /web-assist-data\/users\/.*\/server-workspace/);
+    assert.match(workspaceA, /duoflow-data\/users\/.*\/server-workspace/);
     const result = await gateway.execute({ username: "alice" }, { command: "pwd" });
     assert.equal(result.ok, true);
     if (result.ok) assert.equal(result.cwd, workspaceA);

@@ -5,7 +5,7 @@ import {
   isImageToolObservation,
   MAX_IMAGE_OBSERVATION_BYTES,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -16,10 +16,10 @@ const MAX_TIMEOUT_MS = 120_000;
 const GRANT_TTL_MS = 5 * 60_000;
 const MAX_OBSERVATION_CHARS = 200_000;
 const MAX_PENDING_FETCHES_PER_GRANT = 20;
-export const PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE = "web-assist.custom-tool.fetch";
-export const PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE = "web-assist.custom-tool.fetch.cancel";
-export const PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE = "web-assist.custom-tool.file";
-export const PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE = "web-assist.custom-tool.result";
+export const PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE = "duoflow.custom-tool.fetch";
+export const PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE = "duoflow.custom-tool.fetch.cancel";
+export const PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE = "duoflow.custom-tool.file";
+export const PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE = "duoflow.custom-tool.result";
 
 const HeaderSchema = z.tuple([z.string().trim().min(1).max(256), z.string().max(8_192)]);
 const FetchMessageSchema = z

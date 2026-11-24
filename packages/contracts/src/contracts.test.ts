@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { describe, expect, it } from "vitest";
 
 import {

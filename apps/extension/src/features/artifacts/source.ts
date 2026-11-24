@@ -1,4 +1,4 @@
-import { ArtifactIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema } from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { type StoredArtifact, StoredArtifactSchema } from "../../platform/storage/database";

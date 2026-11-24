@@ -1,4 +1,4 @@
-import type { LocaleCode, StaticMessageKey, TranslateFn } from "@web-assist/i18n";
+import type { LocaleCode, StaticMessageKey, TranslateFn } from "@duoflow/i18n";
 import {
   BookOpen,
   CircleDot,

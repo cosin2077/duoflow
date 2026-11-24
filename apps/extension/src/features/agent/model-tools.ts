@@ -6,7 +6,7 @@ import {
   ModelProcessingInputSchema,
   ReadModelResultInputSchema,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { ModelProcessingService } from "./model-processing";

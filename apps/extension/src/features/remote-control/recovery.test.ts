@@ -1,4 +1,4 @@
-import { createId, type RemoteTask, type RunId } from "@web-assist/contracts";
+import { createId, type RemoteTask, type RunId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StoredRemoteTask } from "../../platform/storage/database";

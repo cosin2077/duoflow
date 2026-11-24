@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import { Blob as NodeBlob } from "node:buffer";
-import { projectToolOutput } from "@web-assist/agent-core";
-import { ArtifactIdSchema, isImageToolObservation } from "@web-assist/contracts";
+import { projectToolOutput } from "@duoflow/agent-core";
+import { ArtifactIdSchema, isImageToolObservation } from "@duoflow/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "../agent/file-system";
 import { readBlobBytes } from "./blob-bytes";
 import { ArtifactService } from "./service";
@@ -12,9 +12,9 @@ import { createToolResultNormalizer } from "./tool-result";
 const png =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5HkAAAAASUVORK5CYII=",
   dataUrl = `data:image/png;base64,${png}`;
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 function setup() {
-  const db = new WebAssistDatabase(`tool-assets-${crypto.randomUUID()}`);
+  const db = new DuoFlowDatabase(`tool-assets-${crypto.randomUUID()}`);
   databases.push(db);
   return { db, artifacts: new ArtifactService(db) };
 }

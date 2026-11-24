@@ -3,11 +3,11 @@ import "fake-indexeddb/auto";
 
 import { webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
-import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
-import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
+import type { ModelEvent, ModelProvider } from "@duoflow/agent-core";
+import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationRepository } from "../../platform/storage/repositories";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import { FileSystemService } from "./file-system";
@@ -134,10 +134,10 @@ function createUpstreamForkHarness(): { api: UpstreamForkApi; close: () => Promi
   };
 }
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
-function createDatabase(): WebAssistDatabase {
-  const database = new WebAssistDatabase(`fork-parity-${crypto.randomUUID()}`);
+function createDatabase(): DuoFlowDatabase {
+  const database = new DuoFlowDatabase(`fork-parity-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

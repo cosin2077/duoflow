@@ -1,10 +1,10 @@
-import type { AgentBehaviorSettings, SettingsSnapshot } from "@web-assist/contracts";
+import type { AgentBehaviorSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { TrajectoryRecorder } from "../trajectory/recorder";
 import {
@@ -31,7 +31,7 @@ export function TrajectoryView({
   // The recorder is mounted once; settings are refreshed through updateSettings below.
   // biome-ignore lint/correctness/useExhaustiveDependencies: preserve the recorder for this view lifetime.
   const storage = useMemo(() => {
-    const database = new WebAssistDatabase();
+    const database = new DuoFlowDatabase();
     return { database, recorder: new TrajectoryRecorder(database, settings) };
   }, []);
   const [scope, setScope] = useState<"site" | "global">(settings.agent.trajectoryScope);
@@ -171,7 +171,7 @@ export function TrajectoryView({
       }
       heading={
         <header className="wa-section-heading">
-          <WebAssistIcon name="activity" aria-hidden="true" />
+          <DuoFlowIcon name="activity" aria-hidden="true" />
           <h2 id="trajectory-title">会话执行记录</h2>
           <span
             className={
@@ -258,7 +258,7 @@ export function TrajectoryView({
               onClick={() => void refresh()}
               disabled={loading}
             >
-              <WebAssistIcon name="refresh" aria-hidden="true" />
+              <DuoFlowIcon name="refresh" aria-hidden="true" />
               刷新
             </button>
           </SettingsRow>
@@ -391,7 +391,7 @@ export function TrajectoryView({
                 onClick={() => void refresh()}
                 disabled={loading}
               >
-                <WebAssistIcon name="refresh" aria-hidden="true" />
+                <DuoFlowIcon name="refresh" aria-hidden="true" />
                 刷新
               </button>
               <button
@@ -523,7 +523,7 @@ function TrajectoryManagerDialog({
               onClick={onRefresh}
               disabled={loading}
             >
-              <WebAssistIcon name="refresh" aria-hidden="true" />
+              <DuoFlowIcon name="refresh" aria-hidden="true" />
               刷新
             </button>
             <button
@@ -536,7 +536,7 @@ function TrajectoryManagerDialog({
               aria-label="关闭执行轨迹管理"
               onClick={onClose}
             >
-              <WebAssistIcon name="x" aria-hidden="true" />
+              <DuoFlowIcon name="x" aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -607,7 +607,7 @@ function TrajectoryManagerDialog({
                               disabled={busyId !== undefined && busyId !== record.id}
                               onClick={() => void onExport(record)}
                             >
-                              <WebAssistIcon name="download" aria-hidden="true" />
+                              <DuoFlowIcon name="download" aria-hidden="true" />
                               {busyId === record.id ? "取消导出" : "导出 ZIP"}
                             </button>
                             <button
@@ -616,7 +616,7 @@ function TrajectoryManagerDialog({
                               disabled={active || busyId !== undefined}
                               onClick={() => void onDelete(record)}
                             >
-                              <WebAssistIcon name="trash" aria-hidden="true" />
+                              <DuoFlowIcon name="trash" aria-hidden="true" />
                               {confirmId === record.id ? "再次确认删除" : "删除"}
                             </button>
                           </div>

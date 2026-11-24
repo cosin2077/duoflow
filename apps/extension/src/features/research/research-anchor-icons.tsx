@@ -1,4 +1,4 @@
-import type { ResearchAnchorRecord } from "@web-assist/contracts";
+import type { ResearchAnchorRecord } from "@duoflow/contracts";
 import { Languages, MessageSquareText, Sparkles, Trash2 } from "lucide-react";
 import {
   type FocusEvent,
@@ -195,10 +195,10 @@ export function ResearchAnchorIcons({
       if (deletingId === activeId) return;
       const target = event.target instanceof Element ? event.target : null;
       const inControl =
-        target?.closest<HTMLElement>("[data-web-assist-anchor-control]")?.dataset
+        target?.closest<HTMLElement>("[data-duoflow-anchor-control]")?.dataset
           .webAssistAnchorControl === activeId;
       const inMark =
-        target?.closest<HTMLElement>("mark[data-web-assist-research]")?.dataset
+        target?.closest<HTMLElement>("mark[data-duoflow-research]")?.dataset
           .webAssistResearch === activeId;
       if (inControl || inMark) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
@@ -229,7 +229,7 @@ export function ResearchAnchorIcons({
     const anchorFromTarget = (target: EventTarget | null) => {
       const element =
         target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
-      return element?.closest<HTMLElement>("mark[data-web-assist-research]") ?? null;
+      return element?.closest<HTMLElement>("mark[data-duoflow-research]") ?? null;
     };
     const handleMouseOver = (event: MouseEvent) => {
       const id = anchorFromTarget(event.target)?.dataset.webAssistResearch;
@@ -243,7 +243,7 @@ export function ResearchAnchorIcons({
       if (!id || !agentIds.has(id)) return;
       const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
       const nextAnchor = anchorFromTarget(next);
-      const nextControl = next?.closest<HTMLElement>("[data-web-assist-anchor-control]");
+      const nextControl = next?.closest<HTMLElement>("[data-duoflow-anchor-control]");
       if (
         nextAnchor?.dataset.webAssistResearch === id ||
         nextControl?.dataset.webAssistAnchorControl === id
@@ -254,7 +254,7 @@ export function ResearchAnchorIcons({
       hoverCloseTimer.current = window.setTimeout(() => {
         hoverCloseTimer.current = undefined;
         const focused = document.activeElement?.closest<HTMLElement>(
-          "[data-web-assist-anchor-control]",
+          "[data-duoflow-anchor-control]",
         );
         if (focused?.dataset.webAssistAnchorControl === id) return;
         setActiveId((current) => (current === id ? undefined : current));
@@ -302,7 +302,7 @@ export function ResearchAnchorIcons({
   if (positions.length === 0) return null;
   return createPortal(
     <div
-      data-web-assist-anchor-icon-layer="true"
+      data-duoflow-anchor-icon-layer="true"
       aria-hidden="false"
       style={{
         position: "fixed",
@@ -401,7 +401,7 @@ export function ResearchAnchorIcons({
             role="toolbar"
             aria-label={`网页锚点操作：${record.anchor.exact.slice(0, 40)}`}
             aria-orientation="horizontal"
-            data-web-assist-anchor-control={record.id}
+            data-duoflow-anchor-control={record.id}
             onMouseEnter={activateActions}
             onMouseLeave={(event) => {
               if (event.currentTarget.contains(document.activeElement)) return;
@@ -533,7 +533,7 @@ export function ResearchAnchorIcons({
             ) : null}
             <button
               type="button"
-              data-web-assist-anchor-icon={record.id}
+              data-duoflow-anchor-icon={record.id}
               aria-label={labelFor(record)}
               data-tip={labelFor(record)}
               onClick={() => onOpen(record, { x: left, y: top })}

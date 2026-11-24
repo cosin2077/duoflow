@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DriveView } from "./DriveView";
@@ -16,7 +16,7 @@ afterEach(() => {
 const services = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
   services: {
-    companion: { hostName: "com.web_assist.companion" },
+    companion: { hostName: "com.duoflow.companion" },
     drive: { clientId: "client-id", autoBackup: false },
   },
 }).services;

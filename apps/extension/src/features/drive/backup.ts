@@ -2,9 +2,9 @@ import {
   type AgentStorageAdapter,
   domainError,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import type { AgentStorageService } from "../agent/agent-storage";
 import { createDriveAgentStorageAdapter } from "../agent/drive-adapter";
@@ -331,7 +331,7 @@ function pendingAuthStore(storage: StorageArea): DrivePendingAuthStore {
 }
 
 export function createChromeDriveBackupService(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: SettingsStore,
   persistentStorage: StorageArea = chrome.storage.local,
   sessionStorage: StorageArea = chrome.storage.session,

@@ -5,13 +5,13 @@
  * renders the name in the UI, the manifest, the website, or the model's system prompt derives
  * from it; nothing else in `src/` or `entrypoints/` should spell the name out on its own.
  *
- * Deliberately NOT derived from `PRODUCT_NAME`, because renaming them would destroy user data
- * or break wire contracts:
+ * Deliberately NOT derived from `PRODUCT_NAME`:
  *
- * - Dexie database name and `chrome.storage` keys (`web-assist:shared-store`, `web-assist.*`)
- * - runtime message channels (`web-assist.shell.ask-ui`, `web-assist.settings.changed`, ...)
- * - the `--wa-*` CSS custom properties, `wa-*` class names and `wa_*` storage prefixes
- * - workspace package names (`@web-assist/*`)
+ * - the `--wa-*` CSS custom properties and `wa-*` class names (kept as a compact internal styling prefix)
+ *
+ * Storage keys (`duoflow:shared-store`, `duoflow.*`), runtime message channels (`duoflow.*`),
+ * workspace package scopes (`@duoflow/*`), Native Messaging Host (`com.duoflow.companion`),
+ * and Server default mount (`/duoflow/api`) are all aligned on DuoFlow.
  *
  * The five static entrypoint `<title>` elements and `apps/website/src/legal/terms.html` are
  * plain HTML read outside the bundler; they are the remaining manual spots on a rename.

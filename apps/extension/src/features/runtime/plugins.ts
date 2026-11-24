@@ -3,10 +3,10 @@ import {
   type RuntimePlugin,
   RuntimePluginSchema,
   type RuntimePluginSubscription,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { type PageScopeLease, PageScopeRevocations } from "../extensions/page-scope-lease";
 import type { RuntimeScheduler } from "./scheduler";
 
@@ -62,7 +62,7 @@ export class RuntimePluginManager {
   private pageOwnerMutation: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly scheduler: RuntimeScheduler,
     private readonly now: () => number = Date.now,
   ) {}

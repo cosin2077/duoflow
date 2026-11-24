@@ -1,4 +1,4 @@
-import type { AnnotationColor } from "@web-assist/contracts";
+import type { AnnotationColor } from "@duoflow/contracts";
 import { useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResearchPopoverPosition } from "./floating-position";

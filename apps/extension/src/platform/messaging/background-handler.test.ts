@@ -1,4 +1,4 @@
-import { createId, RpcRequestSchema } from "@web-assist/contracts";
+import { createId, RpcRequestSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { BackgroundMessageHandlerDependencies } from "./background-handler";
 import { createBackgroundMessageHandler } from "./background-handler";
@@ -102,7 +102,7 @@ describe("background runtime message handler", () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);
     const message = {
-      type: "web-assist.offscreen.clipboard.write",
+      type: "duoflow.offscreen.clipboard.write",
       requestId: "request-1",
       text: "content",
     };
@@ -111,7 +111,7 @@ describe("background runtime message handler", () => {
     expect(
       handle(
         {
-          type: "web-assist.offscreen.download.revoke",
+          type: "duoflow.offscreen.download.revoke",
           requestId: "request-2",
           downloadId: "download-1",
         },

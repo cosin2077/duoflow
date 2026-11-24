@@ -1,7 +1,7 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { AgentRun } from "@web-assist/contracts";
-import { WEB_ASSIST_VERSION } from "../src/version";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { AgentRun } from "@duoflow/contracts";
+import { DUOFLOW_VERSION } from "../src/version";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 
 async function shot(page: Page, testInfo: TestInfo, name: string) {
@@ -193,7 +193,7 @@ test.describe("Side Panel and webpage overlay UI/UX regression", () => {
     const options = await extension.openExtensionPage("options.html");
     await options.setViewportSize({ width: 1280, height: 800 });
     await expect(
-      options.getByText(`Options v${WEB_ASSIST_VERSION}`, { exact: true }),
+      options.getByText(`Options v${DUOFLOW_VERSION}`, { exact: true }),
     ).toBeVisible();
     await options.getByRole("button", { name: "通用与数据管理" }).click();
     await expect(options.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();

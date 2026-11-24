@@ -114,7 +114,7 @@ test("托管 Drive OAuth 配置必须三项同时存在", () => {
   const base = {
     WA_DRIVE_AUTH_URL: "https://drive-auth.example.test",
     WA_DRIVE_AUTH_API_KEY: "server-only-key",
-    WA_DRIVE_AUTH_CLIENT_ID: "web-assist",
+    WA_DRIVE_AUTH_CLIENT_ID: "duoflow",
   };
   const config = loadConfig([], base, { projectDir: "/tmp/web-assist" });
   assert.equal(config.driveAuthUrl, base.WA_DRIVE_AUTH_URL);
@@ -132,7 +132,7 @@ test("托管 Drive OAuth 只校验服务地址，回调由 drive-auth 固定配�
   const base = {
     WA_DRIVE_AUTH_URL: "https://drive-auth.example.test",
     WA_DRIVE_AUTH_API_KEY: "server-only-key",
-    WA_DRIVE_AUTH_CLIENT_ID: "web-assist",
+    WA_DRIVE_AUTH_CLIENT_ID: "duoflow",
   };
   const config = loadConfig([], base, { projectDir: "/tmp/web-assist" });
   assert.equal(config.driveAuthUrl, base.WA_DRIVE_AUTH_URL);
@@ -142,7 +142,7 @@ test("托管 Drive OAuth 配置拒绝不安全、带凭据或 query 的服务地
   const base = {
     WA_DRIVE_AUTH_URL: "https://drive-auth.example.test",
     WA_DRIVE_AUTH_API_KEY: "server-only-key",
-    WA_DRIVE_AUTH_CLIENT_ID: "web-assist",
+    WA_DRIVE_AUTH_CLIENT_ID: "duoflow",
   };
   assert.throws(
     () =>
@@ -177,7 +177,7 @@ test("托管 Drive OAuth client id 使用 drive-auth 支持的格式", () => {
   const base = {
     WA_DRIVE_AUTH_URL: "https://drive-auth.example.test",
     WA_DRIVE_AUTH_API_KEY: "server-only-key",
-    WA_DRIVE_AUTH_CLIENT_ID: "web-assist",
+    WA_DRIVE_AUTH_CLIENT_ID: "duoflow",
   };
   assert.throws(
     () =>
@@ -199,11 +199,11 @@ test("托管 Drive OAuth client id 使用 drive-auth 支持的格式", () => {
   );
 });
 
-test("base path 默认 /web-assist，支持 env 与 CLI 配置并归一化尾斜杠", async (t) => {
+test("base path 默认 /duoflow，支持 env 与 CLI 配置并归一化尾斜杠", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-basepath-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const defaults = loadConfig([], {}, { projectDir: root });
-  assert.equal(defaults.basePath, "/web-assist");
+  assert.equal(defaults.basePath, "/duoflow");
   const viaEnv = loadConfig([], { WA_BASE_PATH: "/custom-root/" }, { projectDir: root });
   assert.equal(viaEnv.basePath, "/custom-root");
   const viaCli = loadConfig(
@@ -217,13 +217,13 @@ test("base path 默认 /web-assist，支持 env 与 CLI 配置并归一化尾斜
 test("非法 base path 在启动前失败", () => {
   const options = { projectDir: "/tmp/web-assist" };
   for (const bad of [
-    "web-assist",
+    "duoflow",
     "/has space",
     "/../up",
     "/a/./b",
     "//double",
     "/api",
-    "/web-assist/api",
+    "/duoflow/api",
   ]) {
     assert.throws(
       () => loadConfig([], { WA_BASE_PATH: bad }, options),

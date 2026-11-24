@@ -1,4 +1,4 @@
-import type { CanonicalMessage } from "@web-assist/contracts";
+import type { CanonicalMessage } from "@duoflow/contracts";
 
 const LOCAL_FILE_SOURCE_KINDS = new Set(["local", "local_file", "file", "file_version"]);
 

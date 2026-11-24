@@ -71,7 +71,7 @@ describe("CompanionClient", () => {
     client.connect();
 
     expect(first.nativePort.disconnect).toHaveBeenCalledOnce();
-    expect(connect).toHaveBeenNthCalledWith(1, "com.web_assist.companion");
+    expect(connect).toHaveBeenNthCalledWith(1, "com.duoflow.companion");
     expect(connect).toHaveBeenNthCalledWith(2, "com.second");
   });
 

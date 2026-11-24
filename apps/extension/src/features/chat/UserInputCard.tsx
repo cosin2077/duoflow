@@ -7,7 +7,7 @@ import {
   type UserInputValues,
   userInputValueText,
   validateUserInputValues,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useEffect, useId, useRef, useState } from "react";
 import { resolveUserPasswordTarget } from "../../content/password-target";
 import { createChromeRpcClient, RpcClientError } from "../../platform/messaging/client";

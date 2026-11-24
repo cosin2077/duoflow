@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -72,7 +72,7 @@ async function completedBackgroundDownload(extension: ExtensionHarness, suffix: 
 async function trajectoryState(page: import("@playwright/test").Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-      const request = indexedDB.open("web-assist");
+      const request = indexedDB.open("duoflow");
       request.onsuccess = () => resolveDatabase(request.result);
       request.onerror = () => reject(request.error);
     });

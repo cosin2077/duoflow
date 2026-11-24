@@ -132,7 +132,7 @@ const targets = [
     `apps/extension/public/icons/icon-${size}.png`,
     images.get(size),
   ]),
-  ["apps/server/assets/web-assist-icon.png", image],
+  ["apps/server/assets/duoflow-icon.png", image],
   ["apps/website/public/duoflow-logo.png", image],
   ["apps/website/public/duoflow-logo.svg", svg],
   ["apps/website/public/favicon.svg", svg],

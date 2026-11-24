@@ -3,7 +3,7 @@ import {
   createId,
   type RunEvent,
   type RuntimeLifecycleEventType,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { connectRunLifecycle } from "./lifecycle";

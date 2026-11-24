@@ -7,7 +7,7 @@ import {
   resolveLocale,
   type SupportedLocale,
   type Translator,
-} from "@web-assist/i18n";
+} from "@duoflow/i18n";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { chromePublicSettingsSource } from "../../features/settings/public";
 import { SETTINGS_STORAGE_KEY } from "../storage/settings";
@@ -118,7 +118,7 @@ export function ChromeI18nProvider({
         !active ||
         typeof message !== "object" ||
         message === null ||
-        (message as { type?: unknown }).type !== "web-assist.uiLocale.changed"
+        (message as { type?: unknown }).type !== "duoflow.uiLocale.changed"
       ) {
         return;
       }

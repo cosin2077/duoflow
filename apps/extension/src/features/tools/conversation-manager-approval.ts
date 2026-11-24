@@ -4,7 +4,7 @@ import {
   RunIdSchema,
   type ToolCall,
   ToolCallIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { isConversationManager } from "./approval-scope";
 import type { DispatchContext } from "./dispatcher";

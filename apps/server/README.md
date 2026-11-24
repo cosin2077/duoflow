@@ -7,21 +7,21 @@ Server 测试不依赖任何外部仓库，全部单测与互操作验证均可�
 ## 开发
 
 ```bash
-pnpm --filter @web-assist/server install
-pnpm --filter @web-assist/server typecheck
-pnpm --filter @web-assist/server build
-pnpm --filter @web-assist/server test
-pnpm --filter @web-assist/server verify
+pnpm --filter @duoflow/server install
+pnpm --filter @duoflow/server typecheck
+pnpm --filter @duoflow/server build
+pnpm --filter @duoflow/server test
+pnpm --filter @duoflow/server verify
 ```
 
-构建入口为 `dist/main.js`。默认 API 根为 `/web-assist/api`，可用 `WA_BASE_PATH` 修改。建议启动前配置鉴权用户；远程监听必须配置，无鉴权只允许回环地址：
+构建入口为 `dist/main.js`。默认 API 根为 `/duoflow/api`，可用 `WA_BASE_PATH` 修改。建议启动前配置鉴权用户；远程监听必须配置，无鉴权只允许回环地址：
 
 ```bash
 WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
-  pnpm --filter @web-assist/server start
+  pnpm --filter @duoflow/server start
 ```
 
-完整环境变量见 [.env.example](./.env.example)。生产部署使用 [deploy/deploy-release.sh](./deploy/deploy-release.sh) 和 [systemd unit](./deploy/systemd/web-assist-server.service)，脚本包含固定 revision、构建、鉴权文件安装、动态 Server 子目录/Node 路径渲染、健康探针和失败诊断。
+完整环境变量见 [.env.example](./.env.example)。生产部署使用 [deploy/deploy-release.sh](./deploy/deploy-release.sh) 和 [systemd unit](./deploy/systemd/duoflow-server.service)，脚本包含固定 revision、构建、鉴权文件安装、动态 Server 子目录/Node 路径渲染、健康探针和失败诊断。
 
 部署脚本要求单独的鉴权文件（每行 `username|password|token`），默认读取 `.env` 同目录的
 `wa_auth_users.env`；也可以用 `WA_DEPLOY_AUTH_FILE=/path/to/wa_auth_users.env` 显式指定。

@@ -6,7 +6,7 @@ import {
   AgentBehaviorSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isPlausibleBaseUrl, ProviderForm } from "./ProviderForm";

@@ -10,7 +10,7 @@ import {
   type ToolDefinition,
   toolDefinitionDigest,
   validateToolArguments,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { RpcClientError } from "../../platform/messaging/client";
 import { isExtensionManagementTool } from "../agent/extension-management-tools";
 import { toolValidationFailure } from "../agent/tool-validation";

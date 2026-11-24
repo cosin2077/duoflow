@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import "fake-indexeddb/auto";
 import { File as NodeFile } from "node:buffer";
 
@@ -15,14 +15,14 @@ import {
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
   StoredSkillSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SubAgentRunRecordSchema,
   toolVariableRecordId,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import {
@@ -46,7 +46,7 @@ import {
   PortableBackupSchema,
 } from "./types";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -138,8 +138,8 @@ function pageAnnotationFixture() {
 
 describe("encrypted backup", () => {
   it("restores active monitors paused with no claim while preserving terminal evidence", async () => {
-    const source = new WebAssistDatabase(`monitor-backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`monitor-backup-dest-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`monitor-backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`monitor-backup-dest-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const base = {
       version: 1,
@@ -195,8 +195,8 @@ describe("encrypted backup", () => {
     });
   });
   it("exports related records from one snapshot while another connection writes", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const writer = new WebAssistDatabase(source.name);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const writer = new DuoFlowDatabase(source.name);
     databases.push(source);
     const conversationId = createId("conversation");
     const messageId = createId("message");
@@ -239,8 +239,8 @@ describe("encrypted backup", () => {
   });
 
   it("rejects restore while a non-terminal Agent run is active", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const conversationId = createId("conversation");
     await destination.runs.add(
@@ -272,8 +272,8 @@ describe("encrypted backup", () => {
   });
 
   it("imports a backup when leftover paused and waiting_model runs have no live lease", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     // Real profiles keep rows from tabs that were closed or paused long ago; nothing will ever
     // finish them, so they must not make the backup permanently unimportable.
@@ -318,8 +318,8 @@ describe("encrypted backup", () => {
   });
 
   it("still refuses a restore while a paused run holds an unexpired lease", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const conversationId = createId("conversation");
     await destination.runs.add(
@@ -351,7 +351,7 @@ describe("encrypted backup", () => {
   });
 
   it("round-trips authenticated data without placing credentials in the envelope", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const portable = await createPortableBackup(source, settings, 100);
     expect(portable.settings.providers.siteOverrides["docs.example.com"]).toEqual({
@@ -369,7 +369,7 @@ describe("encrypted backup", () => {
 
     expect(serialized).not.toContain("provider-secret");
     expect(JSON.parse(serialized)).toMatchObject({
-      format: "web-assist-backup",
+      format: "duoflow-backup",
       version: 1,
       crypto: {
         cipher: "AES-256-GCM",
@@ -403,8 +403,8 @@ describe("encrypted backup", () => {
   });
 
   it("round-trips the conversation agent status notebook through PortableBackup", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const conversation = ConversationSchema.parse({
       id: createId("conversation"),
@@ -446,8 +446,8 @@ describe("encrypted backup", () => {
   });
 
   it("upgrades Portable Backup v4 without losing conversation usage calibration", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const conversation = ConversationSchema.parse({
       id: createId("conversation"),
@@ -479,8 +479,8 @@ describe("encrypted backup", () => {
   });
 
   it("round-trips v3 page annotations and their operation log", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const { record, operation } = pageAnnotationFixture();
     await source.pageAnnotations.put(record);
@@ -506,8 +506,8 @@ describe("encrypted backup", () => {
   });
 
   it("backs up and restores sub-agent transcripts and marks active work interrupted", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const ownerConversationId = createId("conversation");
     const transcriptConversationId = createId("conversation");
@@ -559,8 +559,8 @@ describe("encrypted backup", () => {
   });
 
   it("round-trips conversation tool variables", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const conversationId = createId("conversation");
     await source.conversations.add(
@@ -590,7 +590,7 @@ describe("encrypted backup", () => {
   });
 
   it("rejects a wrong passphrase without exposing cryptographic details", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const payload = await createPortableBackup(source, settings, 100);
     const encoded = await exportEncryptedBackup(payload, "correct passphrase", {
@@ -604,7 +604,7 @@ describe("encrypted backup", () => {
   });
 
   it("decrypts a wrap-key export with the original passphrase", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const payload = await createPortableBackup(source, settings, 100);
     const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -634,7 +634,7 @@ describe("encrypted backup", () => {
   });
 
   it("distinguishes an unsupported backup version from a wrong passphrase", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const payload = await createPortableBackup(source, settings, 100);
     const encoded = await exportEncryptedBackup(payload, "long-passphrase", { iterations: 1_000 });
@@ -666,8 +666,8 @@ describe("encrypted backup", () => {
   });
 
   it("restores all records transactionally into an empty database", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     await source.memories.add({
       id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
@@ -940,8 +940,8 @@ describe("encrypted backup", () => {
   });
 
   it("rolls database records back when the settings commit fails", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     await source.memories.add({
       id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
@@ -989,7 +989,7 @@ describe("encrypted backup", () => {
 
     await expect(
       sourceApi.importBackup(
-        new NodeFile([encrypted], "restore.webassist", { type: "application/json" }),
+        new NodeFile([encrypted], "restore.duoflow", { type: "application/json" }),
         "correct horse battery staple",
       ),
     ).rejects.toThrow("settings quota exceeded");
@@ -1001,8 +1001,8 @@ describe("encrypted backup", () => {
   });
 
   it("recovers an interrupted restore and clears stale conversation leases", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     await source.memories.add({
       id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
@@ -1052,10 +1052,10 @@ describe("encrypted backup", () => {
   });
 
   it("rejects a restore from a second database connection while the persistent claim is held", async () => {
-    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`backup-source-${crypto.randomUUID()}`);
     const name = `backup-shared-${crypto.randomUUID()}`;
-    const first = new WebAssistDatabase(name);
-    const second = new WebAssistDatabase(name);
+    const first = new DuoFlowDatabase(name);
+    const second = new DuoFlowDatabase(name);
     databases.push(source, first, second);
     const backup = await createPortableBackup(source, settings, 100);
     let entered = false;

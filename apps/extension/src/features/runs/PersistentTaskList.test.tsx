@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { RuntimeTaskSchema } from "@web-assist/contracts";
+import { RuntimeTaskSchema } from "@duoflow/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { PersistentTaskList } from "./PersistentTaskList";
 

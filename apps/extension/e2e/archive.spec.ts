@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import type { SettingsSnapshot } from "@web-assist/contracts";
+import type { SettingsSnapshot } from "@duoflow/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 const execFileAsync = promisify(execFile);
@@ -49,7 +49,7 @@ test("restores settings from a Server archive after the extension Worker restart
 }) => {
   const check = await reserve(extension);
   if (process.env.WA_REGION_ACCEPTANCE_SESSION) {
-    expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+    expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   }
   await check();
   await extension.configureServer(`${providerServer.primaryUrl}/remote/assist`, "e2e-server-token");

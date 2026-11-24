@@ -1,4 +1,4 @@
-import type { DomainErrorCode } from "@web-assist/contracts";
+import type { DomainErrorCode } from "@duoflow/contracts";
 
 const MAX_ERROR_BODY_BYTES = 2_048;
 

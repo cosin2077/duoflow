@@ -1,17 +1,17 @@
 import "fake-indexeddb/auto";
 
-import { createId, type RuntimeTask, RuntimeTaskSchema } from "@web-assist/contracts";
+import { createId, type RuntimeTask, RuntimeTaskSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RuntimeTaskRepository } from "../../platform/storage/repositories";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler, type RuntimeTaskOutcome } from "./scheduler";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup(nowInput = 10_000) {
   let now = nowInput;
-  const database = new WebAssistDatabase(`web-assist-scheduler-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-scheduler-${crypto.randomUUID()}`);
   databases.push(database);
   const repository = new RuntimeTaskRepository(database, () => now);
   const alarms = {

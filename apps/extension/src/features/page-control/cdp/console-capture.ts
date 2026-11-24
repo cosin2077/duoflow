@@ -3,7 +3,7 @@ import {
   RpcRequestSchema,
   type RpcResponse,
   RpcResponseSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import {
   MAX_PAGE_CONSOLE_BATCH_SIZE,

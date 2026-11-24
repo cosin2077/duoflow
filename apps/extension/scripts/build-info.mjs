@@ -49,7 +49,7 @@ export async function writeBuildInfo({
   const sourceCommit = git(["rev-parse", "HEAD"]);
   const status = git(["status", "--porcelain"]);
   const build = {
-    format: "web-assist-build",
+    format: "duoflow-build",
     version: manifest.version,
     buildId: bundleHash.slice(0, 16),
     bundleHash,

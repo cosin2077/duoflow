@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import type { AgentRun } from "@duoflow/contracts";
 
 const UNREAD_COMPLETED_STORAGE_KEY = "wa.unreadCompletedConversations.v1";
 

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AnnotationRecordSchema, createId } from "@web-assist/contracts";
+import { AnnotationRecordSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchSource } from "../research/source";
 import { SidePanelClipsView } from "./SidePanelClipsView";
@@ -59,7 +59,7 @@ describe("SidePanelClipsView", () => {
     expect(sendMessage).toHaveBeenCalledWith(
       5,
       {
-        type: "web-assist.shell.reveal-clip",
+        type: "duoflow.shell.reveal-clip",
         kind: "note",
         sourceId: annotation.id,
       },

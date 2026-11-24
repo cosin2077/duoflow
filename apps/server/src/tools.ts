@@ -1,7 +1,7 @@
 export const TOOL_DEFINITIONS = [
   {
     type: "function",
-    xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 },
+    xDuoFlow: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 },
     function: {
       name: "server_info",
       description: "查看 DuoFlow Server 的连接状态与能力。",
@@ -10,7 +10,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60000 },
+    xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60000 },
     function: {
       name: "server_fetch",
       description: "通过 Server 抓取单个 http/https URL。",
@@ -23,7 +23,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120000 },
+    xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120000 },
     function: {
       name: "server_fetch_batch",
       description: "通过 Server 并发抓取多个 URL。",
@@ -39,7 +39,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60000 },
+    xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60000 },
     function: {
       name: "server_fs_read",
       description: "读取当前用户 Server 文件目录内的文本文件。",
@@ -48,7 +48,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60000 },
+    xDuoFlow: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60000 },
     function: {
       name: "server_fs_write",
       description: "写入当前用户 Server 文件目录内的文本文件。",
@@ -66,7 +66,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30000 },
+    xDuoFlow: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30000 },
     function: {
       name: "tts",
       description:
@@ -86,7 +86,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
-    xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120000 },
+    xDuoFlow: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120000 },
     function: {
       name: "server_shell",
       description:

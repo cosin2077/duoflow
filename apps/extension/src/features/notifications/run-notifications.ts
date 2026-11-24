@@ -1,14 +1,14 @@
-import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { conversationActivityLabels, deriveRunConversationActivity } from "@duoflow/agent-core";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type AgentRun,
   type RunEventType,
   type RunId,
   RunIdSchema,
   type UiLocalePreference,
-} from "@web-assist/contracts";
-import { createTranslator, resolveLocale, type TranslateFn } from "@web-assist/i18n";
-import { WebAssistDatabase } from "../../platform/storage/database";
+} from "@duoflow/contracts";
+import { createTranslator, resolveLocale, type TranslateFn } from "@duoflow/i18n";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { presentError } from "../chat/error-presentation";
 
@@ -56,7 +56,7 @@ const activeStatuses = new Set<AgentRun["status"]>([
   "waiting_tool",
   "waiting_document",
 ]);
-const notificationPrefix = "web-assist.run:";
+const notificationPrefix = "duoflow.run:";
 const activePhasePriority = [
   "approval",
   "retrying",
@@ -81,7 +81,7 @@ function safeTargetLabel(run: AgentRun, t: TranslateFn): string {
 }
 
 async function storedConversationTitle(run: AgentRun): Promise<string | undefined> {
-  const database = new WebAssistDatabase();
+  const database = new DuoFlowDatabase();
   try {
     return (await database.conversations.get(run.conversationId))?.title;
   } finally {

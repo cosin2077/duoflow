@@ -4,8 +4,8 @@ import {
   PageAnnotationRecordSchema,
   RpcRequestSchema,
   type RpcResponse,
-} from "@web-assist/contracts";
-import { resolveLocale } from "@web-assist/i18n";
+} from "@duoflow/contracts";
+import { resolveLocale } from "@duoflow/i18n";
 import { z } from "zod";
 import {
   FRAME_OPERATION_POINTER_ACTION,
@@ -180,7 +180,7 @@ export function createContentPermissionMessageHandler(
       typeof message === "object" &&
       message !== null &&
       "type" in message &&
-      (message as { type?: unknown }).type === "web-assist.permission.revoked" &&
+      (message as { type?: unknown }).type === "duoflow.permission.revoked" &&
       "permission" in message &&
       typeof (message as { permission?: unknown }).permission === "string"
     ) {
@@ -191,7 +191,7 @@ export function createContentPermissionMessageHandler(
 }
 
 export interface ContentLifecycleNavigationMessage {
-  type: "web-assist.lifecycle.spa-navigation";
+  type: "duoflow.lifecycle.spa-navigation";
   documentId: string;
   url: string;
   navigationId?: number;
@@ -211,7 +211,7 @@ export function createContentLifecycleMessageHandler(
       typeof message !== "object" ||
       message === null ||
       !("type" in message) ||
-      message.type !== "web-assist.lifecycle.spa-navigation" ||
+      message.type !== "duoflow.lifecycle.spa-navigation" ||
       !("documentId" in message) ||
       typeof message.documentId !== "string" ||
       message.documentId !== identity.documentId ||
@@ -296,12 +296,12 @@ export function installContentExecutor(): InstalledContentExecutor {
       consoleCapture === undefined ||
       sender.id !== chrome.runtime.id ||
       messageDocumentId !== identity.documentId ||
-      (consoleCommand !== "web-assist.console.clear" &&
-        consoleCommand !== "web-assist.console.flush")
+      (consoleCommand !== "duoflow.console.clear" &&
+        consoleCommand !== "duoflow.console.flush")
     ) {
       return undefined;
     }
-    if (consoleCommand === "web-assist.console.clear") {
+    if (consoleCommand === "duoflow.console.clear") {
       void consoleCapture
         .clearPending()
         .then((sequence) => sendResponse({ cleared: true, sequence }))
@@ -414,7 +414,7 @@ export function installContentExecutor(): InstalledContentExecutor {
                 ? "warn"
                 : "log";
           const output = console[level as "error" | "warn" | "log"] ?? console.log;
-          output.call(console, `[web-assist] lifecycle ${event}`, details ?? {});
+          output.call(console, `[duoflow] lifecycle ${event}`, details ?? {});
         },
         executeHook: ({ hook, event, signal, executionId }) => {
           let cancelSent = false;
@@ -715,7 +715,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       );
       annotationRescanTimers.add(timer);
     } catch (error) {
-      console.warn("[web-assist] 页面标注加载失败", error);
+      console.warn("[duoflow] 页面标注加载失败", error);
     }
   };
   const schedulePageAnnotationReconcile = (pageUrl = location.href) => {
@@ -759,7 +759,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       !message ||
       typeof message !== "object" ||
       !("type" in message) ||
-      message.type !== "web-assist.settings.changed"
+      message.type !== "duoflow.settings.changed"
     )
       return;
     const request = ++annotationSettingsRequest;
@@ -785,7 +785,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       }
     })
     .catch((error: unknown) => {
-      console.warn("[web-assist] 指针设置加载失败", error);
+      console.warn("[duoflow] 指针设置加载失败", error);
     });
   const trajectory = new PageTrajectoryObserver(document, window, identity.documentId, (packet) =>
     background.call("recording.observations", packet),
@@ -1146,20 +1146,20 @@ export function installContentExecutor(): InstalledContentExecutor {
           lifecycleResult.status === "fulfilled" ? lifecycleResult.value : undefined;
         if (pageResult.status === "rejected") {
           console.warn(
-            `[web-assist] page automation startup failed: ${describeFailure(pageResult.reason)}`,
+            `[duoflow] page automation startup failed: ${describeFailure(pageResult.reason)}`,
           );
         } else if (pageStarted?.ok !== true && !benignStartupFailure(pageStarted)) {
           console.warn(
-            `[web-assist] page automation startup failed: ${describeFailure(pageStarted)}`,
+            `[duoflow] page automation startup failed: ${describeFailure(pageStarted)}`,
           );
         }
         if (lifecycleResult.status === "rejected") {
           console.warn(
-            `[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleResult.reason)}`,
+            `[duoflow] lifecycle Hook startup failed: ${describeFailure(lifecycleResult.reason)}`,
           );
         } else if (lifecycleStarted?.ok !== true && !benignStartupFailure(lifecycleStarted)) {
           console.warn(
-            `[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleStarted)}`,
+            `[duoflow] lifecycle Hook startup failed: ${describeFailure(lifecycleStarted)}`,
           );
         }
         pageAutomationStarted = pageStarted?.ok === true || lifecycleStarted?.ok === true;

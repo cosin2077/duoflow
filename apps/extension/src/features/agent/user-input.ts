@@ -15,11 +15,11 @@ import {
   UserInputRequestSchema,
   userInputValueText,
   validateUserInputValues,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import type {
   ConversationLeaseAuthority,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
@@ -59,7 +59,7 @@ export function expireUserInputMessages(messages: CanonicalMessage[]): Canonical
 
 export class UserInputService {
   constructor(
-    private readonly db: WebAssistDatabase,
+    private readonly db: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
     private readonly send?: PageCommandSender,
   ) {}
@@ -356,7 +356,7 @@ export class UserInputService {
 }
 export function registerUserInputTools(
   registry: ToolRegistry,
-  db: WebAssistDatabase,
+  db: DuoFlowDatabase,
   send?: PageCommandSender,
 ) {
   const service = new UserInputService(db, Date.now, send);

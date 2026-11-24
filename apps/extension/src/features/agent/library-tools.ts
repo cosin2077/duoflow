@@ -1,4 +1,4 @@
-import type { ToolCall, ToolCapability } from "@web-assist/contracts";
+import type { ToolCall, ToolCapability } from "@duoflow/contracts";
 import {
   AnnotationIdSchema,
   CanonicalMessageSchema,
@@ -12,9 +12,9 @@ import {
   ResearchAnchorIdSchema,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { PageCommand } from "../page-control/types";
 import type { PageAnnotationService } from "../research/annotation-v3";
 import { normalizePageKey } from "../research/text-quote";
@@ -79,7 +79,7 @@ const LibraryInputSchema = z
   .strict();
 
 interface LibraryDependencies {
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   pageAnnotations: PageAnnotationService;
   renameConversation?: (
     id: Conversation["id"],

@@ -1031,9 +1031,9 @@ export async function auditUpstreamFiles({
     capabilities: {
       edgeTts: /\bclass EdgeTtsAdapter\b/u.test(serverSource),
       remoteToolMetadata:
-        /\bxWebAssist\s*:\s*\{[^}]*\brisk\s*:/u.test(serverSource) &&
-        /\bxWebAssist\s*:\s*\{[^}]*\boutputTrust\s*:/u.test(serverSource) &&
-        /\bxWebAssist\s*:\s*\{[^}]*\btimeoutMs\s*:/u.test(serverSource),
+        /\bxDuoFlow\s*:\s*\{[^}]*\brisk\s*:/u.test(serverSource) &&
+        /\bxDuoFlow\s*:\s*\{[^}]*\boutputTrust\s*:/u.test(serverSource) &&
+        /\bxDuoFlow\s*:\s*\{[^}]*\btimeoutMs\s*:/u.test(serverSource),
       ...requiredCapabilities(serverSource, SERVER_CAPABILITIES),
     },
   };

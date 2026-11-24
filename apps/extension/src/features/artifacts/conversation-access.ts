@@ -1,10 +1,10 @@
-import { ArtifactIdSchema, domainError } from "@web-assist/contracts";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import { ArtifactIdSchema, domainError } from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "./service";
 
 /** File source access never grants access to another conversation's artifacts. */
 export async function readConversationArtifact(
-  db: WebAssistDatabase,
+  db: DuoFlowDatabase,
   artifacts: Pick<ArtifactService, "get">,
   ref: string,
   conversationId?: string,

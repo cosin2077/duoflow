@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import {
   CONVERSATION_STATE_MAX_VALUE_CHARS,
   CONVERSATION_STATE_TTL_MS,
   ConversationStateStore,
 } from "./conversation-state";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`conversation-state-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`conversation-state-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

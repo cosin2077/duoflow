@@ -10,7 +10,7 @@ import {
   type DriveAuthBrokerLike,
 } from "../../src/drive-auth/drive-auth-broker.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 
 function brokerStub(): DriveAuthBrokerLike {
   let polls = 0;

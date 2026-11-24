@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { CanonicalMessage } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { CanonicalMessage } from "@duoflow/contracts";
 
 /** Clipboard write that also works where the async Clipboard API is refused (side panel focus). */
 export async function copyText(text: string, doc: Document = document): Promise<boolean> {
@@ -102,5 +102,5 @@ export function exportFileBase(title: string): string {
     .replace(/[\\/:*?"<>|\s]+/gu, "-")
     .replace(/^-+|-+$/gu, "")
     .slice(0, 60);
-  return `${safe || "web-assist"}-${new Date().toISOString().slice(0, 10)}`;
+  return `${safe || "duoflow"}-${new Date().toISOString().slice(0, 10)}`;
 }

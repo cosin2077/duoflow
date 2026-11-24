@@ -12,7 +12,7 @@
 
 ## 运行时回归场景
 
-浏览器评估使用当前构建产物。切换版本或修改扩展代码后，先运行 `pnpm --filter @web-assist/extension build`。
+浏览器评估使用当前构建产物。切换版本或修改扩展代码后，先运行 `pnpm --filter @duoflow/extension build`。
 
 | 场景 | 独立判据 | 验证和限制 |
 |---|---|---|
@@ -34,9 +34,9 @@
 通过环境变量注入专用 OpenAI-compatible Provider。Base URL 带上 Provider 所需的 API 路径，例如 `https://provider.example/v1`。凭据通过环境注入和扩展内的测试配置使用，运行配置关闭 trace、录像和截图。
 
 ```text
-WEB_ASSIST_EVAL_BASE_URL
-WEB_ASSIST_EVAL_MODEL
-WEB_ASSIST_EVAL_API_KEY
+DUOFLOW_EVAL_BASE_URL
+DUOFLOW_EVAL_MODEL
+DUOFLOW_EVAL_API_KEY
 ```
 
 ```sh

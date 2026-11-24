@@ -1,16 +1,16 @@
 import { z } from "zod";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 
-export const LIFECYCLE_HOOK_TOOL_APPROVAL_PORT = "web-assist.lifecycle-hook-tool-approval";
+export const LIFECYCLE_HOOK_TOOL_APPROVAL_PORT = "duoflow.lifecycle-hook-tool-approval";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_PREFIX = "lifecycle-hook-tool-approval:";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_REQUEST =
-  "web-assist.lifecycle-hook-tool-approval.request";
+  "duoflow.lifecycle-hook-tool-approval.request";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_DISMISS =
-  "web-assist.lifecycle-hook-tool-approval.dismiss";
+  "duoflow.lifecycle-hook-tool-approval.dismiss";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION =
-  "web-assist.lifecycle-hook-tool-approval.decision";
+  "duoflow.lifecycle-hook-tool-approval.decision";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION_RESULT =
-  "web-assist.lifecycle-hook-tool-approval.decision-result";
+  "duoflow.lifecycle-hook-tool-approval.decision-result";
 
 const APPROVAL_TIMEOUT_MS = 45_000;
 const MAX_APPROVAL_ARGS_BYTES = 16 * 1024;

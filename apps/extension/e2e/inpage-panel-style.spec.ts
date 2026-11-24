@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
@@ -191,7 +191,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await historyClose.click();
 
   const contentStyles = await page.evaluate(() => {
-    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const host = document.querySelector<HTMLElement>("[data-duoflow-root]");
     const styles = [...(host?.shadowRoot?.querySelectorAll("style") ?? [])]
       .map((style) => style.textContent ?? "")
       .join("\n");

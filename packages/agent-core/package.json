@@ -1,5 +1,5 @@
 {
-  "name": "@web-assist/agent-core",
+  "name": "@duoflow/agent-core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@web-assist/contracts": "workspace:*",
+    "@duoflow/contracts": "workspace:*",
     "eventsource-parser": "3.0.6",
     "zod": "4.6.6"
   },

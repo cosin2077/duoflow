@@ -1,10 +1,10 @@
-import { deriveConversationActivity } from "@web-assist/agent-core";
+import { deriveConversationActivity } from "@duoflow/agent-core";
 import type {
   ConversationActivityPhase,
   ConversationActivityState,
   RunStatus,
-} from "@web-assist/contracts";
-import type { StaticMessageKey } from "@web-assist/i18n";
+} from "@duoflow/contracts";
+import type { StaticMessageKey } from "@duoflow/i18n";
 import { Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

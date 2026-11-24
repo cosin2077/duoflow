@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { useEffect } from "react";
 import type { ServerSource } from "../features/server/source";
 import type { SettingsContext } from "../features/settings/contracts";

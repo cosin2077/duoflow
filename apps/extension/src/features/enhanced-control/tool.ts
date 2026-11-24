@@ -1,4 +1,4 @@
-import { domainError, ToolDefinitionSchema } from "@web-assist/contracts";
+import { domainError, ToolDefinitionSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { FileSystemService } from "../agent/file-system";

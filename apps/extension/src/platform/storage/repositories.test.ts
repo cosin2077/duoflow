@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import "fake-indexeddb/auto";
 
 import {
@@ -9,13 +9,13 @@ import {
   createId,
   ProviderProfileSchema,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { registerSettingsRoutes } from "../../features/settings/routes";
 import { RpcRouter } from "../messaging/router";
-import { type StoredArtifact, WebAssistDatabase } from "./database";
+import { type StoredArtifact, DuoFlowDatabase } from "./database";
 import {
   ArtifactRepository,
   ConversationAutomationRepository,
@@ -27,10 +27,10 @@ import {
 } from "./repositories";
 import { SETTINGS_STORAGE_KEY, SettingsStore, type TrustedStorageArea } from "./settings";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-repository-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-repository-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

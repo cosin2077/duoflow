@@ -127,7 +127,7 @@ const server = createServer(async (req, res) => {
     if (pathname === "/health" || pathname === "/healthz") {
       const body = JSON.stringify({
         ok: true,
-        name: "web-assist-site",
+        name: "duoflow-site",
         status: "live",
         version: pkg.version,
       });

@@ -4,8 +4,8 @@ import type {
   ConversationId,
   ResearchAnchorRecord,
   TextQuoteAnchor,
-} from "@web-assist/contracts";
-import { readingAidTranslation } from "@web-assist/contracts";
+} from "@duoflow/contracts";
+import { readingAidTranslation } from "@duoflow/contracts";
 
 import { normalizePageKey } from "./text-quote";
 

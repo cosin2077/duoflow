@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type SidePanelIntent, SidePanelIntentSchema } from "./side-panel-intent";
 
-export const OPEN_SIDE_PANEL_MESSAGE = "web-assist.sidepanel.open" as const;
+export const OPEN_SIDE_PANEL_MESSAGE = "duoflow.sidepanel.open" as const;
 
 export const OpenSidePanelRequestSchema = z
   .object({

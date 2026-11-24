@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Locale } from "./html.ts";
 import { footer, header, SITE_CONTACT } from "./html.ts";
 

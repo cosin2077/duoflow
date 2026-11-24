@@ -83,8 +83,8 @@ function isAncestorHidden(element: Element, cache?: WeakMap<Element, boolean>): 
     }
     visited.push(current);
     if (
-      current.hasAttribute("data-web-assist-root") ||
-      current.hasAttribute("data-web-assist-owned") ||
+      current.hasAttribute("data-duoflow-root") ||
+      current.hasAttribute("data-duoflow-owned") ||
       current.hasAttribute("hidden") ||
       current.getAttribute("aria-hidden") === "true" ||
       current.hasAttribute("inert")

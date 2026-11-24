@@ -48,7 +48,7 @@ test("disconnecting the live development command port destroys its in-flight san
       const documentId = identityResponse?.value?.documentId;
       if (typeof documentId !== "string")
         throw new Error(`Content document identity missing: ${JSON.stringify(identityResponse)}`);
-      const port = chrome.tabs.connect(tab.id, { name: "web-assist.page-command", frameId: 0 });
+      const port = chrome.tabs.connect(tab.id, { name: "duoflow.page-command", frameId: 0 });
       (
         globalThis as typeof globalThis & { __waVerificationCancelPort?: chrome.runtime.Port }
       ).__waVerificationCancelPort = port;
@@ -108,7 +108,7 @@ test("disconnecting the live development command port destroys its in-flight san
       if (typeof documentId !== "string")
         throw new Error("Verification retry content binding missing");
       const id = `request_${crypto.randomUUID()}`;
-      const port = chrome.tabs.connect(tab.id, { name: "web-assist.page-command", frameId: 0 });
+      const port = chrome.tabs.connect(tab.id, { name: "duoflow.page-command", frameId: 0 });
       try {
         return await new Promise<{ errors: unknown[]; timedOut: boolean }>((resolve, reject) => {
           const messages: unknown[] = [];
@@ -205,7 +205,7 @@ test("disconnecting a live screenshot-scroll command aborts its sandbox wait", a
       const documentId = identity?.value?.documentId;
       if (typeof documentId !== "string") throw new Error("Screenshot-scroll document missing");
       const id = `request_${crypto.randomUUID()}`;
-      const port = chrome.tabs.connect(tab.id, { name: "web-assist.page-command", frameId: 0 });
+      const port = chrome.tabs.connect(tab.id, { name: "duoflow.page-command", frameId: 0 });
       const result = await new Promise<{ preview?: { id: string } }>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("Sandbox preview timed out")), 5000);
         const receive = (message: unknown) => {
@@ -248,7 +248,7 @@ test("disconnecting a live screenshot-scroll command aborts its sandbox wait", a
       if (!result.preview?.id) throw new Error("Sandbox preview id missing");
 
       const scrollPort = chrome.tabs.connect(tab.id, {
-        name: "web-assist.page-command",
+        name: "duoflow.page-command",
         frameId: 0,
       });
       const scrollId = `request_${crypto.randomUUID()}`;

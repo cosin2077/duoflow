@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const HOST_NAME = "com.web_assist.companion";
+const HOST_NAME = "com.duoflow.companion";
 const EXTENSION_ID = /^[a-p]{32}$/;
 const ROOT_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 const BROWSER_DIRECTORIES = {
@@ -116,9 +116,9 @@ export async function installCompanion({
   const launcher = `#!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 const config = JSON.parse(await readFile(new URL("./config.json", import.meta.url), "utf8"));
-process.env.WEB_ASSIST_ROOTS = JSON.stringify(config.roots ?? []);
-if (config.backupRoot) process.env.WEB_ASSIST_BACKUP_ROOT = config.backupRoot;
-if (config.toolsFile) process.env.WEB_ASSIST_TOOLS_FILE = config.toolsFile;
+process.env.DUOFLOW_ROOTS = JSON.stringify(config.roots ?? []);
+if (config.backupRoot) process.env.DUOFLOW_BACKUP_ROOT = config.backupRoot;
+if (config.toolsFile) process.env.DUOFLOW_TOOLS_FILE = config.toolsFile;
 await import("./host.mjs");
 `;
   await writeFile(paths.executable, launcher, { mode: 0o700 });

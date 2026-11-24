@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@web-assist/contracts";
+import type { ServerSettings } from "@duoflow/contracts";
 import { z } from "zod";
 
 export const ServerHealthSchema = z
@@ -29,7 +29,7 @@ export const ServerToolRuntimeMetadataSchema = z
 export const ServerToolEnvelopeSchema = z
   .object({
     type: z.literal("function"),
-    xWebAssist: ServerToolRuntimeMetadataSchema,
+    xDuoFlow: ServerToolRuntimeMetadataSchema,
     function: z
       .object({
         name: ServerToolNameSchema,

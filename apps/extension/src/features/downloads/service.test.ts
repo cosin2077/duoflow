@@ -62,7 +62,7 @@ function createFixture(records: PendingDownloadRecord[] = []) {
   };
   const runtime = {
     sendMessage: vi.fn(async (message: Record<string, unknown>) => {
-      if (message.type === "web-assist.offscreen.download.prepare") {
+      if (message.type === "duoflow.offscreen.download.prepare") {
         const id = String(message.downloadId);
         const url = `blob:chrome-extension://test-extension/${id}`;
         await table.update(id, { objectUrl: url });
@@ -126,7 +126,7 @@ describe("PersistentDownloadService", () => {
     await vi.waitFor(() => expect(native.rows.has("download-new")).toBe(false));
     expect(native.runtime.sendMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        type: "web-assist.offscreen.download.revoke",
+        type: "duoflow.offscreen.download.revoke",
         downloadId: "download-new",
       }),
     );
@@ -230,13 +230,13 @@ it.each(["complete", "interrupted"])(
       await vi.advanceTimersByTimeAsync(60_000);
       expect(native.rows.has("download-new")).toBe(true);
       expect(native.runtime.sendMessage).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: "web-assist.offscreen.download.revoke" }),
+        expect.objectContaining({ type: "duoflow.offscreen.download.revoke" }),
       );
       native.getListener()?.({ id: 10, state: { current: state } });
       await vi.waitFor(() => expect(native.rows.has("download-new")).toBe(false));
       expect(native.runtime.sendMessage).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: "web-assist.offscreen.download.revoke",
+          type: "duoflow.offscreen.download.revoke",
           downloadId: "download-new",
         }),
       );

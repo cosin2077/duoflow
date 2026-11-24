@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import type { AgentRun } from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";

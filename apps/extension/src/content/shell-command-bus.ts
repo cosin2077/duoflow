@@ -3,40 +3,40 @@ import {
   ConversationIdSchema,
   type RunId,
   RunIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 /**
  * 隔离世界内部的 shell 命令通道。
  *
- * 这些命令以前用页面 window 上的公开 CustomEvent("web-assist:shell-command") 传递，
+ * 这些命令以前用页面 window 上的公开 CustomEvent("duoflow:shell-command") 传递，
  * 而 handler 无从校验来源：任意站点脚本 dispatch 一个同名事件就能伪造
  * `shell.ask-ui`，用用户额度发起真实 Agent 运行，或伪造扩展 toast 钓鱼。
  * 换成模块私有的监听表后，页面脚本拿不到这个对象，也就无法伪造。
  */
 export type ShellCommandDetail =
-  | { type: "web-assist.shell.open" }
-  | { type: "web-assist.shell.toggle" }
+  | { type: "duoflow.shell.open" }
+  | { type: "duoflow.shell.toggle" }
   | {
-      type: "web-assist.shell.notify";
+      type: "duoflow.shell.notify";
       message: string;
       kind: "info" | "success" | "warning" | "error";
     }
   | {
-      type: "web-assist.shell.ask-ui";
+      type: "duoflow.shell.ask-ui";
       question: string;
       conversationId?: ConversationId;
       ownerRunId?: RunId;
     }
-  | { type: "web-assist.shell.ask-selection"; selectionText: string }
-  | { type: "web-assist.shell.translate-selection"; selectionText: string }
-  | { type: "web-assist.shell.highlight-selection"; selectionText: string }
+  | { type: "duoflow.shell.ask-selection"; selectionText: string }
+  | { type: "duoflow.shell.translate-selection"; selectionText: string }
+  | { type: "duoflow.shell.highlight-selection"; selectionText: string }
   | {
-      type: "web-assist.shell.region-capture";
+      type: "duoflow.shell.region-capture";
       captureId: string;
       conversationId?: ConversationId;
     }
   | {
-      type: "web-assist.shell.reveal-clip";
+      type: "duoflow.shell.reveal-clip";
       kind: "highlight" | "note" | "translation" | "explanation" | "conversation";
       sourceId: string;
     };
@@ -74,8 +74,8 @@ function readText(value: object, key: string): string | undefined {
 export function parseShellCommandDetail(value: unknown): ShellCommandDetail | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const type = readField(value, "type");
-  if (type === "web-assist.shell.open" || type === "web-assist.shell.toggle") return { type };
-  if (type === "web-assist.shell.notify") {
+  if (type === "duoflow.shell.open" || type === "duoflow.shell.toggle") return { type };
+  if (type === "duoflow.shell.notify") {
     const message = readText(value, "message");
     if (message === undefined) return undefined;
     const rawKind = readField(value, "kind");
@@ -83,7 +83,7 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
       rawKind === "success" || rawKind === "warning" || rawKind === "error" ? rawKind : "info";
     return { type, message, kind };
   }
-  if (type === "web-assist.shell.ask-ui") {
+  if (type === "duoflow.shell.ask-ui") {
     const question = readText(value, "question");
     if (question === undefined) return undefined;
     const rawConversationId = readField(value, "conversationId");
@@ -99,19 +99,19 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
       ? { type, question, conversationId: conversationId.data, ownerRunId: ownerRunId.data }
       : undefined;
   }
-  if (type === "web-assist.shell.ask-selection") {
+  if (type === "duoflow.shell.ask-selection") {
     const selectionText = readText(value, "selectionText");
     return selectionText === undefined ? undefined : { type, selectionText };
   }
-  if (type === "web-assist.shell.translate-selection") {
+  if (type === "duoflow.shell.translate-selection") {
     const selectionText = readText(value, "selectionText");
     return selectionText === undefined ? undefined : { type, selectionText };
   }
-  if (type === "web-assist.shell.highlight-selection") {
+  if (type === "duoflow.shell.highlight-selection") {
     const selectionText = readText(value, "selectionText");
     return selectionText === undefined ? undefined : { type, selectionText };
   }
-  if (type === "web-assist.shell.region-capture") {
+  if (type === "duoflow.shell.region-capture") {
     const captureId = readText(value, "captureId");
     if (captureId === undefined) return undefined;
     const rawConversationId = readField(value, "conversationId");
@@ -121,7 +121,7 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
       ? { type, captureId, conversationId: conversationId.data }
       : undefined;
   }
-  if (type === "web-assist.shell.reveal-clip") {
+  if (type === "duoflow.shell.reveal-clip") {
     const sourceId = readText(value, "sourceId");
     const kind = readField(value, "kind");
     if (

@@ -26,7 +26,7 @@ importers:
 
   apps/companion:
     dependencies:
-      '@web-assist/contracts':
+      '@duoflow/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       zod:
@@ -48,16 +48,16 @@ importers:
 
   apps/extension:
     dependencies:
-      '@web-assist/agent-core':
+      '@duoflow/agent-core':
         specifier: workspace:^
         version: link:../../packages/agent-core
-      '@web-assist/brand':
+      '@duoflow/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@web-assist/contracts':
+      '@duoflow/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@web-assist/i18n':
+      '@duoflow/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@wxt-dev/module-react':
@@ -191,7 +191,7 @@ importers:
 
   apps/website:
     dependencies:
-      '@web-assist/brand':
+      '@duoflow/brand':
         specifier: workspace:*
         version: link:../../packages/brand
     devDependencies:
@@ -204,7 +204,7 @@ importers:
 
   packages/agent-core:
     dependencies:
-      '@web-assist/contracts':
+      '@duoflow/contracts':
         specifier: workspace:*
         version: link:../contracts
       eventsource-parser:
@@ -232,7 +232,7 @@ importers:
 
   packages/contracts:
     dependencies:
-      '@web-assist/brand':
+      '@duoflow/brand':
         specifier: workspace:*
         version: link:../brand
       zod:

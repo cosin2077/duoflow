@@ -107,7 +107,7 @@ export class PageTrajectoryObserver {
     return (
       !element ||
       !!element.closest(
-        "[data-web-assist-root],[data-web-assist-pointer-root],.wa-root,#webassist-root,#webassist-agent-operation-pointer,web-assist",
+        "[data-duoflow-root],[data-duoflow-pointer-root],.wa-root,#webassist-root,#webassist-agent-operation-pointer,web-assist",
       )
     );
   }

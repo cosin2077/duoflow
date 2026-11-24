@@ -1,4 +1,4 @@
-import { createId, RuntimePluginSchema } from "@web-assist/contracts";
+import { createId, RuntimePluginSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { PageScopeRevocations } from "../extensions/page-scope-lease";

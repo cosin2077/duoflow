@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
-import type { RuntimeTask } from "@web-assist/contracts";
+import type { RuntimeTask } from "@duoflow/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 const execFileAsync = promisify(execFile);
@@ -50,7 +50,7 @@ test("registers an independent monitor, restores after worker restart and saves 
 }) => {
   let check = await reserve(extension);
   await check();
-  const selectedPath = process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? "";
+  const selectedPath = process.env.DUOFLOW_E2E_EXTENSION_PATH ?? "";
   expect(selectedPath).toMatch(/chrome-mv3-dev$/u);
   await extension.configureProvider(providerServer.primaryUrl);
   await check();

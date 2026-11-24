@@ -1,6 +1,6 @@
-import type { ModelEvent, ModelHttpObservation, ModelProvider } from "@web-assist/agent-core";
-import type { AgentRun } from "@web-assist/contracts";
-import { createId } from "@web-assist/contracts";
+import type { ModelEvent, ModelHttpObservation, ModelProvider } from "@duoflow/agent-core";
+import type { AgentRun } from "@duoflow/contracts";
+import { createId } from "@duoflow/contracts";
 import { createResponseAccumulator } from "./response";
 
 export function instrumentModelProvider(

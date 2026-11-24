@@ -31,7 +31,7 @@ export function serializeArchiveUpload<T>(key: string, operation: () => Promise<
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks !== undefined) {
     return locks
-      .request<Promise<T>>(`web-assist:archive-upload:${key}`, operation)
+      .request<Promise<T>>(`duoflow:archive-upload:${key}`, operation)
       .then((result) => result);
   }
 

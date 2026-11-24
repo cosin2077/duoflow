@@ -13,7 +13,7 @@ import {
   ProviderProfileSchema,
   SettingsSnapshotSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompanionView } from "../features/settings/CompanionView";
 import { DataSettingsView } from "../features/settings/DataSettingsView";
@@ -617,7 +617,7 @@ describe("DataSettingsView", () => {
   it("exports, imports, and reports storage through the encrypted backup source", async () => {
     const user = userEvent.setup();
     const source = {
-      exportBackup: vi.fn(async () => ({ fileName: "web-assist.webassist", bytes: 128 })),
+      exportBackup: vi.fn(async () => ({ fileName: "web-assist.duoflow", bytes: 128 })),
       importBackup: vi.fn(async () => undefined),
       estimateStorage: vi.fn(async () => ({ usage: 1_048_576, quota: 10_485_760 })),
     };
@@ -630,7 +630,7 @@ describe("DataSettingsView", () => {
 
     await user.upload(
       screen.getByLabelText("选择加密备份文件"),
-      new File(["encrypted"], "backup.webassist", { type: "application/json" }),
+      new File(["encrypted"], "backup.duoflow", { type: "application/json" }),
     );
     await user.click(screen.getByRole("button", { name: "导入备份" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("备份已导入"));
@@ -672,7 +672,7 @@ describe("DataSettingsView error surfacing", () => {
     await user.type(screen.getByLabelText("备份密码"), "secure passphrase");
     await user.upload(
       screen.getByLabelText("选择加密备份文件"),
-      new File(["encrypted"], "backup.webassist", { type: "application/json" }),
+      new File(["encrypted"], "backup.duoflow", { type: "application/json" }),
     );
     await user.click(screen.getByRole("button", { name: "导入备份" }));
 
@@ -693,7 +693,7 @@ describe("DataSettingsView error surfacing", () => {
     await user.type(screen.getByLabelText("备份密码"), "secure passphrase");
     await user.upload(
       screen.getByLabelText("选择加密备份文件"),
-      new File(["encrypted"], "backup.webassist", { type: "application/json" }),
+      new File(["encrypted"], "backup.duoflow", { type: "application/json" }),
     );
     await user.click(screen.getByRole("button", { name: "导入备份" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("数据操作失败");

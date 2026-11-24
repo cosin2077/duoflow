@@ -1,4 +1,4 @@
-import { ArtifactIdSchema, RunIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema, RunIdSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 export const SIDE_PANEL_COMPOSE_INTENT_TTL_MS = 60_000;
@@ -118,7 +118,7 @@ export interface SidePanelIntentSource {
   subscribe(listener: (intent: SidePanelIntent) => void): () => void;
 }
 
-export const SIDE_PANEL_INTENT_STORAGE_KEY = "web-assist.side-panel-intent";
+export const SIDE_PANEL_INTENT_STORAGE_KEY = "duoflow.side-panel-intent";
 
 export function createSidePanelIntentSource(
   storage: SessionStorageArea,

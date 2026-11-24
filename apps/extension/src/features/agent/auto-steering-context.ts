@@ -1,4 +1,4 @@
-import { escapePromptJson } from "@web-assist/agent-core";
+import { escapePromptJson } from "@duoflow/agent-core";
 
 export const AUTO_STEERING_RECENT_CHAR_BUDGET = 12_000;
 export const AUTO_STEERING_MESSAGE_CHAR_BUDGET = 16_000;

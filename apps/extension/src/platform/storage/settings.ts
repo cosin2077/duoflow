@@ -17,7 +17,7 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { z } from "zod";
 import {
   legacyMemoryRevision,

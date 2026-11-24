@@ -10,11 +10,11 @@ import {
   ReadingAidResultSchema,
   ResearchAnchorIdSchema,
   TextQuoteAnchorSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
 import { legacyColorOf, requireV3Color } from "./annotations";
 import type { ResearchCompletionInput } from "./completion";
@@ -24,7 +24,7 @@ import { ResearchAnchorService } from "./research-anchors";
 const PageUrlSchema = z.string().url();
 
 function legacyAnnotation(
-  record: import("@web-assist/contracts").PageAnnotationRecord,
+  record: import("@duoflow/contracts").PageAnnotationRecord,
 ): AnnotationRecord {
   if (record.target.kind !== "text") {
     throw domainError("UNSUPPORTED_PAGE", "Element annotation is not exposed by the legacy UI");
@@ -51,7 +51,7 @@ function legacyAnnotation(
 
 export function registerResearchRoutes<T extends RpcRouter>(
   router: T,
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   now: () => number = Date.now,
   complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
   memoryService?: MemoryService,

@@ -7,7 +7,7 @@ import {
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToolDispatcher } from "./dispatcher";
@@ -581,7 +581,7 @@ describe("ToolDispatcher grants", () => {
     const remove = storage.remove.bind(storage);
     let failRemoval = true;
     storage.remove = async (key) => {
-      if (failRemoval && key.startsWith("web-assist.grant.")) {
+      if (failRemoval && key.startsWith("duoflow.grant.")) {
         failRemoval = false;
         throw new Error("session storage is unavailable");
       }
@@ -637,7 +637,7 @@ describe("ToolDispatcher grants", () => {
       releaseReads = resolve;
     });
     storage.get = async (key) => {
-      if (key.startsWith("web-assist.grant.")) {
+      if (key.startsWith("duoflow.grant.")) {
         grantReads += 1;
         if (grantReads === 2) releaseReads?.();
         await bothVerified;

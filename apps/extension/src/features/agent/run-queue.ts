@@ -8,9 +8,9 @@ import {
   QueuedInstructionSchema,
   type RunId,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import { QueueClaimRecordSchema, type WebAssistDatabase } from "../../platform/storage/database";
+import { QueueClaimRecordSchema, type DuoFlowDatabase } from "../../platform/storage/database";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "./research-mode";
 
 export interface QueueClaim {
@@ -20,7 +20,7 @@ export interface QueueClaim {
 
 export class RunQueueRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

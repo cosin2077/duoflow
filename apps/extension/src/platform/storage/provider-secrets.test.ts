@@ -1,4 +1,4 @@
-import { ProviderProfileSchema, ProviderSettingsSchema } from "@web-assist/contracts";
+import { ProviderProfileSchema, ProviderSettingsSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { preserveLocalProviderSecrets, withoutProviderSecrets } from "./provider-secrets";

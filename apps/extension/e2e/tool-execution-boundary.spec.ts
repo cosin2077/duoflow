@@ -1,11 +1,11 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 test.beforeEach(async ({ extension }) => {
-  const path = process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? "";
+  const path = process.env.DUOFLOW_E2E_EXTENSION_PATH ?? "";
   const backend = path.endsWith("chrome-mv3-dev")
     ? "playwright-live-wxt-dev"
     : "playwright-production-mv3";

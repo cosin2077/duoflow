@@ -1,4 +1,4 @@
-import type { AgentRun, RunEvent, RunEventType, RunStatus } from "@web-assist/contracts";
+import type { AgentRun, RunEvent, RunEventType, RunStatus } from "@duoflow/contracts";
 import {
   AgentRunSchema,
   AgentTaskErrorSchema,
@@ -6,7 +6,7 @@ import {
   PageTargetSchema,
   RunEventSchema,
   ToolCallIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { setConversationActivity } from "./agent/conversation-activity";
 

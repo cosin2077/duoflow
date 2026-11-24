@@ -1,4 +1,4 @@
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { PublicSettingsPatchSchema, PublicSettingsSnapshotSchema } from "./public";
@@ -56,7 +56,7 @@ function route() {
     getDocument: () => ({
       tabId: 7,
       frameId: 0,
-      documentId: "web-assist-document-1",
+      documentId: "duoflow-document-1",
       chromeDocumentId: "chrome-document-1",
       url: "https://docs.example.test/reader",
     }),

@@ -143,7 +143,7 @@ test("分页参数越界或越权时被拒绝", async (t) => {
 test("目录别名不能在保护目录内创建新文件或子目录", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-files-alias-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const protectedDir = path.join(root, "web-assist-data");
+  const protectedDir = path.join(root, "duoflow-data");
   await mkdir(protectedDir);
   await symlink(protectedDir, path.join(root, "alias"));
   const workspace = new FileWorkspace(root, [], [protectedDir]);

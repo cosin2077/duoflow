@@ -4,7 +4,7 @@ import {
   RunModeSchema,
   ShortcutSettingsSchema,
   StarterTemplatesSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { OptionsFocus } from "../../platform/messaging/background-handler";

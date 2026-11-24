@@ -29,7 +29,7 @@ if (${JSON.stringify(mode)} === "failed") {
 if (${JSON.stringify(mode)} === "hung") {
   setInterval(() => {}, 1000);
 } else {
-  const control = args[args.indexOf("/run/web-assist-control") - 1];
+  const control = args[args.indexOf("/run/duoflow-control") - 1];
   const socket = net.createConnection(control + "/ready.sock");
   let reply = "";
   socket.on("connect", () => socket.end("ready\\n"));
@@ -92,7 +92,7 @@ test("命令自身输出 bwrap 错误并退出 1，仍是命令结果", async (t
   }
   const args = (await f.calls())[0] ?? [];
   assert.ok(args.includes("--unshare-pid"));
-  assert.ok(args.includes("/run/web-assist-control"));
+  assert.ok(args.includes("/run/duoflow-control"));
   for (const protectedPath of [
     "/proc/sys",
     "/proc/sysrq-trigger",
@@ -138,11 +138,11 @@ test("启用 VPS 时沙箱失败使 readiness 返回 503，liveness 仍可用", 
   );
   const app = await buildApp({ config, logger: false, vpsSandboxCommand: f.launcher });
   t.after(() => app.close());
-  const first = await app.inject({ url: "/web-assist/api/health/ready" });
+  const first = await app.inject({ url: "/duoflow/api/health/ready" });
   assert.equal(first.statusCode, 503);
   assert.equal(first.json().code, "VPS_SANDBOX_INIT_FAILED");
-  assert.equal((await app.inject({ url: "/web-assist/api/health/ready" })).statusCode, 503);
-  assert.equal((await app.inject({ url: "/web-assist/api/health/live" })).statusCode, 200);
+  assert.equal((await app.inject({ url: "/duoflow/api/health/ready" })).statusCode, 503);
+  assert.equal((await app.inject({ url: "/duoflow/api/health/live" })).statusCode, 200);
   assert.equal((await f.calls()).length, 1);
 });
 
@@ -152,6 +152,6 @@ test("未启用 VPS 时不执行沙箱预检", async (t) => {
   const config = loadConfig([], { WA_ROOT: f.root }, { projectDir: f.root });
   const app = await buildApp({ config, logger: false, vpsSandboxCommand: f.launcher });
   t.after(() => app.close());
-  assert.equal((await app.inject({ url: "/web-assist/api/health/ready" })).statusCode, 200);
+  assert.equal((await app.inject({ url: "/duoflow/api/health/ready" })).statusCode, 200);
   assert.equal((await f.calls()).length, 0);
 });

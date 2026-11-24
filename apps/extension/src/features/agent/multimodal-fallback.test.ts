@@ -6,14 +6,14 @@ import {
   createId,
   MessageIdSchema,
   ProviderProfileSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ModelCapabilityRepository } from "./model-capabilities";
 import { MultimodalFallback } from "./multimodal-fallback";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -64,7 +64,7 @@ function fixture(
     ) => Promise<{ mimeType: string; blob: Blob; kind?: string }>;
   } = {},
 ) {
-  const database = new WebAssistDatabase(`multimodal-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`multimodal-${crypto.randomUUID()}`);
   databases.push(database);
   const capabilities = new ModelCapabilityRepository(database);
   const describeImage = vi.fn(
@@ -142,7 +142,7 @@ describe("MultimodalFallback", () => {
   });
 
   it("keeps text attachments when unsupported images are replaced by descriptions", async () => {
-    const database = new WebAssistDatabase(`mixed-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`mixed-${crypto.randomUUID()}`);
     databases.push(database);
     const capabilities = new ModelCapabilityRepository(database);
     await capabilities.setVisionSupportFor(profile, "unsupported");

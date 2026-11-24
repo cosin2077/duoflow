@@ -1,4 +1,4 @@
-import { createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { createId, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { RpcRouter } from "../../platform/messaging/router";
 import type { ServerClient } from "./client";
@@ -23,7 +23,7 @@ describe("Server routes", () => {
         tools: [
           {
             type: "function" as const,
-            xWebAssist: {
+            xDuoFlow: {
               risk: "READ" as const,
               outputTrust: "trusted-status" as const,
               timeoutMs: 8_000,

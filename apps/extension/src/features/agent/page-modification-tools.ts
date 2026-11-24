@@ -4,7 +4,7 @@ import {
   type PageTarget,
   type ToolDefinition,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { type UiNodeSpec, UiNodeSpecSchema } from "../page-control/types";

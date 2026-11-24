@@ -1,5 +1,5 @@
-import type { ModelProvider, ModelRequest } from "@web-assist/agent-core";
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import type { ModelProvider, ModelRequest } from "@duoflow/agent-core";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createMemorySummarizer } from "./memory-summarizer";

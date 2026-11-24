@@ -1,4 +1,4 @@
-import { stringifyPromptEnvelope } from "@web-assist/agent-core";
+import { stringifyPromptEnvelope } from "@duoflow/agent-core";
 import {
   ConversationIdSchema,
   ConversationSchema,
@@ -6,9 +6,9 @@ import {
   SharedStoreDirectoryBaselineSchema,
   type ToolCall,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext } from "../tools/registry";
 import {
   assertGlobalMutationNotAborted,
@@ -165,9 +165,9 @@ const StoreSchema = z
   })
   .strict();
 
-export const SHARED_STORE_DATABASE_KEY = "web-assist:shared-store";
-const SHARED_STORE_MIGRATION_KEY = "web-assist:shared-store:migration-v1";
-const LEGACY_GLOBAL_JSON_KEY = "web-assist:global-json:v1";
+export const SHARED_STORE_DATABASE_KEY = "duoflow:shared-store";
+const SHARED_STORE_MIGRATION_KEY = "duoflow:shared-store:migration-v1";
+const LEGACY_GLOBAL_JSON_KEY = "duoflow:global-json:v1";
 const LEGACY_MEMO_KEY_PREFIX = "memo:";
 const MAX_ITEM_BYTES = 512 * 1024;
 const MAX_STORE_BYTES = 3 * 1024 * 1024;
@@ -516,7 +516,7 @@ export class SharedStoreService {
   private cachedStore: { updatedAt: number; store: SharedStore } | undefined;
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

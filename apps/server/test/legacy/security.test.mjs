@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 
 const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
-const BASE = "/web-assist/api";
+const BASE = "/duoflow/api";
 const { fetchHttpOnce, isPublicIp } = await import("../../dist/fetch/fetch-gateway.js");
 const { storagePaths } = await import("../../dist/storage/tenant-storage.js");
 
@@ -310,7 +310,7 @@ test("单用户文件工具不能读写 Server 内部数据目录", async (t) =>
 
   const write = await post(
     `${url}/fs/write`,
-    { path: "web-assist-data/remote-control/tasks/forged.json", content: "{}" },
+    { path: "duoflow-data/remote-control/tasks/forged.json", content: "{}" },
     headers,
   );
   assert.equal(write.status, 403);
@@ -318,7 +318,7 @@ test("单用户文件工具不能读写 Server 内部数据目录", async (t) =>
 
   const read = await post(
     `${url}/fs/read`,
-    { path: "web-assist-data/config/web-assist.json" },
+    { path: "duoflow-data/config/web-assist.json" },
     headers,
   );
   assert.equal(read.status, 403);

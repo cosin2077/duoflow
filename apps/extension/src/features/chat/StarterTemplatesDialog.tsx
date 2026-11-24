@@ -2,7 +2,7 @@ import {
   DEFAULT_STARTER_TEMPLATES,
   type StarterTemplate,
   StarterTemplatesSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { ArrowLeft, GripVertical, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";

@@ -1,12 +1,12 @@
 /**
  * Headless end-to-end check of the extension's Server integration against a
- * running web-assist-server, using the extension's own ServerClient and
+ * running duoflow-server, using the extension's own ServerClient and
  * RemoteControlClient (real fetch, real HTTP):
  *   probe/health/tools -> fs write/read -> fetch -> remote task create ->
  *   pull/claim/accept (registration + long poll) -> execute -> events -> completed.
  * Usage: WA_SERVER_URL=http://127.0.0.1:8787/web-assist WA_SERVER_TOKEN=... tsx scripts/server-e2e.mts
  */
-import type { RemoteEndpoint, RemoteTask } from "@web-assist/contracts";
+import type { RemoteEndpoint, RemoteTask } from "@duoflow/contracts";
 import { RemoteControlClient } from "../src/features/remote-control/client";
 import { ServerClient } from "../src/features/server/client";
 

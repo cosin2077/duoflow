@@ -1,4 +1,4 @@
-import { isNormalModelCompletion, type ModelProvider } from "@web-assist/agent-core";
+import { isNormalModelCompletion, type ModelProvider } from "@duoflow/agent-core";
 import {
   CanonicalMessageSchema,
   ConversationIdSchema,
@@ -6,7 +6,7 @@ import {
   domainError,
   type ProviderProfile,
   ProviderProfileSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type { ProviderConnectionResult } from "./contracts";
 

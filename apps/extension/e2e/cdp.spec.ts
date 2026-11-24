@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -73,7 +73,7 @@ test("captures full-page screenshots and recovers after a debugger detach", asyn
   await extension.page.evaluate(() => {
     const sentinel = document.createElement("div");
     sentinel.id = "screenshot-owned-ui-sentinel";
-    sentinel.setAttribute("data-web-assist-root", "");
+    sentinel.setAttribute("data-duoflow-root", "");
     sentinel.style.cssText =
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:rgb(255,0,255)";
     document.body.append(sentinel);

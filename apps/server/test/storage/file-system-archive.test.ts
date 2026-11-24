@@ -219,7 +219,7 @@ async function persistFileSystemExport(
   });
   const data = await putPart(repository, emptySite);
   const manifest: ArchiveManifest = {
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id,
     createdAt,

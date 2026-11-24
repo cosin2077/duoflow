@@ -1,9 +1,9 @@
-import { ArtifactIdSchema, createId, domainError } from "@web-assist/contracts";
+import { ArtifactIdSchema, createId, domainError } from "@duoflow/contracts";
 
 import {
   type StoredArtifact,
   StoredArtifactSchema,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { ArtifactRepository } from "../../platform/storage/repositories";
 import { readBlobBytes } from "./blob-bytes";
@@ -25,7 +25,7 @@ export class ArtifactService {
   private readonly repository: ArtifactRepository;
 
   constructor(
-    database: WebAssistDatabase,
+    database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {
     this.repository = new ArtifactRepository(database);

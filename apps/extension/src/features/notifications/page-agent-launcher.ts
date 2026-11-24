@@ -1,5 +1,5 @@
-import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
-import type { AgentRun } from "@web-assist/contracts";
+import { conversationActivityLabels, deriveRunConversationActivity } from "@duoflow/agent-core";
+import type { AgentRun } from "@duoflow/contracts";
 import { needsUserInput, type TabSession } from "./tab-status";
 
 const activeStatuses = new Set<AgentRun["status"]>([

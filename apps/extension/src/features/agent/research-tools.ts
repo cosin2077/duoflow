@@ -7,7 +7,7 @@ import {
   type PageAnnotationTarget,
   type PageTarget,
   TextQuoteAnchorSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
 import { z } from "zod";
 import { collectAllAnnotationPages } from "../../content/annotation-pagination";

@@ -78,7 +78,7 @@ describe("ui root helpers", () => {
     expect(first).toBe(second);
     expect(first.parentElement).toBe(uiRoot);
     expect(first).toHaveClass("wa-overlay-root");
-    expect(uiRoot.querySelectorAll("[data-web-assist-overlay-root]")).toHaveLength(1);
+    expect(uiRoot.querySelectorAll("[data-duoflow-overlay-root]")).toHaveLength(1);
   });
 
   it("restores document scrolling only after the last lock is released", () => {

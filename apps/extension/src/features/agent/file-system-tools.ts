@@ -1,10 +1,10 @@
-import { estimateTextTokens } from "@web-assist/agent-core";
+import { estimateTextTokens } from "@duoflow/agent-core";
 import {
   domainError,
   type ToolCall,
   type ToolCapability,
   ToolCapabilitySchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import type {
   ToolExecutionContext,

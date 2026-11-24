@@ -1,4 +1,4 @@
-import type { AgentRun, RunEventType } from "@web-assist/contracts";
+import type { AgentRun, RunEventType } from "@duoflow/contracts";
 
 export interface PendingRunUpdate {
   run: AgentRun;

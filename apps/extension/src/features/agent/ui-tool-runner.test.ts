@@ -4,7 +4,7 @@ import {
   type ToolCall,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { UiToolRunner } from "./ui-tool-runner";

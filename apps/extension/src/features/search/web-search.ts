@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 import { AnySearchProvider } from "./anysearch";
 import type { SearchProvider, SearchQuery, SearchResult } from "./provider";

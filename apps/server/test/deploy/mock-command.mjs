@@ -37,7 +37,7 @@ if (command === "scp") {
 } else if (command === "pnpm" || (command === "corepack" && args[0] === "pnpm")) {
   const pnpmArgs = command === "corepack" ? args.slice(1) : args;
   if (pnpmArgs.at(-1) === "build") {
-    const directory = pnpmArgs.includes("@web-assist/server")
+    const directory = pnpmArgs.includes("@duoflow/server")
       ? path.join(repo, process.env.DEPLOY_TEST_SERVER_SUBDIR ?? "apps/server", "dist/config")
       : path.join(repo, "dist/config");
     fs.mkdirSync(directory, { recursive: true });

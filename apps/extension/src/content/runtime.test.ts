@@ -1,4 +1,4 @@
-import { createId, RequestIdSchema, RpcResponseSchema } from "@web-assist/contracts";
+import { createId, RequestIdSchema, RpcResponseSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentIdentity } from "./document-identity";
@@ -141,9 +141,9 @@ describe("content runtime messaging", () => {
   it("forwards enhanced-control permission revocation to the page runtime", () => {
     const revoke = vi.fn();
     const handler = createContentPermissionMessageHandler(revoke);
-    handler({ type: "web-assist.permission.revoked", permission: "enhancedControl" });
+    handler({ type: "duoflow.permission.revoked", permission: "enhancedControl" });
     expect(revoke).toHaveBeenCalledWith("enhancedControl");
-    handler({ type: "web-assist.settings.changed" });
+    handler({ type: "duoflow.settings.changed" });
     expect(revoke).toHaveBeenCalledOnce();
   });
 
@@ -159,13 +159,13 @@ describe("content runtime messaging", () => {
       dispatch,
     );
     handler({
-      type: "web-assist.lifecycle.spa-navigation",
+      type: "duoflow.lifecycle.spa-navigation",
       documentId: "stale-document",
       url: "https://example.test/old",
     });
     expect(dispatch).not.toHaveBeenCalled();
     handler({
-      type: "web-assist.lifecycle.spa-navigation",
+      type: "duoflow.lifecycle.spa-navigation",
       documentId: "content-document",
       url: "https://example.test/new",
       navigationId: 4,

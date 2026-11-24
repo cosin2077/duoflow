@@ -1,4 +1,4 @@
-import type { AgentSessionSnapshot } from "@web-assist/contracts";
+import type { AgentSessionSnapshot } from "@duoflow/contracts";
 import { currentTaskCycleId } from "../agent/task-usage";
 import type { ChatShellProps } from "./ChatShell";
 

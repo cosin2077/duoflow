@@ -37,7 +37,7 @@ async function bundle() {
     chunks,
   );
   const manifest = ArchiveManifestSchema.parse({
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id: `snapshot_${"a".repeat(32)}`,
     createdAt: 1,
@@ -374,7 +374,7 @@ describe("archive transfer", () => {
         "uploaded",
       );
       expect(request).toHaveBeenCalledWith(
-        "web-assist:archive-upload:drive:client",
+        "duoflow:archive-upload:drive:client",
         expect.any(Function),
       );
     } finally {

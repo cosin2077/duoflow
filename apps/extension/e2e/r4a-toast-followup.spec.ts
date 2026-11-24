@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
@@ -30,7 +30,7 @@ async function sendShellNotifications(
       if (tab?.id === undefined) throw new Error("E2E tab is missing");
       for (let index = 0; index < options.count; index += 1) {
         await chrome.tabs.sendMessage(tab.id, {
-          type: "web-assist.shell.notify",
+          type: "duoflow.shell.notify",
           kind: options.kind,
           message: `${options.prefix}${index}`,
         });

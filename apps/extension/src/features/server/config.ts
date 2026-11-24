@@ -7,7 +7,7 @@ import {
   ProviderSiteOverrideSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import {
   preserveLocalProviderSecrets,
@@ -66,7 +66,7 @@ interface ServerSiteData {
 }
 
 export interface ServerConfigPayload {
-  app: "web-assist";
+  app: "duoflow";
   version: 3;
   ts: number;
   chatSettings: Record<string, unknown>;
@@ -178,7 +178,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     }),
   );
   return {
-    app: "web-assist",
+    app: "duoflow",
     version: 3,
     ts: Date.now(),
     chatSettings: {
@@ -347,7 +347,7 @@ export function applyServerConfigPayloadReport(
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("Server 配置备份格式无效");
   const payload = raw as { chatSettings?: unknown; siteData?: unknown; app?: unknown };
-  if (payload.app !== undefined && payload.app !== "web-assist")
+  if (payload.app !== undefined && payload.app !== "duoflow")
     throw new Error("Server 配置来源无效");
   if (
     !payload.chatSettings ||

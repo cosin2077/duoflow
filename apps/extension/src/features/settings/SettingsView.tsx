@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   AgentBehaviorSettingsSchema,
   DEFAULT_STARTER_TEMPLATES,
@@ -8,8 +8,8 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
   type UiLocalePreference,
-} from "@web-assist/contracts";
-import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@web-assist/i18n";
+} from "@duoflow/contracts";
+import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@duoflow/i18n";
 import { Cpu, Plug, Settings2, Shield, Terminal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -18,7 +18,7 @@ import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import {
   dismissToast,
   type PageToast,
@@ -1222,7 +1222,7 @@ export function SettingsView({
       >
         {!referenceLayout && (
           <header className="wa-section-heading">
-            <WebAssistIcon name="cube" aria-hidden="true" />
+            <DuoFlowIcon name="cube" aria-hidden="true" />
             <h2 id="provider-title">模型与 API</h2>
             <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
               {profile ? "已配置" : "未配置"}
@@ -1384,7 +1384,7 @@ export function SettingsView({
         title="定时任务"
         heading={
           <header className="wa-section-heading">
-            <WebAssistIcon name="clock" aria-hidden="true" />
+            <DuoFlowIcon name="clock" aria-hidden="true" />
             <h2 id="runtime-title">定时任务</h2>
             <span className="wa-status-pill">{runtimeTaskSummaryLabel(runtimeTaskSummary)}</span>
           </header>
@@ -1395,7 +1395,7 @@ export function SettingsView({
         ) : null}
         <RuntimeTasksView source={runtimeTaskSource} onSummaryChange={setRuntimeTaskSummary} />
         <div className="wa-info-band wa-runtime-help">
-          <WebAssistIcon name="messageSquare" aria-hidden="true" />
+          <DuoFlowIcon name="messageSquare" aria-hidden="true" />
           <span>
             {surface === "sidepanel" ? (
               "任务随网页运行，浏览器重开后按策略补偿。"
@@ -1464,7 +1464,7 @@ export function SettingsView({
         heading={
           <>
             <header className="wa-section-heading">
-              <WebAssistIcon name="server" aria-hidden="true" />
+              <DuoFlowIcon name="server" aria-hidden="true" />
               <h2 id="services-title">服务与备份</h2>
             </header>
             {desktopOptionsLayout ? (
@@ -2012,7 +2012,7 @@ export function SettingsView({
                       data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
                     >
                       <span className="wa-extension-master-mark" aria-hidden="true">
-                        <WebAssistIcon name="sparkles" />
+                        <DuoFlowIcon name="sparkles" />
                       </span>
                       <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
                         <strong>

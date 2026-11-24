@@ -1,13 +1,13 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   CustomToolSchema,
   type ExtensionSettings,
   ExtensionSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { AgentMemoriesPanel } from "./AgentMemoriesPanel";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
@@ -323,7 +323,7 @@ export function ExtensionsView({
       }
       heading={
         <header className="wa-section-heading">
-          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <DuoFlowIcon name="puzzle" aria-hidden="true" />
           <h2 id="extensions-title">自定义扩展</h2>
         </header>
       }
@@ -566,7 +566,7 @@ export function ExtensionsView({
           <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
           {!sidepanel ? (
             <div className="wa-info-band" role="note">
-              <WebAssistIcon name="messageSquare" aria-hidden="true" />
+              <DuoFlowIcon name="messageSquare" aria-hidden="true" />
               <span>
                 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
                 根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。

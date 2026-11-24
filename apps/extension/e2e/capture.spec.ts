@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -112,7 +112,7 @@ test("captures a nonblank visible page and attaches the selected region to the A
   await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   const attachments = extension.page.getByRole("list", { name: "待发送附件" });
   await expect(attachments).toBeVisible();
-  await expect(attachments).toContainText("web-assist-shot-");
+  await expect(attachments).toContainText("duoflow-shot-");
 });
 
 test("routes an Agent screenshot to the open Inline conversation", async ({ extension }) => {
@@ -134,6 +134,6 @@ test("routes an Agent screenshot to the open Inline conversation", async ({ exte
   await check();
 
   await expect(capture).toHaveCount(0);
-  await expect(inline.getByRole("list", { name: "待发送附件" })).toContainText("web-assist-shot-");
+  await expect(inline.getByRole("list", { name: "待发送附件" })).toContainText("duoflow-shot-");
   await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toHaveCount(0);
 });

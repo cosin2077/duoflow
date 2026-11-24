@@ -9,7 +9,7 @@ import { assertExtensionBuild } from "../e2e/fixtures/extension-build";
 const roots: string[] = [];
 
 async function buildFixture(manifest?: unknown): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "web-assist-build-check-"));
+  const root = await mkdtemp(join(tmpdir(), "duoflow-build-check-"));
   roots.push(root);
   if (manifest !== undefined) {
     await mkdir(root, { recursive: true });
@@ -44,6 +44,6 @@ describe("assertExtensionBuild", () => {
 
     await expect(
       assertExtensionBuild({ extensionPath, expectedVersion: "0.30.4" }),
-    ).rejects.toThrow("pnpm --filter @web-assist/extension build");
+    ).rejects.toThrow("pnpm --filter @duoflow/extension build");
   });
 });

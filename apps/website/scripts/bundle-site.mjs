@@ -10,14 +10,14 @@ const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 await stat(join(root, "dist", "index.html"));
 await stat(join(root, "dist", "og-image.png"));
 const output = join(root, "release");
-const stage = await mkdtemp(join(tmpdir(), "web-assist-website-bundle-"));
+const stage = await mkdtemp(join(tmpdir(), "duoflow-website-bundle-"));
 try {
   await cp(join(root, "dist"), join(stage, "dist"), { recursive: true });
   await mkdir(join(stage, "scripts"));
   await copyFile(join(root, "scripts", "serve.mjs"), join(stage, "scripts", "serve.mjs"));
   await copyFile(join(root, "package.json"), join(stage, "package.json"));
   await mkdir(output, { recursive: true });
-  const filename = `web-assist-website-${pkg.version}.tar.gz`;
+  const filename = `duoflow-website-${pkg.version}.tar.gz`;
   execFileSync("tar", ["-czf", join(output, filename), "-C", stage, "."], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });

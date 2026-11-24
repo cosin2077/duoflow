@@ -2,16 +2,16 @@ import {
   NativeBackupLoadParamsSchema,
   NativeBackupSaveParamsSchema,
   type NativeMethod,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
 import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
 import { base64ToBytes, bytesToBase64 } from "../backup/types";
 
-const BACKUP_NAME = "web-assist-state.webassist";
+const BACKUP_NAME = "web-assist-state.duoflow";
 const PassphraseSchema = z.string().min(8).max(1_024);
 const BackupSaveResultSchema = z.object({ bytes: z.number().int().nonnegative() }).strict();
 const BackupLoadResultSchema = z
@@ -56,7 +56,7 @@ export class CompanionBackupService {
 }
 
 export function createChromeCompanionBackupService(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: SettingsStore,
   client: Pick<CompanionBackupDependencies, "call">,
 ): CompanionBackupService {

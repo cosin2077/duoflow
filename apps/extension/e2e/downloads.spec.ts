@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures/extension";
 
 async function readRecoveryState({ id, extensionId }: { id: string; extensionId: string }) {
   const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-    const request = indexedDB.open("web-assist");
+    const request = indexedDB.open("duoflow");
     request.onsuccess = () => resolveDatabase(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -49,7 +49,7 @@ test("recovers an offscreen Blob download after the service worker restarts", as
   await options.evaluate(
     async ({ downloadId, filename, content }) => {
       const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-        const request = indexedDB.open("web-assist");
+        const request = indexedDB.open("duoflow");
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => reject(request.error);
       });

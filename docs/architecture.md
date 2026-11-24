@@ -85,7 +85,7 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 ## 可选服务
 
-- **Server**：API 根默认 `/web-assist/api`；health/tools、fetch/fs、Archive v5、Remote Control、Edge TTS、配置启用的 OAuth/VPS。旧 config/state/conversations 及 Agent Home storage 端点不在当前服务中。
+- **Server**：API 根默认 `/duoflow/api`；health/tools、fetch/fs、Archive v5、Remote Control、Edge TTS、配置启用的 OAuth/VPS。旧 config/state/conversations 及 Agent Home storage 端点不在当前服务中。
 - **Remote Control**：优先通过单一 Per-Client WebSocket 复用通道（`/remote-control/ws`，经 30s 一次性 `ws-ticket` 鉴权）进行全量 `client.hello` 与增量 `endpoint.upsert/remove` 同步、实时任务派发/取消、`task.delta` 与终态 `result` 回传、以及 `conversations.list`/`conversations.get` 双向 RPC；同时保留原有 `endpoint/document sequence`、`claim/accept`、`navigate/resume`、`handoff`、`event/cancel` 状态机、异常断线 90s TTL 恢复、持久 Outbox 与 HTTP `/pull` 自动降级；外部调用方可通过 `/tasks/:taskId/stream`（SSE）实时订阅状态。详见 [Remote Control WS 架构](remote-control-ws-architecture.md)。
 - **Drive Apps**：授权、连接 epoch、资源范围、mutation journal、只读核验；与旧 `drive.file` 加密备份分开。
 - **Companion**：Zod Native 协议、命名文件根、公网 HTTP、macOS 系统 TTS、加密备份、非 shell 动态工具。浏览器内任务不依赖它启动。

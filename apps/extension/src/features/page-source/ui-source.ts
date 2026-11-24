@@ -8,7 +8,7 @@ import {
   PageSourceResourceSchema,
   type PageSourceSearchHit,
   PageSourceSearchHitSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { chromeArtifactSource } from "../artifacts/source";
 import { downloadBlob } from "./download";

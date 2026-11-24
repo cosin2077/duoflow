@@ -1,4 +1,4 @@
-import { conversationActivityLabels, deriveConversationActivity } from "@web-assist/agent-core";
+import { conversationActivityLabels, deriveConversationActivity } from "@duoflow/agent-core";
 import type {
   AgentRun,
   AgentTaskError,
@@ -6,7 +6,7 @@ import type {
   ConversationActivityState,
   RunStatus,
   RuntimeTask,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   Activity,
   ArrowLeft,
@@ -34,7 +34,7 @@ import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
-import { WebAssistIcon } from "./WebAssistIcon";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 import "./sidepanel-menus.css";
 
 export interface ConversationListItem {
@@ -578,7 +578,7 @@ export const ConversationMenu = memo(function ConversationMenu({
         onClick={() => setOpen((current) => !current)}
       >
         {sidepanel ? (
-          <WebAssistIcon name="menu" aria-hidden="true" />
+          <DuoFlowIcon name="menu" aria-hidden="true" />
         ) : (
           <Clock3 aria-hidden="true" size={16} />
         )}

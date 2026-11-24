@@ -1,4 +1,4 @@
-import { RunIdSchema } from "@web-assist/contracts";
+import { RunIdSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { PreparedRemoteTargetStore } from "./prepared-targets";

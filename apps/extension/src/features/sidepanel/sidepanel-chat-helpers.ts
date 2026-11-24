@@ -1,12 +1,12 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type AgentEnvironmentContext,
   type AgentSessionSnapshot,
   type ConversationId,
   ConversationIdSchema,
   createId,
-} from "@web-assist/contracts";
-import type { TranslateFn } from "@web-assist/i18n";
+} from "@duoflow/contracts";
+import type { TranslateFn } from "@duoflow/i18n";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import type { ComposerContextReference } from "../chat/Composer";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";

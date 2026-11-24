@@ -110,7 +110,7 @@ export function deepEventTarget(event: Event): Element | null {
 function isWebAssistOwned(element: Element): boolean {
   if (
     element.closest(
-      '[data-web-assist-root], [data-wa-owned="web-assist"], [data-web-assist-owned="web-assist"]',
+      '[data-duoflow-root], [data-wa-owned="duoflow"], [data-duoflow-owned="duoflow"]',
     )
   ) {
     return true;
@@ -276,8 +276,8 @@ function flashElementHighlight(doc: Document, element: Element): void {
     const rect = element.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const host = doc.createElement("div");
-    host.dataset.waOwned = "web-assist";
-    host.dataset.webAssistOwned = "web-assist";
+    host.dataset.waOwned = "duoflow";
+    host.dataset.webAssistOwned = "duoflow";
     host.style.cssText =
       [
         "position:fixed",

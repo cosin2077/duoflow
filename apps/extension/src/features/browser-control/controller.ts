@@ -6,7 +6,7 @@ import {
   BrowserTabUpdateSchema,
   type BrowserTargetClass,
   domainError,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 interface BrowserTabLike {
   id?: number;

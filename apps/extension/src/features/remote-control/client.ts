@@ -6,7 +6,7 @@ import {
   type RemoteTask,
   RemoteTaskSchema,
   type ServerSettings,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { type ServerFetcher, serverRequestHeaders } from "../server/client";
 import { serverApiUrl } from "../server/types";
@@ -32,8 +32,8 @@ function isDeterministicPrepareFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
   return DETERMINISTIC_PREPARE_FAILURES.some((pattern) => pattern.test(message));
 }
-const CLIENT_ID_STORAGE_KEY = "web-assist.remote-control.client-id";
-const DOCUMENT_SEQUENCE_STORAGE_KEY = "web-assist.remote-control.document-sequences";
+const CLIENT_ID_STORAGE_KEY = "duoflow.remote-control.client-id";
+const DOCUMENT_SEQUENCE_STORAGE_KEY = "duoflow.remote-control.document-sequences";
 let documentSequenceQueue: Promise<unknown> = Promise.resolve();
 
 export interface RemoteClientIdStorage {

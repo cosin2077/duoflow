@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
-const BASE = "/web-assist/api";
+const BASE = "/duoflow/api";
 
 async function freePort() {
   return new Promise((resolve, reject) => {

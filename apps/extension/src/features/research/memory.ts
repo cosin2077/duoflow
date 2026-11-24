@@ -4,10 +4,10 @@ import {
   type MemoryEntry,
   MemoryEntrySchema,
   type NewMemoryInput,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import Dexie from "dexie";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 
 export const MEMORY_SCOPE_MAX_CHARS = 4_000;
 export const MEMORY_SUMMARY_INPUT_MAX_CHARS = 4_000;
@@ -152,7 +152,7 @@ export class MemoryService {
   private writeQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
     private readonly summarize?: MemorySummarizer,
   ) {}

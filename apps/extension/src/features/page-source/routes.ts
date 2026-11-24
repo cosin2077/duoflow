@@ -3,7 +3,7 @@ import {
   domainError,
   PageSourceReadRequestSchema,
   PageSourceSearchQuerySchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";

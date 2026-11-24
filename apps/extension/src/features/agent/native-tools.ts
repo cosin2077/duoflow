@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { domainError, type ToolCapability } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { domainError, type ToolCapability } from "@duoflow/contracts";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -264,7 +264,7 @@ export function registerNativeBrowserTools(
         if (title.length > 128 || text.length > 2000) {
           return { observation: JSON.stringify({ ok: false, error: "通知内容过长" }) };
         }
-        const notificationId = `web-assist.tool:${call.runId}:${call.id}`;
+        const notificationId = `duoflow.tool:${call.runId}:${call.id}`;
         try {
           const permission = await dependencies.notifications.getPermissionLevel?.();
           signal?.throwIfAborted();

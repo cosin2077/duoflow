@@ -102,7 +102,7 @@ const cases: Array<{ label: string; values(): unknown[] }> = [
   { label: "empty string", values: () => [""] },
   {
     label: "empty first argument before diagnostic-like page text",
-    values: () => ["", "[web-assist] page text"],
+    values: () => ["", "[duoflow] page text"],
   },
   { label: "plain string", values: () => ["plain page log"] },
   { label: "unicode", values: () => ["汉字🙂\n下一行"] },
@@ -198,13 +198,13 @@ describe.skipIf(!source)("complete pinned console capture region", () => {
     });
   }
   it.each([
-    "[web-assist]",
-    "[web-assist] internal",
-    "%c[web-assist] internal",
+    "[duoflow]",
+    "[duoflow] internal",
+    "%c[duoflow] internal",
     "  %c[WEB-ASSIST] internal\n",
     "[web-assistant] page",
-    "prefix [web-assist] page",
-    "[web-assist]page",
+    "prefix [duoflow] page",
+    "[duoflow]page",
     "[web-aſſist] page",
     "[web-aſsiſt] page",
   ])("filters only the original diagnostic prefix: %s", (text) => {

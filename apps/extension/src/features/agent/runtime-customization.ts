@@ -1,5 +1,5 @@
-import { stringifyPromptEnvelope } from "@web-assist/agent-core";
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { stringifyPromptEnvelope } from "@duoflow/agent-core";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type CustomTool,
   CustomToolSchema,
@@ -13,7 +13,7 @@ import {
   ToolDefinitionSchema,
   validateToolArguments,
   validateToolParameterSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { compareMemoryOrder } from "../research/memory";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
@@ -598,7 +598,7 @@ function privilegedCustomToolCode(
       else throw new TypeError(${JSON.stringify(`${PRODUCT_NAME} privileged fetch body must be text, URLSearchParams, ArrayBuffer, or TypedArray`)});
     }
     const reply = await chrome.runtime.sendMessage({
-      type: "web-assist.custom-tool.fetch",
+      type: "duoflow.custom-tool.fetch",
       token: ${JSON.stringify(token)},
       request: {
         url,
@@ -630,7 +630,7 @@ function privilegedCustomToolCode(
   const readBytes = async (target = {}) => {
     if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => key !== "fileRef" && key !== "path") || Boolean(target.fileRef) === Boolean(target.path)) throw new Error("特权原件读取需要当前会话fileRef或path二选一");
     const request = async (offset, release = false) => {
-      const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, ...target, offset, limit: 262144, release });
+      const reply = await chrome.runtime.sendMessage({ type: "duoflow.custom-tool.file", token: ${JSON.stringify(token)}, ...target, offset, limit: 262144, release });
       if (!reply?.ok) throw new Error(reply?.error?.message || "文件原件不可读"); return reply.value;
     };
     let offset = 0; let bytes; let file;
@@ -647,7 +647,7 @@ function privilegedCustomToolCode(
   const stat = async (target) => {
     if (typeof target === "string") target = { path: target };
     if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => !["fileRef","path"].includes(key)) || Boolean(target.fileRef) === Boolean(target.path)) throw new Error("stat需要fileRef或path二选一");
-    const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, ...target, action: "stat", offset: 0, limit: 1 });
+    const reply = await chrome.runtime.sendMessage({ type: "duoflow.custom-tool.file", token: ${JSON.stringify(token)}, ...target, action: "stat", offset: 0, limit: 1 });
     if (!reply?.ok) throw new Error(reply?.error?.message || "文件不可读"); return reply.value;
   };
   let result;
@@ -669,7 +669,7 @@ function privilegedCustomToolCode(
     };
   }
   await chrome.runtime.sendMessage({
-    type: "web-assist.custom-tool.result",
+    type: "duoflow.custom-tool.result",
     token: ${JSON.stringify(token)},
     result,
   });

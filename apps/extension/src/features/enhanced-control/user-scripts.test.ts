@@ -1,4 +1,4 @@
-import { createId, domainError, RunIdSchema, ToolCallSchema } from "@web-assist/contracts";
+import { createId, domainError, RunIdSchema, ToolCallSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolRegistry } from "../tools/registry";
 import { registerEnhancedControlTool } from "./tool";
@@ -402,7 +402,7 @@ describe("UserScriptExecutor", () => {
           ...context,
           target: {
             ...context.target,
-            documentId: "web-assist-document-7",
+            documentId: "duoflow-document-7",
             chromeDocumentId: "chrome-document-7",
           },
         },
@@ -433,7 +433,7 @@ describe("UserScriptExecutor", () => {
         ...context,
         target: {
           ...context.target,
-          documentId: "web-assist-document-7",
+          documentId: "duoflow-document-7",
           chromeDocumentId: "chrome-document-7",
         },
       },
@@ -478,7 +478,7 @@ describe("UserScriptExecutor", () => {
         ...context,
         target: {
           ...context.target,
-          documentId: "web-assist-document-7",
+          documentId: "duoflow-document-7",
           chromeDocumentId: "chrome-document-7",
         },
       },

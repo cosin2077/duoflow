@@ -1,6 +1,6 @@
-import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { type SettingsSnapshot, SettingsSnapshotSchema } from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { withoutProviderSecrets } from "../../platform/storage/provider-secrets";
 import {
   bytesToBase64,
@@ -48,7 +48,7 @@ function portableSettings(
 }
 
 export async function createPortableBackup(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: SettingsSnapshot,
   createdAt = Date.now(),
   options: { includeSiteApiKeys?: boolean } = {},
@@ -259,7 +259,7 @@ export async function exportEncryptedBackupWithKey(
     new TextEncoder().encode(JSON.stringify(payload)),
   );
   const envelope: EncryptedBackupEnvelope = {
-    format: "web-assist-backup",
+    format: "duoflow-backup",
     version: 1,
     crypto: {
       cipher: "AES-256-GCM",

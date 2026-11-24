@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { writeBuildInfo } from "./build-info.mjs";
 
 test("emits parseable build metadata with every documented field", async () => {
-  const temporaryRoot = await mkdtemp(join(tmpdir(), "web-assist-build-info-"));
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "duoflow-build-info-"));
   const output = join(temporaryRoot, "chrome-mv3");
   await mkdir(output, { recursive: true });
   await writeFile(join(output, "manifest.json"), JSON.stringify({ version: "0.87.7" }));
@@ -18,7 +18,7 @@ test("emits parseable build metadata with every documented field", async () => {
       repository: resolve(import.meta.dirname, "../../.."),
     });
     const buildInfo = JSON.parse(await readFile(join(output, "build-info.json"), "utf8"));
-    assert.equal(buildInfo.format, "web-assist-build");
+    assert.equal(buildInfo.format, "duoflow-build");
     assert.equal(buildInfo.version, "0.87.7");
     assert.match(buildInfo.buildId, /^[a-f0-9]{16}$/u);
     assert.match(buildInfo.bundleHash, /^[a-f0-9]{64}$/u);

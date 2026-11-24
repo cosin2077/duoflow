@@ -1,5 +1,5 @@
-import { domainError } from "@web-assist/contracts";
-import { WEB_ASSIST_VERSION } from "../../version";
+import { domainError } from "@duoflow/contracts";
+import { DUOFLOW_VERSION } from "../../version";
 
 import { HttpMcpConnector } from "./http-mcp";
 import {
@@ -282,7 +282,7 @@ export class AnySearchProvider implements SearchProvider {
     return new HttpMcpConnector({
       endpoint: ANYSEARCH_ENDPOINT,
       headers: {
-        "x-anysearch-client": `web-assist/${WEB_ASSIST_VERSION}`,
+        "x-anysearch-client": `web-assist/${DUOFLOW_VERSION}`,
         ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
       },
       fetch: this.fetchImplementation,

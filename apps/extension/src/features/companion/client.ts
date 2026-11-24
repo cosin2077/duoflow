@@ -9,7 +9,7 @@ import {
   NativeRequestSchema,
   NativeResponseSchema,
   nativeCapabilityForMethod,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { RpcClientError } from "../../platform/messaging/client";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 
@@ -37,7 +37,7 @@ interface PendingChunks {
   parts: Map<number, Uint8Array>;
 }
 
-const DEFAULT_HOST_NAME = "com.web_assist.companion";
+const DEFAULT_HOST_NAME = "com.duoflow.companion";
 
 export interface CompanionCallOptions {
   signal?: AbortSignal;

@@ -2,7 +2,7 @@
    surface to 13px/1.55, which made the panel read a size smaller than Page Chat even though both
    are desktop surfaces in the same window (see docs/design/ui-scale.md). Density now comes from
    spacing, not from shrinking body text. */
-.wa-root[data-web-assist-shadow-mount]:has(.wa-extension-shell),
+.wa-root[data-duoflow-shadow-mount]:has(.wa-extension-shell),
 .wa-root.wa-extension-shell {
   font: 400 var(--wa-font-md) / 1.6 var(--wa-font-body);
   color: var(--wa-ink);

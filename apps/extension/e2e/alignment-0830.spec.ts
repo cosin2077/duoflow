@@ -1,15 +1,15 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
-import { WEB_ASSIST_VERSION } from "../src/version";
+import { DUOFLOW_VERSION } from "../src/version";
 import { expect, test } from "./fixtures/extension";
 
 // An optional external reservation lets shared hosts bind and check this test's actual tab.
 async function bindGuard(page: Page, profile: string): Promise<() => void> {
-  const script = process.env.WEB_ASSIST_COMPUTER_GUARD;
-  const session = process.env.WEB_ASSIST_COMPUTER_SESSION;
-  const resource = process.env.WEB_ASSIST_COMPUTER_RESOURCE;
+  const script = process.env.DUOFLOW_COMPUTER_GUARD;
+  const session = process.env.DUOFLOW_COMPUTER_SESSION;
+  const resource = process.env.DUOFLOW_COMPUTER_RESOURCE;
   if (!script || !session || !resource) return () => undefined;
   const cdp = await page.context().newCDPSession(page);
   const { targetInfo } = await cdp.send("Target.getTargetInfo");
@@ -51,7 +51,7 @@ test("persists templates and Mini HUD layout with opacity controls removed in an
   check();
   expect(
     await (await extension.worker()).evaluate(() => chrome.runtime.getManifest().version),
-  ).toBe(WEB_ASSIST_VERSION);
+  ).toBe(DUOFLOW_VERSION);
   await extension.configureProvider(providerServer.primaryUrl);
   const miniHudAnswerPrompt = "MINI_HUD_COLLAPSE_FIXTURE";
   const miniHudAnswer = "迷你助手折叠持久化测试答案";
@@ -199,7 +199,7 @@ test("opens highlight details on click without blocking a new selection", async 
   await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
   await page.mouse.up();
   await page.locator("#wa-sel-bar").getByRole("button", { name: "高亮", exact: true }).click();
-  const mark = page.locator("mark[data-web-assist-annotation-v3]").first();
+  const mark = page.locator("mark[data-duoflow-annotation-v3]").first();
   await expect(mark).toBeVisible();
   check();
   await mark.hover();

@@ -1,4 +1,4 @@
-import { type PageTarget, PageTargetSchema } from "@web-assist/contracts";
+import { type PageTarget, PageTargetSchema } from "@duoflow/contracts";
 
 export interface DocumentBinding {
   tabId: number;

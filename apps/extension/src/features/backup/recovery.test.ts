@@ -5,11 +5,11 @@ import {
   createId,
   domainError,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { type AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
 import { FileSystemService } from "../agent/file-system";
 import { registerArchiveRoutes } from "./archive-routes";
@@ -18,7 +18,7 @@ import { restoreExtensionArchiveSideEffects } from "./extension-archive";
 import { restorePortableBackupAndSettings } from "./import";
 import { createRestoreRecovery } from "./recovery";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -26,14 +26,14 @@ afterEach(async () => {
 
 const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
 
-function openDatabase(): WebAssistDatabase {
-  const database = new WebAssistDatabase(`restore-recovery-${crypto.randomUUID()}`);
+function openDatabase(): DuoFlowDatabase {
+  const database = new DuoFlowDatabase(`restore-recovery-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
 
 async function interruptedRestore(): Promise<{
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   store: {
     getSnapshot(): Promise<typeof settings>;
     replaceSnapshot(value: typeof settings): Promise<typeof settings>;

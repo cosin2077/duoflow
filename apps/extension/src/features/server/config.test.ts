@@ -1,4 +1,4 @@
-import { createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { createId, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,7 +35,7 @@ function snapshot() {
         password: "",
         token: "server-secret",
       },
-      companion: { hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.duoflow.companion" },
       drive: { clientId: "", autoBackup: false },
       archive: { backupProvider: "", autoBackup: false },
     },
@@ -112,7 +112,7 @@ describe("Server config sync", () => {
   it("applies config while preserving the local Server credentials", () => {
     const current = snapshot();
     const next = applyServerConfigPayload(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: {
@@ -139,7 +139,7 @@ describe("Server config sync", () => {
     expect(exported.chatSettings.fullAccessEnabled).toBe(true);
 
     const report = applyServerConfigPayloadReport(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: { fullAccessEnabled: true },
@@ -152,7 +152,7 @@ describe("Server config sync", () => {
   it("reports every high-risk field while still applying the non-high-risk ones", () => {
     const current = snapshot();
     const report = applyServerConfigPayloadReport(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: {
@@ -174,7 +174,7 @@ describe("Server config sync", () => {
     expect(report.settings.extensions.globalMemory).toBe("imported memory");
     expect(
       applyServerConfigPayloadReport(current, {
-        app: "web-assist",
+        app: "duoflow",
         chatSettings: {},
       }).skipped,
     ).toEqual([]);
@@ -183,7 +183,7 @@ describe("Server config sync", () => {
   it("drops imported site tools as a high-risk field while still importing the rest of the site", () => {
     const current = snapshot();
     const report = applyServerConfigPayloadReport(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: {},
@@ -271,7 +271,7 @@ describe("Server config sync", () => {
   it("imports an upstream client payload without requiring extension-only providerProfiles", () => {
     const current = snapshot();
     const next = applyServerConfigPayload(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: {
@@ -304,7 +304,7 @@ describe("Server config sync", () => {
   it("imports non-secret site overrides while retaining the local site API key", () => {
     const current = snapshot();
     const next = applyServerConfigPayload(current, {
-      app: "web-assist",
+      app: "duoflow",
       version: 3,
       ts: Date.now(),
       chatSettings: {},
@@ -387,7 +387,7 @@ describe("Server config sync", () => {
     expect(restored.agent.llmRequestRecordingEnabled).toBe(true);
     expect(
       applyServerConfigPayload(exported, {
-        app: "web-assist",
+        app: "duoflow",
         version: 3,
         ts: Date.now(),
         chatSettings: {},
@@ -468,7 +468,7 @@ it("roundtrips inactive Memory indexes in the userscript config wire format", ()
   expect(restored.extensions.globalMemoryRecords).toEqual(settings.extensions.globalMemoryRecords);
   expect(restored.extensions.siteMemoryRecords).toEqual(settings.extensions.siteMemoryRecords);
   const upstream = applyServerConfigPayload(settings, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: {
       memoryRaw: "",
       memoryRecordsRaw: JSON.stringify([
@@ -489,7 +489,7 @@ it("roundtrips inactive Memory indexes in the userscript config wire format", ()
     revision: 2,
   });
   const old = applyServerConfigPayload(settings, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: { memoryRaw: "manual replacement" },
   });
   expect(old.extensions.globalMemoryRecords).toEqual([]);
@@ -498,7 +498,7 @@ it("roundtrips inactive Memory indexes in the userscript config wire format", ()
 it("restores port-scoped userscript Memory under hostname without changing Tools or Prompt hosts", () => {
   const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const imported = applyServerConfigPayload(base, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: {},
     siteData: {
       "example.test:8443": {
@@ -518,7 +518,7 @@ it("restores port-scoped userscript Memory under hostname without changing Tools
   expect(imported.extensions.siteToolsRaw["example.test:8443"]).toBeUndefined();
   expect(() =>
     applyServerConfigPayload(base, {
-      app: "web-assist",
+      app: "duoflow",
       chatSettings: {},
       siteData: { "example.test:8443": { memory: "one" }, "example.test:9443": { memory: "two" } },
     }),
@@ -527,7 +527,7 @@ it("restores port-scoped userscript Memory under hostname without changing Tools
 it("imports a full-URL site key into the same host keys the runtime queries", () => {
   const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const imported = applyServerConfigPayload(base, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: {},
     siteData: {
       "https://example.test/docs/page": {
@@ -546,7 +546,7 @@ it("imports a full-URL site key into the same host keys the runtime queries", ()
 it("keeps the rest of an import alive when only the panel size is malformed", () => {
   const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const { settings, skipped } = applyServerConfigPayloadReport(base, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: {
       settingsDensity: "spacious",
       panelPos: { x: 30, y: 40 },
@@ -562,7 +562,7 @@ it("keeps the rest of an import alive when only the panel size is malformed", ()
 it("keeps a valid panel layout from the same payload shape", () => {
   const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const restored = applyServerConfigPayload(base, {
-    app: "web-assist",
+    app: "duoflow",
     chatSettings: { panelPos: { x: 30, y: 40 }, panelSize: { w: 460, h: 660 } },
   });
   expect(restored.pageLayout.panel).toEqual({ x: 30, y: 40, width: 460, height: 660 });
@@ -584,7 +584,7 @@ it("keeps native provenance when an upstream-edited record contains nullable fie
   const restored = applyServerConfigPayload(
     SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
     {
-      app: "web-assist",
+      app: "duoflow",
       chatSettings: {
         memoryRaw: "",
         memoryRecordsRaw: JSON.stringify([{ ...original, verifiedAt: null, legacy: false }]),

@@ -3,10 +3,10 @@ import "@testing-library/jest-dom/vitest";
 
 import { Buffer, Blob as NodeBlob } from "node:buffer";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ArtifactIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema } from "@duoflow/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RpcRouter } from "../../platform/messaging/router";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ArtifactView } from "./ArtifactView";
 import {
   ArtifactPreview,
@@ -18,14 +18,14 @@ import {
 import { registerArtifactRoutes } from "./routes";
 import { ArtifactService } from "./service";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 beforeAll(() => vi.stubGlobal("Blob", NodeBlob));
 
 afterAll(() => vi.unstubAllGlobals());
 
 function createService(now: () => number = () => 10) {
-  const database = new WebAssistDatabase(`web-assist-artifacts-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-artifacts-${crypto.randomUUID()}`);
   databases.push(database);
   return { database, service: new ArtifactService(database, now) };
 }

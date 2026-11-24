@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
@@ -32,7 +32,7 @@ async function runStatuses(page: Page) {
 async function messageCount(page: Page) {
   return page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((done, reject) => {
-      const request = indexedDB.open("web-assist");
+      const request = indexedDB.open("duoflow");
       request.onsuccess = () => done(request.result);
       request.onerror = () => reject(request.error);
     });

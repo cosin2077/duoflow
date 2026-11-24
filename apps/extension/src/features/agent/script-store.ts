@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "./lifecycle-hooks";
 

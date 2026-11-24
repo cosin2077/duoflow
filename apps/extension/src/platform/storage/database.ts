@@ -21,7 +21,7 @@ import type {
   RuntimeTask,
   StoredSkill,
   ToolCall,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   ArtifactIdSchema,
   CanonicalMessageSchema,
@@ -30,7 +30,7 @@ import {
   QueuedInstructionIdSchema,
   RunIdSchema,
   SessionIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie, { type EntityTable, type Table } from "dexie";
 import { z } from "zod";
 
@@ -424,7 +424,7 @@ export const RestoreSnapshotRecordSchema = z
   .strict();
 export type RestoreSnapshotRecord = z.infer<typeof RestoreSnapshotRecordSchema>;
 
-export class WebAssistDatabase extends Dexie {
+export class DuoFlowDatabase extends Dexie {
   reflectionLogs!: EntityTable<
     import("../../features/agent/reflection-log").ReflectionRecord,
     "id"
@@ -475,7 +475,7 @@ export class WebAssistDatabase extends Dexie {
   trajectoryEvents!: EntityTable<TrajectoryEventRecord, "id">;
   trajectoryPayloads!: EntityTable<TrajectoryPayloadRecord, "id">;
 
-  constructor(name = "web-assist") {
+  constructor(name = "duoflow") {
     super(name);
     // Beta has no released database. Declare only the current store map.
     // Dexie diffs this against an already-open profile and adds missing tables;
@@ -547,10 +547,10 @@ export class WebAssistDatabase extends Dexie {
  * `close()` in `finally` so UI helpers do not leak open IndexedDB handles.
  */
 export async function withTransientDatabase<T>(
-  work: (database: WebAssistDatabase) => Promise<T>,
+  work: (database: DuoFlowDatabase) => Promise<T>,
   name?: string,
 ): Promise<T> {
-  const database = new WebAssistDatabase(name);
+  const database = new DuoFlowDatabase(name);
   try {
     return await work(database);
   } finally {

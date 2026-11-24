@@ -1,10 +1,10 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./fixtures/extension";
 
 test("loads the explicitly selected live development extension", async ({ extension }) => {
-  const selected = process.env.WEB_ASSIST_E2E_EXTENSION_PATH;
+  const selected = process.env.DUOFLOW_E2E_EXTENSION_PATH;
   test.skip(!selected?.endsWith("chrome-mv3-dev"), "Requires pnpm dev and its output directory");
   if (!selected) throw new Error("Development extension path is missing");
   const selectedManifest = JSON.parse(await readFile(join(selected, "manifest.json"), "utf8"));

@@ -6,16 +6,16 @@ import {
   createId,
   type RunEvent,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { AgentSupervisor } from "./supervisor";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-supervisor-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-supervisor-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

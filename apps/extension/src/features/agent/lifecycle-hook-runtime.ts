@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { domainError } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { LifecycleHookRuntimePersistence } from "./lifecycle-hook-runtime-persistence";
@@ -15,8 +15,8 @@ const HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const HOOK_STATE_MAX_VALUE_CHARS = 256 * 1024;
 const HOOK_STATE_MAX_CONVERSATION_CHARS = 1024 * 1024;
 const HOOK_STATE_RESERVED_NAMES = new Set(["__proto__", "prototype", "constructor"]);
-export const LIFECYCLE_HOOK_RUNTIME_MESSAGE = "web-assist.lifecycle-hook.call";
-export const LIFECYCLE_HOOK_STORAGE_WATCH_PORT = "web-assist.lifecycle-hook-storage-watch";
+export const LIFECYCLE_HOOK_RUNTIME_MESSAGE = "duoflow.lifecycle-hook.call";
+export const LIFECYCLE_HOOK_STORAGE_WATCH_PORT = "duoflow.lifecycle-hook-storage-watch";
 const MAX_STORAGE_WATCHES_PER_TOKEN = 128;
 const MAX_BUFFERED_STORAGE_CHANGES = 256;
 

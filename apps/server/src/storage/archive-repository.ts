@@ -55,7 +55,7 @@ interface ArchiveChunkFile {
 }
 
 export interface ArchiveSnapshotSummary {
-  readonly app: "web-assist-archive";
+  readonly app: "duoflow-archive";
   readonly id: string;
   readonly version: 5;
   readonly createdAt: number;
@@ -846,7 +846,7 @@ export class ArchiveRepository {
       }
     }
     return {
-      app: "web-assist-archive",
+      app: "duoflow-archive",
       version: manifest.version,
       id: manifest.id,
       createdAt: manifest.createdAt,

@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { SettingsSnapshot } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { SettingsSnapshot } from "@duoflow/contracts";
 import { expect, test } from "./fixtures/extension";
 
 test("R4-B paused capsule enables the extension and offers undo", async ({ extension }) => {

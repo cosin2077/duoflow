@@ -6,7 +6,7 @@ import {
   type ConversationId,
   createId,
   normalizeAgentStatusNotebook,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export const AGENT_STATUS_MAX_CHARS = 3_200;
 const AGENT_STATUS_SHARED_STORE_MAX_CHARS = 700;

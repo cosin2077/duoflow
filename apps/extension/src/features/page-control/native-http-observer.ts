@@ -1,10 +1,10 @@
-import { domainError, type RpcRequest } from "@web-assist/contracts";
+import { domainError, type RpcRequest } from "@duoflow/contracts";
 import { z } from "zod";
 import { redactNetworkUrl, redactObservationSummary } from "../../content/network-observer";
 import type { BackgroundMessageSender } from "../../platform/messaging/background-handler";
 import { type CaptureOwner, CaptureOwnerSchema } from "../trajectory/observations";
 
-const STORAGE_KEY = "web-assist.native-http.v1";
+const STORAGE_KEY = "duoflow.native-http.v1";
 const MAX_ENTRIES = 1000;
 const MAX_CHARS = 4_000_000;
 const MAX_BODY_BYTES = 8192;

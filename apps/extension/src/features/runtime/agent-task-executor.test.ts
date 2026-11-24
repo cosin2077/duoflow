@@ -6,17 +6,17 @@ import {
   createId,
   type RunId,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationAutomationRepository } from "../../platform/storage/repositories";
 import { AgentTaskExecutor } from "./agent-task-executor";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 async function setup(status: "created" | "running" | "completed", queued = false) {
-  const database = new WebAssistDatabase(`web-assist-agent-task-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-agent-task-${crypto.randomUUID()}`);
   databases.push(database);
   const conversationId = createId("conversation");
   const runId = createId("run");

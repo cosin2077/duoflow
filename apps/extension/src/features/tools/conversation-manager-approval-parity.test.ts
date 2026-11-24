@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
-import { createId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, ToolCallSchema } from "@duoflow/contracts";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { upstreamRepository } from "../../../../../scripts/upstream-snapshot.mjs";

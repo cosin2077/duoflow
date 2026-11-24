@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {

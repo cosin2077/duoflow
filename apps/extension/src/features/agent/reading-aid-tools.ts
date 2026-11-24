@@ -8,10 +8,10 @@ import {
   TextQuoteAnchorSchema,
   type ToolCall,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ReadingAidLocation } from "../research/reading-aids";
 import { ReadingAidService } from "../research/reading-aids";
 import { normalizePageKey } from "../research/text-quote";
@@ -176,7 +176,7 @@ function recordObservation(record: z.infer<typeof ResearchAnchorRecordSchema>) {
 export function registerReadingAidTools(
   registry: ToolRegistry,
   send: PageCommandSender,
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
 ): ToolRegistry {
   const service = new ReadingAidService(database);
   const definition = defineTool(

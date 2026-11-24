@@ -7,10 +7,10 @@ import {
   type ToolCall,
   type ToolCapability,
   validateToolParameterSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import Dexie from "dexie";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { settingsSiteKey } from "../settings/model";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
@@ -178,7 +178,7 @@ export function registerExtensionManagementTools(
   registry: ToolRegistry,
   adapter: AgentConfigSettingsAdapter | undefined,
   filesystem?: FileSystemService,
-  database?: WebAssistDatabase,
+  database?: DuoFlowDatabase,
 ): ToolRegistry {
   if (!adapter) return registry;
   const protection = new ExtensionSourceProtection();

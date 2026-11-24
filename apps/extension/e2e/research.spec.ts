@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { createHash } from "node:crypto";
 
 import { expect, test } from "./fixtures/extension";
@@ -201,10 +201,10 @@ test("stores cross-block selection annotations as a recoverable group", async ({
   const groupId = created[0]?.groupId;
   expect(groupId).toBeTruthy();
   expect(created.every((item) => item.groupId === groupId)).toBe(true);
-  await expect(page.locator("mark[data-web-assist-annotation-v3]")).toHaveCount(2);
+  await expect(page.locator("mark[data-duoflow-annotation-v3]")).toHaveCount(2);
 
   await page.reload();
-  const marks = page.locator("mark[data-web-assist-annotation-v3]");
+  const marks = page.locator("mark[data-duoflow-annotation-v3]");
   await expect(marks).toHaveCount(2);
   await marks.first().click();
   const detail = page.getByRole("dialog", { name: "网页标注详情" });
@@ -256,7 +256,7 @@ test("retries grouped reading aids in order and continues after one provider fai
   );
 
   await extension.page.reload();
-  const firstMark = extension.page.locator("mark[data-web-assist-annotation-v3]").first();
+  const firstMark = extension.page.locator("mark[data-duoflow-annotation-v3]").first();
   await expect(firstMark).toBeVisible();
   await firstMark.click();
 
@@ -401,7 +401,7 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
 test("translates a selection inline, restores its marker, and promotes the result", async ({
   extension,
 }, testInfo) => {
-  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+  expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "翻译" }).click();
 
@@ -473,7 +473,7 @@ test("cancels a hold-to-explain request and keeps the page marker retryable", as
   extension,
   providerServer,
 }, testInfo) => {
-  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+  expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await extension.page.goto(`${providerServer.primaryUrl}/reading-aid-cancel`);
   await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await holdSelectText(extension.page, "h1");
@@ -649,7 +649,7 @@ test("continues and deletes an Inline anchor from its text hover strip", async (
 
   const savedIcon = extension.page.getByRole("button", { name: "打开已保存 Inline 对话" });
   await expect(savedIcon).toBeVisible();
-  await extension.page.locator("mark[data-web-assist-research]").hover();
+  await extension.page.locator("mark[data-duoflow-research]").hover();
   const continueButton = extension.page.getByRole("button", { name: /继续对话：/ });
   await expect(continueButton).toBeVisible();
   await extension.page.screenshot({ path: testInfo.outputPath("anchor-hover-actions.png") });

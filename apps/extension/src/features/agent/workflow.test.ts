@@ -6,7 +6,7 @@ import {
   type ModelProvider,
   ProviderStreamError,
   parsePromptEnvelopeXml,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   AgentRunSchema,
   ArtifactIdSchema,
@@ -24,11 +24,11 @@ import {
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { toolVariableRecordId, WebAssistDatabase } from "../../platform/storage/database";
+import { toolVariableRecordId, DuoFlowDatabase } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
@@ -51,7 +51,7 @@ import {
   filterToolsForContextScope,
 } from "./workflow";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 it("filters prior slash-command control envelopes from later model request history", () => {
   const conversationId = createId("conversation");
@@ -75,7 +75,7 @@ it("filters prior slash-command control envelopes from later model request histo
 });
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-workflow-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-workflow-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
@@ -3144,7 +3144,7 @@ describe("AgentWorkflow", () => {
     const supervisor = await AgentSupervisor.open(database);
     const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
     await database.globalState.put({
-      key: "web-assist:global-json:v1",
+      key: "duoflow:global-json:v1",
       value: {
         global: {
           "project.settings": {
