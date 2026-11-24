@@ -480,7 +480,7 @@ export class DuoFlowDatabase extends Dexie {
     // Beta has no released database. Declare only the current store map.
     // Dexie diffs this against an already-open profile and adds missing tables;
     // historical upgrade callbacks are not replayed.
-    this.version(29).stores({
+    this.version(1).stores({
       runs: "id,conversationId,status,updatedAt",
       runEvents: "id,runId,[runId+sequence],createdAt",
       conversations: "id,updatedAt",

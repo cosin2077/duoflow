@@ -305,7 +305,7 @@ if (metadata.status === 200) {
       /^\d+\.\d+\.\d+$/.test(release.version) &&
       release.version === DISTRIBUTION_VERSION &&
       typeof release.filename === "string" &&
-      /^(?:DuoFlow|Web-Assist)-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
+      /^DuoFlow-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
       typeof release.sha256 === "string" &&
       /^[a-f0-9]{64}$/.test(release.sha256) &&
       Number.isSafeInteger(release.bytes) &&

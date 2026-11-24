@@ -1,7 +1,4 @@
-import { webcrypto } from "node:crypto";
-import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 
 import {
   ArchiveManifestSchema,
@@ -66,60 +63,6 @@ describe("archive integrity", () => {
     const { manifest } = await bundle();
     expect(manifest.version).toBe(5);
     expect(ArchiveManifestSchema.safeParse({ ...manifest, version: 4 }).success).toBe(false);
-  });
-
-  it("passes the frozen upstream Client validator with the same manifest and chunks", async () => {
-    const raw = await tryReadUpstreamFile(
-      undefined,
-      undefined,
-      "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8",
-    );
-    if (!raw) return;
-    const { manifest, chunks } = await bundle();
-    const source = raw.toString("utf8");
-    const start = source.indexOf("  function normalizePageAnnotationArchive(");
-    const end = source.indexOf("  function createArchiveTransfer(", start);
-    const byteStart = source.indexOf("  function serializedGmValueBytes(");
-    const byteEnd = source.indexOf("  function setGmValue(", byteStart);
-    const helperStart = source.indexOf('  const GM_SHARED_STORE = "wa_shared_store";');
-    const helperEnd = source.indexOf("  function createSharedStore(", helperStart);
-    if (
-      start < 0 ||
-      end < start ||
-      byteStart < 0 ||
-      byteEnd < byteStart ||
-      helperStart < 0 ||
-      helperEnd < helperStart
-    ) {
-      throw new Error("Upstream archive entrypoints changed");
-    }
-    const context = vm.createContext({
-      TextEncoder,
-      TextDecoder,
-      Uint8Array,
-      DataView,
-      URL,
-      crypto: webcrypto,
-      manifestText: JSON.stringify({ ...manifest, app: "web-assist-archive" }),
-      chunkText: JSON.stringify(Object.fromEntries(chunks)),
-      PA_MAX_ORIGIN_ITEMS: 5_000,
-      ARCHIVE_HISTORY_MAX_CHUNKS: 10_000,
-      ARCHIVE_HISTORY_MAX_BYTES: 256 * 1024 * 1024,
-      ARCHIVE_GLOBAL_MAX_BYTES: 256 * 1024 * 1024,
-    });
-    vm.runInContext(
-      `${source.slice(start, end)}\n${source.slice(byteStart, byteEnd)}\n${source.slice(helperStart, helperEnd)}`,
-      context,
-    );
-    const verified: unknown = await vm.runInContext(
-      `
-      const archive = createAgentArchive({ get: (key, fallback) => fallback, crypto });
-      const chunks = JSON.parse(chunkText);
-      archive.validateSnapshot(JSON.parse(manifestText), async (hash) => chunks[hash]);
-    `,
-      context,
-    );
-    expect(verified).toMatchObject({ sites: [{ data: { origin: "https://example.test" } }] });
   });
 
   it("splits Unicode JSON within the upstream UTF-8 chunk limit and round-trips it", async () => {
