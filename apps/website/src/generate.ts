@@ -74,11 +74,11 @@ for (const locale of ["zh", "en"] as const) {
       path: pathFor(locale),
       alternative: pathFor(alternative),
       title: en
-        ? `${PRODUCT_NAME} — Your AI, beside the page.`
-        : `${PRODUCT_NAME} — 网页旁的 AI 对话助手`,
+        ? `${PRODUCT_NAME} — Human + AI browser workflow`
+        : `${PRODUCT_NAME} — Human + AI 的双人搭档工作流`,
       description: en
-        ? "An AI assistant beside your web page. Understand pages, write beside the text, and move tasks forward with the model you choose."
-        : "就在浏览器里的 AI 工作伙伴。读懂页面、写好内容、推进任务，选择你信赖的模型，让工作在当前页面自然发生。",
+        ? `${PRODUCT_NAME} is an open-source native Chrome MV3 AI Agent. Teach skills by showing, restyle pages live, compare tabs, paginate to CSV, and run cited research.`
+        : `${PRODUCT_NAME} 是住在 Chrome 侧栏里的开源原生 AI Agent。演示学技能、实时改网页、跨页对比看板、翻页导 CSV 与可溯源深研。`,
       body: home(locale),
     },
     {
