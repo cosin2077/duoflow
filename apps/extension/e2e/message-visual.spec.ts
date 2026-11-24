@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("error notice stays compact and offers recovery actions", async ({
@@ -5,7 +6,7 @@ test("error notice stays compact and offers recovery actions", async ({
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("HTTP_ERROR_KEEP_OPEN");
@@ -36,7 +37,7 @@ test("markdown, tables, code and raw HTML remain readable", async ({
         }
       : undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("VISUAL_CONTENT");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByRole("heading", { name: "回复标题" })).toBeVisible();

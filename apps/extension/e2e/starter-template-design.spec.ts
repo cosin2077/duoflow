@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
@@ -9,7 +10,7 @@ test("matches the approved starter-template dialog at narrow widths and themes",
   test.setTimeout(180_000);
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
   const capture = async (name: string) => {
     const screenshotDir = process.env.WA_E2E_SCREENSHOT_DIR;

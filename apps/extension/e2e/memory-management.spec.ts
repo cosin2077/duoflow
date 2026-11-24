@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { MemoryEntry, SettingsSnapshot } from "@web-assist/contracts";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
@@ -72,7 +73,7 @@ test("manages old text and new Memory through real approvals, reload and active 
   };
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_MANAGEMENT");
@@ -207,7 +208,7 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
   };
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_DISABLE_FOR_NEXT_RUN");
@@ -215,7 +216,7 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect(extension.page.getByText("记忆已停用", { exact: true })).toBeVisible();
     await extension.page.reload();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_CHECK_NEXT_RUN");

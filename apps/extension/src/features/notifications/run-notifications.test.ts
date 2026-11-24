@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import "fake-indexeddb/auto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -79,7 +80,7 @@ describe("RunNotificationService", () => {
       expect(create).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
-          title: "Web Assist 任务已完成",
+          title: `${PRODUCT_NAME} 任务已完成`,
           message: "核对浏览器文档 · example.test",
         }),
       );
@@ -144,7 +145,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.stringContaining(":running:2"),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
   });
 
@@ -170,7 +171,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.stringContaining(":running:2"),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "1" });
   });
@@ -194,7 +195,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
   });
 
@@ -217,7 +218,7 @@ describe("RunNotificationService", () => {
 
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
     expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务需要确认" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务需要确认` });
   });
 
   it("shows the highest-priority active phase in the Chrome action title", async () => {
@@ -232,7 +233,7 @@ describe("RunNotificationService", () => {
     ]);
 
     expect(setTitle).toHaveBeenLastCalledWith({
-      title: "Web Assist：2 个任务运行中 · 等待授权",
+      title: `${PRODUCT_NAME}：2 个任务运行中 · 等待授权`,
     });
     expect(setTitle.mock.calls.at(-1)?.[0]?.title).not.toContain("private tool arguments");
   });
@@ -246,7 +247,7 @@ describe("RunNotificationService", () => {
 
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
     expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务失败" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务失败` });
   });
 
   it("suppresses completion only when its conversation is visibly open", async () => {
@@ -268,7 +269,7 @@ describe("RunNotificationService", () => {
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1]?.[1]).toMatchObject({
       type: "basic",
-      title: "Web Assist 任务失败",
+      title: `${PRODUCT_NAME} 任务失败`,
       message: "资料整理 · example.test",
     });
     expect(JSON.stringify(create.mock.calls[0]?.[1])).not.toContain("private/path");
@@ -284,7 +285,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
   });
 
@@ -300,7 +301,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
   });
 
@@ -313,7 +314,7 @@ describe("RunNotificationService", () => {
 
     expect(create).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+      expect.objectContaining({ title: `${PRODUCT_NAME} 任务已恢复` }),
     );
   });
 

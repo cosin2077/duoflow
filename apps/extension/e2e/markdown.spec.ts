@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { chromium, type Locator } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { buildUpstreamInitScript, readUpstreamOracle } from "./oracle/upstream";
@@ -31,7 +32,7 @@ for (const width of [360, 1280]) {
       await extension.configureProvider(providerServer.primaryUrl);
       await extension.page.setViewportSize({ width, height: 900 });
       await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await extension.page
         .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("MARKDOWN_TABLE");

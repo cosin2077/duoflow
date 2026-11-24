@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { describe, expect, it } from "vitest";
 
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
@@ -32,7 +33,7 @@ describe("custom tool configuration approval", () => {
       ],
     });
     expect(customToolApprovalSummary(approval)).toContain(`内容标识：${approval.capabilityHash}`);
-    expect(customToolApprovalSummary(approval)).toContain("Web Assist 扩展权限（fetch_docs）");
+    expect(customToolApprovalSummary(approval)).toContain(`${PRODUCT_NAME} 扩展权限（fetch_docs）`);
     expect(customToolApprovalSummary(approval)).toContain("https://docs.example.com");
   });
 

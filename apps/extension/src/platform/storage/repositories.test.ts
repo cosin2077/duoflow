@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import "fake-indexeddb/auto";
 
 import {
@@ -1523,7 +1524,7 @@ describe("SettingsStore", () => {
 
     expect(changed.permissions.remoteControl).toEqual({
       enabled: false,
-      clientName: "Web Assist Browser",
+      clientName: `${PRODUCT_NAME} Browser`,
     });
   });
 });

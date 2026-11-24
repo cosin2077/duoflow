@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
@@ -75,7 +76,7 @@ test("keeps the page shell available on a Service Worker controlled document", a
   await extension.page.reload();
   await check();
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await expect
     .poll(() =>
       extension.page.evaluate(async () => {
@@ -99,7 +100,7 @@ test("mounts the page shell under an enforced Trusted Types policy", async ({
   await check();
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await expect
     .poll(() =>
       extension.page.evaluate(() => ({

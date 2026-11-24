@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
 import { textContrast } from "./helpers/text-contrast";
@@ -6,7 +7,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`R11 badge text AA contrast ${scheme}`, async ({ extension, providerServer }, testInfo) => {
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.bringToFront();
-    const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+    const close = extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}`, exact: true });
     if (await close.isVisible()) await close.click();
     const tabId = await (await extension.worker()).evaluate(
       async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,

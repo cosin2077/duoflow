@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -41,7 +42,7 @@ for (const kind of ["script", "tool"] as const) {
         : { name, args };
     };
     try {
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await extension.page
         .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("VALIDATION_PREFLIGHT");
@@ -118,7 +119,7 @@ test("creates number/nullable callable and refuses invalid arguments before appr
     await extension.page.getByRole("button", { name: "发送指令" }).click();
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await submit("PARAMETER_CALLABLE_CREATE");
     await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
@@ -216,7 +217,7 @@ for (const discovered of [false, true]) {
       await extension.page.getByRole("button", { name: "发送指令" }).click();
     };
     try {
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await submit("PARAMETER_CUSTOM_INVALID");
       await expect.poll(async () => (await extension.toolCalls(name))[0]?.status).toBe("failed");
       expect((await extension.toolCalls(name))[0]?.observation).toContain("invalid_arguments");
@@ -306,7 +307,7 @@ test("retains legacy Tool schemas and rejects cyclic validation without blocking
     await extension.page.getByRole("button", { name: "发送指令" }).click();
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await submit("BOUNDED_SCHEMA_CYCLE");
     await expect
       .poll(async () => (await extension.toolCalls("cyclic_schema_fixture"))[0]?.status)

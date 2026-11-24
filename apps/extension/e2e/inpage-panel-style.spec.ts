@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
@@ -150,7 +151,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.setViewportSize({ width: 400, height: 860 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
   await expectNoDuplicateInstantTooltips(page);
@@ -341,8 +342,8 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await capture(page, "page-message-action-tooltip-320.png");
 
   await panel.getByRole("button", { name: "更多对话操作" }).click();
-  await page.getByRole("menuitem", { name: "关闭本页 Web Assist" }).click();
-  const confirmDismiss = page.getByRole("alertdialog", { name: "关闭本页 Web Assist" });
+  await page.getByRole("menuitem", { name: `关闭本页 ${PRODUCT_NAME}` }).click();
+  const confirmDismiss = page.getByRole("alertdialog", { name: `关闭本页 ${PRODUCT_NAME}` });
   await expect(confirmDismiss).toBeVisible();
   await expectNoDuplicateInstantTooltips(page);
   await capture(page, "page-dismiss-confirmation.png");
@@ -380,7 +381,7 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
   const page = extension.page;
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
   const initial = await panel.boundingBox();

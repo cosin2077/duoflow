@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
@@ -86,7 +87,7 @@ test("reuses explicit Main manager consent across scopes, actions, runs and Work
   };
   const page = extension.page;
   try {
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const send = async (prompt: string) => {
       await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await page.getByRole("button", { name: "发送指令" }).click();
@@ -125,7 +126,7 @@ test("reuses explicit Main manager consent across scopes, actions, runs and Work
       (await extension.toolCalls("manage_system_prompt")).filter((call) => call.approvalGrantId),
     ).toHaveLength(4);
     await page.reload();
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await send("SESSION_MANAGER_C");
     await expect(page.getByRole("button", { name: "本会话允许", exact: true })).toBeVisible();
     expect(
@@ -180,7 +181,7 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
   try {
     await panel.getByRole("button", { name: "更多对话操作" }).click();
     await panel.getByRole("menuitem", { name: "任务", exact: true }).click();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const send = async (prompt: string) => {
       await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
@@ -258,7 +259,7 @@ test("keeps managers separate and expires consent when Main switches away and ba
     await page.getByRole("button", { name: "发送指令" }).click();
   };
   try {
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await send("MANAGER_SWITCH_A");
     await page.getByRole("button", { name: "本会话允许", exact: true }).click();
     await expectApprovalTool(page, "manage_skills");

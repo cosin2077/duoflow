@@ -12,8 +12,8 @@ export async function registerOpenApiGenerator(app: FastifyInstance): Promise<vo
     openapi: {
       openapi: "3.1.0",
       info: {
-        title: "Web Assist Server",
-        description: "Web Assist 同步、工具与 Remote Control 服务",
+        title: "DuoFlow Server",
+        description: "DuoFlow 同步、工具与 Remote Control 服务",
         version: SERVER_VERSION,
       },
       components: {
@@ -44,14 +44,14 @@ export async function registerOpenApiRoutes(app: FastifyInstance, apiMount: stri
       )
       .replace(
         "<body>",
-        `<body><header class="wa-server-brand"><img src="${WEB_ASSIST_LOGO_DATA_URL}" alt="" width="40" height="40"><strong>Web Assist Server</strong></header>`,
+        `<body><header class="wa-server-brand"><img src="${WEB_ASSIST_LOGO_DATA_URL}" alt="" width="40" height="40"><strong>DuoFlow Server</strong></header>`,
       );
   });
   await app.register(scalarApiReference, {
     routePrefix,
     configuration: {
-      title: "Web Assist Server",
-      pageTitle: "Web Assist Server · API 文档",
+      title: "DuoFlow Server",
+      pageTitle: "DuoFlow Server · API 文档",
       favicon: WEB_ASSIST_LOGO_DATA_URL,
       customCss:
         ".wa-server-brand{height:64px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:12px 24px;font:16px system-ui,sans-serif;border-bottom:1px solid var(--scalar-border-color,#e2e4ee);background:var(--scalar-background-1,#fdfdff);color:var(--scalar-color-1,#202439)}.wa-server-brand img{display:block;object-fit:contain;border-radius:10px}.dark-mode .wa-server-brand{background:var(--scalar-background-1,#222534);color:var(--scalar-color-1,#f1f2f7);border-color:var(--scalar-border-color,#393d4f)}@media(prefers-color-scheme:dark){body:not(.light-mode) .wa-server-brand{background:var(--scalar-background-1,#222534);color:var(--scalar-color-1,#f1f2f7);border-color:var(--scalar-border-color,#393d4f)}}",

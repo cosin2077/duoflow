@@ -31,7 +31,7 @@ test("server sources match the upstream runtime AST", async (t) => {
   }
   const report = await auditUpstreamServerParity();
 
-  assert.equal(report.verified.length, 20);
+  assert.equal(report.verified.length, 19);
   assert.deepEqual(report.mismatches.map(({ key }) => key).sort(), [
     "server/app",
     "server/auth/auth-tenant",
@@ -39,6 +39,7 @@ test("server sources match the upstream runtime AST", async (t) => {
     "server/files/file-workspace",
     "server/http/archive-contracts",
     "server/http/contracts",
+    "server/http/openapi",
     "server/http/routes/fetch-file-routes",
     "server/http/routes/health-routes",
     "server/http/routes/remote-control-routes",

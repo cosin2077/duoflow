@@ -1,4 +1,4 @@
-export const RECORDING_FORMAT = `# Web Assist recording v3
+export const RECORDING_FORMAT = `# DuoFlow recording v3
 
 Run status and recording completeness are separate from task_outcome evidence.
 task_outcome only evaluates declared conditions at observedAt, not general business success.

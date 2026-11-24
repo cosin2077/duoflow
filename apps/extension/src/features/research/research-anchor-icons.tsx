@@ -121,7 +121,7 @@ export function ResearchAnchorIcons({
       ) {
         range = cached.range;
       } else {
-        range = resolveTextQuote(record.anchor, document.body);
+        range = resolveTextQuote(record.anchor, document.body) ?? null;
         resolvedRangeCache.current.set(record.id, { anchorKey, range });
       }
       if (!range) continue;

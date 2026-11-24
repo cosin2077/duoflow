@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
@@ -5,7 +6,7 @@ test.beforeEach(async ({ extension, providerServer }) => {
   await extension.configureProvider(providerServer.primaryUrl);
 });
 async function ask(extension: import("./fixtures/extension").ExtensionHarness, prompt: string) {
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 }
@@ -50,7 +51,7 @@ test("validates a durable form, restores it after reload and resumes only the or
   await expect(card.getByText("请填写此项")).toHaveCount(0);
   expect(providerServer.modelRequestBodies.length).toBe(requests);
   await extension.page.reload();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "提交并继续" }).click();
   await expect(card.getByText("请填写此项").first()).toBeVisible();
@@ -95,7 +96,7 @@ test("keeps card tabs, pure local actions and non-password drafts across refresh
   await expect(card.getByRole("tabpanel")).toHaveText("持久草稿");
   const requests = providerServer.modelRequestBodies.length;
   await extension.page.reload();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(card.getByLabel("说明", { exact: true })).toHaveValue("持久草稿");
   await expect(card.getByRole("tab", { name: "第二页" })).toHaveAttribute("aria-selected", "true");
   await expect(card.getByRole("tabpanel")).toHaveText("持久草稿");

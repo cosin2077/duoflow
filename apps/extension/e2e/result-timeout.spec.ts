@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -87,7 +88,7 @@ test("persists screenshots and bounded file results through real model rounds", 
   await check();
   await extension.page.goto(`${providerServer.primaryUrl}/wide`);
   await check();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await check();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await check();
@@ -135,9 +136,9 @@ test("persists screenshots and bounded file results through real model rounds", 
 
   await check();
   await extension.page.reload();
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await check();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const previewButton = extension.page.getByRole("button", { name: /预览附件 1/u });
   await expect(previewButton).toBeVisible();
   await check();
@@ -265,9 +266,9 @@ test("persists screenshots and bounded file results through real model rounds", 
 
   await check();
   await extension.page.reload();
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   await check();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await check();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -451,8 +452,8 @@ test("persists screenshots and bounded file results through real model rounds", 
     status: "accepted_by_chrome",
     completionUnknown: true,
   });
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByRole("combobox", { name: "给 Agent 的指令" })).toBeVisible();
 
   const downloadsBeforeFailure = await worker.evaluate(

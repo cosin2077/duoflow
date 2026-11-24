@@ -47,7 +47,7 @@ assert(
 const svg = Buffer.from(
   `<!-- Generated from ${source}: idle SVG. -->\n${markup.replace(/\s+/g, " ")}\n`,
 );
-const exportedSvg = "assets/branding/web-assist-logo.svg";
+const exportedSvg = "assets/branding/duoflow-logo.svg";
 
 function readPixel(png, x, y) {
   const index = (y * png.width + x) * 4;
@@ -100,7 +100,7 @@ for (const size of [16, 32, 48, 128]) {
 const image = images.get(128);
 const socialSource = await readFile(resolve(root, "apps/website/public/og-image.svg"), "utf8");
 assert(
-  socialSource.includes('href="web-assist-logo.png"'),
+  socialSource.includes('href="duoflow-logo.png"'),
   "The social artwork must reference the exported mark",
 );
 // Embed the generated mark before rendering. Bare relative image references
@@ -109,7 +109,7 @@ assert(
 // old robot in the exported social image as well as drift in the main icons.
 const socialPixels = new Resvg(
   socialSource.replace(
-    'href="web-assist-logo.png"',
+    'href="duoflow-logo.png"',
     `href="data:image/png;base64,${image.toString("base64")}"`,
   ),
 ).render();
@@ -126,15 +126,15 @@ assert(
 );
 const targets = [
   [exportedSvg, svg],
-  ["apps/extension/public/icons/web-assist-logo.png", image],
+  ["apps/extension/public/icons/duoflow-logo.png", image],
   ["apps/extension/src/features/notifications/brand-mark.svg", svg],
   ...[16, 32, 48, 128].map((size) => [
     `apps/extension/public/icons/icon-${size}.png`,
     images.get(size),
   ]),
   ["apps/server/assets/web-assist-icon.png", image],
-  ["apps/website/public/web-assist-logo.png", image],
-  ["apps/website/public/web-assist-logo.svg", svg],
+  ["apps/website/public/duoflow-logo.png", image],
+  ["apps/website/public/duoflow-logo.svg", svg],
   ["apps/website/public/favicon.svg", svg],
   ["apps/website/public/og-image.png", socialImage],
 ];

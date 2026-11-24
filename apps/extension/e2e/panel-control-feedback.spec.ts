@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -8,7 +9,7 @@ test("wide page headers expose actions and narrow headers keep their menu", asyn
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const header = page.locator(".wa-chat-header");
   const actions = header.getByRole("group", { name: "更多对话操作" });
   await expect
@@ -48,7 +49,7 @@ for (const variant of ["page", "sidepanel"] as const) {
     if (variant === "sidepanel") await isolateSidepanelEditorPort(host);
     const page = variant === "page" ? host : await extension.openExtensionPage("sidepanel.html");
     await page.setViewportSize({ width: variant === "page" ? 1280 : 360, height: 900 });
-    if (variant === "page") await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    if (variant === "page") await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const composer = page.locator(".wa-composer");
     await expect(composer.locator(".wa-deep-research-toggle")).toHaveCount(0);
     const input = composer.locator("textarea");

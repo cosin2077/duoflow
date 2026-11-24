@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
@@ -13,9 +14,9 @@ test("R1 panel geometry and approved narrow history layout", async ({
   await extension.page.setViewportSize({ width: 320, height: 820 });
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const page = extension.page;
-  const panel = page.getByRole("region", { name: "Web Assist 对话" });
+  const panel = page.getByRole("region", { name: `${PRODUCT_NAME} 对话` });
 
   for (const width of [320, 360, 400]) {
     for (const theme of ["light", "dark"] as const) {
@@ -35,7 +36,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
       expect(sheetBox?.x).toBe(0);
       expect(sheetBox?.width).toBe(width);
       expect((sheetBox?.x ?? 0) + (sheetBox?.width ?? 0)).toBeLessThanOrEqual(width);
-      const close = page.getByRole("button", { name: "关闭 Web Assist" });
+      const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
       await expect(close).toBeVisible();
       const closeBox = await close.boundingBox();
       expect((closeBox?.x ?? 0) + (closeBox?.width ?? 0)).toBeLessThanOrEqual(width);
@@ -329,7 +330,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
         expect(lefts.input - lefts.title).toBeCloseTo(16, 0);
         await sidepanel.screenshot({ path: resolve(shotDir, `history-${theme}-${width}.png`) });
         await sidepanel.getByRole("button", { name: "返回对话" }).click();
-        await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+        await expect(sidepanel.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
       }
     }
   } finally {

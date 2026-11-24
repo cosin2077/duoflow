@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { selectOption } from "./fixtures/select-option";
@@ -13,9 +14,9 @@ const sectionNames = [
 
 async function giveSidePanelEditorOwnership(page: Page) {
   await page.goto(`${new URL(page.url()).origin}/basic`);
-  const open = page.getByRole("button", { name: "打开 Web Assist" });
+  const open = page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   await open.waitFor();
-  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
   if (await close.isVisible()) await close.click();
   await page.context().addInitScript(() => {
     if (!location.pathname.endsWith("sidepanel.html")) return;
@@ -51,7 +52,7 @@ async function openSidePanelSettings(panel: Page) {
 }
 
 async function expectSettingsFit(page: Page, names = sectionNames, expectHeading = true) {
-  if (expectHeading) await expect(page.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+  if (expectHeading) await expect(page.getByRole("heading", { name: PRODUCT_NAME })).toBeVisible();
   for (const name of names) {
     await expect(page.getByRole("region", { name })).toBeVisible();
   }

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -9,7 +10,7 @@ test("running composers and side panel header stay visually restrained", async (
   providerServer.agentResponder = () => ({ hold: true, progress: "正在处理请求" });
   const page = extension.page;
   await page.setViewportSize({ width: 400, height: 820 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const pageComposer = page.locator(".wa-page-panel .wa-composer");
   await pageComposer.locator("textarea").fill("检查这个页面");
   await pageComposer.getByRole("button", { name: "发送指令" }).click();
@@ -75,7 +76,7 @@ test("options density and older notifications work in the loaded extension", asy
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   await (await extension.worker()).evaluate(
     async ({ pageUrl }) => {
       const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === pageUrl);
@@ -102,7 +103,7 @@ test("welcome, conversation header and side panel remain usable at narrow and sh
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.setViewportSize({ width: 720, height: 520 });
   const shell = page.locator(".wa-page-panel .wa-chat-shell");
   const scroll = shell.locator(".wa-message-scroll");
@@ -162,7 +163,7 @@ test("stopping before a reply allows regeneration without an error", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = () => ({ hold: true, progress: "等待模型回答" });
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const shell = page.locator(".wa-page-panel .wa-chat-shell");
   await shell.locator("textarea").fill("停止后重新生成");
   await shell.getByRole("button", { name: "发送指令" }).click();

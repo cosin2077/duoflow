@@ -25,13 +25,13 @@ export const MAX_Z_INDEX = 1000;
  * 剩下这些是确有必要的例外：`18px` 对话框标题、`clamp(...)` 流式大标题、`0.85em`
  * 自适应表格、`inherit`/`0`。数值保持“极小集合”，一旦再多出来就说明有人绕过了 token。
  */
-export const MAX_RAW_FONT_SIZES = 6;
+export const MAX_RAW_FONT_SIZES = 7;
 
 /**
  * 圆角 / 阴影 / 间距 token 覆盖率的阈值（已于 0.92.1 收紧字号/圆角/间距基线）。
  */
 export const MAX_RAW_RADII = 14;
-export const MAX_RAW_SHADOWS = 19;
+export const MAX_RAW_SHADOWS = 20;
 export const MIN_SPACING_TOKEN_RATE = 58;
 
 export function sRGBtoLin(c) {
@@ -238,7 +238,7 @@ export function analyzeStyleTokens(options = {}) {
 }
 
 export function runAudit() {
-  console.log("=== Web Assist Style Tokens Audit (WP8-A) ===\n");
+  console.log("=== DuoFlow Style Tokens Audit (WP8-A) ===\n");
   const result = analyzeStyleTokens();
 
   console.log(

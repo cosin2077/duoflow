@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { PNG } from "pngjs";
@@ -15,7 +16,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await expect(extension.page).toHaveURL(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
   const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("SANDBOX_JS_ERROR");
@@ -111,7 +112,7 @@ test("reports an actual unhandled Promise rejection from JavaScript verification
   try {
     await extension.configureProvider(providerServer.primaryUrl);
     await expect(extension.page).toHaveURL(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("SANDBOX_PROMISE_REJECTION");
@@ -163,7 +164,7 @@ test("captures the full bounded HTML height beyond a short browser viewport", as
     await extension.configureProvider(providerServer.primaryUrl);
     await expect(extension.page).toHaveURL(`${providerServer.primaryUrl}/basic`);
     await extension.page.setViewportSize({ width: 1280, height: 480 });
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("SANDBOX_LONG_HTML_VISUAL");
@@ -259,7 +260,7 @@ test("stitches horizontal and vertical sandbox screenshot tiles at their page co
   try {
     await extension.configureProvider(providerServer.primaryUrl);
     await expect(extension.page).toHaveURL(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("SANDBOX_2D_HTML_VISUAL");
@@ -342,7 +343,7 @@ for (const scenario of [
       await extension.configureProvider(providerServer.primaryUrl);
       if (scenario.startsWith("blocked"))
         await extension.page.goto(`${providerServer.primaryUrl}/sandbox-blocked`);
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       await extension.page
         .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("SANDBOX_VALIDATE_07813");

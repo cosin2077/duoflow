@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -152,7 +153,7 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
   });
 
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("标题为 E2E Basic")).toBeVisible();
@@ -236,7 +237,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
   providerServer.agentResponder = ({ prompt }) =>
     prompt.startsWith("WIRE_EXPORT_") ? { content: "Actual request completed" } : undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const lastPrompt =
       "WIRE_EXPORT_SECOND</pre><script>parent.document.body.dataset.previewInjection='ran'</script>" +
       " preview-text".repeat(2200);
@@ -360,7 +361,7 @@ test("exports five browser observation streams with actual input and network bod
     };
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("BROWSER_STREAM_CAPTURE");
@@ -412,7 +413,7 @@ test("retains actual image bytes in request JSON and deduplicated ZIP assets", a
       ? { content: prompt.endsWith("SECOND") ? "Image history captured" : "Image bytes captured" }
       : undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.getByLabel("添加附件").setInputFiles([
       { name: "one.png", mimeType: "image/png", buffer: bytes },
       { name: "two.png", mimeType: "image/png", buffer: bytes },
@@ -485,7 +486,7 @@ test("captures a failed main request and its terminal reflection before closing 
     return undefined;
   };
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("TRAJECTORY_FAILURE");
@@ -570,7 +571,7 @@ test("persists HTTP response metadata before a held diagnostic body finishes and
   };
   let options: import("@playwright/test").Page | undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("NETWORK_META_BEFORE_BODY");
@@ -673,7 +674,7 @@ test("keeps a real WebSocket activity bound to the first running tool while a se
   };
   let options: import("@playwright/test").Page | undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("STREAM_OWNER_OPEN");
@@ -771,7 +772,7 @@ test("keeps a real reconnecting EventSource owned by its original run through an
   };
   let options: import("@playwright/test").Page | undefined;
   try {
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_OPEN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();

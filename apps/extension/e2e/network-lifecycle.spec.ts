@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ExtensionHarness } from "./fixtures/extension";
@@ -110,7 +111,7 @@ test("keeps network history and clear watermarks through actual Worker stops wit
   const marker = crypto.randomUUID();
   try {
     await extension.configureProvider(providerServer.primaryUrl);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const nonce = await extension.page.evaluate(async (marker) => {
       document.documentElement.dataset.networkLifecycleNonce = crypto.randomUUID();
       await fetch(`/network-data?marker=${marker}-before`).then((response) => response.text());
@@ -200,7 +201,7 @@ test.describe("actual back-forward cache", () => {
         await fetch(`/network-data?marker=${marker}`).then((response) => response.text());
         return Reflect.get(window, "networkCacheNonce") as string;
       }, marker);
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       expect(
         (await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_BEFORE")).entries?.some(({ url }) =>
           url?.includes(marker),
@@ -232,8 +233,8 @@ test.describe("actual back-forward cache", () => {
       expect(await extension.page.evaluate(() => Reflect.get(window, "networkCacheNonce"))).toBe(
         nonce,
       );
-      if (await extension.page.getByRole("button", { name: "打开 Web Assist" }).isVisible())
-        await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      if (await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).isVisible())
+        await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       const restored = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_AFTER");
       expect(restored.entries?.some(({ url }) => url?.includes(marker))).toBe(true);
       expect(
@@ -258,8 +259,8 @@ test.describe("actual back-forward cache", () => {
       expect(await extension.page.evaluate(() => Reflect.get(window, "networkCacheNonce"))).toBe(
         nonce,
       );
-      if (await extension.page.getByRole("button", { name: "打开 Web Assist" }).isVisible())
-        await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      if (await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).isVisible())
+        await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       const empty = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_EMPTY");
       expect(empty.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
       const fresh = `${marker}-fresh`;
@@ -295,5 +296,5 @@ test("keeps one executor pointer after the same content bundle is injected again
     });
   }, extension.page.url());
   await expect(pointer).toHaveCount(1);
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toHaveCount(1);
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toHaveCount(1);
 });

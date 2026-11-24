@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
@@ -11,9 +12,9 @@ test.afterEach(({ providerServer }) => {
 
 async function giveSidePanelEditorOwnership(page: Page) {
   await page.goto(`${new URL(page.url()).origin}/basic`);
-  const open = page.getByRole("button", { name: "打开 Web Assist" });
+  const open = page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   await open.waitFor();
-  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
   if (await close.isVisible()) await close.click();
   await page.context().addInitScript(() => {
     if (!location.pathname.endsWith("sidepanel.html")) return;

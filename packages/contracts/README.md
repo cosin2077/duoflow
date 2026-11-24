@@ -1,6 +1,6 @@
 # @web-assist/contracts
 
-Web Assist 各进程之间共享的协议与数据契约。唯一运行时依赖是 Zod，不含任何 `chrome.*`、DOM 或 Node 专有 API，因此可在纯 Node 环境单测，也同时供扩展、Companion 与 Service Worker 使用。
+DuoFlow 各进程之间共享的协议与数据契约。唯一运行时依赖是 Zod，不含任何 `chrome.*`、DOM 或 Node 专有 API，因此可在纯 Node 环境单测，也同时供扩展、Companion 与 Service Worker 使用。
 
 包不构建、不发布（`private: true`），通过 `exports` 直接暴露 `src/index.ts`，由消费方的打包器编译。
 

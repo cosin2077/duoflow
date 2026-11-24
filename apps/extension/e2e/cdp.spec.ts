@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -10,7 +11,7 @@ test("captures page console output continuously and clears queued document recor
   await extension.page.evaluate(() => console.error("continuous-console-capture-marker"));
   await extension.page.waitForTimeout(300);
 
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CONSOLE_LOG_CAPTURE");
@@ -78,7 +79,7 @@ test("captures full-page screenshots and recovers after a debugger detach", asyn
     document.body.append(sentinel);
   });
   await check();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await check();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await check();

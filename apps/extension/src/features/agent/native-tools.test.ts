@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { createId, ToolCallSchema, toolDefinitionDigest } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolDispatcher } from "../tools/dispatcher";
@@ -343,7 +344,7 @@ describe("native browser tools", () => {
       {
         type: "basic",
         iconUrl: "chrome-extension://test/icons/icon-128.png",
-        title: "Web Assist",
+        title: PRODUCT_NAME,
         message: "任务完成",
         priority: 1,
       },
@@ -354,7 +355,7 @@ describe("native browser tools", () => {
       status: "submitted",
       deliveryConfirmed: false,
       warning: "通知已提交，但系统未提供实际显示回执",
-      title: "Web Assist",
+      title: PRODUCT_NAME,
       text: "任务完成",
     });
   });

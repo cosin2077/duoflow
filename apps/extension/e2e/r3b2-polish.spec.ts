@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test.afterEach(({ providerServer }) => {
@@ -12,7 +13,7 @@ for (const width of [320, 360, 600]) {
     await extension.configureProvider(providerServer.primaryUrl);
     const panel = await extension.openExtensionPage("sidepanel.html");
     await panel.setViewportSize({ width, height: 820 });
-    const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
+    const nav = panel.getByRole("navigation", { name: `${PRODUCT_NAME} 导航` });
     await nav.getByRole("button", { name: "打开设置", exact: true }).click();
     const discovery = panel.locator(".wa-settings-discovery");
     await expect(discovery).toBeVisible();
@@ -87,7 +88,7 @@ test("task filters stay on one line and short stopped output has no expand actio
 }, testInfo) => {
   providerServer.agentResponder = () => ({ hold: true, progress: "简短结果摘要。" });
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("## 一个超过九个字的任务标题，请提取页面要点");
@@ -102,7 +103,7 @@ test("task filters stay on one line and short stopped output has no expand actio
   await expect(extension.page.getByRole("button", { name: "收起长消息" })).toHaveCount(0);
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel
-    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("navigation", { name: `${PRODUCT_NAME} 导航` })
     .getByRole("button", { name: "任务", exact: true })
     .click();
   for (const width of [320, 360, 600]) {
@@ -157,7 +158,7 @@ test("320px server secret hints fit and menu rings follow input modality", async
       .evaluate((item) => getComputedStyle(item).outlineStyle),
   ).not.toBe("none");
   await menu.locator('[role="menuitem"]:not(:disabled)').first().press("Escape");
-  const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
+  const nav = panel.getByRole("navigation", { name: `${PRODUCT_NAME} 导航` });
   await nav.getByRole("button", { name: "打开设置", exact: true }).click();
   await panel
     .getByRole("navigation", { name: "设置分类" })

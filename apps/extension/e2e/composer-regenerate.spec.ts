@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
@@ -6,7 +7,7 @@ import { expect, test } from "./fixtures/extension";
  * panel only, so close the page panel first and take the editor back if it is still locked.
  */
 async function ownEditor(page: Page, sidepanel: Page) {
-  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
   if (await close.isVisible().catch(() => false)) await close.click();
   const composer = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
   for (let attempt = 0; attempt < 3; attempt += 1) {

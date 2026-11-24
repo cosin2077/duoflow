@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
@@ -62,7 +63,7 @@ test("retains page console history across actual Worker restarts and respects cl
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const marker = await extension.page.evaluate(() => {
     const marker = crypto.randomUUID();
     document.documentElement.dataset.consoleHistoryMarker = marker;
@@ -100,7 +101,7 @@ test("retains page console history across actual Worker restarts and respects cl
   );
 
   await extension.page.goto(`${providerServer.primaryUrl}/next`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.evaluate(() => console.log("console-history-after-navigation"));
   const navigated = await readConsole(extension, "console-history-after-navigation");
   expect(
@@ -111,7 +112,7 @@ test("retains page console history across actual Worker restarts and respects cl
 test("captures all five levels and the exact 500-row MAIN-world history with the pinned diagnostic prefix", async ({
   extension,
 }) => {
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const worker = await extension.worker();
   const documentId = await worker.evaluate(async (targetUrl) => {
     const tab = (await chrome.tabs.query({})).find(({ url }) => url === targetUrl);
@@ -190,7 +191,7 @@ test("returns diagnostic-like page text after an empty first argument through th
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.evaluate(() => console.log("", "[web-assist] page second argument"));
   const result = await readConsole(extension, "[web-assist] page second argument");
   expect(result.logs.map(({ text }) => text)).toContain(" [web-assist] page second argument");

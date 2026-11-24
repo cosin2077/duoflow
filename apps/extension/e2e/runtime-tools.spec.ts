@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -13,7 +14,7 @@ test("clicks a visual target by viewport coordinates and verifies the page effec
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/coordinate`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CLICK_AT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.locator("body")).toHaveAttribute(
@@ -54,7 +55,7 @@ test("executes an explicitly approved page-provided runtime tool", async ({
       ),
     )
     .toBe(true);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await registerPageSiteToolsWithApproval(extension.page, {
     context: { marker: "page-bridge" },
     tools: [
@@ -130,7 +131,7 @@ test("restores an approved persistent site tool in a new document on the same or
       ),
     )
     .toBe(true);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
   await registerPageSiteToolsWithApproval(extension.page, {
     persist: true,
@@ -168,7 +169,7 @@ test("restores an approved persistent site tool in a new document on the same or
       ),
     )
     .toBe(true);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
@@ -228,7 +229,7 @@ test("executes an approved privileged custom tool through the background origin 
   });
 
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("PRIVILEGED_CUSTOM_FETCH");
@@ -311,7 +312,7 @@ test("cancels a page custom-tool fetch and recovers on the next invocation", asy
 
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("PAGE_GM_FETCH_CANCEL");

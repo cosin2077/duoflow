@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { selectOption } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
@@ -66,7 +67,7 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   initial.agent.extensionEnabled = true;
   const source = sourceFor(initial);
   render(<SettingsView settingsSource={source} />);
-  const power = await screen.findByRole("switch", { name: "启用 Web Assist" });
+  const power = await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` });
   expect(power).toBeChecked();
   await userEvent.setup().click(power);
   await waitFor(() =>
@@ -74,8 +75,8 @@ it("toggles the global Web Assist injection switch from settings", async () => {
       expect.objectContaining({ extensionEnabled: false }),
     ),
   );
-  expect(await screen.findByText("Web Assist 已暂停")).toBeVisible();
-  expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
+  expect(await screen.findByText(`${PRODUCT_NAME} 已暂停`)).toBeVisible();
+  expect(await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).not.toBeChecked();
 });
 
 it("places the global enable switch in general settings", async () => {
@@ -88,9 +89,9 @@ it("places the global enable switch in general settings", async () => {
   const body = container.querySelector(".wa-set-body:not([hidden])");
   if (!top || !body) throw new Error("Settings layout missing");
   expect(top.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(body as HTMLElement).queryByRole("switch", { name: "启用 Web Assist" })).toBeNull();
+  expect(within(body as HTMLElement).queryByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "自动化通用" }));
-  expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeChecked();
   expect(container.querySelector(".wa-extension-master-card")).toBeNull();
 });
 
@@ -527,7 +528,7 @@ describe("SettingsView", () => {
       />,
     );
     expect(await screen.findByRole("region", { name: "模型与接口" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Web Assist" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: PRODUCT_NAME })).not.toBeInTheDocument();
     expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
     expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
@@ -623,7 +624,7 @@ describe("SettingsView", () => {
       "data-settings-density",
       "medium",
     );
-    expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeVisible();
   });
 
   it("requires confirmation before the full-page autonomous preset is saved", async () => {
@@ -937,7 +938,7 @@ describe("SettingsView", () => {
       "native-services",
       "about",
     ]);
-    expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: PRODUCT_NAME })).toBeInTheDocument();
 
     expect(screen.queryByDisplayValue("https://api.example.com/v1")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("agent-model")).not.toBeInTheDocument();
@@ -2045,7 +2046,7 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     expect(confirm.mock.calls[0]?.[0]).toMatch(/内容标识：[0-9a-f]{64}/);
-    expect(confirm.mock.calls[0]?.[0]).toContain("Web Assist 扩展权限（fetch_docs）");
+    expect(confirm.mock.calls[0]?.[0]).toContain(`${PRODUCT_NAME} 扩展权限（fetch_docs）`);
     expect(confirm.mock.calls[0]?.[0]).toContain("https://docs.example.com");
     expect(source.saveExtensions).not.toHaveBeenCalledWith(
       expect.objectContaining({ globalToolsRaw: privileged }),

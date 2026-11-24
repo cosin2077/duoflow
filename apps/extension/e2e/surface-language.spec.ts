@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -11,7 +12,7 @@ test("page, side panel and settings share one visual language", async ({
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
   await page.setViewportSize({ width: 400, height: 820 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await isolateSidepanelEditorPort(page);
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   await sidepanel.setViewportSize({ width: 400, height: 820 });
@@ -202,8 +203,8 @@ test("narrow options model controls keep readable labels", async ({ extension },
   await expect(options.getByRole("heading", { name: "模型", exact: true })).toBeVisible();
   const overflow = await options.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  const statusCard = options.getByRole("region", { name: "Web Assist 运行状态" });
-  await expect(statusCard.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
+  const statusCard = options.getByRole("region", { name: `${PRODUCT_NAME} 运行状态` });
+  await expect(statusCard.getByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeVisible();
   expect(
     await statusCard.evaluate((node) => node.getBoundingClientRect().height),
   ).toBeLessThanOrEqual(88);

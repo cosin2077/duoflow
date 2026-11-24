@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("recovers an active run after the extension service worker restarts", async ({
@@ -7,7 +8,7 @@ test("recovers an active run after the extension service worker restarts", async
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.enableAutomaticRecovery();
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("RECOVER_WORKER");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requestCount("RECOVER_WORKER")).toBe(1);
@@ -27,7 +28,7 @@ test("recovers an active run after the extension service worker restarts", async
     .toBe(true);
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   if (!(await extension.page.locator(".wa-page-panel").isVisible()))
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByText("后台恢复完成")).toBeVisible();
 });
 
@@ -37,7 +38,7 @@ test("keeps a user-stopped conversation frozen across a service worker restart",
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.enableAutomaticRecovery();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STOP_FREEZE_ACTIVE");
@@ -68,7 +69,7 @@ test("stops a persisted active run after the extension is reloaded", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.enableAutomaticRecovery();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STOP_FREEZE_ACTIVE");
@@ -78,7 +79,7 @@ test("stops a persisted active run after the extension is reloaded", async ({
   await extension.reload();
   await extension.page.reload();
   if (!(await extension.page.locator(".wa-page-panel").isVisible()))
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("button", { name: "停止任务" }).click();
   await extension.page
     .getByRole("alertdialog", { name: "停止当前任务？" })

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("keeps completion criteria out of the page conversation at 390px and 320px", async ({
@@ -5,9 +6,9 @@ test("keeps completion criteria out of the page conversation at 390px and 320px"
 }) => {
   const page = extension.page;
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
-  const conversation = page.getByRole("region", { name: "Web Assist 对话" });
+  const conversation = page.getByRole("region", { name: `${PRODUCT_NAME} 对话` });
   await expect(conversation).toBeVisible();
   // The removed editor owned three action buttons (add, save, evaluate); these must stay absent.
   await expect(page.getByText("高级 · 完成标准", { exact: true })).toHaveCount(0);
@@ -60,7 +61,7 @@ test("does not render completion criteria in the extension side panel", async ({
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
     await sidepanel.setViewportSize({ width: 320, height: 820 });
-    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
     await expect(sidepanel.getByText("高级 · 完成标准", { exact: true })).toHaveCount(0);
     await expect(sidepanel.locator(".wa-task-verification")).toHaveCount(0);
   } finally {

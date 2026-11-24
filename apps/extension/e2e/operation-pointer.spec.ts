@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ test("syncs Main streaming and terminal status, while only a trusted explicit pa
   providerServer,
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_MAIN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
@@ -58,7 +59,7 @@ test("follows a Main conversation switch while another run remains active", asyn
   providerServer,
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_FIRST");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
@@ -110,7 +111,7 @@ test("lets a user undo hiding, then persists the preference and restores it when
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await expect(pointer).not.toHaveClass(/is-visible/);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_HIDE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveClass(/is-visible/);
@@ -152,8 +153,8 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
     if (/^https?:/u.test(url) && !url.startsWith(extension.page.url().replace(/\/basic$/u, "")))
       failures.push(url);
   });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const logo = extension.page.locator('img[src*="icons/web-assist-logo.png"]').first();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
+  const logo = extension.page.locator('img[src*="icons/duoflow-logo.png"]').first();
   await expect(logo).toBeVisible();
   expect(
     await logo.evaluate(async (image: HTMLImageElement) => {
@@ -167,7 +168,7 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
   ).toEqual({ width: 128, height: 128, local: true });
   const options = await extension.openExtensionPage("options.html");
   try {
-    const image = options.locator('img[src*="icons/web-assist-logo.png"]').first();
+    const image = options.locator('img[src*="icons/duoflow-logo.png"]').first();
     await expect(image).toBeVisible();
     expect(
       await image.evaluate(async (image: HTMLImageElement) => {
@@ -224,7 +225,7 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
   }
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");

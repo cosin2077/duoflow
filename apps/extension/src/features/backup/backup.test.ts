@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import "fake-indexeddb/auto";
 import { File as NodeFile } from "node:buffer";
 
@@ -392,7 +393,7 @@ describe("encrypted backup", () => {
     });
     expect(restored.settings.permissions.remoteControl).toEqual({
       enabled: false,
-      clientName: "Web Assist Browser",
+      clientName: `${PRODUCT_NAME} Browser`,
     });
     expect(JSON.stringify(restored)).not.toContain("anysearch-secret");
     expect(serialized).not.toContain("site-provider-secret");
@@ -598,7 +599,7 @@ describe("encrypted backup", () => {
 
     await expect(importEncryptedBackup(encoded, "wrong passphrase")).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
-      message: "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+      message: `无法解密备份：请核对备份密码，并确认文件完整且由 ${PRODUCT_NAME} 导出。`,
     });
   });
 
@@ -619,7 +620,7 @@ describe("encrypted backup", () => {
       schemaVersion: 7,
     });
     await expect(importEncryptedBackup(encoded, "wrong-passphrase")).rejects.toMatchObject({
-      message: "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+      message: `无法解密备份：请核对备份密码，并确认文件完整且由 ${PRODUCT_NAME} 导出。`,
     });
   });
 
@@ -628,7 +629,7 @@ describe("encrypted backup", () => {
       importEncryptedBackup(new TextEncoder().encode("not a backup"), "long-passphrase"),
     ).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
-      message: "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
+      message: `无法读取备份文件：这不是 ${PRODUCT_NAME} 备份，或文件已损坏。`,
     });
   });
 
@@ -660,7 +661,7 @@ describe("encrypted backup", () => {
 
     await expect(importEncryptedBackup(tampered, "long-passphrase")).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
-      message: "备份已解密，但版本或结构不受当前扩展支持：请升级 Web Assist 后重试。",
+      message: `备份已解密，但版本或结构不受当前扩展支持：请升级 ${PRODUCT_NAME} 后重试。`,
     });
   });
 

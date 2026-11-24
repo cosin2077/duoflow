@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
@@ -30,7 +31,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await extension.configureProvider(providerServer.primaryUrl);
       await page.goto(`${providerServer.primaryUrl}/basic`);
-      const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+      const launcher = page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
       await launcher.waitFor();
       await notify(extension, "error", [
         "页面脚本执行失败",
@@ -226,7 +227,7 @@ test("timed notifications render a slim bottom progress bar and close normally",
 }, testInfo) => {
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   await notify(extension, "success", ["背景进度"]);
   const toast = page.locator(".wa-page-toast").filter({ hasText: "背景进度" });
   const fill = toast.locator(".wa-page-toast-progress");
@@ -257,7 +258,7 @@ test("five arrivals retain full overflow exits and keep the stack anchored", asy
 }) => {
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   await notify(extension, "error", ["第一条", "第二条", "第三条"]);
   const stack = page.locator(".wa-page-toasts");
   await expect(stack.locator(".wa-page-toast")).toHaveCount(3);
@@ -356,7 +357,7 @@ test("reduced motion uses only 120ms opacity and Escape closes newest without st
   const page = extension.page;
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+  const launcher = page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
   await launcher.focus();
   await notify(extension, "warning", ["第一条警告", "最新警告"]);
   await expect(launcher).toBeFocused();
@@ -395,7 +396,7 @@ test("an evicted toast stays queued and returns only when it enters the newest t
   const page = extension.page;
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto(`${providerServer.primaryUrl}/basic`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
 
   // Errors are persistent, so they stay ordered by insertion (unlike the dedupe
   // path, which only applies to non-keyed same-kind/same-title repeats).

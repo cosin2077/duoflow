@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 
@@ -119,7 +120,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
   };
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MANAGEMENT_DOMAINS");
@@ -179,7 +180,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
     expect(JSON.stringify(messages)).not.toContain(secret);
     await storagePage.close();
     await extension.page.reload();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await expect(extension.page.getByText("三分区管理完成", { exact: true })).toBeVisible();
   } finally {
     delete providerServer.agentResponder;

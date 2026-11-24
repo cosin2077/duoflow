@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import net from "node:net";
@@ -125,7 +126,7 @@ test("recovers an upstream Remote Control task after the extension Worker restar
     await checkRunner();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await checkRunner();
-    await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+    await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
     await extension.configureServer(`${origin}/web-assist`, token);
     await checkRunner();
     await extension.enablePermissions(["remoteControl"]);

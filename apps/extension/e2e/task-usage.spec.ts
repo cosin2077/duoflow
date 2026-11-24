@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -21,7 +22,7 @@ test("persists per-task usage, continues after reload and keeps details open", a
       : undefined;
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const send = async (text: string) => {
       await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(text);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
@@ -39,7 +40,7 @@ test("persists per-task usage, continues after reload and keeps details open", a
     await expect(usage).toContainText("本次用量 24 tok");
     await expect(extension.page.locator(".wa-stats-details")).toHaveAttribute("open", "");
     await extension.page.reload();
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     await expect(usage).toContainText("本次轮次 2");
     await expect(usage).toContainText("本次用量 24 tok");
     await send("USAGE_NEW");

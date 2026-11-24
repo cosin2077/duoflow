@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("surfaces active, recovered, and failed runs through the action badge and Chrome notifications", async ({
@@ -20,7 +21,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
       .getByRole("button", { name: "Tools", exact: true }),
   ).toHaveAttribute("aria-current", "location");
   await toolsPage.close();
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const launcher = extension.page.locator(".wa-fab");
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
@@ -35,12 +36,15 @@ test("surfaces active, recovered, and failed runs through the action badge and C
     "data-state",
     /waiting|running/u,
   );
-  await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
   await expect(launcher.locator(".af-tile")).toBeVisible();
   await expect
     .poll(() => launcher.getAttribute("aria-label"))
     .toMatch(
-      /打开 Web Assist，(?:等待授权|停止中|自动重试|等待响应|执行工具|压缩上下文|生成回复|准备任务|正在思考)/u,
+      new RegExp(
+        `打开 ${PRODUCT_NAME}，(?:等待授权|停止中|自动重试|等待响应|执行工具|压缩上下文|生成回复|准备任务|正在思考)`,
+        "u",
+      ),
     );
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");

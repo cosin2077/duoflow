@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -7,7 +8,7 @@ test("composer and permission menu follow the reference at wide and narrow sizes
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.setViewportSize({ width: 720, height: 520 });
   await page.getByRole("button", { name: "最大化对话面板" }).click();
   const panel = page.locator(".wa-page-panel");

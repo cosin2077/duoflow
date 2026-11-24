@@ -4,7 +4,7 @@ export const TOOL_DEFINITIONS = [
     xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 },
     function: {
       name: "server_info",
-      description: "查看 Web Assist Server 的连接状态与能力。",
+      description: "查看 DuoFlow Server 的连接状态与能力。",
       parameters: { type: "object", properties: {}, required: [] },
     },
   },
@@ -90,7 +90,7 @@ export const TOOL_DEFINITIONS = [
     function: {
       name: "server_shell",
       description:
-        "在 Web Assist Server 所在机器（VPS）执行 shell 命令。默认在 Server Workspace（沙箱内 /workspace，即该用户的 server-workspace 目录）执行，产物（脚本/下载/生成文件）统一放在 Workspace 内管理。每次执行前经服务端安全审查：只读命令直接执行，有副作用的命令需要用户确认，破坏性命令被拒绝。系统信息（uptime/df/free 等）直接用本工具查询。注意：受保护路径检查是降低误触的启发式（子串匹配），真正的隔离边界是 Bubblewrap 沙箱。",
+        "在 DuoFlow Server 所在机器（VPS）执行 shell 命令。默认在 Server Workspace（沙箱内 /workspace，即该用户的 server-workspace 目录）执行，产物（脚本/下载/生成文件）统一放在 Workspace 内管理。每次执行前经服务端安全审查：只读命令直接执行，有副作用的命令需要用户确认，破坏性命令被拒绝。系统信息（uptime/df/free 等）直接用本工具查询。注意：受保护路径检查是降低误触的启发式（子串匹配），真正的隔离边界是 Bubblewrap 沙箱。",
       parameters: {
         type: "object",
         properties: {

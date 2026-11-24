@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { selectOption } from "./fixtures/select-option";
 
@@ -108,7 +109,7 @@ test("sends the original request with no explicit research controls", async ({
   providerServer.agentResponder = () => ({ content: "R2 ordinary result" });
   const initialRuns = await extension.rpc<Array<{ id: string }>>("run.list", {});
   const page = extension.page;
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(page.getByRole("button", { name: "单次深度调研" })).toHaveCount(0);
   await page.getByRole("button", { name: "更多对话操作" }).click();
   await expect(page.getByRole("menuitemcheckbox", { name: "单次深度调研" })).toHaveCount(0);

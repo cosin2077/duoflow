@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -114,7 +115,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   // Hide the in-page UI through its UI before the sidepanel acquires the shared editor.
-  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  const close = page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` });
   if (await close.isVisible()) await close.click();
   await check();
   // The existing tab-based sidepanel harness loses its editor-handoff port on run start.
@@ -322,7 +323,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   holdRunning = true;
   await page.reload();
   // In-page panel uses the same composer and production stylesheet.
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const pageInput = page.locator(".wa-composer textarea");
   await pageInput.fill("R4C_RUNNING 页面内验证");
   await pageInput.press("Enter");

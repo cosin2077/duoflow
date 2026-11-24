@@ -643,7 +643,7 @@ describe("DataSettingsView", () => {
   it("downloads a redacted diagnostic report", async () => {
     const diagnosticsSource = {
       exportDiagnostics: vi.fn(async () => ({
-        fileName: "web-assist-diagnostics.json",
+        fileName: "duoflow-diagnostics.json",
         bytes: 96,
       })),
     };

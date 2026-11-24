@@ -2,7 +2,7 @@
   <title>DuoFlow — Your browser workflow, as a duo.</title>
   <rect width="1200" height="630" fill="#fdfdfb"/>
   <path d="M48 98h1104M48 526h1104" stroke="#e2e4ee"/>
-  <image x="48" y="32" width="40" height="40" href="web-assist-logo.png"/>
+  <image x="48" y="32" width="40" height="40" href="duoflow-logo.png"/>
   <text x="100" y="61" font-family="DejaVu Sans,sans-serif" font-size="27" font-weight="700" fill="#202439">DuoFlow</text>
   <text x="1152" y="58" text-anchor="end" font-family="DejaVu Sans,sans-serif" font-size="13" letter-spacing="1" fill="#5f687a">NATIVE CHROME EXTENSION</text>
   <text x="60" y="210" font-family="DejaVu Sans,sans-serif" font-size="64" font-weight="700" letter-spacing="-2" fill="#202439">Your browser workflow,</text>

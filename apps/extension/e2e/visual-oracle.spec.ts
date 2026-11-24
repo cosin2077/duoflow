@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { chromium, expect } from "@playwright/test";
 import { test } from "./fixtures/extension";
 import { buildUpstreamInitScript, readUpstreamOracle } from "./oracle/upstream";
@@ -207,7 +208,7 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.setViewportSize({ width: 1280, height: 900 });
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    const extensionFab = extension.page.getByRole("button", { name: "打开 Web Assist" });
+    const extensionFab = extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` });
     await settleAnimations(extensionFab);
     // Native tools remain a keyboard-accessible sibling; compare shared FAB artwork here.
     await extension.page.locator(".af-tools").evaluate((badge) => {
@@ -264,7 +265,7 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         newButton: ".wa-header-actions > button:nth-of-type(1)",
         archiveButton: '[aria-label="压缩上下文"]',
         settingsButton: '[aria-label="打开设置"]',
-        closeButton: '[aria-label="关闭 Web Assist"]',
+        closeButton: '[aria-label=`关闭 ${PRODUCT_NAME}`]',
         emptyTitle: ".wa-conversation-empty-state strong",
         emptyActions: ".wa-conversation-empty-state > div",
         attachIcon: ".wa-attach-button svg",
@@ -1032,7 +1033,7 @@ test("matches the upstream completed conversation surface", async ({
 
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
     await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("VISUAL_HISTORY");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
@@ -1139,7 +1140,7 @@ test("matches the upstream completed tool-call conversation surface", async ({
 
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
     await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
@@ -1293,7 +1294,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
     await expect(upstreamPanel.locator(".pc-ai .pc-content-inner")).toHaveText("第一段第二段");
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
     await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("STREAM_VISUAL");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
@@ -1356,7 +1357,7 @@ for (const scenario of [
       await extension.page.setViewportSize(scenario.viewport);
       await extension.page.emulateMedia({ colorScheme: scenario.colorScheme });
       await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
       const extensionPanel = extension.page.locator(".wa-page-panel");
       await expect(extensionPanel).toBeVisible();
       await settleAnimations(extensionPanel);
@@ -1412,7 +1413,7 @@ for (const scenario of [
             newButton: ".wa-header-actions > button:nth-of-type(1)",
             archiveButton: '[aria-label="压缩上下文"]',
             settingsButton: '[aria-label="打开设置"]',
-            closeButton: '[aria-label="关闭 Web Assist"]',
+            closeButton: '[aria-label=`关闭 ${PRODUCT_NAME}`]',
             empty: ".wa-conversation-empty-state",
             emptyTitle: ".wa-conversation-empty-state strong",
             emptyActions: ".wa-conversation-empty-state > div",
@@ -1474,8 +1475,8 @@ for (const scenario of [
           archiveIcon: '[aria-label="压缩上下文"] svg',
           settingsButton: '[aria-label="打开设置"]',
           settingsIcon: '[aria-label="打开设置"] svg',
-          closeButton: '[aria-label="关闭 Web Assist"]',
-          closeIcon: '[aria-label="关闭 Web Assist"] svg',
+          closeButton: '[aria-label=`关闭 ${PRODUCT_NAME}`]',
+          closeIcon: '[aria-label=`关闭 ${PRODUCT_NAME}`] svg',
           empty: ".wa-conversation-empty-state",
           emptyTitle: ".wa-conversation-empty-state strong",
           emptyActions: ".wa-conversation-empty-state > div",

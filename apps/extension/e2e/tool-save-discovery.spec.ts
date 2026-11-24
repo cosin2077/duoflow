@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -77,7 +78,7 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
     return waitForNewRun(before);
   };
   try {
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const disabledRun = await send("TOOL_DISCOVERY_DISABLED");
     await expect(page.getByText("工具未发现", { exact: true })).toBeVisible();
     await expect.poll(async () => (await searches(disabledRun)).length).toBeGreaterThan(0);
@@ -105,8 +106,8 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
       })
       .toEqual([true, true]);
     await page.reload();
-    await expect(page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await expect(page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const enabledRun = await send("TOOL_DISCOVERY_ENABLED");
     await expect
       .poll(async () =>

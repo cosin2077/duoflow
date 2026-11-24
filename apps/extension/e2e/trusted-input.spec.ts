@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -13,7 +14,7 @@ test("replaces existing input contents rather than appending", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/trusted-input`);
   await extension.page.locator("#trusted-input").fill("existing content");
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -46,7 +47,7 @@ test("does not type into a password field when the page redirects focus after th
       redirected.focus();
     });
   });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -63,7 +64,7 @@ test("submits browser-trusted click, text, and key events through CDP", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/trusted-input`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
 
   const execute = async (prompt: string) => {
     const before = (await extension.messages()).filter(
@@ -110,7 +111,7 @@ test("keeps trusted navigation and refuses covered targets", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/trusted-navigate`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page
     .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("TRUSTED_NAVIGATION");
@@ -121,7 +122,7 @@ test("keeps trusted navigation and refuses covered targets", async ({
   await expect(extension.page).toHaveURL(`${providerServer.secondaryUrl}/next`);
 
   await extension.page.goto(`${providerServer.primaryUrl}/trusted-overlay`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_OVERLAY");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -150,7 +151,7 @@ test("rejects invalid and inherited false contenteditable targets using native b
     wrapper.append(target);
     input?.replaceWith(wrapper);
   });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect

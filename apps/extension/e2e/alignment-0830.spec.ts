@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
@@ -57,7 +58,7 @@ test("persists templates and Mini HUD layout with opacity controls removed in an
   providerServer.agentResponder = ({ prompt }) =>
     prompt === miniHudAnswerPrompt ? { content: miniHudAnswer } : undefined;
   check();
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await page.evaluate(() => {
     const state = window as unknown as { hostEditingShortcutCount: number };
     state.hostEditingShortcutCount = 0;
@@ -95,9 +96,9 @@ test("persists templates and Mini HUD layout with opacity controls removed in an
   await page.screenshot({ path: testInfo.outputPath("templates.png") });
   check();
   await page.reload();
-  const panel = page.getByRole("dialog", { name: "Web Assist 面板" });
+  const panel = page.getByRole("dialog", { name: `${PRODUCT_NAME} 面板` });
   if (!(await panel.isVisible())) {
-    await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
+    await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}`, exact: true }).click();
   }
   await expect(page.getByRole("button", { name: "检查文档" })).toBeVisible();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(miniHudAnswerPrompt);
@@ -188,7 +189,7 @@ test("opens highlight details on click without blocking a new selection", async 
   const page = extension.page;
   const check = await bindGuard(page, dirname(extension.downloadsPath));
   check();
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   const heading = page.locator("h1");
   const bounds = await heading.boundingBox();
   if (!bounds) throw new Error("Heading bounds unavailable");

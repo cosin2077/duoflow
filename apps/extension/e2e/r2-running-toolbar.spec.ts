@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -252,7 +253,7 @@ test("in-page running toolbar stays aligned at narrow widths and recovers after 
   providerServer.agentResponder = () => ({ hold: true, progress: "R2 running toolbar" });
   const page = extension.page;
   await page.setViewportSize({ width: 320, height: 820 });
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const panel = page.locator(".wa-page-panel");
   const composer = panel.locator(".wa-composer");
   for (const width of idleWidths) {
@@ -338,7 +339,7 @@ test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({
   }
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.setViewportSize({ width: 320, height: 820 });
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   const composer = extension.page.locator(".wa-composer");
   await expect(composer).toBeVisible();
   await recordIdleToolbarBaseline(

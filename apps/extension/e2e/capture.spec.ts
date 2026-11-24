@@ -1,8 +1,9 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   const bounds = await page.locator(selector).boundingBox();
   if (!bounds) throw new Error(`Selection target is missing: ${selector}`);
   const y = bounds.y + bounds.height / 2;
@@ -33,10 +34,10 @@ test("captures a nonblank visible page and attaches the selected region to the A
   await check();
   await extension.configureProvider(providerServer.primaryUrl);
   await check();
-  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const uiSentinelInstalled = await extension.page.evaluate(() => {
     const host = Array.from(document.querySelectorAll<HTMLElement>("*")).find((element) =>
-      element.shadowRoot?.querySelector('[aria-label="打开 Web Assist"]'),
+      element.shadowRoot?.querySelector('[aria-label=`打开 ${PRODUCT_NAME}`]'),
     );
     if (!host?.shadowRoot) return false;
     const sentinel = document.createElement("div");
@@ -108,7 +109,7 @@ test("captures a nonblank visible page and attaches the selected region to the A
   await check();
 
   await expect(dialog).toHaveCount(0);
-  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   const attachments = extension.page.getByRole("list", { name: "待发送附件" });
   await expect(attachments).toBeVisible();
   await expect(attachments).toContainText("web-assist-shot-");
@@ -134,5 +135,5 @@ test("routes an Agent screenshot to the open Inline conversation", async ({ exte
 
   await expect(capture).toHaveCount(0);
   await expect(inline.getByRole("list", { name: "待发送附件" })).toContainText("web-assist-shot-");
-  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toHaveCount(0);
+  await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toHaveCount(0);
 });

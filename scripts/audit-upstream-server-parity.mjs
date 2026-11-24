@@ -86,6 +86,12 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "原实现对所有配置用户 await 且用 Promise.all 短路，任一租户异常即全局不可用。metrics-readiness.test.ts 覆盖聚合语义。",
   },
+  "server/http/openapi": {
+    testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
+    requiredLocalEvidence: ["DuoFlow Server", "DuoFlow Server · API 文档"],
+    nativeUpgrade: "OpenAPI 文档标题、描述与 Scalar 页眉同步品牌升级为 DuoFlow Server。",
+    reviewNotes: "保持 /web-assist/api 路径与鉴权契约不变，仅更新对外可见的产品品牌名称。",
+  },
   "server/http/archive-contracts": {
     testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
     requiredLocalEvidence: ["原始 UTF-8 文本明文", "上传时的同一份原始 UTF-8 文本明文"],

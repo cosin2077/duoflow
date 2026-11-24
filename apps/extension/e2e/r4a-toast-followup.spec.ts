@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@web-assist/brand";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
@@ -44,7 +45,7 @@ test("toast collapse row accepts a real pointer click without leaking it to the 
   providerServer,
 }) => {
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   await sendShellNotifications(extension, "info", "R4A toast ", 5);
   const more = extension.page.locator(".wa-page-toast-more");
   await expect(more).toContainText("还有 2 条通知");
@@ -68,7 +69,7 @@ for (const width of [320, 360, 600]) {
   }) => {
     await extension.page.setViewportSize({ width, height: 760 });
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
     await sendShellNotifications(extension, "warning", "R4A ", 5);
     await expect(extension.page.locator(".wa-page-toast-more")).toBeVisible();
     await expect(extension.page.locator(".wa-page-toast.is-warning")).toHaveCount(3);
@@ -91,7 +92,7 @@ test("360px page toast stack uses dark tokens without horizontal overflow", asyn
   await extension.page.setViewportSize({ width: 360, height: 760 });
   await extension.page.emulateMedia({ colorScheme: "dark" });
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).waitFor();
   await sendShellNotifications(extension, "info", "R4A dark ", 5);
   await expect(extension.page.locator(".wa-page-toast-more")).toBeVisible();
   const stack = await extension.page.locator(".wa-page-toasts").boundingBox();
