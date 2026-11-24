@@ -1921,4 +1921,108 @@ describe("agent message routes", () => {
       error: { code: "PERMISSION_DENIED", message: "Run belongs to another tab" },
     });
   });
+
+  it("allows Side Panel lifecycle control RPCs (stop, recovery, approval, get, queue) even when targetTabId is closed or unfocused", async () => {
+    const runId = createId("run");
+    const canonicalRunId = createId("run");
+    const conversationId = createId("conversation");
+    const snapshot = {
+      run: {
+        id: runId,
+        conversationId,
+        status: "running",
+        target: { tabId: 7, frameId: 0, url: "https://postiz.com/pricing" },
+      },
+      conversation: { id: conversationId, title: "Postiz" },
+      messages: [],
+    };
+    const canonicalSnapshot = {
+      ...snapshot,
+      run: { ...snapshot.run, id: canonicalRunId },
+    };
+    const stop = vi.fn(async () => undefined);
+    const recoveryPending = vi.fn(async () => true);
+    const resolveRecovery = vi.fn(async () => ({
+      ...canonicalSnapshot,
+      run: { ...canonicalSnapshot.run, status: "aborted" },
+    }));
+    const resolveApproval = vi.fn(async () => undefined);
+    const dismissTaskError = vi.fn(async () => canonicalSnapshot);
+    const removeQueuedInstruction = vi.fn(async () => undefined);
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      getCanonicalSnapshot: vi.fn(async () => canonicalSnapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop,
+      recoveryPending,
+      resolveRecovery,
+      resolveApproval,
+      dismissTaskError,
+      removeQueuedInstruction,
+    };
+    // Simulate the original target tab (7) having been CLOSED (`resolveTargetTab` returns undefined).
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow as never),
+      documents: { get: vi.fn(() => undefined) } as never,
+      resolveTargetTab: async () => undefined,
+      extensionId: "extension-id",
+    });
+    const sidepanelSender = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+    };
+
+    // 1. Stop must succeed even though targetTabId 7 is closed, and should target canonicalRunId.
+    const stopRes = await handler(
+      request("agent.stop", { runId, targetTabId: 7 }),
+      sidepanelSender,
+    );
+    expect(stopRes).toMatchObject({ ok: true, value: { stopped: true } });
+    expect(stop).toHaveBeenCalledWith(canonicalRunId, { kind: "user", code: "USER_STOPPED" });
+
+    // 2. Recovery check & discard must succeed even though targetTabId 7 is closed.
+    const recGet = await handler(
+      request("agent.recovery.get", { runId, targetTabId: 7 }),
+      sidepanelSender,
+    );
+    expect(recGet).toMatchObject({ ok: true, value: true });
+
+    const recDiscard = await handler(
+      request("agent.recovery.resolve", { runId, decision: "discard", targetTabId: 7 }),
+      sidepanelSender,
+    );
+    expect(recDiscard).toMatchObject({ ok: true });
+    expect(resolveRecovery).toHaveBeenCalledWith(canonicalRunId, "discard");
+
+    // 3. Reading snapshot, dismissing error, removing queued item, and denying approval must all succeed.
+    expect(
+      await handler(request("agent.get", { runId, targetTabId: 7 }), sidepanelSender),
+    ).toMatchObject({ ok: true });
+    expect(
+      await handler(request("agent.error.dismiss", { runId, targetTabId: 7 }), sidepanelSender),
+    ).toMatchObject({ ok: true });
+    expect(
+      await handler(
+        request("agent.queue.remove", {
+          runId,
+          instructionId: createId("queue"),
+          targetTabId: 7,
+        }),
+        sidepanelSender,
+      ),
+    ).toMatchObject({ ok: true });
+
+    // 4. Starting a NEW page-bound run on the closed tab 7 must STILL be rejected!
+    const startRes = await handler(
+      request("agent.start", { prompt: "新任务", targetTabId: 7 }),
+      sidepanelSender,
+    );
+    expect(startRes).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED", message: "The followed tab is not available" },
+    });
+  });
 });

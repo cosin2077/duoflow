@@ -4270,6 +4270,23 @@ export class AgentWorkflow {
     }
   }
 
+  /**
+   * Gracefully stops any non-terminal runs bound to a tab that was just closed so they never
+   * remain stuck as orphaned "running" zombie tasks in storage or the Side Panel.
+   * Uses `kind: "programmatic"` so the conversation is not user-frozen if reopened later.
+   */
+  async handleTabClosed(tabId: number): Promise<void> {
+    const runs = await this.options.supervisor.listRuns();
+    const orphaned = runs.filter(
+      (run) => run.target?.tabId === tabId && !terminalStatuses.has(run.status),
+    );
+    await Promise.all(
+      orphaned.map((run) =>
+        this.stop(run.id, { kind: "programmatic", code: "TAB_CLOSED" }).catch(() => undefined),
+      ),
+    );
+  }
+
   private async stopOnce(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
     const request = AgentStopRequestSchema.parse(requestInput);
     this.approvalExecutions
