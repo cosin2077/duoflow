@@ -253,6 +253,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     const context = await chromium.launchPersistentContext(profile, {
       headless: process.env.DUOFLOW_E2E_HEADED !== "1",
       channel: "chromium",
+      locale: "zh-CN",
       downloadsPath,
       viewport: { width: 1280, height: 900 },
       deviceScaleFactor: deviceScaleFactor ?? 1,
@@ -265,6 +266,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       args: [
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
+        "--lang=zh-CN",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-component-update",
