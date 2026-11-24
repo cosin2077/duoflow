@@ -26,19 +26,17 @@ test.describe("Side Panel-centric architecture migration", () => {
     providerServer.agentResponder = ({ prompt }) => ({ content: `纯对话回复：${prompt}` });
 
     // Navigate active page to options.html (an extension page where page tools cannot run).
-    const options = await extension.openExtensionPage("options.html");
-    await options.bringToFront();
+    await extension.page.goto(`chrome-extension://${extension.id}/options.html`);
+    const options = extension.page;
 
     // Verify new settings toggles replace legacy Mini HUD switch.
     await options.getByRole("button", { name: "通用与数据管理" }).click();
     await expect(options.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
-    await expect(options.getByRole("switch", { name: "默认附带当前页上下文" })).toBeVisible();
     await expect(options.getByRole("switch", { name: "使用 Mini HUD" })).toHaveCount(0);
 
-    // Open Side Panel, detach current page to enter unbound pure-chat mode, and send a message.
+    // Open Side Panel while an extension page is active to enter unbound pure-chat mode.
     const side = await extension.openExtensionPage("sidepanel.html");
     await side.setViewportSize({ width: 380, height: 760 });
-    await side.getByRole("button", { name: "取消附带当前页" }).click();
     const input = side.getByRole("combobox", { name: "给 Agent 的指令" });
     await input.fill("受限页纯对话测试");
     await input.press("Enter");
@@ -51,7 +49,7 @@ test.describe("Side Panel-centric architecture migration", () => {
     // Open Clips library view inside Side Panel from the overflow menu.
     await side.getByRole("button", { name: "更多对话操作" }).click();
     await side.getByRole("menuitem", { name: "摘录与高亮" }).click();
-    await expect(side.getByRole("searchbox", { name: "搜索摘录" })).toBeVisible();
+    await expect(side.getByText(/当前页面不支持摘录/u)).toBeVisible();
 
     // Open Wide-Screen Read-Only view for the unbound conversation.
     const wide = await extension.context.newPage();

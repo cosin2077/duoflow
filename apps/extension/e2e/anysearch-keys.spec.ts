@@ -8,6 +8,7 @@ test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", 
 }) => {
   const options = await extension.openExtensionPage("options.html");
   await openOptionsCategory(options, "模型");
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   const group = options.getByRole("group", { name: "联网搜索" });
   await group.getByRole("radio", { name: "AnySearch" }).check();
   const keyInput = group.getByLabel("搜索 API Key", { exact: true });
@@ -45,6 +46,7 @@ test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", 
   await mkdir(outputDir, { recursive: true });
   await options.reload();
   await openOptionsCategory(options, "模型");
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   const reloadedGroup = options.getByRole("group", { name: "联网搜索" });
   const reloadedKey = reloadedGroup.getByLabel("搜索 API Key", { exact: true });
   await expect(reloadedKey).toHaveValue(keyValue);

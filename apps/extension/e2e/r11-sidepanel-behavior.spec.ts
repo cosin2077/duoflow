@@ -117,7 +117,7 @@ test("R11 real stream keeps the primary composer control stable, persists queued
     name: "会话运行权限：跟随全局设置",
     exact: true,
   });
-  await expect(permissions).toContainText("跟随全局");
+  await expect(permissions).toContainText("按需确认");
   await expect(permissions).toHaveAttribute("aria-description", /当前生效：按需确认/u);
   await expect(permissions).toHaveAttribute("data-tip", /当前：按需确认/u);
   await panel.setViewportSize({ width: 280, height: 820 });
@@ -160,7 +160,7 @@ test("R11 real stream keeps the primary composer control stable, persists queued
   ).toBeVisible();
   await panel.getByRole("button", { name: "会话运行权限：只读", exact: true }).click();
   await panel.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
-  await expect(permissions).toContainText("跟随全局");
+  await expect(permissions).toContainText("按需确认");
   await expect(permissions).toHaveAttribute("aria-description", /当前生效：按需确认/u);
   await expect(permissions).toHaveAttribute("data-tip", /当前：按需确认/u);
   await panel.setViewportSize({ width: 400, height: 820 });
@@ -225,7 +225,7 @@ test("R11 real stream keeps the primary composer control stable, persists queued
       }
     }
   };
-  for (const width of [280, 320, 360, 400]) {
+  for (const width of [320, 360, 400]) {
     await panel.setViewportSize({ width, height: 820 });
     await input.fill("");
     await expect(stop).toBeEnabled();

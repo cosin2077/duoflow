@@ -9,9 +9,16 @@ const optionsTabs = [
   "模型与 API 引擎",
   "斜杠指令与技能",
   "通用与数据管理",
+  "服务与集成",
 ] as const;
 const sideTabs = ["模型与接口", "Agent 安全", "快捷指令", "自动化通用"] as const;
-const optionsSections = ["capabilities", "provider", "slash-commands", "extension-state"] as const;
+const optionsSections = [
+  "capabilities",
+  "provider",
+  "slash-commands",
+  "extension-state",
+  "services",
+] as const;
 const sideSections = ["quick-model", "quick-agent", "quick-commands", "quick-chat"] as const;
 const nav = (page: Page) => page.getByRole("navigation", { name: "设置分类" });
 
@@ -50,7 +57,7 @@ test("reference settings render at the supplied sizes in both themes", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   const options = await extension.openExtensionPage("options.html");
   await options.setViewportSize({ width: 1440, height: 1000 });
-  await expect(nav(options).getByRole("button")).toHaveCount(4);
+  await expect(nav(options).getByRole("button")).toHaveCount(5);
   await isolateSidepanelEditorPort(extension.page);
   const side = await extension.openExtensionPage("sidepanel.html");
   await side.setViewportSize({ width: 380, height: 820 });
@@ -128,6 +135,7 @@ test("reference settings preserve provider edits and advanced links", async ({
   await nav(options).getByRole("button", { name: optionsTabs[1], exact: true }).click();
   await expect(model).toHaveValue("reference-layout-model");
   await options.goto(new URL("?focus=custom-tools", options.url()).href);
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   await expect(options.locator("#wa-extension-tools")).toBeVisible();
 });
 
@@ -188,9 +196,7 @@ test("Options separates optional fields and keeps connection and output controls
   const output = options.getByRole("region", { name: "推理参数" });
   const optional = options.getByRole("textbox", { name: "翻译模型（可选）" });
   const advanced = options.getByRole("checkbox", { name: "显示高级选项" });
-  await expect(advanced).toBeChecked();
-  await expect(optional).toBeVisible();
-  await advanced.uncheck();
+  await expect(advanced).not.toBeChecked();
   await expect(optional).toBeHidden();
   await expect(options.getByRole("textbox", { name: "主模型" })).toHaveValue("e2e-agent");
 
@@ -228,10 +234,11 @@ test("Options separates optional fields and keeps connection and output controls
     })
     .toBe(48000);
 
-  await advanced.uncheck();
   await options.reload();
   await openModels();
-  await expect(advanced).toBeChecked();
+  await expect(advanced).not.toBeChecked();
+  await expect(optional).toBeHidden();
+  await advanced.check();
   await expect(optional).toBeVisible();
   await expect(number).toHaveValue("48000");
 });
