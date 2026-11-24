@@ -691,7 +691,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-downloa
   button.addEventListener("click", () => {
     const content = button.dataset.content;
     if (!content) return;
-    const filename = button.dataset.filename || "web-assist-example-checklist.md";
+    const filename = button.dataset.filename || "duoflow-example-checklist.md";
     const mime = button.dataset.mime || "text/markdown;charset=utf-8";
     downloadExample(content, filename, mime);
     flashButton(button, zh ? "✓ 已开始下载示例文件" : "✓ Example download started");

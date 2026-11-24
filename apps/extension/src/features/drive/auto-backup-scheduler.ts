@@ -1,4 +1,4 @@
-export const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
+export const DRIVE_AUTO_BACKUP_ALARM = "duoflow-drive-auto-backup";
 export const ARCHIVE_AUTO_BACKUP_ALARM = "duoflow-archive-auto-backup";
 const AUTO_BACKUP_DELAY_MINUTES = 0.5;
 

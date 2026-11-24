@@ -127,7 +127,7 @@ export const PortableBackupSchema = z
 
 export const EncryptedBackupEnvelopeSchema = z
   .object({
-    format: z.enum(["duoflow-backup", "web-assist-backup"]),
+    format: z.literal("duoflow-backup"),
     version: z.literal(1),
     crypto: z
       .object({

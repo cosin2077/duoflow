@@ -513,7 +513,7 @@ export function registerConversationExportTool(
       .filter((message) => includeExecution || message.role !== "tool")
       .map((message) => exportMessage(message, includeExecution));
     const envelope = {
-      format: "web-assist-conversation",
+      format: "duoflow-conversation",
       version: 1,
       exportedAt: new Date(snapshotAt).toISOString(),
       conversation: {

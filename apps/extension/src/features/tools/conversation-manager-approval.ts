@@ -69,7 +69,7 @@ type Descriptor = Omit<
   Permit,
   "viewId" | "approvedViewRevision" | "consentToolCallId" | "consentRunId" | "consentGrantId"
 >;
-const KEY = "webAssist.conversationManagerApprovals";
+const KEY = "duoflow.conversationManagerApprovals";
 
 export class ConversationManagerApproval {
   private queue = Promise.resolve();
