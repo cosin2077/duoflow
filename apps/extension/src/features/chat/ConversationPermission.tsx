@@ -65,10 +65,11 @@ export function ConversationPermission({
     mode === undefined && effectiveMode !== undefined
       ? (options.find((option) => option.mode === effectiveMode) ?? undefined)
       : undefined;
-  const TriggerIcon = selected.Icon;
+  const TriggerIcon = inherited?.Icon ?? selected.Icon;
   const selectedLabel = t(selected.labelKey);
-  const triggerText = mode === undefined ? t("permission.followGlobalShort") : selectedLabel;
   const inheritedLabel = inherited ? t(inherited.labelKey) : undefined;
+  const triggerText =
+    mode === undefined ? (inheritedLabel ?? t("permission.followGlobalShort")) : selectedLabel;
   const description =
     inherited && inheritedLabel
       ? t("permission.inheritedDesc", {

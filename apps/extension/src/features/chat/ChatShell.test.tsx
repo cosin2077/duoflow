@@ -408,7 +408,7 @@ describe("slash command behavior", () => {
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "/help");
     await user.keyboard("{Enter}");
-    expect(await screen.findByText(/\/help：.*\/export：.*\/compact：/u)).toBeVisible();
+    expect(await screen.findByText(/\/help: .*\/export: .*\/compact: /u)).toBeVisible();
     expect(document.querySelector(".wa-command-help")).toBeNull();
     expect(input).toHaveValue("");
   });
@@ -1362,7 +1362,7 @@ describe("MessageList", () => {
       container.querySelectorAll(".wa-message")[2]?.querySelector(".wa-execution-trace"),
     ).toBeNull();
     expect(screen.queryByText("工具结果")).not.toBeInTheDocument();
-    expect(screen.getByText("已完成 · 用时 3.0s")).toBeVisible();
+    expect(screen.getByText("已完成 · 3.0s")).toBeVisible();
     expect(screen.getByText("1 次调用 · 1.3s")).toBeVisible();
     expect(screen.queryByText("page_snapshot")).not.toBeVisible();
 
@@ -3514,7 +3514,7 @@ describe("ChatShell", () => {
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("tab", { name: "摘录" }));
-    await user.click(screen.getByRole("button", { name: "查看翻译：翻译摘录" }));
+    await user.click(screen.getByRole("button", { name: "查看详情：翻译摘录" }));
 
     expect(onOpenClipTranslation).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
@@ -3626,16 +3626,15 @@ describe("ChatShell", () => {
     expect(screen.getByText("我能阅读并操作当前页面，具体权限由当前会话设置决定。")).toBeVisible();
     const starters = document.querySelector(".wa-r9-template-list");
     if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    expect(within(starters).getByRole("button", { name: "教我做一遍" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "改造当前页面" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "跨页生成对比看板" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "自动翻页导出 CSV" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "深度可溯源调研" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "通俗讲解这篇内容" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "精炼总结当前页面" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "深度调研当前主题" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "提取关键信息与要点" })).toBeVisible();
 
-    await user.click(within(starters).getByRole("button", { name: "改造当前页面" }));
+    await user.click(within(starters).getByRole("button", { name: "精炼总结当前页面" }));
 
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
-      "帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。",
+      "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。",
     );
   });
 
@@ -3647,6 +3646,7 @@ describe("ChatShell", () => {
       <DraftChatShell
         messages={[]}
         status="paused"
+        starterTemplates={[{ label: "教我做一遍", prompt: "/record" }]}
         onSend={onSend}
         onStartTeaching={onStartTeaching}
       />,
@@ -3700,7 +3700,8 @@ describe("ChatShell", () => {
     // composer must stay available. Only the shortcut target changes.
     const starters = document.querySelector(".wa-r9-template-list");
     if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    const chip = within(starters).getByRole("button", { name: "改造当前页面" });
+    const chip = within(starters).getAllByRole("button")[0];
+    if (!chip) throw new Error("starter chip missing");
     expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(await screen.findByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
     await user.click(chip);
@@ -3724,7 +3725,7 @@ describe("ChatShell", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
     expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作共用同一个模型");
-    expect(screen.queryByRole("button", { name: "改造当前页面" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "通俗讲解这篇内容" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Read and change all your data on all websites",

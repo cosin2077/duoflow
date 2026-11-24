@@ -550,6 +550,22 @@ export const zhCN = {
 
   // Starter templates (built-in + management)
   "starter.iconForm": "表单",
+  "starter.builtin.explain.label": "通俗讲解这篇内容",
+  "starter.builtin.explain.desc": "拆解复杂概念，用大白话讲明白",
+  "starter.builtin.explain.prompt":
+    "帮我用通俗易懂的语言讲明白当前页面的核心内容，遇到专业或复杂概念请举例说明。",
+  "starter.builtin.conciseSummary.label": "精炼总结当前页面",
+  "starter.builtin.conciseSummary.desc": "提炼核心观点与关键结论，省时速览",
+  "starter.builtin.conciseSummary.prompt":
+    "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。",
+  "starter.builtin.topicResearch.label": "深度调研当前主题",
+  "starter.builtin.topicResearch.desc": "多源查证背景与优缺点，结论可溯源",
+  "starter.builtin.topicResearch.prompt":
+    "/research 结合当前页面主题进行深度调研，梳理背景、核心亮点、局限性与同类对比，并标注可靠来源。",
+  "starter.builtin.extractKeyInfo.label": "提取关键信息与要点",
+  "starter.builtin.extractKeyInfo.desc": "整理表格、清单或重点数据，方便复用",
+  "starter.builtin.extractKeyInfo.prompt":
+    "帮我提取当前页面里的关键信息、数据或表格，整理成结构清晰、方便直接复用的清单或表格。",
   "starter.builtin.teach.label": "教我做一遍",
   "starter.builtin.teach.desc": "演示一次重复流程，自动沉淀为专属技能",
   "starter.builtin.teach.prompt": "/record",
