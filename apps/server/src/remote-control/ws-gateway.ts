@@ -12,7 +12,8 @@ import { SERVER_VERSION } from "../version.js";
 
 const TICKET_TTL_MS = 30_000;
 const TICKET_MAX_PENDING = 1024;
-const HEARTBEAT_MS = 25_000;
+const DEFAULT_HEARTBEAT_MS = 18_000;
+const DEFAULT_ZOMBIE_TIMEOUT_MS = 45_000;
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
 
 const NonEmptyIdSchema = z.string().trim().min(1).max(200);
@@ -146,6 +147,8 @@ export interface RemoteWsGatewayOptions {
   readonly tenantFor: (user: AuthUser) => TenantModules;
   readonly log: FastifyBaseLogger;
   readonly now?: () => number;
+  readonly heartbeatMs?: number;
+  readonly zombieTimeoutMs?: number;
 }
 
 export type RemoteWsRpcMethod =
@@ -173,14 +176,21 @@ interface ActiveWsClient {
   readonly socket: WebSocket;
   readonly tenant: TenantModules;
   clientId: string | undefined;
+  lastSeenAt: number;
 }
 
 export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWsGateway {
   const now = options.now ?? (() => Date.now());
+  const heartbeatMs = Math.max(100, options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
+  const zombieTimeoutMs = Math.max(
+    heartbeatMs * 2,
+    options.zombieTimeoutMs ?? DEFAULT_ZOMBIE_TIMEOUT_MS,
+  );
   const wsPath = `${options.apiMount}/remote-control/ws`;
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
   const tickets = new Map<string, { user: AuthUser; expiresAt: number }>();
   const activeClients = new Map<string, ActiveWsClient>();
+  const allConnections = new Set<ActiveWsClient>();
   const pendingRpc = new Map<
     string,
     {
@@ -190,6 +200,30 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
       timer: ReturnType<typeof setTimeout>;
     }
   >();
+
+  const sweepTimer = setInterval(() => {
+    const timestamp = now();
+    for (const conn of allConnections) {
+      if (conn.socket.readyState !== WebSocket.OPEN) continue;
+      const idleMs = timestamp - conn.lastSeenAt;
+      if (idleMs > zombieTimeoutMs) {
+        options.log.warn(
+          { clientId: conn.clientId, idleMs },
+          "Terminating unresponsive remote WebSocket client",
+        );
+        conn.socket.terminate();
+        continue;
+      }
+      if (idleMs >= heartbeatMs) {
+        try {
+          conn.socket.ping();
+        } catch {
+          // Ignore transient ping errors; next sweep terminates dead sockets.
+        }
+      }
+    }
+  }, heartbeatMs);
+  sweepTimer.unref?.();
 
   const clientKey = (username: string, clientId: string) => `${username}\0${clientId}`;
 
@@ -249,11 +283,17 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
 
   const handleConnection = (socket: WebSocket, user: AuthUser): void => {
     const tenant = options.tenantFor(user);
-    const conn: ActiveWsClient = { socket, tenant, clientId: undefined };
+    const conn: ActiveWsClient = { socket, tenant, clientId: undefined, lastSeenAt: now() };
+    allConnections.add(conn);
+
+    socket.on("pong", () => {
+      conn.lastSeenAt = now();
+      if (conn.clientId) tenant.remote.touchClient(conn.clientId);
+    });
 
     sendJson(socket, {
       type: "server.welcome",
-      heartbeatMs: HEARTBEAT_MS,
+      heartbeatMs,
       serverVersion: SERVER_VERSION,
     });
 
@@ -275,6 +315,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     });
 
     socket.on("message", (raw) => {
+      conn.lastSeenAt = now();
       void (async () => {
         let parsedJson: unknown;
         try {
@@ -334,10 +375,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
               }
               conn.clientId = msg.clientId;
               activeClients.set(key, conn);
-              for (const endpoint of msg.endpoints) {
-                if (endpoint.clientId !== msg.clientId) continue;
-                await tenant.remote.upsertEndpoint(endpoint);
-              }
+              await tenant.remote.replaceClientEndpoints(msg.clientId, msg.endpoints);
               replyOk(msg.requestId, { clientId: msg.clientId, count: msg.endpoints.length });
               await dispatchPending(conn, msg.clientId);
               return;
@@ -451,6 +489,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     });
 
     socket.on("close", (code) => {
+      allConnections.delete(conn);
       unsubscribe();
       for (const [id, pending] of pendingRpc) {
         if (pending.socket !== socket) continue;
@@ -529,14 +568,16 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
   };
 
   const shutdown = (): void => {
+    clearInterval(sweepTimer);
     for (const [id, pending] of pendingRpc) {
       clearTimeout(pending.timer);
       pending.reject(new AppError(503, "SERVER_DRAINING", "Server 正在停止"));
       pendingRpc.delete(id);
     }
-    for (const conn of activeClients.values()) {
+    for (const conn of allConnections) {
       conn.socket.close(1001, "Server shutting down");
     }
+    allConnections.clear();
     activeClients.clear();
     tickets.clear();
     wss.close();

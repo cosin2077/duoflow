@@ -8,7 +8,6 @@ import {
   RemoteWsServerMessageSchema,
   RemoteWsTicketResponseSchema,
 } from "@duoflow/contracts";
-
 import { serverRequestHeaders } from "../server/client";
 import { serverApiUrl } from "../server/types";
 import {
@@ -16,70 +15,88 @@ import {
   type RemoteControlClientOptions,
   type ResolvedRemoteTarget,
 } from "./client";
+import {
+  ManagedWebSocket,
+  type WebSocketFactory,
+  type WebSocketLike,
+} from "./managed-ws";
+
+export type { WebSocketFactory, WebSocketLike } from "./managed-ws";
 
 type EventType = "running" | "completed" | "failed" | "cancelled" | "uncertain";
 
-const DETERMINISTIC_PREPARE_FAILURES = [
-  /does not belong to the current registered Tab document/,
-  /no longer matches the current Tab document/,
-  /does not match the endpoint that claimed it/,
-  /host does not match the registered Tab/,
-  /origin does not match tab\.open_run target/,
-  /only supports HTTP\(S\) URLs/,
-  /rejects URLs with embedded credentials/,
-];
+const MAX_SEEN_TASKS = 500;
+const REQUEST_TIMEOUT_MS = 8_000;
+
+function withoutOpeningMarker(endpoint: RemoteEndpoint): RemoteEndpoint {
+  try {
+    const url = new URL(endpoint.tab.url);
+    const params = url.hash
+      .slice(1)
+      .split("&")
+      .filter((entry) => entry && !entry.startsWith("_wa_remote_task="));
+    url.hash = params.join("&");
+    return { ...endpoint, tab: { ...endpoint.tab, url: url.href } };
+  } catch {
+    return endpoint;
+  }
+}
 
 function isDeterministicPrepareFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  return DETERMINISTIC_PREPARE_FAILURES.some((pattern) => pattern.test(message));
+  return (
+    message.includes("Remote handoff Tab origin does not match") ||
+    message.includes("Remote target Tab does not match") ||
+    message.includes("Remote target host does not match") ||
+    message.includes("Remote navigation only supports") ||
+    message.includes("Remote navigation rejects") ||
+    message.includes("Remote steer requires an active conversation Run") ||
+    message.includes("Remote conversation is unavailable") ||
+    message.includes("Conversation not found")
+  );
 }
 
-function withoutOpeningMarker(endpoint: RemoteEndpoint): RemoteEndpoint {
-  const url = new URL(endpoint.tab.url);
-  const marker = url.hash.match(/(?:^#|&)_wa_remote_task=[A-Za-z0-9_-]{1,200}(?:&|$)/u);
-  if (!marker) return endpoint;
-  const hash = url.hash
-    .slice(1)
-    .split("&")
-    .filter((part) => !part.startsWith("_wa_remote_task="));
-  url.hash = hash.length ? hash.join("&") : "";
-  return { ...endpoint, tab: { ...endpoint.tab, url: url.href } };
-}
+class BoundedSeenSet {
+  private readonly items = new Set<string>();
+  constructor(private readonly maxSize = MAX_SEEN_TASKS) {}
 
-export interface WebSocketLike {
-  readonly readyState: number;
-  send(data: string): void;
-  close(code?: number, reason?: string): void;
-  addEventListener(
-    type: "open" | "close" | "error" | "message",
-    listener: (event: unknown) => void,
-  ): void;
-  removeEventListener(
-    type: "open" | "close" | "error" | "message",
-    listener: (event: unknown) => void,
-  ): void;
-}
+  has(id: string): boolean {
+    return this.items.has(id);
+  }
 
-export type WebSocketFactory = (url: string) => WebSocketLike;
+  add(id: string): void {
+    if (this.items.has(id)) {
+      this.items.delete(id);
+    } else if (this.items.size >= this.maxSize) {
+      const oldest = this.items.values().next().value;
+      if (oldest !== undefined) this.items.delete(oldest);
+    }
+    this.items.add(id);
+  }
+
+  delete(id: string): void {
+    this.items.delete(id);
+  }
+}
 
 export interface RemoteControlWsClientOptions extends RemoteControlClientOptions {
   readonly createWebSocket?: WebSocketFactory;
   readonly clientName?: () => Promise<string>;
+  readonly heartbeatMs?: number;
+  readonly pongTimeoutMs?: number;
+  readonly random?: () => number;
+  readonly onReconnect?: () => Promise<void> | void;
+  readonly onFatalAuthError?: (reason: string) => void;
   readonly handleRpc?: (
     method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
 }
 
-const WS_OPEN = 1;
-const DEFAULT_HEARTBEAT_MS = 25_000;
-const REQUEST_TIMEOUT_MS = 8_000;
-
 export class RemoteControlWsClient {
   private readonly httpFallback: RemoteControlClient;
-  private readonly wsFactory: WebSocketFactory;
-  private readonly lifecycle = new AbortController();
-  private readonly seen = new Set<string>();
+  private readonly transport: ManagedWebSocket;
+  private readonly seen = new BoundedSeenSet();
   private readonly opened = new Set<string>();
   private readonly active = new Map<
     string,
@@ -87,90 +104,81 @@ export class RemoteControlWsClient {
   >();
   private readonly sequences = new Map<string, number>();
   private readonly eventQueues = new Map<string, Promise<void>>();
-  private readonly pendingRequests = new Map<
-    string,
-    {
-      resolve: (data: Record<string, unknown> | undefined) => void;
-      reject: (error: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-
-  private socket: WebSocketLike | undefined;
-  private connectingPromise: Promise<boolean> | undefined;
-  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
-  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  private reconnectFailures = 0;
 
   constructor(private readonly options: RemoteControlWsClientOptions) {
     this.httpFallback = new RemoteControlClient({
       ...options,
       continuousPolling: false,
     });
-    this.wsFactory =
-      options.createWebSocket ??
-      ((url: string) => {
-        if (typeof globalThis.WebSocket !== "function") {
-          throw new Error("WebSocket is unavailable in this environment");
+    this.transport = new ManagedWebSocket({
+      resolveUrl: (signal) => this.resolveWsUrl(signal),
+      ...(options.createWebSocket ? { createWebSocket: options.createWebSocket } : {}),
+      ...(options.heartbeatMs !== undefined ? { heartbeatMs: options.heartbeatMs } : {}),
+      ...(options.pongTimeoutMs !== undefined ? { pongTimeoutMs: options.pongTimeoutMs } : {}),
+      ...(options.requestTimeoutMs !== undefined
+        ? { requestTimeoutMs: options.requestTimeoutMs }
+        : {}),
+      ...(options.random ? { random: options.random } : {}),
+      onOpen: async ({ isReconnect }) => {
+        const endpoints = (await this.options.endpoints()).map((input) =>
+          RemoteEndpointSchema.parse(input),
+        );
+        await this.sendHello(endpoints);
+        if (isReconnect) {
+          void Promise.resolve(this.options.onReconnect?.()).catch(() => undefined);
         }
-        return new globalThis.WebSocket(url) as unknown as WebSocketLike;
-      });
+      },
+      onMessage: (raw) => {
+        void this.handleServerMessage(raw);
+      },
+      ...(options.onFatalAuthError ? { onFatalError: options.onFatalAuthError } : {}),
+    });
   }
 
   async start(beforePull?: () => Promise<void>): Promise<void> {
     const settings = await this.options.settings();
-    if (!settings.url || this.lifecycle.signal.aborted) return;
+    if (!settings.url || this.transport.signal.aborted) return;
     await beforePull?.();
-    if (this.lifecycle.signal.aborted) return;
-    const connected = await this.ensureConnected();
-    if (!connected) {
+    if (this.transport.signal.aborted) return;
+    const connected = await this.transport.ensureConnected();
+    if (!connected && this.transport.currentState !== "stopped") {
       await this.httpFallback.pull();
-      this.scheduleReconnect();
+      this.transport.scheduleReconnect();
     }
   }
 
   stop(): void {
-    this.lifecycle.abort(new DOMException("Remote Control permission was revoked", "AbortError"));
-    this.clearTimers();
-    this.rejectAllPending(new Error("Remote Control stopped"));
-    if (this.socket) {
-      try {
-        this.socket.close(1000, "Client stopped");
-      } catch {
-        // Ignore close errors during teardown.
-      }
-      this.socket = undefined;
-    }
+    this.transport.stop("Remote Control permission was revoked");
     for (const { controller } of this.active.values()) {
-      controller?.abort(this.lifecycle.signal.reason);
+      controller?.abort(this.transport.signal.reason);
     }
     this.active.clear();
     this.httpFallback.stop();
   }
 
   async pull(): Promise<void> {
-    if (this.lifecycle.signal.aborted) return;
+    if (this.transport.signal.aborted) return;
     const settings = await this.options.settings();
     if (!settings.url) return;
-    if (this.socket?.readyState === WS_OPEN) {
+    if (this.transport.isOpen()) {
       const endpoints = (await this.options.endpoints()).map((input) =>
         RemoteEndpointSchema.parse(input),
       );
       await this.sendHello(endpoints);
       return;
     }
-    const connected = await this.ensureConnected();
-    if (!connected) {
+    const connected = await this.transport.ensureConnected();
+    if (!connected && this.transport.currentState !== "stopped") {
       await this.httpFallback.pull();
     }
   }
 
   async upsertEndpoint(endpointValue: RemoteEndpoint): Promise<void> {
-    if (this.lifecycle.signal.aborted) return;
+    if (this.transport.signal.aborted) return;
     const endpoint = RemoteEndpointSchema.parse(endpointValue);
-    if (this.socket?.readyState === WS_OPEN) {
+    if (this.transport.isOpen()) {
       try {
-        await this.sendRequest({ type: "endpoint.upsert", endpoint });
+        await this.transport.sendRequest({ type: "endpoint.upsert", endpoint });
         if (this.options.openingTaskId(endpoint)) {
           await this.handleOpeningEndpoint(endpoint);
         }
@@ -183,28 +191,23 @@ export class RemoteControlWsClient {
   }
 
   removeTab(tabId: number, documentId?: string): void {
-    if (this.socket?.readyState === WS_OPEN) {
-      try {
-        this.socket.send(
-          JSON.stringify({
-            type: "endpoint.remove",
-            clientId: this.options.clientId,
-            tabId: String(tabId),
-            ...(documentId === undefined ? {} : { documentId }),
-          }),
-        );
-        return;
-      } catch {
-        // Fall back to HTTP disconnect.
-      }
+    if (
+      this.transport.sendRaw({
+        type: "endpoint.remove",
+        clientId: this.options.clientId,
+        tabId: String(tabId),
+        ...(documentId === undefined ? {} : { documentId }),
+      })
+    ) {
+      return;
     }
     this.httpFallback.removeTab(tabId, documentId);
   }
 
   async prepareNavigation(task: RemoteTask, url: string): Promise<RemoteTask> {
-    if (this.socket?.readyState === WS_OPEN && task.executionToken && task.execution?.id) {
+    if (this.transport.isOpen() && task.executionToken && task.execution?.id) {
       try {
-        const data = await this.sendRequest({
+        const data = await this.transport.sendRequest({
           type: "task.navigate",
           taskId: task.taskId,
           executionToken: task.executionToken,
@@ -221,10 +224,10 @@ export class RemoteControlWsClient {
 
   async resumeExecution(task: RemoteTask, endpointValue: RemoteEndpoint): Promise<RemoteTask> {
     const endpoint = RemoteEndpointSchema.parse(endpointValue);
-    if (this.socket?.readyState === WS_OPEN && task.executionToken && task.execution?.id) {
+    if (this.transport.isOpen() && task.executionToken && task.execution?.id) {
       try {
-        await this.sendRequest({ type: "endpoint.upsert", endpoint });
-        const data = await this.sendRequest({
+        await this.transport.sendRequest({ type: "endpoint.upsert", endpoint });
+        const data = await this.transport.sendRequest({
           type: "task.resume",
           taskId: task.taskId,
           executionToken: task.executionToken,
@@ -280,7 +283,7 @@ export class RemoteControlWsClient {
     sequence?: number,
   ): Promise<number> {
     if (!executionToken) throw new Error("Remote execution token is missing");
-    if (this.socket?.readyState !== WS_OPEN) {
+    if (!this.transport.isOpen()) {
       return this.httpFallback.report(taskId, executionToken, type, payload, sequence);
     }
     const previous = this.eventQueues.get(taskId) ?? Promise.resolve();
@@ -289,7 +292,7 @@ export class RemoteControlWsClient {
         sequence ?? (await this.options.allocateSequence(taskId, this.sequences.get(taskId) ?? 0));
       this.sequences.set(taskId, Math.max(this.sequences.get(taskId) ?? 0, nextSequence));
       try {
-        await this.sendRequest({
+        await this.transport.sendRequest({
           type: "task.event",
           taskId,
           executionToken,
@@ -314,9 +317,7 @@ export class RemoteControlWsClient {
   }
 
   async heartbeat(): Promise<void> {
-    if (this.socket?.readyState === WS_OPEN) {
-      this.socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
-    }
+    this.transport.sendPing();
     await Promise.all(
       [...this.active].map(([taskId, { executionToken }]) =>
         this.report(taskId, executionToken, "running", {}).catch(() => undefined),
@@ -329,127 +330,57 @@ export class RemoteControlWsClient {
     executionToken: string,
     delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
   ): void {
-    if (this.socket?.readyState !== WS_OPEN || !executionToken) return;
-    try {
-      this.socket.send(
-        JSON.stringify({
-          type: "task.delta",
-          taskId,
-          executionToken,
-          ...delta,
-        }),
-      );
-    } catch {
-      // Best-effort streaming delta.
+    if (!executionToken) return;
+    this.transport.sendRaw({
+      type: "task.delta",
+      taskId,
+      executionToken,
+      ...delta,
+    });
+  }
+
+  private async resolveWsUrl(signal: AbortSignal) {
+    const settings = await this.options.settings();
+    if (!settings.url || signal.aborted) {
+      return { ok: false as const, fatal: false };
     }
-  }
-
-  private async ensureConnected(): Promise<boolean> {
-    if (this.lifecycle.signal.aborted) return false;
-    if (this.socket?.readyState === WS_OPEN) return true;
-    if (this.connectingPromise) return this.connectingPromise;
-    this.connectingPromise = this.connect().finally(() => {
-      this.connectingPromise = undefined;
+    const fetcher = this.options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    const ticketRes = await fetcher(serverApiUrl(settings.url, "/remote-control/ws-ticket"), {
+      method: "POST",
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
+      ]),
+      headers: serverRequestHeaders(settings, {}),
+      credentials: "omit",
+      redirect: "error",
     });
-    return this.connectingPromise;
-  }
-
-  private async connect(): Promise<boolean> {
-    try {
-      const settings = await this.options.settings();
-      if (!settings.url || this.lifecycle.signal.aborted) return false;
-
-      const fetcher = this.options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-      const ticketRes = await fetcher(serverApiUrl(settings.url, "/remote-control/ws-ticket"), {
-        method: "POST",
-        signal: AbortSignal.any([
-          this.lifecycle.signal,
-          AbortSignal.timeout(this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
-        ]),
-        headers: serverRequestHeaders(settings, {}),
-        credentials: "omit",
-        redirect: "error",
-      });
-      if (!ticketRes.ok) return false;
-      const { ticket } = RemoteWsTicketResponseSchema.parse(await ticketRes.json());
-      const wsUrl = new URL(serverApiUrl(settings.url, "/remote-control/ws"));
-      wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
-      wsUrl.searchParams.set("ticket", ticket);
-
-      const ws = this.wsFactory(wsUrl.href);
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error("WebSocket connect timeout"));
-        }, this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
-        const onOpen = () => {
-          cleanup();
-          resolve();
-        };
-        const onError = () => {
-          cleanup();
-          reject(new Error("WebSocket connect failed"));
-        };
-        const cleanup = () => {
-          clearTimeout(timer);
-          ws.removeEventListener("open", onOpen);
-          ws.removeEventListener("error", onError);
-        };
-        ws.addEventListener("open", onOpen);
-        ws.addEventListener("error", onError);
-      });
-
-      if (this.lifecycle.signal.aborted) {
-        ws.close(1000, "Client stopped");
-        return false;
-      }
-
-      this.socket = ws;
-      this.reconnectFailures = 0;
-      this.attachSocketListeners(ws);
-
-      const endpoints = (await this.options.endpoints()).map((input) =>
-        RemoteEndpointSchema.parse(input),
-      );
-      await this.sendHello(endpoints);
-      this.startHeartbeat(DEFAULT_HEARTBEAT_MS);
-      return true;
-    } catch {
-      return false;
+    if (ticketRes.status === 401 || ticketRes.status === 403) {
+      return {
+        ok: false as const,
+        fatal: true,
+        reason: `Remote Control authentication rejected (${ticketRes.status})`,
+      };
     }
-  }
-
-  private attachSocketListeners(ws: WebSocketLike): void {
-    ws.addEventListener("message", (event) => {
-      const data = (event as { data?: unknown }).data;
-      if (typeof data !== "string") return;
-      void this.handleServerMessage(data);
-    });
-    ws.addEventListener("close", () => {
-      if (this.socket !== ws) return;
-      this.socket = undefined;
-      this.clearTimers();
-      this.rejectAllPending(new Error("WebSocket closed"));
-      if (!this.lifecycle.signal.aborted) this.scheduleReconnect();
-    });
-    ws.addEventListener("error", () => {
-      // Close event handles cleanup and reconnect scheduling.
-    });
+    if (!ticketRes.ok) {
+      return { ok: false as const, fatal: false };
+    }
+    const { ticket } = RemoteWsTicketResponseSchema.parse(await ticketRes.json());
+    const wsUrl = new URL(serverApiUrl(settings.url, "/remote-control/ws"));
+    wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+    wsUrl.searchParams.set("ticket", ticket);
+    return { ok: true as const, url: wsUrl.href };
   }
 
   private async sendHello(endpoints: RemoteEndpoint[]): Promise<void> {
-    const clientName = (await this.options.clientName?.()) ?? endpoints[0]?.clientName ?? "";
-    await this.sendRequest({
+    const clientName =
+      (await this.options.clientName?.().catch(() => "")) || endpoints[0]?.clientName || "";
+    await this.transport.sendRequest({
       type: "client.hello",
       clientId: this.options.clientId,
       clientName,
       endpoints,
     });
-    for (const endpoint of endpoints) {
-      if (this.options.openingTaskId(endpoint)) {
-        await this.handleOpeningEndpoint(endpoint);
-      }
-    }
   }
 
   private async handleServerMessage(raw: string): Promise<void> {
@@ -464,17 +395,13 @@ export class RemoteControlWsClient {
     const msg = parsed.data;
     switch (msg.type) {
       case "server.welcome":
-        this.startHeartbeat(msg.heartbeatMs);
+        this.transport.setHeartbeatInterval(msg.heartbeatMs);
         return;
       case "pong":
+        this.transport.markAlive();
         return;
       case "ack": {
-        const pending = this.pendingRequests.get(msg.requestId);
-        if (!pending) return;
-        this.pendingRequests.delete(msg.requestId);
-        clearTimeout(pending.timer);
-        if (msg.ok) pending.resolve(msg.data);
-        else pending.reject(new Error(msg.error ?? msg.code ?? "Remote WS error"));
+        this.transport.resolveRequest(msg.requestId, msg.ok, msg.data, msg.error ?? msg.code);
         return;
       }
       case "task.cancel":
@@ -484,55 +411,49 @@ export class RemoteControlWsClient {
       case "rpc.call": {
         void (async () => {
           if (!this.options.handleRpc) {
-            this.socket?.send(
-              JSON.stringify({
-                type: "rpc.result",
-                requestId: msg.requestId,
-                ok: false,
-                code: "REMOTE_RPC_UNSUPPORTED",
-                error: "Client does not support RPC",
-              }),
-            );
+            this.transport.sendRaw({
+              type: "rpc.result",
+              requestId: msg.requestId,
+              ok: false,
+              code: "REMOTE_RPC_UNSUPPORTED",
+              error: "Client does not support RPC",
+            });
             return;
           }
           try {
             const data = await this.options.handleRpc(msg.method, msg.params);
-            if (this.socket?.readyState === WS_OPEN) {
-              this.socket.send(
-                JSON.stringify({
-                  type: "rpc.result",
-                  requestId: msg.requestId,
-                  ok: true,
-                  data,
-                }),
-              );
-            }
+            this.transport.sendRaw({
+              type: "rpc.result",
+              requestId: msg.requestId,
+              ok: true,
+              data,
+            });
           } catch (error) {
-            if (this.socket?.readyState === WS_OPEN) {
-              this.socket.send(
-                JSON.stringify({
-                  type: "rpc.result",
-                  requestId: msg.requestId,
-                  ok: false,
-                  code: "REMOTE_RPC_FAILED",
-                  error: error instanceof Error ? error.message : "Client RPC failed",
-                }),
-              );
-            }
+            this.transport.sendRaw({
+              type: "rpc.result",
+              requestId: msg.requestId,
+              ok: false,
+              code: "REMOTE_RPC_FAILED",
+              error: error instanceof Error ? error.message : "Client RPC failed",
+            });
           }
         })();
         return;
       }
       case "task.dispatch": {
-        const endpoints = (await this.options.endpoints()).map((input) =>
-          RemoteEndpointSchema.parse(input),
-        );
-        const targetTabId = msg.task.claim?.tabId;
-        const endpoint = targetTabId
-          ? endpoints.find((ep) => ep.tab.tabId === targetTabId)
-          : endpoints[0];
-        if (!endpoint) return;
-        await this.handleDispatchedTask(msg.task, msg.claimToken, endpoint);
+        try {
+          const endpoints = (await this.options.endpoints()).map((input) =>
+            RemoteEndpointSchema.parse(input),
+          );
+          const targetTabId = msg.task.claim?.tabId;
+          const endpoint = targetTabId
+            ? endpoints.find((ep) => ep.tab.tabId === targetTabId)
+            : endpoints[0];
+          if (!endpoint) return;
+          await this.handleDispatchedTask(msg.task, msg.claimToken, endpoint);
+        } catch {
+          // Guard against unhandled rejections on transient dispatch failures; server claim TTL retries.
+        }
         return;
       }
     }
@@ -541,7 +462,7 @@ export class RemoteControlWsClient {
   private async handleOpeningEndpoint(endpoint: RemoteEndpoint): Promise<void> {
     const openingTaskId = this.options.openingTaskId(endpoint);
     if (!openingTaskId) return;
-    const data = await this.sendRequest({
+    const data = await this.transport.sendRequest({
       type: "task.handoff",
       taskId: openingTaskId,
       endpoint,
@@ -561,7 +482,7 @@ export class RemoteControlWsClient {
   ): Promise<void> {
     if (!claimToken || this.seen.has(task.taskId)) return;
     if (task.action === "tab.open_run" && !this.options.openingTaskId(endpoint)) {
-      const result = await this.sendRequest({
+      const result = await this.transport.sendRequest({
         type: "task.open",
         taskId: task.taskId,
         claimToken,
@@ -641,7 +562,7 @@ export class RemoteControlWsClient {
     endpoint: RemoteEndpoint,
     target: { tabId: string; convId: string },
   ): Promise<RemoteTask> {
-    if (this.socket?.readyState !== WS_OPEN) {
+    if (!this.transport.isOpen()) {
       return this.httpFallback.recoverAcceptance({
         ...task,
         claimToken,
@@ -649,7 +570,7 @@ export class RemoteControlWsClient {
         resolvedConvId: target.convId,
       });
     }
-    const data = await this.sendRequest({
+    const data = await this.transport.sendRequest({
       type: "task.accept",
       taskId: task.taskId,
       claimToken,
@@ -692,78 +613,5 @@ export class RemoteControlWsClient {
       // Best-effort server cancel.
     }
     await this.options.discardPrepared(taskId).catch(() => undefined);
-  }
-
-  private sendRequest(
-    payload: Record<string, unknown>,
-  ): Promise<Record<string, unknown> | undefined> {
-    const ws = this.socket;
-    if (!ws || ws.readyState !== WS_OPEN) {
-      return Promise.reject(new Error("WebSocket is not connected"));
-    }
-    const requestId = `wsr_${crypto.randomUUID()}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingRequests.delete(requestId);
-        reject(new Error("WebSocket request timeout"));
-      }, this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
-      this.pendingRequests.set(requestId, { resolve, reject, timer });
-      try {
-        ws.send(JSON.stringify({ ...payload, requestId }));
-      } catch (error) {
-        clearTimeout(timer);
-        this.pendingRequests.delete(requestId);
-        reject(error instanceof Error ? error : new Error("WebSocket send failed"));
-      }
-    });
-  }
-
-  private startHeartbeat(intervalMs: number): void {
-    if (this.heartbeatTimer !== undefined) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = setInterval(
-      () => {
-        if (this.socket?.readyState === WS_OPEN) {
-          try {
-            this.socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));
-          } catch {
-            // Ignore transient send errors.
-          }
-        }
-      },
-      Math.max(5_000, intervalMs),
-    );
-  }
-
-  private scheduleReconnect(): void {
-    if (this.lifecycle.signal.aborted || this.reconnectTimer !== undefined) return;
-    this.reconnectFailures += 1;
-    const delayMs = Math.min(60_000, 1_000 * 2 ** Math.min(6, this.reconnectFailures - 1));
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = undefined;
-      void this.ensureConnected().then((connected) => {
-        if (!connected && !this.lifecycle.signal.aborted) {
-          this.scheduleReconnect();
-        }
-      });
-    }, delayMs);
-  }
-
-  private clearTimers(): void {
-    if (this.heartbeatTimer !== undefined) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = undefined;
-    }
-    if (this.reconnectTimer !== undefined) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = undefined;
-    }
-  }
-
-  private rejectAllPending(error: Error): void {
-    for (const [id, pending] of this.pendingRequests) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-      this.pendingRequests.delete(id);
-    }
   }
 }

@@ -125,7 +125,7 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   });
 
   const welcome = await queue.next((m) => m.type === "server.welcome");
-  assert.equal(welcome.heartbeatMs, 25000);
+  assert.equal(welcome.heartbeatMs, 18000);
 
   // 发送 client.hello 登记端点
   ws.send(
@@ -358,6 +358,44 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   const deleteConvRes = await deleteConvPromise;
   assert.equal(deleteConvRes.status, 200);
   assert.equal((await deleteConvRes.json()).deleted, true);
+
+  // 验证 client.hello 全量快照替换：重连/重新 hello 后，已关闭的旧 Tab (101) 立即被清理
+  ws.send(
+    JSON.stringify({
+      type: "client.hello",
+      requestId: "req-hello-replace",
+      clientId: "client-ws-1",
+      clientName: "WS Test Chrome",
+      endpoints: [
+        {
+          clientId: "client-ws-1",
+          clientName: "WS Test Chrome",
+          documentId: "doc-102",
+          documentSequence: 1,
+          tab: {
+            tabId: "102",
+            host: "example.com",
+            url: "https://example.com/next",
+            title: "Next",
+            state: "idle",
+            activeConvId: "",
+            recentConversations: [],
+          },
+        },
+      ],
+    }),
+  );
+  const replaceAck = await queue.next(
+    (m) => m.type === "ack" && m.requestId === "req-hello-replace",
+  );
+  assert.equal(replaceAck.ok, true);
+  const replacedClients = await (
+    await fetch(`${baseUrl}/remote-control/clients`, { headers })
+  ).json();
+  assert.deepEqual(
+    replacedClients.clients[0].tabs.map((t) => t.tabId),
+    ["102"],
+  );
 
   // 验证 ping -> pong
   ws.send(JSON.stringify({ type: "ping", ts: 12345 }));
