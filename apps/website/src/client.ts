@@ -240,23 +240,44 @@ function schedule(scenario: HTMLElement, delayMs: number, fn: () => void): void 
   scenarioTimers.set(scenario, list);
 }
 
-function moveGhostTo(stage: HTMLElement, target: Element | null, lock = true): void {
+function moveGhostTo(
+  stage: HTMLElement,
+  target: Element | null,
+  lock = true,
+  clipContainer?: Element | null,
+): void {
   const cursor = stage.querySelector<HTMLElement>("[data-ai-cursor]");
   const finder = stage.querySelector<HTMLElement>("[data-ai-viewfinder]");
   if (!cursor || !finder || !target) return;
   const stageRect = stage.getBoundingClientRect();
   const rect = target.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return;
-  const x = rect.left - stageRect.left + rect.width * 0.52;
-  const y = rect.top - stageRect.top + rect.height * 0.58;
+  let left = rect.left;
+  let top = rect.top;
+  let right = rect.right;
+  let bottom = rect.bottom;
+  if (clipContainer) {
+    const clip = clipContainer.getBoundingClientRect();
+    if (clip.width > 0 && clip.height > 0) {
+      left = Math.max(left, clip.left);
+      top = Math.max(top, clip.top);
+      right = Math.min(right, clip.right);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+  }
+  const width = Math.max(0, right - left);
+  const height = Math.max(0, bottom - top);
+  if (width === 0 || height === 0) return;
+  const x = left - stageRect.left + width * 0.56;
+  const y = top - stageRect.top + height * 0.54;
   cursor.style.setProperty("--cx", `${Math.round(x)}px`);
   cursor.style.setProperty("--cy", `${Math.round(y)}px`);
   cursor.classList.add("is-visible");
   if (lock) {
-    finder.style.setProperty("--fx", `${Math.round(rect.left - stageRect.left - 3)}px`);
-    finder.style.setProperty("--fy", `${Math.round(rect.top - stageRect.top - 3)}px`);
-    finder.style.setProperty("--fw", `${Math.round(rect.width + 6)}px`);
-    finder.style.setProperty("--fh", `${Math.round(rect.height + 6)}px`);
+    finder.style.setProperty("--fx", `${Math.round(left - stageRect.left + 2)}px`);
+    finder.style.setProperty("--fy", `${Math.round(top - stageRect.top + 2)}px`);
+    finder.style.setProperty("--fw", `${Math.round(Math.max(0, width - 4))}px`);
+    finder.style.setProperty("--fh", `${Math.round(Math.max(0, height - 4))}px`);
     finder.classList.add("is-locked");
   } else {
     finder.classList.remove("is-locked");
@@ -374,7 +395,11 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
     if (profileView) profileView.hidden = false;
     if (addrText) addrText.textContent = "x.com / elonmusk";
     if (chipText) chipText.textContent = "x.com/elonmusk";
-    if (track) track.style.transform = "translateY(-940px)";
+    const viewport = stage.querySelector<HTMLElement>(".mock-x-scroll-viewport");
+    if (track && viewport) {
+      const maxScroll = Math.max(0, track.scrollHeight - viewport.clientHeight);
+      track.style.transform = `translateY(${-maxScroll}px)`;
+    }
     if (hudText)
       hudText.textContent = zh
         ? "✓ 已采集 100 / 100 条帖子（已去重）"
@@ -675,50 +700,62 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       hideGhost(stage);
     });
 
+    const viewport = stage.querySelector<HTMLElement>(".mock-x-scroll-viewport");
     const scrollSteps = [
-      { y: -90, count: 14, postIdx: 0 },
-      { y: -220, count: 28, postIdx: 1 },
-      { y: -360, count: 43, postIdx: 2 },
-      { y: -490, count: 58, postIdx: 3 },
-      { y: -620, count: 72, postIdx: 4 },
-      { y: -740, count: 86, postIdx: 5 },
-      { y: -850, count: 94, postIdx: 6 },
-      { y: -940, count: 100, postIdx: 7 },
+      { count: 14, postIdx: 0 },
+      { count: 28, postIdx: 1 },
+      { count: 43, postIdx: 2 },
+      { count: 58, postIdx: 3 },
+      { count: 72, postIdx: 4 },
+      { count: 86, postIdx: 5 },
+      { count: 94, postIdx: 6 },
+      { count: 100, postIdx: 7 },
     ];
     scrollSteps.forEach((step, idx) => {
-      schedule(scenario, 9400 + idx * 3300, () => {
-        if (track) track.style.transform = `translateY(${step.y}px)`;
+      schedule(scenario, 9000 + idx * 3300, () => {
         const targetPost = posts[step.postIdx];
-        if (targetPost) {
-          targetPost.classList.add("is-captured");
-          moveGhostTo(stage, targetPost, true);
+        if (track && viewport && targetPost) {
+          hideGhost(stage);
+          const maxScroll = Math.max(0, track.scrollHeight - viewport.clientHeight);
+          const desired = Math.min(
+            maxScroll,
+            Math.max(0, targetPost.offsetTop - Math.round((viewport.clientHeight - targetPost.offsetHeight) * 0.42)),
+          );
+          track.style.transform = `translateY(${-desired}px)`;
         }
-        const done = step.count >= 100;
-        const statusMsg = done
-          ? zh
-            ? "正在执行 export_csv · 去重并写入 UTF-8 BOM CSV"
-            : "Running export_csv · Building UTF-8 BOM CSV"
-          : zh
-            ? `正在执行 scroll_collect · 已采集 ${step.count} / 100 条`
-            : `Running scroll_collect · Collected ${step.count} / 100`;
-        setProgress(true, statusMsg);
-        if (actDetail) actDetail.textContent = statusMsg;
-        if (hudText) {
-          hudText.textContent = done
+        // Lock the viewfinder AFTER the 620ms scroll settles so it aligns pixel-perfectly with any post height!
+        schedule(scenario, 680, () => {
+          if (targetPost) {
+            targetPost.classList.add("is-captured");
+            moveGhostTo(stage, targetPost, true, viewport);
+          }
+          const done = step.count >= 100;
+          const statusMsg = done
             ? zh
-              ? "✓ 已采集 100 / 100 条帖子（已去重）"
-              : "✓ Collected 100 / 100 posts (deduplicated)"
+              ? "正在执行 export_csv · 去重并写入 UTF-8 BOM CSV"
+              : "Running export_csv · Building UTF-8 BOM CSV"
             : zh
-              ? `正在滚动采集 · ${step.count} / 100 条`
-              : `Scrolling & collecting · ${step.count} / 100`;
-        }
-        if (hudPct) hudPct.textContent = `${step.count}%`;
-        if (done) {
-          hud?.classList.add("is-done");
-          setStep(stepScroll, "done", "27.8s");
-          setStep(stepExport, "running", zh ? "执行中" : "Running");
-          if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 3 / 3" : "Calling tool · Step 3 / 3";
-        }
+              ? `正在执行 scroll_collect · 已采集 ${step.count} / 100 条`
+              : `Running scroll_collect · Collected ${step.count} / 100`;
+          setProgress(true, statusMsg);
+          if (actDetail) actDetail.textContent = statusMsg;
+          if (hudText) {
+            hudText.textContent = done
+              ? zh
+                ? "✓ 已采集 100 / 100 条帖子（已去重）"
+                : "✓ Collected 100 / 100 posts (deduplicated)"
+              : zh
+                ? `正在滚动采集 · ${step.count} / 100 条`
+                : `Scrolling & collecting · ${step.count} / 100`;
+          }
+          if (hudPct) hudPct.textContent = `${step.count}%`;
+          if (done) {
+            hud?.classList.add("is-done");
+            setStep(stepScroll, "done", "27.8s");
+            setStep(stepExport, "running", zh ? "执行中" : "Running");
+            if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 3 / 3" : "Calling tool · Step 3 / 3";
+          }
+        });
       });
     });
 
