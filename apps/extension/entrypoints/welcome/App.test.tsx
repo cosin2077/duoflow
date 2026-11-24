@@ -67,7 +67,13 @@ describe("WelcomeApp [WP7 WA-043]", () => {
 
     expect(screen.getByText(/在网页旁边对话的浏览器助手/u)).toBeInTheDocument();
     expect(await screen.findByText(/模型已配置/u)).toBeInTheDocument();
-    for (const task of ["总结此页", "填表示例", "比较两页"]) {
+    for (const task of [
+      "教我做一遍",
+      "一句话改造当前页面",
+      "跨标签页生成对比看板",
+      "自动翻页导出 CSV",
+      "深度可溯源调研",
+    ]) {
       expect(screen.getByRole("heading", { name: task })).toBeInTheDocument();
     }
     expect(screen.getByText(/黄色提示条/u)).toBeInTheDocument();
@@ -85,13 +91,13 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     const user = userEvent.setup();
     render(<WelcomeApp />);
 
-    const taskButtons = await screen.findAllByRole("button", { name: "复制指令并打开侧栏" });
-    expect(taskButtons.length).toBeGreaterThan(0);
+    const taskButtons = await screen.findAllByRole("button", { name: "填入试一试" });
+    expect(taskButtons).toHaveLength(5);
     await user.click(taskButtons[0] as HTMLElement);
 
     // 「已复制」状态只在 navigator.clipboard.writeText 成功解析后出现。
     await waitFor(() => expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 8 }));
-    expect(await screen.findByRole("button", { name: "已复制，侧栏已打开" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "已复制并打开侧栏" })).toBeInTheDocument();
   });
 
   it("opens an example page when no normal tab is available", async () => {
@@ -108,8 +114,8 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     const user = userEvent.setup();
     render(<WelcomeApp />);
 
-    const taskButtons = await screen.findAllByRole("button", { name: "复制指令并打开侧栏" });
-    expect(taskButtons.length).toBeGreaterThan(0);
+    const taskButtons = await screen.findAllByRole("button", { name: "填入试一试" });
+    expect(taskButtons).toHaveLength(5);
     await user.click(taskButtons[0] as HTMLElement);
 
     await waitFor(() =>
@@ -134,11 +140,11 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     const user = userEvent.setup();
     render(<WelcomeApp />);
 
-    const taskButtons = await screen.findAllByRole("button", { name: "复制指令并打开侧栏" });
+    const taskButtons = await screen.findAllByRole("button", { name: "填入试一试" });
     await user.click(taskButtons[0] as HTMLElement);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("没能打开侧栏");
-    expect(screen.queryByRole("button", { name: "已复制，侧栏已打开" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "复制指令并打开侧栏" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "已复制并打开侧栏" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "填入试一试" })).toHaveLength(5);
   });
 });

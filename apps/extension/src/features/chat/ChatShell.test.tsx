@@ -3626,16 +3626,38 @@ describe("ChatShell", () => {
     expect(screen.getByText("我能阅读并操作当前页面，具体权限由当前会话设置决定。")).toBeVisible();
     const starters = document.querySelector(".wa-r9-template-list");
     if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    expect(within(starters).getByRole("button", { name: "总结当前页" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "帮我填写表单" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "翻译成中文" })).toBeVisible();
-    expect(within(starters).getByRole("button", { name: "提取页面数据" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "教我做一遍" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "改造当前页面" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "跨页生成对比看板" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "自动翻页导出 CSV" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "深度可溯源调研" })).toBeVisible();
 
-    await user.click(within(starters).getByRole("button", { name: "提取页面数据" }));
+    await user.click(within(starters).getByRole("button", { name: "改造当前页面" }));
 
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
-      "提取页面数据",
+      "帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。",
     );
+  });
+
+  it("triggers teaching mode directly when clicking the /record starter shortcut", async () => {
+    const user = userEvent.setup();
+    const onStartTeaching = vi.fn();
+    const onSend = vi.fn(() => true);
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        onSend={onSend}
+        onStartTeaching={onStartTeaching}
+      />,
+    );
+
+    const starters = document.querySelector(".wa-r9-template-list");
+    if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
+    await user.click(within(starters).getByRole("button", { name: "教我做一遍" }));
+
+    expect(onStartTeaching).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("re-measures the composer height only when the draft text changes", async () => {
@@ -3678,7 +3700,7 @@ describe("ChatShell", () => {
     // composer must stay available. Only the shortcut target changes.
     const starters = document.querySelector(".wa-r9-template-list");
     if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    const chip = within(starters).getByRole("button", { name: "总结当前页" });
+    const chip = within(starters).getByRole("button", { name: "改造当前页面" });
     expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(await screen.findByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
     await user.click(chip);
@@ -3702,7 +3724,7 @@ describe("ChatShell", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
     expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作共用同一个模型");
-    expect(screen.queryByRole("button", { name: "总结当前页" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "改造当前页面" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Read and change all your data on all websites",

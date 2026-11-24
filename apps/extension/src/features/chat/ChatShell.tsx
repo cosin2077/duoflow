@@ -599,7 +599,7 @@ export function ChatShell({
   selectionText,
   onClearSelection,
 }: ChatShellProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
   const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
@@ -745,6 +745,12 @@ export function ChatShell({
     if (editorDisabled) return;
     if (providerNotConfigured || routeEmptyChipsToSettings) {
       (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
+      return;
+    }
+    const recordMatch = /^\/record(?:\s+(.*))?$/iu.exec(prompt.trim());
+    if (recordMatch && onStartTeaching) {
+      showActionNotice(undefined);
+      onStartTeaching(recordMatch[1]?.trim() || undefined);
       return;
     }
     showActionNotice(undefined);
@@ -1542,7 +1548,13 @@ export function ChatShell({
             {showCompactStarters ? (
               <div className="wa-compact-starters">
                 {welcomeTemplates.map((template, index) => {
-                  const visual = starterTemplateVisual(template.label, template.prompt, index);
+                  const visual = starterTemplateVisual(
+                    template.label,
+                    template.prompt,
+                    index,
+                    t,
+                    locale,
+                  );
                   const TemplateIcon = visual.icon;
                   const identity = JSON.stringify([template.label, template.prompt]);
                   const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
@@ -1552,10 +1564,10 @@ export function ChatShell({
                       key={JSON.stringify([identity, occurrence])}
                       type="button"
                       aria-label={visual.accessibleName}
-                      onClick={() => sendStarterPrompt(template.prompt)}
+                      onClick={() => sendStarterPrompt(visual.displayPrompt)}
                     >
                       <TemplateIcon size={15} aria-hidden="true" />
-                      <span>{template.label}</span>
+                      <span>{visual.displayLabel}</span>
                     </button>
                   );
                 })}

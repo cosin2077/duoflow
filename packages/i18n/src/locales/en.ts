@@ -214,22 +214,40 @@ export const en = {
   "welcome.step1Manage": "Manage models",
   "welcome.step1Connect": "Connect model",
   "welcome.step1Error": "Unable to open model settings, please retry.",
-  "welcome.step2Title": "2 · Three tasks to try right away",
-  "welcome.task1Title": "Summarize this page",
-  "welcome.task1Desc": "Turn key points of the current page into a clean checklist.",
-  "welcome.task1Prompt": "Summarize the main points of this page as a bulleted list.",
-  "welcome.task2Title": "Form helper",
-  "welcome.task2Desc": "Explain each form field and always ask before submitting.",
+  "welcome.step2Title": "2 · Five flagship workflows to try right away",
+  "welcome.task1Title": "Teach me once",
+  "welcome.task1Badge": "Page access",
+  "welcome.task1Desc":
+    "Demonstrate a repetitive browser flow once and turn it into a reusable skill.",
+  "welcome.task1Prompt": "/record",
+  "welcome.task2Title": "Restyle this page",
+  "welcome.task2Badge": "Page Source",
+  "welcome.task2Desc":
+    "Hide distracting sidebars, widen reading layouts, or add custom helper buttons live.",
   "welcome.task2Prompt":
-    "Read the form on this page and explain how to fill each field without submitting.",
-  "welcome.task3Title": "Compare two pages",
-  "welcome.task3Desc": "Open another tab and compare key differences with this page.",
+    "Restyle this page: hide the right sidebar and sticky bottom banner, widen and center the main content, and add a 'Copy as Markdown table' button to the table.",
+  "welcome.task3Title": "Cross-tab comparison board",
+  "welcome.task3Badge": "Ready to use",
+  "welcome.task3Desc":
+    "Turn a row of open tabs into a filterable, sortable interactive comparison board.",
   "welcome.task3Prompt":
-    "Compare this page with my other open tab and list the main similarities and differences.",
-  "welcome.copyAndOpen": "Copy prompt & open side panel",
-  "welcome.copiedOpened": "Copied, side panel opened",
+    "Read the tabs I linked, extract name, price, highlights, drawbacks, and source URLs, and build an interactive filterable comparison board for preview.",
+  "welcome.task4Title": "Auto-paginate to CSV",
+  "welcome.task4Badge": "Page access",
+  "welcome.task4Desc":
+    "Collect multi-page lists that lack an export button and download a clean CSV for Excel.",
+  "welcome.task4Prompt":
+    "Automatically paginate through the first 5 pages of this list, extract title, price/salary, date, status, and detail URL, deduplicate rows, and export a CSV file for Excel.",
+  "welcome.task5Title": "Cited deep research",
+  "welcome.task5Badge": "Search Key",
+  "welcome.task5Desc":
+    "Synthesize multi-source reports where every claim links directly back to its source.",
+  "welcome.task5Prompt":
+    "/research Compare leading local LLM inference engines (vLLM, SGLang, llama.cpp, Ollama) on throughput, VRAM usage, multimodal support, and setup effort, with traceable citations.",
+  "welcome.copyAndOpen": "Try it now",
+  "welcome.copiedOpened": "Copied & side panel opened",
   "welcome.step2Note":
-    "The sample prompt is copied to your clipboard and the side panel opens; paste and send to begin.",
+    "Copies the sample prompt and opens the side panel; paste and send to begin (all 5 are also built into Quick Start).",
   "welcome.sidebarError":
     "Could not open the side panel. Open any regular webpage and click the extension icon.",
   "welcome.step3Title": "3 · About the yellow debugging banner",
@@ -563,6 +581,30 @@ export const en = {
 
   // Starter templates (built-in + management)
   "starter.iconForm": "Form",
+  "starter.builtin.teach.label": "Teach me once",
+  "starter.builtin.teach.desc": "Record a repetitive flow into a reusable skill",
+  "starter.builtin.teach.prompt": "/record",
+  "starter.builtin.teach.badge": "Page access",
+  "starter.builtin.restyle.label": "Restyle this page",
+  "starter.builtin.restyle.desc": "Hide clutter, refine layout, or add a helper button",
+  "starter.builtin.restyle.prompt":
+    "Restyle this page: hide distracting sidebars, refine the reading layout, and add a practical helper button if useful.",
+  "starter.builtin.restyle.badge": "Page Source",
+  "starter.builtin.compareBoard.label": "Cross-tab board",
+  "starter.builtin.compareBoard.desc": "Merge linked tabs into a filterable comparison board",
+  "starter.builtin.compareBoard.prompt":
+    "Read the tabs I linked, extract key facts, pros/cons, and source URLs, and build an interactive filterable comparison board for preview.",
+  "starter.builtin.compareBoard.badge": "Ready to use",
+  "starter.builtin.paginateCsv.label": "Paginate to CSV",
+  "starter.builtin.paginateCsv.desc": "Auto-paginate lists and export a deduplicated CSV",
+  "starter.builtin.paginateCsv.prompt":
+    "Automatically paginate through the first 5 pages of this list, extract key fields, deduplicate rows, and export a CSV file for Excel.",
+  "starter.builtin.paginateCsv.badge": "Page access",
+  "starter.builtin.deepResearch.label": "Cited research",
+  "starter.builtin.deepResearch.desc": "Multi-source report with traceable links per claim",
+  "starter.builtin.deepResearch.prompt":
+    "/research Run a multi-source deep dive on this page's topic and output a structured comparison report with traceable citations.",
+  "starter.builtin.deepResearch.badge": "Search Key",
   "starter.builtin.summarize.label": "Summarize this page",
   "starter.builtin.summarize.desc": "Extract key points and takeaways",
   "starter.builtin.summarize.prompt": "Summarize the current page",

@@ -851,10 +851,27 @@ describe("shared contracts", () => {
       fabEnabled: true,
       attachActivePageByDefault: true,
       starterTemplates: [
-        { label: "总结这个页面", prompt: "总结当前页面" },
-        { label: "帮我填写表单", prompt: "帮我填写表单" },
-        { label: "翻译成中文", prompt: "把页面内容翻译成中文" },
-        { label: "提取页面数据", prompt: "提取页面数据" },
+        { label: "教我做一遍", prompt: "/record" },
+        {
+          label: "改造当前页面",
+          prompt:
+            "帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。",
+        },
+        {
+          label: "跨页生成对比看板",
+          prompt:
+            "读取我关联的标签页，统一提取核心信息、优缺点和原链接，生成一个可筛选、可排序的交互式对比看板给我预览。",
+        },
+        {
+          label: "自动翻页导出 CSV",
+          prompt:
+            "帮我自动翻阅当前列表的前 5 页，提取每条记录的关键字段并自动去重，导出成可直接用 Excel 打开的 CSV 文件供我下载。",
+        },
+        {
+          label: "深度可溯源调研",
+          prompt:
+            "/research 针对当前页面主题进行多源深度调研，输出每条结论都能点回原始来源的结构化对比报告。",
+        },
       ],
       settingsDensity: "medium",
       showAdvancedSettings: false,

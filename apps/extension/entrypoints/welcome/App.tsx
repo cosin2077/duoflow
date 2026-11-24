@@ -15,18 +15,33 @@ export function WelcomeApp() {
   const exampleTasks = [
     {
       title: t("welcome.task1Title"),
+      badge: t("welcome.task1Badge"),
       description: t("welcome.task1Desc"),
       prompt: t("welcome.task1Prompt"),
     },
     {
       title: t("welcome.task2Title"),
+      badge: t("welcome.task2Badge"),
       description: t("welcome.task2Desc"),
       prompt: t("welcome.task2Prompt"),
     },
     {
       title: t("welcome.task3Title"),
+      badge: t("welcome.task3Badge"),
       description: t("welcome.task3Desc"),
       prompt: t("welcome.task3Prompt"),
+    },
+    {
+      title: t("welcome.task4Title"),
+      badge: t("welcome.task4Badge"),
+      description: t("welcome.task4Desc"),
+      prompt: t("welcome.task4Prompt"),
+    },
+    {
+      title: t("welcome.task5Title"),
+      badge: t("welcome.task5Badge"),
+      description: t("welcome.task5Desc"),
+      prompt: t("welcome.task5Prompt"),
     },
   ];
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
@@ -116,7 +131,10 @@ export function WelcomeApp() {
         >
           {exampleTasks.map((task, index) => (
             <article key={task.title} className="wa-welcome-task">
-              <h3>{task.title}</h3>
+              <div className="wa-welcome-task-head">
+                <h3>{task.title}</h3>
+                <span className="wa-welcome-badge">{task.badge}</span>
+              </div>
               <p>{task.description}</p>
               <button type="button" onClick={() => void runExample(index)}>
                 {copied === index ? t("welcome.copiedOpened") : t("welcome.copyAndOpen")}
