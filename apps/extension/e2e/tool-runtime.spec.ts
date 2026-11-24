@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
 
@@ -44,24 +43,22 @@ test("rejects a hot-replaced page tool before granting its former definition", a
       ),
     )
     .toBe(true);
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await registerPageSiteToolsWithApproval(extension.page, registration("写入第一版页面标记", "v1"));
-
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("HOT_REPLACE_TOOL");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect.poll(() => extension.runStatuses()).toContain("paused");
-
-  await registerPageSiteToolsWithApproval(
-    extension.page,
-    registration("第二版定义改变了工具身份", "v2", true),
-  );
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: `${PRODUCT_NAME} 导航` })
-      .getByRole("button", { name: "任务" })
-      .click();
+    await expect(sidepanel.locator(".wa-target-chip")).toContainText("E2E Basic");
+    const input = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
+    await input.fill("HOT_REPLACE_TOOL");
+    await input.press("Enter");
+    await expect.poll(() => extension.runStatuses()).toContain("paused");
+
+    await registerPageSiteToolsWithApproval(
+      extension.page,
+      registration("第二版定义改变了工具身份", "v2", true),
+    );
+
+    await sidepanel.bringToFront();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
   } finally {
     await sidepanel.close();

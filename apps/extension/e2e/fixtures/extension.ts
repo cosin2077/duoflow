@@ -262,7 +262,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         ...(classicScrollbarRequired ? ["--hide-scrollbars"] : []),
         ...(backForwardCacheRequired ? ["--disable-back-forward-cache"] : []),
       ],
-      env: { ...processEnvironment, HOME: nativeHome },
+      env: { ...processEnvironment, HOME: nativeHome, LANGUAGE: "zh_CN:zh" },
       args: [
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,

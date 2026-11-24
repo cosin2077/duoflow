@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("lists ordinary and protected tabs through the native browser control tool", async ({
@@ -9,13 +8,13 @@ test("lists ordinary and protected tabs through the native browser control tool"
   await extension.configureProvider(providerServer.primaryUrl);
   const protectedPage = await extension.context.newPage();
   await protectedPage.goto("chrome://extensions/");
+  let sidepanel: import("@playwright/test").Page | undefined;
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
-    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-    await extension.page
-      .getByRole("combobox", { name: "给 Agent 的指令" })
-      .fill("BROWSER_TAB_LIST");
-    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    sidepanel = await extension.openExtensionPage("sidepanel.html");
+    const input = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
+    await input.fill("BROWSER_TAB_LIST");
+    await input.press("Enter");
 
     await expect
       .poll(async () => extension.toolCalls("browser_tabs_list"))
@@ -25,6 +24,7 @@ test("lists ordinary and protected tabs through the native browser control tool"
     expect(call?.observation).toContain('"targetClass":"protected"');
     expect(call?.observation).toContain("chrome://extensions/");
   } finally {
+    await sidepanel?.close();
     await protectedPage.close();
   }
 });
@@ -47,6 +47,7 @@ test("activates a target tab and focuses its other Chrome window", async ({
     await chrome.windows.update(source.windowId, { focused: true });
     return { targetTabId: target.id, targetWindowId: created.id, sourceWindowId: source.windowId };
   }, `${providerServer.primaryUrl}/basic`);
+  let sidepanel: import("@playwright/test").Page | undefined;
   try {
     expect(windows.targetWindowId).not.toBe(windows.sourceWindowId);
     await expect
@@ -57,11 +58,10 @@ test("activates a target tab and focuses its other Chrome window", async ({
         ),
       )
       .toBe(false);
-    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-    await extension.page
-      .getByRole("combobox", { name: "给 Agent 的指令" })
-      .fill(`BROWSER_TAB_ACTIVATE:${windows.targetTabId}`);
-    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    sidepanel = await extension.openExtensionPage("sidepanel.html");
+    const input = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
+    await input.fill(`BROWSER_TAB_ACTIVATE:${windows.targetTabId}`);
+    await input.press("Enter");
     await expect
       .poll(() => extension.toolCalls("browser_tab_update"))
       .toEqual([expect.objectContaining({ status: "committed" })]);
@@ -77,6 +77,7 @@ test("activates a target tab and focuses its other Chrome window", async ({
       )
       .toEqual({ focused: true, active: true });
   } finally {
+    await sidepanel?.close();
     await worker.evaluate((id) => chrome.windows.remove(id), windows.targetWindowId);
   }
 });

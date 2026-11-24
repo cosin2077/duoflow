@@ -200,16 +200,14 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   await extension.configureDriveFixture("fixture-client-id");
   await check();
   const options = await extension.openExtensionPage("options.html");
-  await openOptionsCategory(options, "服务与备份");
+  await openOptionsCategory(options, "通用与数据管理");
+  await options.getByText("管理备份与诊断").click();
+  await expect(options.getByRole("button", { name: "导出加密备份" })).toBeVisible();
+  await expect(options.getByRole("button", { name: "导入备份" })).toBeVisible();
+  await openOptionsCategory(options, "服务与集成");
   const services = options.getByRole("region", { name: "服务与备份" });
   const drive = services.locator(".wa-service-box").filter({ hasText: "Google Drive 备份" });
   const driveStatus = drive.locator(".wa-service-status-icon");
-  const nativeServices = options.getByRole("region", {
-    name: "Chrome 原生服务、数据与诊断",
-  });
-  await expect(nativeServices).toBeVisible();
-  await expect(nativeServices.getByRole("button", { name: "导出加密备份" })).toBeVisible();
-  await expect(nativeServices.getByRole("button", { name: "导入备份" })).toBeVisible();
   await expect(driveStatus).toHaveAttribute("aria-label", "已连接");
   await check();
   await services.getByLabel("Drive 备份密码", { exact: true }).fill("fixture-passphrase");
