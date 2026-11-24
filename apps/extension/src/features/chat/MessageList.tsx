@@ -985,7 +985,12 @@ export const MessageList = memo(function MessageList({
                       >
                         <TemplateIcon aria-hidden="true" size={16} strokeWidth={1.6} />
                         <span>
-                          <b>{visual.displayLabel}</b>
+                          <span className="wa-starter-title-row">
+                            <b>{visual.displayLabel}</b>
+                            {visual.badge ? (
+                              <em className="wa-starter-badge">{visual.badge}</em>
+                            ) : null}
+                          </span>
                           <i>{visual.desc ?? visual.displayPrompt}</i>
                         </span>
                       </button>

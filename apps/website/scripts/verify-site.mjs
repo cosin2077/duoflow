@@ -76,17 +76,21 @@ check(
   "Hero must state preview requirements",
 );
 for (const label of [
-  "读一篇文章",
-  "改一段工作通知",
-  "操作与确认",
+  "教我做一遍",
+  "改造当前页面",
+  "跨页对比看板",
+  "翻页导出 CSV",
+  "深度可溯源调研",
   "本地预设，不调用模型或操作真实网页",
 ]) {
   check(zhHome.includes(label), `Demo must include ${label}`);
 }
 for (const [key, attribute] of [
+  ["teach", 'data-demo-decision="approve"'],
+  ["overlay", "data-copy-demo"],
+  ["compare", "data-copy-demo"],
+  ["extract", "data-download-checklist"],
   ["research", "data-download-checklist"],
-  ["writing", "data-copy-demo"],
-  ["actions", 'data-demo-decision="approve"'],
 ]) {
   const panel = zhHome
     .split(`data-demo-scenario="${key}"`)[1]

@@ -108,10 +108,13 @@ function enqueueSpy(run: AgentSessionSnapshot) {
   );
 }
 
+const STARTER_RESTYLE_PROMPT =
+  "帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。";
+
 async function summaryShortcut() {
-  const buttons = await screen.findAllByRole("button", { name: "总结当前页" });
+  const buttons = await screen.findAllByRole("button", { name: "改造当前页面" });
   const shortcut = buttons.find((button) => button.closest(".wa-r9-template-list"));
-  if (!shortcut) throw new Error("Missing empty-state summary shortcut");
+  if (!shortcut) throw new Error("Missing empty-state starter shortcut");
   return shortcut;
 }
 
@@ -1133,7 +1136,9 @@ describe("SidePanelChat", () => {
 
   it("sends a configured starter shortcut directly", async () => {
     const user = userEvent.setup();
-    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["总结当前页面"]));
+    const start = vi.fn(async (_prompt: string) =>
+      snapshot(1, "running", [STARTER_RESTYLE_PROMPT]),
+    );
     render(
       <SidePanelChat
         {...props()}
@@ -1144,7 +1149,7 @@ describe("SidePanelChat", () => {
     );
     await user.click(await summaryShortcut());
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0]?.[0]).toBe("总结当前页面");
+    expect(start.mock.calls[0]?.[0]).toBe(STARTER_RESTYLE_PROMPT);
   });
 
   it("starts a task from the side panel composer", async () => {
@@ -1221,7 +1226,7 @@ describe("SidePanelChat", () => {
     );
     const draftInput = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.click(await summaryShortcut());
-    await waitFor(() => expect(draftInput).toHaveValue("总结当前页面"));
+    await waitFor(() => expect(draftInput).toHaveValue(STARTER_RESTYLE_PROMPT));
     await waitFor(() => expect(pendingStart).toHaveBeenCalledOnce());
   });
 
@@ -1851,7 +1856,9 @@ describe("SidePanelChat", () => {
 
   it("uses the current page for a starter shortcut after the tab navigates", async () => {
     const user = userEvent.setup();
-    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["总结当前页面"]));
+    const start = vi.fn(async (_prompt: string) =>
+      snapshot(1, "running", [STARTER_RESTYLE_PROMPT]),
+    );
     const tabSource = tabs();
     render(
       <SidePanelChat
@@ -1866,7 +1873,7 @@ describe("SidePanelChat", () => {
     await user.click(await summaryShortcut());
 
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0]?.[0]).toBe("总结当前页面");
+    expect(start.mock.calls[0]?.[0]).toBe(STARTER_RESTYLE_PROMPT);
   });
 });
 

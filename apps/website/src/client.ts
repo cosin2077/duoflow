@@ -269,13 +269,15 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-downloa
   button.addEventListener("click", () => {
     const content = button.dataset.content;
     if (!content) return;
-    downloadExample(content, "web-assist-example-checklist.md", "text/markdown;charset=utf-8");
+    const filename = button.dataset.filename || "web-assist-example-checklist.md";
+    const mime = button.dataset.mime || "text/markdown;charset=utf-8";
+    downloadExample(content, filename, mime);
     const feedback = button
       .closest("[data-demo-scenario]")
       ?.querySelector<HTMLElement>("[data-demo-status]");
     if (feedback)
       feedback.textContent = document.documentElement.lang.startsWith("zh")
-        ? "已发起示例清单下载，请查看浏览器下载列表。"
+        ? "已发起示例文件下载，请查看浏览器下载列表。"
         : "Example download started. Check your browser’s downloads.";
   });
 }

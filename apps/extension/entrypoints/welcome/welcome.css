@@ -48,7 +48,7 @@ a {
   color: var(--wa-welcome-accent);
 }
 .wa-welcome {
-  max-width: 720px;
+  max-width: 820px;
   margin: 0 auto;
   padding: 40px 24px 64px;
   display: grid;
@@ -118,10 +118,11 @@ a {
 }
 .wa-welcome-tasks {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 .wa-welcome-task {
+  grid-column: span 2;
   border: 1px solid var(--wa-welcome-line);
   border-radius: 10px;
   padding: 14px;
@@ -129,9 +130,31 @@ a {
   flex-direction: column;
   gap: 8px;
 }
+.wa-welcome-task:nth-child(4),
+.wa-welcome-task:nth-child(5) {
+  grid-column: span 3;
+}
+.wa-welcome-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .wa-welcome-task h3 {
   margin: 0;
   font-size: 14px;
+}
+.wa-welcome-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--wa-welcome-line);
+  color: var(--wa-welcome-ink-soft);
+  background: var(--wa-welcome-bg);
+  white-space: nowrap;
 }
 .wa-welcome-task p {
   margin: 0;
@@ -144,11 +167,15 @@ a {
   margin-top: 4px;
   border: 1px solid var(--wa-welcome-accent-line);
   border-radius: 8px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   color: var(--wa-welcome-accent);
   background: var(--wa-welcome-accent-soft);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+}
+.wa-welcome-task button:hover {
+  border-color: var(--wa-welcome-accent);
 }
 .wa-welcome-tasks.is-pending-setup .wa-welcome-task button {
   border-color: var(--wa-welcome-line);
@@ -159,8 +186,13 @@ a {
   color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
-@media (max-width: 640px) {
+@media (max-width: 680px) {
   .wa-welcome-tasks {
     grid-template-columns: 1fr;
+  }
+  .wa-welcome-task,
+  .wa-welcome-task:nth-child(4),
+  .wa-welcome-task:nth-child(5) {
+    grid-column: span 1;
   }
 }

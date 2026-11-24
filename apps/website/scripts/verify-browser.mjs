@@ -17,14 +17,16 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(url);
       for (const [key, label] of [
-        ["research", zh ? "读懂网页" : "Read a page"],
-        ["writing", zh ? "改写文字" : "Rewrite text"],
-        ["actions", zh ? "操作与确认" : "Act with approval"],
+        ["teach", zh ? "教我做一遍" : "Teach me once"],
+        ["overlay", zh ? "改造当前页面" : "Restyle this page"],
+        ["compare", zh ? "跨页对比看板" : "Cross-tab board"],
+        ["extract", zh ? "翻页导出 CSV" : "Paginate to CSV"],
+        ["research", zh ? "深度可溯源调研" : "Cited research"],
       ]) {
         await page.getByRole("tab", { name: label, exact: true }).click();
         const panel = page.locator(`#demo-panel-${key}`);
         check(await panel.isVisible(), `${language}/${width}/${key}: selected panel visible`);
-        if (key !== "research") {
+        if (key !== "teach") {
           check(
             await panel.locator("[data-demo-user]").isHidden(),
             "An unsent example must not display a sent message",
@@ -47,7 +49,10 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
             "A completed send must become replay",
           );
         }
-        if (key === "actions") {
+        if (key === "teach") {
+          await panel
+            .getByRole("button", { name: zh ? "重播示例" : "Replay example", exact: true })
+            .click();
           await page.keyboard.press("Tab");
           check(
             await panel
@@ -88,11 +93,11 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
           `${language}/${width}/${key}: horizontal overflow`,
         );
       }
-      results.push({ language, width, scenarios: 3 });
+      results.push({ language, width, scenarios: 5 });
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
-    const preview = page.locator("#demo-panel-research");
+    const preview = page.locator("#demo-panel-teach");
     await preview
       .getByRole("button", { name: zh ? "关闭示例对话" : "Close example conversation" })
       .click();
@@ -132,7 +137,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       await product.evaluate((el) => el === document.activeElement),
       "Escape must restore navigation focus",
     );
-    const first = page.getByRole("tab", { name: zh ? "读懂网页" : "Read a page", exact: true });
+    const first = page.getByRole("tab", { name: zh ? "教我做一遍" : "Teach me once", exact: true });
     await first.focus();
     await page.keyboard.press("ArrowDown");
     check(
@@ -142,15 +147,15 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     await page.keyboard.press("ArrowRight");
     check(
       (await page
-        .getByRole("tab", { name: zh ? "改写文字" : "Rewrite text", exact: true })
+        .getByRole("tab", { name: zh ? "改造当前页面" : "Restyle this page", exact: true })
         .getAttribute("aria-selected")) === "true",
       "Horizontal tabs must activate on ArrowRight",
     );
     await page.locator("#capability-tab-1").click();
-    await page.locator('a[href="#demo-panel-writing"]').click();
-    await page.waitForFunction(() => document.activeElement?.id === "demo-panel-writing");
+    await page.locator('a[href="#demo-panel-compare"]').click();
+    await page.waitForFunction(() => document.activeElement?.id === "demo-panel-compare");
     check(
-      await page.locator("#demo-panel-writing").isVisible(),
+      await page.locator("#demo-panel-compare").isVisible(),
       "Deep links must reveal and focus the target scenario",
     );
     await page.setViewportSize({ width: 768, height: 600 });

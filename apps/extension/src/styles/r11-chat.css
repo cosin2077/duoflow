@@ -1222,6 +1222,39 @@
 .wa-chat-shell .wa-conversation-empty-state .wa-r9-template-list > button i {
   color: var(--wa-ink-soft);
 }
+.wa-chat-shell .wa-conversation-empty-state .wa-r9-template-list > button > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.wa-starter-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.wa-starter-title-row > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-starter-badge {
+  flex: none;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  white-space: nowrap;
+}
 .wa-chat-shell .wa-conversation-empty-state .wa-r9-empty-hint {
   margin-top: var(--wa-xs);
   color: var(--wa-ink-soft);
