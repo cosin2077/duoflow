@@ -4,11 +4,11 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/cosin2077/web-assist.git"
+    "url": "https://github.com/cosin2077/duoflow.git"
   },
-  "homepage": "https://github.com/cosin2077/web-assist#readme",
+  "homepage": "https://github.com/cosin2077/duoflow#readme",
   "bugs": {
-    "url": "https://github.com/cosin2077/web-assist/issues"
+    "url": "https://github.com/cosin2077/duoflow/issues"
   },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
