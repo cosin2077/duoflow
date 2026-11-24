@@ -21,8 +21,7 @@
       "!docs/upstream-source-ledger.json",
       "!docs/upstream-surface-index.json",
       "!apps/server/test/fixtures",
-      "!apps/extension/public/vendor",
-      "!media/promo-video"
+      "!apps/extension/public/vendor"
     ]
   },
   "overrides": [
