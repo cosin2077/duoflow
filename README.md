@@ -1,103 +1,101 @@
 # Web Assist
 
-源码版本 0.95.14，以油猴 Client 0.83.0 / Server 0.23.0 为对齐基准并持续原生演进；公网分发版本以安装页为准。
+**就在浏览器里的原生 AI Agent（Chrome Manifest V3 扩展）。**  
+不局限于“总结网页”或“划词翻译”——在原生侧边栏里，它可以跟着你演示学技能、一句话实时改造网页、把多个标签页聚合成交互式对比看板、自动翻页抓取去重导出 CSV，并输出每句话都能点回原文的深度调研报告。
 
-一个 Chrome Manifest V3 扩展（含可选的独立 Node.js Server 与 Native Companion）：保留上游油猴网页 Agent 的产品能力，用浏览器级任务、原生 Side Panel、原生权限、跨页存储、WebSocket 远控与 CDP 扩展能力。
+🌐 **官网与安装包下载**：[https://web-assist.baserun.link](https://web-assist.baserun.link)  
+📦 **当前版本**：`0.95.14` · Chrome 138+ · MIT Open Source  
+🔑 **自备模型（BYOK）**：支持 OpenAI-compatible、Anthropic、Gemini 原生协议；基础对话与页面操作**无需部署任何服务端**。
 
-**上游与解耦说明：** 本项目派生自一个油猴脚本（userscript）时代的原型，最初与独立的服务端仓库联合开发；现已**彻底解耦**——本仓库自包含全部扩展、Server、Companion 与脚本代码，不依赖任何相邻仓库即可构建、测试和运行。历史文档中的 `../web-assist-server` 等相对路径指的正是这个已合并/退役的原型位置，仅作为历史记录保留，不再是运行或构建依赖。
+---
 
-**当前阶段（2026-11-24，0.95.14）：** 已全面收敛至 **原生 Side Panel 唯一主对话界面 + 极简 `PageOverlayApp` 页内浮层**（移除了早期油猴妥协留下的 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`），支持纯对话无绑定模式、一键模型厂商预设、文件工作区标准 JSONL 直写/追加与跨源会话连续工作区、侧栏受保护敏感字段直填，以及基于 Per-Client WebSocket 复用通道 / SSE / 会话 RPC 的 Remote Control。基础聊天与页面操作不要求启动 Server 或 Companion。模块对齐与剩余边界见[功能清单](docs/alignment.md)，原生演进见[upgrade](upgrade.md)，最近验证见[qa](qa.md)。
+## 5 大核心能力
 
-## 本地运行
+1. **教我做一遍（演示即教学 → 可复用 Skill）**  
+   不用写一行自动化脚本。点击输入框的 `⊙ 教我做一遍` 亲自操作一遍重复流程，Agent 自动沉淀为参数化可复用技能；下次一句话触发，提交前自动交给你确认。
+2. **一句话改造当前页面（实时 CSS / JS 注入）**  
+   隐藏侧边广告与悬浮横幅、拉宽居中正文排版，或给老旧后台表格一键加上「复制为 Markdown」等实用按钮，实时预览，无需手写脚本。
+3. **跨标签页生成交互对比看板**  
+   用 `@关联页面` 选中多个比价、选型或竞品标签页，一键提取核心字段并在侧栏直接渲染可筛选、可排序的交互式 HTML 看板。
+4. **自动翻页抓取并导出 CSV**  
+   专治“网页看得见数据却没有导出按钮”——自动翻页抓取、按链接去重，导出带 UTF-8 BOM 的 Excel 可直接打开的 CSV 文件。
+5. **深度可溯源调研（`/research`）**  
+   多源深挖、证据与论断分离核验，输出的每一条结论都能点回原始来源，减少 AI 幻觉与张冠李戴。
 
-要求 Node.js 22+、pnpm 9.15.9、Chrome 138+。
+更多场景与示范 Prompt 见 [docs/usecases.md](docs/usecases.md)。
+
+---
+
+## 快速开始
+
+### 方式 A：直接下载预构建安装包（推荐）
+
+1. 访问官网安装页 [https://web-assist.baserun.link/install/](https://web-assist.baserun.link/install/) 下载最新 `Web-Assist-*.zip` 并解压到固定目录。
+2. 打开 Chrome 地址栏输入 `chrome://extensions`，开启右上角 **开发者模式**。
+3. 点击 **加载已解压的扩展程序**，选择解压后的扩展目录。
+4. 点击扩展图标打开侧边栏 → **设置 → 模型**，填入你的 API Base、API Key 与模型名称即可开始（首屏「快速开始」已内置上述 5 大高光入口）。
+
+### 方式 B：从源码构建
+
+要求 **Node.js 22.18+** 与 **pnpm 9.15.9**。
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @web-assist/extension build
 ```
 
-在 `chrome://extensions` 开启开发者模式，加载 `apps/extension/.output/chrome-mv3`。工具栏按钮打开 Side Panel；在设置中添加模型地址、模型名和凭据，再打开普通 HTTP(S) 页面使用页面 Agent。开发模式运行 `pnpm --filter @web-assist/extension dev`。
+构建产物位于 `apps/extension/.output/chrome-mv3`，按上述步骤在 Chrome 中加载即可。
 
-模型支持 OpenAI-compatible、Anthropic、Gemini，填任意兼容端点即可；基础聊天、网页读取和操作不要求启动 Server 或 Companion。搜索需要配置搜索服务。默认在 `<all_urls>` 的受支持页面注入，Chrome 内部页面和商店页面受浏览器限制；`file://` 另需允许文件网址访问。
+---
 
-> 本地联调若需要一组固定模型端点，请把 `api_base`、模型名与凭据写进未跟踪的本地文件（例如 `.env.local`，已在 `.gitignore` 里），不要提交到仓库或写进 README。
+## 权限、隐私与安全边界
 
-Enhanced Page Control、脚本执行、远程控制和本机能力按设置启用。使用用户脚本还需在扩展详情中打开“允许用户脚本”。中断自动恢复默认关闭；用户停止的会话保持冻结，不确定写入不会自动重放。
+- **本地优先**：对话记录、摘录、技能草稿与工作区文件默认保存在你的浏览器本地；调用模型时仅向你自行配置的 Provider 发送必要上下文。
+- **三档会话权限**：输入框旁随时切换 **只读** / **按需确认**（默认：普通浏览直接执行，提交、写入与代码执行需人工确认） / **自动执行**（仍保留高风险强制确认）。
+- **无第三方追踪**：扩展与官网均不包含广告、分析脚本或跟踪 Cookie。
 
-## 可选组件
+详细安全边界与数据流见 [docs/security.md](docs/security.md) 与 [SECURITY.md](SECURITY.md)。
 
-### 官网 Web App
+---
 
-官网在 `apps/website` 独立实现，包含中英文首页、交互演示、安装下载和法律页面。
+## 可选进阶组件
 
-```bash
-pnpm website:dev
-pnpm website:release
+基础聊天、页面读写、演示学技能、跨页看板与本地 CSV 导出均可在扩展内独立完成。如需进一步扩展能力，可按需部署：
+
+- **自托管 Server（`apps/server`）**：提供可选的远程工具、归档存储与 Remote Control WebSocket 复用通道，详见 [apps/server/README.md](apps/server/README.md)。
+- **Native Companion（`apps/companion`）**：经显式授权后访问本机指定目录与本地工具。
+
+---
+
+## 仓库结构与开发命令
+
+```text
+apps/
+  extension/    # Chrome MV3 扩展主体（WXT + React）
+  website/      # 官方静态站与交互演示（Vite + TypeScript）
+  server/       # 可选独立 Node.js 服务端
+  companion/    # 可选本机 Native Companion
+packages/
+  agent-core/   # Agent 运行时、工具编排与研究流
+  contracts/    # 共享 Zod Schema 与通信协议
+  i18n/         # 中英双语词条
+  brand/        # 品牌常量
 ```
 
-开发地址为 `http://127.0.0.1:4321/`；正式发布包生成到 `apps/website/release/`。运行与域名替换方案见 [官网 README](apps/website/README.md)。
-
-### HTTP Server
+常用开发与验证命令：
 
 ```bash
-pnpm --filter @web-assist/server build
-WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
-  pnpm --filter @web-assist/server start
+pnpm check        # Biome 代码检查
+pnpm typecheck    # 全仓 TypeScript 类型检查
+pnpm test         # 运行全部单元测试
+pnpm build        # 构建全部应用（扩展、官网、服务端、Companion）
+pnpm website:dev  # 启动官网本地预览
 ```
 
-扩展连接地址填 `http://127.0.0.1:8787/web-assist`，API 根为 `/web-assist/api`。支持抓取、文件、Archive v5、远程控制（WebSocket 复用通道 + HTTP `/pull` 降级 + SSE 任务流 + 按需会话 RPC）、Edge TTS，以及按配置启用的 OAuth broker/VPS。远程监听必须配置鉴权；无鉴权仅允许回环监听。配置与部署说明见 [Server README](apps/server/README.md)。
+---
 
-当前 Server 不提供旧 `/config`、`/state`、`/conversations` 或 Agent Home `/storage/*` 合同。请用归档中心完成对应备份操作。
+## 文档与贡献
 
-### Native Companion
-
-```bash
-pnpm --filter @web-assist/companion build
-node scripts/install-companion.mjs \
-  --extension-id <实际扩展ID> \
-  --host-bundle apps/companion/dist/index.js \
-  --browser chrome \
-  --root workspace=/absolute/path/to/workspace \
-  --backup-root /absolute/path/to/backups
-```
-
-安装脚本面向当前 macOS 用户；允许目录必须显式指定。可选 `--tools-file /absolute/path/to/tools.json` 加载受控动态工具；`--browser` 还可选 `chromium`、`chrome-for-testing`。卸载使用 `node scripts/uninstall-companion.mjs --browser chrome`，保留用户目录和备份。缺少 Companion 时浏览器内功能仍可用，TTS 可回退到浏览器。
-
-### 备份与 Drive
-
-本地/旧 Drive/Companion 的 Portable Backup（schemaVersion 7，口令包 version 1）使用口令加密；Archive version 5 是另一套分块互操作协议，不能把二者混称为“全部加密备份”。旧 Drive 备份申请 `drive.file`；Apps 的 Drive 全盘管理在用户选择后申请 `drive`。详见 [数据架构](docs/architecture.md) 和 [权限边界](docs/security.md)。
-
-## 检查入口
-
-```bash
-pnpm check
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm audit:repo
-pnpm audit:upstream
-pnpm audit:upstream:index
-pnpm audit:source-ledger:progress
-pnpm audit:server-parity
-```
-
-浏览器测试另需 `pnpm --filter @web-assist/extension exec playwright install chromium`，然后运行 `pnpm test:e2e`。`audit:upstream*` / `audit:server-parity` / `audit:source-ledger` 是对着历史油猴上游（固定提交 `7ad6548`）做对账的开发期工具，需要本机存在上游 git 仓库才能运行；构建、单测与本仓库自身的 e2e 都不依赖它。
-
-## 文档
-
-- [文档索引与维护规则](docs/README.md)
-- [对齐清单、差异与验收条件](docs/alignment.md)
-- [架构](docs/architecture.md)、[安全边界](docs/security.md)
-- [当前待办](todo.md)、[原生增强](upgrade.md)、[验证记录](qa.md)
-- [Kimi 研究与后续路线](docs/research/kimi.md)
-
-本仓库自包含、可独立构建；不再保留上游脚本快照，`scripts/upstream-snapshot.mjs` 等对账工具只在显式运行对齐审计时按固定提交号读取外部上游 git 仓库。
-
-### 端到端测试浏览器
-
-扩展 e2e 使用 Playwright `channel: "chromium"`，需要完整 Chromium（支持加载 MV3 扩展），不能仅安装 chromium-headless-shell。首次运行前执行 `pnpm --filter @web-assist/extension exec playwright install chromium`。
-
-## 许可证
-
-本项目以 [MIT License](LICENSE) 开源。详见仓库根目录的 `LICENSE` 文件。
+- [文档索引](docs/README.md) · [发布级 Use Cases](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [UI/UX 规范](docs/design/README.md)
+- 欢迎提 Issue 或 PR，提交前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- License: [MIT](LICENSE)

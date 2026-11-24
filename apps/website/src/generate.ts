@@ -4,7 +4,15 @@ import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "@web-assist/brand";
 import { home } from "./home.ts";
 import type { Locale, Page } from "./html.ts";
-import { document, escapeHtml, footer, header, pathFor, SITE_ORIGIN } from "./html.ts";
+import {
+  document,
+  escapeHtml,
+  footer,
+  header,
+  pathFor,
+  SITE_CONTACT,
+  SITE_ORIGIN,
+} from "./html.ts";
 import type { ExtensionRelease } from "./install.ts";
 import { install } from "./install.ts";
 import { privacy } from "./privacy.ts";
@@ -96,7 +104,12 @@ for (const locale of ["zh", "en"] as const) {
   );
 }
 
-const terms = await readFile(new URL("legal/terms.html", import.meta.url), "utf8");
+const siteHost = new URL(SITE_ORIGIN).host;
+const rawTerms = await readFile(new URL("legal/terms.html", import.meta.url), "utf8");
+const terms = rawTerms
+  .replaceAll("{{SITE_ORIGIN}}", escapeHtml(SITE_ORIGIN))
+  .replaceAll("{{SITE_HOST}}", escapeHtml(siteHost))
+  .replaceAll("{{SITE_CONTACT}}", escapeHtml(SITE_CONTACT));
 const termHeadings = [...terms.matchAll(/<h2 id="([\w-]+)">\d+\. ([^<]+)<\/h2>/g)];
 const termToc = termHeadings
   .map(

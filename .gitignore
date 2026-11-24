@@ -22,5 +22,5 @@ local-LLM-key.md
 /artifacts/
 /docs/reviews/
 /docs/qa-live-*/
-/claude-qa.md
-/grok-qa.md
+/*-qa.md
+/*-review.md
