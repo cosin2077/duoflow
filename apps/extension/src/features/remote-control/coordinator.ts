@@ -825,8 +825,14 @@ export class RemoteControlCoordinator {
           throw error;
         }
       },
-      openingTaskId: (endpoint) =>
-        endpoint.tab.url.match(/(?:^#|&)_wa_remote_task=([A-Za-z0-9_-]{1,200})(?:&|$)/u)?.[1] ?? "",
+      openingTaskId: (endpoint) => {
+        try {
+          const hash = new URL(endpoint.tab.url).hash;
+          return hash.match(/(?:^#|&)_wa_remote_task=([A-Za-z0-9_-]{1,200})(?:&|$)/u)?.[1] ?? "";
+        } catch {
+          return "";
+        }
+      },
       clearOpeningTaskId: (endpoint, taskId) => {
         const tabId = Number(endpoint.tab.tabId);
         return Number.isInteger(tabId) && tabId >= 0 && this.options.tabs.clearOpeningTaskId
