@@ -146,10 +146,19 @@
   color: var(--ink-secondary);
   font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
   font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.demo-address > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .demo-address svg {
   width: 12px;
   height: 12px;
+  flex-shrink: 0;
   color: var(--muted);
 }
 .demo-browser-label {
@@ -1206,14 +1215,16 @@
   background: var(--sp-header);
 }
 .demo-chat-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  display: inline-flex;
+  overflow: hidden;
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: 4px;
 }
 .demo-chat-title strong {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3454,12 +3465,12 @@
     width: calc(100% - 40px);
   }
   .demo-browser-body {
-    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-columns: minmax(0, 1fr) 336px;
     height: 580px;
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   .browser-demo {
     width: calc(100% - 32px);
     margin-top: 24px;
@@ -3469,18 +3480,30 @@
     height: auto;
   }
   .demo-page {
-    height: 440px;
+    height: 430px;
+    padding: 0;
   }
   .demo-chat {
-    height: 480px;
+    height: 490px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--sp-line);
+  }
+  .demo-intro {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .demo-intro-sep {
+    display: none;
   }
   .demo-intro h2 {
-    font-size: 17px;
+    font-size: 16px;
   }
   .demo-intro p {
-    max-width: 36em;
-    margin: 6px auto 0;
+    max-width: 34em;
+    margin: 0 auto;
     font-size: 12px;
+    text-wrap: balance;
   }
   .demo-scenarios {
     flex-wrap: nowrap;
@@ -3511,12 +3534,6 @@
   .demo-browser-label {
     display: none;
   }
-  .demo-browser-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .demo-page {
-    padding: 16px 14px 38px;
-  }
   .mock-portal-split,
   .mock-portal-three,
   .mock-tab-cards,
@@ -3541,12 +3558,8 @@
   .demo-document {
     max-width: none;
   }
-  .demo-chat {
-    border-inline-start: 0;
-    border-top: 1px solid var(--line);
-  }
   .demo-messages {
-    padding: 16px;
+    padding: 14px;
   }
   .detail-preview {
     padding: 20px;
@@ -3562,5 +3575,81 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     margin-top: 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .browser-demo {
+    width: calc(100% - 24px);
+  }
+  .demo-page {
+    height: 400px;
+  }
+  .demo-chat {
+    height: 460px;
+  }
+  .mock-x-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mock-x-rail {
+    display: none;
+  }
+  .mock-x-banner {
+    height: 88px;
+  }
+  .mock-x-video-thumb {
+    height: 108px;
+  }
+  .mock-x-tweet {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .mock-x-metrics {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .mock-x-metrics svg {
+    width: 13px;
+    height: 13px;
+  }
+  .mock-x-hud {
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 460px) {
+  .demo-browser-dots {
+    display: none;
+  }
+  .demo-browser-bar {
+    gap: 8px;
+    padding: 7px 10px;
+  }
+  .demo-bar-btn {
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+  .demo-chat-header {
+    padding: 8px 10px 8px 12px;
+    gap: 6px;
+  }
+  .demo-chat-title strong {
+    font-size: 13.5px;
+  }
+  .demo-chrome-icon,
+  .demo-close {
+    width: 26px;
+    height: 26px;
+  }
+  .demo-composer-left {
+    gap: 4px;
+  }
+  .demo-tool-btn:nth-child(3) {
+    width: 30px;
+    padding: 0;
+  }
+  .demo-tool-btn:nth-child(3) > span {
+    display: none;
   }
 }
