@@ -5,6 +5,9 @@ import { arrow, check, escapeHtml, icon, logo } from "./html.ts";
 const shieldIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v6c0 5 3.4 8.7 7 9.9 3.6-1.2 7-4.9 7-9.9V6z"/></svg>`;
 const historyIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>`;
 const plusIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>`;
+const xLogoSvg = `<svg class="x-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`;
+const xVerifiedSvg = `<svg class="x-verified" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#1d9bf0" stroke="none" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"/></svg>`;
+const xSearchSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
 
 function renderTrace(
   steps: readonly { tool: string; label: string; ms: string }[],
@@ -74,6 +77,17 @@ export function productDemo(locale: Locale): string {
     "跨页对比结论（官网示例）：方案 B 综合性价比最高（¥199/月，含团队协作与 API），方案 A 适合个人轻量试用，方案 C 仅在需要私有部署时考虑。",
     "Cross-tab comparison summary (website example): Plan B offers the best overall value ($29/mo with team sync & API), Plan A fits solo light usage, and Plan C is only needed for private hosting.",
   );
+  const elonCsv = [
+    "Rank,Author,Timestamp,Topic,Likes,Reposts,Views,Text",
+    '1,@elonmusk,2h,Starship,"418K","54K","38.2M","Starship Flight 8 booster catch confirmed on the first attempt. Next up: orbital propellant transfer."',
+    '2,@elonmusk,5h,xAI / Grok,"312K","41K","29.4M","Grok reasoning cluster just doubled effective throughput on long-horizon coding & browser tasks."',
+    '3,@elonmusk,9h,Optimus,"286K","37K","24.1M","Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line."',
+    '4,@elonmusk,1d,Tesla FSD,"241K","29K","19.8M","FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic."',
+    '5,@elonmusk,2d,Starlink,"198K","24K","17.5M","Starlink Direct-to-Cell now covers over 4M active handsets across remote maritime and mountain routes."',
+    '6,@elonmusk,3d,Cybercab,"224K","31K","21.6M","Cybercab unboxed assembly line hit sub-10-second cycle targets in pilot validation."',
+    '7,@elonmusk,4d,Mars,"365K","49K","33.9M","Making life multiplanetary is the single best insurance policy for human consciousness."',
+  ].join("\n");
+  const elonCsvContent = `${elonCsv}\n`;
 
   const scenarios = [
     {
@@ -354,18 +368,174 @@ export function productDemo(locale: Locale): string {
         t("已执行 2 步 · 1.5s", "2 steps · 1.5s"),
       )}<h3>${t("已生成带证据链的对比决策报告。", "Evidence-backed comparison report ready.")}</h3><ol><li>${t("高并发在线服务优先 vLLM / SGLang，显存与前缀复用优势显著 [来源 1][来源 2]。", "Choose vLLM / SGLang for high-concurrency serving and prefix reuse [Source 1][Source 2].")}</li><li>${t("个人电脑与快速原型优先 Ollama / llama.cpp，部署门槛最低 [来源 3]。", "Choose Ollama / llama.cpp for local desktops and fastest setup [Source 3].")}</li></ol><p class="demo-grounding">${t("依据：12 份已核验公开文档与基准来源。", "Grounded in 12 verified public documentation & benchmark sources.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-research-report.md" data-content="${escapeHtml(researchReport)}">${icon("write")}<span>${t("下载 duoflow-research-report.md", "Download duoflow-research-report.md")}</span>${arrow}</button>`,
     },
+    {
+      key: "xcollect",
+      label: t("X 刷推采集 100 条", "X.com 100-post scrape"),
+      badge: "HOT",
+      symbol: "act" as const,
+      address: "x.com / home",
+      tabBadge: "x.com",
+      permission: t("按需确认", "Ask as needed"),
+      title: t("X.com 自动搜索与滚动采集", "X.com search & scroll capture"),
+      prompt: t(
+        "帮我搜集伊隆·马斯克（@elonmusk）最新的 100 条帖子，按互动量整理核心话题，并导出成 CSV 文件。",
+        "Collect the latest 100 posts from Elon Musk (@elonmusk), summarize top themes by engagement, and export a CSV.",
+      ),
+      page: `<div class="mock-webapp mock-x-app" data-magic-stage="xcollect">
+        ${renderGhostCursor(PRODUCT_NAME)}
+        <div class="mock-x-layout">
+          <aside class="mock-x-rail" aria-hidden="true">
+            <span class="mock-x-brand">${xLogoSvg}</span>
+            <span class="mock-x-nav is-active" data-x-nav="home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg></span>
+            <span class="mock-x-nav" data-x-nav="search">${xSearchSvg}</span>
+            <span class="mock-x-nav"><svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9m-4.27 13a2 2 0 0 1-3.46 0"/></svg></span>
+            <span class="mock-x-nav" data-x-nav="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span>
+          </aside>
+          <div class="mock-x-main">
+            <div class="mock-x-home-view" data-x-view="home">
+              <div class="mock-x-search-wrap">
+                <div class="mock-x-search-box" data-x-search>${xSearchSvg}<span data-x-search-text>${t("搜索 X", "Search X")}</span><i class="x-caret" data-x-caret hidden></i></div>
+                <div class="mock-x-dropdown" data-x-dropdown hidden>
+                  <div class="mock-x-result-item" data-x-result-item>
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-result-meta"><strong>Elon Musk ${xVerifiedSvg}</strong><span>@elonmusk · 212.4M ${t("关注者", "Followers")}</span></div>
+                    <span class="mock-x-enter-hint">↵</span>
+                  </div>
+                </div>
+              </div>
+              <div class="mock-x-tabs" aria-hidden="true"><span class="is-on">${t("为你推荐", "For you")}</span><span>${t("正在关注", "Following")}</span></div>
+              <div class="mock-x-feed">
+                <article class="mock-x-tweet">
+                  <span class="mock-x-avatar av-pg">PG</span>
+                  <div class="mock-x-tweet-body">
+                    <div class="mock-x-tweet-head"><strong>Paul Graham</strong>${xVerifiedSvg}<span>@paulg · 1h</span></div>
+                    <p>${t("最好的开发者工具，不是替代你思考，而是把枯燥的机械点击全部接走。", "The best developer tools don’t replace your thinking—they take over every tedious click.")}</p>
+                    <div class="mock-x-metrics"><span>💬 412</span><span>🔁 1.8K</span><span>❤️ 14.2K</span><span>📊 1.1M</span></div>
+                  </div>
+                </article>
+                <article class="mock-x-tweet">
+                  <span class="mock-x-avatar av-ak">AK</span>
+                  <div class="mock-x-tweet-body">
+                    <div class="mock-x-tweet-head"><strong>Andrej Karpathy</strong>${xVerifiedSvg}<span>@karpathy · 3h</span></div>
+                    <p>${t("浏览器原生 Agent 正在成为新一代 OS：上下文就在你眼前的标签页里。", "Browser-native agents are quietly becoming the new OS—all your real context is already in open tabs.")}</p>
+                    <div class="mock-x-metrics"><span>💬 928</span><span>🔁 4.3K</span><span>❤️ 31.5K</span><span>📊 2.8M</span></div>
+                  </div>
+                </article>
+                <article class="mock-x-tweet">
+                  <span class="mock-x-avatar av-dev">DF</span>
+                  <div class="mock-x-tweet-body">
+                    <div class="mock-x-tweet-head"><strong>Chrome Devs</strong>${xVerifiedSvg}<span>@ChromiumDev · 5h</span></div>
+                    <p>${t("Side Panel API + MV3 让扩展既能与网页同屏协作，又能保持本地安全边界。", "Side Panel API + MV3 lets extensions work side by side with any page while keeping clean local boundaries.")}</p>
+                    <div class="mock-x-metrics"><span>💬 184</span><span>🔁 690</span><span>❤️ 5.4K</span><span>📊 420K</span></div>
+                  </div>
+                </article>
+              </div>
+            </div>
+            <div class="mock-x-profile-view" data-x-view="profile" hidden>
+              <div class="mock-x-hud" data-x-hud>
+                <span class="mock-x-hud-dot" aria-hidden="true"></span>
+                <strong data-x-hud-text>${t("正在滚动采集 · 0 / 100 条", "Scrolling & collecting · 0 / 100")}</strong>
+                <span class="mock-x-hud-pct" data-x-hud-pct>0%</span>
+              </div>
+              <div class="mock-x-prof-topbar"><span>←</span><div><strong>Elon Musk ${xVerifiedSvg}</strong><small>54.8K ${t("帖子", "posts")}</small></div></div>
+              <div class="mock-x-scroll-viewport">
+                <div class="mock-x-feed-track" data-x-track>
+                  <div class="mock-x-banner" aria-hidden="true"><span class="mock-x-banner-glow"></span></div>
+                  <div class="mock-x-prof-meta">
+                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg">EM</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div>
+                    <div class="mock-x-prof-name"><strong>Elon Musk</strong>${xVerifiedSvg}<span class="x-mini-badge">${xLogoSvg}</span></div>
+                    <span class="mock-x-handle">@elonmusk</span>
+                    <p class="mock-x-bio">Mars &amp; Cars, Chips &amp; Dips</p>
+                    <div class="mock-x-stats"><span><b>912</b> ${t("正在关注", "Following")}</span><span><b>212.4M</b> ${t("关注者", "Followers")}</span></div>
+                  </div>
+                  <div class="mock-x-tabs is-profile" aria-hidden="true"><span class="is-on">${t("帖子", "Posts")}</span><span>${t("回复", "Replies")}</span><span>${t("亮点", "Highlights")}</span><span>${t("媒体", "Media")}</span></div>
+                  <article class="mock-x-tweet" data-x-post="0">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 2h</span></div>
+                      <p>Starship Flight 8 booster catch confirmed on the first attempt. Next up: orbital propellant transfer. 🚀</p>
+                      <div class="mock-x-metrics"><span>💬 18.2K</span><span>🔁 54K</span><span>❤️ 418K</span><span>📊 38.2M</span></div>
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="1">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 5h</span></div>
+                      <p>Grok reasoning cluster just doubled effective throughput on long-horizon coding &amp; browser tasks.</p>
+                      <div class="mock-x-metrics"><span>💬 12.6K</span><span>🔁 41K</span><span>❤️ 312K</span><span>📊 29.4M</span></div>
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="2">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 9h</span></div>
+                      <p>Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line.</p>
+                      <div class="mock-x-metrics"><span>💬 11.4K</span><span>🔁 37K</span><span>❤️ 286K</span><span>📊 24.1M</span></div>
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="3">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 1d</span></div>
+                      <p>FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic.</p>
+                      <div class="mock-x-metrics"><span>💬 9.8K</span><span>🔁 29K</span><span>❤️ 241K</span><span>📊 19.8M</span></div>
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="4">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 2d</span></div>
+                      <p>Starlink Direct-to-Cell now covers over 4M active handsets across remote maritime and mountain routes.</p>
+                      <div class="mock-x-metrics"><span>💬 7.5K</span><span>🔁 24K</span><span>❤️ 198K</span><span>📊 17.5M</span></div>
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="5">
+                    <span class="mock-x-avatar av-elon">EM</span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 3d</span></div>
+                      <p>Cybercab unboxed assembly line hit sub-10-second cycle targets in pilot validation.</p>
+                      <div class="mock-x-metrics"><span>💬 8.9K</span><span>🔁 31K</span><span>❤️ 224K</span><span>📊 21.6M</span></div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`,
+      answer: `${renderTrace(
+        [
+          {
+            tool: "search_x",
+            label: t("搜索 @elonmusk 并点击进入主页", "Searched @elonmusk & opened profile"),
+            ms: "320ms",
+          },
+          {
+            tool: "scroll_collect",
+            label: t("自动滚动时间线，去重采集 100 条帖子", "Auto-scrolled feed, collected 100 posts"),
+            ms: "3.8s",
+          },
+          {
+            tool: "export_csv",
+            label: t("按互动量排序并导出 UTF-8 BOM CSV", "Ranked by engagement & exported CSV"),
+            ms: "35ms",
+          },
+        ],
+        t("已执行 3 步 · 4.1s", "3 steps · 4.1s"),
+      )}<h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题分布：Starship & 火星（34%）、xAI / Grok（29%）、Tesla FSD & Optimus（26%）。", "Top themes: Starship & Mars (34%), xAI / Grok (29%), Tesla FSD & Optimus (26%).")}</li><li>${t("最高互动帖：Starship Flight 8 回收确认（418K 赞 · 38.2M 浏览）。", "Top post: Starship Flight 8 booster catch (418K likes · 38.2M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的示例 CSV（UTF-8 BOM，Excel 直接打开）。", "Click below to download the structured sample CSV (UTF-8 BOM).")}</p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button>`,
+    },
   ] as const;
 
   return `<section class="browser-demo" id="demo" aria-labelledby="demo-heading" aria-describedby="demo-note">
-    <div class="demo-intro"><h2 id="demo-heading">${t("5 个交互场景", "5 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("与扩展「快速开始」同源 · 本地预设，不调用模型或操作真实网页", "Same flows as Quick Start · Local preset, no model calls or real page actions")}</p></div>
-    <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}</button>`).join("")}</div>
+    <div class="demo-intro"><h2 id="demo-heading">${t("6 个交互场景", "6 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("与扩展「快速开始」同源 · 本地预设，不调用模型或操作真实网页", "Same flows as Quick Start · Local preset, no model calls or real page actions")}</p></div>
+    <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}${"badge" in s && s.badge ? `<span class="demo-tab-hot">${s.badge}</span>` : ""}</button>`).join("")}</div>
     ${scenarios
       .map(
         (
           s,
           i,
         ) => `<section class="demo-scenario" role="tabpanel" id="demo-panel-${s.key}" aria-labelledby="demo-tab-${s.key}" tabindex="0" data-demo-scenario="${s.key}" ${i ? "hidden" : ""}>
-      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address">${icon("lock")}${s.address}</span><span class="demo-browser-label">${t("Chrome 侧栏实景预览", "Chrome side-panel preview")}</span></div>
+      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address" data-demo-address>${icon("lock")}<span data-demo-address-text>${s.address}</span></span><span class="demo-browser-label">${t("Chrome 侧栏实景预览", "Chrome side-panel preview")}</span></div>
       <div class="demo-browser-body"><div class="demo-page">${s.page}<button type="button" class="demo-page-fab" data-demo-open aria-label="${t("重新打开示例对话", "Reopen example conversation")}" aria-controls="demo-chat-${s.key}" hidden>${logo}</button></div>
       <section class="demo-chat" id="demo-chat-${s.key}" aria-label="${t(`${PRODUCT_NAME} 对话示例`, `${PRODUCT_NAME} example conversation`)}"><header class="demo-chat-header">${logo}<div class="demo-chat-title"><strong>${s.title}</strong><span class="demo-chat-context">${s.tabBadge}</span></div><div class="demo-chat-chrome" aria-hidden="true"><span class="demo-chrome-icon has-unread" data-bg-tip="${t("后台会话已完成：竞品定价调研 ✓", "Background run done: Competitor audit ✓")}">${historyIcon}<i class="demo-unread-dot"></i></span><span class="demo-chrome-icon">${plusIcon}</span></div><button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
         <div class="demo-messages"><div class="demo-user-message" data-demo-user ${i ? "hidden" : ""}>${s.prompt}</div><div class="demo-assistant-message" tabindex="-1" data-demo-result ${i ? "hidden" : ""}><div class="demo-speaker">${logo}<strong>${PRODUCT_NAME}</strong><span class="demo-model-tag">BYOK</span></div>${s.answer}</div><p class="demo-empty" data-demo-empty ${i ? "" : "hidden"}>${t("发送下面的预设指令，看看 DuoFlow 如何与页面协同。", "Send the preset prompt below to watch DuoFlow work with the page.")}</p></div>

@@ -328,6 +328,100 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       schedule(scenario, 380 + idx * 620, () => moveGhostTo(stage, bar, true));
     });
     schedule(scenario, 3700, () => hideGhost(stage));
+  } else if (key === "xcollect") {
+    const resultEl = scenario.querySelector<HTMLElement>("[data-demo-result]");
+    const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
+    const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
+    const searchBox = stage.querySelector<HTMLElement>("[data-x-search]");
+    const searchText = stage.querySelector<HTMLElement>("[data-x-search-text]");
+    const caret = stage.querySelector<HTMLElement>("[data-x-caret]");
+    const dropdown = stage.querySelector<HTMLElement>("[data-x-dropdown]");
+    const resultItem = stage.querySelector<HTMLElement>("[data-x-result-item]");
+    const track = stage.querySelector<HTMLElement>("[data-x-track]");
+    const hudText = stage.querySelector<HTMLElement>("[data-x-hud-text]");
+    const hudPct = stage.querySelector<HTMLElement>("[data-x-hud-pct]");
+    const hud = stage.querySelector<HTMLElement>("[data-x-hud]");
+    const addrText = scenario.querySelector<HTMLElement>("[data-demo-address-text]");
+    const navHome = stage.querySelector<HTMLElement>('[data-x-nav="home"]');
+    const navProfile = stage.querySelector<HTMLElement>('[data-x-nav="profile"]');
+    const posts = [...stage.querySelectorAll<HTMLElement>("[data-x-post]")];
+
+    // Always reset cleanly to x.com/home first
+    if (homeView) homeView.hidden = false;
+    if (profileView) profileView.hidden = true;
+    if (dropdown) dropdown.hidden = true;
+    if (caret) caret.hidden = true;
+    if (searchText) searchText.textContent = zh ? "搜索 X" : "Search X";
+    if (addrText) addrText.textContent = "x.com / home";
+    navHome?.classList.add("is-active");
+    navProfile?.classList.remove("is-active");
+    if (track) track.style.transform = "translateY(0px)";
+    hud?.classList.remove("is-done");
+    for (const p of posts) p.classList.remove("is-captured");
+
+    // Only play the full search → profile → scroll sequence when the user sent/replayed
+    if (!resultEl || resultEl.hidden) return;
+
+    // Stage 1: Move cursor to X Search input and type "@elonmusk"
+    schedule(scenario, 320, () => {
+      moveGhostTo(stage, searchBox, true);
+      if (caret) caret.hidden = false;
+      if (searchText) searchText.textContent = "";
+    });
+    const query = "@elonmusk";
+    for (let c = 1; c <= query.length; c += 1) {
+      schedule(scenario, 620 + c * 95, () => {
+        if (searchText) searchText.textContent = query.slice(0, c);
+      });
+    }
+    // Stage 2: Open search dropdown & click @elonmusk
+    schedule(scenario, 1650, () => {
+      if (dropdown) dropdown.hidden = false;
+    });
+    schedule(scenario, 2000, () => {
+      moveGhostTo(stage, resultItem, true);
+    });
+    // Stage 3: Navigate to x.com/elonmusk profile
+    schedule(scenario, 2750, () => {
+      if (homeView) homeView.hidden = true;
+      if (profileView) profileView.hidden = false;
+      if (addrText) addrText.textContent = "x.com / elonmusk";
+      navHome?.classList.remove("is-active");
+      navProfile?.classList.add("is-active");
+      if (hudText) hudText.textContent = zh ? "正在滚动采集 · 12 / 100 条" : "Scrolling & collecting · 12 / 100";
+      if (hudPct) hudPct.textContent = "12%";
+      hideGhost(stage);
+    });
+    // Stage 4: Smoothly scroll the timeline & capture posts up to 100/100
+    const scrollSteps = [
+      { y: -130, count: 34, postIdx: 0 },
+      { y: -260, count: 58, postIdx: 2 },
+      { y: -390, count: 82, postIdx: 3 },
+      { y: -510, count: 100, postIdx: 4 },
+    ];
+    scrollSteps.forEach((step, idx) => {
+      schedule(scenario, 3450 + idx * 920, () => {
+        if (track) track.style.transform = `translateY(${step.y}px)`;
+        const targetPost = posts[step.postIdx];
+        if (targetPost) {
+          targetPost.classList.add("is-captured");
+          moveGhostTo(stage, targetPost, true);
+        }
+        const done = step.count >= 100;
+        if (hudText) {
+          hudText.textContent = done
+            ? zh
+              ? "✓ 已采集 100 / 100 条帖子（已去重）"
+              : "✓ Collected 100 / 100 posts (deduplicated)"
+            : zh
+              ? `正在滚动采集 · ${step.count} / 100 条`
+              : `Scrolling & collecting · ${step.count} / 100`;
+        }
+        if (hudPct) hudPct.textContent = `${step.count}%`;
+        if (done) hud?.classList.add("is-done");
+      });
+    });
+    schedule(scenario, 7400, () => hideGhost(stage));
   }
 }
 
