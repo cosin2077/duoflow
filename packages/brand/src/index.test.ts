@@ -9,7 +9,7 @@ import {
 
 describe("brand module", () => {
   it("keeps the name and the short name aligned by default", () => {
-    expect(PRODUCT_NAME).toBe("Web Assist");
+    expect(PRODUCT_NAME).toBe("DuoFlow");
     expect(PRODUCT_NAME_SHORT).toBe(PRODUCT_NAME);
   });
 

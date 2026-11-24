@@ -26,7 +26,7 @@ test("download verification identifies the exact extension build", () => {
       version: DISTRIBUTION_VERSION,
       buildId: "0123456789abcdef",
       sourceCommit: "abc123",
-      filename: `Web-Assist-${DISTRIBUTION_VERSION}.zip`,
+      filename: `DuoFlow-${DISTRIBUTION_VERSION}.zip`,
       sha256: "a".repeat(64),
       bytes: 1_900_000,
       minimumChromeVersion: "138",

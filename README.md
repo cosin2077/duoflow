@@ -1,10 +1,10 @@
-# Web Assist
+# DuoFlow
 
-**就在浏览器里的原生 AI Agent（Chrome Manifest V3 扩展）。**  
-不局限于“总结网页”或“划词翻译”——在原生侧边栏里，它可以跟着你演示学技能、一句话实时改造网页、把多个标签页聚合成交互式对比看板、自动翻页抓取去重导出 CSV，并输出每句话都能点回原文的深度调研报告。
+**Human + AI 的浏览器双人搭档工作流（Chrome Manifest V3 原生扩展）。**  
+网页在眼前，搭档在身边——在原生侧边栏里，它可以跟着你演示学技能、一句话实时改造网页、把多个标签页聚合成交互式对比看板、自动翻页抓取去重导出 CSV，并输出每句话都能点回原文的深度调研报告。
 
-🌐 **官网与安装包下载**：[https://web-assist.baserun.link](https://web-assist.baserun.link)  
-📦 **当前版本**：`0.95.14` · Chrome 138+ · MIT Open Source  
+🌐 **官网与安装包下载**：[https://duoflow.baserun.link](https://duoflow.baserun.link)  
+📦 **当前版本**：`0.95.15` · Chrome 138+ · MIT Open Source  
 🔑 **自备模型（BYOK）**：支持 OpenAI-compatible、Anthropic、Gemini 原生协议；基础对话与页面操作**无需部署任何服务端**。
 
 ---
@@ -30,7 +30,7 @@
 
 ### 方式 A：直接下载预构建安装包（推荐）
 
-1. 访问官网安装页 [https://web-assist.baserun.link/install/](https://web-assist.baserun.link/install/) 下载最新 `Web-Assist-*.zip` 并解压到固定目录。
+1. 访问官网安装页 [https://duoflow.baserun.link/install/](https://duoflow.baserun.link/install/) 下载最新 `DuoFlow-*.zip` 并解压到固定目录。
 2. 打开 Chrome 地址栏输入 `chrome://extensions`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择解压后的扩展目录。
 4. 点击扩展图标打开侧边栏 → **设置 → 模型**，填入你的 API Base、API Key 与模型名称即可开始（首屏「快速开始」已内置上述 5 大高光入口）。

@@ -186,7 +186,7 @@ const server = createServer(async (req, res) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 15_000;
 server.listen(port, host, () =>
-  console.log(`Web Assist website v${pkg.version}: http://${host}:${port}`),
+  console.log(`DuoFlow website v${pkg.version}: http://${host}:${port}`),
 );
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
