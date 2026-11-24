@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <url><loc>https://example.com/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/"/></url>
-  <url><loc>https://example.com/en/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/"/></url>
-  <url><loc>https://example.com/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/install/"/></url>
-  <url><loc>https://example.com/en/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/install/"/></url>
-  <url><loc>https://example.com/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/privacy/"/></url>
-  <url><loc>https://example.com/en/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/privacy/"/></url>
-  <url><loc>https://example.com/tos/</loc></url>
+  <url><loc>https://duoflow.baserun.link/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/"/></url>
+  <url><loc>https://duoflow.baserun.link/en/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/"/></url>
+  <url><loc>https://duoflow.baserun.link/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/install/"/></url>
+  <url><loc>https://duoflow.baserun.link/en/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/install/"/></url>
+  <url><loc>https://duoflow.baserun.link/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/privacy/"/></url>
+  <url><loc>https://duoflow.baserun.link/en/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://duoflow.baserun.link/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://duoflow.baserun.link/en/privacy/"/></url>
+  <url><loc>https://duoflow.baserun.link/tos/</loc></url>
 </urlset>

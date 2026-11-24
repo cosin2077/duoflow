@@ -218,11 +218,11 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
         approval.hidden = false;
         outcome.hidden = true;
         pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
-        if (pageField) pageField.textContent = zh ? "已完成" : "Complete";
+        if (pageField) pageField.textContent = zh ? "周一至周五 · 40 小时" : "Mon–Fri · 40h";
         if (description)
           description.textContent = zh
-            ? "页面已填写。提交登记前，需要你的确认。"
-            : "The example form is filled in. Submitting it needs your approval.";
+            ? "已按学会的技能填好本周工时。点击最终提交前，需要你的确认。"
+            : "Timesheet filled using your learned skill. Submitting needs your approval.";
         status.textContent = zh
           ? "等待你确认示例提交。"
           : "Waiting for your approval of the example submission.";
@@ -242,10 +242,10 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
       outcome.hidden = false;
       outcome.textContent = approved
         ? zh
-          ? "已批准：示例登记已提交。没有操作真实网页。"
-          : "Approved: the example registration is submitted. No real page was changed."
+          ? "已批准：示例工时表已提交。没有操作真实网页。"
+          : "Approved: the example timesheet is submitted. No real page was changed."
         : zh
-          ? "已拒绝：登记未提交。可以重新发送示例再试。"
+          ? "已拒绝：工时表未提交。可以重新发送示例再试。"
           : "Rejected: nothing was submitted. Send the example again to retry.";
       pageStatus.textContent = approved
         ? zh
