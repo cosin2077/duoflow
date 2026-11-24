@@ -2,7 +2,7 @@ import {
   createId,
   PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   base64ByteLength,
@@ -126,8 +126,8 @@ describe("ContentPageExecutor", () => {
       <a href="/next">Next</a>
       <button hidden>Hidden</button>
       <button class="fixture-hidden">Stylesheet hidden</button>
-      <div data-web-assist-root><button>Extension control</button></div>
-      <div data-web-assist-owned="web-assist"><button>暂停 Agent 并由我接管</button><button>隐藏 Agent 操作指针</button></div>
+      <div data-duoflow-root><button>Extension control</button></div>
+      <div data-duoflow-owned="duoflow"><button>暂停 Agent 并由我接管</button><button>隐藏 Agent 操作指针</button></div>
     `;
 
     const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
@@ -141,7 +141,7 @@ describe("ContentPageExecutor", () => {
 
   it("disposes pointer DOM and observers when disabled, then creates a fresh pointer on re-enable", () => {
     const panelHost = document.createElement("div");
-    panelHost.setAttribute("data-web-assist-root", "");
+    panelHost.setAttribute("data-duoflow-root", "");
     const panel = document.createElement("div");
     panel.className = "wa-page-panel";
     panelHost.attachShadow({ mode: "open" }).append(panel);
@@ -596,23 +596,23 @@ describe("ContentPageExecutor", () => {
     const onChange = (event: Event) => {
       if (event instanceof CustomEvent) changes.push(event);
     };
-    window.addEventListener("web-assist:reading-aid-changed", onChange);
+    window.addEventListener("duoflow:reading-aid-changed", onChange);
 
     await expect(executor.execute({ type: "renderReadingAid", record })).resolves.toEqual({
       rendered: true,
       count: 1,
     });
-    expect(document.querySelector("mark[data-web-assist-research]")?.textContent).toBe("target");
+    expect(document.querySelector("mark[data-duoflow-research]")?.textContent).toBe("target");
     expect(changes.at(-1)?.detail).toMatchObject({ action: "upsert", record: { id: record.id } });
 
     await expect(executor.execute({ type: "clearReadingAid", ids: [record.id] })).resolves.toEqual({
       removed: 1,
     });
     expect(changes.at(-1)?.detail).toEqual({ action: "remove", ids: [record.id] });
-    window.removeEventListener("web-assist:reading-aid-changed", onChange);
+    window.removeEventListener("duoflow:reading-aid-changed", onChange);
 
     executor.dispose();
-    expect(document.querySelector("mark[data-web-assist-research]")).toBeNull();
+    expect(document.querySelector("mark[data-duoflow-research]")).toBeNull();
     expect(document.body.textContent).toContain("Before target after");
   });
 
@@ -728,7 +728,7 @@ describe("ContentPageExecutor", () => {
       coverage: { storage: true, dom: true },
       results: [{ id: record.id, status: "rendered" }],
     });
-    expect(document.querySelector("mark[data-web-assist-annotation-v3]")).not.toBeNull();
+    expect(document.querySelector("mark[data-duoflow-annotation-v3]")).not.toBeNull();
     await expect(
       executor.execute({ type: "renderPageAnnotations", action: "reveal", id: record.id }),
     ).resolves.toMatchObject({ revealed: true });
@@ -966,10 +966,10 @@ describe("ContentPageExecutor", () => {
   it("does not count owned UI mutations as page click effects", async () => {
     document.body.innerHTML = `
       <button aria-label="Page target">Page target</button>
-      <div data-web-assist-owned></div>
+      <div data-duoflow-owned></div>
     `;
     const target = document.querySelector("button");
-    const ownedUi = document.querySelector("[data-web-assist-owned]");
+    const ownedUi = document.querySelector("[data-duoflow-owned]");
     if (!target || !ownedUi) throw new Error("click observer fixtures are missing");
     target.addEventListener("click", () => {
       window.setTimeout(() => ownedUi.setAttribute("data-pulse", "done"), 0);
@@ -1308,7 +1308,7 @@ describe("ContentPageExecutor", () => {
   });
 
   it("refuses coordinate clicks outside the viewport or on extension UI", async () => {
-    document.body.innerHTML = "<div data-web-assist-root><button>Stop</button></div>";
+    document.body.innerHTML = "<div data-duoflow-root><button>Stop</button></div>";
     const target = document.querySelector("button");
     if (!(target instanceof HTMLButtonElement)) throw new Error("extension target is missing");
     Object.defineProperty(document, "elementFromPoint", {
@@ -1328,7 +1328,7 @@ describe("ContentPageExecutor", () => {
   it("resolves coordinate clicks through extension UI to the underlying page target", async () => {
     document.body.innerHTML = `
       <button id="page-target">页面操作</button>
-      <div data-web-assist-root><button id="extension-control">Stop</button></div>
+      <div data-duoflow-root><button id="extension-control">Stop</button></div>
     `;
     const pageTarget = document.querySelector("#page-target");
     const extensionControl = document.querySelector("#extension-control");
@@ -1871,11 +1871,11 @@ describe("ContentPageExecutor", () => {
       css: '[data-kind="note"] { color: rgb(1, 2, 3); }',
       ownerId: "run-1",
     });
-    expect(document.querySelectorAll("style[data-web-assist-modification]")).toHaveLength(1);
+    expect(document.querySelectorAll("style[data-duoflow-modification]")).toHaveLength(1);
 
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
     expect(document.querySelector('[data-kind="note"]')).toBeNull();
-    expect(document.querySelector("style[data-web-assist-modification]")).toBeNull();
+    expect(document.querySelector("style[data-duoflow-modification]")).toBeNull();
   });
 
   it("sanitizes upstream HTML insertion and rolls it back by owner", async () => {
@@ -1931,7 +1931,7 @@ describe("ContentPageExecutor", () => {
     });
     const deepHtml = `${"<div>".repeat(22)}nested${"</div>".repeat(22)}`;
     await expect(command(deepHtml)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-    expect(document.querySelectorAll('[data-web-assist-modification="run-1"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-duoflow-modification="run-1"]')).toHaveLength(0);
   });
 
   it("supports bounded custom CSS properties and restores the prior style", async () => {
@@ -2014,11 +2014,11 @@ describe("ContentPageExecutor", () => {
       css: "body { background: url(https://example.test/image.png) }",
       ownerId: "run-1",
     });
-    expect(document.querySelector("style[data-web-assist-modification]")?.textContent).toContain(
+    expect(document.querySelector("style[data-duoflow-modification]")?.textContent).toContain(
       "https://example.test/image.png",
     );
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
-    expect(document.querySelector("style[data-web-assist-modification]")).toBeNull();
+    expect(document.querySelector("style[data-duoflow-modification]")).toBeNull();
   });
 
   it("creates a structured UI tree with local and background-backed actions", async () => {
@@ -2292,7 +2292,7 @@ describe("ContentPageExecutor", () => {
     document.body.innerHTML = `
       <article>Public article</article>
       <input type="password" value="hunter2">
-      <div data-web-assist-root>Private extension UI</div>
+      <div data-duoflow-root>Private extension UI</div>
     `;
     const executor = new ContentPageExecutor(document, "document-1");
 

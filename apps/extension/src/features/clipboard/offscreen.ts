@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 interface ClipboardServiceDependencies {
   coordinator: { acquire(): Promise<() => Promise<void>> };
@@ -7,7 +7,7 @@ interface ClipboardServiceDependencies {
   };
   runtime: {
     sendMessage(message: {
-      type: "web-assist.offscreen.clipboard.write";
+      type: "duoflow.offscreen.clipboard.write";
       requestId: string;
       text: string;
     }): Promise<unknown>;
@@ -36,7 +36,7 @@ export class OffscreenClipboardService {
     try {
       const response = await withAbort(
         this.dependencies.runtime.sendMessage({
-          type: "web-assist.offscreen.clipboard.write",
+          type: "duoflow.offscreen.clipboard.write",
           requestId: crypto.randomUUID(),
           text,
         }),

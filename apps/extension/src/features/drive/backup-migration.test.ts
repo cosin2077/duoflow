@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SETTINGS_STORAGE_KEY, SettingsStore } from "../../platform/storage/settings";
 import { importEncryptedBackup } from "../backup/import";
 import { createChromeDriveBackupService, DRIVE_AUTH_STORAGE_KEY } from "./backup";
@@ -9,7 +9,7 @@ import { createChromeDriveBackupService, DRIVE_AUTH_STORAGE_KEY } from "./backup
 const legacyKey = "drive.passphrase.v1";
 const currentKey = "drive.passphrase.v2";
 const passphrase = "synthetic-legacy-passphrase";
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -31,7 +31,7 @@ function storage(initial: Record<string, unknown>) {
 }
 
 function fixture() {
-  const database = new WebAssistDatabase(`drive-key-migration-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`drive-key-migration-${crypto.randomUUID()}`);
   databases.push(database);
   const persistent = storage({
     [SETTINGS_STORAGE_KEY]: {
@@ -57,7 +57,7 @@ function fixture() {
         body.slice(body.indexOf(marker) + marker.length, body.lastIndexOf("\r\n--")),
       ),
     );
-    return Response.json({ id: "fixture-backup", name: "web-assist-backup.webassist" });
+    return Response.json({ id: "fixture-backup", name: "duoflow-backup.duoflow" });
   });
   const service = createChromeDriveBackupService(
     database,

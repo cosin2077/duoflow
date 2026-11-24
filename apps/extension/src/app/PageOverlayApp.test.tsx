@@ -1,14 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   AnnotationRecordSchema,
   createId,
   PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishShellCommand } from "../content/shell-command-bus";
 import type { AgentSource, AgentStatusSummary } from "../features/agent/source";
@@ -303,7 +303,7 @@ describe("PageOverlayApp", () => {
     );
 
     act(() => {
-      publishShellCommand({ type: "web-assist.shell.region-capture", captureId: "cap-1" });
+      publishShellCommand({ type: "duoflow.shell.region-capture", captureId: "cap-1" });
     });
 
     const overlay = await screen.findByRole("dialog", { name: /区域截图|框选截图|截图/u });
@@ -328,7 +328,7 @@ describe("PageOverlayApp", () => {
     );
   });
 
-  it("scrolls matching highlight into view on web-assist.shell.reveal-clip", async () => {
+  it("scrolls matching highlight into view on duoflow.shell.reveal-clip", async () => {
     const paragraph = document.createElement("p");
     paragraph.textContent = "之前 需要定位的高亮 之后";
     const scrollIntoView = vi.fn();
@@ -364,7 +364,7 @@ describe("PageOverlayApp", () => {
       await waitFor(() => expect(research.listAnnotations).toHaveBeenCalled());
       act(() => {
         publishShellCommand({
-          type: "web-assist.shell.reveal-clip",
+          type: "duoflow.shell.reveal-clip",
           sourceId: annotation.id,
           kind: "highlight",
         });
@@ -489,9 +489,9 @@ describe("PageOverlayApp", () => {
         />,
       );
       await waitFor(() =>
-        expect(document.querySelector("mark[data-web-assist-research]")).toBeTruthy(),
+        expect(document.querySelector("mark[data-duoflow-research]")).toBeTruthy(),
       );
-      const researchMark = document.querySelector<HTMLElement>("mark[data-web-assist-research]");
+      const researchMark = document.querySelector<HTMLElement>("mark[data-duoflow-research]");
       if (!researchMark) throw new Error("Expected research mark");
       fireEvent.click(researchMark);
 
@@ -504,7 +504,7 @@ describe("PageOverlayApp", () => {
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument(),
       );
-      const openedV3Card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      const openedV3Card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
       expect(openedV3Card?.hidden).toBe(false);
       expect(openedV3Card?.shadowRoot?.textContent).toContain("重叠笔记");
     } finally {

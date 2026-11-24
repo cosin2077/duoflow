@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-export const SKILL_RECORDING_STORAGE_SESSION_KEY = "web-assist.skill-recording.session.v2";
-export const SKILL_RECORDING_BROADCAST_TYPE = "web-assist:skill-recording:state";
-export const SKILL_RECORDING_FINISH_BROADCAST_TYPE = "web-assist:skill-recording:finished";
+export const SKILL_RECORDING_STORAGE_SESSION_KEY = "duoflow.skill-recording.session.v2";
+export const SKILL_RECORDING_BROADCAST_TYPE = "duoflow:skill-recording:state";
+export const SKILL_RECORDING_FINISH_BROADCAST_TYPE = "duoflow:skill-recording:finished";
 
 export const SkillRecordingActionSchema = z.enum([
   "click",

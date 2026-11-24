@@ -1,4 +1,4 @@
-import { validateToolParameterSchema } from "@web-assist/contracts";
+import { validateToolParameterSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 export const LIFECYCLE_HOOK_TRIGGERS = [

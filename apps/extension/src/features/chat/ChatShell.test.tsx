@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { normalizeProviderError } from "@web-assist/agent-core";
+import { normalizeProviderError } from "@duoflow/agent-core";
 import {
   AnnotationRecordSchema,
   CanonicalMessageSchema,
@@ -12,7 +12,7 @@ import {
   ResearchAnchorRecordSchema,
   RunIdSchema,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deepActiveElement, getFocusableElements, UiRootProvider } from "../../platform/ui/ui-root";
@@ -1745,7 +1745,7 @@ describe("MessageList", () => {
     const lightbox = shadowRoot.querySelector('[role="dialog"][aria-label="截图放大预览"]');
     expect(lightbox).toBeInTheDocument();
     expect(lightbox?.getRootNode()).toBe(shadowRoot);
-    const overlay = uiRoot.querySelector("[data-web-assist-overlay-root]");
+    const overlay = uiRoot.querySelector("[data-duoflow-overlay-root]");
     expect(overlay).toBeInTheDocument();
     expect(lightbox?.parentElement).toBe(overlay);
     expect(document.body.querySelector(".wa-shot-lb")).toBeNull();

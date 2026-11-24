@@ -1,4 +1,4 @@
-import type { AgentRun, RunEventType } from "@web-assist/contracts";
+import type { AgentRun, RunEventType } from "@duoflow/contracts";
 import { CircleCheck, CircleX, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import {
   type CSSProperties,

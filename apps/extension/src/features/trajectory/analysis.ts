@@ -68,7 +68,7 @@ export type TrajectoryReportRun = {
 };
 
 export type TrajectoryReport = {
-  format: "web-assist-trajectory-report";
+  format: "duoflow-trajectory-report";
   version: 1;
   taskOutcome: TaskOutcomeStatus;
   runs: TrajectoryReportRun[];
@@ -363,7 +363,7 @@ export function buildTrajectoryReport(
   }
 
   return {
-    format: "web-assist-trajectory-report",
+    format: "duoflow-trajectory-report",
     version: 1,
     taskOutcome: summarizeTaskOutcomes(
       inputs.flatMap((input) => input.taskOutcomes ?? []),

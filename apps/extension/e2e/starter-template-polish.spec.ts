@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("starter presets stay compact and the mini drag handle reorders deliberately", async ({

@@ -1,19 +1,19 @@
 import "fake-indexeddb/auto";
 
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { PageSourceOverlayService } from "./overlay";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => Promise.all(databases.splice(0).map((database) => database.delete())));
 
 function setup(
   userScriptsAvailable = true,
   authorizeJavaScript: () => Promise<void> = async () => undefined,
 ) {
-  const database = new WebAssistDatabase(`web-assist-overlays-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-overlays-${crypto.randomUUID()}`);
   databases.push(database);
   const insertCSS = vi.fn(async () => undefined);
   const removeCSS = vi.fn(async () => undefined);

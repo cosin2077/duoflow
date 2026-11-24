@@ -86,6 +86,30 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "原实现对所有配置用户 await 且用 Promise.all 短路，任一租户异常即全局不可用。metrics-readiness.test.ts 覆盖聚合语义。",
   },
+  "server/branding/logo": {
+    testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
+    requiredLocalEvidence: ["duoflow-icon.png", "DUOFLOW_LOGO_DATA_URL"],
+    nativeUpgrade: "Server 内嵌品牌图标与常量同步升级为 DuoFlow（duoflow-icon.png / DUOFLOW_LOGO_DATA_URL）。",
+    reviewNotes: "仅更新品牌文件名与导出常量名，运行时行为与 base64 内嵌逻辑保持一致。",
+  },
+  "server/config/config": {
+    testPaths: ["apps/server/test/auth/server-auth.test.mjs"],
+    requiredLocalEvidence: ['"/duoflow"', "duoflow-server"],
+    nativeUpgrade: "Server 默认 basePath 升级为 /duoflow，错误提示同步为 duoflow-server。",
+    reviewNotes: "保持 WA_BASE_PATH / --base-path 覆盖语义与路径归一化校验一致。",
+  },
+  "server/main": {
+    testPaths: ["apps/server/test/auth/server-auth.test.mjs"],
+    requiredLocalEvidence: ["duoflow server started"],
+    nativeUpgrade: "启动日志文案同步品牌升级为 duoflow server started。",
+    reviewNotes: "仅更新结构化日志消息文案，不改变启动与优雅退出流程。",
+  },
+  "server/storage/tenant-storage": {
+    testPaths: ["apps/server/test/storage/tenant-storage.test.ts"],
+    requiredLocalEvidence: ["duoflow-data"],
+    nativeUpgrade: "租户数据根目录名同步品牌升级为 duoflow-data。",
+    reviewNotes: "公开发布前一次性切换，保持多租户隔离与路径约束逻辑不变。",
+  },
   "server/http/openapi": {
     testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
     requiredLocalEvidence: ["DuoFlow Server", "DuoFlow Server · API 文档"],

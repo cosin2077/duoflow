@@ -20,7 +20,7 @@ const RootSchema = z
   .strict();
 
 const EnvironmentSchema = z.object({
-  WEB_ASSIST_ROOTS: z
+  DUOFLOW_ROOTS: z
     .string()
     .default("[]")
     .transform((value, context) => {
@@ -30,22 +30,22 @@ const EnvironmentSchema = z.object({
           .max(32)
           .parse(JSON.parse(value) as unknown);
       } catch {
-        context.addIssue({ code: "custom", message: "WEB_ASSIST_ROOTS must be valid root JSON" });
+        context.addIssue({ code: "custom", message: "DUOFLOW_ROOTS must be valid root JSON" });
         return z.NEVER;
       }
     }),
-  WEB_ASSIST_BACKUP_ROOT: z.string().min(1).optional(),
-  WEB_ASSIST_TOOLS_FILE: z.string().min(1).optional(),
+  DUOFLOW_BACKUP_ROOT: z.string().min(1).optional(),
+  DUOFLOW_TOOLS_FILE: z.string().min(1).optional(),
 });
 
 async function start(): Promise<void> {
   const environment = EnvironmentSchema.parse(process.env);
-  const filesystem = await FilesystemCapability.create(environment.WEB_ASSIST_ROOTS);
-  const backup = environment.WEB_ASSIST_BACKUP_ROOT
-    ? await BackupCapability.create(environment.WEB_ASSIST_BACKUP_ROOT)
+  const filesystem = await FilesystemCapability.create(environment.DUOFLOW_ROOTS);
+  const backup = environment.DUOFLOW_BACKUP_ROOT
+    ? await BackupCapability.create(environment.DUOFLOW_BACKUP_ROOT)
     : undefined;
-  const tools = environment.WEB_ASSIST_TOOLS_FILE
-    ? await DynamicToolCapability.fromFile(environment.WEB_ASSIST_TOOLS_FILE)
+  const tools = environment.DUOFLOW_TOOLS_FILE
+    ? await DynamicToolCapability.fromFile(environment.DUOFLOW_TOOLS_FILE)
     : undefined;
   const router = new CompanionRouter({
     filesystem,

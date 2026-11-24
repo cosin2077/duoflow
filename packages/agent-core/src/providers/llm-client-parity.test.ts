@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
+import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { tryReadUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 

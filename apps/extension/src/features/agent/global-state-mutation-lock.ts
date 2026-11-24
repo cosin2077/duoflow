@@ -1,6 +1,6 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 
 export interface GlobalStateMutationContext {
   signal?: AbortSignal;
@@ -11,7 +11,7 @@ interface LockState {
   owner?: string;
 }
 
-const locks = new WeakMap<WebAssistDatabase, LockState>();
+const locks = new WeakMap<DuoFlowDatabase, LockState>();
 
 function assertNotAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
@@ -49,7 +49,7 @@ function waitOrAbort(signal?: AbortSignal): Promise<void> {
  * adds an abortable, lease-aware wait before opening those short transactions.
  */
 export async function withGlobalStateMutationLock<T>(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   context: GlobalStateMutationContext,
   operation: () => Promise<T>,
 ): Promise<T> {
@@ -77,7 +77,7 @@ export async function withGlobalStateMutationLock<T>(
 }
 
 export async function withAbortableGlobalStateTransaction<T>(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   context: GlobalStateMutationContext,
   operation: () => Promise<T>,
 ): Promise<T> {

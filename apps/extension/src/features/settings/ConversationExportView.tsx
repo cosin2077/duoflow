@@ -1,4 +1,4 @@
-import type { AgentBehaviorSettings } from "@web-assist/contracts";
+import type { AgentBehaviorSettings } from "@duoflow/contracts";
 import { Download } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";

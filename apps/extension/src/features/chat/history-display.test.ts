@@ -1,4 +1,4 @@
-import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
+import { CanonicalMessageSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { projectHistoryForDisplay } from "./history-display";

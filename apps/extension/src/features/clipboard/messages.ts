@@ -1,17 +1,17 @@
 export interface OffscreenClipboardMessage {
-  type: "web-assist.offscreen.clipboard.write";
+  type: "duoflow.offscreen.clipboard.write";
   requestId: string;
   text: string;
 }
 
 export interface OffscreenDownloadPrepareMessage {
-  type: "web-assist.offscreen.download.prepare";
+  type: "duoflow.offscreen.download.prepare";
   requestId: string;
   downloadId: string;
 }
 
 export interface OffscreenDownloadRevokeMessage {
-  type: "web-assist.offscreen.download.revoke";
+  type: "duoflow.offscreen.download.revoke";
   requestId: string;
   downloadId: string;
 }
@@ -21,7 +21,7 @@ export function isOffscreenClipboardMessage(value: unknown): value is OffscreenC
     typeof value === "object" &&
     value !== null &&
     "type" in value &&
-    value.type === "web-assist.offscreen.clipboard.write" &&
+    value.type === "duoflow.offscreen.clipboard.write" &&
     "requestId" in value &&
     typeof value.requestId === "string" &&
     value.requestId.length > 0 &&
@@ -36,7 +36,7 @@ export function isOffscreenDownloadPrepareMessage(
 ): value is OffscreenDownloadPrepareMessage {
   return (
     isRecord(value) &&
-    value.type === "web-assist.offscreen.download.prepare" &&
+    value.type === "duoflow.offscreen.download.prepare" &&
     isRequestId(value.requestId) &&
     isRequestId(value.downloadId)
   );
@@ -47,7 +47,7 @@ export function isOffscreenDownloadRevokeMessage(
 ): value is OffscreenDownloadRevokeMessage {
   return (
     isRecord(value) &&
-    value.type === "web-assist.offscreen.download.revoke" &&
+    value.type === "duoflow.offscreen.download.revoke" &&
     isRequestId(value.requestId) &&
     isRequestId(value.downloadId)
   );

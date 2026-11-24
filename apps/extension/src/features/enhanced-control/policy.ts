@@ -3,7 +3,7 @@ import {
   domainError,
   type PermissionDomain,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export type EnhancedExecutionWorld = chrome.userScripts.ExecutionWorld;
 

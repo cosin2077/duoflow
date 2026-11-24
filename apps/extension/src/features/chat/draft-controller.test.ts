@@ -1,4 +1,4 @@
-import { ConversationDraftSchema, createId } from "@web-assist/contracts";
+import { ConversationDraftSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ArtifactSource } from "../artifacts/source";

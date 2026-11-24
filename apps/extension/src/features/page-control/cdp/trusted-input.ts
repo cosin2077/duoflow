@@ -1,4 +1,4 @@
-import { domainError, type PageTarget } from "@web-assist/contracts";
+import { domainError, type PageTarget } from "@duoflow/contracts";
 
 import { createRpcClient } from "../../../platform/messaging/client";
 import { chromePageVerification } from "../../../platform/messaging/page-command-port";

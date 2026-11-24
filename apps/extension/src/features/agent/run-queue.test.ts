@@ -5,22 +5,22 @@ import {
   ConversationIdSchema,
   createId,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RunQueueRepository } from "./run-queue";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function harness() {
-  const database = new WebAssistDatabase(`web-assist-queue-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-queue-${crypto.randomUUID()}`);
   databases.push(database);
   return { database, queue: new RunQueueRepository(database, () => 100) };
 }
 
 async function seedRuntimeTask(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   id: string,
   conversationId: ReturnType<typeof createId<"conversation">>,
   nextRunAt: number,
@@ -233,7 +233,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("keeps a claim owned by a persisted active run during worker recovery", async () => {
-    const database = new WebAssistDatabase(`web-assist-queue-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`web-assist-queue-${crypto.randomUUID()}`);
     databases.push(database);
     const queue = new RunQueueRepository(database, () => 100);
     const conversationId = ConversationIdSchema.parse(createId("conversation"));

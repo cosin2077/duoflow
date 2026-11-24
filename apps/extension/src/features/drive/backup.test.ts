@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createArchivePart } from "../backup/archive";
 
@@ -8,7 +8,7 @@ function settings(autoBackup = false) {
   return SettingsSnapshotSchema.parse({
     providers: { profiles: [] },
     services: {
-      companion: { hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.duoflow.companion" },
       drive: { clientId: "client-id", autoBackup },
     },
   });
@@ -26,7 +26,7 @@ function dependencies(autoBackup = false) {
     testConnection: vi.fn(async () => ({ account: "user@example.test" })),
     createEncryptedBackup: vi.fn(async () => encrypted),
     restoreEncryptedBackup: vi.fn(async () => undefined),
-    upload: vi.fn(async () => ({ id: "file-1", name: "web-assist-backup.webassist", bytes: 3 })),
+    upload: vi.fn(async () => ({ id: "file-1", name: "duoflow-backup.duoflow", bytes: 3 })),
     download: vi.fn(async () => encrypted),
     loadPassphrase: vi.fn(async () => undefined as string | undefined),
     savePassphrase: vi.fn(async () => undefined),
@@ -62,7 +62,7 @@ describe("DriveBackupService", () => {
     const chunks = new Map<string, string>();
     const globals = await createArchivePart({ settings: {}, siteData: {}, memo: null }, chunks);
     const manifest = {
-      app: "web-assist-archive" as const,
+      app: "duoflow-archive" as const,
       version: 5 as const,
       id: `snapshot_${"a".repeat(32)}`,
       createdAt: 1,

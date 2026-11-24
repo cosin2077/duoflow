@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { chromium, type Locator } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { buildUpstreamInitScript, readUpstreamOracle } from "./oracle/upstream";

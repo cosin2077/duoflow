@@ -1,6 +1,6 @@
-import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import { domainError, type SettingsSnapshot } from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import type { AgentStorageService } from "../agent/agent-storage";
 import type { FileSystemService } from "../agent/file-system";
@@ -28,7 +28,7 @@ export interface ServerArchiveService {
 }
 
 export function createServerArchiveService(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: Pick<SettingsStore, "getSnapshot" | "replaceSnapshot">,
   client: Pick<ServerClient, "json" | "getJson" | "health">,
   device?: ArchiveDevice,

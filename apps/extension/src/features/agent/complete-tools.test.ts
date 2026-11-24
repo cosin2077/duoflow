@@ -13,11 +13,11 @@ import {
   createId,
   SettingsSnapshotSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { ArtifactService } from "../artifacts/service";
 import { registerEnhancedControlTool } from "../enhanced-control/tool";
@@ -37,7 +37,7 @@ import { createBrowserToolRegistry } from "./tools";
 
 // Legacy state sanitation/migration is exercised directly; obsolete Agent descriptors are retired.
 async function executeLegacySkillState(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   name: string,
   arguments_: Record<string, unknown>,
   _runId?: unknown,
@@ -75,7 +75,7 @@ async function executeLegacySkillState(
             })();
   return { observation: JSON.stringify(result) };
 }
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const originalFetch = globalThis.fetch;
 let restoreScreenshotRasterizer: (() => void) | undefined;
 let screenshotDrawImage = vi.fn();
@@ -136,7 +136,7 @@ afterEach(async () => {
 });
 
 function createRegistry(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   overrides: {
     fetch?: typeof fetch;
     send?: PageCommandSender;
@@ -370,7 +370,7 @@ async function loadUpstreamDownloadTool() {
   return { api, calls };
 }
 
-function createUpstreamToolRegistry(database: WebAssistDatabase) {
+function createUpstreamToolRegistry(database: DuoFlowDatabase) {
   let snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   let hooks: unknown[] = [];
   const settings = new SettingsStore({
@@ -439,7 +439,7 @@ describe("complete browser Agent tools", () => {
     };
     const upstreamResult = await api.download_file(input);
     const upstreamDownload = calls[0];
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const downloads = vi.fn(
       async (_options: {
@@ -509,7 +509,7 @@ describe("complete browser Agent tools", () => {
     expect(calls[0]?.headers).toEqual({ Authorization: secret });
     expect(JSON.stringify(upstreamResult)).not.toContain(secret);
 
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const downloads = vi.fn(async () => 43);
     const fetchStub = vi.fn<typeof fetch>(
@@ -549,7 +549,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("registers every built-in tool from the pinned upstream baseline", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createUpstreamToolRegistry(database);
     const upstream = await loadUpstreamToolAudit();
@@ -562,7 +562,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("registers reading aid management with dispatcher-controlled writes", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target: unknown, command: { type?: string; text?: string }) => {
       if (command.type === "resolveTextQuote" && command.text) {
@@ -622,7 +622,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("guides coordinate clicks toward snapshot-backed DOM targets", () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const definition = createRegistry(database).get("click_at")?.definition;
 
@@ -632,7 +632,7 @@ describe("complete browser Agent tools", () => {
 
   it("matches current registered upstream tool properties and required fields", async () => {
     const upstream = await loadUpstreamToolAudit();
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createUpstreamToolRegistry(database);
     const gaps: string[] = [];
@@ -678,7 +678,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("exposes llm_process source and output constraints in its JSON Schema", () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const object = (value: unknown) => z.record(z.string(), z.unknown()).parse(value);
     const parameters = object(createRegistry(database).get("llm_process")?.definition.parameters);
@@ -708,7 +708,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("paginates get_page_text output into the conversation FileSystem", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fileSystem = new FileSystemService(database);
     let page = 0;
@@ -754,7 +754,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("maps upstream indexed page arguments to native content commands", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) =>
       command.type === "prepareUploadTarget"
@@ -842,7 +842,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("uploads original bytes only from a user attachment in the current conversation", async () => {
-    const database = new WebAssistDatabase(`complete-tools-upload-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-upload-${crypto.randomUUID()}`);
     databases.push(database);
     const artifacts = new ArtifactService(database, () => 10);
     const bytes = new Uint8Array([0, 255, 16, 128]);
@@ -949,7 +949,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("saves stopped demo recordings into the current conversation FileSystem", async () => {
-    const database = new WebAssistDatabase(`complete-tools-recording-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-recording-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const fileSystem = new FileSystemService(database, {
@@ -1046,7 +1046,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("retries a stopped recording idempotently after FileSystem save succeeds but binding fails", async () => {
-    const database = new WebAssistDatabase(`complete-tools-recording-retry-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-recording-retry-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const fileSystem = new FileSystemService(database, {
@@ -1128,7 +1128,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("cleans only a matching orphan recording artifact when cancelling a pending save", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-recording-cancel-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -1229,7 +1229,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("restores recordings when cancellation fails and uses a fresh remove operation per retry", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-recording-cancel-recovery-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -1360,7 +1360,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("restores the artifact and skips cancellation when recording state changes after removal", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-recording-cancel-state-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -1441,7 +1441,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("accepts the upstream wait duration field", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
 
@@ -1451,7 +1451,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("maps upstream DOM modification arguments to owner-scoped native commands", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => ({ type: command.type }));
     const registry = createRegistry(database, { send });
@@ -1503,7 +1503,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("requires explicit confirmation for persistent page automation changes", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => ({ type: command.type }));
     const registry = createRegistry(database, { send });
@@ -1547,7 +1547,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("searches a selected magnet index and returns bounded magnet candidates", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const safeFetchText = vi.fn(
       async () =>
@@ -1590,7 +1590,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("parses u3c3 fixed columns and excludes recommendation rows by title", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const safeFetchText = vi.fn(async (url: string) => {
       if (url === "https://example.test/") return '<script>var nmefafej = "current-token";</script>';
@@ -1626,7 +1626,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("preserves wuji candidates when an individual detail page fails", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const safeFetchText = vi.fn(async (url: string) => {
       if (url === "https://example.test/search?q=SAMPLE-051") {
@@ -1661,7 +1661,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("registers compact_history as a deferred workflow request", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
 
@@ -1671,7 +1671,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("downloads a public file and reads or clears filtered CDP console logs", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 42);
     const clearConsoleLogs = vi.fn(async () => undefined);
@@ -1761,7 +1761,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("maps native saveAs and conflictAction download options", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 43);
     const fetchStub = vi.fn<typeof fetch>(
@@ -1790,7 +1790,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("requires approval for download headers and redacts accepted sensitive values", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 44);
     const fetchStub = vi.fn<typeof fetch>(
@@ -1843,7 +1843,7 @@ describe("complete browser Agent tools", () => {
   it.each(["Cookie", "Host", "Origin", "Sec-Fetch-Site", "Proxy-Authorization"])(
     "rejects the managed %s download header even with approval",
     async (header) => {
-      const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
       databases.push(database);
       const download = vi.fn(async () => 45);
       const fetchStub = vi.fn();
@@ -1866,7 +1866,7 @@ describe("complete browser Agent tools", () => {
   );
 
   it("waits for page state and accesses page storage through content commands", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => ({ type: command.type }));
     const registry = createRegistry(database, { send });
@@ -1911,7 +1911,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("persists conversation variables, global values, and executable skills", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const runId = createId("run");
     const nextRunId = createId("run");
@@ -2076,7 +2076,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("updates annotations, memory, and skills with upstream management fields", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) =>
       command.type === "resolveTextQuote"
@@ -2188,7 +2188,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("keeps skill guides inert until confirmed and published, then returns sanitized steps", async () => {
-    const database = new WebAssistDatabase(`complete-tools-guide-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-guide-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
     const conversationId = createId("conversation");
@@ -2585,7 +2585,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("advertises only annotation colors the store can keep to the model", () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database, { legacyAnnotationTools: true });
     const definition = registry.definitions().find(({ name }) => name === "annotate");
@@ -2606,7 +2606,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("refuses to update or delete an annotation from another page", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({
       exact: "Example",
@@ -2647,7 +2647,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("materializes changesRef targets from the bound page resource and rejects forged model targets", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const modelProcessing = {
       readRawResult: vi
@@ -2713,7 +2713,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("reports storage success separately when V3 page rendering is unavailable", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const renderAnnotations = vi.fn(async () => {
       throw new Error("content renderer disconnected");
@@ -2741,7 +2741,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("reconciles the full active annotation set after batch writes, undo, reveal, and subset checks", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const renderAnnotations = vi.fn<NonNullable<BrowserToolDependencies["renderAnnotations"]>>(
       async () => ({ ok: true, coverage: { storage: true, dom: true } }),
@@ -2817,7 +2817,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("delegates the current upstream cross_page contract to the browser-level runtime", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const crossTab = { execute: vi.fn(async () => ({ ok: true, peers: [] })) };
     const registry = createRegistry(database, { crossTab });
@@ -2834,7 +2834,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("persists annotations and site memory through tool operations", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
       if (command.type === "resolveTextQuote") {
@@ -2866,7 +2866,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("searches, reads and revises scoped memory metadata with explicit confirmation", async () => {
-    const database = new WebAssistDatabase(`complete-tools-memory-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-memory-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
     const pending = await execute(registry, "memorize", {
@@ -3011,7 +3011,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("persists titled cross-site memos separately from injected long-term memory", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
 
@@ -3059,7 +3059,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("creates artifacts and parses direct HTML and JavaScript source", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
     const html = await execute(registry, "create_file", {
@@ -3081,7 +3081,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("accepts upstream direct file and verification source arguments", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
       if (command.type === "verifyCode") return { errors: [], timedOut: false };
@@ -3145,7 +3145,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects non-classic-script syntax before sandbox execution for the pinned upstream", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
@@ -3193,7 +3193,7 @@ describe("complete browser Agent tools", () => {
           Object.assign(new Error(message), { code }),
       },
     ) as (source: string) => boolean;
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
@@ -3217,7 +3217,7 @@ describe("complete browser Agent tools", () => {
   it.each(["verify_html", "verify_js"])(
     "%s propagates an unavailable verification bridge",
     async (name) => {
-      const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
       databases.push(database);
       const send = vi.fn(async () => ({
         errors: [
@@ -3242,7 +3242,7 @@ describe("complete browser Agent tools", () => {
     },
   );
   it("reports empty HTML bodies and external image or script dependencies", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database, {
       send: vi.fn(async () => ({ errors: [], timedOut: false })),
@@ -3262,7 +3262,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects JavaScript URLs, warns on inline handlers, and reports parse warnings separately", async () => {
-    const database = new WebAssistDatabase(`verification-html-static-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-html-static-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
@@ -3288,7 +3288,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("treats an HTML parsererror element as a parse failure like the upstream DOMParser check", async () => {
-    const database = new WebAssistDatabase(`verification-parsererror-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-parsererror-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
@@ -3306,7 +3306,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("preserves static HTML findings when sandbox transport fails, then recovers on retry", async () => {
-    const database = new WebAssistDatabase(`verification-transport-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-transport-${crypto.randomUUID()}`);
     databases.push(database);
     let disconnected = true;
     const send = vi.fn(async () => {
@@ -3334,7 +3334,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("reports JavaScript sandbox transport failure and recovers on retry", async () => {
-    const database = new WebAssistDatabase(`verification-js-transport-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-js-transport-${crypto.randomUUID()}`);
     databases.push(database);
     let disconnected = true;
     const send = vi.fn(async () => {
@@ -3356,7 +3356,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("matches upstream HTML and JavaScript empty-input and source-size guards", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
@@ -3405,7 +3405,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("requires high-risk approval for HTML and JavaScript sandbox execution", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
 
@@ -3420,7 +3420,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("runs syntactically valid artifacts in an isolated page sandbox", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({
       errors: [{ type: "js-error", severity: "error", message: "runtime boom" }],
@@ -3461,7 +3461,7 @@ describe("complete browser Agent tools", () => {
 
   it("captures and interprets an isolated HTML render when visual verification is requested", async () => {
     stubScreenshotRasterizer();
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
       if (command.type === "verifyCode") {
@@ -3520,7 +3520,7 @@ describe("complete browser Agent tools", () => {
 
   it("crops screenshot tiles using the sandbox's actual scroll position", async () => {
     stubScreenshotRasterizer();
-    const database = new WebAssistDatabase(`verification-actual-scroll-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-actual-scroll-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn<PageCommandSender>(async (_target, command) => {
       if (command.type === "verifyCode")
@@ -3573,7 +3573,7 @@ describe("complete browser Agent tools", () => {
 
   it("keeps the verification report and truncation warning when the 256-tile cap blocks capture", async () => {
     stubScreenshotRasterizer();
-    const database = new WebAssistDatabase(`verification-tile-cap-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-tile-cap-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn<PageCommandSender>(async (_target, command) =>
       command.type === "verifyCode"
@@ -3628,7 +3628,7 @@ describe("complete browser Agent tools", () => {
     "keeps HTML verification results when visual %s fails and can run again",
     async (failure) => {
       stubScreenshotRasterizer();
-      const database = new WebAssistDatabase(`verification-failure-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`verification-failure-${crypto.randomUUID()}`);
       databases.push(database);
       let failing = true;
       const artifacts = new ArtifactService(database);
@@ -3706,7 +3706,7 @@ describe("complete browser Agent tools", () => {
   );
 
   it("does not capture or persist a late HTML preview after cancellation, and closes it once", async () => {
-    const database = new WebAssistDatabase(`verification-cancel-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     const controller = new AbortController();
     let complete: ((value: unknown) => void) | undefined;
@@ -3752,7 +3752,7 @@ describe("complete browser Agent tools", () => {
 
   it("does not persist a screenshot that finishes after HTML verification cancellation", async () => {
     stubScreenshotRasterizer();
-    const database = new WebAssistDatabase(`verification-capture-cancel-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`verification-capture-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     const controller = new AbortController();
     const release = vi.fn();
@@ -3803,7 +3803,7 @@ describe("complete browser Agent tools", () => {
   it.each(["verify_html", "verify_js"] as const)(
     "does not start pre-cancelled %s",
     async (name) => {
-      const database = new WebAssistDatabase(`verification-pre-cancel-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`verification-pre-cancel-${crypto.randomUUID()}`);
       databases.push(database);
       const send = vi.fn<PageCommandSender>();
       const registry = createRegistry(database, { send });
@@ -3823,7 +3823,7 @@ describe("complete browser Agent tools", () => {
   );
 
   it("runs search and sub-agent reads while refusing private fetch targets", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
 
@@ -3845,7 +3845,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("accepts at most 32 scoped file references for a sub-agent", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
     const fileRefs = Array.from({ length: 32 }, (_, index) => `file_ref_${index}`);
@@ -3862,7 +3862,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("maps upstream search, extraction, fetch, and network-log arguments", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const search = vi.fn<SearchProvider["search"]>(async () => ({
       provider: "fixture",
@@ -3920,7 +3920,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("accepts vertical web_search arguments and forwards the active run signal", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const search = vi.fn<SearchProvider["search"]>(async () => ({
       provider: "fixture",
@@ -3965,7 +3965,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects cleartext hostname fetches that can DNS-rebind to a private address", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fetchStub = vi.fn(async () => new Response("must not be fetched"));
     const registry = createRegistry(database, { fetch: fetchStub as typeof fetch });
@@ -3977,7 +3977,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("captures an upstream element screenshot with native CDP scaling", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
       if (command.type === "getElementRect") {
@@ -4019,7 +4019,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("captures a viewport screenshot without the debugger when the tab is visible", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const acquire = vi.fn();
     const captureVisibleViewport = vi.fn(async () => ({
@@ -4042,7 +4042,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("keeps the saved visible screenshot when optional vision interpretation fails", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-screenshot-vision-failure-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -4083,7 +4083,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("reports missing vision configuration without losing a CDP screenshot artifact", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-screenshot-no-vision-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -4116,7 +4116,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("falls back to CDP when the visible viewport screenshot API fails", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-screenshot-fallback-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -4151,7 +4151,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("does not persist a CDP screenshot canceled while capture is in flight", async () => {
-    const database = new WebAssistDatabase(
+    const database = new DuoFlowDatabase(
       `complete-tools-screenshot-cancel-${crypto.randomUUID()}`,
     );
     databases.push(database);
@@ -4202,7 +4202,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("dispatches open_tab through the background task service with validated options", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const openBackgroundTask = vi.fn(async () => ({
       status: "dispatched",
@@ -4249,7 +4249,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("exposes AnySearch batch queries and vertical-domain discovery to the Agent", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const batchSearch = vi.fn<SearchProvider["batchSearch"]>(async () => ({
       provider: "fixture",
@@ -4297,7 +4297,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("searches local conversation text and retrieves a bounded recent history", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const firstMessage = CanonicalMessageSchema.parse({
@@ -4376,7 +4376,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects a fetch redirect before the browser follows it", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fetchStub = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
       if (init?.redirect === "error") throw new TypeError("redirect rejected by browser");
@@ -4392,7 +4392,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("fetches a public response with browser-enforced redirect rejection", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fetchStub = vi.fn(
       async () =>
@@ -4413,7 +4413,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("extracts HTML body text before applying the fetch_url character limit", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fetchStub = vi.fn(
       async () =>
@@ -4433,7 +4433,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("stops reading fetch_url after its bounded response budget", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     let pulls = 0;
     const body = new ReadableStream<Uint8Array>({
@@ -4458,7 +4458,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects download redirects before invoking Chrome downloads", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
     const fetchStub = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
@@ -4478,7 +4478,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("rejects oversized downloads before reading the response body", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
     const fetchStub = vi.fn(
@@ -4501,7 +4501,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("stops a download stream that exceeds the size limit without a length header", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
     const fetchStub = vi.fn(
@@ -4524,7 +4524,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("cancels an in-flight download stream when the Agent run stops", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const started = Promise.withResolvers<void>();
     const cancel = vi.fn();
@@ -4565,7 +4565,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("does not launch a Chrome download when cancellation wins the response handoff", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const controller = new AbortController();
     const download = vi.fn(async () => 7);
@@ -4595,7 +4595,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("cancels the Chrome download if stop arrives before its identifier is returned", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const started = Promise.withResolvers<void>();
     const returned = Promise.withResolvers<number>();
@@ -4629,7 +4629,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("leaves a Chrome-accepted download running after its receipt is handed off", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const controller = new AbortController();
     const cancelDownload = vi.fn(async () => undefined);
@@ -4659,7 +4659,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("registers Page Source tools when the native workspace is available", () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database, {
       pageSource: {
@@ -4685,7 +4685,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("registers mouse activity as a low-risk page read and delegates a bounded limit", async () => {
-    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ trail: { count: 0 }, segments: [] }));
     const registry = createRegistry(database, { send });

@@ -26,7 +26,7 @@ pnpm build          # 生产构建
 端到端测试需要完整 Chromium：
 
 ```bash
-pnpm --filter @web-assist/extension exec playwright install chromium
+pnpm --filter @duoflow/extension exec playwright install chromium
 pnpm test:e2e
 ```
 

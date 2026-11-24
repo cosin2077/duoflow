@@ -4,7 +4,7 @@ import {
   canonicalSha256Digest,
   HttpOriginSchema,
   PageToolCapabilityManifestSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 export const SITE_TOOL_REGISTRATION_APPROVAL_STORAGE_KEY = "site-tool-registration-approvals.v1";

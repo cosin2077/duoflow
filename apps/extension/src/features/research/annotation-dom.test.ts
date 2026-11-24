@@ -3,7 +3,7 @@ import {
   createId,
   PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MarkAnnotationRenderer,
@@ -204,7 +204,7 @@ describe("annotation renderers", () => {
     const unresolved = renderer.render([...anchors, ...anchors.slice(0, 1)], article);
 
     expect(unresolved).toEqual([]);
-    const marks = [...article.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")];
+    const marks = [...article.querySelectorAll<HTMLElement>("mark[data-duoflow-research]")];
     for (const anchor of anchors) {
       const fragments = marks.filter(({ dataset }) => dataset.webAssistResearch === anchor.id);
       expect(fragments.map(({ textContent }) => textContent).join("")).toBe(anchor.anchor.exact);

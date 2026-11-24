@@ -1,5 +1,5 @@
-import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
-import type { ProviderProfile } from "@web-assist/contracts";
+import type { ModelEvent, ModelProvider } from "@duoflow/agent-core";
+import type { ProviderProfile } from "@duoflow/contracts";
 
 import {
   MEMORY_SUMMARY_MAX_CHARS,

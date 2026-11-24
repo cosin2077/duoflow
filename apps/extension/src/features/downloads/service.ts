@@ -113,7 +113,7 @@ export class PersistentDownloadService {
       }
 
       const response = await this.dependencies.runtime.sendMessage({
-        type: "web-assist.offscreen.download.prepare",
+        type: "duoflow.offscreen.download.prepare",
         requestId: crypto.randomUUID(),
         downloadId: record.id,
       });
@@ -185,7 +185,7 @@ export class PersistentDownloadService {
     try {
       await this.dependencies.runtime
         .sendMessage({
-          type: "web-assist.offscreen.download.revoke",
+          type: "duoflow.offscreen.download.revoke",
           requestId: crypto.randomUUID(),
           downloadId: id,
         })

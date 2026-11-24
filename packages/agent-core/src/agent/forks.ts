@@ -1,4 +1,4 @@
-import type { CanonicalMessage, MessageId } from "@web-assist/contracts";
+import type { CanonicalMessage, MessageId } from "@duoflow/contracts";
 
 export function forkTranscript(
   messages: readonly CanonicalMessage[],

@@ -1,6 +1,6 @@
-import { AgentStatusPatchSchema, type ToolDefinition } from "@web-assist/contracts";
+import { AgentStatusPatchSchema, type ToolDefinition } from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationRepository } from "../../platform/storage/repositories";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -74,7 +74,7 @@ const updateAgentStatusDefinition: ToolDefinition = defineTool(
 
 export function registerAgentStatusTools(
   registry: ToolRegistry,
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
 ): ToolRegistry {
   const conversations = new ConversationRepository(database);
   return registry.register(updateAgentStatusDefinition, async (call, context) => {

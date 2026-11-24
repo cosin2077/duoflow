@@ -6,7 +6,7 @@ import type { LifecycleHookToolApprovalRequestMessage } from "./lifecycle-hook-t
 import type { LifecycleHookToolApprovalSource } from "./lifecycle-hook-tool-approval-client";
 
 const request: LifecycleHookToolApprovalRequestMessage = {
-  type: "web-assist.lifecycle-hook-tool-approval.request",
+  type: "duoflow.lifecycle-hook-tool-approval.request",
   requestId: "lifecycle-hook-tool-approval:overlay-test",
   hookName: "测试 Hook",
   toolName: "get_page_text",

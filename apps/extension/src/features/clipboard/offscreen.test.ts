@@ -32,7 +32,7 @@ describe("OffscreenClipboardService", () => {
     expect(native.coordinator.acquire).toHaveBeenCalledTimes(1);
     expect(native.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "web-assist.offscreen.clipboard.write",
+        type: "duoflow.offscreen.clipboard.write",
         requestId: expect.any(String),
         text: "完整文本",
       }),

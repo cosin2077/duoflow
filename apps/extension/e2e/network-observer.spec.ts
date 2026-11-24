@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -229,7 +229,7 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
       window.postMessage = function (...args: Parameters<typeof window.postMessage>) {
         const message = args[0];
         if (
-          message?.channel === "web-assist-page-observer.v1" &&
+          message?.channel === "duoflow-page-observer.v1" &&
           message.direction === "observation" &&
           typeof message.entry?.url === "string" &&
           message.entry.url.includes(lateMarker)
@@ -784,7 +784,7 @@ for (const failureKind of ["setter", "getter", "reentrant-setter"] as const) {
                   new MessageEvent("message", {
                     source: window,
                     origin: location.origin,
-                    data: { channel: "web-assist-page-observer.v1", direction: "ready" },
+                    data: { channel: "duoflow-page-observer.v1", direction: "ready" },
                   }),
                 );
             }
@@ -801,7 +801,7 @@ for (const failureKind of ["setter", "getter", "reentrant-setter"] as const) {
       const marker = crypto.randomUUID();
       await extension.page.evaluate(() => {
         Reflect.get(window, "networkRetryFixture").reject = false;
-        window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
+        window.postMessage({ channel: "duoflow-page-observer.v1", direction: "ready" }, "*");
       });
       await expect
         .poll(() =>
@@ -809,7 +809,7 @@ for (const failureKind of ["setter", "getter", "reentrant-setter"] as const) {
         )
         .toBe(1);
       await extension.page.evaluate(async (marker) => {
-        window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
+        window.postMessage({ channel: "duoflow-page-observer.v1", direction: "ready" }, "*");
         await (await fetch(`/network-data?marker=${marker}-fetch`)).text();
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
@@ -877,7 +877,7 @@ test("rejects same-origin iframe diagnostic messages while retaining the top doc
     await frame.evaluate((marker) => {
       window.parent.postMessage(
         {
-          channel: "web-assist-page-observer.v1",
+          channel: "duoflow-page-observer.v1",
           direction: "observation",
           sequence: 999,
           entry: {

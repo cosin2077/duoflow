@@ -1,4 +1,4 @@
-import { domainError, type ServerSettings } from "@web-assist/contracts";
+import { domainError, type ServerSettings } from "@duoflow/contracts";
 import { z } from "zod";
 import { abortableDelay } from "../../platform/async/abortable-delay";
 import type { ServerClient } from "./client";

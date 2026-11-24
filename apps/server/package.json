@@ -1,6 +1,6 @@
 {
-  "name": "@web-assist/server",
-  "version": "0.23.1",
+  "name": "@duoflow/server",
+  "version": "0.24.0",
   "private": true,
   "type": "module",
   "description": "DuoFlow Server runtime",
@@ -9,7 +9,7 @@
   },
   "packageManager": "pnpm@9.15.9",
   "bin": {
-    "web-assist-server": "./dist/main.js"
+    "duoflow-server": "./dist/main.js"
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",

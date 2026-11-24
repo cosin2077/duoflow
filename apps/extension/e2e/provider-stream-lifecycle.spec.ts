@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("cancels the actual provider HTTP stream after DONE while preserving the final answer", async ({

@@ -47,7 +47,7 @@ test("disconnecting /fetch aborts DNS and transport work and closes the response
     hostname: parsed.hostname,
     port: parsed.port,
     method: "POST",
-    path: "/web-assist/api/fetch",
+    path: "/duoflow/api/fetch",
     headers: { "content-type": "application/json" },
   });
   request.on("error", () => undefined);

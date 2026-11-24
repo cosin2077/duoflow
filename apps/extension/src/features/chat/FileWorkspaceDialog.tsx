@@ -1,4 +1,4 @@
-import type { RunId } from "@web-assist/contracts";
+import type { RunId } from "@duoflow/contracts";
 import { Download, Eye, FolderOpen, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";

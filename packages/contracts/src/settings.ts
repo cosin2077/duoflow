@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { z } from "zod";
 
 import { ANNOTATION_V3_PICKABLE_COLORS } from "./annotation-v3";
@@ -264,10 +264,10 @@ export const ServiceSettingsSchema = z
       .default({ url: "", authMode: "token", username: "", password: "", token: "" }),
     companion: z
       .object({
-        hostName: z.string().min(1).default("com.web_assist.companion"),
+        hostName: z.string().min(1).default("com.duoflow.companion"),
       })
       .strict()
-      .default({ hostName: "com.web_assist.companion" }),
+      .default({ hostName: "com.duoflow.companion" }),
     drive: z
       .object({
         clientId: z.string().default(""),
@@ -411,7 +411,7 @@ export const SettingsSnapshotSchema = z
     services: ServiceSettingsSchema.default({
       search: { provider: "anysearch", apiKey: "", endpoint: "" },
       server: { url: "", authMode: "token", username: "", password: "", token: "" },
-      companion: { hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.duoflow.companion" },
       drive: { clientId: "", autoBackup: false },
       archive: { backupProvider: "", autoBackup: false },
     }),

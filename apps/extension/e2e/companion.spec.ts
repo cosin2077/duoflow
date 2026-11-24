@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -132,11 +132,11 @@ test.describe("isolated Native Companion host", () => {
     ).resolves.toMatchObject({ bytes: expect.any(Number) });
 
     const encrypted = await readFile(
-      join(companion.backupRoot, "web-assist-state.webassist"),
+      join(companion.backupRoot, "web-assist-state.duoflow"),
       "utf8",
     );
     expect(JSON.parse(encrypted)).toMatchObject({
-      format: "web-assist-backup",
+      format: "duoflow-backup",
       version: 1,
       crypto: { cipher: "AES-256-GCM", kdf: "PBKDF2-SHA-256" },
     });

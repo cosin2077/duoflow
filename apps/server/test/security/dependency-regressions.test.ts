@@ -9,7 +9,7 @@ import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 import { MAX_ARCHIVE_CHUNK_BODY_BYTES } from "../../src/shared/archive-limits.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 const TOKEN = "wp4a-synthetic-token";
 const headers = { authorization: `Bearer ${TOKEN}` };
 

@@ -61,7 +61,7 @@ test("SIGTERM 唤醒服务并在截止时间内干净退出", async (t) => {
   t.after(() => {
     if (!child.killed) child.kill("SIGKILL");
   });
-  const url = `http://127.0.0.1:${port}/web-assist/api/health/live`;
+  const url = `http://127.0.0.1:${port}/duoflow/api/health/live`;
   let started = false;
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try {
@@ -106,7 +106,7 @@ test("短轮询结束后 SIGTERM 正常关闭 Server", async (t) => {
   t.after(() => {
     if (!child.killed) child.kill("SIGKILL");
   });
-  const base = `http://127.0.0.1:${port}/web-assist/api`;
+  const base = `http://127.0.0.1:${port}/duoflow/api`;
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try {
       if ((await fetch(`${base}/health/live`)).ok) break;

@@ -1,4 +1,4 @@
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import {
   type ConfigImportMode,
@@ -35,7 +35,7 @@ function triggerDownload(bytes: Uint8Array, fileName: string, mimeType = "applic
 }
 
 export function createChromeBackupSource(
-  database = new WebAssistDatabase(),
+  database = new DuoFlowDatabase(),
   settings = new SettingsStore(),
 ): BackupSource {
   return {
@@ -49,7 +49,7 @@ export function createChromeBackupSource(
         },
       );
       const encrypted = await exportEncryptedBackup(payload, passphrase);
-      const fileName = `duoflow-${new Date(payload.createdAt).toISOString().slice(0, 10)}.webassist`;
+      const fileName = `duoflow-${new Date(payload.createdAt).toISOString().slice(0, 10)}.duoflow`;
       triggerDownload(encrypted, fileName);
       return { fileName, bytes: encrypted.byteLength };
     },

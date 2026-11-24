@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { chromeSettingsSource } from "../../src/features/settings/source";

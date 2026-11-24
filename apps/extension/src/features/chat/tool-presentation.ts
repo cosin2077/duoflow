@@ -3,7 +3,7 @@ import type {
   CanonicalToolCall,
   ToolCall,
   ToolOutputTrust,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { sanitizeSkillGuideText, sanitizeSkillParameterSchema } from "../agent/skill-guides";
 import {
   base64ByteLength,

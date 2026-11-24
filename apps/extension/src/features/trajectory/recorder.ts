@@ -1,13 +1,13 @@
-import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@web-assist/contracts";
-import { domainError, SettingsSnapshotSchema } from "@web-assist/contracts";
+import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@duoflow/contracts";
+import { domainError, SettingsSnapshotSchema } from "@duoflow/contracts";
 import Dexie from "dexie";
 import type {
   TrajectoryEventRecord,
   TrajectoryPayloadRecord,
   TrajectoryTraceRecord,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
-import { WEB_ASSIST_VERSION } from "../../version";
+import { DUOFLOW_VERSION } from "../../version";
 import { ExtensionSourceProtection } from "../agent/extension-source-protection";
 import {
   summarizeTaskOutcomes,
@@ -546,7 +546,7 @@ export class TrajectoryRecorder {
   private readonly closingRuns = new Map<string, TrajectoryRunEnd>();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     settings: unknown,
     private readonly now: () => number = Date.now,
     private readonly onFailure?: (traceId: string, reason: string) => void,
@@ -765,7 +765,7 @@ export class TrajectoryRecorder {
         mode: input.run.mode,
         source: input.run.source,
         status: input.run.status,
-        scriptVersion: WEB_ASSIST_VERSION,
+        scriptVersion: DUOFLOW_VERSION,
         partialStart: context.partialStart,
       },
       captureMode: context.captureMode,

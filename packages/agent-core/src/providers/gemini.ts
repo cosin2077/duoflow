@@ -1,4 +1,4 @@
-import { createId, ProviderProfileSchema } from "@web-assist/contracts";
+import { createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { z } from "zod";
 import { ProviderStreamError, providerStreamError } from "./errors";
 import {

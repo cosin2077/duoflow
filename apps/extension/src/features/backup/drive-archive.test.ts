@@ -19,7 +19,7 @@ async function fixture(createdAt: number) {
     chunks,
   );
   const manifest = ArchiveManifestSchema.parse({
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id: `snapshot_${"a".repeat(32)}`,
     createdAt,
@@ -45,8 +45,8 @@ describe("Drive archive object identity", () => {
     const first = await fixture(1);
     const second = { ...first, manifest: { ...first.manifest, createdAt: 2 } };
     const files = [
-      { id: "drive-first", name: `web-assist-archive-snapshot-${first.manifest.id}.json` },
-      { id: "drive-second", name: `web-assist-archive-snapshot-${second.manifest.id}.json` },
+      { id: "drive-first", name: `duoflow-archive-snapshot-${first.manifest.id}.json` },
+      { id: "drive-second", name: `duoflow-archive-snapshot-${second.manifest.id}.json` },
     ];
     const payloads = new Map([
       ["drive-first", JSON.stringify(first.manifest)],
@@ -115,7 +115,7 @@ describe("Drive archive object identity", () => {
 
     const legacyHash = await archiveHash("legacy body");
     chunks.set(
-      `web-assist-archive-chunk-${legacyHash}.json`,
+      `duoflow-archive-chunk-${legacyHash}.json`,
       new TextEncoder().encode("legacy body"),
     );
     await expect(adapter.getChunk(legacyHash)).resolves.toBe("legacy body");

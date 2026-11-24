@@ -6,13 +6,13 @@ import {
   type CanonicalMessage,
   type Conversation,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { CrossTabAgentService } from "./cross-tab-agent";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 interface TestSnapshot {
   run: Pick<AgentRun, "id" | "status">;
@@ -21,7 +21,7 @@ interface TestSnapshot {
 }
 
 function setup(overrides: { autoRun?: boolean } = {}) {
-  const database = new WebAssistDatabase(`cross-tab-agent-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`cross-tab-agent-${crypto.randomUUID()}`);
   databases.push(database);
   const target = {
     tabId: 12,

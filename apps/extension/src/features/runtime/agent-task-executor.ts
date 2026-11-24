@@ -1,6 +1,6 @@
-import type { AgentRun, ConversationId, RunId, RuntimeTask } from "@web-assist/contracts";
+import type { AgentRun, ConversationId, RunId, RuntimeTask } from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationAutomationRepository } from "../../platform/storage/repositories";
 import { isAgentRuntimeAction } from "./scheduler";
 
@@ -30,7 +30,7 @@ const terminalStatuses = new Set<AgentRun["status"]>(["completed", "failed", "ab
 
 export class AgentTaskExecutor {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly workflow: AgentTaskWorkflow,
   ) {}
 

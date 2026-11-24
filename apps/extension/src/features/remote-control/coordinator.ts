@@ -8,11 +8,11 @@ import {
   type RunEvent,
   type RunId,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type {
   RemoteOutboxRecord,
   StoredRemoteTask,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import type {
   ConversationRepository,
@@ -104,7 +104,7 @@ interface RemoteControlTabs {
 }
 
 interface RemoteControlCoordinatorOptions {
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   documents: DocumentRegistry;
   recoverDocuments?(): Promise<void>;
   extensionId: string;
@@ -129,7 +129,7 @@ interface RemoteControlCoordinatorOptions {
   supervisor: Promise<Pick<AgentSupervisor, "getRun" | "transition" | "subscribeSnapshots">>;
   loadWorkflow(): Promise<AgentWorkflow>;
   tabs: RemoteControlTabs;
-  createConversationRepository(database: WebAssistDatabase): Pick<ConversationRepository, "get">;
+  createConversationRepository(database: DuoFlowDatabase): Pick<ConversationRepository, "get">;
   createClient?(options: RemoteControlClientOptions): RemoteControlTransport;
   /** 后台失败的统一出口；默认写一条 runtimeEvent，便于排障而不改变控制流。 */
   reportDiagnostic?(stage: string, error: unknown): void;
@@ -178,7 +178,7 @@ export class RemoteControlCoordinator {
             reportTerminal: (taskId, status, payload) =>
               this.recordTerminal(taskId, status, payload),
           }).catch((error) => {
-            console.warn("[web-assist] Remote Run terminal bridge failed", {
+            console.warn("[duoflow] Remote Run terminal bridge failed", {
               runId: run.id,
               error: error instanceof Error ? error.message : "unknown error",
             });

@@ -1,11 +1,11 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type {
   AgentRun,
   AgentSessionSnapshot,
   CanonicalMessage,
   RuntimeTask,
   ToolCall,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";

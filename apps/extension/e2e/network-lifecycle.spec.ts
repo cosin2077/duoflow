@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ExtensionHarness } from "./fixtures/extension";
@@ -284,7 +284,7 @@ test.describe("actual back-forward cache", () => {
 test("keeps one executor pointer after the same content bundle is injected again", async ({
   extension,
 }) => {
-  const pointer = extension.page.locator("[data-web-assist-pointer-root]");
+  const pointer = extension.page.locator("[data-duoflow-pointer-root]");
   await expect(pointer).toHaveCount(1);
   await (await extension.worker()).evaluate(async (url) => {
     const tabs = await chrome.tabs.query({ url });

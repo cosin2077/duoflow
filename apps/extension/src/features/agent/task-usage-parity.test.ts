@@ -5,7 +5,7 @@ import {
   ConversationSchema,
   createId,
   MessageIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { upstreamRepository } from "../../../../../scripts/upstream-snapshot.mjs";

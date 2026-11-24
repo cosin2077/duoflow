@@ -1,4 +1,4 @@
-import { type AgentRun, createId, type PageTarget } from "@web-assist/contracts";
+import { type AgentRun, createId, type PageTarget } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { executeRemoteAgentRun } from "./run-execution";

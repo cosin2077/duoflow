@@ -59,7 +59,7 @@ export function stickyTopHeaderClearance(doc: Document): number {
   let clearance = 0;
   const candidates = doc.querySelectorAll<HTMLElement>("header, nav, [role='banner']");
   for (const el of candidates) {
-    if (el.closest("[data-web-assist-root],.wa-root,[data-web-assist-annotation-card]")) continue;
+    if (el.closest("[data-duoflow-root],.wa-root,[data-duoflow-annotation-card]")) continue;
     const style = view.getComputedStyle(el);
     if (style.position !== "fixed" && style.position !== "sticky") continue;
     const rect = el.getBoundingClientRect();

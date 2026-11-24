@@ -29,7 +29,7 @@ if (
   throw new Error("Build a matching DuoFlow MV3 extension before packaging.");
 }
 if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error("Unexpected extension version.");
-if (buildInfo.format !== "web-assist-build" || buildInfo.version !== manifest.version) {
+if (buildInfo.format !== "duoflow-build" || buildInfo.version !== manifest.version) {
   throw new Error("Build a matching DuoFlow MV3 extension before packaging.");
 }
 const websiteLogo = await readFile(new URL("../public/duoflow-logo.png", import.meta.url));
@@ -55,7 +55,7 @@ async function checkDirectory(directory) {
 }
 await checkDirectory(source);
 const filename = `DuoFlow-${manifest.version}.zip`;
-const temporary = await mkdtemp(join(tmpdir(), "web-assist-website-release-"));
+const temporary = await mkdtemp(join(tmpdir(), "duoflow-website-release-"));
 try {
   const archive = join(temporary, filename);
   execFileSync("zip", ["-q", "-r", archive, "."], { cwd: source });

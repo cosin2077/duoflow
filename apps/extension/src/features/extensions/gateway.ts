@@ -1,4 +1,4 @@
-import { domainError, type PageProvidedTool, PageProvidedToolSchema } from "@web-assist/contracts";
+import { domainError, type PageProvidedTool, PageProvidedToolSchema } from "@duoflow/contracts";
 
 import type { RegisteredTool, ToolExecutionResult } from "../tools/registry";
 import { pageToolDefinition } from "./manifest";

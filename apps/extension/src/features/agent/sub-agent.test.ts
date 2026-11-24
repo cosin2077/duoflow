@@ -1,10 +1,10 @@
 import "fake-indexeddb/auto";
 
-import type { ModelProvider } from "@web-assist/agent-core";
-import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
+import type { ModelProvider } from "@duoflow/agent-core";
+import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SubAgentRunRepository } from "../../platform/storage/repositories";
 import type { RegisteredTool } from "../tools/registry";
 import { createSubAgentRunner } from "./sub-agent";
@@ -19,7 +19,7 @@ const profile = ProviderProfileSchema.parse({
   apiKey: "test-key",
 });
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -337,7 +337,7 @@ describe("createSubAgentRunner", () => {
   });
 
   it("reuses a completed result for the same call and rejects changed request arguments", async () => {
-    const database = new WebAssistDatabase(`sub-agent-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`sub-agent-${crypto.randomUUID()}`);
     databases.push(database);
     const archive = new SubAgentRunRepository(database);
     const stream = vi.fn(async function* () {
@@ -379,7 +379,7 @@ describe("createSubAgentRunner", () => {
   });
 
   it("recovers an interrupted tool call before resuming a persisted transcript", async () => {
-    const database = new WebAssistDatabase(`sub-agent-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`sub-agent-${crypto.randomUUID()}`);
     databases.push(database);
     const archive = new SubAgentRunRepository(database);
     const ownerConversationId = createId("conversation");

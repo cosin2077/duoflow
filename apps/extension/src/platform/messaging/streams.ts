@@ -1,4 +1,4 @@
-import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@duoflow/contracts";
 import { onPortDisconnect } from "./port-disconnect";
 
 import { RUN_SNAPSHOT_PORT, type RuntimePort } from "./ports";
@@ -86,7 +86,7 @@ export function subscribeReconnectingRunSnapshots(
     }
     if (scheduled.abandoned) {
       cancelReconnect = undefined;
-      console.warn("[web-assist] 运行快照通道重连已放弃：扩展可能已更新，请刷新页面");
+      console.warn("[duoflow] 运行快照通道重连已放弃：扩展可能已更新，请刷新页面");
       return;
     }
     cancelReconnect = scheduled.cancel;

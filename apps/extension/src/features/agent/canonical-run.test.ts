@@ -7,7 +7,7 @@ import {
   createId,
   type RunId,
   type SessionId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { isOlderSnapshot, mergeSnapshotIntoList } from "../chat/session-snapshots";
 import {

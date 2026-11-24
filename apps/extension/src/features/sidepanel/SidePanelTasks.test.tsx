@@ -6,7 +6,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { RunsView, snapshotTaskTitle } from "../../app/SidePanelApp";
 import type { AgentSource } from "../agent/source";

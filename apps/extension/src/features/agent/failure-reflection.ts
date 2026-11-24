@@ -1,11 +1,11 @@
-import { isNormalModelCompletion, type ModelProvider } from "@web-assist/agent-core";
+import { isNormalModelCompletion, type ModelProvider } from "@duoflow/agent-core";
 import {
   type AgentBehaviorSettings,
   type AgentRun,
   type CanonicalMessage,
   type ProviderProfile,
   ProviderProfileSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { MemoryService } from "../research/memory";

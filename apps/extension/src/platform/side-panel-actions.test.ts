@@ -1,4 +1,4 @@
-import { AgentRunSchema, createId } from "@web-assist/contracts";
+import { AgentRunSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { createSidePanelBrowserActions } from "./side-panel-actions";
@@ -17,7 +17,7 @@ describe("side-panel-actions", () => {
 
     await actions.openPageAgent();
 
-    expect(sendMessage).toHaveBeenCalledWith(7, { type: "web-assist.shell.open" });
+    expect(sendMessage).toHaveBeenCalledWith(7, { type: "duoflow.shell.open" });
   });
 
   it("focuses the window and tab bound to a run", async () => {

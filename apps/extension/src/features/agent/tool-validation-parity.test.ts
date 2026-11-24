@@ -4,7 +4,7 @@ import {
   ToolValidationError,
   validateToolArguments,
   validateToolParameterSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { validateFunctionSource } from "./tool-validation";

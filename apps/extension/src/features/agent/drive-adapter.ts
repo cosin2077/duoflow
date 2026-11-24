@@ -9,7 +9,7 @@ import {
   type AgentStoragePutResult,
   type DomainError,
   domainError,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { DriveClient, DriveMutationOptions } from "../drive/client";

@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { type AgentStorageAdapter, AgentStorageService } from "./agent-storage";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 function create() {
-  const database = new WebAssistDatabase(`agent-storage-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`agent-storage-${crypto.randomUUID()}`);
   databases.push(database);
   return new AgentStorageService(database);
 }
@@ -188,7 +188,7 @@ describe("AgentStorageService", () => {
         return { ok: true, path: String(input.path), deleted: true };
       },
     };
-    const database = new WebAssistDatabase(`agent-storage-remote-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-storage-remote-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new AgentStorageService(database, { server: remote });
     await service.execute({
@@ -288,7 +288,7 @@ describe("AgentStorageService", () => {
         return { ok: true, path, deleted: true };
       },
     };
-    const database = new WebAssistDatabase(`agent-storage-crash-rollback-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-storage-crash-rollback-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new AgentStorageService(database, { server: remote });
     const catalog = {
@@ -334,7 +334,7 @@ describe("AgentStorageService", () => {
   });
 
   it("远端恢复写入失败且补偿也失败时报告不确定副作用", async () => {
-    const database = new WebAssistDatabase(`agent-storage-rollback-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-storage-rollback-${crypto.randomUUID()}`);
     databases.push(database);
     let writes = 0;
     const remote: AgentStorageAdapter = {

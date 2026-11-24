@@ -7,10 +7,10 @@ import {
   type RemoteTask,
   RemoteTaskSchema,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { StoredRemoteTask } from "../../platform/storage/database";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import {
   ConversationRepository,
   RemoteControlTaskRepository,
@@ -30,7 +30,7 @@ describe("RemoteControlCoordinator", () => {
   ])(
     "resumes a navigation permit and delivers a contract-valid failure: %s",
     async (_label, reason, expected) => {
-      const database = new WebAssistDatabase(`remote-navigation-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`remote-navigation-${crypto.randomUUID()}`);
       const server = {
         url: "https://server.example",
         authMode: "token" as const,
@@ -251,7 +251,7 @@ describe("RemoteControlCoordinator", () => {
   );
 
   it("contains a Supervisor startup rejection from its background subscription", async () => {
-    const database = new WebAssistDatabase(`remote-startup-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-startup-${crypto.randomUUID()}`);
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     try {
@@ -287,7 +287,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("applies the same HTTP(S) policy to openTarget as to navigation", async () => {
-    const database = new WebAssistDatabase(`remote-open-policy-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-open-policy-${crypto.randomUUID()}`);
     const created: string[] = [];
     const server = {
       url: "https://server.example",
@@ -393,7 +393,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("starts only for the authorized Server fingerprint and stops after revocation", async () => {
-    const database = new WebAssistDatabase(`remote-coordinator-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-coordinator-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
       authMode: "token" as const,
@@ -481,7 +481,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("retries a transient acceptance recovery failure on the next endpoint pull", async () => {
-    const database = new WebAssistDatabase(`remote-recovery-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-recovery-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
       authMode: "token" as const,
@@ -606,7 +606,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("contains a recovered background execution rejection for the next recovery alarm", async () => {
-    const database = new WebAssistDatabase(`remote-resume-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-resume-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
       authMode: "token" as const,
@@ -754,7 +754,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("reports a cancellation for a recovered Run before stopping its resumed execution", async () => {
-    const database = new WebAssistDatabase(`remote-cancel-recovered-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-cancel-recovered-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
       authMode: "token" as const,
@@ -869,7 +869,7 @@ describe("RemoteControlCoordinator", () => {
       documents,
       extensionId: "extension-id",
       clientIdStorage: {
-        get: async () => ({ "web-assist.client-id.v1": "extension-id:client-1" }),
+        get: async () => ({ "duoflow.client-id.v1": "extension-id:client-1" }),
         set: async () => undefined,
       },
       loadSettings: async () => snapshot,
@@ -940,7 +940,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("forwards activity, tool, and incremental assistant transcript deltas to transport.emitDelta", async () => {
-    const database = new WebAssistDatabase(`remote-delta-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-delta-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
       authMode: "token" as const,
@@ -1158,7 +1158,7 @@ describe("RemoteControlCoordinator", () => {
   });
 
   it("bounds conversations.get RPC response within the WebSocket payload budget", async () => {
-    const database = new WebAssistDatabase(`remote-rpc-bound-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`remote-rpc-bound-${crypto.randomUUID()}`);
     const conversationId = createId("conversation");
     const messages = Array.from({ length: 12 }, (_, idx) => ({
       id: createId("message"),

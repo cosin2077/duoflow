@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type {
   AgentRun,
   CanonicalMessage,
@@ -10,8 +10,8 @@ import type {
   RunStatus,
   RuntimeTask,
   ToolCall,
-} from "@web-assist/contracts";
-import { DEFAULT_STARTER_TEMPLATES } from "@web-assist/contracts";
+} from "@duoflow/contracts";
+import { DEFAULT_STARTER_TEMPLATES } from "@duoflow/contracts";
 import {
   ArrowRightLeft,
   Bookmark,
@@ -70,7 +70,7 @@ import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands
 import { starterTemplateVisual } from "./starter-template-visual";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
-import { WebAssistIcon } from "./WebAssistIcon";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 
 export interface ChatShellProps {
   runStartedAt?: number | undefined;
@@ -124,9 +124,9 @@ export interface ChatShellProps {
     | undefined;
   runtimeTasks?: RuntimeTask[];
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
-  starterTemplates?: readonly import("@web-assist/contracts").StarterTemplate[] | undefined;
+  starterTemplates?: readonly import("@duoflow/contracts").StarterTemplate[] | undefined;
   onSaveStarterTemplates?:
-    | ((templates: import("@web-assist/contracts").StarterTemplate[]) => Promise<void>)
+    | ((templates: import("@duoflow/contracts").StarterTemplate[]) => Promise<void>)
     | undefined;
   onOpenSettings?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
@@ -189,7 +189,7 @@ export interface ChatShellProps {
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
-    draft: import("@web-assist/contracts").ConversationDraft,
+    draft: import("@duoflow/contracts").ConversationDraft,
     relatedPages?: Array<{ title: string; url: string; text: string }>,
   ): Promise<boolean | undefined> | boolean | undefined;
   onListContextTabs?: ComposerProps["onListContextTabs"];
@@ -236,9 +236,9 @@ export interface ChatShellProps {
   usage?:
     | (AgentRun["usage"] & {
         lastCacheReadTokens?: number | null;
-        taskUsage?: import("@web-assist/contracts").TaskUsage;
+        taskUsage?: import("@duoflow/contracts").TaskUsage;
         hasTask?: boolean;
-        context?: import("@web-assist/contracts").UsageContext;
+        context?: import("@duoflow/contracts").UsageContext;
       })
     | undefined;
   usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
@@ -302,7 +302,7 @@ function RunErrorBar({
           aria-label={t("chat.errorDismiss")}
           onClick={onDismiss}
         >
-          <WebAssistIcon name="x" aria-hidden="true" />
+          <DuoFlowIcon name="x" aria-hidden="true" />
         </button>
         {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
         {showSettings || showDetail ? (
@@ -778,7 +778,7 @@ export function ChatShell({
   }, [startingRun, status, stopping]);
   const starting = startingRun && !active.includes(status) && !stopping;
   const handleSend = async (
-    draft: import("@web-assist/contracts").ConversationDraft,
+    draft: import("@duoflow/contracts").ConversationDraft,
     relatedPages?: Array<{ title: string; url: string; text: string }>,
   ) => {
     if (editorDisabled) return false;
@@ -856,7 +856,7 @@ export function ChatShell({
         if (pageActionTrigger.current) onDismissPage(pageActionTrigger.current);
       }}
     >
-      <WebAssistIcon name="x" aria-hidden="true" />
+      <DuoFlowIcon name="x" aria-hidden="true" />
       {t("chat.closePageProduct", { product: PRODUCT_NAME })}
     </button>
   ) : null;
@@ -933,7 +933,7 @@ export function ChatShell({
           aria-pressed={docked === true}
           onClick={onToggleDocked}
         >
-          <WebAssistIcon name="pin" aria-hidden="true" />
+          <DuoFlowIcon name="pin" aria-hidden="true" />
         </button>
       ) : null}
       {!sidepanel && wideHeader ? (
@@ -947,7 +947,7 @@ export function ChatShell({
             onOpenSettings?.();
           }}
         >
-          <WebAssistIcon name="settings" aria-hidden="true" />
+          <DuoFlowIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
       <ActionMenu
@@ -1054,7 +1054,7 @@ export function ChatShell({
             aria-pressed={docked === true}
             onClick={onToggleDocked}
           >
-            <WebAssistIcon name="pin" aria-hidden="true" />
+            <DuoFlowIcon name="pin" aria-hidden="true" />
           </button>
         ) : null}
         <button
@@ -1073,7 +1073,7 @@ export function ChatShell({
             )
           }
         >
-          <WebAssistIcon name="download" aria-hidden="true" />
+          <DuoFlowIcon name="download" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -1092,7 +1092,7 @@ export function ChatShell({
             disabled={!activeRunId}
             onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
           >
-            <WebAssistIcon name="download" aria-hidden="true" />
+            <DuoFlowIcon name="download" aria-hidden="true" />
           </button>
         ) : null}
         <button
@@ -1107,7 +1107,7 @@ export function ChatShell({
             onOpenFiles?.();
           }}
         >
-          <WebAssistIcon name="folder" aria-hidden="true" />
+          <DuoFlowIcon name="folder" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -1116,7 +1116,7 @@ export function ChatShell({
           disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >
-          <WebAssistIcon name="archive" aria-hidden="true" />
+          <DuoFlowIcon name="archive" aria-hidden="true" />
         </button>
         {!sidepanel && !wideHeader ? (
           <button
@@ -1128,7 +1128,7 @@ export function ChatShell({
               onOpenSettings?.();
             }}
           >
-            <WebAssistIcon name="settings" aria-hidden="true" />
+            <DuoFlowIcon name="settings" aria-hidden="true" />
           </button>
         ) : null}
         {!sidepanel && !expandedHeader ? dismissPageAction : null}
@@ -1166,7 +1166,7 @@ export function ChatShell({
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
-          <WebAssistIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
+          <DuoFlowIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
         </button>
       ) : null}
       {!sidepanel && onClose ? (
@@ -1177,7 +1177,7 @@ export function ChatShell({
           data-tip={t("common.close")}
           onClick={onClose}
         >
-          <WebAssistIcon name="x" aria-hidden="true" />
+          <DuoFlowIcon name="x" aria-hidden="true" />
         </button>
       ) : null}
     </div>
@@ -1323,7 +1323,7 @@ export function ChatShell({
               aria-label={t("chat.clearSelectionContext")}
               onClick={onClearSelection}
             >
-              <WebAssistIcon name="x" aria-hidden="true" />
+              <DuoFlowIcon name="x" aria-hidden="true" />
             </button>
           ) : null}
         </div>

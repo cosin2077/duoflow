@@ -3,7 +3,7 @@ import {
   isImageToolObservation,
   type PermissionDomain,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import {
   EnhancedControlPolicy,

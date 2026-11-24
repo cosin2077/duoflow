@@ -3,7 +3,7 @@ import {
   type ToolApprovalContext,
   type ToolCall,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { ToolExecutionContext, ToolExecutionResult, ToolRegistry } from "../tools/registry";
 import { assertManagementWrite, boundedExtensionBody } from "./extension-management-tools";
 import { extensionRevision } from "./extension-source-protection";

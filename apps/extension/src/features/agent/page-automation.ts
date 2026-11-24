@@ -117,7 +117,7 @@ const MAX_SELECTOR_BYTES = 8 * 1024;
 const MAX_RULE_BYTES = 256 * 1024;
 const HIDDEN_CLASS = "wa-page-auto-hidden";
 const STYLE_ID = "wa-page-automation-style";
-const PROTECTED_SELECTOR = '[data-wa-owned="web-assist"],[data-web-assist-root]';
+const PROTECTED_SELECTOR = '[data-wa-owned="duoflow"],[data-duoflow-root]';
 
 function clone<T>(value: T): T {
   return typeof structuredClone === "function"
@@ -334,7 +334,7 @@ export function createPageAutomationManager(
     if (document.querySelector(`style[data-wa-page-automation="${STYLE_ID}"]`)) return;
     const style = document.createElement("style");
     style.dataset.waPageAutomation = STYLE_ID;
-    style.dataset.waOwned = "web-assist";
+    style.dataset.waOwned = "duoflow";
     style.textContent = `.${HIDDEN_CLASS}{display:none !important;}`;
     (document.documentElement ?? document.head ?? document.body)?.append(style);
   };

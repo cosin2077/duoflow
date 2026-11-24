@@ -1,4 +1,4 @@
-import type { SettingsSnapshot } from "@web-assist/contracts";
+import type { SettingsSnapshot } from "@duoflow/contracts";
 
 const REDACTED = "[REDACTED]";
 const TRUNCATED = "[TRUNCATED]";
@@ -19,7 +19,7 @@ export interface DiagnosticInput {
 }
 
 export interface DiagnosticReport {
-  format: "web-assist-diagnostics";
+  format: "duoflow-diagnostics";
   version: 1;
   createdAt: number;
   extensionVersion: string;
@@ -204,7 +204,7 @@ function redact(value: unknown, secrets: string[]): unknown {
 export function createDiagnosticExport(input: DiagnosticInput): DiagnosticReport {
   const secrets = collectSecrets(input.settings);
   return {
-    format: "web-assist-diagnostics",
+    format: "duoflow-diagnostics",
     version: 1,
     createdAt: Date.now(),
     extensionVersion: input.extensionVersion,

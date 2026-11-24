@@ -2,11 +2,11 @@ import {
   type AgentBehaviorSettings,
   type ShortcutSettings,
   ShortcutSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { SettingsSection, useSettingsDesign } from "./SettingsDesign";
 import "./sidepanel-settings-r11.css";
 import { SettingsSelect } from "./SettingsSelect";
@@ -93,7 +93,7 @@ export function ShortcutsView({
       title={t("settings.shortcuts.title")}
       heading={
         <header className="wa-section-heading">
-          <WebAssistIcon name="keyboard" aria-hidden="true" />
+          <DuoFlowIcon name="keyboard" aria-hidden="true" />
           <h2 id="shortcuts-title">{t("settings.shortcuts.title")}</h2>
         </header>
       }

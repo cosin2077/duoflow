@@ -1,4 +1,4 @@
-import type { CanonicalMessage } from "@web-assist/contracts";
+import type { CanonicalMessage } from "@duoflow/contracts";
 
 import { isInternalWorkspacePath } from "./file-visibility";
 

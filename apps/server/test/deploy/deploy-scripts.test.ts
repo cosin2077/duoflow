@@ -50,7 +50,7 @@ async function harness(t: TestContext, serverSubdir = "apps/server") {
   await writeFile(path.join(author, "package.json"), '{"packageManager":"pnpm@9.15.9"}\n');
   await writeFile(
     path.join(author, serverSubdir, "package.json"),
-    '{"name":"@web-assist/server","type":"module"}\n',
+    '{"name":"@duoflow/server","type":"module"}\n',
   );
   await writeFile(path.join(author, serverSubdir, "revision.txt"), "first\n");
   await git("add", ".");
@@ -59,7 +59,7 @@ async function harness(t: TestContext, serverSubdir = "apps/server") {
   await git("push", "origin", "main");
   const initialSha = (await git("rev-parse", "HEAD")).stdout.trim();
   const envFile = path.join(root, "input.env");
-  await writeFile(envFile, "WA_BASE_PATH=/web-assist\n", { mode: 0o600 });
+  await writeFile(envFile, "WA_BASE_PATH=/duoflow\n", { mode: 0o600 });
   const authFile = path.join(root, "wa_auth_users.env");
   await writeFile(authFile, "operator|operator-pass|operator-token\n", { mode: 0o600 });
   const bin = path.join(root, "bin");
@@ -157,7 +157,7 @@ test("首次部署启用开机自启并启动服务", async (t) => {
   const h = await harness(t);
   await h.run();
   await access(path.join(h.root, "enabled"));
-  assert.equal(await readFile(path.join(h.root, "runtime-path"), "utf8"), "/web-assist");
+  assert.equal(await readFile(path.join(h.root, "runtime-path"), "utf8"), "/duoflow");
   assert.equal(
     (await stat(h.deployed)).mode & 0o005,
     0o005,
@@ -295,7 +295,7 @@ test("安装和构建在仓库根目录执行，并通过 filter 选择 Server �
   const calls = commands.filter((entry) => entry.command === "pnpm");
   assert.equal(calls.length, 2);
   for (const call of calls) assert.equal(call.cwd, await realpath(path.join(h.deployed, "../..")));
-  assert.deepEqual(calls[1]?.args, ["--filter", "@web-assist/server", "build"]);
+  assert.deepEqual(calls[1]?.args, ["--filter", "@duoflow/server", "build"]);
 });
 
 test("远端没有全局 pnpm 时通过 Corepack 执行安装和构建", async (t) => {

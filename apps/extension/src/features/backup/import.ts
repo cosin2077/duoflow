@@ -1,16 +1,16 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   domainError,
   PageAnnotationOperationSchema,
   PageAnnotationRecordSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { z } from "zod";
 
 import {
   RestoreSnapshotRecordSchema,
-  type WebAssistDatabase,
+  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { createPortableBackup } from "./export";
 import {
@@ -21,7 +21,7 @@ import {
   PortableBackupSchema,
 } from "./types";
 
-const restoreQueues = new WeakMap<WebAssistDatabase, Promise<void>>();
+const restoreQueues = new WeakMap<DuoFlowDatabase, Promise<void>>();
 
 const TERMINAL_RUN_STATUSES = ["completed", "failed", "aborted"];
 /**
@@ -39,7 +39,7 @@ const IN_FLIGHT_RUN_STATUSES = new Set(["running", "waiting_tool", "waiting_docu
  * the restore while an unexpired conversation lease covers it.
  */
 export async function blockingRunCount(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   now = Date.now(),
 ): Promise<number> {
   const nonTerminal = await database.runs.where("status").noneOf(TERMINAL_RUN_STATUSES).toArray();
@@ -62,7 +62,7 @@ async function runRollbackContinuation(error: unknown): Promise<void> {
 }
 
 export function withRestoreLock<T>(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   action: () => Promise<T>,
 ): Promise<T> {
   const previous = restoreQueues.get(database) ?? Promise.resolve();
@@ -78,7 +78,7 @@ export function withRestoreLock<T>(
 }
 
 export async function claimRestoreSnapshot(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   payload: unknown,
 ): Promise<void> {
   const record = RestoreSnapshotRecordSchema.parse({
@@ -152,7 +152,7 @@ export async function importEncryptedBackup(
 }
 
 export async function restorePortableBackupUnlocked(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   input: PortableBackup,
   options: { allowActiveRuns?: boolean } = {},
 ): Promise<PortableBackup["settings"]> {
@@ -286,7 +286,7 @@ export async function restorePortableBackupUnlocked(
 }
 
 export async function restoreAnnotationSnapshot(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   payload: Record<string, unknown>,
 ): Promise<void> {
   // A rollback snapshot always names both tables, even when they were empty, so an
@@ -310,7 +310,7 @@ export async function restoreAnnotationSnapshot(
 }
 
 export function restorePortableBackup(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   input: PortableBackup,
 ): Promise<PortableBackup["settings"]> {
   return withRestoreLock(database, () => restorePortableBackupUnlocked(database, input));
@@ -325,7 +325,7 @@ interface BackupSettingsStore {
 }
 
 export function restorePortableBackupAndSettings(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: BackupSettingsStore,
   input: PortableBackup,
   options: { includeIncomingSiteApiKeys?: boolean } = {},
@@ -364,7 +364,7 @@ export function restorePortableBackupAndSettings(
 
 /** Complete a restore interrupted after its rollback snapshot was persisted. */
 export function recoverPendingRestore(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   settings: BackupSettingsStore,
   options: { restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void> } = {},
 ): Promise<boolean> {

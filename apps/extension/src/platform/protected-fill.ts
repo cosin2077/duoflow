@@ -1,4 +1,4 @@
-import type { PageTarget } from "@web-assist/contracts";
+import type { PageTarget } from "@duoflow/contracts";
 import { z } from "zod";
 import { resolveUserPasswordTarget } from "../content/password-target";
 

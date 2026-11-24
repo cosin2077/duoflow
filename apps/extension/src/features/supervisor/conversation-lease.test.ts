@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
 
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import { ConversationLeaseCoordinator } from "./conversation-lease";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-conversation-lease-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-conversation-lease-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

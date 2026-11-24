@@ -1,4 +1,4 @@
-import { ToolDefinitionSchema, toolDefinitionDigest } from "@web-assist/contracts";
+import { ToolDefinitionSchema, toolDefinitionDigest } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToolRegistry } from "../tools/registry";

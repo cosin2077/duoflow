@@ -1,9 +1,9 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import type {
   LifecycleHookFileChunkRecord,
   LifecycleHookFileStageRecord,
   LifecycleHookRuntimeGrantRecord,
-  WebAssistDatabase,
+  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import {
   type ConversationStateRecord,
@@ -46,7 +46,7 @@ export interface LifecycleHookRuntimePersistence {
 export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntimePersistence {
   private readonly conversationState: ConversationStateStore;
 
-  constructor(private readonly database: WebAssistDatabase) {
+  constructor(private readonly database: DuoFlowDatabase) {
     this.conversationState = new ConversationStateStore(database);
   }
 

@@ -1,4 +1,4 @@
-import type { RemoteTask } from "@web-assist/contracts";
+import type { RemoteTask } from "@duoflow/contracts";
 
 export interface RemoteTaskExecutorDependencies {
   run(task: RemoteTask, signal: AbortSignal): Promise<void>;

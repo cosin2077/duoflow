@@ -1,15 +1,15 @@
 import "fake-indexeddb/auto";
-import { createId, ToolCallSchema, toolDefinitionDigest } from "@web-assist/contracts";
+import { createId, ToolCallSchema, toolDefinitionDigest } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContentPageExecutor } from "../../content/executor";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
 import type { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { createPageToolRegistry } from "./tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const executors: ContentPageExecutor[] = [];
 afterEach(async () => {
   vi.useRealTimers();
@@ -47,7 +47,7 @@ async function callFor(registry: ToolRegistry, name: string, args: Record<string
   });
 }
 function setup(send?: Parameters<typeof createPageToolRegistry>[0]) {
-  const db = new WebAssistDatabase(`page-contracts-${crypto.randomUUID()}`);
+  const db = new DuoFlowDatabase(`page-contracts-${crypto.randomUUID()}`);
   databases.push(db);
   const files = new FileSystemService(db);
   const executor = new ContentPageExecutor(document, target.documentId);

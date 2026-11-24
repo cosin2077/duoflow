@@ -3,7 +3,7 @@ import {
   AgentSessionSnapshotSchema,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { stopAnchoredConversation } from "./anchor-deletion";

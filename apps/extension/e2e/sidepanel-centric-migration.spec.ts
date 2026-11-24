@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { AgentRun } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { AgentRun } from "@duoflow/contracts";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 
 test.describe("Side Panel-centric architecture migration", () => {

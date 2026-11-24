@@ -48,7 +48,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
 }) => {
   const check = await reserve(extension);
   if (process.env.WA_REGION_ACCEPTANCE_SESSION) {
-    expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+    expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   }
   await check();
   const worker = await extension.worker();
@@ -69,7 +69,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
       files = [
         {
           id: "fixture-backup",
-          name: "web-assist-backup.webassist",
+          name: "duoflow-backup.duoflow",
           bytes: new ArrayBuffer(0),
           etag: '"fixture-v1"',
         },
@@ -224,7 +224,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
             globalThis as typeof globalThis & {
               driveFixtureFiles?: Array<{ name: string; bytes: ArrayBuffer }>;
             }
-          ).driveFixtureFiles?.find((file) => file.name === "web-assist-backup.webassist")?.bytes
+          ).driveFixtureFiles?.find((file) => file.name === "duoflow-backup.duoflow")?.bytes
             .byteLength ?? 0,
       ),
     )

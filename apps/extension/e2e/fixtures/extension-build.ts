@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const BUILD_COMMAND = "pnpm --filter @web-assist/extension build";
+const BUILD_COMMAND = "pnpm --filter @duoflow/extension build";
 
 export async function assertExtensionBuild({
   expectedVersion,

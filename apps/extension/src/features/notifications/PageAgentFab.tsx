@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { Settings2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

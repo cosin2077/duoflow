@@ -161,7 +161,7 @@ function landsOnProse(x: number, y: number, region: ProseRegion): boolean {
 
 /** The open conversation panel's rectangle, when one is on screen. */
 function openPanelRect(document: Document): DOMRect | undefined {
-  for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+  for (const host of document.querySelectorAll<HTMLElement>("[data-duoflow-root]")) {
     const panel = host.shadowRoot?.querySelector<HTMLElement>(".wa-page-panel");
     if (!panel) continue;
     const rect = panel.getBoundingClientRect();
@@ -307,9 +307,9 @@ function styleText(): string {
 @keyframes wa-agent-operation-pointer-dot-fade{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(.6)}}
 @keyframes wa-agent-operation-pointer-badge-in{from{opacity:0;transform:translate3d(0,3px,0) scale(.94)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
 /* Higher specificity keeps reduced motion above every operation-phase animation. */
-:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]),:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::before,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
-:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
-@media (prefers-reduced-motion:reduce){:host([data-web-assist-pointer-root][data-web-assist-pointer-root]),:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *,:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *::before,:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *::after{animation:none!important;transition:none!important}:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host([data-web-assist-pointer-root][data-web-assist-pointer-root].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}}
+:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
+:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
+@media (prefers-reduced-motion:reduce){:host([data-duoflow-pointer-root][data-duoflow-pointer-root]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::after{animation:none!important;transition:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}}
 @media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
 .wa-agent-operation-pointer__cursor{transition:transform var(--wa-pointer-move-duration,120ms) cubic-bezier(.16,1,.3,1)!important}
 button:disabled{opacity:.5!important;cursor:default!important}
@@ -345,7 +345,7 @@ function createPointerRoot(document: Document): {
 } {
   const root = document.createElement("div");
   root.id = POINTER_ROOT_ID;
-  root.dataset.webAssistOwned = "web-assist";
+  root.dataset.webAssistOwned = "duoflow";
   root.dataset.webAssistPointerRoot = "true";
   root.dataset.webAssistSurface = "operation-pointer";
   for (const [key, value] of Object.entries({
@@ -449,7 +449,7 @@ function createPointerRoot(document: Document): {
   cursor.append(svg);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
-  highlight.dataset.webAssistOwned = "web-assist";
+  highlight.dataset.webAssistOwned = "duoflow";
   highlight.dataset.webAssistSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
   shadow.append(ambient, trail, highlight, ring, cursor, status);
@@ -635,7 +635,7 @@ export function createAgentOperationPointer(
     const protectedRects: DOMRect[] = [];
     const hudRects: DOMRect[] = [];
     let hasRunningMiniHud = false;
-    for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+    for (const host of document.querySelectorAll<HTMLElement>("[data-duoflow-root]")) {
       if (host.shadowRoot?.querySelector("[data-mini-hud][data-running]:not([data-exiting])")) {
         hasRunningMiniHud = true;
       }
@@ -744,7 +744,7 @@ export function createAgentOperationPointer(
   if (typeof MutationObserver === "function") {
     const watchedRoots = new Set<ShadowRoot>();
     const watchHosts = () => {
-      for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+      for (const host of document.querySelectorAll<HTMLElement>("[data-duoflow-root]")) {
         const root = host.shadowRoot;
         if (!root || watchedRoots.has(root)) continue;
         watchedRoots.add(root);
@@ -1195,7 +1195,7 @@ export function createAgentOperationPointer(
     for (const rect of visibleRects) {
       const marker = document.createElement("span");
       marker.className = "wa-agent-operation-pointer__highlight-rect";
-      marker.dataset.webAssistOwned = "web-assist";
+      marker.dataset.webAssistOwned = "duoflow";
       marker.dataset.webAssistSurface = "operation-pointer";
       marker.style.pointerEvents = "none";
       marker.style.left = `${rect.left}px`;

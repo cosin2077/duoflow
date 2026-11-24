@@ -8,7 +8,7 @@ import {
   SUPPORTED_LOCALES,
 } from "./index";
 
-describe("@web-assist/i18n", () => {
+describe("@duoflow/i18n", () => {
   it("resolves explicit preferences and browser language fallbacks", () => {
     expect(resolveLocale("zh-CN", "en-US")).toBe("zh-CN");
     expect(resolveLocale("en", "zh-CN")).toBe("en");

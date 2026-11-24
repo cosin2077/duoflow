@@ -1,4 +1,4 @@
-import type { ToolCallStatus, ToolCapability } from "@web-assist/contracts";
+import type { ToolCallStatus, ToolCapability } from "@duoflow/contracts";
 
 export type RecoveryDecision = "skip" | "retry" | "reconcile" | "uncertain";
 

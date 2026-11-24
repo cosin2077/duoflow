@@ -10,7 +10,7 @@ import {
   domainError,
   NativeHttpFetchBatchParamsSchema,
   NativeHttpFetchParamsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 

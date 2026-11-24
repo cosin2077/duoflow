@@ -1,4 +1,4 @@
-import type { RemoteEndpoint, RemotePublicTask, ServerSettings } from "@web-assist/contracts";
+import type { RemoteEndpoint, RemotePublicTask, ServerSettings } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { RemoteControlWsClient, type WebSocketLike } from "./ws-client";
 

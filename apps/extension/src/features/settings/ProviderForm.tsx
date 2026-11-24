@@ -7,7 +7,7 @@ import {
   ProviderProfileSchema,
   type ProviderSiteOverride,
   type ServiceSettings,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -1399,7 +1399,7 @@ export function ProviderForm({
                   aria-invalid={Boolean(customHeadersError)}
                   rows={4}
                   spellCheck={false}
-                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
+                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "duoflow"\n}'}
                   data-provider-field="true"
                   data-provider-site-key="customHeaders"
                   data-site-draft-pending={
@@ -1576,7 +1576,7 @@ export function ProviderForm({
                   data-site-draft-pending={
                     pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
                   }
-                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
+                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "duoflow"\n}'}
                   {...register("customHeaders")}
                 />
                 {siteToggle("customHeaders", t("settings.provider.customHeaders"))}

@@ -1,21 +1,21 @@
 import "fake-indexeddb/auto";
-import { estimateTextTokens } from "@web-assist/agent-core";
+import { estimateTextTokens } from "@duoflow/agent-core";
 import {
   createId,
   type ToolCall,
   ToolCallSchema,
   ToolCapabilitySchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -23,7 +23,7 @@ afterEach(async () => {
 
 describe("registerFileSystemTool", () => {
   it("honors the model read-token limit through the registered tool", async () => {
-    const database = new WebAssistDatabase(`file-system-tools-read-budget-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-tools-read-budget-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const registry = registerFileSystemTool(new ToolRegistry(), service);
@@ -53,7 +53,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("accepts a bare nextCursor read continuation through the tool schema", async () => {
-    const database = new WebAssistDatabase(`file-system-tools-cursor-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-tools-cursor-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const registry = registerFileSystemTool(new ToolRegistry(), service);
@@ -155,7 +155,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("keeps budget retries out of operationId idempotency so narrowing the token budget cannot conflict", async () => {
-    const database = new WebAssistDatabase(`file-system-tools-retry-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-tools-retry-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
@@ -214,7 +214,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("keeps the internal Base64 bridge out of the public schema and writes decoded bytes", async () => {
-    const database = new WebAssistDatabase(`file-system-tools-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
@@ -261,7 +261,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("classifies remove as an irreversible high-risk action instead of a reconcilable write", () => {
-    const database = new WebAssistDatabase(`file-system-capability-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-capability-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = registerFileSystemTool(new ToolRegistry(), new FileSystemService(database));
     const tool = registry.get("file_system");
@@ -292,7 +292,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("accepts a private in-memory binary stream result without exposing it in the tool schema", async () => {
-    const database = new WebAssistDatabase(`file-system-stream-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-stream-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
@@ -323,7 +323,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("dispatches approved hook stream bytes privately and still requires a write grant", async () => {
-    const database = new WebAssistDatabase(`file-system-dispatch-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-dispatch-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const registry = registerFileSystemTool(new ToolRegistry(), service);
@@ -418,7 +418,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("rejects shared data through file_system and directs callers to its dedicated tools", async () => {
-    const database = new WebAssistDatabase(`file-system-shared-data-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-shared-data-${crypto.randomUUID()}`);
     databases.push(database);
     const tool = registerFileSystemTool(new ToolRegistry(), new FileSystemService(database)).get(
       "file_system",
@@ -444,7 +444,7 @@ describe("registerFileSystemTool", () => {
   });
 
   it("lists same-origin workspaces and limits selected workspaces to reads", async () => {
-    const database = new WebAssistDatabase(`file-system-workspaces-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-workspaces-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");

@@ -57,7 +57,7 @@ try {
       address: `http://${config.host}:${config.port}${config.basePath}`,
       root: config.root,
     },
-    "web-assist server started",
+    "duoflow server started",
   );
 } catch (error) {
   app.log.fatal({ err: error }, `服务启动失败: ${errorMessage(error)}`);

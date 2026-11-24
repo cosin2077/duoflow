@@ -1,5 +1,5 @@
-import { RunTransitionError } from "@web-assist/agent-core";
-import { type AgentRun, AgentRunSchema, type RunId } from "@web-assist/contracts";
+import { RunTransitionError } from "@duoflow/agent-core";
+import { type AgentRun, AgentRunSchema, type RunId } from "@duoflow/contracts";
 import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 
 import {

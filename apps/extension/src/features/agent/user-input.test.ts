@@ -1,19 +1,19 @@
 import "fake-indexeddb/auto";
-import type { ModelProvider } from "@web-assist/agent-core";
+import type { ModelProvider } from "@duoflow/agent-core";
 import {
   type CanonicalMessage,
   ProviderProfileSchema,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import { ToolRegistry } from "../tools/registry";
 import { registerUserInputTools } from "./user-input";
 import { AgentWorkflow } from "./workflow";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((d) => d.delete()));
 });
@@ -57,7 +57,7 @@ async function harness(
     source?: "user" | "server-remote";
   } = {},
 ) {
-  const db = new WebAssistDatabase(`user-input-${crypto.randomUUID()}`);
+  const db = new DuoFlowDatabase(`user-input-${crypto.randomUUID()}`);
   databases.push(db);
   const registry = registerUserInputTools(new ToolRegistry(), db, async () => ({
     valid: options.passwordTarget ?? true,

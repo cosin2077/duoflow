@@ -1,4 +1,4 @@
-import type { RuntimeTask } from "@web-assist/contracts";
+import type { RuntimeTask } from "@duoflow/contracts";
 import { CirclePause, CirclePlay, CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 

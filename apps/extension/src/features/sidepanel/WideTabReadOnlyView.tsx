@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { AgentRun, AgentSessionSnapshot } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { AgentRun, AgentSessionSnapshot } from "@duoflow/contracts";
 import { ChevronDown, Download, FileJson, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

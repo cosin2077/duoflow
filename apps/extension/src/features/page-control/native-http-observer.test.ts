@@ -1,4 +1,4 @@
-import { createId, RpcRequestSchema } from "@web-assist/contracts";
+import { createId, RpcRequestSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NativeHttpObserver } from "./native-http-observer";
 

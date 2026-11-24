@@ -11,7 +11,7 @@ import {
   PAGE_TOOL_REGISTRATION_COMPLETED_EVENT,
   type PageToolRegistration,
   type PageToolRegistrationResult,
-  type WebAssistBridgeRegistration,
+  type DuoFlowBridgeRegistration,
 } from "./page-tool-api";
 
 const manifest: PageToolRegistration["manifest"] = {
@@ -199,7 +199,7 @@ function setup() {
         ],
       }),
     );
-  const registerBridgeTool = (tool: WebAssistBridgeRegistration) =>
+  const registerBridgeTool = (tool: DuoFlowBridgeRegistration) =>
     register(() => bridgeApi.registerTools({ tools: [tool] }));
   const registrationRequest = () => posted.find((entry) => entry.direction === "registration");
   const dispose = () => {
@@ -530,7 +530,7 @@ describe("page tool api approval gate", () => {
   it("rejects malformed or oversized tool definitions before compiling them", () => {
     harness.target.document.title = "unchanged";
     const compiling = '(() => { document.title = "compiled"; return async () => true; })()';
-    const cases: Array<{ tool: WebAssistBridgeRegistration; error: RegExp }> = [
+    const cases: Array<{ tool: DuoFlowBridgeRegistration; error: RegExp }> = [
       {
         tool: { name: "Bad-Name", description: "非法名称", implementation: compiling },
         error: /name/u,
@@ -575,7 +575,7 @@ describe("page tool api approval gate", () => {
   });
 
   it("refuses a registration with more tools than the capability manifest allows", () => {
-    const tools: WebAssistBridgeRegistration[] = Array.from({ length: 65 }, (_unused, index) => ({
+    const tools: DuoFlowBridgeRegistration[] = Array.from({ length: 65 }, (_unused, index) => ({
       name: `bulk_tool_${String(index)}`,
       description: "批量注册工具",
       implementation: "async () => true",

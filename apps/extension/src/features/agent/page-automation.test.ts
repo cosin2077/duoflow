@@ -50,7 +50,7 @@ describe("page automation manager", () => {
 
   it("hides without clobbering inline style and protects Web Assist nodes", async () => {
     document.body.innerHTML =
-      '<div class="ad" style="color:red">ad</div><div data-web-assist-root class="ad">ui</div>';
+      '<div class="ad" style="color:red">ad</div><div data-duoflow-root class="ad">ui</div>';
     const manager = createPageAutomationManager({
       document,
       window,

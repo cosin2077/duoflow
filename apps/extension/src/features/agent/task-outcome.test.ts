@@ -1,18 +1,18 @@
 import "fake-indexeddb/auto";
-import { AgentSessionSnapshotSchema, createId } from "@web-assist/contracts";
+import { AgentSessionSnapshotSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "./file-system";
 import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 import { TaskOutcomeService } from "./task-outcome";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 function setup() {
-  const database = new WebAssistDatabase(`task-outcome-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`task-outcome-${crypto.randomUUID()}`);
   databases.push(database);
   const files = new FileSystemService(database);
   const conversationId = createId("conversation"),

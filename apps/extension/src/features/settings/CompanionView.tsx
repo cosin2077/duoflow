@@ -1,4 +1,4 @@
-import type { CompanionHealth } from "@web-assist/contracts";
+import type { CompanionHealth } from "@duoflow/contracts";
 import { Laptop, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

@@ -91,7 +91,7 @@ describe("callable script adapter", () => {
     const result = await new Function(`return ${code}`)();
     expect(result).toMatchObject({
       ok: true,
-      value: { jobId: "job-1", kind: "web-assist-callable-script", aborted: false },
+      value: { jobId: "job-1", kind: "duoflow-callable-script", aborted: false },
     });
     expect(Reflect.get(window, LIFECYCLE_HOOK_EXECUTION_REGISTRY)).toBeUndefined();
   });
@@ -234,7 +234,7 @@ describe("lifecycle Hook execution adapter", () => {
       value: { value: "isolated-value", storageAvailable: true },
     });
     expect(sendMessage).toHaveBeenCalledWith({
-      type: "web-assist.lifecycle-hook.call",
+      type: "duoflow.lifecycle-hook.call",
       token: "runtime-token",
       operation: "storage.get",
       input: { key: "key" },
@@ -426,7 +426,7 @@ describe("lifecycle Hook execution adapter", () => {
       },
     });
     expect(connect).toHaveBeenCalledWith({
-      name: "web-assist.lifecycle-hook-storage-watch",
+      name: "duoflow.lifecycle-hook-storage-watch",
     });
   });
 
@@ -467,7 +467,7 @@ describe("lifecycle Hook execution adapter", () => {
       },
     });
     expect(sendMessage).toHaveBeenCalledWith({
-      type: "web-assist.lifecycle-hook.call",
+      type: "duoflow.lifecycle-hook.call",
       token: "runtime-tool-token",
       operation: "tools.call",
       input: { name: "get_page_text", args: { scope: "main" } },
@@ -715,13 +715,13 @@ describe("lifecycle Hook execution adapter", () => {
     let requestId = "";
     let resolveFetch: ((value: unknown) => void) | undefined;
     const sendMessage = vi.fn((message: Record<string, unknown>) => {
-      if (message.type === "web-assist.custom-tool.fetch") {
+      if (message.type === "duoflow.custom-tool.fetch") {
         requestId = String(message.requestId);
         return new Promise((resolve) => {
           resolveFetch = resolve;
         });
       }
-      if (message.type === "web-assist.custom-tool.fetch.cancel") {
+      if (message.type === "duoflow.custom-tool.fetch.cancel") {
         resolveFetch?.({
           ok: false,
           error: { code: "ABORTED", message: "request aborted" },
@@ -750,7 +750,7 @@ describe("lifecycle Hook execution adapter", () => {
     await expect(execute()).resolves.toMatchObject({ ok: true, value: { aborted: true } });
     expect(requestId).not.toBe("");
     expect(sendMessage).toHaveBeenCalledWith({
-      type: "web-assist.custom-tool.fetch.cancel",
+      type: "duoflow.custom-tool.fetch.cancel",
       token: "xhr-fetch-token",
       requestId,
     });

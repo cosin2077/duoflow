@@ -26,7 +26,7 @@ import {
   runAgent,
   SteeringQueue,
   stringifyUntrustedEnvelope,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   type AgentBehaviorSettings,
   AgentBehaviorSettingsSchema,
@@ -78,10 +78,10 @@ import {
   type ToolDefinition,
   toolDefinitionDigest,
   type UserInputCommand,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
-import type { StoredArtifact, WebAssistDatabase } from "../../platform/storage/database";
+import type { StoredArtifact, DuoFlowDatabase } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
@@ -658,7 +658,7 @@ export interface AgentWorkflowOptions {
     context: DispatchContext & { parentRunId: string },
   ): Promise<{ name: string; arguments: Record<string, unknown> }>;
 
-  database: WebAssistDatabase;
+  database: DuoFlowDatabase;
   supervisor: AgentSupervisor;
   onResearchAnchorsRemoved?: (
     anchors: readonly { id: string; pageKey: string }[],
@@ -2667,7 +2667,7 @@ export class AgentWorkflow {
         await this.options.onResearchAnchorsRemoved?.(removedResearchAnchors);
       } catch (error) {
         console.warn(
-          "[web-assist] Failed to clear removed research anchors from live pages",
+          "[duoflow] Failed to clear removed research anchors from live pages",
           safeErrorMessage(error, "Research anchor page cleanup failed"),
         );
       }
@@ -3528,7 +3528,7 @@ export class AgentWorkflow {
             estimateTokens: estimateSummaryTextTokens,
           });
           if (validation.ok && validation.missing.length > 0) {
-            console.info("[web-assist] 上下文摘要章节提示", {
+            console.info("[duoflow] 上下文摘要章节提示", {
               conversationId: snapshot.conversation.id,
               missingSections: validation.missing,
             });
@@ -5962,7 +5962,7 @@ export class AgentWorkflow {
       }
     }
     if (titleRequestError && !generated) {
-      console.info("[web-assist] 自动命名请求失败，将使用本地标题兜底:", {
+      console.info("[duoflow] 自动命名请求失败，将使用本地标题兜底:", {
         runId: initial.run.id,
         message: safeErrorMessage(titleRequestError),
       });

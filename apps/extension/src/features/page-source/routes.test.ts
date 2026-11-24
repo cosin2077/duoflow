@@ -1,4 +1,4 @@
-import { createId, domainError } from "@web-assist/contracts";
+import { createId, domainError } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";

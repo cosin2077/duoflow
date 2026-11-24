@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
-import { AgentRunSchema, createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { AgentRunSchema, createId, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ObservationCoordinator } from "./observation-coordinator";
 import { TrajectoryRecorder } from "./recorder";
 
-const resources: Array<{ recorder: TrajectoryRecorder; database: WebAssistDatabase }> = [];
+const resources: Array<{ recorder: TrajectoryRecorder; database: DuoFlowDatabase }> = [];
 afterEach(async () => {
   for (const r of resources.splice(0)) {
     await r.recorder.dispose();
@@ -13,7 +13,7 @@ afterEach(async () => {
   }
 });
 function setup() {
-  const database = new WebAssistDatabase(`observation-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`observation-${crypto.randomUUID()}`);
   const recorder = new TrajectoryRecorder(
     database,
     SettingsSnapshotSchema.parse({

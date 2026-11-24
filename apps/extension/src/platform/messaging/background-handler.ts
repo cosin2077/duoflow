@@ -3,7 +3,7 @@ import {
   type RpcRequest,
   RpcRequestSchema,
   type RpcResponse,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { isOffscreenMessage } from "../../features/clipboard/messages";
 

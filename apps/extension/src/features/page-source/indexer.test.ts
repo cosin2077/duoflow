@@ -2,18 +2,18 @@ import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ArtifactService } from "../artifacts/service";
 import { PageSourceIndexer } from "./indexer";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 beforeAll(() => vi.stubGlobal("Blob", NodeBlob));
 afterAll(() => vi.unstubAllGlobals());
 afterEach(async () => Promise.all(databases.splice(0).map((database) => database.delete())));
 
 function setup(artifactThreshold = 32) {
-  const database = new WebAssistDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
   databases.push(database);
   return {
     database,
@@ -339,7 +339,7 @@ describe("PageSourceIndexer", () => {
   });
 
   it("discards a large-source Artifact when revocation wins before source metadata commits", async () => {
-    const database = new WebAssistDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
     databases.push(database);
     const artifacts = new ArtifactService(database, () => 10);
     const controller = new AbortController();

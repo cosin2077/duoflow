@@ -1,19 +1,19 @@
 import "fake-indexeddb/auto";
 
-import { ConversationIdSchema, createId, MemoryEntrySchema } from "@web-assist/contracts";
+import { ConversationIdSchema, createId, MemoryEntrySchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { MEMORY_SCOPE_MAX_CHARS, MemoryService } from "./memory";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 function createService() {
-  const database = new WebAssistDatabase(`memory-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`memory-${crypto.randomUUID()}`);
   databases.push(database);
   return { database, service: new MemoryService(database, () => 10) };
 }

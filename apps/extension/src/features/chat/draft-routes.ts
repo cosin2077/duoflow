@@ -1,4 +1,4 @@
-import { ArtifactIdSchema, ConversationIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema, ConversationIdSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";

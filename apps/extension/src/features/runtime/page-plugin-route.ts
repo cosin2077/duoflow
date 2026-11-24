@@ -5,7 +5,7 @@ import {
   RpcRequestSchema,
   type RpcResponse,
   RuntimePluginRegistrationSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { PageScopeLease } from "../extensions/page-scope-lease";

@@ -1,9 +1,9 @@
-import { isImageInputError, isUnsupportedVisionCapabilityError } from "@web-assist/agent-core";
+import { isImageInputError, isUnsupportedVisionCapabilityError } from "@duoflow/agent-core";
 import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   type ProviderProfile,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type { ModelCapabilityRepository } from "./model-capabilities";
 

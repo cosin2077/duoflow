@@ -4,9 +4,9 @@ import {
   ConversationDraftSchema,
   type ConversationId,
   domainError,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { MAX_USER_ATTACHMENT_BYTES } from "../artifacts/limits";
 
 export const maximumDraftAttachmentCount = 20;
@@ -29,7 +29,7 @@ export class ConversationDraftRepository {
   private readonly listeners = new Map<ConversationId, Set<DraftListener>>();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

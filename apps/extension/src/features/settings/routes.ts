@@ -12,7 +12,7 @@ import {
   ServiceSettingsSchema,
   type SettingsSnapshot,
   ShortcutSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";

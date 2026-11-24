@@ -74,7 +74,7 @@ const config = loadConfig(
   { projectDir: root },
 );
 const app = await buildApp({ config, fetchGateway: gateway, logger: false });
-app.get("/web-assist/api/fixture-stats", async () => ({ indexRequests, activeSlowRequests }));
+app.get("/duoflow/api/fixture-stats", async () => ({ indexRequests, activeSlowRequests }));
 await app.listen({ port: 0, host: "127.0.0.1" });
 process.stdout.write(
   `${JSON.stringify({ url: `http://127.0.0.1:${app.server.address().port}/web-assist`, indexPort: index.address().port })}\n`,

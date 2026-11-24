@@ -1,4 +1,4 @@
-import type { MonitorCondition, MonitorObservation } from "@web-assist/contracts";
+import type { MonitorCondition, MonitorObservation } from "@duoflow/contracts";
 
 interface Decimal {
   coefficient: bigint;

@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@web-assist/contracts";
+import type { ServerSettings } from "@duoflow/contracts";
 
 import type { ServerClient } from "../server/client";
 import { ArchiveChunkHashSchema, ArchiveManifestSchema } from "./archive";

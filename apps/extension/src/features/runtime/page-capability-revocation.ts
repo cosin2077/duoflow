@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 
 export interface SettingsStorageChange {
   oldValue?: unknown;

@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 
 function webAssistLogoUrl(): string {
   return typeof chrome !== "undefined" && chrome.runtime?.getURL
@@ -103,7 +103,7 @@ export function SettingsHeader({
         aria-label={t("settings.closeSettings")}
         onClick={onClose ?? (() => window.close())}
       >
-        <WebAssistIcon name="x" aria-hidden="true" />
+        <DuoFlowIcon name="x" aria-hidden="true" />
       </button>
     </header>
   );
@@ -162,7 +162,7 @@ function ReferenceHeaderContent({
           aria-label={t("settings.close")}
           onClick={onClose ?? (() => window.close())}
         >
-          <WebAssistIcon name="x" aria-hidden="true" />
+          <DuoFlowIcon name="x" aria-hidden="true" />
         </button>
       </div>
     </div>

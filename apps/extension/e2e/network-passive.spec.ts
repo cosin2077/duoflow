@@ -1,9 +1,9 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
-const acceptanceBackend = process.env.WEB_ASSIST_E2E_EXTENSION_PATH?.endsWith("chrome-mv3-dev")
+const acceptanceBackend = process.env.DUOFLOW_E2E_EXTENSION_PATH?.endsWith("chrome-mv3-dev")
   ? "playwright-live-wxt-dev"
   : "playwright-live-wxt-production";
 
@@ -455,7 +455,7 @@ test("keeps a native Chrome Response complete after an oversized diagnostic samp
       }, 5000);
       const listener = (event: MessageEvent) => {
         if (
-          event.data?.channel === "web-assist-page-observer.v1" &&
+          event.data?.channel === "duoflow-page-observer.v1" &&
           event.data.entry?.url === url &&
           event.data.entry?.note?.includes("5 MiB")
         ) {

@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
@@ -10,8 +10,8 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
-} from "@web-assist/contracts";
-import { LOCALE_PREFERENCES } from "@web-assist/i18n";
+} from "@duoflow/contracts";
+import { LOCALE_PREFERENCES } from "@duoflow/i18n";
 import { z } from "zod";
 import { settingsSiteKey } from "../settings/model";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";

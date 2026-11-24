@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";

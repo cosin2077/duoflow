@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
@@ -58,12 +58,12 @@ test("injects one persistent page shell and registers the cross-origin frame exe
 }) => {
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
 
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
   await expect(extension.page.getByRole("heading", { name: "新对话" })).toBeVisible();
 
   await extension.page.reload();
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
 
   const frameResponse = await (await extension.worker()).evaluate(
     async ({ frameUrl, pageUrl }) => {
@@ -116,7 +116,7 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
     document.body.replaceWith(replacement);
   });
 
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   await expect(composer).toHaveValue("保留这段未发送的草稿");
 });
@@ -130,9 +130,9 @@ test("reattaches the live page Agent when the host page removes its shadow host"
   const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("主面板重挂后仍需保留的草稿");
 
-  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+  await extension.page.locator("[data-duoflow-root]").evaluate((host) => host.remove());
 
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await expect(extension.page.getByRole("region", { name: `${PRODUCT_NAME} 对话` })).toBeVisible();
   await expect(composer).toHaveValue("主面板重挂后仍需保留的草稿");
 });
@@ -282,9 +282,9 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
   await expect
     .poll(() =>
       extension.page.evaluate(() => {
-        const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+        const host = document.querySelector<HTMLElement>("[data-duoflow-root]");
         const root = host?.shadowRoot?.querySelector<HTMLElement>(".wa-root");
-        const overlay = root?.querySelector<HTMLElement>("[data-web-assist-overlay-root]");
+        const overlay = root?.querySelector<HTMLElement>("[data-duoflow-overlay-root]");
         const dialog = overlay?.querySelector<HTMLElement>(
           '[role="dialog"][aria-label="截图放大预览"]',
         );

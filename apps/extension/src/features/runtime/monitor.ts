@@ -5,8 +5,8 @@ import {
   MonitorRecordSchema,
   type RuntimeTask,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+} from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { defineTool, objectParameters } from "../agent/tool-definition";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { evaluateMonitorCondition, parseMonitorNumber } from "./monitor-condition";
@@ -21,7 +21,7 @@ export class PageMonitorService {
   private readonly now: () => number;
   constructor(
     private readonly options: {
-      database: WebAssistDatabase;
+      database: DuoFlowDatabase;
       now?: () => number;
       observe(
         url: string,

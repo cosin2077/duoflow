@@ -1,4 +1,4 @@
-import { domainError, type RunId } from "@web-assist/contracts";
+import { domainError, type RunId } from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { CdpLease, PageConsoleEntry } from "../page-control/cdp/controller";

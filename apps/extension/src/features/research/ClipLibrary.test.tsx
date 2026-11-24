@@ -6,7 +6,7 @@ import {
   AnnotationRecordSchema,
   createId,
   ResearchAnchorRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

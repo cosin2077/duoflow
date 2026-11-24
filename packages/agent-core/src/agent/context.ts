@@ -1,4 +1,4 @@
-import type { CanonicalMessage } from "@web-assist/contracts";
+import type { CanonicalMessage } from "@duoflow/contracts";
 import {
   type Conversation,
   type ProviderProfile,
@@ -7,7 +7,7 @@ import {
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { ModelRequest } from "../providers/types";
 import { stringifyPromptEnvelope } from "./prompt-envelope";
 

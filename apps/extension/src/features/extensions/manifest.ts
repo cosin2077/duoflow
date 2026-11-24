@@ -5,7 +5,7 @@ import {
   PageToolCapabilityManifestSchema,
   type ToolDefinition,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export function parsePageToolManifest(input: unknown): PageToolCapabilityManifest {
   return PageToolCapabilityManifestSchema.parse(input);

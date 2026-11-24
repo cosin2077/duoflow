@@ -9,7 +9,7 @@ import {
   createId,
   type RunStatus,
   RuntimeTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "../../tests/select-option";
 import type { AgentSource } from "../features/agent/source";

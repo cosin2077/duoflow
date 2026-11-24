@@ -1,4 +1,4 @@
-import type { DomainErrorCode } from "@web-assist/contracts";
+import type { DomainErrorCode } from "@duoflow/contracts";
 import {
   ConversationIdSchema,
   PageAnnotationRecordSchema,
@@ -6,7 +6,7 @@ import {
   ResearchAnchorRecordSchema,
   RunIdSchema,
   Sha256DigestSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { ManageLifecycleHooksCommandSchema } from "../agent/lifecycle-hooks-schema";
 import { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";

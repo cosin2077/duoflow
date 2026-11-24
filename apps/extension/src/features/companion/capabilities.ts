@@ -1,4 +1,4 @@
-import type { CompanionHealth } from "@web-assist/contracts";
+import type { CompanionHealth } from "@duoflow/contracts";
 
 const labels = {
   filesystem: "文件系统",

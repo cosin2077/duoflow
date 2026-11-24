@@ -3,7 +3,7 @@ import {
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { evaluateCoordinateClickApproval } from "./coordinate-click-approval";
 import type { PageCommandSender } from "./page-tools";

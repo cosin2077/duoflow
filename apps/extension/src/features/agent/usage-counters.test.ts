@@ -6,7 +6,7 @@ import {
   createId,
   ProviderProfileSchema,
   recordContextCalibration,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 

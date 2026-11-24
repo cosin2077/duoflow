@@ -4,7 +4,7 @@ import {
   SettingsSnapshotSchema,
   ToolCallSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";

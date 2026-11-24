@@ -5,7 +5,7 @@ import {
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { projectExtensionCallArguments } from "./extension-call-protection";
 

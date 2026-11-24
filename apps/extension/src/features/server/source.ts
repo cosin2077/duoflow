@@ -2,7 +2,7 @@ import {
   type ServerSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {

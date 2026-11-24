@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AgentBehaviorSettingsSchema, ProviderProfileSchema } from "@web-assist/contracts";
+import { AgentBehaviorSettingsSchema, ProviderProfileSchema } from "@duoflow/contracts";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderForm } from "./ProviderForm";

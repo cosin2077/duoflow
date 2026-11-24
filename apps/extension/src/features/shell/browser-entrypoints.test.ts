@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { AgentRunSchema, createId } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { AgentRunSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { RunNotificationService } from "../notifications/run-notifications";
 import {

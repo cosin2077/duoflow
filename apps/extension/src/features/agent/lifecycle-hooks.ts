@@ -1,4 +1,4 @@
-import { ToolValidationError } from "@web-assist/contracts";
+import { ToolValidationError } from "@duoflow/contracts";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHookCommand,
@@ -570,7 +570,7 @@ export function createLifecycleHookManager(
     };
     const runtime = Object.freeze({
       version: 1,
-      kind: "web-assist-lifecycle-hook",
+      kind: "duoflow-lifecycle-hook",
       capabilities: [
         "page",
         "lifecycle",

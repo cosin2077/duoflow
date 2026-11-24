@@ -40,7 +40,7 @@ jobs:
 
       - name: Unit tests (packages, server, website)
         # The extension's own suite lives in its own job below so the two can run in parallel.
-        run: pnpm --filter '!@web-assist/extension' --recursive --if-present run test
+        run: pnpm --filter '!@duoflow/extension' --recursive --if-present run test
 
       - name: Build (all)
         run: pnpm build
@@ -64,4 +64,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Extension unit tests
-        run: pnpm --filter @web-assist/extension run test
+        run: pnpm --filter @duoflow/extension run test

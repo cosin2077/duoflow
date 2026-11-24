@@ -2,7 +2,7 @@ import {
   getToolImageResult,
   ScreenshotToolMetadataSchema,
   type ToolOutputTrust,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { sanitizeSystemReminderTags } from "./prompt-envelope";
 

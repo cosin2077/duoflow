@@ -89,7 +89,7 @@ export function isHoldToExplainBlockedTarget(target: EventTarget | null): boolea
   while (current) {
     if (
       current.matches(
-        ".wa-root, [data-web-assist-root], input, textarea, select, button, [role='textbox'], [data-sensitive]",
+        ".wa-root, [data-duoflow-root], input, textarea, select, button, [role='textbox'], [data-sensitive]",
       ) ||
       isEditable(current)
     ) {

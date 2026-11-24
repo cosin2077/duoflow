@@ -1,14 +1,14 @@
 import "fake-indexeddb/auto";
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { skillExecutionPrefix } from "./skill-execution";
 import { SkillGuideSchema, skillGuideStorageKey } from "./skill-guides";
 import { ToolStateService } from "./state-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 function setup() {
-  const database = new WebAssistDatabase(`skill-manager-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`skill-manager-${crypto.randomUUID()}`);
   databases.push(database);
   const state = new ToolStateService(database);
   const context = {

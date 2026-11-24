@@ -1,5 +1,5 @@
-import { parsePromptEnvelopeXml } from "@web-assist/agent-core";
-import { CustomToolSchema, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { parsePromptEnvelopeXml } from "@duoflow/agent-core";
+import { CustomToolSchema, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { DynamicExtensionGateway } from "../extensions/gateway";

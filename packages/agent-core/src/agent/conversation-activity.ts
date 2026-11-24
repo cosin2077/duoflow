@@ -2,7 +2,7 @@ import type {
   AgentRun,
   ConversationActivityPhase,
   ConversationActivityState,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export const conversationActivityLabels: Record<ConversationActivityPhase, string> = {
   idle: "空闲",

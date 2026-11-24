@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@web-assist/contracts";
+import type { ServerSettings } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -222,7 +222,7 @@ describe("ServerClient", () => {
           tools: [
             {
               type: "function",
-              xWebAssist: {
+              xDuoFlow: {
                 risk: "PRIVILEGED_IO",
                 outputTrust: "server",
                 timeoutMs: 60_000,
@@ -264,17 +264,17 @@ describe("ServerClient", () => {
           tools: [
             {
               type: "function",
-              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+              xDuoFlow: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
               function: { name: "server_info", description: "info", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fetch", description: "fetch", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: {
+              xDuoFlow: {
                 risk: "PRIVILEGED_IO",
                 outputTrust: "server",
                 timeoutMs: 120_000,
@@ -283,12 +283,12 @@ describe("ServerClient", () => {
             },
             {
               type: "function",
-              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fs_read", description: "read", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: {
+              xDuoFlow: {
                 risk: "PERSISTENT_WRITE",
                 outputTrust: "server",
                 timeoutMs: 60_000,
@@ -297,7 +297,7 @@ describe("ServerClient", () => {
             },
             {
               type: "function",
-              xWebAssist: {
+              xDuoFlow: {
                 risk: "PAGE_REVERSIBLE",
                 outputTrust: "trusted-status",
                 timeoutMs: 30_000,
@@ -306,7 +306,7 @@ describe("ServerClient", () => {
             },
             {
               type: "function",
-              xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+              xDuoFlow: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
               function: { name: "server_shell", description: "do not expose", parameters: {} },
             },
           ],
@@ -343,22 +343,22 @@ describe("ServerClient", () => {
           tools: [
             {
               type: "function",
-              xWebAssist: { risk: "FUTURE_RISK", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "FUTURE_RISK", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fs_read", description: "invalid metadata", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fetch", description: "first valid", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fetch", description: "duplicate", parameters: {} },
             },
             {
               type: "function",
-              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+              xDuoFlow: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
               function: { name: "server_info", description: "info", parameters: {} },
             },
           ],
@@ -387,7 +387,7 @@ describe("ServerClient", () => {
           tools: [
             {
               type: "function",
-              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 100 },
+              xDuoFlow: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 100 },
               function: { name: "server_info", description: "mismatched deadline", parameters: {} },
             },
             {
@@ -396,7 +396,7 @@ describe("ServerClient", () => {
             },
             {
               type: "function",
-              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
               function: { name: "server_fetch", description: "valid", parameters: {} },
             },
           ],

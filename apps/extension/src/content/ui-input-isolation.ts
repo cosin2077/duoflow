@@ -1,16 +1,16 @@
-export const ISOLATED_PASTE_EVENT = "web-assist:isolated-paste";
+export const ISOLATED_PASTE_EVENT = "duoflow:isolated-paste";
 
 export interface IsolatedPasteDetail {
   clipboardData: DataTransfer | null;
 }
 
 const OWNED_UI_SELECTOR = [
-  "[data-web-assist-root]",
-  "[data-web-assist-hook-approval]",
-  "[data-web-assist-pointer-root]",
+  "[data-duoflow-root]",
+  "[data-duoflow-hook-approval]",
+  "[data-duoflow-pointer-root]",
   ".wa-root",
   "#webassist-toasts",
-  '[data-wa-owned="web-assist"]',
+  '[data-wa-owned="duoflow"]',
 ].join(",");
 
 function isElement(node: EventTarget): node is Element {

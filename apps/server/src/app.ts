@@ -127,7 +127,7 @@ function isMetricsAuthorization(authorization: string | undefined, expectedToken
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const { config } = options;
-  // API 挂载根 = 可配置 basePath + "/api"（basePath 不含 /api，默认 /web-assist，旧路径 /remote/assist 已移除）
+  // API 挂载根 = 可配置 basePath + "/api"（basePath 不含 /api，默认 /duoflow，旧路径 /remote/assist 已移除）
   const apiMount = `${config.basePath}/api`;
   const app = Fastify({
     logger: options.logger ?? true,
@@ -255,7 +255,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       if (!config.metricsToken) throw new AppError(404, "NOT_FOUND", "请求路径不存在");
       // 先鉴权再限流：未鉴权者既能看到限流状态，也不应消耗别的调用方的桶额度。
       if (!isMetricsAuthorization(request.headers.authorization, config.metricsToken)) {
-        reply.header("www-authenticate", 'Bearer realm="web-assist-metrics"');
+        reply.header("www-authenticate", 'Bearer realm="duoflow-metrics"');
         throw new AppError(401, "AUTH_FAILED", "Metrics 鉴权失败");
       }
       const now = Date.now();
@@ -285,7 +285,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) {
       reply.header(
         "www-authenticate",
-        'Bearer realm="web-assist", Basic realm="web-assist", charset="UTF-8"',
+        'Bearer realm="duoflow", Basic realm="duoflow", charset="UTF-8"',
       );
       throw new AppError(401, "AUTH_FAILED", "Server 鉴权失败");
     }

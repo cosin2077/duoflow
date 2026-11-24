@@ -1,4 +1,4 @@
-import { domainError, isImageToolObservation, RunIdSchema } from "@web-assist/contracts";
+import { domainError, isImageToolObservation, RunIdSchema } from "@duoflow/contracts";
 import { z } from "zod";
 import { awaitSignal } from "../../platform/async/await-signal";
 import type { UserScriptExecutor } from "../enhanced-control/user-scripts";

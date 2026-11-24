@@ -1,4 +1,4 @@
-# @web-assist/contracts
+# @duoflow/contracts
 
 DuoFlow 各进程之间共享的协议与数据契约。唯一运行时依赖是 Zod，不含任何 `chrome.*`、DOM 或 Node 专有 API，因此可在纯 Node 环境单测，也同时供扩展、Companion 与 Service Worker 使用。
 
@@ -19,8 +19,8 @@ DuoFlow 各进程之间共享的协议与数据契约。唯一运行时依赖是
 ## 开发
 
 ```bash
-pnpm --filter @web-assist/contracts test
-pnpm --filter @web-assist/contracts typecheck
+pnpm --filter @duoflow/contracts test
+pnpm --filter @duoflow/contracts typecheck
 ```
 
 `tsconfig.json` 将 `lib` 收窄到 `ES2023`：这两个包不应依赖 DOM，误用 `window`/`document` 会直接编译失败。

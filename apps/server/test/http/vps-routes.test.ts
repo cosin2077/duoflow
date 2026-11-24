@@ -11,7 +11,7 @@ import { createCommandJudge } from "../../src/vps/command-judge.js";
 // vps/exec 路由集成：注入固定 verdict 的 judge 桩件，验证三种判定到响应结构的映射、
 // 未启用时 404、工具清单与 capabilities 的 vps 门控。
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 
 function fakeJudge(verdict: JudgeVerdict) {
   return createCommandJudge({
@@ -85,10 +85,10 @@ test("默认执行目录在审查和审批前解析为 Server Workspace", async 
       url: `${API}/vps/exec`,
       payload: { command: "pwd" },
     });
-    assert.deepEqual(reviewed, [path.join(root, "web-assist-data", "server-workspace")]);
+    assert.deepEqual(reviewed, [path.join(root, "duoflow-data", "server-workspace")]);
     assert.equal(
       pending.json().approval.cwdPreview,
-      path.join(root, "web-assist-data", "server-workspace"),
+      path.join(root, "duoflow-data", "server-workspace"),
     );
   } finally {
     await dispose();

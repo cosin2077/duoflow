@@ -30,7 +30,7 @@ test("installs a user-level host manifest, executable, and confined configuratio
   const configuration = JSON.parse(await readFile(paths.configuration, "utf8"));
 
   assert.deepEqual(manifest, {
-    name: "com.web_assist.companion",
+    name: "com.duoflow.companion",
     description: "DuoFlow Native Companion",
     path: paths.executable,
     type: "stdio",
@@ -80,7 +80,7 @@ test("installs Chrome for Testing manifests in its isolated user directory", asy
       "Google",
       "ChromeForTesting",
       "NativeMessagingHosts",
-      "com.web_assist.companion.json",
+      "com.duoflow.companion.json",
     ),
   );
 });

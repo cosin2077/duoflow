@@ -1,4 +1,4 @@
-import type { StaticMessageKey } from "@web-assist/i18n";
+import type { StaticMessageKey } from "@duoflow/i18n";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

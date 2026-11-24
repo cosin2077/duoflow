@@ -9,7 +9,7 @@ import { JsonRemoteTaskRepository } from "../../src/remote-control/json-task-rep
 import { StoragePolicy } from "../../src/storage/storage-policy.js";
 import { userStorageSegment } from "../../src/storage/tenant-storage.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 
 test("所有租户 remote 不可用时 readiness 返回 503，恢复一个租户后返回 200", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-ready-remote-outage-"));
@@ -353,7 +353,7 @@ test("单租户损坏 task 文件不再毒化全局 readiness，且修复后自�
   const tasksDir = (username: string) =>
     path.join(
       root,
-      "web-assist-data",
+      "duoflow-data",
       "users",
       userStorageSegment(username),
       "remote-control",

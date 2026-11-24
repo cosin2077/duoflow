@@ -1,4 +1,4 @@
-import { createId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, ToolCallSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { DynamicExtensionGateway } from "../extensions/gateway";
 import { createPageRuntimeTools } from "./page-runtime-tools";

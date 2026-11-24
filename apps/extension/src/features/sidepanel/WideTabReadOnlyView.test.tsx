@@ -6,7 +6,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { WideTabReadOnlyView } from "./WideTabReadOnlyView";

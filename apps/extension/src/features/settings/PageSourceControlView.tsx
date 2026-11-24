@@ -1,4 +1,4 @@
-import type { PermissionDomain } from "@web-assist/contracts";
+import type { PermissionDomain } from "@duoflow/contracts";
 import { Code2 } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { PermissionSwitch } from "./PermissionsView";

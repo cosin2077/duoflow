@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { AgentRun, RunId } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { AgentRun, RunId } from "@duoflow/contracts";
 
 import type { SidePanelComposeContext, SidePanelIntent } from "../../platform/side-panel-intent";
 import { runIdFromNotification } from "../notifications/run-notifications";
@@ -61,7 +61,7 @@ interface BrowserEntrypointDependencies {
 }
 
 export const BROWSER_MENU_IDS = {
-  ask: "web-assist.ask",
+  ask: "duoflow.ask",
 } as const;
 
 const menus = [

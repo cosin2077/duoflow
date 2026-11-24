@@ -4,11 +4,11 @@ import {
   domainError,
   type PageTarget,
   type RunId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import type { BackgroundTabTaskEnvelope } from "../../platform/storage/database";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import type { DocumentBinding } from "../supervisor/document-registry";
 import {
   BACKGROUND_TAB_TASK_PREPARING_TTL_MS,
@@ -626,7 +626,7 @@ describe("BackgroundTabTaskService", () => {
   });
 
   it("does not let a late preparation write replace an expired terminal record", async () => {
-    const database = new WebAssistDatabase(`background-tab-task-expiry-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`background-tab-task-expiry-${crypto.randomUUID()}`);
     const persistence = createBackgroundTabTaskPersistence(database);
     const envelope: BackgroundTabTaskEnvelope = {
       id: "background-tab-task:late-write",

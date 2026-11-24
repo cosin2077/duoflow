@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 export async function waitForDocumentReady(document: Document, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();

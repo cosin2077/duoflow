@@ -5,9 +5,9 @@ import {
   SettingsSnapshotSchema,
   ToolCallSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { readConversationArtifact } from "../artifacts/conversation-access";
 import { createPortableBackup } from "../backup/export";
 import { ToolDispatcher } from "../tools/dispatcher";
@@ -18,7 +18,7 @@ import { registerFileTools } from "./file-tools";
 import { readModelPageResource } from "./model-input-readers";
 import { registerModelProcessingTools } from "./model-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((db) => db.delete()));
 });
@@ -40,7 +40,7 @@ async function call(registry: ToolRegistry, name: string, args: Record<string, u
 }
 describe("result delivery contracts", () => {
   it("allows owned generated artifacts but rejects another conversation's attachment", async () => {
-    const db = new WebAssistDatabase(`artifact-scope-${crypto.randomUUID()}`);
+    const db = new DuoFlowDatabase(`artifact-scope-${crypto.randomUUID()}`);
     databases.push(db);
     const owner = createId("conversation"),
       other = createId("conversation"),
@@ -95,7 +95,7 @@ describe("result delivery contracts", () => {
     ).toBeUndefined();
   });
   it("stores same-named PNG deliveries separately as actual bytes", async () => {
-    const db = new WebAssistDatabase(`image-files-${crypto.randomUUID()}`);
+    const db = new DuoFlowDatabase(`image-files-${crypto.randomUUID()}`);
     databases.push(db);
     const files = new FileSystemService(db);
     const create = vi.fn(async () => {
@@ -169,7 +169,7 @@ describe("result delivery contracts", () => {
     expect(repeat).toHaveBeenCalledTimes(2);
   });
   it("keeps temporary model results out of portable backup", async () => {
-    const db = new WebAssistDatabase(`model-backup-${crypto.randomUUID()}`);
+    const db = new DuoFlowDatabase(`model-backup-${crypto.randomUUID()}`);
     databases.push(db);
     await db.globalState.bulkPut([
       { key: "model-result-cache:v1:ref", value: { private: "temporary" }, updatedAt: 1 },

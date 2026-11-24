@@ -13,11 +13,11 @@ import {
   type Worker,
 } from "@playwright/test";
 
-import { WEB_ASSIST_VERSION } from "../../src/version";
+import { DUOFLOW_VERSION } from "../../src/version";
 import { assertExtensionBuild } from "./extension-build";
 import { ProviderFixtureServer } from "./provider-server";
 
-const EXTENSION_PATH = resolve(process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? ".output/chrome-mv3");
+const EXTENSION_PATH = resolve(process.env.DUOFLOW_E2E_EXTENSION_PATH ?? ".output/chrome-mv3");
 const COMPANION_INSTALLER = resolve("../../scripts/install-companion.mjs");
 const COMPANION_BUNDLE = resolve("../companion/dist/index.js");
 const execFileAsync = promisify(execFile);
@@ -218,7 +218,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   ) => {
     await assertExtensionBuild({
       extensionPath: EXTENSION_PATH,
-      expectedVersion: WEB_ASSIST_VERSION,
+      expectedVersion: DUOFLOW_VERSION,
     });
     const profile = await mkdtemp(join(tmpdir(), "web-assist-e2e-"));
     const nativeHome = await mkdtemp(join(tmpdir(), "web-assist-native-e2e-"));
@@ -226,7 +226,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     await mkdir(downloadsPath);
     const processEnvironment = Object.fromEntries(
       Object.entries(process.env).flatMap(([name, value]) =>
-        value === undefined || name === "WEB_ASSIST_EVAL_API_KEY" ? [] : [[name, value]],
+        value === undefined || name === "DUOFLOW_EVAL_API_KEY" ? [] : [[name, value]],
       ),
     );
     let extensionPath = EXTENSION_PATH;
@@ -251,7 +251,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       await writeFile(manifestPath, JSON.stringify(manifest));
     }
     const context = await chromium.launchPersistentContext(profile, {
-      headless: process.env.WEB_ASSIST_E2E_HEADED !== "1",
+      headless: process.env.DUOFLOW_E2E_HEADED !== "1",
       channel: "chromium",
       downloadsPath,
       viewport: { width: 1280, height: 900 },
@@ -491,7 +491,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async () => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -515,7 +515,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
           return await options.evaluate(
             async ({ includeImage }) => {
               const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-                const request = indexedDB.open("web-assist");
+                const request = indexedDB.open("duoflow");
                 request.onsuccess = () => resolveDatabase(request.result);
                 request.onerror = () => reject(request.error);
               });
@@ -611,7 +611,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async (toolName) => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -639,7 +639,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async () => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -662,7 +662,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async () => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -688,7 +688,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async () => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -714,7 +714,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         try {
           return await options.evaluate(async () => {
             const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
+              const request = indexedDB.open("duoflow");
               request.onsuccess = () => resolveDatabase(request.result);
               request.onerror = () => reject(request.error);
             });
@@ -750,7 +750,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
             async ({ method, params }) => {
               const id = `request_${crypto.randomUUID()}`;
               return await new Promise<unknown>((resolveResponse, reject) => {
-                const port = chrome.runtime.connectNative("com.web_assist.companion");
+                const port = chrome.runtime.connectNative("com.duoflow.companion");
                 const timer = window.setTimeout(() => {
                   port.disconnect();
                   reject(new Error("Native Companion E2E request timed out"));
@@ -829,7 +829,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         const paths = JSON.parse(installed.stdout) as { manifest: string };
         const profileManifestDirectory = join(profile, "NativeMessagingHosts");
         await mkdir(profileManifestDirectory, { recursive: true });
-        await cp(paths.manifest, join(profileManifestDirectory, "com.web_assist.companion.json"));
+        await cp(paths.manifest, join(profileManifestDirectory, "com.duoflow.companion.json"));
         return { root, backupRoot, home: nativeHome };
       },
       async reload() {

@@ -1,4 +1,4 @@
-import { type ArtifactId, createId } from "@web-assist/contracts";
+import { type ArtifactId, createId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { SteeringQueue } from "./steering";

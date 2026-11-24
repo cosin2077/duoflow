@@ -3,9 +3,9 @@ import {
   ModelCapabilityRecordSchema,
   type ModelVisionSupport,
   type ProviderProfile,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 
 export function createModelCapabilityKey(profile: Pick<ProviderProfile, "baseUrl" | "model">) {
   const url = new URL(profile.baseUrl.trim());
@@ -17,7 +17,7 @@ export function createModelCapabilityKey(profile: Pick<ProviderProfile, "baseUrl
 
 export class ModelCapabilityRepository {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 

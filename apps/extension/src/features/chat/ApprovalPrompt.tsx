@@ -1,5 +1,5 @@
-import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
-import type { Translator } from "@web-assist/i18n";
+import type { CanonicalMessage, ToolCall } from "@duoflow/contracts";
+import type { Translator } from "@duoflow/i18n";
 import { Shield } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

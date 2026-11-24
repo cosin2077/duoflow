@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { selectOption } from "./fixtures/select-option";
 

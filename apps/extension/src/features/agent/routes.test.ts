@@ -10,16 +10,16 @@ import {
   RpcResponseSchema,
   ToolCallSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileTools } from "./file-tools";
 import { createAgentMessageHandler } from "./routes";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 it("lists other web tabs and reads only an explicitly selected tab", async () => {
   const handler = createAgentMessageHandler({
@@ -257,7 +257,7 @@ describe("agent message routes", () => {
   });
 
   it("serves persisted create_file outputs from authorized run workspaces only", async () => {
-    const database = new WebAssistDatabase(`agent-files-routes-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-files-routes-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const primaryRun = run(7);
@@ -507,7 +507,7 @@ describe("agent message routes", () => {
   });
 
   it("reads successive chunks of one file through the sidepanel without an operation-id collision", async () => {
-    const database = new WebAssistDatabase(`agent-files-read-pages-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-files-read-pages-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const activeRun = run(7);

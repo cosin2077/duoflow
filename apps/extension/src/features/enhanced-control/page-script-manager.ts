@@ -22,7 +22,7 @@ interface TabsGateway {
 }
 
 function disposeEnhancedPageControl(): void {
-  const key = Symbol.for("web-assist.enhanced-page-control.v1");
+  const key = Symbol.for("duoflow.enhanced-page-control.v1");
   const target = window as Window & {
     [key]?: { dispose?: unknown };
   };

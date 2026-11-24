@@ -3,12 +3,12 @@ import {
   AgentRunSchema,
   type RunEvent,
   RunEventSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "./database";
+import type { DuoFlowDatabase } from "./database";
 
 export async function commitRunTransition(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   runInput: AgentRun,
   eventInput: RunEvent,
 ): Promise<void> {

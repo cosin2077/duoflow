@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { chromium, expect } from "@playwright/test";
 import { test } from "./fixtures/extension";
 import { buildUpstreamInitScript, readUpstreamOracle } from "./oracle/upstream";
@@ -1170,7 +1170,7 @@ test("matches the upstream completed tool-call conversation surface", async ({
     await Promise.all(
       [upstreamPage, extension.page].map((page) =>
         page
-          .locator('#webassist-agent-pointer, [data-web-assist-surface="operation-pointer"]')
+          .locator('#webassist-agent-pointer, [data-duoflow-surface="operation-pointer"]')
           .evaluateAll((elements) => {
             for (const element of elements)
               (element as HTMLElement).style.setProperty("display", "none", "important");

@@ -1,4 +1,4 @@
-import type { AgentSessionSnapshot } from "@web-assist/contracts";
+import type { AgentSessionSnapshot } from "@duoflow/contracts";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
 
 /**

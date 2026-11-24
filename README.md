@@ -73,7 +73,7 @@
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @web-assist/extension build
+pnpm --filter @duoflow/extension build
 ```
 
 构建产物位于 `apps/extension/.output/chrome-mv3`，按方式 A 第 2~4 步加载即可。

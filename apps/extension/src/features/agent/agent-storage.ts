@@ -15,8 +15,8 @@ import {
   AgentStoragePathSchema,
   AgentStoragePutResultSchema,
   domainError,
-} from "@web-assist/contracts";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+} from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 
 export type {
   AgentStorageAdapter,
@@ -71,7 +71,7 @@ function bytes(content: string) {
 
 export class AgentStorageService {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly adapters: Partial<Record<"drive" | "server", AgentStorageAdapter>> = {},
     private readonly options: AgentStorageServiceOptions = {},
   ) {}

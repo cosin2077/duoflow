@@ -5,9 +5,9 @@ import {
   RuntimeEventScopeSchema,
   type RuntimeLifecycleEventType,
   RuntimeLifecycleEventTypeSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 
 export interface RuntimeEventEmitOptions {
   source: string;
@@ -58,7 +58,7 @@ export class RuntimeEventBus {
   private readonly retainPerScope: number;
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
     options: RuntimeEventBusOptions = {},
   ) {

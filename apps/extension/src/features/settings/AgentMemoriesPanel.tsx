@@ -1,4 +1,4 @@
-import { type MemoryEntry, MemoryEntrySchema } from "@web-assist/contracts";
+import { type MemoryEntry, MemoryEntrySchema } from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";

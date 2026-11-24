@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { z } from "zod";
 
 export const MAX_ARCHIVE_CHUNK_BYTES = 512 * 1024;
@@ -70,7 +70,7 @@ const ArchiveHistorySchema = z
   .strict();
 export const ArchiveManifestSchema = z
   .object({
-    app: z.literal("web-assist-archive"),
+    app: z.literal("duoflow-archive"),
     version: z.literal(5),
     id: ArchiveSnapshotIdSchema,
     createdAt: count,

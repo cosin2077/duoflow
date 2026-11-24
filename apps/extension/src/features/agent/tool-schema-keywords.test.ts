@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { sanitizeToolSchema } from "@web-assist/agent-core";
+import { sanitizeToolSchema } from "@duoflow/agent-core";
 import { describe, expect, it } from "vitest";
 
 // Built-in tool schemas must only use keywords accepted by the tool parameter

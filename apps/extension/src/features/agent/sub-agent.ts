@@ -1,4 +1,4 @@
-import { type ModelProvider, runAgent } from "@web-assist/agent-core";
+import { type ModelProvider, runAgent } from "@duoflow/agent-core";
 import {
   type AgentRun,
   type CanonicalMessage,
@@ -10,7 +10,7 @@ import {
   MessageIdSchema,
   type ProviderProfile,
   RunIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type { SubAgentRunRecord } from "../../platform/storage/database";
 import type { SubAgentRunRepository } from "../../platform/storage/repositories";

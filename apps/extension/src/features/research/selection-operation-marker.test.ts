@@ -24,10 +24,10 @@ describe("selection operation marker", () => {
     Object.defineProperty(range, "cloneRange", { configurable: true, value: () => range });
 
     const marker = beginSelectionOperationMarker(range, "translation");
-    const layer = document.querySelector("[data-web-assist-selection-operation-layer]");
+    const layer = document.querySelector("[data-duoflow-selection-operation-layer]");
     expect(layer).toBeInTheDocument();
     expect(layer).toHaveStyle({ pointerEvents: "none" });
-    expect(layer?.querySelector("[data-web-assist-selection-operation='translation']")).toHaveStyle(
+    expect(layer?.querySelector("[data-duoflow-selection-operation='translation']")).toHaveStyle(
       {
         left: "12px",
         top: "20px",
@@ -37,7 +37,7 @@ describe("selection operation marker", () => {
     );
 
     marker?.clear();
-    expect(document.querySelector("[data-web-assist-selection-operation-layer]")).toBeNull();
+    expect(document.querySelector("[data-duoflow-selection-operation-layer]")).toBeNull();
     paragraph.remove();
   });
 
@@ -72,9 +72,9 @@ describe("selection operation marker", () => {
     try {
       first = beginSelectionOperationMarker(makeRange(firstParagraph, 12), "translation");
       second = beginSelectionOperationMarker(makeRange(secondParagraph, 72), "note");
-      const layer = document.querySelector("[data-web-assist-selection-operation-layer]");
+      const layer = document.querySelector("[data-duoflow-selection-operation-layer]");
 
-      expect(document.querySelectorAll("[data-web-assist-selection-operation-layer]")).toHaveLength(
+      expect(document.querySelectorAll("[data-duoflow-selection-operation-layer]")).toHaveLength(
         1,
       );
       expect(layer?.children).toHaveLength(2);
@@ -82,11 +82,11 @@ describe("selection operation marker", () => {
       expect(windowListener.mock.calls.filter(([type]) => type === "resize")).toHaveLength(1);
 
       first?.clear();
-      expect(document.querySelector("[data-web-assist-selection-operation-layer]")).toBe(layer);
+      expect(document.querySelector("[data-duoflow-selection-operation-layer]")).toBe(layer);
       expect(layer?.children).toHaveLength(1);
 
       second?.clear();
-      expect(document.querySelector("[data-web-assist-selection-operation-layer]")).toBeNull();
+      expect(document.querySelector("[data-duoflow-selection-operation-layer]")).toBeNull();
     } finally {
       first?.clear();
       second?.clear();
@@ -127,7 +127,7 @@ describe("selection operation marker", () => {
     });
     const marker = beginSelectionOperationMarker(range, "translation");
     const node = document.querySelector<HTMLElement>(
-      "[data-web-assist-selection-operation='translation']",
+      "[data-duoflow-selection-operation='translation']",
     );
 
     try {

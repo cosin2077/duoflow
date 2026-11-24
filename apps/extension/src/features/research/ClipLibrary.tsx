@@ -1,4 +1,4 @@
-import type { StaticMessageKey } from "@web-assist/i18n";
+import type { StaticMessageKey } from "@duoflow/i18n";
 import {
   ExternalLink,
   Eye,

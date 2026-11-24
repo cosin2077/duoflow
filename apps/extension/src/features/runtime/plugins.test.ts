@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
 
-import { createId, type RuntimeTask } from "@web-assist/contracts";
+import { createId, type RuntimeTask } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RuntimePluginManager } from "./plugins";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler, type RuntimeTaskOutcome } from "./scheduler";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup() {
-  const database = new WebAssistDatabase(`web-assist-plugins-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-plugins-${crypto.randomUUID()}`);
   databases.push(database);
   const alarms = { create: vi.fn(async () => undefined), clear: vi.fn(async () => true) };
   const execute = vi.fn<(task: RuntimeTask, signal: AbortSignal) => Promise<RuntimeTaskOutcome>>(

@@ -11,7 +11,7 @@ import {
 import { buildApp, drainApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 const authorization = { authorization: "Bearer secret" };
 
 // 契约包 RemoteEndpointSchema 要求完整 tab；server 侧 tab 是宽松的。

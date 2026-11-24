@@ -22,7 +22,7 @@ test("pull 查询后立即返回空任务，拒绝旧长轮询参数", async (t)
     documentSequence: 1,
     tab: { tabId: "t" },
   };
-  const response = await fetch(`${address}/web-assist/api/remote-control/pull`, {
+  const response = await fetch(`${address}/duoflow/api/remote-control/pull`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ endpoint }),
@@ -37,13 +37,13 @@ test("pull 查询后立即返回空任务，拒绝旧长轮询参数", async (t)
   });
   const retired = await app.inject({
     method: "POST",
-    url: "/web-assist/api/remote-control/pull",
+    url: "/duoflow/api/remote-control/pull",
     payload: { endpoint, waitMs: 25000 },
   });
   assert.equal(retired.statusCode, 400);
   const metrics = await app.inject({
     method: "GET",
-    url: "/web-assist/api/metrics",
+    url: "/duoflow/api/metrics",
     headers: { authorization: "Bearer metrics-secret" },
   });
   assert.match(metrics.body, /web_assist_remote_pulls_active 0\n/);

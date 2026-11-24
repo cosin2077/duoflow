@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { expect, test } from "./fixtures/extension";
 
 test("opens Options for the original website and saves its model override", async ({

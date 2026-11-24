@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -69,7 +69,7 @@ test("keeps the Agent run across an indexed link click to a replacement document
   test.setTimeout(90_000);
   const check = await reserve(extension);
   if (process.env.WA_REGION_ACCEPTANCE_SESSION)
-    expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+    expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   const destination = `${providerServer.secondaryUrl}/next`;

@@ -1,4 +1,4 @@
-import type { TranslateFn } from "@web-assist/i18n";
+import type { TranslateFn } from "@duoflow/i18n";
 
 /** Display-only cleanup; stored conversation titles remain unchanged. */
 export function displayConversationTitle(title: string, t?: TranslateFn): string {

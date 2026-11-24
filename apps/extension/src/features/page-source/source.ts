@@ -6,8 +6,8 @@ import {
   type PageSourceResource,
   type PageSourceSearchHit,
   type PageSourceSearchQuery,
-} from "@web-assist/contracts";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+} from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { CdpPageController } from "../page-control/cdp/controller";
 import type { DocumentBinding } from "../supervisor/document-registry";
@@ -110,7 +110,7 @@ function executeDomCapture(): string {
 }
 
 export function createChromePageSourceWorkspace(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   artifacts: ArtifactService,
   cdp: CdpPageController,
   authorizeJavaScript: () => Promise<void>,

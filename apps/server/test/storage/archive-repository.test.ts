@@ -53,7 +53,7 @@ function manifest(id: string, data: string, createdAt = 1): ArchiveManifest {
     conversations: [{ id: "c1", title: "Archived conversation", createdAt, updatedAt: createdAt }],
   };
   return {
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id,
     createdAt,

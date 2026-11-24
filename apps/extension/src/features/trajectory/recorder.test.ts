@@ -6,16 +6,16 @@ import {
   createId,
   RunEventSchema,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { TaskOutcomeSchema, taskOutcomeKey } from "../agent/task-outcome";
 import { TrajectoryRecorder } from "./recorder";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`trajectory-test-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`trajectory-test-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

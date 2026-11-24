@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
+import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicProvider } from "./anthropic";

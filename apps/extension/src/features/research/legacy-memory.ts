@@ -4,7 +4,7 @@ import {
   type MemoryEntry,
   MemoryEntrySchema,
   MemoryIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 async function memoryId(scope: "global" | "site", site: string | undefined, content: string) {
   const hash = await canonicalSha256Digest({ scope, site: site ?? "", content });

@@ -1,4 +1,4 @@
-import { createId, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { createId, type SettingsSnapshot, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { DocumentRegistry } from "../supervisor/document-registry";

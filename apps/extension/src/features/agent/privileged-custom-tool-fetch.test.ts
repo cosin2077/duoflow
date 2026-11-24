@@ -1,4 +1,4 @@
-import { createId, RunIdSchema } from "@web-assist/contracts";
+import { createId, RunIdSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -24,7 +24,7 @@ const sender = {
 
 function request(token: string, url: string) {
   return {
-    type: "web-assist.custom-tool.fetch" as const,
+    type: "duoflow.custom-tool.fetch" as const,
     token,
     request: {
       url,
@@ -38,7 +38,7 @@ function request(token: string, url: string) {
 
 function result(token: string, observation: string) {
   return {
-    type: "web-assist.custom-tool.result" as const,
+    type: "duoflow.custom-tool.result" as const,
     token,
     result: { ok: true as const, observation },
   };

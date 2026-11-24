@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import { createId, ToolCallSchema, toolDefinitionDigest } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { createId, ToolCallSchema, toolDefinitionDigest } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
@@ -340,7 +340,7 @@ describe("native browser tools", () => {
     );
 
     expect(native.notifications.create).toHaveBeenCalledWith(
-      `web-assist.tool:${planned.runId}:${planned.id}`,
+      `duoflow.tool:${planned.runId}:${planned.id}`,
       {
         type: "basic",
         iconUrl: "chrome-extension://test/icons/icon-128.png",
@@ -351,7 +351,7 @@ describe("native browser tools", () => {
     );
     expect(result).toEqual({
       ok: true,
-      notificationId: `web-assist.tool:${planned.runId}:${planned.id}`,
+      notificationId: `duoflow.tool:${planned.runId}:${planned.id}`,
       status: "submitted",
       deliveryConfirmed: false,
       warning: "通知已提交，但系统未提供实际显示回执",

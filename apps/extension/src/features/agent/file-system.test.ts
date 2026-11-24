@@ -1,21 +1,21 @@
 import "fake-indexeddb/auto";
-import { estimateTextTokens } from "@web-assist/agent-core";
-import { createId } from "@web-assist/contracts";
+import { estimateTextTokens } from "@duoflow/agent-core";
+import { createId } from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
+import { type FileSystemVersionRecord, DuoFlowDatabase } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
 import { FileSystemService } from "./file-system";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 function create() {
-  const database = new WebAssistDatabase(`file-system-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`file-system-${crypto.randomUUID()}`);
   databases.push(database);
   return new FileSystemService(database, {
     makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
@@ -45,7 +45,7 @@ function storedVersion(
 
 describe("FileSystemService", () => {
   it("never rotates cached lease authority inside a transaction that can roll back", async () => {
-    const database = new WebAssistDatabase(`file-lease-rollback-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-lease-rollback-${crypto.randomUUID()}`);
     databases.push(database);
     let now = 0;
     const repository = new ConversationLeaseRepository(database, () => now);
@@ -89,7 +89,7 @@ describe("FileSystemService", () => {
     }
   });
   it("rolls back file bytes and receipt if the lease becomes invalid while staging", async () => {
-    const database = new WebAssistDatabase(`file-lease-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-lease-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     let valid = true;
@@ -113,7 +113,7 @@ describe("FileSystemService", () => {
     expect(await database.fileSystemOperations.count()).toBe(0);
   });
   it("checks the durable lease in the same transaction as the file commit", async () => {
-    const database = new WebAssistDatabase(`file-durable-lease-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-durable-lease-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database),
       repository = new ConversationLeaseRepository(database);
@@ -156,7 +156,7 @@ describe("FileSystemService", () => {
     expect(await database.fileSystemEntries.count()).toBe(1);
   });
   it("commits file bytes and its operation receipt atomically", async () => {
-    const database = new WebAssistDatabase(`file-atomic-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-atomic-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const context = { workspaceId: "atomic-workspace", operationId: "atomic-op" };
@@ -179,7 +179,7 @@ describe("FileSystemService", () => {
   });
 
   it("rejects a concurrent stale revision at commit instead of overwriting the winning write", async () => {
-    const database = new WebAssistDatabase(`file-cas-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-cas-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const context = { workspaceId: "cas-workspace" };
@@ -209,7 +209,7 @@ describe("FileSystemService", () => {
   });
 
   it("reconciles only the exact recorded task and call without replaying a write", async () => {
-    const database = new WebAssistDatabase(`file-reconcile-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-reconcile-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const input = { action: "write" as const, path: "result.txt", content: "evidence" };
@@ -233,7 +233,7 @@ describe("FileSystemService", () => {
   });
 
   it("rolls back the entire commit when cancellation happens after bytes were staged", async () => {
-    const database = new WebAssistDatabase(`file-cancel-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const controller = new AbortController();
@@ -258,7 +258,7 @@ describe("FileSystemService", () => {
   });
 
   it("returns hashed complete raw bytes and rejects corrupted file chunks", async () => {
-    const database = new WebAssistDatabase(`file-original-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-original-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const context = { workspaceId: "origin:https://files.test:conversation:conv-test" };
@@ -308,8 +308,8 @@ describe("FileSystemService", () => {
   });
 
   it("按站点导出并恢复 v5 FileSystem catalog 与二进制正文", async () => {
-    const sourceDatabase = new WebAssistDatabase(`file-system-source-${crypto.randomUUID()}`);
-    const targetDatabase = new WebAssistDatabase(`file-system-target-${crypto.randomUUID()}`);
+    const sourceDatabase = new DuoFlowDatabase(`file-system-source-${crypto.randomUUID()}`);
+    const targetDatabase = new DuoFlowDatabase(`file-system-target-${crypto.randomUUID()}`);
     databases.push(sourceDatabase, targetDatabase);
     const source = new FileSystemService(sourceDatabase, {
       makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
@@ -355,7 +355,7 @@ describe("FileSystemService", () => {
   });
 
   it("分支复制会校验 chunk 和完整文件哈希，并在失败时保持目标工作区为空", async () => {
-    const database = new WebAssistDatabase(`file-system-fork-hash-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-fork-hash-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database, {
       makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
@@ -392,7 +392,7 @@ describe("FileSystemService", () => {
   });
 
   it("分支复制在 chunk hash 有效但完整内容 hash 无效时仍拒绝损坏版本", async () => {
-    const database = new WebAssistDatabase(`file-system-fork-content-hash-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-fork-content-hash-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database, {
       makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
@@ -419,7 +419,7 @@ describe("FileSystemService", () => {
   });
 
   it("在写入事务内限制工作区和来源总配额", async () => {
-    const database = new WebAssistDatabase(`file-system-quota-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-quota-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const mib = 1024 * 1024;
@@ -446,7 +446,7 @@ describe("FileSystemService", () => {
   });
 
   it("remove 保留文件版本因此不回收配额，clearWorkspace 才释放", async () => {
-    const database = new WebAssistDatabase(`file-system-remove-quota-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-remove-quota-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const mib = 1024 * 1024;
@@ -511,8 +511,8 @@ describe("FileSystemService", () => {
   });
 
   it("拒绝超过工作区或来源配额的 FileSystem Archive 恢复", async () => {
-    const sourceDatabase = new WebAssistDatabase(`file-system-quota-source-${crypto.randomUUID()}`);
-    const targetDatabase = new WebAssistDatabase(`file-system-quota-target-${crypto.randomUUID()}`);
+    const sourceDatabase = new DuoFlowDatabase(`file-system-quota-source-${crypto.randomUUID()}`);
+    const targetDatabase = new DuoFlowDatabase(`file-system-quota-target-${crypto.randomUUID()}`);
     databases.push(sourceDatabase, targetDatabase);
     const source = new FileSystemService(sourceDatabase);
     const target = new FileSystemService(targetDatabase);
@@ -560,7 +560,7 @@ describe("FileSystemService", () => {
       code: "storage_quota_exceeded",
     });
 
-    const nearQuotaTarget = new WebAssistDatabase(
+    const nearQuotaTarget = new DuoFlowDatabase(
       `file-system-quota-existing-${crypto.randomUUID()}`,
     );
     databases.push(nearQuotaTarget);
@@ -1021,7 +1021,7 @@ describe("FileSystemService", () => {
   });
 
   it("仍能回放升级前保存的二进制 operation fingerprint", async () => {
-    const database = new WebAssistDatabase(`file-system-legacy-operation-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`file-system-legacy-operation-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
     const workspaceId = "workspace-legacy-stream";

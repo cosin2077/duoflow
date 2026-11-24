@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@web-assist/contracts";
+import type { ToolDefinition } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 const definition: ToolDefinition = {
@@ -28,7 +28,7 @@ const definition: ToolDefinition = {
 };
 
 async function digest(value: ToolDefinition): Promise<string> {
-  const module = await import("@web-assist/contracts");
+  const module = await import("@duoflow/contracts");
   return module.toolDefinitionDigest(value);
 }
 

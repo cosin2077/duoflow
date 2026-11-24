@@ -1,4 +1,4 @@
-import type { AgentRun, RuntimeTask } from "@web-assist/contracts";
+import type { AgentRun, RuntimeTask } from "@duoflow/contracts";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { RuntimeTaskSource } from "../runtime/RuntimeTasksView";

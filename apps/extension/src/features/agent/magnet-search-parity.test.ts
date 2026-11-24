@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
-import { createId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, ToolCallSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import { ToolRegistry } from "../tools/registry";
@@ -136,7 +136,7 @@ describe.skipIf(!source)("complete fixed 0.83.0 magnet-search region", () => {
     expect(oracle.parseSizeMB("1 GiB")).toBe(1024);
     expect(Number.isNaN(oracle.parseSizeMB("unknown"))).toBe(true);
     expect([...oracle.waLog("blue", "fixture", 1)]).toEqual([
-      "%c[web-assist] fixture",
+      "%c[duoflow] fixture",
       "color:blue;font-weight:bold",
       1,
     ]);

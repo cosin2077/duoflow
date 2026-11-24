@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@web-assist/contracts";
+import type { ToolDefinition } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { CORE_DIRECT_TOOL_NAMES, partitionDirectAndDeferredTools } from "./tools";
 

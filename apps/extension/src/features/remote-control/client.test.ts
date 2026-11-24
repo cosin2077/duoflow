@@ -3,7 +3,7 @@ import {
   type RemotePublicTask,
   type RemoteTask,
   RemoteTaskSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {

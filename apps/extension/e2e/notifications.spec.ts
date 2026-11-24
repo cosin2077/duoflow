@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("surfaces active, recovered, and failed runs through the action badge and Chrome notifications", async ({
@@ -74,7 +74,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
       .poll(async () => {
         const notifications = await worker.evaluate(() => chrome.notifications.getAll());
         return Object.keys(notifications).some((id) =>
-          id.startsWith(`web-assist.run:${runId}:running:`),
+          id.startsWith(`duoflow.run:${runId}:running:`),
         );
       })
       .toBe(true);
@@ -106,7 +106,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
       .poll(async () => {
         const notifications = await worker.evaluate(() => chrome.notifications.getAll());
         return Object.keys(notifications).some((id) =>
-          id.startsWith(`web-assist.run:${runId}:failed:`),
+          id.startsWith(`duoflow.run:${runId}:failed:`),
         );
       })
       .toBe(true);

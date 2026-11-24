@@ -1,4 +1,4 @@
-import type { RunId } from "@web-assist/contracts";
+import type { RunId } from "@duoflow/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chromeFileWorkspaceSource } from "./file-workspace-source";
 

@@ -3,7 +3,7 @@ import {
   type ProviderSettings,
   ProviderSettingsSchema,
   ProviderSiteOverrideSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export function withoutProviderSecrets(settings: ProviderSettings): ProviderSettings {
   const siteOverrides = Object.fromEntries(

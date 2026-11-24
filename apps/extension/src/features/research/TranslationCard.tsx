@@ -1,4 +1,4 @@
-import type { ReadingAidResult } from "@web-assist/contracts";
+import type { ReadingAidResult } from "@duoflow/contracts";
 import { ArrowUpRight, Check, Copy, RotateCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

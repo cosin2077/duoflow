@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Locale } from "./html.ts";
 import { arrow, escapeHtml, footer, header, pathFor, SITE_CONTACT } from "./html.ts";
 import { versionSentence } from "./versions.ts";
@@ -31,7 +31,7 @@ export function install(locale: Locale, release: ExtensionRelease | null): strin
         ["optional", "按需扩展能力"],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");
-  const command = "pnpm install --frozen-lockfile\npnpm --filter @web-assist/extension build";
+  const command = "pnpm install --frozen-lockfile\npnpm --filter @duoflow/extension build";
   return `${header(locale, "install")}<main id="main" class="container">
     <div class="page-head"><span class="eyebrow">${en ? "YOUR FIRST STEPS" : "从这里，开始你的第一步"}</span><h1>${en ? "Make yourself at home." : "准备好，就可以开始。"}</h1><p>${en ? "Warnings about not being in the extension store are normal.<br>To update, extract the new ZIP again.<br>Do not delete the extension folder." : "未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。"}</p><p class="page-meta">${en ? "Development release · Chrome 138+ · Not listed in extension stores" : "开发版 · Chrome 138+ · 尚未上架扩展商店"}</p></div>
     <details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details>

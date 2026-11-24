@@ -2,9 +2,9 @@ import {
   domainError,
   type PageSourceOverlay,
   PageSourceOverlaySchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { classifyChromeTarget } from "../browser-control/controller";
 
 export interface PageSourceOverlayGateway {
@@ -50,7 +50,7 @@ export class PageSourceOverlayService {
   private readonly replayQueues = new Map<number, Promise<void>>();
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly gateway: PageSourceOverlayGateway,
     private readonly authorizeJavaScript: () => Promise<void>,
   ) {}

@@ -1,16 +1,16 @@
 import "fake-indexeddb/auto";
 
-import { type AgentRun, AgentRunSchema, createId, type RunEvent } from "@web-assist/contracts";
+import { type AgentRun, AgentRunSchema, createId, type RunEvent } from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RunService } from "./run-service";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`run-publication-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`run-publication-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

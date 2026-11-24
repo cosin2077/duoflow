@@ -37,7 +37,7 @@ describe("readingAidContextFromRange", () => {
   });
 
   it("does not inspect extension-owned page UI", () => {
-    document.body.innerHTML = "<div data-web-assist-root><p>selected</p></div>";
+    document.body.innerHTML = "<div data-duoflow-root><p>selected</p></div>";
     const text = document.querySelector("p")?.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture text missing");
     const range = document.createRange();

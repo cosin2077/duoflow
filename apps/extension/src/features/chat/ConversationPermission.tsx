@@ -1,5 +1,5 @@
-import type { RunMode } from "@web-assist/contracts";
-import type { StaticMessageKey } from "@web-assist/i18n";
+import type { RunMode } from "@duoflow/contracts";
+import type { StaticMessageKey } from "@duoflow/i18n";
 import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

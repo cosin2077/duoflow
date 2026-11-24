@@ -1,4 +1,4 @@
-import { domainError, type PageSourceKind, type PageSourceResource } from "@web-assist/contracts";
+import { domainError, type PageSourceKind, type PageSourceResource } from "@duoflow/contracts";
 import { z } from "zod";
 
 import { classifyChromeTarget } from "../browser-control/controller";

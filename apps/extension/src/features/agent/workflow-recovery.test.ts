@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import type { ModelProvider } from "@web-assist/agent-core";
+import type { ModelProvider } from "@duoflow/agent-core";
 import {
   AgentRunSchema,
   type ConversationId,
@@ -12,13 +12,13 @@ import {
   type SessionId,
   type ToolCallId,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import { AgentWorkflow } from "./workflow";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((db) => db.delete()));
@@ -33,7 +33,7 @@ function createNoopProvider(profile: ProviderProfile): ModelProvider {
   };
 }
 
-function createWorkflow(database: WebAssistDatabase, supervisor: AgentSupervisor) {
+function createWorkflow(database: DuoFlowDatabase, supervisor: AgentSupervisor) {
   return new AgentWorkflow({
     database,
     supervisor,
@@ -55,7 +55,7 @@ function createWorkflow(database: WebAssistDatabase, supervisor: AgentSupervisor
 
 describe("MV3 Service Worker restart recovery & canonical currentRunId", () => {
   it("preserves paused approval across SW restart, resolves stale runId in O(1), and stops canonical run via stale runId", async () => {
-    const database = new WebAssistDatabase(`web-assist-sw-recovery-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`web-assist-sw-recovery-${crypto.randomUUID()}`);
     databases.push(database);
 
     const convId = createId("conversation") as ConversationId;

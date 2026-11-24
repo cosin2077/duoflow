@@ -1,4 +1,4 @@
-import type { AgentRun } from "@web-assist/contracts";
+import type { AgentRun } from "@duoflow/contracts";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 

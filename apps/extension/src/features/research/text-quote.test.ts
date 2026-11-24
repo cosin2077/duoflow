@@ -1,4 +1,4 @@
-import { createId, PageAnnotationRecordSchema } from "@web-assist/contracts";
+import { createId, PageAnnotationRecordSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

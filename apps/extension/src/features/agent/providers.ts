@@ -6,7 +6,7 @@ import {
   type ModelProvider,
   OpenAiCompatibleProvider,
   stringifyUntrustedEnvelope,
-} from "@web-assist/agent-core";
+} from "@duoflow/agent-core";
 import {
   type CanonicalMessage,
   domainError,
@@ -14,7 +14,7 @@ import {
   ProviderProfileSchema,
   type ProviderSettings,
   ProviderSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export function requireActiveProviderProfile(input: ProviderSettings): ProviderProfile {
   const settings = ProviderSettingsSchema.parse(input);

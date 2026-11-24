@@ -67,8 +67,8 @@ describe("Drive Agent Home adapter", () => {
     const client = {
       async listPrefix() {
         return [
-          { id: "one", name: "web-assist-agent-notes.json", modifiedTime: "1970-01-01" },
-          { id: "two", name: "web-assist-agent-notes.json", modifiedTime: "1970-01-01" },
+          { id: "one", name: "duoflow-agent-notes.json", modifiedTime: "1970-01-01" },
+          { id: "two", name: "duoflow-agent-notes.json", modifiedTime: "1970-01-01" },
         ];
       },
       async downloadNamed() {
@@ -121,7 +121,7 @@ describe("Drive Agent Home adapter", () => {
     await expect(
       adapter.put({ path: "notes.txt", content: "after", contentType: "text/plain" }),
     ).rejects.toThrow("sidecar failed");
-    expect(new TextDecoder().decode(files.get("web-assist-agent-notes.txt"))).toBe("before");
+    expect(new TextDecoder().decode(files.get("duoflow-agent-notes.txt"))).toBe("before");
   });
 
   it("does not treat an untyped Drive read failure as a missing file", async () => {
@@ -143,7 +143,7 @@ describe("Drive Agent Home adapter", () => {
   });
 
   it("propagates provider failures while downloading an existing sidecar", async () => {
-    const bodyName = "web-assist-agent-notes.txt";
+    const bodyName = "duoflow-agent-notes.txt";
     const sidecarName = `${bodyName}.wa-meta.json`;
     const client = {
       async listPrefix() {
@@ -172,7 +172,7 @@ describe("Drive Agent Home adapter", () => {
   });
 
   it("restores the content when sidecar deletion fails", async () => {
-    const bodyName = "web-assist-agent-notes.txt";
+    const bodyName = "duoflow-agent-notes.txt";
     const sidecarName = `${bodyName}.wa-meta.json`;
     const files = new Map<string, Uint8Array>([
       [bodyName, new TextEncoder().encode("before")],

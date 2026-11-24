@@ -1,4 +1,4 @@
-import type { RunId } from "@web-assist/contracts";
+import type { RunId } from "@duoflow/contracts";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { isInternalWorkspacePath } from "./file-visibility";
 

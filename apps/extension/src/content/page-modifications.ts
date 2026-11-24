@@ -1,4 +1,4 @@
-import type { ConversationId, RunId } from "@web-assist/contracts";
+import type { ConversationId, RunId } from "@duoflow/contracts";
 import { PageControlError, type UiAction, type UiNodeSpec } from "../features/page-control/types";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { inputElement } from "./dom-actions";
@@ -445,7 +445,7 @@ export class PageModificationRegistry {
       const question = String(this.resolveValue(action.question, idMap) ?? "").trim();
       if (!question) throw new PageControlError("NOT_FOUND", "Agent question is empty");
       publishShellCommand({
-        type: "web-assist.shell.ask-ui",
+        type: "duoflow.shell.ask-ui",
         question,
         ...(ownerConversationId === undefined ? {} : { conversationId: ownerConversationId }),
         ...(ownerRunId === undefined ? {} : { ownerRunId }),
@@ -510,7 +510,7 @@ export class PageModificationRegistry {
   }
 
   private notify(message: string, kind: "info" | "success" | "error"): void {
-    publishShellCommand({ type: "web-assist.shell.notify", message, kind });
+    publishShellCommand({ type: "duoflow.shell.notify", message, kind });
   }
 
   private async runButtonAction(

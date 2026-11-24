@@ -4,7 +4,7 @@ import {
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcClientError } from "../../platform/messaging/client";

@@ -8,12 +8,12 @@ import {
   type RunId,
   RuntimeEventEnvelopeSchema,
   type SessionId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase, withTransientDatabase } from "./database";
+import { DuoFlowDatabase, withTransientDatabase } from "./database";
 import { pruneDatabaseEventLogs } from "./retention";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((db) => db.delete()));
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 describe("database retention & transient connections", () => {
   it("caps runtimeEvents to the newest rows and deletes orphaned runEvents only", async () => {
-    const db = new WebAssistDatabase(`web-assist-retention-${crypto.randomUUID()}`);
+    const db = new DuoFlowDatabase(`web-assist-retention-${crypto.randomUUID()}`);
     databases.push(db);
 
     const convId = createId("conversation") as ConversationId;
@@ -95,13 +95,13 @@ describe("database retention & transient connections", () => {
 
   it("closes transient connections in finally", async () => {
     const name = `web-assist-transient-${crypto.randomUUID()}`;
-    let openedRef: WebAssistDatabase | undefined;
+    let openedRef: DuoFlowDatabase | undefined;
     const count = await withTransientDatabase(async (db) => {
       openedRef = db;
       return db.runs.count();
     }, name);
     expect(count).toBe(0);
     expect(openedRef?.isOpen()).toBe(false);
-    await new WebAssistDatabase(name).delete();
+    await new DuoFlowDatabase(name).delete();
   });
 });

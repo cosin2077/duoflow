@@ -5,7 +5,7 @@ import {
   domainError,
   NativeBackupLoadParamsSchema,
   NativeBackupSaveParamsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import { decodeBase64Strict } from "./base64.js";
 

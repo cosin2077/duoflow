@@ -1,7 +1,7 @@
-import { PRODUCT_NAME, PRODUCT_NAME_SHORT } from "@web-assist/brand";
+import { PRODUCT_NAME, PRODUCT_NAME_SHORT } from "@duoflow/brand";
 import { defineConfig } from "wxt";
 import { writeBuildInfo } from "./scripts/build-info.mjs";
-import { WEB_ASSIST_VERSION } from "./src/version";
+import { DUOFLOW_VERSION } from "./src/version";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
@@ -22,7 +22,7 @@ export default defineConfig({
     name: PRODUCT_NAME,
     short_name: PRODUCT_NAME_SHORT,
     description: "__MSG_extDescription__",
-    version: WEB_ASSIST_VERSION,
+    version: DUOFLOW_VERSION,
     minimum_chrome_version: "138",
     // Every entry below is required at install time. Chrome refuses to grant
     // cookies/debugger/webRequest through permissions.request() from a service

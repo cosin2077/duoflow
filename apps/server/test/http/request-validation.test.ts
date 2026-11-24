@@ -6,7 +6,7 @@ import test from "node:test";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 
 test("错误类型、null 与数组请求体统一返回 INVALID_REQUEST", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-request-validation-"));

@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -110,7 +110,7 @@ test("creates, reads and calls a saved function in one run with version-bound ap
       result: {
         jobId: "job-1",
         status: "done",
-        kind: "web-assist-callable-script",
+        kind: "duoflow-callable-script",
         aborted: false,
       },
     });
@@ -223,13 +223,13 @@ test("keeps nested tools independently approved and bound to the calling convers
     const owner = runs.at(-1);
     if (!owner) throw new Error("missing parent run");
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
-    const nestedApproval = extension.page.locator("[data-web-assist-hook-approval]");
+    const nestedApproval = extension.page.locator("[data-duoflow-hook-approval]");
     await expect(nestedApproval).toHaveAttribute("data-state", "pending");
     await expect(extension.page.locator("body")).not.toHaveAttribute("data-nested-callable", /.+/u);
     await expect
       .poll(() =>
         extension.page.evaluate(() =>
-          document.activeElement?.matches("[data-web-assist-hook-approval]"),
+          document.activeElement?.matches("[data-duoflow-hook-approval]"),
         ),
       )
       .toBe(true);

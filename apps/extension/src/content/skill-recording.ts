@@ -67,7 +67,7 @@ interface RecordingResult {
   error?: string | undefined;
 }
 
-export const SKILL_RECORDING_STORAGE_KEY = "web-assist.skill-recording.v1";
+export const SKILL_RECORDING_STORAGE_KEY = "duoflow.skill-recording.v1";
 const MAX_STEPS = 80;
 const MAX_STORAGE_BYTES = 64 * 1024;
 
@@ -350,7 +350,7 @@ export function createSkillRecordingController(options: {
 
   const meaningfulTarget = (value: EventTarget | null): Element | null => {
     if (!(value instanceof Element)) return null;
-    if (value.closest('[data-web-assist-root], [data-wa-owned="web-assist"]')) return null;
+    if (value.closest('[data-duoflow-root], [data-wa-owned="duoflow"]')) return null;
     return (
       value.closest(
         'a,button,input,textarea,select,[role="button"],[role="link"],[contenteditable]:not([contenteditable="false"])',

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, render } from "@testing-library/react";
-import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
+import { CanonicalMessageSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageList } from "./MessageList";
 

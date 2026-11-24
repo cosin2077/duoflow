@@ -1,5 +1,5 @@
 {
-  "name": "@web-assist/companion",
+  "name": "@duoflow/companion",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@web-assist/contracts": "workspace:*",
+    "@duoflow/contracts": "workspace:*",
     "zod": "4.6.6"
   },
   "devDependencies": {

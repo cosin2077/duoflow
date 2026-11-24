@@ -5,14 +5,14 @@ import {
   ConversationSchema,
   createId,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolRegistry } from "../tools/registry";
 import { registerAgentStatusTools } from "./agent-status-tools";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -20,7 +20,7 @@ afterEach(async () => {
 
 describe("update_agent_status tool", () => {
   it("registers the local status notebook tool and updates the Run conversation", async () => {
-    const database = new WebAssistDatabase(`agent-status-tool-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-status-tool-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const run = AgentRunSchema.parse({
@@ -79,7 +79,7 @@ describe("update_agent_status tool", () => {
   });
 
   it("does not use a conversation id supplied in tool arguments", async () => {
-    const database = new WebAssistDatabase(`agent-status-tool-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`agent-status-tool-${crypto.randomUUID()}`);
     databases.push(database);
     const runConversationId = createId("conversation");
     const suppliedConversationId = createId("conversation");

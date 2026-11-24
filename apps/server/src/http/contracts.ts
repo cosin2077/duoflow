@@ -129,17 +129,17 @@ export const RemoteEventBodySchema = z.looseObject({
 
 export const LiveResponseSchema = z.object({
   ok: z.literal(true),
-  name: z.literal("web-assist-server"),
+  name: z.literal("duoflow-server"),
   status: z.literal("live"),
 });
 export const ReadyResponseSchema = z.object({
   ok: z.literal(true),
-  name: z.literal("web-assist-server"),
+  name: z.literal("duoflow-server"),
   status: z.literal("ready"),
 });
 export const HealthResponseSchema = z.object({
   ok: z.literal(true),
-  name: z.literal("web-assist-server"),
+  name: z.literal("duoflow-server"),
   version: z.string(),
   serverVersion: z.string(),
   basePath: z.string(),

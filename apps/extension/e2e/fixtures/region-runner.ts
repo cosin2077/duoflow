@@ -11,7 +11,7 @@ const guardScript = process.env.WA_SESSION_GUARD_SCRIPT ?? process.env.WA_E2E_SE
 const resource = "wa-region-acceptance-isolated-runner";
 
 export function regionAcceptanceBackend(): string {
-  const extensionPath = process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? ".output/chrome-mv3";
+  const extensionPath = process.env.DUOFLOW_E2E_EXTENSION_PATH ?? ".output/chrome-mv3";
   if (extensionPath.endsWith("chrome-mv3-dev")) return "playwright-live-wxt-dev";
   if (extensionPath.endsWith("chrome-mv3")) return "playwright-live-wxt-production";
   throw new Error("Acceptance browser must load a generated MV3 output directory");
@@ -20,7 +20,7 @@ export function regionAcceptanceBackend(): string {
 export async function reserveRegionAcceptanceRunner(extension: ExtensionHarness, backend: string) {
   const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
   if (!session || !guardScript) return async () => undefined;
-  if (!/chrome-mv3(?:-dev)?$/u.test(process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? "")) {
+  if (!/chrome-mv3(?:-dev)?$/u.test(process.env.DUOFLOW_E2E_EXTENSION_PATH ?? "")) {
     throw new Error("Acceptance browser must load an explicit generated MV3 output directory");
   }
 

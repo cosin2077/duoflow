@@ -1,18 +1,18 @@
-export const PAGE_TOOL_CHANNEL = "web-assist-page-tools.v1";
-export const PAGE_TOOL_REGISTRATION_COMPLETED_EVENT = "web-assist-page-tools-registered";
+export const PAGE_TOOL_CHANNEL = "duoflow-page-tools.v1";
+export const PAGE_TOOL_REGISTRATION_COMPLETED_EVENT = "duoflow-page-tools-registered";
 
 import {
   PageToolCapabilityManifestSchema,
   type RuntimePluginRegistrationInput,
   RuntimePluginRegistrationSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   normalizeSiteToolRegistration,
   type SiteToolRegistrationInput,
   siteToolManifestText,
   stableSiteToolHash,
 } from "../features/runtime/site-tool-registration";
-import { WEB_ASSIST_VERSION } from "../version";
+import { DUOFLOW_VERSION } from "../version";
 
 export interface PageToolRegistration {
   name: string;
@@ -42,24 +42,24 @@ export interface RegisterPageToolsInput {
  * The extension keeps its stricter manifest based API (`webAssistAgent`) and
  * adapts this shape to the same permissioned page-tool registry.
  */
-export interface WebAssistBridgeRegistration {
+export interface DuoFlowBridgeRegistration {
   name: string;
   description: string;
   parameters?: Record<string, unknown>;
-  implementation: WebAssistBridgeToolImplementation | string;
+  implementation: DuoFlowBridgeToolImplementation | string;
   runtime?: "page" | "privileged";
   connectOrigins?: string[];
   manifest?: PageToolRegistration["manifest"];
 }
 
-export type WebAssistBridgeToolImplementation = (
+export type DuoFlowBridgeToolImplementation = (
   args: Record<string, unknown>,
   registrationContext: Record<string, unknown>,
   invocationContext: Record<string, unknown>,
 ) => unknown | Promise<unknown>;
 
-export interface WebAssistBridgeRegistrationInput {
-  tools: WebAssistBridgeRegistration[];
+export interface DuoFlowBridgeRegistrationInput {
+  tools: DuoFlowBridgeRegistration[];
   context?: Record<string, unknown>;
   replace?: boolean;
   /** Kept for upstream source compatibility; page registrations are document scoped. */
@@ -75,7 +75,7 @@ export interface PageToolRegistrationResult {
   capabilityHash?: string;
 }
 
-export interface WebAssistAgentPageApi {
+export interface DuoFlowAgentPageApi {
   readonly version: 1;
   registerTools(input: RegisterPageToolsInput): PageToolRegistrationResult;
   unregisterTools(names?: string[]): string[];
@@ -84,9 +84,9 @@ export interface WebAssistAgentPageApi {
   unregisterRuntimePlugin(id: string): Promise<unknown>;
 }
 
-export interface WebAssistBridgePageApi {
+export interface DuoFlowBridgePageApi {
   readonly version: string;
-  registerTools(input: WebAssistBridgeRegistrationInput): PageToolRegistrationResult;
+  registerTools(input: DuoFlowBridgeRegistrationInput): PageToolRegistrationResult;
 }
 
 interface InstalledPageTool {
@@ -97,8 +97,8 @@ interface InstalledPageTool {
 }
 
 interface PageApiWindow extends Window {
-  webAssistAgent?: WebAssistAgentPageApi;
-  webAssistBridge?: WebAssistBridgePageApi;
+  webAssistAgent?: DuoFlowAgentPageApi;
+  webAssistBridge?: DuoFlowBridgePageApi;
 }
 
 type PendingPluginRequest = {
@@ -377,7 +377,7 @@ function clonePageJson<T>(
 }
 
 export function installPageToolApi(target: PageApiWindow = window): {
-  api: WebAssistAgentPageApi;
+  api: DuoFlowAgentPageApi;
   activate(): void;
   dispose(): void;
 } {
@@ -486,7 +486,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
       capabilityHash,
     };
   };
-  const api: WebAssistAgentPageApi = Object.freeze<WebAssistAgentPageApi>({
+  const api: DuoFlowAgentPageApi = Object.freeze<DuoFlowAgentPageApi>({
     version: 1 as const,
     registerTools(input: RegisterPageToolsInput) {
       if (!active) return { ok: false, registered: [], errors: ["页面工具桥接未启用"] };
@@ -612,9 +612,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
   // `webAssistAgent` contract while accepting the upstream registration shape
   // and compiling string implementations in the page world.
   {
-    const bridge: WebAssistBridgePageApi = Object.freeze({
-      version: WEB_ASSIST_VERSION,
-      registerTools(input: WebAssistBridgeRegistrationInput) {
+    const bridge: DuoFlowBridgePageApi = Object.freeze({
+      version: DUOFLOW_VERSION,
+      registerTools(input: DuoFlowBridgeRegistrationInput) {
         if (!active) {
           return { ok: false, registered: [], errors: ["页面工具桥接未启用"] };
         }

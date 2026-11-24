@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
@@ -34,7 +34,7 @@ async function readForkStorage(extension: import("./fixtures/extension").Extensi
   try {
     return await options.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-        const request = indexedDB.open("web-assist");
+        const request = indexedDB.open("duoflow");
         request.onsuccess = () => resolveDatabase(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -291,7 +291,7 @@ test("sends bounded, accessible, redacted DOM snapshot state to the Provider", a
 }) => {
   const check = await reserve(extension);
   if (process.env.WA_REGION_ACCEPTANCE_SESSION)
-    expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+    expect(process.env.DUOFLOW_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await check();
   await extension.page.evaluate(() => {
@@ -348,9 +348,9 @@ test("continues streaming into the same Agent after its shadow host is reattache
   await send(extension.page, "STREAM_REATTACH");
   await expect(extension.page.getByText("第一段")).toBeVisible();
 
-  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+  await extension.page.locator("[data-duoflow-root]").evaluate((host) => host.remove());
 
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await expect(extension.page.getByText("第一段第二段")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
@@ -364,9 +364,9 @@ test("renders one tool result after reattaching the Agent during tool execution"
   await send(extension.page, "TOOL_REATTACH");
   await expect(extension.page.getByRole("status", { name: "Agent 活动" })).toContainText("wait");
 
-  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+  await extension.page.locator("[data-duoflow-root]").evaluate((host) => host.remove());
 
-  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.locator("[data-duoflow-root]")).toHaveCount(1);
   await expect(extension.page.getByText("工具重挂完成")).toBeVisible();
   await expect(extension.page.locator(".wa-execution-trace-step")).toHaveCount(1);
   await expect(extension.page.locator('[aria-label="展开工具 wait 详情"]')).toHaveCount(1);

@@ -11,7 +11,7 @@ describe("CompanionHostField", () => {
     const onSave = vi.fn();
     const user = userEvent.setup();
     render(
-      <CompanionHostField settings={{ hostName: "com.web_assist.companion" }} onSave={onSave} />,
+      <CompanionHostField settings={{ hostName: "com.duoflow.companion" }} onSave={onSave} />,
     );
     const input = screen.getByLabelText("Native Messaging Host");
     await user.clear(input);

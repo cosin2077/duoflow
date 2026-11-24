@@ -1,4 +1,4 @@
-import { canonicalSha256Digest, type ServerSettings } from "@web-assist/contracts";
+import { canonicalSha256Digest, type ServerSettings } from "@duoflow/contracts";
 import { z } from "zod";
 
 import {
@@ -80,14 +80,14 @@ function rawToolName(value: unknown): string | undefined {
 }
 
 function hasUnsupportedMetadata(value: unknown): boolean {
-  const metadata = objectValue(objectValue(value)?.xWebAssist);
+  const metadata = objectValue(objectValue(value)?.xDuoFlow);
   if (metadata === undefined) return false;
   return !ServerToolRuntimeMetadataSchema.safeParse(metadata).success;
 }
 
 function matchesMetadata(
   name: keyof typeof SERVER_TOOL_METADATA_BY_NAME,
-  metadata: ServerToolEnvelope["xWebAssist"],
+  metadata: ServerToolEnvelope["xDuoFlow"],
 ): boolean {
   const expected = SERVER_TOOL_METADATA_BY_NAME[name];
   return (
@@ -122,7 +122,7 @@ export function negotiateServerToolResponse(value: unknown): ServerToolNegotiati
       diagnostics.push(diagnostic("unsupported_tool", parsedTool.data.function.name));
       continue;
     }
-    if (!matchesMetadata(parsedTool.data.function.name, parsedTool.data.xWebAssist)) {
+    if (!matchesMetadata(parsedTool.data.function.name, parsedTool.data.xDuoFlow)) {
       diagnostics.push(diagnostic("metadata_mismatch", parsedTool.data.function.name));
       continue;
     }

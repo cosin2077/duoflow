@@ -5,7 +5,7 @@ import {
   PageSourceResourceSchema,
   RuntimeTaskSchema,
   ToolCallSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export const visualTime = new Date("2026-11-04T10:42:00Z").getTime();
 export function visualSeeds(tabId: number) {
@@ -271,7 +271,7 @@ export async function installVisualSeed(
         }) as typeof chrome.runtime.sendMessage;
       const connect = chrome.runtime.connect.bind(chrome.runtime);
       chrome.runtime.connect = ((info: { name?: string }) => {
-        if (info.name !== "web-assist.conversation-editors") return connect(info);
+        if (info.name !== "duoflow.conversation-editors") return connect(info);
         const listeners = new Set<(message: unknown) => void>();
         return {
           name: info.name,

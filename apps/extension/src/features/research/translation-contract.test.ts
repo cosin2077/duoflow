@@ -1,5 +1,5 @@
-import type { ModelRequest } from "@web-assist/agent-core";
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import type { ModelRequest } from "@duoflow/agent-core";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { completeResearchRequest } from "./completion";
 import { translationPreview } from "./translation-output";

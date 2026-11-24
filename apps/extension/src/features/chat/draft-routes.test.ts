@@ -1,4 +1,4 @@
-import { ArtifactIdSchema, createId } from "@web-assist/contracts";
+import { ArtifactIdSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";

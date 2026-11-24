@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import { LIFECYCLE_HOOK_STORAGE_WATCH_PORT } from "./lifecycle-hook-runtime";
 import type { LifecycleHookEvent } from "./lifecycle-hooks";
@@ -94,13 +94,13 @@ export function lifecycleHookMainWorldCode(
       try { message = args.map((value) => String(value)).join(" ").slice(0, 1000); }
       catch { message = "[unserializable hook log]"; }
       if (hookLogs.length < 20) hookLogs.push(message);
-      console.info("[web-assist] lifecycle hook", ...args);
+      console.info("[duoflow] lifecycle hook", ...args);
     };
     const bridgeCall = async (operation, input, options = {}) => {
       if (!bridge) throw new Error("Hook runtime capability is unavailable in MAIN world");
       if (signal.aborted && options.allowAborted !== true) throw signal.reason || new Error("生命周期 Hook 已中止");
       const request = {
-        type: "web-assist.lifecycle-hook.call",
+        type: "duoflow.lifecycle-hook.call",
         token: bridge.token,
         operation,
         input,
@@ -171,7 +171,7 @@ export function lifecycleHookMainWorldCode(
       }
       const abortRequest = () => {
         void chrome.runtime.sendMessage({
-          type: "web-assist.custom-tool.fetch.cancel",
+          type: "duoflow.custom-tool.fetch.cancel",
           token: bridge.fetchToken,
           requestId,
         }).catch(() => undefined);
@@ -181,7 +181,7 @@ export function lifecycleHookMainWorldCode(
       let reply;
       try {
         reply = await chrome.runtime.sendMessage({
-          type: "web-assist.custom-tool.fetch",
+          type: "duoflow.custom-tool.fetch",
           token: bridge.fetchToken,
           requestId,
           request: {
@@ -789,7 +789,7 @@ export function lifecycleHookMainWorldCode(
       if (!bridge) {
         // MAIN world 与页面共享同一个全局对象，也拿不到 chrome.runtime：任何摆在这里的握手
         // 凭据页面脚本都能读到，所以 MAIN world 无法向隔离世界证明身份。原来那条
-        // window CustomEvent("web-assist:shell-command") 把"伪造扩展 toast"开放给了任意站点脚本，
+        // window CustomEvent("duoflow:shell-command") 把"伪造扩展 toast"开放给了任意站点脚本，
         // 已移除；这里降级为不发送。需要真实通知的 Hook 把 executionWorld 设为 USER_SCRIPT，
         // 那条路走 background broker 的 chrome.notifications。
         return { ok: false, error: "MAIN world 无法安全地发送通知，请将 Hook 的 executionWorld 设为 USER_SCRIPT" };
@@ -812,7 +812,7 @@ export function lifecycleHookMainWorldCode(
     const pageFetch = window.fetch && window.fetch.bind(window);
     const runtime = Object.freeze({
       version: 1,
-      kind: hookMeta.type === "callable" ? "web-assist-callable-script" : "web-assist-lifecycle-hook",
+      kind: hookMeta.type === "callable" ? "duoflow-callable-script" : "duoflow-lifecycle-hook",
       capabilities: bridge
         ? ["page", "lifecycle", "log", "sleep", "fetch", "gm", "notify", "storage", "tools", "files", "state", "progress", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])]
         : ["page", "lifecycle", "log", "sleep", "fetch", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])],

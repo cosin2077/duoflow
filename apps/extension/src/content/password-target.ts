@@ -14,7 +14,7 @@ export function resolveUserPasswordTarget(document: Document, selector: string):
     input.disabled ||
     input.readOnly ||
     !input.isConnected ||
-    input.closest("[data-web-assist-owned],[data-web-assist-root]") ||
+    input.closest("[data-duoflow-owned],[data-duoflow-root]") ||
     input.getRootNode() !== document ||
     !input.getClientRects().length ||
     win.getComputedStyle(input).visibility === "hidden"

@@ -53,7 +53,7 @@ function createPageWindow(
           typeof message === "object" &&
           message !== null &&
           "channel" in message &&
-          message.channel === "web-assist-page-console-clear.v1" &&
+          message.channel === "duoflow-page-console-clear.v1" &&
           "direction" in message &&
           message.direction === "clear"
         ) {
@@ -114,7 +114,7 @@ describe("page console capture", () => {
     const onMainWorldReady = vi.fn(async () => undefined);
     const disposePage = installPageConsoleCapture(page, { enabled: true });
     page.console.log("before bridge", { ok: true });
-    page.console.warn("%c[web-assist] internal diagnostic");
+    page.console.warn("%c[duoflow] internal diagnostic");
     page.console.error("page failure", { code: 7 });
     const bridge = installPageConsoleCaptureBridge(
       page,
@@ -196,10 +196,10 @@ describe("page console capture", () => {
         delivered.push(...entries);
       },
     );
-    page.console.log("", "[web-assist] page text");
+    page.console.log("", "[duoflow] page text");
     const snapshot = await bridge.flush();
-    expect(delivered).toMatchObject([{ text: " [web-assist] page text" }]);
-    expect(snapshot.entries).toMatchObject([{ text: " [web-assist] page text" }]);
+    expect(delivered).toMatchObject([{ text: " [duoflow] page text" }]);
+    expect(snapshot.entries).toMatchObject([{ text: " [duoflow] page text" }]);
     bridge.dispose();
     dispose();
   });

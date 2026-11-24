@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-export type WebAssistIconName =
+export type DuoFlowIconName =
   | "activity"
   | "archive"
   | "chat"
@@ -32,11 +32,11 @@ export type WebAssistIconName =
   | "trash"
   | "x";
 
-export interface WebAssistIconProps extends Omit<SVGProps<SVGSVGElement>, "children"> {
-  name: WebAssistIconName;
+export interface DuoFlowIconProps extends Omit<SVGProps<SVGSVGElement>, "children"> {
+  name: DuoFlowIconName;
 }
 
-const iconTitles: Record<WebAssistIconName, string> = {
+const iconTitles: Record<DuoFlowIconName, string> = {
   activity: "活动记录",
   archive: "归档",
   chat: "对话",
@@ -69,7 +69,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   x: "关闭",
 };
 
-export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
+export function DuoFlowIcon({ name, ...props }: DuoFlowIconProps) {
   const decorative = props["aria-hidden"] === true || props["aria-hidden"] === "true";
   return (
     // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative instances are labelled by their button; informative instances render the title below.

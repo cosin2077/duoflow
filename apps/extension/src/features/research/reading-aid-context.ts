@@ -14,7 +14,7 @@ function containsSensitiveDescendant(element: Element): boolean {
 export function readingAidContextFromRange(range: Range): ReadingAidContext | undefined {
   const container = range.commonAncestorContainer;
   const owner = container instanceof Element ? container : container.parentElement;
-  if (!owner || owner.closest("[data-web-assist-root], #webassist-root")) return undefined;
+  if (!owner || owner.closest("[data-duoflow-root], #webassist-root")) return undefined;
   const block =
     owner.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, dt, dd, figcaption") ??
     owner.closest("article, section, main");

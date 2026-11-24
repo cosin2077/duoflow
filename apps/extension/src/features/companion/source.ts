@@ -1,4 +1,4 @@
-import type { CompanionHealth } from "@web-assist/contracts";
+import type { CompanionHealth } from "@duoflow/contracts";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { CompanionClient } from "./client";
 

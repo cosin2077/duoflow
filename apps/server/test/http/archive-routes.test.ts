@@ -8,7 +8,7 @@ import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 import { StoragePolicy } from "../../src/storage/storage-policy.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 const DEVICE_ID = "device_0123456789abcdef0123456789abcdef";
 const REVISION = "0123456789abcdef0123456789abcdef";
 const SNAPSHOT_ONE = "snapshot_11111111111111111111111111111111";
@@ -26,7 +26,7 @@ function manifest(id: string, data: string, createdAt: number) {
     conversations: [{ id: "c1", title: "Archived conversation", createdAt, updatedAt: createdAt }],
   };
   return {
-    app: "web-assist-archive",
+    app: "duoflow-archive",
     version: 5,
     id,
     createdAt,

@@ -9,7 +9,7 @@ import {
   type NativeMethod,
   NativeTtsSpeakParamsSchema,
   type ToolCapability,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RegisteredTool } from "../tools/registry";

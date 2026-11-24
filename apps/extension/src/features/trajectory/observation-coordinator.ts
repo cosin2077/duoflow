@@ -1,4 +1,4 @@
-import type { PageTarget } from "@web-assist/contracts";
+import type { PageTarget } from "@duoflow/contracts";
 import { z } from "zod";
 import type { NativeHttpEntry } from "../page-control/native-http-observer";
 import { NETWORK_ERROR_NAMES } from "./network-metadata";

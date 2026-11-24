@@ -1,4 +1,4 @@
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { conversationFileCount } from "./conversation-file-count";
 

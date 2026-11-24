@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";
 
@@ -163,7 +163,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
     const storagePage = await extension.openExtensionPage("options.html");
     const messages = await storagePage.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("web-assist");
+        const request = indexedDB.open("duoflow");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });

@@ -1,4 +1,4 @@
-import { AgentRunSchema, createId, RunIdSchema, SessionIdSchema } from "@web-assist/contracts";
+import { AgentRunSchema, createId, RunIdSchema, SessionIdSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { SettingsStore } from "../../platform/storage/settings";
 import type { AgentConfigSettingsAdapter } from "../agent/agent-config-tools";

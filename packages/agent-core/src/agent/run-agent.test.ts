@@ -4,7 +4,7 @@ import {
   createId,
   domainError,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeProviderError, ProviderStreamError } from "../providers/errors";
 import { GeminiProvider } from "../providers/gemini";
@@ -113,10 +113,10 @@ describe("runAgent", () => {
         { type: "finish", reason: "stop" },
       ],
     ]);
-    const dispatch = vi.fn(async (_call: import("@web-assist/contracts").ToolCall) => ({
+    const dispatch = vi.fn(async (_call: import("@duoflow/contracts").ToolCall) => ({
       ok: true,
     }));
-    const planned: import("@web-assist/contracts").ToolCall[] = [];
+    const planned: import("@duoflow/contracts").ToolCall[] = [];
     await runAgent({
       runId: createId("run"),
       messages: [userMessage()],
@@ -132,7 +132,7 @@ describe("runAgent", () => {
       name: "write_report",
       arguments: { value: "fixture" },
       capability: target.capability,
-      definitionDigest: await import("@web-assist/contracts").then((module) =>
+      definitionDigest: await import("@duoflow/contracts").then((module) =>
         module.toolDefinitionDigest(target),
       ),
     });
@@ -217,7 +217,7 @@ describe("runAgent", () => {
         { type: "finish", reason: "stop" },
       ],
     ]);
-    const dispatch = vi.fn(async (_call: import("@web-assist/contracts").ToolCall) => ({
+    const dispatch = vi.fn(async (_call: import("@duoflow/contracts").ToolCall) => ({
       ok: true,
       observation: "fresh",
     }));

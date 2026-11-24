@@ -32,7 +32,7 @@ describe("frame operation pointer broker", () => {
     expect(sendToFrame).toHaveBeenCalledWith(
       7,
       0,
-      expect.objectContaining({ type: "web-assist.operation-pointer.registered", token }),
+      expect.objectContaining({ type: "duoflow.operation-pointer.registered", token }),
       "parent-doc",
     );
     const action = {
@@ -56,7 +56,7 @@ describe("frame operation pointer broker", () => {
       7,
       0,
       expect.objectContaining({
-        type: "web-assist.operation-pointer.relay",
+        type: "duoflow.operation-pointer.relay",
         frameId: 4,
         point: { x: 4, y: 7 },
       }),
@@ -150,7 +150,7 @@ describe("frame operation pointer broker", () => {
     expect(sendToFrame).toHaveBeenLastCalledWith(
       7,
       4,
-      expect.objectContaining({ type: "web-assist.operation-pointer.relay", frameId: 8 }),
+      expect.objectContaining({ type: "duoflow.operation-pointer.relay", frameId: 8 }),
       "doc-4",
     );
     sendToFrame.mockClear();

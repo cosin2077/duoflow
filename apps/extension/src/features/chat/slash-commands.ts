@@ -1,4 +1,4 @@
-import type { StaticMessageKey, TranslateFn } from "@web-assist/i18n";
+import type { StaticMessageKey, TranslateFn } from "@duoflow/i18n";
 
 export interface ComposerSlashCommand {
   name: string;

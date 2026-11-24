@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PageSourceView } from "./PageSourceView";
@@ -24,7 +24,7 @@ describe("PageSourceView", () => {
       size: 50000,
       sha256: "a".repeat(64),
       artifactId:
-        "artifact_00000000-0000-4000-8000-000000000001" as import("@web-assist/contracts").ArtifactId,
+        "artifact_00000000-0000-4000-8000-000000000001" as import("@duoflow/contracts").ArtifactId,
       capturedAt: 10,
       availability: "available" as const,
       redacted: false,

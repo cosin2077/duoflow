@@ -1,5 +1,5 @@
-import { deriveRunConversationActivity } from "@web-assist/agent-core";
-import type { AgentRun, ConversationActivityPhase } from "@web-assist/contracts";
+import { deriveRunConversationActivity } from "@duoflow/agent-core";
+import type { AgentRun, ConversationActivityPhase } from "@duoflow/contracts";
 
 export type OperationPointerActivity = {
   runId?: AgentRun["id"];

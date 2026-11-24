@@ -1,4 +1,4 @@
-import { MessageIdSchema } from "@web-assist/contracts";
+import { MessageIdSchema } from "@duoflow/contracts";
 
 import type { FileSystemService } from "./file-system";
 

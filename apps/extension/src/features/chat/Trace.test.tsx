@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { CanonicalToolCall } from "@web-assist/contracts";
+import type { CanonicalToolCall } from "@duoflow/contracts";
 import { afterEach, expect, it } from "vitest";
 
 import { Trace } from "./Trace";

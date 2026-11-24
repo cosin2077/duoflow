@@ -40,15 +40,15 @@ export async function registerPageSiteToolsWithApproval(
         ).detail;
         if (detail?.registrationHash !== expectedHash) return;
         target.__webAssistPageToolRegistration = detail.result;
-        target.removeEventListener("web-assist-page-tools-registered", onComplete);
+        target.removeEventListener("duoflow-page-tools-registered", onComplete);
       };
-      target.addEventListener("web-assist-page-tools-registered", onComplete);
+      target.addEventListener("duoflow-page-tools-registered", onComplete);
     }
     return result;
   }, registration);
 
   if (!started.ok && started.pending) {
-    const approvalHost = page.locator('[data-web-assist-hook-approval][data-state="pending"]');
+    const approvalHost = page.locator('[data-duoflow-hook-approval][data-state="pending"]');
     await expect(approvalHost).toBeAttached();
     const cdp = await page.context().newCDPSession(page);
     try {
@@ -56,7 +56,7 @@ export async function registerPageSiteToolsWithApproval(
       const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
       const { nodeId: hostId } = await cdp.send("DOM.querySelector", {
         nodeId: root.nodeId,
-        selector: '[data-web-assist-hook-approval][data-state="pending"]',
+        selector: '[data-duoflow-hook-approval][data-state="pending"]',
       });
       if (hostId === undefined) throw new Error("Site tool approval UI is not attached");
       const { node } = (await cdp.send("DOM.describeNode", {

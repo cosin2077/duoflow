@@ -6,9 +6,9 @@ import {
   ConversationSchema,
   domainError,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
@@ -67,7 +67,7 @@ function conversationMetadata(conversation: Conversation) {
 
 export function registerConversationTools(
   registry: ToolRegistry,
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   exportDependencies?: {
     artifacts: Pick<ArtifactService, "get">;
     downloads: BrowserRuntimeToolDependencies["downloads"];

@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 
-import { type AgentRun, AgentRunSchema, createId } from "@web-assist/contracts";
+import { type AgentRun, AgentRunSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import {
   DocumentRegistry,
   registerContentDocument,
@@ -12,10 +12,10 @@ import {
 import { NavigationService, type TabsAdapter } from "./navigation";
 import { AgentSupervisor } from "./supervisor";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-navigation-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-navigation-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }
@@ -175,12 +175,12 @@ describe("NavigationService", () => {
         chromeDocumentId: "chrome-document-id",
         url: "https://example.test/",
       },
-      { documentId: "web-assist-document-id", url: "https://example.test/" },
+      { documentId: "duoflow-document-id", url: "https://example.test/" },
       10,
     );
 
     expect(documents.get(3)).toMatchObject({
-      documentId: "web-assist-document-id",
+      documentId: "duoflow-document-id",
       registeredAt: 10,
     });
   });

@@ -24,7 +24,7 @@ import {
   ToolCallSchema,
   toolDefinitionDigest,
   validateToolArguments,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
@@ -276,7 +276,7 @@ import {
 } from "../src/platform/open-side-panel";
 import { configureSidePanel } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
-import { WebAssistDatabase } from "../src/platform/storage/database";
+import { DuoFlowDatabase } from "../src/platform/storage/database";
 import {
   ConversationRepository,
   RemoteControlTaskRepository,
@@ -395,7 +395,7 @@ function reportBackgroundFailure(
   } catch {
     details = "";
   }
-  console.error(`[web-assist] Background operation failed (${stage}): ${message}${details}`);
+  console.error(`[duoflow] Background operation failed (${stage}): ${message}${details}`);
 }
 
 const DocumentRegistrationSchema = z
@@ -553,7 +553,7 @@ export default defineBackground(() => {
   });
   installNativeHttpObserver(chrome.webRequest, nativeHttp);
   void configureSidePanel().catch(() => undefined);
-  const database = new WebAssistDatabase();
+  const database = new DuoFlowDatabase();
   const offscreenCoordinator = new OffscreenDocumentCoordinator(
     {
       hasDocument: () => chrome.offscreen.hasDocument(),
@@ -576,7 +576,7 @@ export default defineBackground(() => {
     coordinator: offscreenCoordinator,
     runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
     onRecoveryError: (id, error) =>
-      console.warn("[web-assist] Pending download recovery failed", {
+      console.warn("[duoflow] Pending download recovery failed", {
         id,
         error: safeErrorMessage(error, "Download recovery failed"),
       }),
@@ -617,7 +617,7 @@ export default defineBackground(() => {
     .then(async (snapshot) => {
       reflectionSettings = snapshot;
       const recorder = new TrajectoryRecorder(database, snapshot, Date.now, (traceId, reason) => {
-        console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
+        console.warn("[duoflow] Trajectory recording stopped", { traceId, reason });
       });
       await recorder.restoreActiveRuns().catch(() => undefined);
       return recorder;
@@ -720,7 +720,7 @@ export default defineBackground(() => {
   });
   let agentStorage: AgentStorageService;
   const restoreRecovery = createRestoreRecovery(database, settings, {
-    warn: (message) => console.warn("[web-assist] Pending restore recovery failed", { message }),
+    warn: (message) => console.warn("[duoflow] Pending restore recovery failed", { message }),
     restoreArchiveSideEffects: (snapshot) =>
       restoreExtensionArchiveSideEffects(database, snapshot, {
         fileSystem: restoreFileSystem,
@@ -1216,7 +1216,7 @@ export default defineBackground(() => {
     ) =>
       chrome.tabs.sendMessage(
         tabId,
-        { type: `web-assist.console.${command}`, documentId: binding.documentId },
+        { type: `duoflow.console.${command}`, documentId: binding.documentId },
         {
           frameId: 0,
           ...(binding.chromeDocumentId === undefined
@@ -2110,7 +2110,7 @@ export default defineBackground(() => {
     loadCompanionTools: (reservedNames) => loadCompanionTools(companion, reservedNames),
     loadServerTools: (serverSettings, reservedNames) =>
       loadServerTools(server, serverSettings, reservedNames, async (tabId, dataUrl) => {
-        await chrome.tabs.sendMessage(tabId, { type: "web-assist.server-tts", dataUrl });
+        await chrome.tabs.sendMessage(tabId, { type: "duoflow.server-tts", dataUrl });
       }),
     listPageTools: (target) =>
       pageToolRpc(target).call("page.tools.list", { documentId: target.documentId }),
@@ -2196,7 +2196,7 @@ export default defineBackground(() => {
     },
   );
   const issueExactToolGrant = async (
-    call: import("@web-assist/contracts").ToolCall,
+    call: import("@duoflow/contracts").ToolCall,
     context: DispatchContext,
   ) => {
     context.signal?.throwIfAborted();
@@ -2761,7 +2761,7 @@ export default defineBackground(() => {
           ).catch(() => undefined);
         },
         onAutoSteeringDiagnostic: async (diagnostic) => {
-          console.warn("[web-assist] Auto Steering diagnostic", diagnostic);
+          console.warn("[duoflow] Auto Steering diagnostic", diagnostic);
         },
       }),
   );
@@ -2776,7 +2776,7 @@ export default defineBackground(() => {
     },
     owner: `worker:${chrome.runtime.id}`,
     onError: (error, task, phase) => {
-      console.warn(`[web-assist] Runtime task ${phase} failed`, {
+      console.warn(`[duoflow] Runtime task ${phase} failed`, {
         taskId: task.id,
         error: error instanceof Error ? error.message : "unknown error",
       });
@@ -2886,7 +2886,7 @@ export default defineBackground(() => {
       await chrome.tabs.sendMessage(
         binding.tabId,
         {
-          type: "web-assist.lifecycle.spa-navigation",
+          type: "duoflow.lifecycle.spa-navigation",
           documentId: binding.documentId,
           url,
           navigationId,
@@ -2990,7 +2990,7 @@ export default defineBackground(() => {
           if (!(clone instanceof HTMLElement)) return "";
           clone
             .querySelectorAll(
-              "script,style,noscript,[data-web-assist-root],[data-web-assist-modification]",
+              "script,style,noscript,[data-duoflow-root],[data-duoflow-modification]",
             )
             .forEach((node) => {
               node.remove();
@@ -3517,7 +3517,7 @@ export default defineBackground(() => {
                 : [
                     chrome.tabs
                       .sendMessage(tab.id, {
-                        type: "web-assist.uiLocale.changed",
+                        type: "duoflow.uiLocale.changed",
                         uiLocale: nextLocale,
                       })
                       .catch(() => undefined),
@@ -3546,7 +3546,7 @@ export default defineBackground(() => {
                 : [
                     chrome.tabs
                       .sendMessage(tab.id, {
-                        type: "web-assist.permission.revoked",
+                        type: "duoflow.permission.revoked",
                         permission: "enhancedControl",
                       })
                       .catch(() => undefined),
@@ -3570,7 +3570,7 @@ export default defineBackground(() => {
                 : [
                     chrome.tabs
                       .sendMessage(tab.id, {
-                        type: "web-assist.permission.revoked",
+                        type: "duoflow.permission.revoked",
                         permission: "pageExtensions",
                       })
                       .catch(() => undefined),
@@ -3607,7 +3607,7 @@ export default defineBackground(() => {
                 : [
                     chrome.tabs
                       .sendMessage(tab.id, {
-                        type: "web-assist.settings.changed",
+                        type: "duoflow.settings.changed",
                         agentOperationPointerEnabled:
                           snapshot.capabilities.agentOperationPointerEnabled,
                         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,

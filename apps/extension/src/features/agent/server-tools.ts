@@ -1,11 +1,11 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   domainError,
   type ServerSettings,
   type ToolApprovalContext,
   type ToolDefinition,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { SERVER_TTS_TIMEOUT_MS, type ServerClient } from "../server/client";
 import type {
   ServerConnection,
@@ -146,9 +146,9 @@ function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefin
   if (
     policy === undefined ||
     !policy.enabled ||
-    policy.metadata.risk !== envelope.xWebAssist.risk ||
-    policy.metadata.outputTrust !== envelope.xWebAssist.outputTrust ||
-    policy.metadata.timeoutMs !== envelope.xWebAssist.timeoutMs
+    policy.metadata.risk !== envelope.xDuoFlow.risk ||
+    policy.metadata.outputTrust !== envelope.xDuoFlow.outputTrust ||
+    policy.metadata.timeoutMs !== envelope.xDuoFlow.timeoutMs
   ) {
     return undefined;
   }

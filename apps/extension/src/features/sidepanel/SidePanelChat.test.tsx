@@ -10,7 +10,7 @@ import {
   createId,
   QueuedInstructionSchema,
   SettingsSnapshotSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { createMemoryArtifactSource } from "../artifacts/source";

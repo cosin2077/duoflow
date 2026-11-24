@@ -10,8 +10,8 @@ import {
   type PageSourceSearchHit,
   type PageSourceSearchQuery,
   PageSourceSearchQuerySchema,
-} from "@web-assist/contracts";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+} from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import {
   embeddedSourceMapSources,
@@ -99,7 +99,7 @@ export class PageSourceIndexer {
   private readonly now: () => number;
 
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly artifacts: Pick<ArtifactService, "create" | "discard" | "get">,
     options: PageSourceIndexerOptions = {},
   ) {

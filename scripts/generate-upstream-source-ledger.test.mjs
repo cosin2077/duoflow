@@ -24,7 +24,7 @@ const serverSources = [
 
 async function loadGeneratorModule() {
   const directory = await mkdtemp(path.join(tmpdir(), "web-assist-ledger-generator-"));
-  const project = path.join(directory, "web-assist");
+  const project = path.join(directory, "duoflow");
   const upstream = path.join(directory, "wuji-bot");
   await Promise.all([mkdir(path.join(project, "docs"), { recursive: true }), mkdir(upstream)]);
   await Promise.all([

@@ -157,9 +157,9 @@ describe("CompanionRouter", () => {
         version: 1,
         id: "request_2",
         method: "backup.load",
-        params: { name: "state.webassist" },
+        params: { name: "state.duoflow" },
       }),
     ).resolves.toMatchObject({ ok: true, value: { data: "YQ==" } });
-    expect(load).toHaveBeenCalledWith({ name: "state.webassist" }, expect.any(AbortSignal));
+    expect(load).toHaveBeenCalledWith({ name: "state.duoflow" }, expect.any(AbortSignal));
   });
 });

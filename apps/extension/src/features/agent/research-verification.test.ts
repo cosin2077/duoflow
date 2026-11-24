@@ -1,22 +1,22 @@
 import "fake-indexeddb/auto";
 
-import { createId, ToolCallSchema, toolDefinitionDigest } from "@web-assist/contracts";
+import { createId, ToolCallSchema, toolDefinitionDigest } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { verifyResearchArtifacts } from "./research-verification";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 async function fixture() {
-  const database = new WebAssistDatabase(`research-verification-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`research-verification-${crypto.randomUUID()}`);
   databases.push(database);
   const service = new FileSystemService(database);
   const workspaceId = "origin:https://research.example:conversation:conversation_fixture";

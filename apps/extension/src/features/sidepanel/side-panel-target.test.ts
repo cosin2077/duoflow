@@ -4,7 +4,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { snapshotTaskTitle } from "../../app/SidePanelApp";
 import { setRpcTargetTab, withRpcTarget } from "../../platform/messaging/client";

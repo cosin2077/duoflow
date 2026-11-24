@@ -3,7 +3,7 @@ import {
   AgentRunSchema,
   CanonicalMessageSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { derivePageAgentLauncherState, updateUnseenLauncherOutcomes } from "./page-agent-launcher";

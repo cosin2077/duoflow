@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 
-import { ConversationSchema, createId } from "@web-assist/contracts";
+import { ConversationSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import {
   SHARED_STORE_DATABASE_KEY,
   SharedMemoActionSchema,
@@ -11,10 +11,10 @@ import {
   SharedStoreService,
 } from "./shared-store";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup(now = 100) {
-  const database = new WebAssistDatabase(`shared-store-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`shared-store-${crypto.randomUUID()}`);
   databases.push(database);
   return { database, service: new SharedStoreService(database, () => now) };
 }
@@ -70,7 +70,7 @@ describe("SharedStoreService", () => {
       total: 1,
       items: [{ key: "progress" }],
     });
-    await expect(database.globalState.get("web-assist:shared-store")).resolves.toMatchObject({
+    await expect(database.globalState.get("duoflow:shared-store")).resolves.toMatchObject({
       value: {
         data: { global: { progress: expect.any(Object) } },
         memos: { "task:batch_1": { handoff: expect.any(Object) } },
@@ -82,7 +82,7 @@ describe("SharedStoreService", () => {
     const { database, service } = setup();
     await database.globalState.bulkPut([
       {
-        key: "web-assist:global-json:v1",
+        key: "duoflow:global-json:v1",
         value: {
           global: {
             progress: {
@@ -156,7 +156,7 @@ describe("SharedStoreService", () => {
     await expect(service.executeData({ action: "get", key: "theme" })).resolves.toMatchObject({
       found: false,
     });
-    await expect(database.globalState.get("web-assist:global-json:v1")).resolves.toBeDefined();
+    await expect(database.globalState.get("duoflow:global-json:v1")).resolves.toBeDefined();
     await expect(database.globalState.get("memo:handoff")).resolves.toBeDefined();
     await expect(database.globalState.get("theme")).resolves.toMatchObject({ value: "dark" });
     await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toMatchObject({
@@ -184,7 +184,7 @@ describe("SharedStoreService", () => {
       service.executeData({ action: "list", namespace: "global" }),
     ).resolves.toMatchObject({ total: 0 });
     await expect(
-      database.globalState.get("web-assist:shared-store:migration-v1"),
+      database.globalState.get("duoflow:shared-store:migration-v1"),
     ).resolves.toMatchObject({ value: { completedAt: 100 } });
 
     await database.globalState.delete(SHARED_STORE_DATABASE_KEY);

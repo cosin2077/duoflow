@@ -1,4 +1,4 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError } from "@duoflow/contracts";
 
 function parseIpv4(hostname: string): number[] | undefined {
   const parts = hostname.split(".");

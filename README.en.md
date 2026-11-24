@@ -71,7 +71,7 @@ Requires **Node.js 22.18+**, **pnpm 9.15.9**, and **Chrome 138+**.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @web-assist/extension build
+pnpm --filter @duoflow/extension build
 ```
 
 Load `apps/extension/.output/chrome-mv3` as an unpacked extension in Chrome.

@@ -1,4 +1,4 @@
-import { RuntimePluginRegistrationSchema } from "@web-assist/contracts";
+import { RuntimePluginRegistrationSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 import { PAGE_TOOL_CHANNEL } from "./page-tool-api";

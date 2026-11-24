@@ -4,8 +4,8 @@ import {
   type ProviderSiteOverride,
   ProviderSiteOverrideSchema,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
-import { WEB_ASSIST_VERSION } from "../../version";
+} from "@duoflow/contracts";
+import { DUOFLOW_VERSION } from "../../version";
 
 export function findActiveProvider(settings: SettingsSnapshot): ProviderProfile | undefined {
   return settings.providers.profiles.find(
@@ -59,6 +59,6 @@ export function splitProviderForSite(
 }
 
 export function extensionVersion(): string {
-  if (typeof chrome === "undefined" || !chrome.runtime?.getManifest) return WEB_ASSIST_VERSION;
+  if (typeof chrome === "undefined" || !chrome.runtime?.getManifest) return DUOFLOW_VERSION;
   return chrome.runtime.getManifest().version;
 }

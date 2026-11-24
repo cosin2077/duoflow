@@ -2,7 +2,7 @@ import {
   DEFAULT_STARTER_TEMPLATES,
   type StarterTemplate,
   StarterTemplatesSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

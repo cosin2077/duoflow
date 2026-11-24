@@ -5,7 +5,7 @@ import {
   canonicalSha256Digest,
   createId,
   type ToolCall,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 export interface SessionStorageArea {
   get(key: string): Promise<Record<string, unknown>>;
@@ -24,8 +24,8 @@ export interface GrantRequest {
   replayAllowed: boolean;
 }
 
-const SECRET_KEY = "web-assist.grant-signing-key";
-const GRANT_PREFIX = "web-assist.grant.";
+const SECRET_KEY = "duoflow.grant-signing-key";
+const GRANT_PREFIX = "duoflow.grant.";
 const grantsBeingConsumed = new Set<string>();
 
 export function approvalSitePattern(site: string): string {

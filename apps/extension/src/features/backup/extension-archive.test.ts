@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import type { AgentStorageAdapter } from "@web-assist/contracts";
+import type { AgentStorageAdapter } from "@duoflow/contracts";
 import {
   AgentRunSchema,
   CanonicalMessageSchema,
@@ -11,17 +11,17 @@ import {
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
   StoredSkillSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { AgentStorageService } from "../agent/agent-storage";
 import { FileSystemService } from "../agent/file-system";
 import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { createArchivePart, validateArchiveBundle } from "./archive";
 import { createExtensionArchive, restoreExtensionArchive } from "./extension-archive";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
 
 afterEach(async () => {
@@ -30,8 +30,8 @@ afterEach(async () => {
 
 describe("extension archive", () => {
   it("applies the same trust policy to an embedded native backup and retains local tools", async () => {
-    const source = new WebAssistDatabase(`archive-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`archive-dest-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`archive-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`archive-dest-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const local = SettingsSnapshotSchema.parse({
       providers: {
@@ -117,8 +117,8 @@ describe("extension archive", () => {
     );
   });
   it("exports sharedStore in the interoperable globals and validates it on restore", async () => {
-    const source = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(source, destination);
     await source.globalState.put({
       key: SHARED_STORE_DATABASE_KEY,
@@ -167,8 +167,8 @@ describe("extension archive", () => {
   });
 
   it("preserves the global advanced settings preference in its portable settings payload", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
-    const restoredDatabase = new WebAssistDatabase(`archive-restored-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
+    const restoredDatabase = new DuoFlowDatabase(`archive-restored-${crypto.randomUUID()}`);
     databases.push(database, restoredDatabase);
     const exportedSettings = SettingsSnapshotSchema.parse({
       ...settings,
@@ -208,7 +208,7 @@ describe("extension archive", () => {
   });
 
   it("derives site attachment and task counts from portable records", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const messageId = createId("message");
@@ -279,8 +279,8 @@ describe("extension archive", () => {
   });
 
   it("includes per-origin FileSystem catalog and restores it", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
-    const restoredDatabase = new WebAssistDatabase(`archive-restored-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
+    const restoredDatabase = new DuoFlowDatabase(`archive-restored-${crypto.randomUUID()}`);
     databases.push(database, restoredDatabase);
     const fileSystem = new FileSystemService(database);
     const restoredFileSystem = new FileSystemService(restoredDatabase);
@@ -317,8 +317,8 @@ describe("extension archive", () => {
   });
 
   it("persists the FileSystem rollback snapshot before Archive import can replace bytes", async () => {
-    const source = new WebAssistDatabase(`archive-source-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`archive-destination-${crypto.randomUUID()}`);
+    const source = new DuoFlowDatabase(`archive-source-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`archive-destination-${crypto.randomUUID()}`);
     databases.push(source, destination);
     const sourceFileSystem = new FileSystemService(source);
     const destinationFileSystem = new FileSystemService(destination);
@@ -399,7 +399,7 @@ describe("extension archive", () => {
   });
 
   it("publishes complete global records and per-origin history with verified chunks", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     await database.conversations.add(
       ConversationSchema.parse({
@@ -443,7 +443,7 @@ describe("extension archive", () => {
   });
 
   it("runs a provider rollback continuation after local archive compensation", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const bundle = await createExtensionArchive(database, settings);
     const rollback = vi.fn(async () => undefined);
@@ -470,7 +470,7 @@ describe("extension archive", () => {
   it.each([true, false])(
     "restores declarative rules but skips executable hooks (runtime=%s)",
     async (hasRuntime) => {
-      const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+      const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
       databases.push(database);
       const pageRule = {
         schemaVersion: 1 as const,
@@ -579,7 +579,7 @@ describe("extension archive", () => {
   );
 
   it("includes a conversation whose page record has an origin even without a run", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     await database.conversations.add(
@@ -624,7 +624,7 @@ describe("extension archive", () => {
   });
 
   it("rejects a bundle whose referenced chunk is missing", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const bundle = await createExtensionArchive(database, settings, {
       id: `device_${"b".repeat(32)}`,
@@ -644,7 +644,7 @@ describe("extension archive", () => {
   });
 
   it("records unavailable secondary Agent Home providers as coverage limitations", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const agentStorage = new AgentStorageService(database);
     await agentStorage.execute({
@@ -675,7 +675,7 @@ describe("extension archive", () => {
   });
 
   it("records an unconfigured Drive secondary provider as a coverage limitation", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const drive: AgentStorageAdapter = {
       async list() {
@@ -707,7 +707,7 @@ describe("extension archive", () => {
   });
 
   it("records a missing Server URL as a coverage limitation", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const server: AgentStorageAdapter = {
       async list() {
@@ -742,7 +742,7 @@ describe("extension archive", () => {
   });
 
   it("does not hide secondary provider corruption as a coverage limitation", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const corrupt: AgentStorageAdapter = {
       async list() {
@@ -771,7 +771,7 @@ describe("extension archive", () => {
   });
 
   it("restores the flat upstream globals contract", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const chunks = new Map<string, string>();
     const globals = await createArchivePart(
@@ -834,7 +834,7 @@ describe("extension archive", () => {
       chunks,
     );
     const manifest = {
-      app: "web-assist-archive" as const,
+      app: "duoflow-archive" as const,
       version: 5 as const,
       id: `snapshot_${"1".repeat(32)}`,
       createdAt: 1,
@@ -882,7 +882,7 @@ describe("extension archive", () => {
   });
 
   it("drops high-risk upstream settings instead of granting autonomous full access", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const chunks = new Map<string, string>();
     const globals = await createArchivePart(
@@ -899,7 +899,7 @@ describe("extension archive", () => {
       chunks,
     );
     const manifest = {
-      app: "web-assist-archive" as const,
+      app: "duoflow-archive" as const,
       version: 5 as const,
       id: `snapshot_${"3".repeat(32)}`,
       createdAt: 3,
@@ -929,7 +929,7 @@ describe("extension archive", () => {
   });
 
   it("drops third-party site tools instead of injecting them into the site tool slot", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     const chunks = new Map<string, string>();
     const globals = await createArchivePart(
@@ -957,7 +957,7 @@ describe("extension archive", () => {
       chunks,
     );
     const manifest = {
-      app: "web-assist-archive" as const,
+      app: "duoflow-archive" as const,
       version: 5 as const,
       id: `snapshot_${"4".repeat(32)}`,
       createdAt: 4,
@@ -988,7 +988,7 @@ describe("extension archive", () => {
   });
 
   it("rejects legacy memo titles outside the upstream contract before replacing globals", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
     await database.globalState.put({ key: "existing", value: "keep", updatedAt: 1 });
     const chunks = new Map<string, string>();
@@ -1005,7 +1005,7 @@ describe("extension archive", () => {
       chunks,
     );
     const manifest = {
-      app: "web-assist-archive" as const,
+      app: "duoflow-archive" as const,
       version: 5 as const,
       id: `snapshot_${"2".repeat(32)}`,
       createdAt: 2,
@@ -1031,8 +1031,8 @@ describe("extension archive", () => {
     await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
   });
   it("preserves disabled Memory body, index and metadata in both portable and shared archive globals", async () => {
-    const database = new WebAssistDatabase(`archive-memory-${crypto.randomUUID()}`);
-    const destination = new WebAssistDatabase(`archive-memory-dest-${crypto.randomUUID()}`);
+    const database = new DuoFlowDatabase(`archive-memory-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`archive-memory-dest-${crypto.randomUUID()}`);
     databases.push(database, destination);
     const memory = {
       id: createId("memory"),

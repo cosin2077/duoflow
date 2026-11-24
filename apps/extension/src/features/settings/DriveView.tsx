@@ -1,4 +1,4 @@
-import type { ServiceSettings } from "@web-assist/contracts";
+import type { ServiceSettings } from "@duoflow/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Select } from "../../platform/ui/Select";

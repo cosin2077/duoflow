@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
@@ -133,8 +133,8 @@ test("captures all five levels and the exact 500-row MAIN-world history with the
           const requestId = crypto.randomUUID();
           const channel =
             direction === "clear"
-              ? "web-assist-page-console-clear.v1"
-              : "web-assist-page-console-flush.v1";
+              ? "duoflow-page-console-clear.v1"
+              : "duoflow-page-console-flush.v1";
           const timer = setTimeout(() => {
             window.removeEventListener("message", listener);
             reject(new Error("MAIN console history acknowledgement timed out"));
@@ -165,7 +165,7 @@ test("captures all five levels and the exact 500-row MAIN-world history with the
     for (let index = 0; index < 505; index++)
       console[levels[index % levels.length] ?? "log"](`retention-${index}`, { index });
     const full = await command("flush");
-    console.warn("%c[web-assist] internal diagnostic");
+    console.warn("%c[duoflow] internal diagnostic");
     const filtered = await command("flush");
     console.info("[web-aſſist] page text");
     const unicode = await command("flush");
@@ -192,7 +192,7 @@ test("returns diagnostic-like page text after an empty first argument through th
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  await extension.page.evaluate(() => console.log("", "[web-assist] page second argument"));
-  const result = await readConsole(extension, "[web-assist] page second argument");
-  expect(result.logs.map(({ text }) => text)).toContain(" [web-assist] page second argument");
+  await extension.page.evaluate(() => console.log("", "[duoflow] page second argument"));
+  const result = await readConsole(extension, "[duoflow] page second argument");
+  expect(result.logs.map(({ text }) => text)).toContain(" [duoflow] page second argument");
 });

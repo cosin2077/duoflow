@@ -1,8 +1,8 @@
-import type { PromptMessageKind, PromptMessageTrust } from "@web-assist/contracts";
+import type { PromptMessageKind, PromptMessageTrust } from "@duoflow/contracts";
 
 export const PROMPT_MESSAGE_VERSION = 1 as const;
 
-export type { PromptMessageKind, PromptMessageTrust } from "@web-assist/contracts";
+export type { PromptMessageKind, PromptMessageTrust } from "@duoflow/contracts";
 
 export interface PromptEnvelope<Payload = unknown> {
   __wa_message: {

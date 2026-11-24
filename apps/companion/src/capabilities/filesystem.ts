@@ -16,7 +16,7 @@ import {
   NativeFilesystemListParamsSchema,
   NativeFilesystemReadParamsSchema,
   NativeFilesystemWriteParamsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 import { decodeBase64Strict } from "./base64.js";

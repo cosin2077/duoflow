@@ -2,17 +2,17 @@ import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mj
 import "fake-indexeddb/auto";
 
 import { runInNewContext } from "node:vm";
-import type { ModelProvider } from "@web-assist/agent-core";
+import type { ModelProvider } from "@duoflow/agent-core";
 import {
   AgentBehaviorSettingsSchema,
   AgentRunSchema,
   CanonicalMessageSchema,
   createId,
   ProviderProfileSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { MemoryService } from "../research/memory";
 import { createFailureReflector } from "./failure-reflection";
 
@@ -56,7 +56,7 @@ const upstreamFormatRecentApiMessages = (
     : () => ""
 ) as (messages: Array<Record<string, unknown>>, limit: number, maxChars?: number) => string;
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -72,7 +72,7 @@ const profile = ProviderProfileSchema.parse({
 });
 
 function fixture() {
-  const database = new WebAssistDatabase(`failure-reflection-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`failure-reflection-${crypto.randomUUID()}`);
   databases.push(database);
   const run = AgentRunSchema.parse({
     id: createId("run"),

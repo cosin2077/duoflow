@@ -209,7 +209,7 @@ const ArchiveSiteV5Schema = z
 
 const ArchiveManifestFieldsSchema = z
   .object({
-    app: z.literal("web-assist-archive"),
+    app: z.literal("duoflow-archive"),
     id: ArchiveSnapshotIdSchema,
     createdAt: z.number().int().nonnegative(),
     device: ArchiveDeviceSchema,
@@ -357,7 +357,7 @@ export const ArchiveSnapshotPutResponseSchema = z.object({
 });
 export const ArchiveSnapshotSummarySchema = z
   .object({
-    app: z.literal("web-assist-archive"),
+    app: z.literal("duoflow-archive"),
     version: z.literal(5),
     id: ArchiveSnapshotIdSchema,
     createdAt: z.number().int().nonnegative(),

@@ -1,19 +1,19 @@
 import "fake-indexeddb/auto";
 
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { createModelCapabilityKey, ModelCapabilityRepository } from "./model-capabilities";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 function database() {
-  const value = new WebAssistDatabase(`model-capabilities-${crypto.randomUUID()}`);
+  const value = new DuoFlowDatabase(`model-capabilities-${crypto.randomUUID()}`);
   databases.push(value);
   return value;
 }

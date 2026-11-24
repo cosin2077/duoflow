@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 ### 2.1 连接与保活策略
-- **单一复用连接**：每个浏览器扩展实例（`clientId`）与 Server 建立一条 WebSocket 连接（`/web-assist/api/remote-control/ws`），连接成功后做一次全量 `endpoints` 同步，后续仅推送 Tab/Document 增量变更。
+- **单一复用连接**：每个浏览器扩展实例（`clientId`）与 Server 建立一条 WebSocket 连接（`/duoflow/api/remote-control/ws`），连接成功后做一次全量 `endpoints` 同步，后续仅推送 Tab/Document 增量变更。
 - **MV3 Service Worker 保活**：利用 Chrome 116+ 对 Service Worker 中活跃 WebSocket 的保活机制，每 20~25s 收发一次 `ping/pong` 心跳。
 - **Alarm 兜底与降级**：保留现有的 `chrome.alarms`（`handleAlarm()`）用于断线重连检查与本地 Outbox 补报；若环境反向代理不支持 WebSocket，自动回退到现有 HTTP `/pull` 模式。
 
@@ -76,7 +76,7 @@ flowchart LR
 | 包 / 模块 | 目标文件 | 改动内容 |
 | :--- | :--- | :--- |
 | **Contracts** | [`packages/contracts/src/remote-control.ts`](../packages/contracts/src/remote-control.ts) | 新增 WS 上行/下行帧 Zod Schema、消息类型导出。 |
-| **Server 入口** | [`apps/server/src/app.ts`](../apps/server/src/app.ts) | 利用已内置的 `ws`（`8.21.3`）处理 `/web-assist/api/remote-control/ws` 的 HTTP `upgrade`，复用现有 `authenticator` 鉴权与 `tenantFor(user)` 多租户隔离。 |
+| **Server 入口** | [`apps/server/src/app.ts`](../apps/server/src/app.ts) | 利用已内置的 `ws`（`8.21.3`）处理 `/duoflow/api/remote-control/ws` 的 HTTP `upgrade`，复用现有 `authenticator` 鉴权与 `tenantFor(user)` 多租户隔离。 |
 | **Server 协调器** | [`apps/server/src/remote-control/endpoint-registry.ts`](../apps/server/src/remote-control/endpoint-registry.ts) | 支持按 `clientId` 绑定单条 WS 连接下的多个 Tab/Document；WS 断开时清理关联在线态，保留 TTL 兜底。 |
 | **Server 协调器** | [`apps/server/src/remote-control/task-coordinator.ts`](../apps/server/src/remote-control/task-coordinator.ts) | `create` / `cancel` 时优先通过活跃 WS 连接实时推送，无 WS 连接时保留在队列等待 HTTP `/pull`。 |
 | **Server 路由** | [`apps/server/src/http/routes/remote-control-routes.ts`](../apps/server/src/http/routes/remote-control-routes.ts) | 注册 WS 网关处理器；可选新增 `GET /tasks/:taskId/stream`（SSE）。 |

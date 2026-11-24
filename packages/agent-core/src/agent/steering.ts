@@ -1,4 +1,4 @@
-import type { ArtifactId, PromptEnvelopeProjection } from "@web-assist/contracts";
+import type { ArtifactId, PromptEnvelopeProjection } from "@duoflow/contracts";
 
 /** Text used when a user steers with attachments but no instruction. */
 export const ATTACHMENT_ONLY_INSTRUCTION = "请分析这些附件";

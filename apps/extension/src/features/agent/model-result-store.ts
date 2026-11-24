@@ -1,6 +1,6 @@
-import { domainError, ModelBindingTargetSchema } from "@web-assist/contracts";
+import { domainError, ModelBindingTargetSchema } from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ModelResultStorage, StoredModelResult } from "./model-processing";
 
 export const MODEL_RESULT_CACHE_PREFIX = "model-result-cache:v1:";
@@ -57,7 +57,7 @@ const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)
 /** Temporary result storage is separate from user files and is excluded from backup. */
 export class IndexedDbModelResultStore implements ModelResultStorage {
   constructor(
-    private readonly db: WebAssistDatabase,
+    private readonly db: DuoFlowDatabase,
     private readonly now = Date.now,
   ) {}
   async get(resultRef: string): Promise<StoredModelResult | undefined> {

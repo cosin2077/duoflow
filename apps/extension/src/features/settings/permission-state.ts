@@ -1,4 +1,4 @@
-import type { PermissionDomain, PermissionSettings } from "@web-assist/contracts";
+import type { PermissionDomain, PermissionSettings } from "@duoflow/contracts";
 
 export type PermissionName = keyof PermissionSettings;
 

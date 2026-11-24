@@ -1,9 +1,9 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { ServiceSettings, SettingsSnapshot } from "@web-assist/contracts";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { ServiceSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
@@ -513,7 +513,7 @@ export function ServerView({
               })
             }
           >
-            <WebAssistIcon name="refresh" aria-hidden="true" />
+            <DuoFlowIcon name="refresh" aria-hidden="true" />
             <span>{busy === "health" ? "检测中" : "测试"}</span>
           </button>
           <div

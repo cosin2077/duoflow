@@ -3,7 +3,7 @@ import {
   type ConversationDraft,
   type ConversationId,
   domainError,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { StoredArtifact } from "../../platform/storage/database";
 import type { ArtifactSource } from "../artifacts/source";
 import type { ConversationDraftSource } from "./draft-source";

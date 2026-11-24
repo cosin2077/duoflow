@@ -88,7 +88,7 @@ export async function registerHealthRoutes(
     { schema: { security: [], response: { 200: LiveResponseSchema } } },
     async () => ({
       ok: true,
-      name: "web-assist-server",
+      name: "duoflow-server",
       status: "live",
     }),
   );
@@ -98,7 +98,7 @@ export async function registerHealthRoutes(
     async (_request, reply) => {
       try {
         await Promise.all([prepareVps(), probeTenants()]);
-        return { ok: true, name: "web-assist-server", status: "ready" };
+        return { ok: true, name: "duoflow-server", status: "ready" };
       } catch (error) {
         app.log.error({ err: error }, "readiness failed");
         if (error instanceof AppError && error.code === "VPS_SANDBOX_INIT_FAILED") {
@@ -118,7 +118,7 @@ export async function registerHealthRoutes(
     async () => {
       return {
         ok: true,
-        name: "web-assist-server",
+        name: "duoflow-server",
         version: SERVER_VERSION,
         serverVersion: SERVER_VERSION,
         basePath: apiMount,

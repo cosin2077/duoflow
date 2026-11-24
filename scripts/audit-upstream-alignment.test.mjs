@@ -179,7 +179,7 @@ async function withFixture(run) {
       "class EdgeTtsAdapter {}",
       'export type RemoteAction = "agent.run" | "agent.steer" | "tab.open_run";',
       "export const TOOL_DEFINITIONS = [",
-      '  { type: "function", xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 }, function: { name: "server_info" } },',
+      '  { type: "function", xDuoFlow: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 }, function: { name: "server_info" } },',
       '  { type: "function", function: { name: "tts" } },',
       "];",
       ...[
@@ -570,9 +570,9 @@ test("extension product metadata follows the pinned distribution version", async
   // 公仓不发布它，所以这里把它降级为「存在时才额外校验」。
   assert.match(
     versionSource,
-    new RegExp(`WEB_ASSIST_VERSION\\s*=\\s*"${packageVersion.replaceAll(".", "\\.")}"`, "u"),
+    new RegExp(`DUOFLOW_VERSION\\s*=\\s*"${packageVersion.replaceAll(".", "\\.")}"`, "u"),
   );
-  assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
+  assert.match(configSource, /\bversion:\s*DUOFLOW_VERSION/u);
 
   let upgradeSource;
   try {

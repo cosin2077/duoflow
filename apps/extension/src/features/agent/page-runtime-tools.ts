@@ -3,7 +3,7 @@ import {
   type PageProvidedTool,
   PageProvidedToolSchema,
   type PageTarget,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type { DynamicExtensionGateway } from "../extensions/gateway";
 import type { PageScopeLease } from "../extensions/page-scope-lease";
@@ -56,7 +56,7 @@ export async function createPageRuntimeTools(
   // shortfall used to look like a page that declared fewer tools.
   const rejected = gateway.rejectedTools(identity);
   if (rejected.length > 0) {
-    console.warn("[web-assist] 页面扩展工具未注册", {
+    console.warn("[duoflow] 页面扩展工具未注册", {
       origin: identity.origin,
       documentId: identity.documentId,
       rejected,

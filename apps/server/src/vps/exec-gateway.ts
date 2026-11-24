@@ -72,7 +72,7 @@ const CATASTROPHIC_PATTERNS: readonly RegExp[] = [
 ];
 
 // 受保护路径：命令行含这些名字即拒（凭据与数据真源，Agent 永不可触）
-const PROTECTED_PATH_NAMES = [".env", "wa_auth_users.env", "web-assist-data"] as const;
+const PROTECTED_PATH_NAMES = [".env", "wa_auth_users.env", "duoflow-data"] as const;
 
 const EXEC_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 200 * 1024;
@@ -83,7 +83,7 @@ const SANDBOX_PREFLIGHT_TIMEOUT_MS = 3_000;
 const SANDBOX_BOOTSTRAP = `
 const net = require('node:net');
 const { spawnSync } = require('node:child_process');
-const socket = net.createConnection('/run/web-assist-control/ready.sock');
+const socket = net.createConnection('/run/duoflow-control/ready.sock');
 let reply = '';
 socket.on('connect', () => socket.end('ready\\n'));
 socket.on('data', (chunk) => { reply += chunk.toString(); });
@@ -132,7 +132,7 @@ function isPathWithin(root: string, candidate: string): boolean {
 // 绝不允许通过真实 execute 危险命令来验证（见 test/security/vps-exec-gateway.test.ts 头注）。
 //
 // 定位说明（重要）：L1 是"降低误触的启发式"，不是安全边界。
-// - 受保护路径用子串匹配：既会误杀（命令里出现 web-assist-data 字样的正常操作），
+// - 受保护路径用子串匹配：既会误杀（命令里出现 duoflow-data 字样的正常操作），
 //   也可被引号拆分、通配符、变量替换（如 ${HOME}/.env、"w"eb-assist-data）绕过。
 // - 真正的隔离来自 bwrap 沙箱挂载；非 Linux 平台默认 sandboxCommand=false，
 //   此时只有本函数与 judge 两层文本判定，不要把它当作可对抗的沙箱。
@@ -270,7 +270,7 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
       "/workspace",
       "--ro-bind",
       controlDir,
-      "/run/web-assist-control",
+      "/run/duoflow-control",
       "--ro-bind",
       "/usr",
       "/usr",

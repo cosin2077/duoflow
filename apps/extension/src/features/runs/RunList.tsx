@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
-import type { AgentRun, RunStatus } from "@web-assist/contracts";
-import type { StaticMessageKey, TranslateFn } from "@web-assist/i18n";
+import { PRODUCT_NAME } from "@duoflow/brand";
+import type { AgentRun, RunStatus } from "@duoflow/contracts";
+import type { StaticMessageKey, TranslateFn } from "@duoflow/i18n";
 import { AlertTriangle, CheckCircle2, Circle, PauseCircle, XCircle } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";

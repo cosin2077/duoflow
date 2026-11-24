@@ -26,7 +26,7 @@ test("pins Git objects even when the sibling has a replacement ref", async (t) =
   if (!(await requireUpstream(t))) return;
   const directory = await mkdtemp(path.join(tmpdir(), "wa-upstream-git-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const project = path.join(directory, "web-assist");
+  const project = path.join(directory, "duoflow");
   const sibling = path.join(directory, "web-assist-server");
   await mkdir(project);
   git(project, ["init", "--quiet"]);

@@ -1,4 +1,4 @@
-import { type WebAssistDatabase, withTransientDatabase } from "../../platform/storage/database";
+import { type DuoFlowDatabase, withTransientDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createDiagnosticExport, type DiagnosticInput } from "./export";
 
@@ -42,10 +42,10 @@ export function createDiagnosticSource(
 }
 
 export function createChromeDiagnosticSource(
-  database?: WebAssistDatabase,
+  database?: DuoFlowDatabase,
   settings = new SettingsStore(),
 ): DiagnosticSource {
-  const readCounts = async (db: WebAssistDatabase) => {
+  const readCounts = async (db: DuoFlowDatabase) => {
     const [runs, runEvents, conversations, messages, toolCalls, artifacts] = await Promise.all([
       db.runs.count(),
       db.runEvents.count(),

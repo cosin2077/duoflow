@@ -1,15 +1,15 @@
 import "fake-indexeddb/auto";
 
-import { AgentRunSchema, createId, RunEventSchema } from "@web-assist/contracts";
+import { AgentRunSchema, createId, RunEventSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WebAssistDatabase } from "./database";
+import { DuoFlowDatabase } from "./database";
 import { commitRunTransition } from "./transactions";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase() {
-  const database = new WebAssistDatabase(`web-assist-test-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-test-${crypto.randomUUID()}`);
   databases.push(database);
   return database;
 }

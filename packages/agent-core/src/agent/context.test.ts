@@ -6,7 +6,7 @@ import {
   MessageIdSchema,
   type ToolCallId,
   ToolCallIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import {
   estimateModelRequestTokens,

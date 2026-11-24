@@ -5,10 +5,10 @@ import {
   ConversationSchema,
   domainError,
   type SettingsSnapshot,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { SubAgentRunRecord, WebAssistDatabase } from "../../platform/storage/database";
+import type { SubAgentRunRecord, DuoFlowDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -346,7 +346,7 @@ function exportHtml(
 
 export function registerConversationExportTool(
   registry: ToolRegistry,
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   artifacts: Pick<ArtifactService, "get">,
   downloads: ConversationDownloadApi,
   loadSettings: () => Promise<SettingsSnapshot>,

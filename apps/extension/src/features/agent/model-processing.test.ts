@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
-import type { ModelEvent, ModelProvider, ModelRequest } from "@web-assist/agent-core";
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import type { ModelEvent, ModelProvider, ModelRequest } from "@duoflow/agent-core";
+import { ProviderProfileSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ModelProcessingService } from "./model-processing";
 import { IndexedDbModelResultStore } from "./model-result-store";
 
@@ -198,7 +198,7 @@ describe("ModelProcessingService", () => {
   });
 
   it("retains partial results across Worker recreation without writing the requested file after stop", async () => {
-    const db = new WebAssistDatabase(`model-result-cache-${crypto.randomUUID()}`);
+    const db = new DuoFlowDatabase(`model-result-cache-${crypto.randomUUID()}`);
     let now = 1000;
     const store = new IndexedDbModelResultStore(db, () => now);
     const controller = new AbortController();

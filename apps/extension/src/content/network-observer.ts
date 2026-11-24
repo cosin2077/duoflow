@@ -17,7 +17,7 @@ const SAMPLE_TIMEOUT_MS = 1_000;
 const MAX_ACTIVE_SAMPLES = 2;
 const NETWORK_BARRIER_TIMEOUT_MS = 1_000;
 
-export const PAGE_OBSERVER_CHANNEL = "web-assist-page-observer.v1";
+export const PAGE_OBSERVER_CHANNEL = "duoflow-page-observer.v1";
 
 export type NetworkObservationType = "resource" | "fetch" | "xhr" | "ws" | "sse" | "click" | "dom";
 
@@ -725,7 +725,7 @@ export class NetworkObserver {
       ) ?? eventTarget;
     if (
       element.closest(
-        "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+        "[data-duoflow-root], .wa-root, #webassist-root, [data-duoflow-pointer-root], [data-duoflow-hook-approval]",
       )
     )
       return;
@@ -765,7 +765,7 @@ export class NetworkObserver {
       if (host.closest(PRIVATE_FIELD_SELECTOR)) continue;
       if (
         host.closest(
-          "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+          "[data-duoflow-root], .wa-root, #webassist-root, [data-duoflow-pointer-root], [data-duoflow-hook-approval]",
         )
       )
         continue;
@@ -782,7 +782,7 @@ export class NetworkObserver {
           const element = node as Element;
           if (
             element.matches(
-              "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+              "[data-duoflow-root], .wa-root, #webassist-root, [data-duoflow-pointer-root], [data-duoflow-hook-approval]",
             )
           )
             continue;
@@ -798,7 +798,7 @@ export class NetworkObserver {
           const element = node as Element;
           if (
             element.matches(
-              "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+              "[data-duoflow-root], .wa-root, #webassist-root, [data-duoflow-pointer-root], [data-duoflow-hook-approval]",
             )
           )
             continue;

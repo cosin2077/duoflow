@@ -4,7 +4,7 @@ import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { TabStatusController } from "./tab-status";
 

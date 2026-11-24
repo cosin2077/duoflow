@@ -6,7 +6,7 @@ import {
   type RpcRequest,
   RpcRequestSchema,
   type RpcResponse,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import type { z } from "zod";
 
 type RpcHandler<T> = (params: T, request: RpcRequest) => unknown | Promise<unknown>;

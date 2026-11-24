@@ -4,7 +4,7 @@ import {
   type ApprovalGrant,
   createId,
   RunIdSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 
 export const ChildCapabilitySchema = z.enum([

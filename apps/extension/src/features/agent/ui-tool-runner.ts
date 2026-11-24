@@ -6,7 +6,7 @@ import {
   ToolCallSchema,
   type ToolDefinition,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
 

@@ -229,7 +229,7 @@ describe("Agent operation pointer", () => {
 
   it("keeps the pause control above a panel when a narrow viewport has no room beside it", () => {
     const host = document.createElement("div");
-    host.setAttribute("data-web-assist-root", "");
+    host.setAttribute("data-duoflow-root", "");
     const panel = document.createElement("div");
     panel.className = "wa-page-panel";
     host.attachShadow({ mode: "open" }).append(panel);
@@ -256,7 +256,7 @@ describe("Agent operation pointer", () => {
   it("keeps the pointer and pill outside an open conversation panel", () => {
     // A panel host carrying .wa-page-panel in its shadow root, as the real page shell does.
     const host = document.createElement("div");
-    host.setAttribute("data-web-assist-root", "");
+    host.setAttribute("data-duoflow-root", "");
     const shadow = host.attachShadow({ mode: "open" });
     const panel = document.createElement("div");
     panel.className = "wa-page-panel";
@@ -291,7 +291,7 @@ describe("Agent operation pointer", () => {
 
   it("hides the independent status when a page maximum leaves no safe gutter, then restores it", () => {
     const host = document.createElement("div");
-    host.setAttribute("data-web-assist-root", "");
+    host.setAttribute("data-duoflow-root", "");
     const panel = document.createElement("div");
     panel.className = "wa-page-panel";
     host.attachShadow({ mode: "open" }).append(panel);
@@ -693,7 +693,7 @@ describe("Agent operation pointer", () => {
     );
     expect(overlay?.classList.contains("is-active")).toBe(true);
     expect(overlay?.dataset.action).toBe("点击");
-    expect(marker?.dataset.webAssistOwned).toBe("web-assist");
+    expect(marker?.dataset.webAssistOwned).toBe("duoflow");
     expect(marker?.style.pointerEvents).toBe("none");
     expect(marker?.style.left).toBe("40px");
     expect(marker?.style.top).toBe("60px");
@@ -711,7 +711,7 @@ describe("Agent operation pointer", () => {
 describe("R8 #6 pointer vs mini HUD overlap", () => {
   function withMiniHud(rect: DOMRect) {
     const host = document.createElement("div");
-    host.setAttribute("data-web-assist-root", "");
+    host.setAttribute("data-duoflow-root", "");
     const shadow = host.attachShadow({ mode: "open" });
     const composer = document.createElement("div");
     composer.className = "mini-composer";

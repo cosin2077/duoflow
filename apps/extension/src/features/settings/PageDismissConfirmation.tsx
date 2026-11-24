@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useUiRoot } from "../../platform/ui/ui-root";

@@ -5,18 +5,18 @@ import {
   createId,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { PageAnnotationRenderer } from "./annotation-renderer";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
 import { appendSafeMarkdown } from "./safe-markdown";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function createDatabase(name = `annotation-v3-${crypto.randomUUID()}`) {
-  const database = new WebAssistDatabase(name);
+  const database = new DuoFlowDatabase(name);
   databases.push(database);
   return database;
 }
@@ -433,11 +433,11 @@ describe("PageAnnotationService", () => {
       expect.objectContaining({ status: "rendered" }),
       expect.objectContaining({ status: "rendered" }),
     ]);
-    expect(document.querySelector("mark[data-web-assist-annotation-v3]")).not.toBeNull();
+    expect(document.querySelector("mark[data-duoflow-annotation-v3]")).not.toBeNull();
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toContain("2px");
 
     renderer.clear();
-    expect(document.querySelector("mark[data-web-assist-annotation-v3]")).toBeNull();
+    expect(document.querySelector("mark[data-duoflow-annotation-v3]")).toBeNull();
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toBe("");
   });
 
@@ -469,18 +469,18 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false);
     try {
       renderer.render([record], document.body);
-      const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+      const mark = document.querySelector<HTMLElement>("mark[data-duoflow-annotation-v3]");
       if (!mark) throw new Error("annotation mark not rendered");
       expect(mark.style.backgroundColor).toBe("rgba(250, 204, 21, 0.38)");
 
       renderer.setHighlightEngine("highlight");
       expect(mark.style.backgroundColor).toBe("transparent");
       expect(document.querySelectorAll("mark")).toHaveLength(1);
-      expect([...(highlights.get("web-assist-yellow") ?? [])].map(String)).toEqual([
+      expect([...(highlights.get("duoflow-yellow") ?? [])].map(String)).toEqual([
         "Example text",
       ]);
       mark.click();
-      expect(document.querySelector<HTMLElement>("[data-web-assist-annotation-card]")?.hidden).toBe(
+      expect(document.querySelector<HTMLElement>("[data-duoflow-annotation-card]")?.hidden).toBe(
         false,
       );
 
@@ -525,7 +525,7 @@ describe("PageAnnotationService", () => {
     expect(renderer.render([record], document.body)).toEqual([
       expect.objectContaining({ id: record.id, status: "rendered" }),
     ]);
-    expect(document.querySelector("mark[data-web-assist-annotation-v3]")?.textContent).toBe(
+    expect(document.querySelector("mark[data-duoflow-annotation-v3]")?.textContent).toBe(
       "Hello\n  world",
     );
 
@@ -552,13 +552,13 @@ describe("PageAnnotationService", () => {
     const records = (await service.list({ pageUrl: context.pageUrl })).items;
     const renderer = new PageAnnotationRenderer(undefined, document, false);
     renderer.render(records, document.body);
-    const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+    const mark = document.querySelector<HTMLElement>("mark[data-duoflow-annotation-v3]");
     expect(mark).not.toBeNull();
 
     mark?.replaceWith(...mark.childNodes);
     await new Promise((resolve) => window.setTimeout(resolve, 220));
 
-    expect(document.querySelector("mark[data-web-assist-annotation-v3]")?.textContent).toBe(
+    expect(document.querySelector("mark[data-duoflow-annotation-v3]")?.textContent).toBe(
       "Stable target",
     );
     renderer.clear();
@@ -589,7 +589,7 @@ describe("PageAnnotationService", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 220));
 
     expect(
-      document.querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
         ?.textContent,
     ).toBe("late-loaded target");
     renderer.clear();
@@ -630,10 +630,10 @@ describe("PageAnnotationService", () => {
 
     renderer.render([first, second], document.body);
     document
-      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${first.id}"]`)
+      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)
       ?.click();
 
-    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     expect(host?.shadowRoot?.textContent).toContain("第一段");
     expect(host?.shadowRoot?.textContent).toContain("第二段");
     expect(host?.shadowRoot?.textContent).toContain("旧译文一");
@@ -650,7 +650,7 @@ describe("PageAnnotationService", () => {
     expect(host?.shadowRoot?.textContent).toContain("revision changed");
 
     renderer.clear();
-    expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+    expect(document.querySelector("[data-duoflow-annotation-card]")).toBeNull();
     expect(document.body.textContent).toContain("First target and second target");
   });
 
@@ -696,10 +696,10 @@ describe("PageAnnotationService", () => {
 
     renderer.render([first, second, third, note], document.body);
     document
-      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${first.id}"]`)
+      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)
       ?.click();
 
-    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     host?.shadowRoot
       ?.querySelector<HTMLButtonElement>(`[data-retry-annotation="${first.id}"]`)
       ?.click();
@@ -745,10 +745,10 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
     renderer.render([record], document.body);
     document
-      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
       ?.click();
     const card = document.querySelector<HTMLElement>(
-      "[data-web-assist-annotation-card]",
+      "[data-duoflow-annotation-card]",
     )?.shadowRoot;
     card?.querySelector<HTMLButtonElement>('[data-annotation-color="green"]')?.click();
 
@@ -789,10 +789,10 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
     renderer.render([record], document.body);
     document
-      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
       ?.click();
     const card = document.querySelector<HTMLElement>(
-      "[data-web-assist-annotation-card]",
+      "[data-duoflow-annotation-card]",
     )?.shadowRoot;
     [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
       .find((button) => button.textContent === "移除注释")
@@ -841,10 +841,10 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate, refresh);
     renderer.render([record], document.body);
     document
-      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
       ?.click();
     const card = document.querySelector<HTMLElement>(
-      "[data-web-assist-annotation-card]",
+      "[data-duoflow-annotation-card]",
     )?.shadowRoot;
     [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
       .find((button) => button.textContent === "编辑")
@@ -865,7 +865,7 @@ describe("PageAnnotationService", () => {
     await vi.waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
     expect(mutate.mock.calls[1]?.[0][0]?.revision).toBe(2);
     const currentCard = document.querySelector<HTMLElement>(
-      "[data-web-assist-annotation-card]",
+      "[data-duoflow-annotation-card]",
     )?.shadowRoot;
     expect(currentCard?.querySelector("form.edit-form")).toBeNull();
     renderer.clear();
@@ -891,14 +891,14 @@ describe("PageAnnotationService", () => {
     try {
       for (const purpose of ["highlight", "note"] as const) {
         renderer.render([{ ...record, purpose }], document.body);
-        const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+        const mark = document.querySelector<HTMLElement>("mark[data-duoflow-annotation-v3]");
         if (!mark) throw new Error("annotation mark not rendered");
         mark.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
         await vi.advanceTimersByTimeAsync(300);
-        expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+        expect(document.querySelector("[data-duoflow-annotation-card]")).toBeNull();
 
         mark.click();
-        const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+        const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
         expect(host?.hidden).toBe(false);
         document
           .querySelector("article")
@@ -935,10 +935,10 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false);
     renderer.render([first, second], document.body);
     const firstMark = document.querySelector<HTMLElement>(
-      `mark[data-web-assist-annotation-v3="${first.id}"]`,
+      `mark[data-duoflow-annotation-v3="${first.id}"]`,
     );
     const secondMark = document.querySelector<HTMLElement>(
-      `mark[data-web-assist-annotation-v3="${second.id}"]`,
+      `mark[data-duoflow-annotation-v3="${second.id}"]`,
     );
     if (!firstMark || !secondMark) throw new Error("annotation marks not rendered");
     firstMark.getBoundingClientRect = () => new DOMRect(10, 10, 80, 20);
@@ -951,10 +951,10 @@ describe("PageAnnotationService", () => {
         clientY: 15,
       }),
     );
-    expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+    expect(document.querySelector("[data-duoflow-annotation-card]")).toBeNull();
     await vi.advanceTimersByTimeAsync(180);
 
-    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     const card = host?.shadowRoot;
     expect(
       card
@@ -1023,12 +1023,12 @@ describe("PageAnnotationService", () => {
     try {
       renderer.render([record], document.body);
       const mark = document.querySelector<HTMLElement>(
-        `mark[data-web-assist-annotation-v3="${record.id}"]`,
+        `mark[data-duoflow-annotation-v3="${record.id}"]`,
       );
       if (!mark) throw new Error("annotation mark not rendered");
       mark.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
       await vi.advanceTimersByTimeAsync(180);
-      const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
       expect(host?.hidden).toBe(false);
       animations[0]?.onfinish?.();
       mark.dispatchEvent(new MouseEvent("pointerleave", { bubbles: true }));
@@ -1054,8 +1054,8 @@ describe("PageAnnotationService", () => {
   });
 
   it("dismisses the detail card when a blocking Web Assist dialog opens in its Shadow DOM", async () => {
-    document.body.innerHTML = "<div data-web-assist-root></div><article>Example</article>";
-    const uiHost = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    document.body.innerHTML = "<div data-duoflow-root></div><article>Example</article>";
+    const uiHost = document.querySelector<HTMLElement>("[data-duoflow-root]");
     const uiRoot = uiHost?.attachShadow({ mode: "open" });
     if (!uiRoot) throw new Error("Web Assist UI root is missing");
     const record = PageAnnotationRecordSchema.parse({
@@ -1074,10 +1074,10 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false);
     renderer.render([record], document.body);
     const mark = document.querySelector<HTMLElement>(
-      `mark[data-web-assist-annotation-v3="${record.id}"]`,
+      `mark[data-duoflow-annotation-v3="${record.id}"]`,
     );
     mark?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     expect(card?.hidden).toBe(false);
     const dialog = document.createElement("div");
     dialog.setAttribute("role", "dialog");
@@ -1141,10 +1141,10 @@ describe("PageAnnotationService", () => {
       const results = renderer.render([first, second], document.body);
       expect(results.map((r) => r.status)).toEqual(["rendered", "rendered"]);
       expect(
-        document.querySelectorAll(`mark[data-web-assist-annotation-v3="${first.id}"]`).length,
+        document.querySelectorAll(`mark[data-duoflow-annotation-v3="${first.id}"]`).length,
       ).toBeGreaterThanOrEqual(1);
       expect(
-        document.querySelectorAll(`mark[data-web-assist-annotation-v3="${second.id}"]`).length,
+        document.querySelectorAll(`mark[data-duoflow-annotation-v3="${second.id}"]`).length,
       ).toBeGreaterThanOrEqual(1);
       expect(document.body.textContent).toBe("Alpha Bravo Charlie Delta");
     } finally {
@@ -1171,7 +1171,7 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(undefined, document, false);
     try {
       renderer.render([record], document.body);
-      const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+      const mark = document.querySelector<HTMLElement>("mark[data-duoflow-annotation-v3]");
       expect(mark).not.toBeNull();
       expect(mark?.hasAttribute("tabindex")).toBe(false);
       expect(mark?.style.userSelect).toBe("text");
@@ -1214,16 +1214,16 @@ describe("PageAnnotationService", () => {
     try {
       renderer.render([outer, inner], document.body);
       const outerMark = document.querySelector<HTMLElement>(
-        `mark[data-web-assist-annotation-v3="${outer.id}"]`,
+        `mark[data-duoflow-annotation-v3="${outer.id}"]`,
       );
       const innerMark = document.querySelector<HTMLElement>(
-        `mark[data-web-assist-annotation-v3="${inner.id}"]`,
+        `mark[data-duoflow-annotation-v3="${inner.id}"]`,
       );
       if (!outerMark || !innerMark) throw new Error("marks missing");
       vi.spyOn(outerMark, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 200, 20));
       vi.spyOn(innerMark, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 10, 40, 20));
       outerMark.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 25, clientY: 18 }));
-      const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
       expect(card?.hidden).toBe(false);
       // Only the outer highlight should match at x=25 (not the inner note at x=120..160).
       expect(card?.shadowRoot?.querySelectorAll(".targets button.target").length ?? 0).toBe(0);
@@ -1267,11 +1267,11 @@ describe("PageAnnotationService", () => {
     try {
       renderer.render([outer, inner], document.body);
       const innerMarks = document.querySelectorAll<HTMLElement>(
-        `mark[data-web-assist-annotation-v3="${inner.id}"]`,
+        `mark[data-duoflow-annotation-v3="${inner.id}"]`,
       );
       expect(innerMarks.length).toBeGreaterThanOrEqual(1);
       innerMarks[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
       expect(card?.hidden).toBe(false);
       const targetButtons = card?.shadowRoot?.querySelectorAll(".targets button.target") ?? [];
       expect(targetButtons.length).toBe(2);

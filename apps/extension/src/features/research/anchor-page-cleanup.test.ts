@@ -1,4 +1,4 @@
-import { PageTargetSchema } from "@web-assist/contracts";
+import { PageTargetSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { clearRemovedResearchAnchors } from "./anchor-page-cleanup";

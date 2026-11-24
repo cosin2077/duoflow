@@ -7,7 +7,7 @@ import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 import { SERVER_VERSION } from "../../src/version.js";
 
-const API = "/web-assist/api";
+const API = "/duoflow/api";
 
 test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-openapi-"));
@@ -39,28 +39,28 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
     "bearerAuth",
   ]);
   for (const route of [
-    "/web-assist/api/health",
-    "/web-assist/api/tools",
-    "/web-assist/api/fetch",
-    "/web-assist/api/fs/write",
-    "/web-assist/api/remote-control/tasks",
-    "/web-assist/api/remote-control/tasks/{taskId}/event",
-    "/web-assist/api/tts/edge",
+    "/duoflow/api/health",
+    "/duoflow/api/tools",
+    "/duoflow/api/fetch",
+    "/duoflow/api/fs/write",
+    "/duoflow/api/remote-control/tasks",
+    "/duoflow/api/remote-control/tasks/{taskId}/event",
+    "/duoflow/api/tts/edge",
   ]) {
     assert.ok(document.paths[route], `OpenAPI 应包含 ${route}`);
   }
   for (const route of [
-    "/web-assist/api/config/dump",
-    "/web-assist/api/config/load",
-    "/web-assist/api/state/dump",
-    "/web-assist/api/state/load",
-    "/web-assist/api/conversations/dump",
-    "/web-assist/api/conversations/search",
-    "/web-assist/api/conversations/get",
-    "/web-assist/api/storage/files",
-    "/web-assist/api/storage/files/export",
-    "/web-assist/api/storage/file",
-    "/web-assist/api/storage/revisions",
+    "/duoflow/api/config/dump",
+    "/duoflow/api/config/load",
+    "/duoflow/api/state/dump",
+    "/duoflow/api/state/load",
+    "/duoflow/api/conversations/dump",
+    "/duoflow/api/conversations/search",
+    "/duoflow/api/conversations/get",
+    "/duoflow/api/storage/files",
+    "/duoflow/api/storage/files/export",
+    "/duoflow/api/storage/file",
+    "/duoflow/api/storage/revisions",
   ]) {
     assert.equal(document.paths[route], undefined, `OpenAPI 不应再包含 ${route}`);
   }
@@ -95,7 +95,7 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   assert.match(docs.body, /<title>DuoFlow Server · API 文档<\/title>/);
   assert.match(docs.body, /<link rel="icon" type="image\/png" href="data:image\/png;base64,/);
   assert.match(docs.body, /<header class="wa-server-brand"><img src="data:image\/png;base64,/);
-  const expectedLogo = await readFile(new URL("../../assets/web-assist-icon.png", import.meta.url));
+  const expectedLogo = await readFile(new URL("../../assets/duoflow-icon.png", import.meta.url));
   for (const pattern of [
     /<link rel="icon" type="image\/png" href="data:image\/png;base64,([A-Za-z0-9+/=]+)"/,
     /<header class="wa-server-brand"><img src="data:image\/png;base64,([A-Za-z0-9+/=]+)"/,

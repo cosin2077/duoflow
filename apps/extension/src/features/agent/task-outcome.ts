@@ -1,6 +1,6 @@
-import { type AgentSessionSnapshot, domainError } from "@web-assist/contracts";
+import { type AgentSessionSnapshot, domainError } from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
@@ -108,7 +108,7 @@ async function sha256(value: string): Promise<string> {
 export class TaskOutcomeService {
   constructor(
     private options: {
-      database: WebAssistDatabase;
+      database: DuoFlowDatabase;
       files: FileSystemService;
       readPage(
         snapshot: AgentSessionSnapshot,

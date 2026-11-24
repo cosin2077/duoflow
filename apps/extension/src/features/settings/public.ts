@@ -6,7 +6,7 @@ import {
   SettingsSnapshotSchema,
   PublicSettingsStatusSchema as SettingsStatusSchema,
   ShortcutSettingsSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { z } from "zod";
 import type { RpcClient } from "../../platform/messaging/client";
 import { createChromeRpcClient } from "../../platform/messaging/client";

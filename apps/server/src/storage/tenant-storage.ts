@@ -39,7 +39,7 @@ export function storagePaths(
   authUser: AuthUser,
   multiUser: boolean,
 ): TenantStoragePaths {
-  const dataDir = path.join(root, "web-assist-data");
+  const dataDir = path.join(root, "duoflow-data");
   const base = multiUser
     ? path.join(dataDir, "users", userStorageSegment(authUser.username))
     : dataDir;

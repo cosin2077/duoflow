@@ -1,4 +1,4 @@
-import { createId, domainError, type MemoryEntry, MemoryEntrySchema } from "@web-assist/contracts";
+import { createId, domainError, type MemoryEntry, MemoryEntrySchema } from "@duoflow/contracts";
 import type { AgentConfigSettingsAdapter } from "../agent/agent-config-tools";
 import { assertManagementWrite } from "../agent/extension-management-tools";
 import type { ToolExecutionContext } from "../tools/registry";

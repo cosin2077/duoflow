@@ -5,9 +5,9 @@ import {
   StoredSkillSchema,
   ToolCallSchema,
   toolDefinitionDigest,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
@@ -25,7 +25,7 @@ const sample = () =>
     runtime: "page",
     connectOrigins: [],
   });
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   for (const database of databases.splice(0)) await database.delete();
 });
@@ -59,7 +59,7 @@ function setup(withDatabase = false) {
     saveServices: vi.fn(),
   };
   const database = withDatabase
-    ? new WebAssistDatabase(`tool-manager-${crypto.randomUUID()}`)
+    ? new DuoFlowDatabase(`tool-manager-${crypto.randomUUID()}`)
     : undefined;
   if (database) databases.push(database);
   const filesystem = database ? new FileSystemService(database) : undefined;

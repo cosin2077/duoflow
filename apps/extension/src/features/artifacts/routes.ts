@@ -1,4 +1,4 @@
-import { ArtifactIdSchema, domainError } from "@web-assist/contracts";
+import { ArtifactIdSchema, domainError } from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";

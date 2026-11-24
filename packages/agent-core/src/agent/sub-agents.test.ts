@@ -1,4 +1,4 @@
-import { AgentRunSchema, ApprovalGrantSchema, createId, type RunId } from "@web-assist/contracts";
+import { AgentRunSchema, ApprovalGrantSchema, createId, type RunId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { createChildRun, SubRunScheduler } from "./sub-agents";

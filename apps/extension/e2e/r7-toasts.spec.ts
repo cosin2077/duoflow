@@ -1,7 +1,7 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { AgentBehaviorSettings } from "@web-assist/contracts";
+import type { AgentBehaviorSettings } from "@duoflow/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
@@ -14,7 +14,7 @@ async function notify(extension: ExtensionHarness, kind: Kind, messages: string[
       const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === pageUrl);
       if (tab?.id === undefined) throw new Error("R7 test tab missing");
       for (const message of messages)
-        await chrome.tabs.sendMessage(tab.id, { type: "web-assist.shell.notify", kind, message });
+        await chrome.tabs.sendMessage(tab.id, { type: "duoflow.shell.notify", kind, message });
     },
     { pageUrl: extension.page.url(), kind, messages },
   );

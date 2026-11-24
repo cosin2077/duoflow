@@ -1,25 +1,25 @@
 import "fake-indexeddb/auto";
 
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type StoredArtifact, WebAssistDatabase } from "../../platform/storage/database";
+import { type StoredArtifact, DuoFlowDatabase } from "../../platform/storage/database";
 import {
   ConversationDraftRepository,
   maximumDraftAttachmentBytes,
   maximumDraftBytes,
 } from "./drafts";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 
 function setup() {
-  const database = new WebAssistDatabase(`web-assist-drafts-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`web-assist-drafts-${crypto.randomUUID()}`);
   databases.push(database);
   return { database, drafts: new ConversationDraftRepository(database, () => 1_000) };
 }
 
 async function storeArtifact(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   size: number,
   name = "fixture.txt",
 ): Promise<StoredArtifact> {

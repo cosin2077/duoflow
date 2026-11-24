@@ -1,6 +1,6 @@
-import type { SettingsSnapshot } from "@web-assist/contracts";
+import type { SettingsSnapshot } from "@duoflow/contracts";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { findActiveProvider } from "./model";
 
 export function ConfigurationStatus({
@@ -29,7 +29,7 @@ export function ConfigurationStatus({
     const content = (
       <>
         <span className="wa-status-icon" aria-hidden="true">
-          <WebAssistIcon name={options.icon} />
+          <DuoFlowIcon name={options.icon} />
         </span>
         <span className="wa-status-copy">
           <strong>{options.title}</strong>

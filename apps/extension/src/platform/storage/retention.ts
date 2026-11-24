@@ -1,5 +1,5 @@
-import type { RunEvent } from "@web-assist/contracts";
-import type { WebAssistDatabase } from "./database";
+import type { RunEvent } from "@duoflow/contracts";
+import type { DuoFlowDatabase } from "./database";
 
 export interface DatabaseRetentionOptions {
   /** Maximum number of `runtimeEvents` rows retained (newest kept). */
@@ -22,7 +22,7 @@ const DEFAULT_BATCH_LIMIT = 5_000;
  * - Removes orphaned `runEvents` whose `runId` no longer exists in `runs`.
  */
 export async function pruneDatabaseEventLogs(
-  database: WebAssistDatabase,
+  database: DuoFlowDatabase,
   options: DatabaseRetentionOptions = {},
 ): Promise<DatabaseRetentionResult> {
   const maxRuntimeEvents = Math.max(0, options.maxRuntimeEvents ?? DEFAULT_MAX_RUNTIME_EVENTS);

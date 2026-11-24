@@ -2,7 +2,7 @@ import type {
   CanonicalMessage,
   CanonicalToolCall,
   ConversationActivityState,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import {
   Box,
   Check,

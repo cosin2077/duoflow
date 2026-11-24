@@ -1,6 +1,6 @@
-import { domainError, type ToolDefinition, toolDefinitionDigest } from "@web-assist/contracts";
+import { domainError, type ToolDefinition, toolDefinitionDigest } from "@duoflow/contracts";
 import { z } from "zod";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -108,7 +108,7 @@ function matchAttempts(plan: QueryPlan): MatchAttempt[] {
 
 export class ToolDiscoveryService {
   constructor(
-    private readonly database: WebAssistDatabase,
+    private readonly database: DuoFlowDatabase,
     private readonly definitions: (context: ToolExecutionContext) => Promise<ToolDefinition[]>,
   ) {}
 

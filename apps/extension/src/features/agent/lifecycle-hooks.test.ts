@@ -408,7 +408,7 @@ describe("lifecycle hook manager", () => {
     );
     const [result] = await manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
     expect(result).toMatchObject({ ok: true, status: "fulfilled", result: { ok: true } });
-    expect(document.body.dataset.kind).toBe("web-assist-lifecycle-hook");
+    expect(document.body.dataset.kind).toBe("duoflow-lifecycle-hook");
     expect(document.body.dataset.trigger).toBe("dom_ready");
     expect(notify).toHaveBeenCalledOnce();
   });

@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defaultPanelWidth } from "../src/features/chat/panel-geometry";
@@ -119,7 +119,7 @@ test("side-panel task detail shows the unique held in-page run by identity", asy
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.evaluate(async (runId) => {
     await chrome.storage.session.set({
-      "web-assist.side-panel-intent": { view: "runs", runId },
+      "duoflow.side-panel-intent": { view: "runs", runId },
     });
   }, promptRun.id);
   await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
@@ -145,7 +145,7 @@ test("page shell retains one host across open, reload, and body replacement", as
   providerServer,
 }) => {
   const page = extension.page;
-  const host = page.locator("[data-web-assist-root]");
+  const host = page.locator("[data-duoflow-root]");
   await page.goto(`${providerServer.primaryUrl}/basic`);
   await expect(host).toHaveCount(1);
   await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
@@ -261,7 +261,7 @@ test("page shell remains in the viewport under transformed body and direct-child
   expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 1);
   expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
 
-  const hostStyle = await page.locator("[data-web-assist-root]").evaluate((host) => {
+  const hostStyle = await page.locator("[data-duoflow-root]").evaluate((host) => {
     const style = getComputedStyle(host);
     const { x, y, right, bottom } = host.getBoundingClientRect();
     return {
@@ -395,7 +395,7 @@ test("Tab from page content enters the visible in-page Agent panel", async ({
   await expect(page.locator("iframe")).toBeFocused();
   await page.keyboard.press("Tab");
   const focus = await page.evaluate(() => {
-    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const host = document.querySelector<HTMLElement>("[data-duoflow-root]");
     const active = host?.shadowRoot?.activeElement;
     return {
       enteredShadowRoot: active !== null && active !== undefined,

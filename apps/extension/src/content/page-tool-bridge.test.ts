@@ -5,22 +5,22 @@ import {
   siteToolCapabilityDigests,
   stableSiteToolHash,
 } from "../features/runtime/site-tool-registration";
-import { WEB_ASSIST_VERSION } from "../version";
+import { DUOFLOW_VERSION } from "../version";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import {
   installPageToolApi,
   PAGE_TOOL_REGISTRATION_COMPLETED_EVENT,
   type PageToolRegistrationResult,
-  type WebAssistAgentPageApi,
-  type WebAssistBridgePageApi,
+  type DuoFlowAgentPageApi,
+  type DuoFlowBridgePageApi,
 } from "./page-tool-api";
 import { PageToolBridgeClient } from "./page-tool-bridge";
 
 declare global {
   interface Window {
-    webAssistAgent?: WebAssistAgentPageApi;
-    webAssistBridge?: WebAssistBridgePageApi;
+    webAssistAgent?: DuoFlowAgentPageApi;
+    webAssistBridge?: DuoFlowBridgePageApi;
   }
 }
 
@@ -175,7 +175,7 @@ describe("page-provided tool bridge", () => {
   it("exposes the upstream 0.62 webAssistBridge registration contract", async () => {
     dispose = installPageToolApi(target).dispose;
     const pageBridge = target.webAssistBridge;
-    expect(pageBridge?.version).toBe(WEB_ASSIST_VERSION);
+    expect(pageBridge?.version).toBe(DUOFLOW_VERSION);
     if (!pageBridge) throw new Error("webAssistBridge is unavailable");
     const result = await registerWithApproval(() =>
       pageBridge.registerTools({
@@ -753,12 +753,12 @@ describe("page-provided tool bridge", () => {
 
   it("ignores runtime plugin requests from any other page channel", async () => {
     const send = vi.fn(async () => undefined);
-    const channel = `${"web-assist-page-tools.v1"}:trusted-channel`;
+    const channel = `${"duoflow-page-tools.v1"}:trusted-channel`;
     const bridge = installPageRuntimePluginBridge("document-1", channel, send, target);
 
     target.postMessage(
       {
-        channel: `${"web-assist-page-tools.v1"}:forged-channel`,
+        channel: `${"duoflow-page-tools.v1"}:forged-channel`,
         direction: "request",
         id: "forged",
         method: "page.runtime.plugin.register",

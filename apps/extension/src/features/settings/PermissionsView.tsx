@@ -3,10 +3,10 @@ import type {
   CapabilitySettings,
   PermissionDomain,
   PermissionSettings,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useId } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import type { PermissionAvailability, PermissionName } from "./permission-state";
 import {
   SettingsField,
@@ -195,7 +195,7 @@ export function PermissionsView({
       groupedChildren={sidepanel}
       heading={
         <header className={`wa-section-heading${sidepanel ? "" : " wa-sr-only"}`}>
-          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <DuoFlowIcon name="puzzle" aria-hidden="true" />
           <h2 id="capabilities-title">{t("settings.permissions.title")}</h2>
         </header>
       }

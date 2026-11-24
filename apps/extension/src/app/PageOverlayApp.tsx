@@ -1,4 +1,4 @@
-import { PRODUCT_NAME } from "@web-assist/brand";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type AnnotationRecord,
   AnnotationRecordSchema,
@@ -10,7 +10,7 @@ import {
   SettingsSnapshotSchema,
   type ShortcutSettings,
   type TextQuoteAnchor,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ShellCommandDetail, subscribeShellCommands } from "../content/shell-command-bus";
 import {
@@ -72,10 +72,10 @@ import {
   mergeOverlapCandidates,
   type OpenOverlapDetail,
   type OverlapCandidate,
-  WEB_ASSIST_COLLECT_OVERLAP_EVENT,
-  WEB_ASSIST_DISMISS_V3_CARD_EVENT,
-  WEB_ASSIST_OPEN_OVERLAP_EVENT,
-  WEB_ASSIST_V3_CARD_OPENED_EVENT,
+  DUOFLOW_COLLECT_OVERLAP_EVENT,
+  DUOFLOW_DISMISS_V3_CARD_EVENT,
+  DUOFLOW_OPEN_OVERLAP_EVENT,
+  DUOFLOW_V3_CARD_OPENED_EVENT,
 } from "../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
@@ -313,7 +313,7 @@ export function PageOverlayApp({
   });
 
   const dismissV3AnnotationCard = useCallback(() => {
-    document.dispatchEvent(new CustomEvent(WEB_ASSIST_DISMISS_V3_CARD_EVENT));
+    document.dispatchEvent(new CustomEvent(DUOFLOW_DISMISS_V3_CARD_EVENT));
   }, []);
 
   const closeTranslationCard = useCallback(() => {
@@ -403,8 +403,8 @@ export function PageOverlayApp({
   useEffect(() => {
     void loadSettings();
     const onChanged = () => void loadSettings();
-    window.addEventListener("web-assist:settings-changed", onChanged);
-    return () => window.removeEventListener("web-assist:settings-changed", onChanged);
+    window.addEventListener("duoflow:settings-changed", onChanged);
+    return () => window.removeEventListener("duoflow:settings-changed", onChanged);
   }, [loadSettings]);
 
   // Lightweight status summary for minimal FAB & operation pointer (no full transcripts fetched).
@@ -420,7 +420,7 @@ export function PageOverlayApp({
     if (!settings?.patch) return false;
     try {
       await settings.patch({ capabilities: { agentOperationPointerEnabled: false } });
-      window.dispatchEvent(new CustomEvent("web-assist:settings-changed"));
+      window.dispatchEvent(new CustomEvent("duoflow:settings-changed"));
       return true;
     } catch {
       return false;
@@ -543,7 +543,7 @@ export function PageOverlayApp({
         anchorNode.nodeType === Node.ELEMENT_NODE
           ? (anchorNode as Element)
           : anchorNode.parentElement;
-      if (anchorElement?.closest("[data-web-assist-root], [data-web-assist-owned]")) return;
+      if (anchorElement?.closest("[data-duoflow-root], [data-duoflow-owned]")) return;
       const trimmed = trimSelectionRange(rawRange);
       const text = trimmed.toString().trim();
       if (!text) {
@@ -604,7 +604,7 @@ export function PageOverlayApp({
       for (const node of path) {
         if (
           node instanceof Element &&
-          (node.hasAttribute("data-web-assist-owned") || node.hasAttribute("data-web-assist-root"))
+          (node.hasAttribute("data-duoflow-owned") || node.hasAttribute("data-duoflow-root"))
         ) {
           return true;
         }
@@ -612,7 +612,7 @@ export function PageOverlayApp({
       const target = event.target;
       return (
         target instanceof Element &&
-        Boolean(target.closest("[data-web-assist-root], [data-web-assist-owned]"))
+        Boolean(target.closest("[data-duoflow-root], [data-duoflow-owned]"))
       );
     };
     let interactingWithOwnUi = false;
@@ -637,7 +637,7 @@ export function PageOverlayApp({
       const active = document.activeElement;
       if (
         active instanceof Element &&
-        active.closest("[data-web-assist-root], [data-web-assist-owned]")
+        active.closest("[data-duoflow-root], [data-duoflow-owned]")
       ) {
         return;
       }
@@ -935,7 +935,7 @@ export function PageOverlayApp({
       const x = Number(clientX);
       const y = Number(clientY);
       const hasPoint = Number.isFinite(x) && Number.isFinite(y);
-      const marks = document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]");
+      const marks = document.querySelectorAll<HTMLElement>("mark[data-duoflow-research]");
       for (const mark of marks) {
         const id = mark.dataset.webAssistResearch;
         if (!id || byId.has(id)) continue;
@@ -991,7 +991,7 @@ export function PageOverlayApp({
         x,
         y,
       };
-      document.dispatchEvent(new CustomEvent(WEB_ASSIST_OPEN_OVERLAP_EVENT, { detail }));
+      document.dispatchEvent(new CustomEvent(DUOFLOW_OPEN_OVERLAP_EVENT, { detail }));
     },
     [dismissOtherReadingCards, openSavedReadingAnchor, researchAnchors],
   );
@@ -1052,7 +1052,7 @@ export function PageOverlayApp({
       }
       const target =
         event.target instanceof Element
-          ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")
+          ? event.target.closest<HTMLElement>("mark[data-duoflow-research]")
           : null;
       if (!target) return;
       if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
@@ -1084,7 +1084,7 @@ export function PageOverlayApp({
         v3Candidates: [],
         researchCandidates,
       };
-      document.dispatchEvent(new CustomEvent(WEB_ASSIST_COLLECT_OVERLAP_EVENT, { detail }));
+      document.dispatchEvent(new CustomEvent(DUOFLOW_COLLECT_OVERLAP_EVENT, { detail }));
       const merged = mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
       if (merged.length > 1 && merged[0]) {
         const bounds = target.getBoundingClientRect();
@@ -1100,17 +1100,17 @@ export function PageOverlayApp({
       const detail = event.detail as { id?: unknown; revealed?: unknown };
       if (typeof detail.id === "string") detail.revealed = revealResearchAnchorById(detail.id);
     };
-    document.addEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
-    document.addEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
-    document.addEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
+    document.addEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+    document.addEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
+    document.addEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
     document.addEventListener("click", onResearchMarkClick);
-    window.addEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+    window.addEventListener("duoflow:research-anchor-reveal", onResearchAnchorReveal);
     return () => {
-      document.removeEventListener(WEB_ASSIST_COLLECT_OVERLAP_EVENT, onCollectOverlap);
-      document.removeEventListener(WEB_ASSIST_OPEN_OVERLAP_EVENT, onOpenOverlap);
-      document.removeEventListener(WEB_ASSIST_V3_CARD_OPENED_EVENT, onV3CardOpened);
+      document.removeEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
+      document.removeEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
+      document.removeEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
       document.removeEventListener("click", onResearchMarkClick);
-      window.removeEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+      window.removeEventListener("duoflow:research-anchor-reveal", onResearchAnchorReveal);
     };
   }, [
     collectResearchOverlapCandidates,
@@ -1262,22 +1262,22 @@ export function PageOverlayApp({
   useEffect(() => {
     return subscribeShellCommands((detail: ShellCommandDetail) => {
       if (pageUiState.snapshot()) return;
-      if (detail.type === "web-assist.shell.notify") {
+      if (detail.type === "duoflow.shell.notify") {
         pushPageToast(detail.kind, detail.message);
         return;
       }
-      if (detail.type === "web-assist.shell.open" || detail.type === "web-assist.shell.toggle") {
+      if (detail.type === "duoflow.shell.open" || detail.type === "duoflow.shell.toggle") {
         void triggerOpenSidePanel();
         return;
       }
-      if (detail.type === "web-assist.shell.region-capture") {
+      if (detail.type === "duoflow.shell.region-capture") {
         void beginRegionCapture({
           captureId: detail.captureId,
           ...(detail.conversationId ? { conversationId: detail.conversationId } : {}),
         });
         return;
       }
-      if (detail.type === "web-assist.shell.reveal-clip") {
+      if (detail.type === "duoflow.shell.reveal-clip") {
         const annotation = annotations.find((item) => item.id === detail.sourceId);
         if (annotation && document.body) {
           const range = resolveTextQuote(annotation.anchor, document.body);
@@ -1291,7 +1291,7 @@ export function PageOverlayApp({
         }
         return;
       }
-      if (detail.type === "web-assist.shell.ask-selection") {
+      if (detail.type === "duoflow.shell.ask-selection") {
         void triggerOpenSidePanel(
           {
             view: "chat",
@@ -1306,7 +1306,7 @@ export function PageOverlayApp({
         );
         return;
       }
-      if (detail.type === "web-assist.shell.translate-selection") {
+      if (detail.type === "duoflow.shell.translate-selection") {
         runTranslation({
           text: detail.selectionText,
           position: positionResearchPopover(
@@ -1398,7 +1398,7 @@ export function PageOverlayApp({
   const launcherStatus = launcherStateFromSummary(statusSummary, t);
 
   return (
-    <div ref={rootRef} className="wa-root wa-page-overlay-root" data-web-assist-owned="">
+    <div ref={rootRef} className="wa-root wa-page-overlay-root" data-duoflow-owned="">
       <style>{sharedStyles}</style>
 
       {selection ? (

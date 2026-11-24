@@ -1,12 +1,12 @@
 import "fake-indexeddb/auto";
-import { createId, type MonitorObservation } from "@web-assist/contracts";
+import { createId, type MonitorObservation } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { RuntimeTaskRepository } from "../../platform/storage/repositories";
 import { PageMonitorService } from "./monitor";
 import { evaluateMonitorCondition } from "./monitor-condition";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
@@ -14,7 +14,7 @@ const url = "https://monitor.test/path?x=1#target";
 function setup() {
   let now = 10000;
   let text = "100";
-  const database = new WebAssistDatabase(`monitor-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`monitor-${crypto.randomUUID()}`);
   databases.push(database);
   const observation = (): MonitorObservation => ({
     at: now,

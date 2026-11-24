@@ -3,7 +3,7 @@ import {
   createId,
   ProviderProfileSchema,
   ToolDefinitionSchema,
-} from "@web-assist/contracts";
+} from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { type AgentToolDispatcher, runAgent } from "../agent/run-agent";
 import { AnthropicProvider } from "./anthropic";

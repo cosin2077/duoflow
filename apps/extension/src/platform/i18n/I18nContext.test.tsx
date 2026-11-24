@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { createId, type RunId, type ToolCallId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, type RunId, type ToolCallId, ToolCallSchema } from "@duoflow/contracts";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityBar } from "../../features/chat/ActivityBar";
@@ -114,7 +114,7 @@ describe("I18nProvider runtime locale switching", () => {
     expect(document.documentElement.lang).toBe("en");
   });
 
-  it("updates ChromeI18nProvider immediately on web-assist.uiLocale.changed runtime broadcast", () => {
+  it("updates ChromeI18nProvider immediately on duoflow.uiLocale.changed runtime broadcast", () => {
     let messageListener: ((message: unknown) => void) | undefined;
     const originalChrome = (globalThis as { chrome?: unknown }).chrome;
     (globalThis as { chrome?: unknown }).chrome = {
@@ -147,7 +147,7 @@ describe("I18nProvider runtime locale switching", () => {
       );
       expect(screen.getByText("新建会话")).toBeTruthy();
       act(() => {
-        messageListener?.({ type: "web-assist.uiLocale.changed", uiLocale: "en" });
+        messageListener?.({ type: "duoflow.uiLocale.changed", uiLocale: "en" });
       });
       expect(screen.getByText("New chat")).toBeTruthy();
     } finally {

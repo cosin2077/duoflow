@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
-import { createId, ToolDefinitionSchema } from "@web-assist/contracts";
+import { createId, ToolDefinitionSchema } from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase } from "../../platform/storage/database";
 import { ToolDiscoveryService } from "./tool-discovery";
 
-const databases: WebAssistDatabase[] = [];
+const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
@@ -28,7 +28,7 @@ const definition = ToolDefinitionSchema.parse({
   runtime: { outputTrust: "generated-data", timeoutMs: 30000, surfaces: ["agent"] },
 });
 function fixture() {
-  const database = new WebAssistDatabase(`discovery-${crypto.randomUUID()}`);
+  const database = new DuoFlowDatabase(`discovery-${crypto.randomUUID()}`);
   databases.push(database);
   const context = {
     parentRunId: createId("run"),

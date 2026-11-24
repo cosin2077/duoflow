@@ -1,4 +1,4 @@
-import { createId } from "@web-assist/contracts";
+import { createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createCallableScriptExecutor } from "./callable-script-executor";
 import { normalizeLifecycleHook } from "./lifecycle-hooks";
