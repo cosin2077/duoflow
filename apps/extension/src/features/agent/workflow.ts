@@ -1483,7 +1483,9 @@ export class AgentWorkflow {
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
     });
-    const policyMode = snapshot.conversation.executionMode ?? policySettings.executionMode;
+    const policyMode =
+      snapshot.conversation.executionMode ??
+      (source === "server-remote" ? "autonomous" : policySettings.executionMode);
     const policyFullAccess =
       snapshot.conversation.executionMode === undefined &&
       policySettings.fullAccessEnabled &&

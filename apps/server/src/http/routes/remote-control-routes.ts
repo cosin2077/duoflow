@@ -5,6 +5,9 @@ import {
   RemoteAcceptBodySchema,
   RemoteAcceptResponseSchema,
   RemoteClientsResponseSchema,
+  RemoteConversationCreateBodySchema,
+  RemoteConversationRenameBodySchema,
+  RemoteConversationSelectBodySchema,
   RemoteDisconnectBodySchema,
   RemoteDisconnectResponseSchema,
   RemoteEndpointSchema,
@@ -158,6 +161,63 @@ export async function registerRemoteControlRoutes(
     });
     return { ok: true, ...data };
   });
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/conversations`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { body: RemoteConversationCreateBodySchema },
+    },
+    async (request, reply) => {
+      const { clientId } = request.params as { clientId: string };
+      const body = request.body ?? {};
+      const data = await context.callRemoteClientRpc(request, clientId, "conversations.create", {
+        ...(body.tabId === undefined ? {} : { tabId: body.tabId }),
+        ...(body.title === undefined ? {} : { title: body.title }),
+      });
+      return reply.code(201).send({ ok: true, ...data });
+    },
+  );
+  api.patch(
+    `${apiMount}/remote-control/clients/:clientId/conversations/:convId`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { body: RemoteConversationRenameBodySchema },
+    },
+    async (request) => {
+      const { clientId, convId } = request.params as { clientId: string; convId: string };
+      const data = await context.callRemoteClientRpc(request, clientId, "conversations.rename", {
+        convId,
+        title: request.body.title,
+      });
+      return { ok: true, ...data };
+    },
+  );
+  api.delete(
+    `${apiMount}/remote-control/clients/:clientId/conversations/:convId`,
+    async (request) => {
+      const { clientId, convId } = request.params as { clientId: string; convId: string };
+      const data = await context.callRemoteClientRpc(request, clientId, "conversations.delete", {
+        convId,
+      });
+      return { ok: true, ...data };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/conversations/:convId/select`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { body: RemoteConversationSelectBodySchema },
+    },
+    async (request) => {
+      const { clientId, convId } = request.params as { clientId: string; convId: string };
+      const body = request.body ?? {};
+      const data = await context.callRemoteClientRpc(request, clientId, "conversations.select", {
+        convId,
+        ...(body.tabId === undefined ? {} : { tabId: body.tabId }),
+      });
+      return { ok: true, ...data };
+    },
+  );
   api.post(
     `${apiMount}/remote-control/pull`,
     {

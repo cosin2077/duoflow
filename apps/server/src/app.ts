@@ -352,7 +352,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const callRemoteClientRpc = (
     request: FastifyRequest,
     clientId: string,
-    method: "conversations.list" | "conversations.get",
+    method: Parameters<typeof wsGateway.callClientRpc>[2],
     params: Record<string, unknown>,
   ) => wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
 

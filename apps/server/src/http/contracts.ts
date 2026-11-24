@@ -334,3 +334,17 @@ export const RemoteWsTicketResponseSchema = z.object({
   ticket: z.string(),
   expiresAt: z.number().int().nonnegative(),
 });
+export const RemoteConversationCreateBodySchema = z
+  .object({
+    tabId: z.union([NonEmptyStringSchema, z.number().int().nonnegative()]).optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+  })
+  .optional();
+export const RemoteConversationRenameBodySchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+export const RemoteConversationSelectBodySchema = z
+  .object({
+    tabId: z.union([NonEmptyStringSchema, z.number().int().nonnegative()]).optional(),
+  })
+  .optional();

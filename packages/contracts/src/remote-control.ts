@@ -423,7 +423,14 @@ export const RemoteWsClientMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type RemoteWsClientMessage = z.infer<typeof RemoteWsClientMessageSchema>;
 
-export const RemoteWsRpcMethodSchema = z.enum(["conversations.list", "conversations.get"]);
+export const RemoteWsRpcMethodSchema = z.enum([
+  "conversations.list",
+  "conversations.get",
+  "conversations.create",
+  "conversations.rename",
+  "conversations.delete",
+  "conversations.select",
+]);
 export type RemoteWsRpcMethod = z.infer<typeof RemoteWsRpcMethodSchema>;
 
 export const RemoteWsServerMessageSchema = z.discriminatedUnion("type", [

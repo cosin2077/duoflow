@@ -4,6 +4,7 @@ import {
   RemotePublicTaskSchema,
   type RemoteTask,
   RemoteTaskSchema,
+  type RemoteWsRpcMethod,
   RemoteWsServerMessageSchema,
   RemoteWsTicketResponseSchema,
 } from "@duoflow/contracts";
@@ -65,7 +66,7 @@ export interface RemoteControlWsClientOptions extends RemoteControlClientOptions
   readonly createWebSocket?: WebSocketFactory;
   readonly clientName?: () => Promise<string>;
   readonly handleRpc?: (
-    method: "conversations.list" | "conversations.get",
+    method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
 }
