@@ -490,6 +490,18 @@ function assertWebPageTargetTab(
   }
 }
 
+// Only page-bound launch/execution RPCs require the Side Panel's followed tab to be a live
+// ordinary web page. Lifecycle control & state management RPCs (stop, recovery, approval, read,
+// queue maintenance, collapse, delete, etc.) operate on an existing runId and must remain usable
+// even after the original tab is closed, navigated away, or unfocused.
+const LIVE_TARGET_TAB_REQUIRED_METHODS = new Set([
+  "agent.start",
+  "agent.restart",
+  "agent.new",
+  "agent.current",
+  "agent.queue.run",
+]);
+
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
   return async (rawInput: unknown, rawSender: AgentMessageSender): Promise<RpcResponse> => {
     const routed = applySidePanelTarget(rawInput, rawSender, options.extensionId);
@@ -503,7 +515,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       // Target denials must use the same correlated RPC error envelope as route errors.
       // A rewritten sender is a new object; other branches return rawSender itself.
       let liveTargetUrl: string | undefined;
-      if (routed.sender !== rawSender) {
+      if (routed.sender !== rawSender && LIVE_TARGET_TAB_REQUIRED_METHODS.has(request.method)) {
         const targetTabId = routed.sender.tab?.id;
         const lookup = options.resolveTargetTab ?? defaultTargetTabLookup();
         if (targetTabId !== undefined && lookup) {
@@ -1449,7 +1461,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             workflow.steer(canonical?.run.id ?? steer.runId, steer.message, steer.artifactIds);
             return success(request, { accepted: true });
           }
-          await workflow.stop(runId, { kind: "user", code: "USER_STOPPED" });
+          await workflow.stop(targetRunId, { kind: "user", code: "USER_STOPPED" });
           return success(request, { stopped: true });
         }
         default:

@@ -2309,15 +2309,20 @@ export function SidePanelChat({
         onStop={
           session
             ? () => {
+                const stoppingRunId = session.run.id;
                 setStopping(true);
-                void (activeSource?.stop(session.run.id) ?? Promise.resolve())
-                  .then(() => setError(undefined))
+                void (activeSource?.stop(stoppingRunId) ?? Promise.resolve())
+                  .then(async () => {
+                    setError(undefined);
+                    const latest = await activeSource?.get(stoppingRunId).catch(() => undefined);
+                    if (latest) applySessionReceipt(latest);
+                  })
                   .catch((cause: unknown) => {
                     const message = errorText(cause, t("chat.error.stop"), t);
                     if (/the run is not active|the run is not available/iu.test(message)) {
                       setError(undefined);
-                      void activeSource?.get(session.run.id).then((latest) => {
-                        if (latest) setSession(latest);
+                      void activeSource?.get(stoppingRunId).then((latest) => {
+                        if (latest) applySessionReceipt(latest);
                       });
                     } else setError(message);
                   })

@@ -4675,6 +4675,7 @@ export default defineBackground(() => {
     void pageSource.releaseOverlayTab(tabId).catch(() => undefined);
     void runtimePlugins.unregisterPageOwners({ tabId }).catch(() => undefined);
     void backgroundTabTasks.handleTabClosed(tabId).catch(() => undefined);
+    void workflow.then((wf) => wf.handleTabClosed(tabId)).catch(() => undefined);
     for (const listener of tabCloseListeners.get(tabId) ?? []) listener();
     tabCloseListeners.delete(tabId);
   });

@@ -1455,7 +1455,7 @@ export function ChatShell({
           </details>
         </div>
       ) : null}
-      {hasConversationProgress ? null : (
+      {hasConversationProgress || recoveryPending ? null : (
         <ActivityBar
           {...(activity === undefined ? {} : { activity })}
           status={status}
