@@ -281,26 +281,26 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     const submitBtn = stage.querySelector<HTMLElement>("[data-target-submit]");
     if (hoursEl) hoursEl.textContent = "0h";
     cells.forEach((cell, idx) => {
-      schedule(scenario, 120 + idx * 170, () => {
+      schedule(scenario, 350 + idx * 520, () => {
         moveGhostTo(stage, cell, true);
         if (hoursEl) hoursEl.textContent = `${(idx + 1) * 8}h`;
       });
     });
-    schedule(scenario, 120 + cells.length * 170 + 80, () => {
+    schedule(scenario, 350 + cells.length * 520 + 260, () => {
       moveGhostTo(stage, submitBtn, true);
     });
-    schedule(scenario, 2400, () => hideGhost(stage));
+    schedule(scenario, 5600, () => hideGhost(stage));
   } else if (key === "overlay") {
     const injectedBtn = stage.querySelector<HTMLElement>("[data-injected-md-copy]");
-    schedule(scenario, 140, () => moveGhostTo(stage, injectedBtn, true));
-    schedule(scenario, 1400, () => hideGhost(stage));
+    schedule(scenario, 450, () => moveGhostTo(stage, injectedBtn, true));
+    schedule(scenario, 3400, () => hideGhost(stage));
   } else if (key === "extract") {
     const pager = [...stage.querySelectorAll<HTMLElement>("[data-live-pager] span")];
     const countEl = stage.querySelector<HTMLElement>("[data-live-row-count]");
     const labelEl = stage.querySelector<HTMLElement>("[data-live-page-label]");
     const counts = [3, 6, 8, 10, 12];
     pager.forEach((dot, idx) => {
-      schedule(scenario, 100 + idx * 170, () => {
+      schedule(scenario, 300 + idx * 560, () => {
         for (const other of pager) other.classList.toggle("is-current", other === dot);
         moveGhostTo(stage, dot, true);
         if (countEl) {
@@ -315,19 +315,19 @@ function runScenarioChoreography(scenario: HTMLElement): void {
         }
       });
     });
-    schedule(scenario, 1500, () => hideGhost(stage));
+    schedule(scenario, 4300, () => hideGhost(stage));
   } else if (key === "compare") {
     const tabs = [...stage.querySelectorAll<HTMLElement>("[data-mock-tab]")];
     tabs.forEach((tab, idx) => {
-      schedule(scenario, 120 + idx * 210, () => moveGhostTo(stage, tab, true));
+      schedule(scenario, 320 + idx * 620, () => moveGhostTo(stage, tab, true));
     });
-    schedule(scenario, 1200, () => hideGhost(stage));
+    schedule(scenario, 3500, () => hideGhost(stage));
   } else if (key === "research") {
     const bars = [...stage.querySelectorAll<HTMLElement>(".mock-bar")];
     bars.forEach((bar, idx) => {
-      schedule(scenario, 150 + idx * 220, () => moveGhostTo(stage, bar, true));
+      schedule(scenario, 380 + idx * 620, () => moveGhostTo(stage, bar, true));
     });
-    schedule(scenario, 1300, () => hideGhost(stage));
+    schedule(scenario, 3700, () => hideGhost(stage));
   }
 }
 
