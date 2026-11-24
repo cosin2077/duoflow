@@ -105,15 +105,15 @@ export function productDemo(locale: Locale): string {
     "Cross-tab comparison summary (website example): Plan B offers the best overall value ($29/mo with team sync & API), Plan A fits solo light usage, and Plan C is only needed for private hosting.",
   );
   const elonCsv = [
-    "Rank,Author,Timestamp,Topic,Likes,Reposts,Views,Text",
-    '1,@elonmusk,2h,Starship,"418K","54K","38.2M","Starship Flight 8 booster catch confirmed on the first attempt. Next up: orbital propellant transfer."',
-    '2,@elonmusk,5h,xAI / Grok,"312K","41K","29.4M","Grok reasoning cluster just doubled effective throughput on long-horizon coding & browser tasks."',
-    '3,@elonmusk,9h,Optimus,"286K","37K","24.1M","Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line."',
-    '4,@elonmusk,1d,Tesla FSD,"241K","29K","19.8M","FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic."',
-    '5,@elonmusk,2d,Starlink,"198K","24K","17.5M","Starlink Direct-to-Cell now covers over 4M active handsets across remote maritime and mountain routes."',
-    '6,@elonmusk,3d,Cybercab,"224K","31K","21.6M","Cybercab unboxed assembly line hit sub-10-second cycle targets in pilot validation."',
-    '7,@elonmusk,4d,Neuralink,"179K","22K","15.9M","Telepathy Blindsight trials continue to hit every safety and latency milestone ahead of schedule."',
-    '8,@elonmusk,5d,Mars,"365K","49K","33.9M","Making life multiplanetary is the single best insurance policy for human consciousness."',
+    "Rank,Author,Timestamp,URL,Likes,Reposts,Views,Text",
+    '1,@elonmusk,14h,https://x.com/elonmusk/status/2124942828274925651,"162K","14K","4.8M","Everyone I know at Nvidia wanted Jensen back and it shows"',
+    '2,@elonmusk,14h,https://x.com/elonmusk/status/2124944467119747335,"52K","5.1K","2.7M","Beautiful shot by Andrew McCarthy"',
+    '3,@elonmusk,16h,https://x.com/elonmusk/status/2124917923391443211,"52K","6.9K","3.8M","Those who violate the law on this platform WILL be prosecuted, WHEREVER they may be in the world."',
+    '4,@elonmusk,Nov 16,https://x.com/elonmusk/status/2122408454325416322,"48K","6.3K","5.3M","Catching a Starship from space (Pinned)"',
+    '5,@elonmusk,16h,https://x.com/elonmusk/status/2124918561617694750,"11K","1K","1.9M","True"',
+    '6,@elonmusk,Sample,https://x.com/elonmusk,"286K","37K","24.1M","Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line."',
+    '7,@elonmusk,Sample,https://x.com/elonmusk,"241K","29K","19.8M","FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic."',
+    '8,@elonmusk,Sample,https://x.com/elonmusk,"365K","49K","33.9M","Making life multiplanetary is the single best insurance policy for human consciousness."',
   ].join("\n");
   const elonCsvContent = `${elonCsv}\n`;
 
@@ -191,79 +191,82 @@ export function productDemo(locale: Locale): string {
                 <strong data-x-hud-text>${t("正在滚动采集 · 0 / 100 条", "Scrolling & collecting · 0 / 100")}</strong>
                 <span class="mock-x-hud-pct" data-x-hud-pct>0%</span>
               </div>
-              <div class="mock-x-prof-topbar"><span>←</span><div><strong>Elon Musk ${xVerifiedSvg}</strong><small>54.8K ${t("帖子", "posts")}</small></div></div>
+              <div class="mock-x-prof-topbar"><span>←</span><div><strong>Elon Musk ${xVerifiedSvg}</strong><small>112.7K ${t("帖子", "posts")}</small></div></div>
               <div class="mock-x-scroll-viewport">
                 <div class="mock-x-feed-track" data-x-track>
-                  <div class="mock-x-banner" aria-hidden="true"><span class="mock-x-banner-glow"></span><span class="mock-x-banner-orbit"></span></div>
+                  <div class="mock-x-banner" aria-hidden="true"><img class="mock-x-banner-img" src="/assets/elon-banner.jpg" alt="" width="600" height="200"></div>
                   <div class="mock-x-prof-meta">
-                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg">EM</span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
+                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="Elon Musk" width="56" height="56"></span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
                     <div class="mock-x-prof-name"><strong>Elon Musk</strong>${xVerifiedSvg}<span class="x-mini-badge">${xLogoSvg}</span></div>
                     <span class="mock-x-handle">@elonmusk</span>
-                    <p class="mock-x-bio">Mars &amp; Cars, Chips &amp; Dips · Joined June 2009</p>
-                    <div class="mock-x-stats"><span><b>912</b> ${t("正在关注", "Following")}</span><span><b>212.4M</b> ${t("关注者", "Followers")}</span></div>
+                    <p class="mock-x-bio"><span class="mock-x-link">Terafab.AI</span> · Joined June 2009</p>
+                    <div class="mock-x-stats"><span><b>1,430</b> ${t("正在关注", "Following")}</span><span><b>240M</b> ${t("关注者", "Followers")}</span></div>
                   </div>
                   <div class="mock-x-tabs is-profile" aria-hidden="true"><span class="is-on">${t("帖子", "Posts")}</span><span>${t("回复", "Replies")}</span><span>${t("亮点", "Highlights")}</span><span>${t("媒体", "Media")}</span></div>
                   <article class="mock-x-tweet" data-x-post="0">
-                    <span class="mock-x-avatar av-elon">EM</span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <span class="mock-x-pinned">${t("置顶帖子", "Pinned")}</span>
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 2h</span><em class="x-cap-tag">#01 ✓</em></div>
-                      <p>Starship Flight 8 booster catch confirmed on the first attempt. Next up: orbital propellant transfer.</p>
-                      <div class="mock-x-media-card" aria-hidden="true"><span class="x-media-badge">LIVE TELEMETRY · STARBASE</span><strong>Mechazilla Catch · T+00:06:54</strong><small>Booster 14 · 33 Raptor engines nominal</small></div>
-                      ${renderXMetrics("18.2K", "54K", "418K", "38.2M")}
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · Nov 16</span><em class="x-cap-tag">#01 ✓</em></div>
+                      <p>Catching a Starship from space</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>SpaceX</strong><span>@SpaceX · Nov 16</span><p>Don't Panic — Riding on Starship 42 during final approach to catch</p><div class="mock-x-video-thumb"><img src="/assets/elon-starship-thumb.jpg" alt="" width="400" height="225"><span class="mock-x-play-pill">▶</span></div></div>
+                      ${renderXMetrics("9K", "6.3K", "48K", "5.3M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="1">
-                    <span class="mock-x-avatar av-elon">EM</span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 5h</span><em class="x-cap-tag">#14 ✓</em></div>
-                      <p>Grok reasoning cluster just doubled effective throughput on long-horizon coding &amp; browser tasks.</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>xAI</strong><span>@xai · 6h</span><p>Colossus cluster expansion online — 2x lower TTFT on multi-step tool calling.</p></div>
-                      ${renderXMetrics("12.6K", "41K", "312K", "29.4M")}
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#14 ✓</em></div>
+                      <p>Everyone I know at Nvidia wanted Jensen back and it shows</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Gavin Baker</strong><span>@GavinSBaker · 15h</span><p>Scenes from Nvidia headquarters as Jensen comes back. The Nvidia employees wanted him back more than anything.</p></div>
+                      ${renderXMetrics("4.7K", "14K", "162K", "4.8M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="2">
-                    <span class="mock-x-avatar av-elon">EM</span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 9h</span><em class="x-cap-tag">#28 ✓</em></div>
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#28 ✓</em></div>
+                      <p>Beautiful shot by Andrew McCarthy</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Andrew McCarthy</strong><span>@AJamesMcCarthy · 18h</span><p>I still can’t believe this is a real video I captured</p></div>
+                      ${renderXMetrics("2.2K", "5.1K", "52K", "2.7M")}
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="3">
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#43 ✓</em></div>
+                      <p>Those who violate the law on this platform WILL be prosecuted, WHEREVER they may be in the world.</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Global Government Affairs</strong><span>@GlobalAffairs · 19h</span><p>This month, as part of its Cyber-Enabled Scam Initiative, @DOJCrimDiv opened an investigation into stolen payment credentials on @XMoney.</p></div>
+                      ${renderXMetrics("3.4K", "6.9K", "52K", "3.8M")}
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="4">
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#61 ✓</em></div>
+                      <p>True</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Maye Musk</strong><span>@mayemusk · 16h</span><p>The first room at the front door was Elon’s. There was a mattress on the floor…</p></div>
+                      ${renderXMetrics("894", "1K", "11K", "1.9M")}
+                    </div>
+                  </article>
+                  <article class="mock-x-tweet" data-x-post="5">
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <div class="mock-x-tweet-body">
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 3d</span><em class="x-cap-tag">#78 ✓</em></div>
                       <p>Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line.</p>
                       ${renderXMetrics("11.4K", "37K", "286K", "24.1M")}
                     </div>
                   </article>
-                  <article class="mock-x-tweet" data-x-post="3">
-                    <span class="mock-x-avatar av-elon">EM</span>
+                  <article class="mock-x-tweet" data-x-post="6">
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 1d</span><em class="x-cap-tag">#43 ✓</em></div>
+                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 4d</span><em class="x-cap-tag">#92 ✓</em></div>
                       <p>FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic.</p>
                       ${renderXMetrics("9.8K", "29K", "241K", "19.8M")}
                     </div>
                   </article>
-                  <article class="mock-x-tweet" data-x-post="4">
-                    <span class="mock-x-avatar av-elon">EM</span>
-                    <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 2d</span><em class="x-cap-tag">#61 ✓</em></div>
-                      <p>Starlink Direct-to-Cell now covers over 4M active handsets across remote maritime and mountain routes.</p>
-                      ${renderXMetrics("7.5K", "24K", "198K", "17.5M")}
-                    </div>
-                  </article>
-                  <article class="mock-x-tweet" data-x-post="5">
-                    <span class="mock-x-avatar av-elon">EM</span>
-                    <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 3d</span><em class="x-cap-tag">#78 ✓</em></div>
-                      <p>Cybercab unboxed assembly line hit sub-10-second cycle targets in pilot validation.</p>
-                      ${renderXMetrics("8.9K", "31K", "224K", "21.6M")}
-                    </div>
-                  </article>
-                  <article class="mock-x-tweet" data-x-post="6">
-                    <span class="mock-x-avatar av-elon">EM</span>
-                    <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 4d</span><em class="x-cap-tag">#92 ✓</em></div>
-                      <p>Telepathy Blindsight trials continue to hit every safety and latency milestone ahead of schedule.</p>
-                      ${renderXMetrics("6.4K", "19K", "179K", "15.9M")}
-                    </div>
-                  </article>
                   <article class="mock-x-tweet" data-x-post="7">
-                    <span class="mock-x-avatar av-elon">EM</span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 5d</span><em class="x-cap-tag">#100 ✓</em></div>
                       <p>Making life multiplanetary is the single best insurance policy for human consciousness.</p>
@@ -279,8 +282,8 @@ export function productDemo(locale: Locale): string {
               <div class="mock-x-search-box" data-x-search>${xSearchSvg}<span data-x-search-text>${t("搜索", "Search")}</span><i class="x-caret" data-x-caret hidden></i></div>
               <div class="mock-x-dropdown" data-x-dropdown hidden>
                 <div class="mock-x-result-item" data-x-result-item>
-                  <span class="mock-x-avatar av-elon">EM</span>
-                  <div class="mock-x-result-meta"><strong>Elon Musk ${xVerifiedSvg}</strong><span>@elonmusk · 212.4M</span></div>
+                  <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                  <div class="mock-x-result-meta"><strong>Elon Musk ${xVerifiedSvg}</strong><span>@elonmusk · 240M</span></div>
                   <span class="mock-x-enter-hint">↵</span>
                 </div>
               </div>
@@ -323,7 +326,7 @@ export function productDemo(locale: Locale): string {
           "先在 X.com 右侧搜索框定位 @elonmusk 并进入主页，再持续自动滚动提取互动指标、按帖子 ID 去重至 100 条，最后聚类高频话题并导出 CSV。",
           "Locate Search on x.com/home to open @elonmusk, auto-scroll to capture & deduplicate 100 posts with metrics, then cluster themes & export CSV.",
         ),
-      )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题：Starship & 火星（34%）、xAI / Grok（29%）、Tesla FSD & Optimus（26%）。", "Top themes: Starship & Mars (34%), xAI / Grok (29%), Tesla FSD & Optimus (26%).")}</li><li>${t("最高互动帖：Starship Flight 8 回收确认（418K 赞 · 38.2M 浏览）。", "Top post: Starship Flight 8 booster catch (418K likes · 38.2M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的示例 CSV（UTF-8 BOM，Excel 直接打开）。", "Click below to download the structured sample CSV (UTF-8 BOM).")}</p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button></div>`,
+      )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题：Starship & 太空（34%）、AI 算力与科技行业（31%）、平台安全与 Tesla（25%）。", "Top themes: Starship & Space (34%), AI & Tech (31%), Platform & Tesla (25%).")}</li><li>${t("近期高互动帖：Nvidia / Jensen 动态（162K 赞 · 4.8M 浏览）、置顶 Starship 42 回收（5.3M 浏览）。", "Top recent posts: Nvidia / Jensen post (162K likes · 4.8M views), pinned Starship 42 catch (5.3M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的 CSV（前 5 条为实时抓取的真实帖子，其余为演示占位行）。", "Click below to download the CSV (top 5 rows are live public posts; remaining rows are demo placeholders).")} </p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button></div>`,
     },
     {
       key: "teach",

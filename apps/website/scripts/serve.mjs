@@ -30,6 +30,7 @@ const contentTypes = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
@@ -157,7 +158,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (
-      /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json)$/.test(pathname) ||
+      /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json|jpg|png)$/.test(
+        pathname,
+      ) ||
       /^\/(favicon\.svg|duoflow-logo\.(png|svg)|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(
         pathname,
       )
