@@ -13,13 +13,13 @@
 
 <p align="center">
   <a href="https://duoflow.baserun.link"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
-  <a href="https://duoflow.baserun.link/install/"><img src="https://img.shields.io/badge/Release-v0.95.17-1c1d1f?style=flat-square" alt="Release" /></a>
+  <a href="https://duoflow.baserun.link/install/"><img src="https://img.shields.io/badge/Release-v0.95.18-1c1d1f?style=flat-square" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/usecases.md">高光场景手册</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a>
 </p>
 
 ---
@@ -39,9 +39,9 @@
 
 ---
 
-## 5 大高光场景（装上扩展 1 分钟复现）
+## 它能做什么：常见使用场景（Use Cases）
 
-扩展首屏「快速开始」与 Welcome 引导页已内置以下 5 个入口，点击即可直接在你的真实网页中体验：
+以下 5 类典型场景已内置在扩展首屏「快速开始」与欢迎页中，方便你直接上手；装上后你也可以直接用自然语言自由组合探索更多用法，或在设置里添加自己的常用模板：
 
 1. **教我做一遍（演示即教学 → 可复用 Skill）**  
    点击输入框的 `⊙ 教我做一遍` 正常操作一遍填工时、提报销或后台筛查流程，DuoFlow 自动提炼语义步骤与可变参数（支持 Hover 菜单、隐藏上传与敏感字段脱敏），下次一句话复用，最终提交前自动停下交给你确认。
@@ -126,6 +126,6 @@ pnpm website:dev  # 启动官网本地开发预览
 
 ## 文档与贡献
 
-- [文档索引](docs/README.md) · [高光场景手册](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [UI/UX 规范](docs/design/README.md)
+- [文档索引](docs/README.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [UI/UX 规范](docs/design/README.md)
 - 欢迎通过 [GitHub Issues](../../issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - License: [MIT](LICENSE)

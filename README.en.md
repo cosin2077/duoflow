@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://duoflow.baserun.link/en/"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
-  <a href="https://duoflow.baserun.link/en/install/"><img src="https://img.shields.io/badge/Release-v0.95.17-1c1d1f?style=flat-square" alt="Release" /></a>
+  <a href="https://duoflow.baserun.link/en/install/"><img src="https://img.shields.io/badge/Release-v0.95.18-1c1d1f?style=flat-square" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -39,7 +39,9 @@ Most browser AI extensions stop at page summarization or sidebar chat. **DuoFlow
 
 ---
 
-## 5 Flagship Workflows (Built into Quick Start)
+## What It Can Do: Common Use Cases
+
+These 5 starting use cases are built into Quick Start and the welcome page so you can try them right away—and once installed, you can combine capabilities freely in natural language or save your own starter templates:
 
 1. **Teach Me Once (Show → Reusable Skill)**  
    Click `⊙ Teach me once` in the composer, perform a repetitive workflow once (timesheets, expenses, dashboard filters—with hover menus, file inputs, and sensitive-field redaction), and reuse it with new parameters anytime—always asking your approval before final submission.
@@ -88,7 +90,7 @@ See [docs/security.md](docs/security.md) and [SECURITY.md](SECURITY.md) for the 
 
 ## Optional Components
 
-All 5 flagship workflows run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
+All of these use cases run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
 
 - **Self-hosted Server (`apps/server`)**: remote tools, archive storage, and Remote Control WebSocket multiplexing ([apps/server/README.md](apps/server/README.md)).
 - **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access.
