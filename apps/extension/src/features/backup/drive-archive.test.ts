@@ -45,8 +45,8 @@ describe("Drive archive object identity", () => {
     const first = await fixture(1);
     const second = { ...first, manifest: { ...first.manifest, createdAt: 2 } };
     const files = [
-      { id: "drive-first", name: `duoflow-archive-snapshot-${first.manifest.id}.json` },
-      { id: "drive-second", name: `duoflow-archive-snapshot-${second.manifest.id}.json` },
+      { id: "drive-first", name: `wa-archive-snapshot-${first.manifest.id}.json` },
+      { id: "drive-second", name: `wa-archive-snapshot-${second.manifest.id}.json` },
     ];
     const payloads = new Map([
       ["drive-first", JSON.stringify(first.manifest)],
@@ -81,7 +81,7 @@ describe("Drive archive object identity", () => {
     expect(selected).toEqual(first.manifest);
   });
 
-  it("uses the userscript archive names and chunk envelope while reading legacy raw chunks", async () => {
+  it("uses canonical archive names and JSON chunk envelope", async () => {
     const chunks = new Map<string, Uint8Array>();
     const client = {
       async listNamed(_clientId: string, name: string) {
@@ -112,12 +112,5 @@ describe("Drive archive object identity", () => {
     expect([...chunks.keys()]).toEqual([`wa-archive-chunk-${hash}.json`]);
     expect(JSON.parse(new TextDecoder().decode(chunks.values().next().value))).toEqual({ data });
     await expect(adapter.getChunk(hash)).resolves.toBe(data);
-
-    const legacyHash = await archiveHash("legacy body");
-    chunks.set(
-      `duoflow-archive-chunk-${legacyHash}.json`,
-      new TextEncoder().encode("legacy body"),
-    );
-    await expect(adapter.getChunk(legacyHash)).resolves.toBe("legacy body");
   });
 });

@@ -40,7 +40,7 @@ test("rejects a hot-replaced page tool before granting its former definition", a
   await expect
     .poll(() =>
       extension.page.evaluate(() =>
-        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+        Boolean((window as Window & { duoflowBridge?: { version: string } }).duoflowBridge),
       ),
     )
     .toBe(true);

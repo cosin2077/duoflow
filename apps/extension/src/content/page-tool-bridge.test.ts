@@ -19,8 +19,8 @@ import { PageToolBridgeClient } from "./page-tool-bridge";
 
 declare global {
   interface Window {
-    webAssistAgent?: DuoFlowAgentPageApi;
-    webAssistBridge?: DuoFlowBridgePageApi;
+    duoflowAgent?: DuoFlowAgentPageApi;
+    duoflowBridge?: DuoFlowBridgePageApi;
   }
 }
 
@@ -31,12 +31,12 @@ describe("page-provided tool bridge", () => {
   let target: Window;
   // 测试依赖这些注入对象必须存在；用显式断言取代 `!`，缺失时立刻失败而不是静默变成 undefined。
   const agent = () => {
-    if (!target.webAssistAgent) throw new Error("webAssistAgent is unavailable");
-    return target.webAssistAgent;
+    if (!target.duoflowAgent) throw new Error("duoflowAgent is unavailable");
+    return target.duoflowAgent;
   };
   const bridge = () => {
-    if (!target.webAssistBridge) throw new Error("webAssistBridge is unavailable");
-    return target.webAssistBridge;
+    if (!target.duoflowBridge) throw new Error("duoflowBridge is unavailable");
+    return target.duoflowBridge;
   };
   const manifest = {
     dom: "read" as const,
@@ -172,11 +172,11 @@ describe("page-provided tool bridge", () => {
     client.dispose();
   });
 
-  it("exposes the upstream 0.62 webAssistBridge registration contract", async () => {
+  it("exposes the upstream 0.62 duoflowBridge registration contract", async () => {
     dispose = installPageToolApi(target).dispose;
-    const pageBridge = target.webAssistBridge;
+    const pageBridge = target.duoflowBridge;
     expect(pageBridge?.version).toBe(DUOFLOW_VERSION);
-    if (!pageBridge) throw new Error("webAssistBridge is unavailable");
+    if (!pageBridge) throw new Error("duoflowBridge is unavailable");
     const result = await registerWithApproval(() =>
       pageBridge.registerTools({
         tools: [
@@ -205,7 +205,7 @@ describe("page-provided tool bridge", () => {
     dispose = installPageToolApi(target).dispose;
     const postMessage = vi.spyOn(target, "postMessage");
 
-    await expect(target.webAssistAgent?.unregisterRuntimePlugin("missing-plugin")).rejects.toThrow(
+    await expect(target.duoflowAgent?.unregisterRuntimePlugin("missing-plugin")).rejects.toThrow(
       "页面工具桥接尚未与扩展建立连接",
     );
     expect(postMessage).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe("page-provided tool bridge", () => {
     installed.dispose();
 
     expect(
-      target.webAssistBridge?.registerTools({
+      target.duoflowBridge?.registerTools({
         tools: [
           {
             name: "revoked_page_tool",
@@ -385,7 +385,7 @@ describe("page-provided tool bridge", () => {
   it("validates helper origins before compiling a page implementation", () => {
     dispose = installPageToolApi(target).dispose;
     target.document.title = "unchanged";
-    const result = target.webAssistBridge?.registerTools({
+    const result = target.duoflowBridge?.registerTools({
       tools: [
         {
           name: "invalid_origin_tool",
@@ -402,7 +402,7 @@ describe("page-provided tool bridge", () => {
       errors: ["工具 invalid_origin_tool 的 capability manifest 无效"],
     });
     expect(target.document.title).toBe("unchanged");
-    expect(target.webAssistAgent?.listTools()).toEqual([]);
+    expect(target.duoflowAgent?.listTools()).toEqual([]);
   });
 
   it("passes registration and invocation contexts to string implementations", async () => {
@@ -515,7 +515,7 @@ describe("page-provided tool bridge", () => {
     const context: Record<string, unknown> = {};
     context.self = context;
     expect(
-      target.webAssistBridge?.registerTools({
+      target.duoflowBridge?.registerTools({
         context,
         tools: [
           {
@@ -557,7 +557,7 @@ describe("page-provided tool bridge", () => {
       registered: ["persistent_page_tool", "privileged_tool"],
       errors: [],
     });
-    expect(target.webAssistAgent?.listTools()).toEqual([]);
+    expect(target.duoflowAgent?.listTools()).toEqual([]);
   });
 
   it("propagates cancellation to the active MAIN-world page tool", async () => {
@@ -708,7 +708,7 @@ describe("page-provided tool bridge", () => {
     await client.list();
 
     await expect(
-      target.webAssistAgent?.registerRuntimePlugin({
+      target.duoflowAgent?.registerRuntimePlugin({
         id: "page-plugin",
         name: "Page Plugin",
         capabilities: {
@@ -780,28 +780,28 @@ describe("page-provided tool bridge", () => {
   });
 
   it("rejects a page-owned global bridge and locks a trusted installation", () => {
-    Object.defineProperty(target, "webAssistAgent", {
+    Object.defineProperty(target, "duoflowAgent", {
       configurable: true,
       value: Object.freeze({ version: 1 }),
     });
     expect(() => installPageToolApi(target)).toThrow("已被页面占用");
-    delete target.webAssistAgent;
+    delete target.duoflowAgent;
 
     dispose = installPageToolApi(target).dispose;
 
-    expect(Object.isFrozen(target.webAssistAgent)).toBe(true);
-    expect(Object.getOwnPropertyDescriptor(target, "webAssistAgent")).toMatchObject({
+    expect(Object.isFrozen(target.duoflowAgent)).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(target, "duoflowAgent")).toMatchObject({
       configurable: false,
       writable: false,
     });
   });
 
-  it("does not partially install webAssistAgent when webAssistBridge is already occupied", () => {
-    Object.defineProperty(target, "webAssistBridge", {
+  it("does not partially install duoflowAgent when duoflowBridge is already occupied", () => {
+    Object.defineProperty(target, "duoflowBridge", {
       configurable: true,
       value: Object.freeze({ version: "page-owned" }),
     });
-    expect(() => installPageToolApi(target)).toThrow("window.webAssistBridge 已被页面占用");
-    expect(target.webAssistAgent).toBeUndefined();
+    expect(() => installPageToolApi(target)).toThrow("window.duoflowBridge 已被页面占用");
+    expect(target.duoflowAgent).toBeUndefined();
   });
 });

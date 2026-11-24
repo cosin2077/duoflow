@@ -166,21 +166,9 @@ const StoreSchema = z
   .strict();
 
 export const SHARED_STORE_DATABASE_KEY = "duoflow:shared-store";
-const SHARED_STORE_MIGRATION_KEY = "duoflow:shared-store:migration-v1";
-const LEGACY_GLOBAL_JSON_KEY = "duoflow:global-json:v1";
 const LEGACY_MEMO_KEY_PREFIX = "memo:";
 const MAX_ITEM_BYTES = 512 * 1024;
 const MAX_STORE_BYTES = 3 * 1024 * 1024;
-const LegacyGlobalJsonRecordSchema = z
-  .object({
-    description: z.string().max(160),
-    revision: z.number().int().positive().safe(),
-    updatedAt: z.number().int().nonnegative().safe(),
-    value: z.unknown(),
-    size: z.number().int().nonnegative().safe(),
-  })
-  .strict();
-const LegacyGlobalJsonTreeSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
 const LegacyMemoRecordSchema = z
   .object({
     title: TitleSchema,
@@ -275,98 +263,6 @@ function legacyRevision(identity: string, updatedAt: number): string {
   for (const character of `${identity}:${updatedAt}`)
     hash = Math.imul(hash ^ character.charCodeAt(0), 16_777_619);
   return `shared_legacy_${updatedAt.toString(36)}_${(hash >>> 0).toString(36)}`;
-}
-
-function migrateLegacyRows(
-  rows: Array<{ key: string; value: unknown; updatedAt: number }>,
-): SharedStore {
-  const store = emptyStore();
-  const putData = (namespace: string, key: string, row: DataRecord) => {
-    if (
-      !NamespaceSchema.safeParse(namespace).success ||
-      !KeySchema.safeParse(key).success ||
-      hasCredentialField(key, row.value)
-    )
-      return;
-    store.data[namespace] ??= Object.create(null) as Record<string, DataRecord>;
-    const bucket = store.data[namespace];
-    if (!bucket || Object.hasOwn(bucket, key)) return;
-    try {
-      if (byteLength(row) <= MAX_ITEM_BYTES) {
-        Object.defineProperty(bucket, key, {
-          value: row,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-    } catch {
-      // Unreadable legacy rows stay in place for manual recovery.
-    }
-  };
-  const putMemo = (title: string, record: z.infer<typeof LegacyMemoRecordSchema>) => {
-    store.memos.global ??= Object.create(null) as Record<string, MemoRecord>;
-    if (Object.hasOwn(store.memos.global, title)) return;
-    const migrated = {
-      content: record.content,
-      description: record.description,
-      revision: record.revision ?? legacyRevision(`memo:${title}`, record.updatedAt),
-      updatedAt: record.updatedAt,
-    };
-    try {
-      if (byteLength(migrated) <= MAX_ITEM_BYTES) {
-        Object.defineProperty(store.memos.global, title, {
-          value: migrated,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-    } catch {
-      // Unreadable legacy rows stay in place for manual recovery.
-    }
-  };
-
-  for (const row of rows) {
-    if (row.key === LEGACY_GLOBAL_JSON_KEY) {
-      const tree = LegacyGlobalJsonTreeSchema.safeParse(row.value);
-      if (!tree.success) continue;
-      for (const [namespace, entries] of Object.entries(tree.data)) {
-        for (const [key, raw] of Object.entries(entries)) {
-          if (key === "_meta") continue;
-          const parsed = LegacyGlobalJsonRecordSchema.safeParse(raw);
-          if (!parsed.success) continue;
-          putData(namespace, key, {
-            value: parsed.data.value,
-            description: parsed.data.description,
-            revision: legacyRevision(
-              `${namespace}:${key}:${parsed.data.revision}`,
-              parsed.data.updatedAt,
-            ),
-            updatedAt: parsed.data.updatedAt,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (!row.key.startsWith(LEGACY_MEMO_KEY_PREFIX)) continue;
-    let title: string;
-    try {
-      title = decodeURIComponent(row.key.slice(LEGACY_MEMO_KEY_PREFIX.length));
-    } catch {
-      continue;
-    }
-    const parsed = LegacyMemoRecordSchema.safeParse(row.value);
-    if (
-      parsed.success &&
-      parsed.data.title === title &&
-      row.key === `${LEGACY_MEMO_KEY_PREFIX}${encodeURIComponent(title)}`
-    ) {
-      putMemo(title, parsed.data);
-    }
-  }
-  return normalizeStore(store);
 }
 
 function normalizeStore(value: unknown): SharedStore {
@@ -536,32 +432,7 @@ export class SharedStoreService {
       }
       return normalized;
     }
-    const migration = await this.database.globalState.get(SHARED_STORE_MIGRATION_KEY);
-    if (migration !== undefined) return emptyStore();
-    return withGlobalStateMutationLock(this.database, {}, async () =>
-      withAbortableGlobalStateTransaction(this.database, {}, async () => {
-        const [current, marker] = await Promise.all([
-          this.database.globalState.get(SHARED_STORE_DATABASE_KEY),
-          this.database.globalState.get(SHARED_STORE_MIGRATION_KEY),
-        ]);
-        if (current !== undefined) return normalizeStore(current.value);
-        if (marker !== undefined) return emptyStore();
-        const rows = await this.database.globalState.toArray();
-        const migrated = migrateLegacyRows(rows);
-        if (byteLength(migrated) > MAX_STORE_BYTES) {
-          throw domainError(
-            "QUOTA_EXCEEDED",
-            "旧共享资料合并后超过 3 MiB；原记录已保留，需导出或整理后重试迁移",
-          );
-        }
-        const now = this.now();
-        await this.database.globalState.bulkPut([
-          { key: SHARED_STORE_DATABASE_KEY, value: migrated, updatedAt: now },
-          { key: SHARED_STORE_MIGRATION_KEY, value: { completedAt: now }, updatedAt: now },
-        ]);
-        return migrated;
-      }),
-    );
+    return emptyStore();
   }
 
   async directory(

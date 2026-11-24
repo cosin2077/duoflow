@@ -1020,40 +1020,6 @@ describe("FileSystemService", () => {
     ).rejects.toMatchObject({ code: "idempotency_conflict" });
   });
 
-  it("仍能回放升级前保存的二进制 operation fingerprint", async () => {
-    const database = new DuoFlowDatabase(`file-system-legacy-operation-${crypto.randomUUID()}`);
-    databases.push(database);
-    const service = new FileSystemService(database);
-    const workspaceId = "workspace-legacy-stream";
-    const operationId = "old-binary-write";
-    const input = {
-      action: "write" as const,
-      path: "payload.bin",
-      content: new Uint8Array([1, 2, 3]),
-      contentType: "application/octet-stream",
-      mode: "create" as const,
-    };
-    const previousResult = { file: { path: "payload.bin", revision: "existing" } };
-    await database.fileSystemOperations.put({
-      workspaceId,
-      operationId,
-      status: "completed",
-      fingerprint: JSON.stringify({
-        action: "write",
-        content: { __bytes: [1, 2, 3] },
-        contentType: "application/octet-stream",
-        mode: "create",
-        path: "payload.bin",
-      }),
-      result: previousResult,
-      createdAt: 1,
-    });
-
-    await expect(service.execute(input, { workspaceId, operationId })).resolves.toEqual(
-      previousResult,
-    );
-  });
-
   it("支持文本搜索分页和非法路径拒绝", async () => {
     const service = create();
     const context = { workspaceId: "workspace-search" };

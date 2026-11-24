@@ -51,7 +51,7 @@ test("executes an explicitly approved page-provided runtime tool", async ({
   await expect
     .poll(() =>
       extension.page.evaluate(() =>
-        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+        Boolean((window as Window & { duoflowBridge?: { version: string } }).duoflowBridge),
       ),
     )
     .toBe(true);
@@ -127,7 +127,7 @@ test("restores an approved persistent site tool in a new document on the same or
   await expect
     .poll(() =>
       extension.page.evaluate(() =>
-        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+        Boolean((window as Window & { duoflowBridge?: { version: string } }).duoflowBridge),
       ),
     )
     .toBe(true);
@@ -165,7 +165,7 @@ test("restores an approved persistent site tool in a new document on the same or
   await expect
     .poll(() =>
       extension.page.evaluate(() =>
-        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+        Boolean((window as Window & { duoflowBridge?: { version: string } }).duoflowBridge),
       ),
     )
     .toBe(true);

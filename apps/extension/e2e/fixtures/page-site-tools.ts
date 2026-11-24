@@ -21,11 +21,11 @@ export async function registerPageSiteToolsWithApproval(
 ): Promise<PageSiteToolRegistrationResult> {
   const started = await page.evaluate((input) => {
     const target = window as Window & {
-      webAssistBridge?: { registerTools(input: unknown): PageSiteToolRegistrationResult };
+      duoflowBridge?: { registerTools(input: unknown): PageSiteToolRegistrationResult };
       __webAssistPageToolRegistration?: PageSiteToolRegistrationResult;
     };
-    const bridge = target.webAssistBridge;
-    if (!bridge) throw new Error("webAssistBridge is not installed");
+    const bridge = target.duoflowBridge;
+    if (!bridge) throw new Error("duoflowBridge is not installed");
 
     const result = bridge.registerTools(input);
     target.__webAssistPageToolRegistration = result;
