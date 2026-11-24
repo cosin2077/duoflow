@@ -199,7 +199,7 @@ export const zhCN = {
   "welcome.step1Manage": "管理模型",
   "welcome.step1Connect": "连接模型",
   "welcome.step1Error": "无法打开模型设置，请重试。",
-  "welcome.step2Title": "2 · 5 个高光玩法，1 分钟上手",
+  "welcome.step2Title": "2 · 常见使用场景（Use Cases），点一下就能试",
   "welcome.task1Title": "教我做一遍",
   "welcome.task1Badge": "需页面权限",
   "welcome.task1Desc": "不用写代码，演示一遍重复操作，立刻沉淀为可复用的专属技能。",

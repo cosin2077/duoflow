@@ -214,7 +214,7 @@ export const en = {
   "welcome.step1Manage": "Manage models",
   "welcome.step1Connect": "Connect model",
   "welcome.step1Error": "Unable to open model settings, please retry.",
-  "welcome.step2Title": "2 · Five flagship workflows to try right away",
+  "welcome.step2Title": "2 · Common use cases to explore right away",
   "welcome.task1Title": "Teach me once",
   "welcome.task1Badge": "Page access",
   "welcome.task1Desc":

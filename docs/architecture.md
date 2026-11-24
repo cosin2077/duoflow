@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-11-24 按当前主干核对。安全与权限边界见 [security](security.md)，产品高光场景见 [usecases](usecases.md)。
+2026-11-24 按当前主干核对。安全与权限边界见 [security](security.md)，常见使用场景见 [usecases](usecases.md)。
 
 ## 工作区与职责
 
