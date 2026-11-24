@@ -75,7 +75,7 @@ it("keeps the retired tab strip out of the accessibility tree", () => {
       source={<p>代码</p>}
     />,
   );
-  expect(screen.queryByRole("navigation", { name: "Web Assist 导航" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: "DuoFlow 导航" })).not.toBeInTheDocument();
   expect(container.querySelector("nav")).toHaveAttribute("hidden");
 });
 

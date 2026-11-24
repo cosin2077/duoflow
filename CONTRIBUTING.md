@@ -1,6 +1,6 @@
 # Contributing
 
-感谢你愿意参与 Web Assist。这是一个 Chrome Manifest V3 扩展，配套可选的 Node.js Server 与 Native Companion。
+感谢你愿意参与 DuoFlow。这是一个 Chrome Manifest V3 扩展，配套可选的 Node.js Server 与 Native Companion。
 
 ## 开发环境
 
