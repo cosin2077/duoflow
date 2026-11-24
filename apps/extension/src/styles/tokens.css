@@ -78,7 +78,7 @@
   --wa-space-10: 10px;
   --wa-space-20: 20px;
   --wa-2xl: 32px;
-  --wa-empty-state-top-space: calc(var(--wa-2xl) * 3);
+  --wa-empty-state-top-space: var(--wa-2xl);
   --wa-size-send: 36px;
   --wa-size-tool: 28px;
   --wa-favicon-radius: 3px;

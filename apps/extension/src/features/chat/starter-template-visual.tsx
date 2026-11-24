@@ -56,6 +56,38 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
     }
   >
 > = {
+  "通俗讲解这篇内容|帮我用通俗易懂的语言讲明白当前页面的核心内容，遇到专业或复杂概念请举例说明。":
+    {
+      icon: BookOpen,
+      labelKey: "starter.builtin.explain.label",
+      descKey: "starter.builtin.explain.desc",
+      promptKey: "starter.builtin.explain.prompt",
+      desc: "拆解复杂概念，用大白话讲明白",
+    },
+  "精炼总结当前页面|帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。": {
+    icon: FileText,
+    labelKey: "starter.builtin.conciseSummary.label",
+    descKey: "starter.builtin.conciseSummary.desc",
+    promptKey: "starter.builtin.conciseSummary.prompt",
+    desc: "提炼核心观点与关键结论，省时速览",
+  },
+  "深度调研当前主题|/research 结合当前页面主题进行深度调研，梳理背景、核心亮点、局限性与同类对比，并标注可靠来源。":
+    {
+      icon: Compass,
+      labelKey: "starter.builtin.topicResearch.label",
+      descKey: "starter.builtin.topicResearch.desc",
+      promptKey: "starter.builtin.topicResearch.prompt",
+      desc: "多源查证背景与优缺点，结论可溯源",
+    },
+  "提取关键信息与要点|帮我提取当前页面里的关键信息、数据或表格，整理成结构清晰、方便直接复用的清单或表格。":
+    {
+      icon: Table2,
+      labelKey: "starter.builtin.extractKeyInfo.label",
+      descKey: "starter.builtin.extractKeyInfo.desc",
+      promptKey: "starter.builtin.extractKeyInfo.prompt",
+      desc: "整理表格、清单或重点数据，方便复用",
+    },
+  // Previous built-in showcase templates preserved for users who saved older defaults.
   "教我做一遍|/record": {
     icon: CircleDot,
     labelKey: "starter.builtin.teach.label",

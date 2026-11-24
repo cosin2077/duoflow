@@ -581,6 +581,22 @@ export const en = {
 
   // Starter templates (built-in + management)
   "starter.iconForm": "Form",
+  "starter.builtin.explain.label": "Explain in plain terms",
+  "starter.builtin.explain.desc": "Break down complex ideas in simple language",
+  "starter.builtin.explain.prompt":
+    "Explain the current page in plain, easy-to-understand language, using concrete examples for complex concepts.",
+  "starter.builtin.conciseSummary.label": "Summarize this page",
+  "starter.builtin.conciseSummary.desc": "Distill core points and key takeaways concisely",
+  "starter.builtin.conciseSummary.prompt":
+    "Summarize the current page concisely, highlighting the core arguments and key takeaways.",
+  "starter.builtin.topicResearch.label": "Deep research this topic",
+  "starter.builtin.topicResearch.desc": "Multi-source analysis with traceable citations",
+  "starter.builtin.topicResearch.prompt":
+    "/research Run a deep research analysis on this page's topic covering background, strengths, limitations, and comparisons with cited sources.",
+  "starter.builtin.extractKeyInfo.label": "Extract key info",
+  "starter.builtin.extractKeyInfo.desc": "Organize tables, lists, or key facts for reuse",
+  "starter.builtin.extractKeyInfo.prompt":
+    "Extract the key information, facts, or tables from this page into a clean, structured format ready to reuse.",
   "starter.builtin.teach.label": "Teach me once",
   "starter.builtin.teach.desc": "Record a repetitive flow into a reusable skill",
   "starter.builtin.teach.prompt": "/record",

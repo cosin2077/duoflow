@@ -109,10 +109,10 @@ function enqueueSpy(run: AgentSessionSnapshot) {
 }
 
 const STARTER_RESTYLE_PROMPT =
-  "帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。";
+  "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。";
 
 async function summaryShortcut() {
-  const buttons = await screen.findAllByRole("button", { name: "改造当前页面" });
+  const buttons = await screen.findAllByRole("button", { name: "精炼总结当前页面" });
   const shortcut = buttons.find((button) => button.closest(".wa-r9-template-list"));
   if (!shortcut) throw new Error("Missing empty-state starter shortcut");
   return shortcut;

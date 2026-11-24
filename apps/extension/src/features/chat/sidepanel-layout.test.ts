@@ -228,6 +228,50 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     }
   });
 
+  it("keeps starter template title and badge on a single flex row without stretching the badge", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat wa-chat-shell is-sidepanel" style="width:100vw;height:820px">
+          <div class="wa-message-scroll" style="height:100%">
+            <div class="wa-conversation-empty-state">
+              <strong>有什么可以帮你？</strong>
+              <div class="wa-r9-template-heading"><span>快速开始</span></div>
+              <div class="wa-r9-template-list">
+                <button type="button">
+                  <svg width="16" height="16"></svg>
+                  <span>
+                    <span class="wa-starter-title-row">
+                      <b>跨页生成对比看板</b>
+                      <em class="wa-starter-badge">开箱即用</em>
+                    </span>
+                    <i>多个关联标签页聚合成交互式对比看板</i>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </body></html>`);
+      const layout = await page.locator(".wa-starter-title-row").evaluate((row) => {
+        const title = row.querySelector("b")?.getBoundingClientRect();
+        const badge = row.querySelector(".wa-starter-badge")?.getBoundingClientRect();
+        return {
+          display: getComputedStyle(row).display,
+          titleTop: title?.top ?? 0,
+          badgeTop: badge?.top ?? 0,
+          badgeWidth: badge?.width ?? 0,
+          rowWidth: row.getBoundingClientRect().width,
+        };
+      });
+      expect(layout.display).toBe("flex");
+      expect(Math.abs(layout.titleTop - layout.badgeTop)).toBeLessThanOrEqual(6);
+      expect(layout.badgeWidth).toBeLessThan(layout.rowWidth * 0.45);
+    } finally {
+      await page.close();
+    }
+  });
+
   it("keeps the assistant action row visible without moving the transcript", async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
     try {
