@@ -295,6 +295,23 @@ function downloadExample(content: string, filename: string, contentType: string)
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function flashButton(button: HTMLButtonElement, message: string): void {
+  if (button.dataset.originalHtml === undefined) {
+    button.dataset.originalHtml = button.innerHTML;
+  }
+  const existingTimer = Number(button.dataset.flashTimer ?? "0");
+  if (existingTimer) window.clearTimeout(existingTimer);
+  button.dataset.feedbackActive = "true";
+  button.textContent = message;
+  const timer = window.setTimeout(() => {
+    if (button.dataset.originalHtml !== undefined) {
+      button.innerHTML = button.dataset.originalHtml;
+    }
+    delete button.dataset.feedbackActive;
+    delete button.dataset.flashTimer;
+  }, 1600);
+  button.dataset.flashTimer = String(timer);
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-download-checklist]")) {
   button.addEventListener("click", () => {
     const content = button.dataset.content;
@@ -302,6 +319,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-downloa
     const filename = button.dataset.filename || "web-assist-example-checklist.md";
     const mime = button.dataset.mime || "text/markdown;charset=utf-8";
     downloadExample(content, filename, mime);
+    flashButton(button, zh ? "✓ 已开始下载示例文件" : "✓ Example download started");
     const feedback = button
       .closest("[data-demo-scenario]")
       ?.querySelector<HTMLElement>("[data-demo-status]");
@@ -319,6 +337,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-de
     if (!feedback || !button.dataset.content) return;
     try {
       await navigator.clipboard.writeText(button.dataset.content);
+      flashButton(button, zh ? "✓ 已复制" : "✓ Copied");
       feedback.textContent = zh ? "示例草稿已复制。" : "Example draft copied.";
     } catch {
       feedback.textContent = zh
