@@ -127,7 +127,7 @@ test("recovers an upstream Remote Control task after the extension Worker restar
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await checkRunner();
     await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
-    await extension.configureServer(`${origin}/web-assist`, token);
+    await extension.configureServer(`${origin}/duoflow`, token);
     await checkRunner();
     await extension.enablePermissions(["remoteControl"]);
     await checkRunner();
