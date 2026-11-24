@@ -42,6 +42,7 @@ if (menu && navigation) {
     menu.setAttribute("aria-expanded", "false");
     menu.setAttribute("aria-label", menu.dataset.openLabel ?? "Open navigation");
     navigation.classList.remove("is-open");
+    document.documentElement.classList.remove("menu-open");
     closeDisclosures();
     if (returnFocus) menu.focus();
   };
@@ -51,6 +52,7 @@ if (menu && navigation) {
       menu.setAttribute("aria-expanded", "true");
       menu.setAttribute("aria-label", menu.dataset.closeLabel ?? "Close navigation");
       navigation.classList.add("is-open");
+      document.documentElement.classList.add("menu-open");
     }
   });
   navigation.addEventListener("click", (event) => {
@@ -83,15 +85,21 @@ if (menu && navigation) {
 const announcement = document.querySelector<HTMLElement>(".announcement");
 const dismiss = document.querySelector<HTMLButtonElement>("[data-dismiss-announcement]");
 const dismissKey = "web-assist.website.announcement-dismissed";
+const syncScrollOffset = () => {
+  const hidden = !announcement || announcement.hidden;
+  document.documentElement.style.setProperty("--scroll-offset", hidden ? "88px" : "136px");
+};
 if (announcement && dismiss) {
   try {
     announcement.hidden = sessionStorage.getItem(dismissKey) === "true";
   } catch {
     /* The site works when browser storage is disabled. */
   }
+  syncScrollOffset();
   dismiss.hidden = false;
   dismiss.addEventListener("click", () => {
     announcement.hidden = true;
+    syncScrollOffset();
     document.querySelector<HTMLAnchorElement>(".site-header .brand")?.focus();
     try {
       sessionStorage.setItem(dismissKey, "true");
@@ -191,6 +199,8 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
   const description = scenario.querySelector<HTMLElement>("[data-demo-action-description]");
   const user = scenario.querySelector<HTMLElement>("[data-demo-user]");
   const sendLabel = scenario.querySelector<HTMLElement>("[data-demo-send-label]");
+  const pageBefore = scenario.querySelector<HTMLElement>("[data-demo-page-before]");
+  const pageAfter = scenario.querySelector<HTMLElement>("[data-demo-page-after]");
   scenario
     .querySelector<HTMLFormElement>("[data-demo-form]")
     ?.addEventListener("submit", (event) => {
@@ -198,6 +208,10 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
       if (!result || !empty || !status) return;
       result.hidden = false;
       empty.hidden = true;
+      if (pageBefore && pageAfter) {
+        pageBefore.hidden = true;
+        pageAfter.hidden = false;
+      }
       if (user) user.hidden = false;
       if (sendLabel) sendLabel.textContent = zh ? "重播示例" : "Replay example";
       if (approval && outcome && pageStatus) {
@@ -253,6 +267,22 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
         : "Example finished. Replaying resets this local example.";
       outcome.focus({ preventScroll: true });
     });
+  }
+  for (const group of scenario.querySelectorAll<HTMLElement>("[data-demo-filter-group]")) {
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>("[data-filter-value]")];
+    const rows = [...scenario.querySelectorAll<HTMLTableRowElement>("tr[data-plan-tags]")];
+    for (const btn of buttons) {
+      btn.addEventListener("click", () => {
+        const value = btn.dataset.filterValue ?? "all";
+        for (const other of buttons) {
+          other.setAttribute("aria-pressed", String(other === btn));
+        }
+        for (const row of rows) {
+          const tags = (row.dataset.planTags ?? "").split(/\s+/);
+          row.hidden = value !== "all" && !tags.includes(value);
+        }
+      });
+    }
   }
 }
 function downloadExample(content: string, filename: string, contentType: string): void {

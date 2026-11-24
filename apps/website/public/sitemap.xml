@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <url><loc>https://wa.example.test/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/"/></url>
-  <url><loc>https://wa.example.test/en/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/"/></url>
-  <url><loc>https://wa.example.test/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/install/"/></url>
-  <url><loc>https://wa.example.test/en/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/install/"/></url>
-  <url><loc>https://wa.example.test/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/privacy/"/></url>
-  <url><loc>https://wa.example.test/en/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://wa.example.test/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://wa.example.test/en/privacy/"/></url>
-  <url><loc>https://wa.example.test/tos/</loc></url>
+  <url><loc>https://example.com/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/"/></url>
+  <url><loc>https://example.com/en/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/"/></url>
+  <url><loc>https://example.com/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/install/"/></url>
+  <url><loc>https://example.com/en/install/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/install/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/install/"/></url>
+  <url><loc>https://example.com/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/privacy/"/></url>
+  <url><loc>https://example.com/en/privacy/</loc><xhtml:link rel="alternate" hreflang="zh-CN" href="https://example.com/privacy/"/><xhtml:link rel="alternate" hreflang="en" href="https://example.com/en/privacy/"/></url>
+  <url><loc>https://example.com/tos/</loc></url>
 </urlset>

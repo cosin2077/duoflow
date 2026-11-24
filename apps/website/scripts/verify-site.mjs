@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { SITE_CONTACT } from "../src/html.ts";
 import { install } from "../src/install.ts";
 import { DISTRIBUTION_VERSION, versionSentence } from "../src/versions.ts";
 
@@ -240,8 +241,18 @@ for (const path of [
 }
 const unsupported = await request("/", { method: "POST" });
 check(unsupported.status === 405, "Unsupported methods must return 405");
-const index = await request("/");
-const cached = await request("/", { headers: { "If-None-Match": index.headers.get("etag") } });
+const index = await request("/", { headers: { "Accept-Encoding": "gzip" } });
+check(
+  index.headers.get("content-encoding") === "gzip",
+  "HTML responses must support gzip compression",
+);
+check(
+  index.headers.get("vary")?.toLowerCase().includes("accept-encoding"),
+  "Compressed responses must declare Vary: Accept-Encoding",
+);
+const cached = await request("/", {
+  headers: { "Accept-Encoding": "gzip", "If-None-Match": index.headers.get("etag") },
+});
 check(cached.status === 304, "ETag conditional requests must return 304");
 const logo = await request("/web-assist-logo.png");
 check(
@@ -292,6 +303,7 @@ if (metadata.status === 200) {
       typeof release === "object" &&
       typeof release.version === "string" &&
       /^\d+\.\d+\.\d+$/.test(release.version) &&
+      release.version === DISTRIBUTION_VERSION &&
       typeof release.filename === "string" &&
       /^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
       typeof release.sha256 === "string" &&
@@ -333,7 +345,7 @@ if (metadata.status === 200) {
       `${route} must not advertise a missing ZIP`,
     );
     check(
-      html.includes('href="mailto:swiftmatrixo2@example.test"') &&
+      html.includes(`href="mailto:${SITE_CONTACT}"`) &&
         html.includes("pnpm --filter @web-assist/extension build"),
       `${route} must offer contact and source-build alternatives`,
     );

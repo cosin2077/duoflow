@@ -1,8 +1,8 @@
 .browser-demo {
   width: min(1120px, calc(100% - 64px));
-  margin: 48px auto 32px;
+  margin: 32px auto 32px;
   color: #202439;
-  scroll-margin-top: 136px;
+  scroll-margin-top: var(--scroll-offset, 136px);
 }
 .demo-intro {
   text-align: center;
@@ -95,7 +95,71 @@
 .demo-browser-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(350px, 0.9fr);
-  min-height: 510px;
+  min-height: 460px;
+}
+.demo-mock-clutter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.demo-mock-clutter span {
+  padding: 6px 10px;
+  border: 1px dashed #c8a2a2;
+  border-radius: 6px;
+  background: #fdf4f4;
+  color: #8a3434;
+  font-size: 12px;
+}
+.demo-mock-injected-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 12px;
+  padding: 7px 12px;
+  border: 1px solid #c7c3f8;
+  border-radius: 6px;
+  background: #eeecff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 600;
+}
+.demo-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 10px;
+}
+.demo-filter-bar button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #d9dce6;
+  border-radius: 999px;
+  background: #fdfdff;
+  color: #4a4f63;
+  font-size: 12px;
+}
+.demo-filter-bar button[aria-pressed="true"] {
+  border-color: #4338ca;
+  background: #eeecff;
+  color: #312e81;
+  font-weight: 600;
+}
+.demo-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 10px;
+}
+.demo-mini-table th,
+.demo-mini-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #e2e4ee;
+  text-align: left;
+}
+.demo-mini-table th {
+  color: #555c6b;
+  font-weight: 600;
+  background: #f7f8fc;
 }
 .demo-page {
   position: relative;
@@ -578,13 +642,23 @@
     font-size: 12px;
   }
   .demo-scenarios {
-    gap: 2px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
     margin: 16px 0;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .demo-scenarios::-webkit-scrollbar {
+    display: none;
   }
   .demo-scenarios button {
-    flex: 1;
+    flex: none;
+    white-space: nowrap;
     gap: 6px;
-    padding: 10px 6px;
+    padding: 10px 14px;
     font-size: 13px;
   }
   .demo-scenarios svg {
