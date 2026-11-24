@@ -5,13 +5,13 @@ import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 const execFileAsync = promisify(execFile);
-const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const guardScript = process.env.WA_E2E_SESSION_GUARD ?? "";
 const resource = "wa-region-acceptance-isolated-runner";
 const backend = process.env.WA_REGION_ACCEPTANCE_BACKEND ?? "playwright-live-wxt-dev";
 
 async function reserve(extension: ExtensionHarness) {
   const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
-  if (!session) return async () => undefined;
+  if (!session || !guardScript) return async () => undefined;
   const binding = await extension.computerBinding();
   const common = ["--session", session];
   await execFileAsync("python3", [

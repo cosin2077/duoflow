@@ -88,7 +88,12 @@ function StepRow({
                 }
               }}
             />
-            <button type="button" className="wa-teach-mini-btn" onClick={commitNote}>
+            <button
+              type="button"
+              className="wa-teach-mini-btn"
+              aria-label={t("common.done")}
+              onClick={commitNote}
+            >
               <Check size={12} aria-hidden="true" />
             </button>
           </div>

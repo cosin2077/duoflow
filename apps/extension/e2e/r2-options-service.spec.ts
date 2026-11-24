@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
-const screenshotDir = resolve("/root/worktrees/t98-shots/r2-options");
+const screenshotDir = resolve("output/playwright/r2-options");
 const widths = [320, 360, 400, 1280] as const;
 const themes = ["light", "dark"] as const;
 

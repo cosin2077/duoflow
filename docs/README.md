@@ -11,4 +11,3 @@
 | [验收与 Agent Eval](agent-evaluation.md) | 测试矩阵与专项评估说明 |
 | [官网说明](../apps/website/README.md) | 官网本地预览、构建与校验指南 |
 | [Server 说明](../apps/server/README.md) | 可选独立 Server 开发与部署说明 |
-| [原生演进记录](../upgrade.md) | Chrome MV3 原生能力增强与架构演进记录 |

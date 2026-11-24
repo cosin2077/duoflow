@@ -7,9 +7,7 @@ import type { ExtensionHarness } from "./extension";
 const execFileAsync = promisify(execFile);
 // 可选的协作式资源登记器：仅当显式设置 WA_REGION_ACCEPTANCE_SESSION 时启用。
 // 默认按历史习惯找本机脚本，可用 WA_SESSION_GUARD_SCRIPT 覆盖到任意位置。
-const guardScript =
-  process.env.WA_SESSION_GUARD_SCRIPT ??
-  "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const guardScript = process.env.WA_SESSION_GUARD_SCRIPT ?? process.env.WA_E2E_SESSION_GUARD ?? "";
 const resource = "wa-region-acceptance-isolated-runner";
 
 export function regionAcceptanceBackend(): string {
@@ -21,7 +19,7 @@ export function regionAcceptanceBackend(): string {
 
 export async function reserveRegionAcceptanceRunner(extension: ExtensionHarness, backend: string) {
   const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
-  if (!session) return async () => undefined;
+  if (!session || !guardScript) return async () => undefined;
   if (!/chrome-mv3(?:-dev)?$/u.test(process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? "")) {
     throw new Error("Acceptance browser must load an explicit generated MV3 output directory");
   }

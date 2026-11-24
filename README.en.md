@@ -1,0 +1,126 @@
+<p align="center">
+  <a href="https://duoflow.baserun.link/en/">
+    <img src="apps/website/public/og-image.png" alt="DuoFlow — Your browser workflow, as a duo." width="760" />
+  </a>
+</p>
+
+<h1 align="center">DuoFlow</h1>
+
+<p align="center">
+  <strong>Human + AI browser workflow duo — a native Chrome Manifest V3 AI Agent.</strong><br />
+  Teach skills by showing once, restyle any page live, merge tabs into interactive boards, auto-paginate to CSV, and run cited deep research.
+</p>
+
+<p align="center">
+  <a href="https://duoflow.baserun.link/en/"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
+  <a href="https://duoflow.baserun.link/en/install/"><img src="https://img.shields.io/badge/Release-v0.95.17-1c1d1f?style=flat-square" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://duoflow.baserun.link/en/">Live Demo</a> · <a href="https://duoflow.baserun.link/en/install/">Download</a> · <a href="docs/usecases.md">Use Cases</a>
+</p>
+
+---
+
+## Why DuoFlow?
+
+Most browser AI extensions stop at page summarization or sidebar chat. **DuoFlow** turns your Chrome side panel into a **Human + AI workflow duo**—you demonstrate, guide, and approve key actions while the agent reads, reshapes, collects, and verifies right beside your page.
+
+| Capability | Ordinary AI Sidebars | DuoFlow |
+| --- | --- | --- |
+| **Repetitive browser flows** | Re-prompt every time or write brittle RPA | **Teach me once**: demonstrate a flow once and save a parameterized reusable skill |
+| **Live page customization** | Read-only chat | **Restyle this page**: hide clutter, refine layout, or inject helper buttons live |
+| **Comparing open tabs** | Long wall of plain text | **Cross-tab board**: renders a filterable, sortable interactive HTML board in the side panel |
+| **Lists with no export button** | Manual copy-paste | **Auto-paginate to CSV**: paginates, deduplicates, and downloads Excel-ready UTF-8 CSV |
+| **Serious research** | Hallucinated stats & broken citations | **`/research` evidence report**: separates claims from verified sources with traceable links |
+| **Privacy & model freedom** | Subscription lock-in | **BYOK + Local-first**: OpenAI-compatible, Anthropic, or Gemini; zero telemetry; no server required |
+
+---
+
+## 5 Flagship Workflows (Built into Quick Start)
+
+1. **Teach Me Once (Show → Reusable Skill)**  
+   Click `⊙ Teach me once` in the composer, perform a repetitive workflow once (timesheets, expenses, dashboard filters—with hover menus, file inputs, and sensitive-field redaction), and reuse it with new parameters anytime—always asking your approval before final submission.
+2. **Restyle Any Page in One Sentence (Live CSS / JS Overlay)**  
+   Hide distracting sidebars and sticky banners, widen reading layouts, or add a “Copy as Markdown table” button onto legacy web portals—no userscript coding required.
+3. **Turn Open Tabs into an Interactive Comparison Board**  
+   Link candidate tabs via `@Link pages` and generate a filterable, sortable HTML comparison app directly inside the side panel.
+4. **Auto-Paginate & Export CSV**  
+   Collect multi-page tables, catalogs, or job boards that deliberately omit an export button, deduplicate rows, and export a clean CSV file for Excel.
+5. **Traceable Deep Research (`/research`)**  
+   Run `/research <topic>` for multi-source synthesis where every claim links directly back to its verified primary source.
+
+---
+
+## Quick Start
+
+### Option A: Download Prebuilt Package (Recommended)
+
+1. Download the latest `DuoFlow-*.zip` from **[duoflow.baserun.link/en/install](https://duoflow.baserun.link/en/install/)** and extract it to a folder you keep.
+2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder.
+4. Click the DuoFlow icon to open the side panel → **Settings → Models**, enter your API Base, API Key, and model name (OpenAI-compatible, Anthropic, or Gemini), and start with any Quick Start card.
+
+### Option B: Build from Source
+
+Requires **Node.js 22.18+**, **pnpm 9.15.9**, and **Chrome 138+**.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @web-assist/extension build
+```
+
+Load `apps/extension/.output/chrome-mv3` as an unpacked extension in Chrome.
+
+---
+
+## Privacy, Permissions & Safety
+
+- **Local-first & zero telemetry**: conversations, clips, skills, and workspace files stay in your browser by default; no ads, analytics, or tracking cookies.
+- **Three session permission modes**: switch between **Read only**, **Ask as needed** (default—reviews submissions, writes, and code while ordinary browsing proceeds), and **Automatic** (still retains mandatory high-risk confirmations).
+- **Direct to your provider**: requests go directly to the model endpoint you configure.
+
+See [docs/security.md](docs/security.md) and [SECURITY.md](SECURITY.md) for the full security model.
+
+---
+
+## Optional Components
+
+All 5 flagship workflows run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
+
+- **Self-hosted Server (`apps/server`)**: remote tools, archive storage, and Remote Control WebSocket multiplexing ([apps/server/README.md](apps/server/README.md)).
+- **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access.
+
+---
+
+## Repository Layout & Development
+
+```text
+apps/
+  extension/    # Chrome MV3 extension (WXT + React)
+  website/      # Static marketing site & interactive 5-scenario demo (Vite + TypeScript)
+  server/       # Optional standalone Node.js server (Fastify 5 + OpenAPI)
+  companion/    # Optional Native Companion host
+packages/
+  agent-core/   # Agent runtime state machine, tool orchestration & research flow
+  contracts/    # Shared Zod schemas & RPC contracts
+  i18n/         # English & Simplified Chinese message catalogs
+  brand/        # Single source of truth for user-facing brand strings
+```
+
+```bash
+pnpm check        # Biome lint & format check
+pnpm typecheck    # Monorepo TypeScript check
+pnpm test         # Run unit tests
+pnpm build        # Build all apps
+pnpm website:dev  # Run local website preview
+```
+
+---
+
+## Contributing & License
+
+- Contributions are welcome via [GitHub Issues](../../issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Licensed under the [MIT License](LICENSE).

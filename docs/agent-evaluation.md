@@ -1,4 +1,4 @@
-# Web Assist 验收与 Agent Eval
+# DuoFlow 验收与 Agent Eval
 
 以实际用户结果作为判据。每轮例行工程检查，受影响的界面按[UI/UX 规范](design/README.md)验证，专项 Eval 按改动触发。
 

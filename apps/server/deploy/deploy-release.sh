@@ -2,7 +2,7 @@
 set -euo pipefail
 
 git_ref="${1:-main}"
-host="${WA_DEPLOY_HOST:-germany}"
+host="${WA_DEPLOY_HOST:?Set WA_DEPLOY_HOST to your target SSH host}"
 repo_url="${WA_REPO_URL:-git@github.com:cosin2077/web-assist.git}"
 server_subdir="${WA_SERVER_SUBDIR:-apps/server}"
 env_file="${WA_ENV_FILE:-$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)/.env}"

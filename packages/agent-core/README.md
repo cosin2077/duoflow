@@ -1,6 +1,6 @@
 # @web-assist/agent-core
 
-Web Assist 的 Agent 运行时逻辑：Run 状态机、上下文预算、多 Provider 流式客户端与子 Agent 委派。不依赖 `chrome.*`，所有浏览器能力通过注入给出，因此整包可在 Node 下直接跑 Vitest。
+DuoFlow 的 Agent 运行时逻辑：Run 状态机、上下文预算、多 Provider 流式客户端与子 Agent 委派。不依赖 `chrome.*`，所有浏览器能力通过注入给出，因此整包可在 Node 下直接跑 Vitest。
 
 包不构建、不发布（`private: true`），通过 `exports` 直接暴露 `src/index.ts`，由消费方（`apps/extension` 的 WXT 打包）编译。
 
