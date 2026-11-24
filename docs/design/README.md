@@ -1,4 +1,4 @@
-# Web Assist UI/UX 规范
+# DuoFlow UI/UX 规范
 
 适用于 Side Panel（含宽屏只读视图）、网页选区与阅读卡片（`PageOverlayApp`）和 Options。界面改动先查下面的产品模式，再查[字号、间距、图标与命中区域](ui-scale.md)。优先复用扩展的[设计 token](../../apps/extension/src/styles/tokens.css)和现有组件。
 

@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 
-const shotDir = "/root/worktrees/t98-shots/r1-panels";
+const shotDir = resolve("output/playwright/r1-panels");
 
 test("R1 panel geometry and approved narrow history layout", async ({
   extension,

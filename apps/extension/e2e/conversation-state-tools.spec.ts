@@ -5,7 +5,7 @@ import type { ProviderMessage } from "./fixtures/provider-server";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 const execFileAsync = promisify(execFile);
-const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const guardScript = process.env.WA_E2E_SESSION_GUARD ?? "";
 const resource = "wa-region-acceptance-isolated-runner";
 
 async function reserve(extension: ExtensionHarness) {

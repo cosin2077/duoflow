@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-11-20 按当前 main（0.90.0）核对，上游基线仍锚定 Client 0.83.0 / Server 0.23.0（`7ad6548`）；完成度与差异集中在 [alignment](alignment.md)，原生演进见 [upgrade](../upgrade.md)。
+2026-11-24 按当前主干核对。安全与权限边界见 [security](security.md)，产品高光场景见 [usecases](usecases.md)。
 
 ## 工作区与职责
 

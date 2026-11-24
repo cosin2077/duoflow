@@ -5,12 +5,12 @@ import type { SettingsSnapshot } from "@web-assist/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 const execFileAsync = promisify(execFile);
-const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const guardScript = process.env.WA_E2E_SESSION_GUARD ?? "";
 const resource = "wa-region-acceptance-isolated-runner";
 
 async function reserve(extension: ExtensionHarness) {
   const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
-  if (!session) return async () => undefined;
+  if (!session || !guardScript) return async () => undefined;
   const binding = await extension.computerBinding();
   const common = ["--session", session];
   await execFileAsync("python3", [
