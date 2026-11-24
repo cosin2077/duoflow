@@ -5,13 +5,14 @@
  * renders the name in the UI, the manifest, the website, or the model's system prompt derives
  * from it; nothing else in `src/` or `entrypoints/` should spell the name out on its own.
  *
- * Deliberately NOT derived from `PRODUCT_NAME`:
+ * Deliberately NOT derived from `PRODUCT_NAME` (DO NOT rename after public release without a
+ * dedicated migration, because renaming them would destroy user data or break wire contracts):
  *
+ * - Dexie database name and `chrome.storage` keys (`duoflow`, `duoflow:shared-store`, `duoflow.*`)
+ * - runtime message channels (`duoflow.*`) and Native Messaging Host (`com.duoflow.companion`)
+ * - Server default API mount (`/duoflow/api`), Prometheus metrics, and `WA_*` env prefixes
  * - the `--wa-*` CSS custom properties and `wa-*` class names (kept as a compact internal styling prefix)
- *
- * Storage keys (`duoflow:shared-store`, `duoflow.*`), runtime message channels (`duoflow.*`),
- * workspace package scopes (`@duoflow/*`), Native Messaging Host (`com.duoflow.companion`),
- * and Server default mount (`/duoflow/api`) are all aligned on DuoFlow.
+ * - workspace package names (`@duoflow/*`)
  *
  * The five static entrypoint `<title>` elements and `apps/website/src/legal/terms.html` are
  * plain HTML read outside the bundler; they are the remaining manual spots on a rename.

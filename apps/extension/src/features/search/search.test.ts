@@ -223,7 +223,7 @@ describe("AnySearchProvider", () => {
     expect(url).toBe("https://api.anysearch.com/mcp");
     expect(init?.headers).toMatchObject({
       "content-type": "application/json",
-      "x-anysearch-client": `web-assist/${DUOFLOW_VERSION}`,
+      "x-anysearch-client": `duoflow/${DUOFLOW_VERSION}`,
     });
     expect(JSON.parse(String(init?.body))).toMatchObject({
       jsonrpc: "2.0",

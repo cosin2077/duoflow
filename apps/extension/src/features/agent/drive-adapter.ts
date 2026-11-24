@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import type { DriveClient, DriveMutationOptions } from "../drive/client";
 
-const PREFIX = "web-assist-agent-";
+const PREFIX = "duoflow-agent-";
 const META_SUFFIX = ".wa-meta.json";
 const encodePath = (path: string) => `${PREFIX}${encodeURIComponent(path)}`;
 const decodePath = (name: string) =>
