@@ -229,9 +229,7 @@ export class RemoteControlCoordinator {
       this.options.clientIdStorage,
       this.options.extensionId,
     );
-    const endpoint = (await this.buildEndpoints(clientId)).find(
-      (candidate) => candidate.tab.tabId === String(tabId),
-    );
+    const endpoint = await this.buildEndpointForTab(clientId, tabId);
     if (!endpoint) return;
     await transport.upsertEndpoint(endpoint);
   }
@@ -509,56 +507,97 @@ export class RemoteControlCoordinator {
       .sort((left, right) => right.updatedAt - left.updatedAt)[0];
   }
 
+  private async buildEndpointFromBinding(
+    clientId: string,
+    clientName: string,
+    binding: DocumentBinding,
+    runs: AgentRun[],
+  ): Promise<RemoteEndpoint> {
+    const tab = await this.options.tabs.get(binding.tabId);
+    const sorted = [...runs].sort((left, right) => right.updatedAt - left.updatedAt);
+    const conversationIds = [...new Set(sorted.map(({ conversationId }) => conversationId))].slice(
+      0,
+      20,
+    );
+    const conversations = await this.options.database.conversations.bulkGet(conversationIds);
+    const latest = sorted[0];
+    return {
+      clientId,
+      clientName,
+      documentId: binding.chromeDocumentId ?? binding.documentId,
+      documentSequence: await getRemoteDocumentSequence(
+        this.options.clientIdStorage,
+        String(binding.tabId),
+        binding.chromeDocumentId ?? binding.documentId,
+      ),
+      tab: {
+        tabId: String(binding.tabId),
+        host: new URL(binding.url).host.toLowerCase(),
+        url: binding.url,
+        title: tab.title ?? "",
+        state:
+          latest && !["completed", "failed", "aborted"].includes(latest.status)
+            ? latest.status
+            : "idle",
+        activeConvId: latest?.conversationId ?? "",
+        recentConversations: conversations.flatMap((conversation) =>
+          conversation === undefined
+            ? []
+            : [
+                {
+                  id: conversation.id,
+                  title: conversation.title,
+                  updatedAt: conversation.updatedAt,
+                },
+              ],
+        ),
+      },
+    };
+  }
+
+  private async buildEndpointForTab(clientId: string, tabId: number): Promise<RemoteEndpoint | undefined> {
+    const binding = this.options.documents.get(tabId, 0);
+    if (!binding) return undefined;
+    const [allRuns, snapshot] = await Promise.all([
+      this.options.database.runs.toArray(),
+      this.options.loadSettings(),
+    ]);
+    const tabRuns = allRuns.filter((run) => run.target?.tabId === tabId);
+    return this.buildEndpointFromBinding(
+      clientId,
+      snapshot.permissions.remoteControl.clientName,
+      binding,
+      tabRuns,
+    );
+  }
+
   private async buildEndpoints(clientId: string) {
     const bindings = this.options.documents.list().filter(({ frameId }) => frameId === 0);
     const unique = [...new Map(bindings.map((binding) => [binding.tabId, binding])).values()];
-    const allRuns = await this.options.database.runs.toArray();
-    const snapshot = await this.options.loadSettings();
+    const [allRuns, snapshot] = await Promise.all([
+      this.options.database.runs.toArray(),
+      this.options.loadSettings(),
+    ]);
+    const runsByTab = new Map<number, AgentRun[]>();
+    for (const run of allRuns) {
+      const tabId = run.target?.tabId;
+      if (tabId === undefined) continue;
+      let list = runsByTab.get(tabId);
+      if (!list) {
+        list = [];
+        runsByTab.set(tabId, list);
+      }
+      list.push(run);
+    }
     return Promise.all(
-      unique.map(async (binding) => {
-        const tab = await this.options.tabs.get(binding.tabId);
-        const runs = allRuns
-          .filter((run) => run.target?.tabId === binding.tabId)
-          .sort((left, right) => right.updatedAt - left.updatedAt);
-        const conversationIds = [
-          ...new Set(runs.map(({ conversationId }) => conversationId)),
-        ].slice(0, 20);
-        const conversations = await this.options.database.conversations.bulkGet(conversationIds);
-        const latest = runs[0];
-        const tabSnapshot = {
-          tabId: String(binding.tabId),
-          host: new URL(binding.url).host.toLowerCase(),
-          url: binding.url,
-          title: tab.title ?? "",
-          state:
-            latest && !["completed", "failed", "aborted"].includes(latest.status)
-              ? latest.status
-              : "idle",
-          activeConvId: latest?.conversationId ?? "",
-          recentConversations: conversations.flatMap((conversation) =>
-            conversation === undefined
-              ? []
-              : [
-                  {
-                    id: conversation.id,
-                    title: conversation.title,
-                    updatedAt: conversation.updatedAt,
-                  },
-                ],
-          ),
-        };
-        return {
+      unique.map((binding) =>
+        this.buildEndpointFromBinding(
           clientId,
-          clientName: snapshot.permissions.remoteControl.clientName,
-          documentId: binding.chromeDocumentId ?? binding.documentId,
-          documentSequence: await getRemoteDocumentSequence(
-            this.options.clientIdStorage,
-            String(binding.tabId),
-            binding.chromeDocumentId ?? binding.documentId,
-          ),
-          tab: tabSnapshot,
-        };
-      }),
+          snapshot.permissions.remoteControl.clientName,
+          binding,
+          runsByTab.get(binding.tabId) ?? [],
+        ),
+      ),
     );
   }
 
@@ -860,6 +899,8 @@ export class RemoteControlCoordinator {
       this.options.createClient?.(options) ??
       new RemoteControlWsClient({
         ...options,
+        onReconnect: () => this.replayOutbox(),
+        onFatalAuthError: (reason) => this.report("remote-control:auth-failed", new Error(reason)),
         handleRpc: (method, params) => this.handleClientRpc(method, params),
       })
     );
@@ -946,7 +987,7 @@ export class RemoteControlCoordinator {
           conversation.revision,
         );
       }
-      void this.transport?.heartbeat().catch(() => undefined);
+      if (this.transport) void this.syncTab(binding.tabId).catch(() => undefined);
       return {
         conversation: {
           id: conversation.id,
@@ -979,7 +1020,7 @@ export class RemoteControlCoordinator {
         normalizedTitle,
         existing.revision,
       );
-      void this.transport?.heartbeat().catch(() => undefined);
+      void this.transport?.pull().catch(() => undefined);
       return {
         conversation: {
           id: renamed.id,
@@ -1001,7 +1042,7 @@ export class RemoteControlCoordinator {
       }
       const workflow = await this.options.loadWorkflow();
       await workflow.deleteConversationById(parsedId.data, existing.revision);
-      void this.transport?.heartbeat().catch(() => undefined);
+      void this.transport?.pull().catch(() => undefined);
       return {
         deleted: true,
         convId: parsedId.data,
@@ -1022,7 +1063,7 @@ export class RemoteControlCoordinator {
         const workflow = await this.options.loadWorkflow();
         await workflow.createConversationDraft(parsedId.data, pageTargetFromDocument(binding));
       }
-      void this.transport?.heartbeat().catch(() => undefined);
+      if (this.transport) void this.syncTab(binding.tabId).catch(() => undefined);
       return {
         selected: true,
         tabId: String(binding.tabId),

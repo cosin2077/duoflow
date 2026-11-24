@@ -8,6 +8,7 @@ const ENDPOINT_MAX = 100;
 export interface EndpointRegistry {
   begin(endpoint: RemoteEndpoint, signal?: AbortSignal): { signal: AbortSignal; finish(): void };
   upsert(endpoint: RemoteEndpoint): void;
+  replaceClient(clientId: string, nextEndpoints: RemoteEndpoint[]): void;
   touchClient(clientId: string): void;
   sweep(): void;
   closed(): boolean;
@@ -121,6 +122,21 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       seenAt: now(),
     });
   };
+  const replaceClient = (clientId: string, nextEndpoints: RemoteEndpoint[]): void => {
+    sweep();
+    if (closed) throw new AppError(503, "SERVER_DRAINING", "Server 正在停止");
+    const keepTabIds = new Set(nextEndpoints.map((ep) => ep.tab.tabId));
+    for (const [id, existing] of endpoints) {
+      if (existing.clientId === clientId && !keepTabIds.has(existing.tab.tabId)) {
+        polls.get(id)?.abort();
+        endpoints.delete(id);
+      }
+    }
+    for (const endpoint of nextEndpoints) {
+      if (endpoint.clientId !== clientId) continue;
+      upsert(endpoint);
+    }
+  };
   const touchClient = (clientId: string): void => {
     const timestamp = now();
     for (const [id, endpoint] of endpoints) {
@@ -133,6 +149,7 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
   return {
     begin,
     upsert,
+    replaceClient,
     touchClient,
     sweep,
     closed: () => closed,

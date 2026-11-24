@@ -78,6 +78,7 @@ export interface RemoteTaskStore {
     cancelCommands: Array<{ taskId: string; executionToken: string; tabId: string }>;
   }>;
   upsertEndpoint(rawEndpoint: unknown): Promise<void>;
+  replaceClientEndpoints(clientId: string, rawEndpoints: unknown[]): Promise<void>;
   touchClient(clientId: string): void;
   claimForClient(clientId: string): Promise<Array<{ task: PublicRemoteTask; claimToken: string }>>;
   cancelCommandsForClient(
@@ -1082,6 +1083,29 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await initialize();
       const endpoint = normalizeEndpoint(rawEndpoint, now());
       registry.upsert(endpoint);
+      await serialize(async () => {
+        await sweepIfDueLocked();
+        for (const queued of [...tasks.values()].filter(
+          (candidate) => candidate.status === "queued",
+        )) {
+          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
+            ? ""
+            : "waiting_target";
+          if (queued.blockedReason === blockedReason) continue;
+          const refreshed = cloneTask(queued);
+          Object.assign(refreshed, { blockedReason, updatedAt: now() });
+          await persist(refreshed);
+          tasks.set(refreshed.taskId, refreshed);
+        }
+      });
+    },
+    async replaceClientEndpoints(clientId, rawEndpoints) {
+      await initialize();
+      const timestamp = now();
+      const normalized = rawEndpoints
+        .map((raw) => normalizeEndpoint(raw, timestamp))
+        .filter((ep) => ep.clientId === clientId);
+      registry.replaceClient(clientId, normalized);
       await serialize(async () => {
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
