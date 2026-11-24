@@ -342,65 +342,112 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     const hudPct = stage.querySelector<HTMLElement>("[data-x-hud-pct]");
     const hud = stage.querySelector<HTMLElement>("[data-x-hud]");
     const addrText = scenario.querySelector<HTMLElement>("[data-demo-address-text]");
+    const chipText = scenario.querySelector<HTMLElement>("[data-target-chip-text]");
+    const targetDot = scenario.querySelector<HTMLElement>("[data-target-dot]");
+    const actBar = scenario.querySelector<HTMLElement>("[data-activity-bar]");
+    const actPhase = scenario.querySelector<HTMLElement>("[data-act-phase]");
+    const actDetail = scenario.querySelector<HTMLElement>("[data-act-detail]");
+    const actTime = scenario.querySelector<HTMLElement>("[data-act-time]");
+    const traceSummary = scenario.querySelector<HTMLElement>("[data-trace-summary]");
+    const stepSearch = scenario.querySelector<HTMLElement>('[data-trace-step="search"]');
+    const stepScroll = scenario.querySelector<HTMLElement>('[data-trace-step="scroll"]');
+    const stepExport = scenario.querySelector<HTMLElement>('[data-trace-step="export"]');
     const navHome = stage.querySelector<HTMLElement>('[data-x-nav="home"]');
     const navProfile = stage.querySelector<HTMLElement>('[data-x-nav="profile"]');
     const posts = [...stage.querySelectorAll<HTMLElement>("[data-x-post]")];
+
+    const setStep = (el: HTMLElement | null, state: "pending" | "running" | "done", time?: string) => {
+      if (!el) return;
+      el.dataset.stepState = state;
+      const tEl = el.querySelector<HTMLElement>("[data-step-time]");
+      if (tEl && time !== undefined) tEl.textContent = time;
+    };
 
     // Always reset cleanly to x.com/home first
     if (homeView) homeView.hidden = false;
     if (profileView) profileView.hidden = true;
     if (dropdown) dropdown.hidden = true;
     if (caret) caret.hidden = true;
-    if (searchText) searchText.textContent = zh ? "搜索 X" : "Search X";
+    if (searchText) searchText.textContent = zh ? "搜索" : "Search";
     if (addrText) addrText.textContent = "x.com / home";
+    if (chipText) chipText.textContent = "x.com/home";
     navHome?.classList.add("is-active");
     navProfile?.classList.remove("is-active");
     if (track) track.style.transform = "translateY(0px)";
     hud?.classList.remove("is-done");
     for (const p of posts) p.classList.remove("is-captured");
 
-    // Only play the full search → profile → scroll sequence when the user sent/replayed
     if (!resultEl || resultEl.hidden) return;
 
-    // Stage 1: Move cursor to X Search input and type "@elonmusk"
-    schedule(scenario, 320, () => {
+    // Live 38-second elapsed clock for long-horizon agent realism
+    const startTs = Date.now();
+    targetDot?.classList.add("is-spinning");
+    if (actBar) actBar.dataset.phase = "running";
+    if (actPhase) actPhase.textContent = zh ? "正在规划" : "Planning";
+    if (actDetail) actDetail.textContent = zh ? "解析任务：定位 @elonmusk 并采集 100 推" : "Planning search & 100-post capture";
+    if (actTime) actTime.textContent = "0s";
+    if (traceSummary) traceSummary.textContent = zh ? "执行中 · 步骤 1 / 3" : "Running · Step 1 / 3";
+    setStep(stepSearch, "running", "…");
+    setStep(stepScroll, "pending", "—");
+    setStep(stepExport, "pending", "—");
+
+    for (let sec = 1; sec <= 38; sec += 1) {
+      schedule(scenario, sec * 1000, () => {
+        if (actTime) actTime.textContent = `${Math.min(38, Math.round((Date.now() - startTs) / 1000))}s`;
+      });
+    }
+
+    // Stage 1 (1.2s → 6.8s): Move cursor to X Search box & type "@elonmusk" slowly
+    schedule(scenario, 1200, () => {
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+      if (actDetail) actDetail.textContent = zh ? "search_x · 输入 @elonmusk" : "search_x · Typing @elonmusk";
       moveGhostTo(stage, searchBox, true);
       if (caret) caret.hidden = false;
       if (searchText) searchText.textContent = "";
     });
     const query = "@elonmusk";
     for (let c = 1; c <= query.length; c += 1) {
-      schedule(scenario, 620 + c * 95, () => {
+      schedule(scenario, 1800 + c * 220, () => {
         if (searchText) searchText.textContent = query.slice(0, c);
       });
     }
-    // Stage 2: Open search dropdown & click @elonmusk
-    schedule(scenario, 1650, () => {
+    // Stage 2 (4.4s → 7.4s): Open dropdown & lock onto @elonmusk
+    schedule(scenario, 4300, () => {
       if (dropdown) dropdown.hidden = false;
     });
-    schedule(scenario, 2000, () => {
+    schedule(scenario, 5100, () => {
       moveGhostTo(stage, resultItem, true);
     });
-    // Stage 3: Navigate to x.com/elonmusk profile
-    schedule(scenario, 2750, () => {
+    // Stage 3 (7.2s): Navigate to x.com/elonmusk profile & start scrolling capture
+    schedule(scenario, 7200, () => {
       if (homeView) homeView.hidden = true;
       if (profileView) profileView.hidden = false;
       if (addrText) addrText.textContent = "x.com / elonmusk";
+      if (chipText) chipText.textContent = "x.com/elonmusk";
       navHome?.classList.remove("is-active");
       navProfile?.classList.add("is-active");
-      if (hudText) hudText.textContent = zh ? "正在滚动采集 · 12 / 100 条" : "Scrolling & collecting · 12 / 100";
-      if (hudPct) hudPct.textContent = "12%";
+      setStep(stepSearch, "done", "4.8s");
+      setStep(stepScroll, "running", "…");
+      if (traceSummary) traceSummary.textContent = zh ? "执行中 · 步骤 2 / 3" : "Running · Step 2 / 3";
+      if (actDetail) actDetail.textContent = zh ? "scroll_collect · 自动滚动采集 (8 / 100)" : "scroll_collect · Scrolling (8 / 100)";
+      if (hudText) hudText.textContent = zh ? "正在滚动采集 · 8 / 100 条" : "Scrolling & collecting · 8 / 100";
+      if (hudPct) hudPct.textContent = "8%";
       hideGhost(stage);
     });
-    // Stage 4: Smoothly scroll the timeline & capture posts up to 100/100
+
+    // Stage 4 (9.2s → 35.5s): ~26s calm, continuous scroll through 8 detailed tweets up to 100/100
     const scrollSteps = [
-      { y: -130, count: 34, postIdx: 0 },
-      { y: -260, count: 58, postIdx: 2 },
-      { y: -390, count: 82, postIdx: 3 },
-      { y: -510, count: 100, postIdx: 4 },
+      { y: -110, count: 14, postIdx: 0 },
+      { y: -250, count: 28, postIdx: 1 },
+      { y: -410, count: 43, postIdx: 2 },
+      { y: -540, count: 58, postIdx: 3 },
+      { y: -670, count: 72, postIdx: 4 },
+      { y: -800, count: 86, postIdx: 5 },
+      { y: -930, count: 94, postIdx: 6 },
+      { y: -1040, count: 100, postIdx: 7 },
     ];
     scrollSteps.forEach((step, idx) => {
-      schedule(scenario, 3450 + idx * 920, () => {
+      schedule(scenario, 9200 + idx * 3400, () => {
         if (track) track.style.transform = `translateY(${step.y}px)`;
         const targetPost = posts[step.postIdx];
         if (targetPost) {
@@ -408,6 +455,15 @@ function runScenarioChoreography(scenario: HTMLElement): void {
           moveGhostTo(stage, targetPost, true);
         }
         const done = step.count >= 100;
+        if (actDetail) {
+          actDetail.textContent = done
+            ? zh
+              ? "export_csv · 去重并写入 UTF-8 BOM CSV"
+              : "export_csv · Deduplicating & building CSV"
+            : zh
+              ? `scroll_collect · 自动滚动采集 (${step.count} / 100)`
+              : `scroll_collect · Collecting (${step.count} / 100)`;
+        }
         if (hudText) {
           hudText.textContent = done
             ? zh
@@ -418,10 +474,26 @@ function runScenarioChoreography(scenario: HTMLElement): void {
               : `Scrolling & collecting · ${step.count} / 100`;
         }
         if (hudPct) hudPct.textContent = `${step.count}%`;
-        if (done) hud?.classList.add("is-done");
+        if (done) {
+          hud?.classList.add("is-done");
+          setStep(stepScroll, "done", "27.8s");
+          setStep(stepExport, "running", "…");
+          if (traceSummary) traceSummary.textContent = zh ? "执行中 · 步骤 3 / 3" : "Running · Step 3 / 3";
+        }
       });
     });
-    schedule(scenario, 7400, () => hideGhost(stage));
+
+    // Stage 5 (37.5s): Finalize export & mark completed
+    schedule(scenario, 37500, () => {
+      setStep(stepExport, "done", "1.8s");
+      targetDot?.classList.remove("is-spinning");
+      if (actBar) actBar.dataset.phase = "completed";
+      if (actPhase) actPhase.textContent = zh ? "已完成" : "Completed";
+      if (actDetail) actDetail.textContent = zh ? "已采集 100 / 100 条并导出 CSV" : "Collected 100 / 100 posts & exported CSV";
+      if (actTime) actTime.textContent = "38s";
+      if (traceSummary) traceSummary.textContent = zh ? "已执行 3 步 · 38s" : "3 steps · 38s";
+      hideGhost(stage);
+    });
   }
 }
 

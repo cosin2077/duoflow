@@ -17,6 +17,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(url);
       for (const [key, label] of [
+        ["xcollect", zh ? "X 刷推采集 100 条" : "X.com 100-post scrape"],
         ["teach", zh ? "教我做一遍" : "Teach me once"],
         ["overlay", zh ? "改造当前页面" : "Restyle this page"],
         ["compare", zh ? "跨页对比看板" : "Cross-tab board"],
@@ -29,7 +30,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
           .click();
         const panel = page.locator(`#demo-panel-${key}`);
         check(await panel.isVisible(), `${language}/${width}/${key}: selected panel visible`);
-        if (key !== "teach") {
+        if (key !== "xcollect") {
           check(
             await panel.locator("[data-demo-user]").isHidden(),
             "An unsent example must not display a sent message",
@@ -100,7 +101,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
-    const preview = page.locator("#demo-panel-teach");
+    const preview = page.locator("#demo-panel-xcollect");
     await preview
       .getByRole("button", { name: zh ? "关闭示例对话" : "Close example conversation" })
       .click();
@@ -140,7 +141,10 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       await product.evaluate((el) => el === document.activeElement),
       "Escape must restore navigation focus",
     );
-    const first = page.getByRole("tab", { name: zh ? "教我做一遍" : "Teach me once", exact: true });
+    const first = page.getByRole("tab", {
+      name: zh ? "X 刷推采集 100 条" : "X.com 100-post scrape",
+      exact: true,
+    });
     await first.focus();
     await page.keyboard.press("ArrowDown");
     check(
@@ -150,7 +154,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     await page.keyboard.press("ArrowRight");
     check(
       (await page
-        .getByRole("tab", { name: zh ? "改造当前页面" : "Restyle this page", exact: true })
+        .getByRole("tab", { name: zh ? "教我做一遍" : "Teach me once", exact: true })
         .getAttribute("aria-selected")) === "true",
       "Horizontal tabs must activate on ArrowRight",
     );
