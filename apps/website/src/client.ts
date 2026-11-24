@@ -420,6 +420,8 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     });
     // Stage 3 (7.2s): Navigate to x.com/elonmusk profile & start scrolling capture
     schedule(scenario, 7200, () => {
+      if (dropdown) dropdown.hidden = true;
+      if (caret) caret.hidden = true;
       if (homeView) homeView.hidden = true;
       if (profileView) profileView.hidden = false;
       if (addrText) addrText.textContent = "x.com / elonmusk";
