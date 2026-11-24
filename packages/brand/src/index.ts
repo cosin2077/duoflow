@@ -17,13 +17,13 @@
  * The five static entrypoint `<title>` elements and `apps/website/src/legal/terms.html` are
  * plain HTML read outside the bundler; they are the remaining manual spots on a rename.
  */
-export const PRODUCT_NAME = "Web Assist";
+export const PRODUCT_NAME = "DuoFlow";
 
 /** Manifest `short_name`; kept separate so a shorter store label is a one-line change. */
 export const PRODUCT_NAME_SHORT: string = PRODUCT_NAME;
 
 /** Manifest `description`. */
-export const PRODUCT_DESCRIPTION = "Browser-level AI agent for informed users.";
+export const PRODUCT_DESCRIPTION = "Human + AI browser workflow duo. Native Chrome MV3 agent.";
 
 /**
  * The product name with an optional Chinese suffix: `product(" 设置")` → "Web Assist 设置".

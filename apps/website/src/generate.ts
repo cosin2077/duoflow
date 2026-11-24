@@ -29,7 +29,7 @@ try {
     typeof parsed.version !== "string" ||
     !("filename" in parsed) ||
     typeof parsed.filename !== "string" ||
-    !/^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(parsed.filename) ||
+    !/^(?:DuoFlow|Web-Assist)-\d+\.\d+\.\d+\.zip$/.test(parsed.filename) ||
     !("sha256" in parsed) ||
     typeof parsed.sha256 !== "string" ||
     !/^[a-f0-9]{64}$/.test(parsed.sha256) ||

@@ -22,15 +22,15 @@ const pkg = JSON.parse(
   await readFile(new URL("../../extension/package.json", import.meta.url), "utf8"),
 );
 if (
-  manifest.name !== "Web Assist" ||
+  manifest.name !== "DuoFlow" ||
   manifest.manifest_version !== 3 ||
   manifest.version !== pkg.version
 ) {
-  throw new Error("Build a matching Web Assist MV3 extension before packaging.");
+  throw new Error("Build a matching DuoFlow MV3 extension before packaging.");
 }
 if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error("Unexpected extension version.");
 if (buildInfo.format !== "web-assist-build" || buildInfo.version !== manifest.version) {
-  throw new Error("Build a matching Web Assist MV3 extension before packaging.");
+  throw new Error("Build a matching DuoFlow MV3 extension before packaging.");
 }
 const websiteLogo = await readFile(new URL("../public/web-assist-logo.png", import.meta.url));
 for (const filename of ["web-assist-logo.png", "icon-128.png"]) {
@@ -54,7 +54,7 @@ async function checkDirectory(directory) {
   }
 }
 await checkDirectory(source);
-const filename = `Web-Assist-${manifest.version}.zip`;
+const filename = `DuoFlow-${manifest.version}.zip`;
 const temporary = await mkdtemp(join(tmpdir(), "web-assist-website-release-"));
 try {
   const archive = join(temporary, filename);
@@ -74,7 +74,7 @@ try {
   await writeFile(join(output, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
   // Only the current reviewed bundle belongs in the public download directory.
   for (const name of await readdir(output)) {
-    if (/^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(name) && name !== filename) {
+    if (/^(?:DuoFlow|Web-Assist)-\d+\.\d+\.\d+\.zip$/.test(name) && name !== filename) {
       await rm(join(output, name));
     }
   }

@@ -1,4 +1,4 @@
-# Web Assist 官网
+# DuoFlow 官网
 
 在当前 pnpm 工作区内独立维护的官网应用（`apps/website`）。采用零前端框架运行时、构建时全量静态 HTML 生成与 TypeScript 轻量交互，提供中英双语首页、5 大高光场景交互演示、安装与下载指南、隐私政策、服务条款及 404 页面。
 
@@ -29,7 +29,7 @@ pnpm website:preview
 正式发布时通过环境变量注入公网域名与联系邮箱，并执行完整打包流程（构建扩展 ZIP、计算校验和、生成静态站与可独立运行的 `.tar.gz` 发布包）：
 
 ```bash
-WA_SITE_ORIGIN=https://web-assist.baserun.link \
+WA_SITE_ORIGIN=https://duoflow.baserun.link \
 WA_SITE_CONTACT=hello@example.com \
 pnpm website:release
 ```

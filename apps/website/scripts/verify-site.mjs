@@ -129,7 +129,7 @@ for (const locale of ["zh", "en"]) {
     null,
     {
       version: DISTRIBUTION_VERSION,
-      filename: `Web-Assist-${DISTRIBUTION_VERSION}.zip`,
+      filename: `DuoFlow-${DISTRIBUTION_VERSION}.zip`,
       sha256: "0".repeat(64),
       bytes: 1024,
       minimumChromeVersion: "138",
@@ -305,7 +305,7 @@ if (metadata.status === 200) {
       /^\d+\.\d+\.\d+$/.test(release.version) &&
       release.version === DISTRIBUTION_VERSION &&
       typeof release.filename === "string" &&
-      /^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
+      /^(?:DuoFlow|Web-Assist)-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
       typeof release.sha256 === "string" &&
       /^[a-f0-9]{64}$/.test(release.sha256) &&
       Number.isSafeInteger(release.bytes) &&
