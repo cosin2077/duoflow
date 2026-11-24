@@ -4,7 +4,7 @@
 网页在眼前，搭档在身边——在原生侧边栏里，它可以跟着你演示学技能、一句话实时改造网页、把多个标签页聚合成交互式对比看板、自动翻页抓取去重导出 CSV，并输出每句话都能点回原文的深度调研报告。
 
 🌐 **官网与安装包下载**：[https://duoflow.baserun.link](https://duoflow.baserun.link)  
-📦 **当前版本**：`0.95.15` · Chrome 138+ · MIT Open Source  
+📦 **当前版本**：`0.95.16` · Chrome 138+ · MIT Open Source  
 🔑 **自备模型（BYOK）**：支持 OpenAI-compatible、Anthropic、Gemini 原生协议；基础对话与页面操作**无需部署任何服务端**。
 
 ---

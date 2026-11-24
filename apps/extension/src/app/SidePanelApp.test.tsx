@@ -300,7 +300,7 @@ describe("SidePanelApp paused header state", () => {
         }
       />,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "恢复 Web Assist" }));
+    await userEvent.click(await screen.findByRole("button", { name: "恢复 DuoFlow" }));
     expect(settingsSource.saveAgent).toHaveBeenCalledOnce();
     expect(
       await screen.findByText("无法开启，请重试", { selector: ".wa-page-toast strong" }),
@@ -363,10 +363,10 @@ describe("SidePanelApp paused header state", () => {
       />,
     );
 
-    const resume = await screen.findByRole("button", { name: "恢复 Web Assist" });
+    const resume = await screen.findByRole("button", { name: "恢复 DuoFlow" });
     expect(resume).toBeVisible();
     expect(screen.getByText("已暂停", { selector: ".wa-r9-run-state" })).toBeVisible();
-    expect(screen.queryByText("Web Assist 已关闭")).not.toBeInTheDocument();
+    expect(screen.queryByText("DuoFlow 已关闭")).not.toBeInTheDocument();
     expect(document.querySelector(".wa-extension-disabled-banner")).toBeNull();
 
     await userEvent.click(resume);
@@ -375,21 +375,21 @@ describe("SidePanelApp paused header state", () => {
         expect.objectContaining({ extensionEnabled: true }),
       ),
     );
-    expect(await screen.findByText("Web Assist 已开启")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
-    const toast = screen.getByText("Web Assist 已开启").closest(".wa-page-toast");
+    expect(await screen.findByText("DuoFlow 已开启")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "恢复 DuoFlow" })).not.toBeInTheDocument();
+    const toast = screen.getByText("DuoFlow 已开启").closest(".wa-page-toast");
     expect(toast).not.toBeNull();
     expect(toast?.querySelector(".wa-page-toast-progress")).toBeNull();
     expect(toast?.querySelector(".wa-page-toast-action")).toBeNull();
     expect(
-      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：Web Assist 已开启" }),
+      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：DuoFlow 已开启" }),
     ).toBeVisible();
     await userEvent.click(
-      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：Web Assist 已开启" }),
+      within(toast as HTMLElement).getByRole("button", { name: "关闭通知：DuoFlow 已开启" }),
     );
-    await waitFor(() => expect(screen.queryByText("Web Assist 已开启")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("DuoFlow 已开启")).not.toBeInTheDocument());
     expect(settingsSource.saveAgent).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "恢复 DuoFlow" })).not.toBeInTheDocument();
   });
 
   it("routes a compose_context intent into SidePanelChat, attaches the reference chip, and focuses the composer", async () => {

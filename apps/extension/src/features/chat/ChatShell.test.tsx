@@ -1869,7 +1869,7 @@ describe("ChatShell", () => {
 
   it("stores arbitrary dropped files in the Draft without flickering over nested content", async () => {
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
-    const shell = screen.getByRole("region", { name: "Web Assist 对话" });
+    const shell = screen.getByRole("region", { name: "DuoFlow 对话" });
     const nested = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     const file = new File(['{"ok":true}'], "evidence.json", {
       type: "application/json",
@@ -1890,7 +1890,7 @@ describe("ChatShell", () => {
 
   it("accepts a file dropped while the run is active", async () => {
     render(<DraftChatShell messages={[]} status="running" onSend={() => undefined} />);
-    const shell = screen.getByRole("region", { name: "Web Assist 对话" });
+    const shell = screen.getByRole("region", { name: "DuoFlow 对话" });
     const file = new File(["image"], "dropped-while-running.png", { type: "image/png" });
 
     fireEvent.drop(shell, { dataTransfer: { files: [file], types: ["Files"] } });
@@ -1904,7 +1904,7 @@ describe("ChatShell", () => {
     const oversized = new File(["large"], "large.bin");
     Object.defineProperty(oversized, "size", { value: 30 * 1024 * 1024 + 1 });
 
-    fireEvent.drop(screen.getByRole("region", { name: "Web Assist 对话" }), {
+    fireEvent.drop(screen.getByRole("region", { name: "DuoFlow 对话" }), {
       dataTransfer: { files: [oversized], types: ["Files"] },
     });
 
@@ -2970,7 +2970,7 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
     await user.click(screen.getByRole("button", { name: "打开设置" }));
-    await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "关闭 DuoFlow" }));
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
@@ -3971,7 +3971,7 @@ describe("ChatShell", () => {
       expect(screen.queryByRole("button", { name: "切换到迷你助手" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "最小化为迷你条" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "最大化对话面板" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "关闭 Web Assist" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "关闭 DuoFlow" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "清除选中上下文" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "停靠面板" })).toHaveAttribute(
         "data-tip",
@@ -3992,7 +3992,7 @@ describe("ChatShell", () => {
     it("closes the panel on Escape when input is empty or element inside panel is focused", () => {
       const onClose = vi.fn();
       render(
-        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+        <div className="wa-page-panel" role="dialog" aria-label="DuoFlow 面板">
           <DraftChatShell
             messages={[]}
             status="paused"
@@ -4012,7 +4012,7 @@ describe("ChatShell", () => {
       const onClose = vi.fn();
       const user = userEvent.setup();
       render(
-        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+        <div className="wa-page-panel" role="dialog" aria-label="DuoFlow 面板">
           <DraftChatShell
             messages={[]}
             status="paused"
@@ -4038,7 +4038,7 @@ describe("ChatShell", () => {
     it("does not close the panel on Escape while IME is composing", async () => {
       const onClose = vi.fn();
       render(
-        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+        <div className="wa-page-panel" role="dialog" aria-label="DuoFlow 面板">
           <DraftChatShell
             messages={[]}
             status="paused"
@@ -4066,7 +4066,7 @@ describe("ChatShell", () => {
       const onClose = vi.fn();
       const user = userEvent.setup();
       render(
-        <div className="wa-page-panel is-maximized" role="dialog" aria-label="Web Assist 面板">
+        <div className="wa-page-panel is-maximized" role="dialog" aria-label="DuoFlow 面板">
           <DraftChatShell
             messages={[]}
             status="paused"
@@ -4096,7 +4096,7 @@ describe("ChatShell", () => {
       const runId = RunIdSchema.parse(createId("run"));
       const user = userEvent.setup();
       render(
-        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+        <div className="wa-page-panel" role="dialog" aria-label="DuoFlow 面板">
           <DraftChatShell
             messages={[]}
             status="paused"
@@ -4197,7 +4197,7 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
   // Chrome already shows the extension icon in the native side panel's own title bar.
   expect(container.querySelector(".wa-chat-mark")).toBeNull();
   expect(screen.queryByRole("button", { name: "最大化对话面板" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "关闭 Web Assist" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "关闭 DuoFlow" })).toBeNull();
   expect(screen.queryByRole("button", { name: "打开设置" })).toBeNull();
   expect(container.querySelector(".wa-action-inline")).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "更多对话操作" }));

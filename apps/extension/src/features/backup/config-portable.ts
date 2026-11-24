@@ -84,7 +84,7 @@ export function parseConfigExport(raw: string): ConfigPortable {
   }
   const result = ConfigPortableSchema.safeParse(parsed);
   if (!result.success) {
-    throw new Error("配置文件格式不兼容，请确认选择的是 Web Assist 配置导出文件");
+    throw new Error("配置文件格式不兼容，请确认选择的是 DuoFlow 配置导出文件");
   }
   return result.data;
 }

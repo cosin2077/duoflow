@@ -1307,7 +1307,7 @@ describe("SidePanelChat", () => {
     const user = userEvent.setup();
     const internal = {
       id: 1,
-      title: "Web Assist 设置",
+      title: "DuoFlow 设置",
       url: "chrome-extension://webassist/options.html",
     };
     const tabSource = tabs(internal);
@@ -1347,7 +1347,7 @@ describe("SidePanelChat", () => {
         agentSource={source({ create })}
         tabSource={tabs({
           id: 1,
-          title: "Web Assist 设置",
+          title: "DuoFlow 设置",
           url: "chrome-extension://webassist/options.html",
         })}
       />,
@@ -1382,7 +1382,7 @@ describe("SidePanelChat", () => {
   it("opens a requested history task without creating a task for an unsupported old target", async () => {
     const oldTarget = {
       id: 1,
-      title: "Web Assist 设置",
+      title: "DuoFlow 设置",
       url: "chrome-extension://webassist/options.html",
     };
     const opened = snapshot(2, "completed", ["历史任务", "历史会话已打开"]);
@@ -1423,7 +1423,7 @@ describe("SidePanelChat", () => {
   it("handles a new-task request on an unsupported page as an independent draft", async () => {
     const tab = {
       id: 1,
-      title: "Web Assist 设置",
+      title: "DuoFlow 设置",
       url: "chrome-extension://webassist/options.html",
     };
     const dependencies = props();
@@ -2038,21 +2038,21 @@ describe("SidePanelChat on extension pages", () => {
           agentSource={source({ current })}
           tabSource={tabs({
             id: 1,
-            title: "Web Assist 设置",
+            title: "DuoFlow 设置",
             url: `chrome-extension://${extensionId}/options.html`,
           })}
         />,
       );
 
       expect(
-        await screen.findByText("Web Assist 设置", { selector: ".wa-target-label" }),
+        await screen.findByText("DuoFlow 设置", { selector: ".wa-target-label" }),
       ).toBeVisible();
       expect(screen.queryByText(extensionId)).toBeNull();
       // No red banner: the page could never register an executor in the first place.
       expect(screen.queryByText("读不到这个标签页的会话")).toBeNull();
       expect(current).not.toHaveBeenCalled();
       // The soft hint still explains why nothing can run here.
-      expect(await screen.findByTitle(/Web Assist 设置不支持/u)).toBeVisible();
+      expect(await screen.findByTitle(/DuoFlow 设置不支持/u)).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }

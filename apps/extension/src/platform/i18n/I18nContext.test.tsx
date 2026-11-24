@@ -93,7 +93,7 @@ describe("I18nProvider runtime locale switching", () => {
     expect(screen.getByRole("button", { name: "Stop task" })).toBeTruthy();
     expect(screen.getByText("Ask when needed")).toBeTruthy();
     expect(screen.getByText("Generating reply")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Open Web Assist, Approval needed/u })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Open DuoFlow, Approval needed/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open custom tools settings" })).toBeTruthy();
   });
 
