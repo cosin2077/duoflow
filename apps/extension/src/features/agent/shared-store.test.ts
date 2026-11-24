@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import {
-  SHARED_STORE_DATABASE_KEY,
   SharedMemoActionSchema,
   SharedStoreActionSchema,
   SharedStoreService,

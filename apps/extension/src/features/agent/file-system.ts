@@ -1139,7 +1139,7 @@ export class FileSystemService {
     const ctx = contextValue(context);
     assertSignal(ctx.signal);
     const fingerprint = ctx.operationId === undefined ? undefined : await actionFingerprint(raw);
-    const previous = await this.completedOperation(raw, ctx, fingerprint);
+    const previous = await this.completedOperation(ctx, fingerprint);
     if (previous) return structuredClone(previous.result);
     let result: unknown;
     switch (raw.action) {
@@ -1858,7 +1858,6 @@ export class FileSystemService {
   }
 
   private async completedOperation(
-    raw: FileAction,
     ctx: Required<Pick<FileContext, "workspaceId">> & FileContext,
     fingerprint: string | undefined,
   ): Promise<FileSystemOperationRecord | undefined> {
@@ -1878,7 +1877,7 @@ export class FileSystemService {
   async reconcileOperation(raw: FileAction, context: FileContext) {
     const ctx = contextValue(context);
     assertSignal(ctx.signal);
-    const operation = await this.completedOperation(raw, ctx, await actionFingerprint(raw));
+    const operation = await this.completedOperation(ctx, await actionFingerprint(raw));
     if (
       !operation?.provenance ||
       !ctx.provenance ||
@@ -1933,7 +1932,7 @@ export class FileSystemService {
       this.database.conversationLeases,
       async () => {
         assertSignal(ctx.signal);
-        const previous = await this.completedOperation(raw, ctx, fingerprint);
+        const previous = await this.completedOperation(ctx, fingerprint);
         if (previous) return structuredClone(previous.result);
         const entry = await this.database.fileSystemEntries.get([
           ctx.workspaceId,
@@ -1985,7 +1984,7 @@ export class FileSystemService {
           this.database.conversationLeases,
           async () => {
             assertSignal(ctx.signal);
-            const previous = await this.completedOperation(raw, ctx, fingerprint);
+            const previous = await this.completedOperation(ctx, fingerprint);
             if (previous) return structuredClone(previous.result);
             await Dexie.waitFor(this.assertWriteLease(ctx, true));
             const deleted: string[] = [];

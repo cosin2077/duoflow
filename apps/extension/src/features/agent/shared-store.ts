@@ -432,6 +432,7 @@ export class SharedStoreService {
       }
       return normalized;
     }
+    this.cachedStore = undefined;
     return emptyStore();
   }
 

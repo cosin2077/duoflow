@@ -1,10 +1,6 @@
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { runInNewContext } from "node:vm";
 import {
   ArtifactIdSchema,
   CanonicalMessageSchema,
