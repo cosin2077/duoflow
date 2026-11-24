@@ -132,7 +132,7 @@ if (menu && navigation) {
 
 const announcement = document.querySelector<HTMLElement>(".announcement");
 const dismiss = document.querySelector<HTMLButtonElement>("[data-dismiss-announcement]");
-const dismissKey = "web-assist.website.announcement-dismissed";
+const dismissKey = "duoflow.website.announcement-dismissed";
 const syncScrollOffset = () => {
   const hidden = !announcement || announcement.hidden;
   document.documentElement.style.setProperty("--scroll-offset", hidden ? "88px" : "136px");
@@ -223,14 +223,153 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
       showHashPanel(true);
   });
 }
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const scenarioTimers = new WeakMap<HTMLElement, number[]>();
+
+function clearScenarioTimers(scenario: HTMLElement): void {
+  const timers = scenarioTimers.get(scenario);
+  if (timers) {
+    for (const id of timers) window.clearTimeout(id);
+    timers.length = 0;
+  }
+}
+
+function schedule(scenario: HTMLElement, delayMs: number, fn: () => void): void {
+  const list = scenarioTimers.get(scenario) ?? [];
+  list.push(window.setTimeout(fn, delayMs));
+  scenarioTimers.set(scenario, list);
+}
+
+function moveGhostTo(stage: HTMLElement, target: Element | null, lock = true): void {
+  const cursor = stage.querySelector<HTMLElement>("[data-ai-cursor]");
+  const finder = stage.querySelector<HTMLElement>("[data-ai-viewfinder]");
+  if (!cursor || !finder || !target) return;
+  const stageRect = stage.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+  const x = rect.left - stageRect.left + rect.width * 0.52;
+  const y = rect.top - stageRect.top + rect.height * 0.58;
+  cursor.style.setProperty("--cx", `${Math.round(x)}px`);
+  cursor.style.setProperty("--cy", `${Math.round(y)}px`);
+  cursor.classList.add("is-visible");
+  if (lock) {
+    finder.style.setProperty("--fx", `${Math.round(rect.left - stageRect.left - 3)}px`);
+    finder.style.setProperty("--fy", `${Math.round(rect.top - stageRect.top - 3)}px`);
+    finder.style.setProperty("--fw", `${Math.round(rect.width + 6)}px`);
+    finder.style.setProperty("--fh", `${Math.round(rect.height + 6)}px`);
+    finder.classList.add("is-locked");
+  } else {
+    finder.classList.remove("is-locked");
+  }
+}
+
+function hideGhost(stage: HTMLElement): void {
+  stage.querySelector<HTMLElement>("[data-ai-cursor]")?.classList.remove("is-visible");
+  stage.querySelector<HTMLElement>("[data-ai-viewfinder]")?.classList.remove("is-locked");
+}
+
+function runScenarioChoreography(scenario: HTMLElement): void {
+  clearScenarioTimers(scenario);
+  const stage = scenario.querySelector<HTMLElement>("[data-magic-stage]");
+  if (!stage || reducedMotion.matches) return;
+  hideGhost(stage);
+  const key = scenario.dataset.demoScenario;
+
+  if (key === "teach") {
+    const hoursEl = stage.querySelector<HTMLElement>("[data-live-hours]");
+    const cells = [...stage.querySelectorAll<HTMLElement>("[data-day-cell]")];
+    const submitBtn = stage.querySelector<HTMLElement>("[data-target-submit]");
+    if (hoursEl) hoursEl.textContent = "0h";
+    cells.forEach((cell, idx) => {
+      schedule(scenario, 120 + idx * 170, () => {
+        moveGhostTo(stage, cell, true);
+        if (hoursEl) hoursEl.textContent = `${(idx + 1) * 8}h`;
+      });
+    });
+    schedule(scenario, 120 + cells.length * 170 + 80, () => {
+      moveGhostTo(stage, submitBtn, true);
+    });
+    schedule(scenario, 2400, () => hideGhost(stage));
+  } else if (key === "overlay") {
+    const injectedBtn = stage.querySelector<HTMLElement>("[data-injected-md-copy]");
+    schedule(scenario, 140, () => moveGhostTo(stage, injectedBtn, true));
+    schedule(scenario, 1400, () => hideGhost(stage));
+  } else if (key === "extract") {
+    const pager = [...stage.querySelectorAll<HTMLElement>("[data-live-pager] span")];
+    const countEl = stage.querySelector<HTMLElement>("[data-live-row-count]");
+    const labelEl = stage.querySelector<HTMLElement>("[data-live-page-label]");
+    const counts = [3, 6, 8, 10, 12];
+    pager.forEach((dot, idx) => {
+      schedule(scenario, 100 + idx * 170, () => {
+        for (const other of pager) other.classList.toggle("is-current", other === dot);
+        moveGhostTo(stage, dot, true);
+        if (countEl) {
+          countEl.textContent = zh
+            ? `${counts[idx]} 条已去重`
+            : `${counts[idx]} deduplicated`;
+        }
+        if (labelEl) {
+          labelEl.textContent = zh
+            ? `自动翻页采集 · ${idx + 1} / 5 页`
+            : `AUTO-PAGINATING · ${idx + 1} / 5 PAGES`;
+        }
+      });
+    });
+    schedule(scenario, 1500, () => hideGhost(stage));
+  } else if (key === "compare") {
+    const tabs = [...stage.querySelectorAll<HTMLElement>("[data-mock-tab]")];
+    tabs.forEach((tab, idx) => {
+      schedule(scenario, 120 + idx * 210, () => moveGhostTo(stage, tab, true));
+    });
+    schedule(scenario, 1200, () => hideGhost(stage));
+  } else if (key === "research") {
+    const bars = [...stage.querySelectorAll<HTMLElement>(".mock-bar")];
+    bars.forEach((bar, idx) => {
+      schedule(scenario, 150 + idx * 220, () => moveGhostTo(stage, bar, true));
+    });
+    schedule(scenario, 1300, () => hideGhost(stage));
+  }
+}
+
 function triggerDemoAnimation(scenario: HTMLElement): void {
   scenario.classList.remove("is-playing");
   void scenario.offsetWidth;
   scenario.classList.add("is-playing");
+  runScenarioChoreography(scenario);
 }
 const zh = document.documentElement.lang.startsWith("zh");
 for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenario]")) {
   if (!scenario.hidden) triggerDemoAnimation(scenario);
+  // Playable interactive multi-tab preview in Compare scenario
+  const mockTabs = [...scenario.querySelectorAll<HTMLButtonElement>("[data-mock-tab]")];
+  const mockPanels = [...scenario.querySelectorAll<HTMLElement>("[data-mock-tab-panel]")];
+  for (const tabBtn of mockTabs) {
+    tabBtn.addEventListener("click", () => {
+      const target = tabBtn.dataset.mockTab;
+      for (const other of mockTabs) other.classList.toggle("is-active", other === tabBtn);
+      for (const panel of mockPanels) panel.hidden = panel.dataset.mockTabPanel !== target;
+    });
+  }
+  // Playable injected 'Copy as Markdown' button in Overlay scenario
+  const injectedMdBtn = scenario.querySelector<HTMLButtonElement>("[data-injected-md-copy]");
+  const injectedToast = scenario.querySelector<HTMLElement>("[data-injected-toast]");
+  if (injectedMdBtn) {
+    injectedMdBtn.addEventListener("click", async () => {
+      const md = injectedMdBtn.dataset.md ?? "";
+      try {
+        await navigator.clipboard.writeText(md);
+      } catch {
+        /* Fallback toast still shows in restricted contexts. */
+      }
+      flashButton(injectedMdBtn, zh ? "✓ 已复制 Markdown" : "✓ Markdown copied");
+      if (injectedToast) {
+        injectedToast.hidden = false;
+        schedule(scenario, 2600, () => {
+          injectedToast.hidden = true;
+        });
+      }
+    });
+  }
   const chat = scenario.querySelector<HTMLElement>(".demo-chat");
   const open = scenario.querySelector<HTMLButtonElement>("[data-demo-open]");
   const close = scenario.querySelector<HTMLButtonElement>("[data-demo-close]");
