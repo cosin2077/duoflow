@@ -5,6 +5,7 @@ import {
   type RemoteEndpoint,
   type RemotePublicTask,
   type RemoteTask,
+  type RemoteWsRpcMethod,
   type RunEvent,
   type RunId,
   type SettingsSnapshot,
@@ -864,8 +865,54 @@ export class RemoteControlCoordinator {
     );
   }
 
+  private async resolveRpcTabBinding(
+    rawTabId: unknown,
+    conversation?: { id: string; siteOrigin?: string | undefined },
+  ): Promise<DocumentBinding> {
+    if (rawTabId !== undefined && rawTabId !== null && rawTabId !== "") {
+      const numericTabId = typeof rawTabId === "number" ? rawTabId : Number(String(rawTabId).trim());
+      if (!Number.isInteger(numericTabId) || numericTabId < 0) {
+        throw new Error("Invalid tabId");
+      }
+      const explicit = this.options.documents.get(numericTabId, 0);
+      if (!explicit) {
+        throw new Error("Target tab is not registered");
+      }
+      return explicit;
+    }
+    const topLevel = this.options.documents.list().filter(({ frameId }) => frameId === 0);
+    if (conversation) {
+      const latestRun = await this.latestRunForConversation(conversation.id);
+      if (latestRun?.target?.tabId !== undefined) {
+        const bound = this.options.documents.get(latestRun.target.tabId, 0);
+        if (bound) return bound;
+      }
+      if (conversation.siteOrigin) {
+        const sameOrigin = topLevel.find((binding) => {
+          try {
+            return new URL(binding.url).origin === conversation.siteOrigin;
+          } catch {
+            return false;
+          }
+        });
+        if (sameOrigin) return sameOrigin;
+      }
+    }
+    const activeTabs = await this.options.tabs.queryActive().catch(() => []);
+    for (const active of activeTabs) {
+      if (active.id === undefined) continue;
+      const bound = this.options.documents.get(active.id, 0);
+      if (bound) return bound;
+    }
+    const first = topLevel[0];
+    if (!first) {
+      throw new Error("No registered tab available");
+    }
+    return first;
+  }
+
   private async handleClientRpc(
-    method: "conversations.list" | "conversations.get",
+    method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (method === "conversations.list") {
@@ -885,6 +932,108 @@ export class RemoteControlCoordinator {
           updatedAt: conv.updatedAt,
         }));
       return { conversations };
+    }
+    if (method === "conversations.create") {
+      const binding = await this.resolveRpcTabBinding(params.tabId);
+      const workflow = await this.options.loadWorkflow();
+      const draft = await workflow.createDraft(pageTargetFromDocument(binding));
+      let conversation = draft.conversation;
+      const rawTitle = typeof params.title === "string" ? params.title.trim().slice(0, 200) : "";
+      if (rawTitle) {
+        conversation = await workflow.renameConversationById(
+          conversation.id,
+          rawTitle,
+          conversation.revision,
+        );
+      }
+      void this.transport?.heartbeat().catch(() => undefined);
+      return {
+        conversation: {
+          id: conversation.id,
+          title: conversation.title,
+          siteOrigin: conversation.siteOrigin ?? "",
+          createdAt: conversation.createdAt,
+          updatedAt: conversation.updatedAt,
+        },
+        tabId: String(binding.tabId),
+        runId: draft.run.id,
+      };
+    }
+    if (method === "conversations.rename") {
+      const parsedId = ConversationIdSchema.safeParse(params.convId);
+      if (!parsedId.success) {
+        throw new Error("Invalid conversation id");
+      }
+      const normalizedTitle =
+        typeof params.title === "string" ? params.title.trim().slice(0, 200) : "";
+      if (!normalizedTitle) {
+        throw new Error("Conversation title cannot be empty");
+      }
+      const existing = await this.options.database.conversations.get(parsedId.data);
+      if (!existing) {
+        throw new Error("Conversation not found");
+      }
+      const workflow = await this.options.loadWorkflow();
+      const renamed = await workflow.renameConversationById(
+        parsedId.data,
+        normalizedTitle,
+        existing.revision,
+      );
+      void this.transport?.heartbeat().catch(() => undefined);
+      return {
+        conversation: {
+          id: renamed.id,
+          title: renamed.title,
+          siteOrigin: renamed.siteOrigin ?? "",
+          createdAt: renamed.createdAt,
+          updatedAt: renamed.updatedAt,
+        },
+      };
+    }
+    if (method === "conversations.delete") {
+      const parsedId = ConversationIdSchema.safeParse(params.convId);
+      if (!parsedId.success) {
+        throw new Error("Invalid conversation id");
+      }
+      const existing = await this.options.database.conversations.get(parsedId.data);
+      if (!existing) {
+        throw new Error("Conversation not found");
+      }
+      const workflow = await this.options.loadWorkflow();
+      await workflow.deleteConversationById(parsedId.data, existing.revision);
+      void this.transport?.heartbeat().catch(() => undefined);
+      return {
+        deleted: true,
+        convId: parsedId.data,
+      };
+    }
+    if (method === "conversations.select") {
+      const parsedId = ConversationIdSchema.safeParse(params.convId);
+      if (!parsedId.success) {
+        throw new Error("Invalid conversation id");
+      }
+      const existing = await this.options.database.conversations.get(parsedId.data);
+      if (!existing) {
+        throw new Error("Conversation not found");
+      }
+      const binding = await this.resolveRpcTabBinding(params.tabId, existing);
+      const latestOnTab = await this.latestRunForTab(binding.tabId);
+      if (latestOnTab?.conversationId !== parsedId.data) {
+        const workflow = await this.options.loadWorkflow();
+        await workflow.createConversationDraft(parsedId.data, pageTargetFromDocument(binding));
+      }
+      void this.transport?.heartbeat().catch(() => undefined);
+      return {
+        selected: true,
+        tabId: String(binding.tabId),
+        conversation: {
+          id: existing.id,
+          title: existing.title,
+          siteOrigin: existing.siteOrigin ?? "",
+          createdAt: existing.createdAt,
+          updatedAt: existing.updatedAt,
+        },
+      };
     }
     const parsedId = ConversationIdSchema.safeParse(params.convId);
     if (!parsedId.success) {

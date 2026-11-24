@@ -148,12 +148,20 @@ export interface RemoteWsGatewayOptions {
   readonly now?: () => number;
 }
 
+export type RemoteWsRpcMethod =
+  | "conversations.list"
+  | "conversations.get"
+  | "conversations.create"
+  | "conversations.rename"
+  | "conversations.delete"
+  | "conversations.select";
+
 export interface RemoteWsGateway {
   issueTicket(user: AuthUser): { ticket: string; expiresAt: number };
   callClientRpc(
     username: string,
     clientId: string,
-    method: "conversations.list" | "conversations.get",
+    method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
     timeoutMs?: number,
   ): Promise<Record<string, unknown>>;
@@ -488,7 +496,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
   const callClientRpc = (
     username: string,
     clientId: string,
-    method: "conversations.list" | "conversations.get",
+    method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
     timeoutMs = 10_000,
   ): Promise<Record<string, unknown>> => {

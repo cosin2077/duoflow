@@ -1225,4 +1225,127 @@ describe("RemoteControlCoordinator", () => {
       database.close();
     }
   });
+
+  it("handles conversations.create, rename, select, and delete RPCs", async () => {
+    const database = new DuoFlowDatabase(`remote-rpc-crud-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    documents.register({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc-42",
+      chromeDocumentId: "chrome-doc-42",
+      url: "https://example.com/app",
+      navigationEpoch: 1,
+      registeredAt: 1,
+    });
+    const createdConvId = createId("conversation");
+    const createdRunId = createId("run");
+    const calls: string[] = [];
+
+    const workflowMock = {
+      createDraft: async (target: { tabId?: number }) => {
+        calls.push(`createDraft:${target.tabId}`);
+        const conv = {
+          id: createdConvId,
+          title: "新对话",
+          titleSource: "default" as const,
+          siteOrigin: "https://example.com",
+          messageIds: [],
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+        };
+        await database.conversations.put(conv as never);
+        return {
+          conversation: conv,
+          run: { id: createdRunId, conversationId: createdConvId, target, status: "created", updatedAt: 100 },
+          messages: [],
+        };
+      },
+      renameConversationById: async (convId: string, title: string, expectedRevision: number) => {
+        calls.push(`rename:${convId}:${title}:${expectedRevision}`);
+        const existing = await database.conversations.get(convId as never);
+        const updated = {
+          ...(existing as Record<string, unknown>),
+          title,
+          titleSource: "manual",
+          revision: expectedRevision + 1,
+          updatedAt: 200,
+        };
+        await database.conversations.put(updated as never);
+        return updated;
+      },
+      createConversationDraft: async (convId: string, target: { tabId?: number }) => {
+        calls.push(`select:${convId}:${target.tabId}`);
+        return { conversation: { id: convId }, run: { id: createId("run") }, messages: [] };
+      },
+      deleteConversationById: async (convId: string, expectedRevision: number) => {
+        calls.push(`delete:${convId}:${expectedRevision}`);
+        await database.conversations.delete(convId as never);
+      },
+    };
+
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => workflowMock as never,
+      tabs: {
+        create: async () => ({ id: 42 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Example App" }),
+        queryActive: async () => [{ id: 42 }],
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+    });
+
+    const invoke = (method: string, params: Record<string, unknown>) =>
+      (
+        coordinator as unknown as {
+          handleClientRpc(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+        }
+      ).handleClientRpc(method, params);
+
+    try {
+      const created = await invoke("conversations.create", { tabId: "42", title: "初始调研" });
+      expect(created.tabId).toBe("42");
+      expect((created.conversation as { id: string; title: string }).id).toBe(createdConvId);
+      expect((created.conversation as { title: string }).title).toBe("初始调研");
+
+      const renamed = await invoke("conversations.rename", {
+        convId: createdConvId,
+        title: "深度分析",
+      });
+      expect((renamed.conversation as { title: string }).title).toBe("深度分析");
+
+      const selected = await invoke("conversations.select", {
+        convId: createdConvId,
+        tabId: "42",
+      });
+      expect(selected.selected).toBe(true);
+      expect(selected.tabId).toBe("42");
+
+      const deleted = await invoke("conversations.delete", { convId: createdConvId });
+      expect(deleted).toEqual({ deleted: true, convId: createdConvId });
+      expect(await database.conversations.get(createdConvId as never)).toBeUndefined();
+      expect(calls).toEqual([
+        "createDraft:42",
+        `rename:${createdConvId}:初始调研:1`,
+        `rename:${createdConvId}:深度分析:2`,
+        `select:${createdConvId}:42`,
+        `delete:${createdConvId}:3`,
+      ]);
+    } finally {
+      database.close();
+    }
+  });
 });

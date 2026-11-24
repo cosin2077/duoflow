@@ -267,6 +267,98 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   assert.equal(rpcBody.ok, true);
   assert.equal(rpcBody.conversations[0].id, "conv-1");
 
+  // 验证对话管理 CRUD + 切换 RPC：create / rename / select / delete
+  const createConvPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/conversations`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ tabId: "101", title: "新建研究" }),
+  });
+  const createRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(createRpc.method, "conversations.create");
+  assert.equal(createRpc.params.tabId, "101");
+  assert.equal(createRpc.params.title, "新建研究");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: createRpc.requestId,
+      ok: true,
+      data: {
+        conversation: { id: "conv-new", title: "新建研究" },
+        tabId: "101",
+      },
+    }),
+  );
+  const createConvRes = await createConvPromise;
+  assert.equal(createConvRes.status, 201);
+  assert.equal((await createConvRes.json()).conversation.id, "conv-new");
+
+  const renameConvPromise = fetch(
+    `${baseUrl}/remote-control/clients/client-ws-1/conversations/conv-new`,
+    {
+      method: "PATCH",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ title: "重命名研究" }),
+    },
+  );
+  const renameRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(renameRpc.method, "conversations.rename");
+  assert.equal(renameRpc.params.convId, "conv-new");
+  assert.equal(renameRpc.params.title, "重命名研究");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: renameRpc.requestId,
+      ok: true,
+      data: { conversation: { id: "conv-new", title: "重命名研究" } },
+    }),
+  );
+  const renameConvRes = await renameConvPromise;
+  assert.equal(renameConvRes.status, 200);
+  assert.equal((await renameConvRes.json()).conversation.title, "重命名研究");
+
+  const selectConvPromise = fetch(
+    `${baseUrl}/remote-control/clients/client-ws-1/conversations/conv-new/select`,
+    {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ tabId: "101" }),
+    },
+  );
+  const selectRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(selectRpc.method, "conversations.select");
+  assert.equal(selectRpc.params.convId, "conv-new");
+  assert.equal(selectRpc.params.tabId, "101");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: selectRpc.requestId,
+      ok: true,
+      data: { selected: true, tabId: "101", conversation: { id: "conv-new", title: "重命名研究" } },
+    }),
+  );
+  const selectConvRes = await selectConvPromise;
+  assert.equal(selectConvRes.status, 200);
+  assert.equal((await selectConvRes.json()).selected, true);
+
+  const deleteConvPromise = fetch(
+    `${baseUrl}/remote-control/clients/client-ws-1/conversations/conv-new`,
+    { method: "DELETE", headers },
+  );
+  const deleteRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(deleteRpc.method, "conversations.delete");
+  assert.equal(deleteRpc.params.convId, "conv-new");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: deleteRpc.requestId,
+      ok: true,
+      data: { deleted: true, convId: "conv-new" },
+    }),
+  );
+  const deleteConvRes = await deleteConvPromise;
+  assert.equal(deleteConvRes.status, 200);
+  assert.equal((await deleteConvRes.json()).deleted, true);
+
   // 验证 ping -> pong
   ws.send(JSON.stringify({ type: "ping", ts: 12345 }));
   const pong = await queue.next((m) => m.type === "pong");

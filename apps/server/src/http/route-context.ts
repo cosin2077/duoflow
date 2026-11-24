@@ -6,6 +6,7 @@ import type { FetchGateway } from "../fetch/fetch-gateway.js";
 import type { FileWorkspace } from "../files/file-workspace.js";
 import type { MetricsRegistry, MetricsSnapshot } from "../observability/metrics.js";
 import type { RemoteTaskStore } from "../remote-control/task-coordinator.js";
+import type { RemoteWsRpcMethod } from "../remote-control/ws-gateway.js";
 import type { StoragePolicy } from "../storage/storage-policy.js";
 import type { storagePaths } from "../storage/tenant-storage.js";
 import type { EdgeTtsAdapter } from "../tts/edge-tts-adapter.js";
@@ -36,7 +37,7 @@ export interface RouteContext {
   readonly callRemoteClientRpc: (
     request: FastifyRequest,
     clientId: string,
-    method: "conversations.list" | "conversations.get",
+    method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
   readonly tenantFor: (user: AuthUser) => TenantModules;
