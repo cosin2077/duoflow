@@ -814,7 +814,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const file = original.file;
           if (options.downloadFile !== undefined) {
             const downloadId = await options.downloadFile({
-              filename: file.path || "web-assist-file",
+              filename: file.path || "duoflow-file",
               mimeType: file.contentType || "application/octet-stream",
               bytes: original.bytes,
             });

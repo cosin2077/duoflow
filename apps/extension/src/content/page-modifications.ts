@@ -181,7 +181,7 @@ export class PageModificationRegistry {
     const element = this.document.createElement(spec.tag);
     element.textContent = spec.text;
     applyAttributes(element, spec.attributes);
-    element.dataset.webAssistModification = ownerId;
+    element.dataset.duoflowModification = ownerId;
     const anchor = reference ?? this.document.body;
     if (position === "append") anchor.append(element);
     else if (position === "prepend") anchor.prepend(element);
@@ -200,7 +200,7 @@ export class PageModificationRegistry {
     const fragment = sanitizedHtmlFragment(this.document, html);
     const nodes = [...fragment.childNodes];
     for (const node of nodes) {
-      if (node instanceof HTMLElement) node.dataset.webAssistModification = ownerId;
+      if (node instanceof HTMLElement) node.dataset.duoflowModification = ownerId;
     }
     insertAt(reference ?? this.document.body, fragment, position);
     this.record(ownerId, () => {
@@ -252,7 +252,7 @@ export class PageModificationRegistry {
       throw new PageControlError("PERMISSION_DENIED", "Unsafe CSS is not allowed");
     }
     const style = this.document.createElement("style");
-    style.dataset.webAssistModification = ownerId;
+    style.dataset.duoflowModification = ownerId;
     style.textContent = css;
     (this.document.head ?? this.document.documentElement).append(style);
     this.record(ownerId, () => style.remove());
@@ -316,7 +316,7 @@ export class PageModificationRegistry {
     };
 
     const root = build(spec, 0);
-    root.dataset.webAssistModification = ownerId;
+    root.dataset.duoflowModification = ownerId;
     insertAt(anchor ?? this.document.body, root, position);
     this.record(ownerId, () => root.remove());
     return modificationId();

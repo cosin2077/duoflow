@@ -4,13 +4,13 @@
  * RemoteControlClient (real fetch, real HTTP):
  *   probe/health/tools -> fs write/read -> fetch -> remote task create ->
  *   pull/claim/accept (registration + long poll) -> execute -> events -> completed.
- * Usage: WA_SERVER_URL=http://127.0.0.1:8787/web-assist WA_SERVER_TOKEN=... tsx scripts/server-e2e.mts
+ * Usage: WA_SERVER_URL=http://127.0.0.1:8787/duoflow WA_SERVER_TOKEN=... tsx scripts/server-e2e.mts
  */
 import type { RemoteEndpoint, RemoteTask } from "@duoflow/contracts";
 import { RemoteControlClient } from "../src/features/remote-control/client";
 import { ServerClient } from "../src/features/server/client";
 
-const url = process.env.WA_SERVER_URL ?? "http://127.0.0.1:8787/web-assist";
+const url = process.env.WA_SERVER_URL ?? "http://127.0.0.1:8787/duoflow";
 const token = process.env.WA_SERVER_TOKEN ?? "";
 if (!token) throw new Error("WA_SERVER_TOKEN is required");
 const settings = { url, authMode: "token" as const, username: "", password: "", token };

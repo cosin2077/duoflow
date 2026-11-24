@@ -35,7 +35,7 @@ async function main() {
   console.log("=== 2. Preparing Upstream Userscript ===");
   const upstreamSource = await fs.readFile(
     process.env.WEB_ASSIST_UPSTREAM_USERSCRIPT ??
-      "../duoflow-server/userscript/tampermonkey.web-assist.js",
+      "../web-assist-server/userscript/tampermonkey.web-assist.js",
     "utf8",
   );
   const upstreamScript = buildUpstreamInitScript(upstreamSource, {

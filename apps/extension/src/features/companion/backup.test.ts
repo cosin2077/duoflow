@@ -18,13 +18,13 @@ describe("CompanionBackupService", () => {
     await expect(service.backup("long-passphrase")).resolves.toEqual({ bytes: 3 });
     expect(createEncryptedBackup).toHaveBeenCalledWith("long-passphrase");
     expect(call).toHaveBeenCalledWith("backup.save", {
-      name: "web-assist-state.duoflow",
+      name: "duoflow-state.duoflow",
       data: "AQID",
       overwrite: true,
     });
 
     await expect(service.restore("long-passphrase")).resolves.toEqual({ restored: true });
-    expect(call).toHaveBeenCalledWith("backup.load", { name: "web-assist-state.duoflow" });
+    expect(call).toHaveBeenCalledWith("backup.load", { name: "duoflow-state.duoflow" });
     expect(restoreEncryptedBackup).toHaveBeenCalledWith(
       new Uint8Array([4, 5, 6]),
       "long-passphrase",

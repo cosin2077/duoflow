@@ -232,21 +232,21 @@ export function ResearchAnchorIcons({
       return element?.closest<HTMLElement>("mark[data-duoflow-research]") ?? null;
     };
     const handleMouseOver = (event: MouseEvent) => {
-      const id = anchorFromTarget(event.target)?.dataset.webAssistResearch;
+      const id = anchorFromTarget(event.target)?.dataset.duoflowResearch;
       if (!id || !agentIds.has(id) || openAnchorIds?.has(id)) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
       setActiveId(id);
     };
     const handleMouseOut = (event: MouseEvent) => {
-      const id = anchorFromTarget(event.target)?.dataset.webAssistResearch;
+      const id = anchorFromTarget(event.target)?.dataset.duoflowResearch;
       if (!id || !agentIds.has(id)) return;
       const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
       const nextAnchor = anchorFromTarget(next);
       const nextControl = next?.closest<HTMLElement>("[data-duoflow-anchor-control]");
       if (
-        nextAnchor?.dataset.webAssistResearch === id ||
-        nextControl?.dataset.webAssistAnchorControl === id
+        nextAnchor?.dataset.duoflowResearch === id ||
+        nextControl?.dataset.duoflowAnchorControl === id
       )
         return;
       if (confirmationId === id || deletingId === id) return;
@@ -256,7 +256,7 @@ export function ResearchAnchorIcons({
         const focused = document.activeElement?.closest<HTMLElement>(
           "[data-duoflow-anchor-control]",
         );
-        if (focused?.dataset.webAssistAnchorControl === id) return;
+        if (focused?.dataset.duoflowAnchorControl === id) return;
         setActiveId((current) => (current === id ? undefined : current));
       }, HOVER_DISMISS_DELAY_MS);
     };

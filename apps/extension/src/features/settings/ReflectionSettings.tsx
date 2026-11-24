@@ -48,7 +48,7 @@ export function ReflectionSettings() {
         try {
           const anchor = document.createElement("a");
           anchor.href = url;
-          anchor.download = `web-assist-reflections-${exportedAt.replace(/[:.]/g, "-")}.json`;
+          anchor.download = `duoflow-reflections-${exportedAt.replace(/[:.]/g, "-")}.json`;
           anchor.click();
         } finally {
           URL.revokeObjectURL(url);

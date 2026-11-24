@@ -3,7 +3,7 @@ import { createMagnetIndexFetcher } from "./magnet-fetch";
 import { ServerHttpError } from "./types";
 
 const settings = {
-  url: "http://127.0.0.1:8787/web-assist",
+  url: "http://127.0.0.1:8787/duoflow",
   authMode: "token" as const,
   token: "synthetic-token",
   username: "",

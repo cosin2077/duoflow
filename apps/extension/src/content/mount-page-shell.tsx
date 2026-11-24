@@ -17,7 +17,7 @@ export function mountPageShell(
   applyPageShellMountTypography(container);
   const rootNode = container.getRootNode();
   if (rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement)
-    rootNode.host.dataset.webAssistRoot = "";
+    rootNode.host.dataset.duoflowRoot = "";
   const appRoot = createRoot(container);
   appRoot.render(
     createElement(
@@ -34,7 +34,7 @@ export function mountPageShell(
   const document = container.ownerDocument;
   const disposeInputIsolation = installUiInputIsolation(document.defaultView ?? window);
   const approvalHost = document.createElement("div");
-  approvalHost.dataset.webAssistHookApproval = "";
+  approvalHost.dataset.duoflowHookApproval = "";
   approvalHost.style.setProperty("all", "initial", "important");
   approvalHost.style.setProperty("display", "block", "important");
   approvalHost.style.setProperty("position", "fixed", "important");

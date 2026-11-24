@@ -136,7 +136,7 @@ describe.skipIf(!source)("complete fixed 0.83.0 magnet-search region", () => {
     expect(oracle.parseSizeMB("1 GiB")).toBe(1024);
     expect(Number.isNaN(oracle.parseSizeMB("unknown"))).toBe(true);
     expect([...oracle.waLog("blue", "fixture", 1)]).toEqual([
-      "%c[duoflow] fixture",
+      "%c[web-assist] fixture",
       "color:blue;font-weight:bold",
       1,
     ]);

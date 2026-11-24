@@ -100,7 +100,7 @@ describe("archive integrity", () => {
       DataView,
       URL,
       crypto: webcrypto,
-      manifestText: JSON.stringify(manifest),
+      manifestText: JSON.stringify({ ...manifest, app: "web-assist-archive" }),
       chunkText: JSON.stringify(Object.fromEntries(chunks)),
       PA_MAX_ORIGIN_ITEMS: 5_000,
       ARCHIVE_HISTORY_MAX_CHUNKS: 10_000,

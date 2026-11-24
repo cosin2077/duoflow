@@ -448,7 +448,7 @@ describe("Agent operation pointer", () => {
   it("renders an extension-owned, non-interactive pointer at the requested point", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
 
-    expect(pointer.root.dataset.webAssistPointerRoot).toBe("true");
+    expect(pointer.root.dataset.duoflowPointerRoot).toBe("true");
     expect(pointer.root.getAttribute("aria-hidden")).toBeNull();
     expect(pointer.root.style.pointerEvents).toBe("none");
     pointer.setAgentActivity({
@@ -693,7 +693,7 @@ describe("Agent operation pointer", () => {
     );
     expect(overlay?.classList.contains("is-active")).toBe(true);
     expect(overlay?.dataset.action).toBe("点击");
-    expect(marker?.dataset.webAssistOwned).toBe("duoflow");
+    expect(marker?.dataset.duoflowOwned).toBe("duoflow");
     expect(marker?.style.pointerEvents).toBe("none");
     expect(marker?.style.left).toBe("40px");
     expect(marker?.style.top).toBe("60px");

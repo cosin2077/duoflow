@@ -5,4 +5,4 @@ export const MAX_PAGE_CONSOLE_BATCH_SIZE = 20;
 export const PAGE_CONSOLE_BATCH_DELAY_MS = 200;
 export const PAGE_CONSOLE_CLEAR_CHANNEL = "duoflow-page-console-clear.v1";
 
-export const DUOFLOW_CONSOLE_PREFIX = /^(?:%c)?\[web-assist\](?:\s|$)/i;
+export const DUOFLOW_CONSOLE_PREFIX = /^(?:%c)?\[duoflow\](?:\s|$)/i;
