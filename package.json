@@ -16,17 +16,10 @@
     "branding:check": "node scripts/sync-branding.mjs --check && pnpm branding:audit",
     "branding:audit": "python3 scripts/check-retired-branding.py",
     "audit:repo": "node scripts/audit-repository.mjs",
-    "audit:source-ledger": "node scripts/audit-upstream-source-ledger.mjs",
-    "audit:source-ledger:progress": "node scripts/audit-upstream-source-ledger.mjs --allow-incomplete",
-    "audit:server-parity": "node scripts/audit-upstream-server-parity.mjs",
-    "audit:server-parity:write": "node scripts/audit-upstream-server-parity.mjs --write-ledger",
-    "audit:upstream:index": "node scripts/generate-upstream-surface-index.mjs --check",
-    "audit:upstream": "node scripts/audit-upstream-alignment.mjs",
     "build": "pnpm --recursive --if-present run build",
     "check": "biome check .",
     "check:write": "biome check --write .",
     "dev": "pnpm --filter @duoflow/extension dev",
-    "generate:upstream:index": "node scripts/generate-upstream-surface-index.mjs --write",
     "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
     "eval:agent:runtime": "pnpm --filter @duoflow/extension exec playwright test agent-evaluation.spec.ts",
     "eval:agent:live": "pnpm --filter @duoflow/extension exec playwright test --config playwright.agent-eval.config.ts",
@@ -36,8 +29,7 @@
     "website:dev": "pnpm --filter @duoflow/website dev",
     "website:build": "pnpm --filter @duoflow/website build",
     "website:preview": "pnpm --filter @duoflow/website preview",
-    "website:release": "pnpm branding:check && pnpm --filter @duoflow/website release",
-    "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live"
+    "website:release": "pnpm branding:check && pnpm --filter @duoflow/website release"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.9",

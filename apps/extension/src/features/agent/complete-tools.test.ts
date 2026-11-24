@@ -1,4 +1,3 @@
-import { tryReadUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
@@ -310,66 +309,6 @@ function createAnnotationChangeForToolTest() {
   };
 }
 
-const upstreamToolAuditSchema = z.object({
-  client: z.object({
-    tools: z.array(z.string()),
-    toolContracts: z.array(
-      z.object({
-        name: z.string(),
-        properties: z.array(z.string()),
-        required: z.array(z.string()),
-        enums: z.record(z.string(), z.array(z.string())),
-      }),
-    ),
-  }),
-});
-
-async function loadUpstreamToolAudit() {
-  const workspaceRoot = path.resolve(process.cwd(), "../..");
-  const index = JSON.parse(
-    await readFile(path.join(workspaceRoot, "docs/upstream-surface-index.json"), "utf8"),
-  ) as { tools: Array<{ name: string }> };
-  return upstreamToolAuditSchema.parse({
-    client: { tools: index.tools.map(({ name }) => name), toolContracts: index.tools },
-  }).client;
-}
-
-async function loadUpstreamDownloadTool() {
-  const raw = await tryReadUpstreamFile();
-  if (!raw) return undefined;
-  const source = raw.toString("utf8");
-  const pathMatch = source.match(/^ {2}function normalizeDownloadPath\b[\s\S]*?^ {2}\}\n/m);
-  if (!pathMatch || pathMatch.index === undefined) {
-    throw new Error("Current upstream download path normalizer is missing");
-  }
-  const downloadMatch = source
-    .slice(pathMatch.index + pathMatch[0].length)
-    .match(/^ {4}async download_file\(args = \{\}(?:, ctx = \{\})?\) \{[\s\S]*?\n {4}\},\n/m);
-  if (!downloadMatch) throw new Error("Current upstream download_file tool is missing");
-  const body = downloadMatch[0]
-    .replace(/^ {4}async download_file\(args = \{\}(?:, ctx = \{\})?\) \{\n/, "")
-    .replace(/\n {4}\},\n$/, "")
-    .replace(/^( {6})/gm, "    ");
-  const bundle = `${pathMatch[0]}\nconst download_file = async (args = {}, ctx = {}) => {\n${body}\n};`;
-  const calls: Array<Record<string, unknown>> = [];
-  const GM_download = (options: Record<string, unknown> & { onload?: () => void }) => {
-    calls.push(options);
-    options.onload?.();
-    return { abort() {} };
-  };
-  const api = runInNewContext(`${bundle}\n({ download_file })`, {
-    DOWNLOAD_INACTIVITY_TIMEOUT_MS: 300_000,
-    DOMException,
-    GM_download,
-    GM_info: { downloadMode: "browser", scriptHandler: "Tampermonkey", version: "5.5" },
-    clearTimeout,
-    setTimeout,
-  }) as {
-    download_file(args?: Record<string, unknown>): Promise<Record<string, unknown>>;
-  };
-  return { api, calls };
-}
-
 function createUpstreamToolRegistry(database: DuoFlowDatabase) {
   let snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   let hooks: unknown[] = [];
@@ -426,10 +365,7 @@ function createUpstreamToolRegistry(database: DuoFlowDatabase) {
 }
 
 describe("complete browser Agent tools", () => {
-  it("matches upstream download path and browser options through Chrome's native download adapter", async () => {
-    const loaded = await loadUpstreamDownloadTool();
-    if (!loaded) return;
-    const { api, calls } = loaded;
+  it("normalizes download path and browser options through Chrome's native download adapter", async () => {
     const input = {
       url: "https://8.8.8.8/report.pdf",
       filename: "report.pdf",
@@ -437,8 +373,6 @@ describe("complete browser Agent tools", () => {
       saveAs: true,
       conflictAction: "prompt",
     };
-    const upstreamResult = await api.download_file(input);
-    const upstreamDownload = calls[0];
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const downloads = vi.fn(
@@ -464,19 +398,6 @@ describe("complete browser Agent tools", () => {
     const extensionResult = await execute(registry, "download_file", input);
     const extensionObservation = JSON.parse(extensionResult.observation) as Record<string, unknown>;
 
-    expect(upstreamResult).toMatchObject({
-      ok: true,
-      url: input.url,
-      path: "reports/2026",
-      filename: "report.pdf",
-      saveAs: true,
-      conflictAction: "prompt",
-    });
-    expect(upstreamDownload).toMatchObject({
-      name: "reports/2026/report.pdf",
-      saveAs: true,
-      conflictAction: "prompt",
-    });
     expect(extensionObservation).toMatchObject({
       url: input.url,
       filename: "report.pdf",
@@ -498,17 +419,6 @@ describe("complete browser Agent tools", () => {
 
   it("adds an approval gate for cross-origin download headers and keeps values out of results", async () => {
     const secret = "Bearer direct-download-secret";
-    const loaded = await loadUpstreamDownloadTool();
-    if (!loaded) return;
-    const { api, calls } = loaded;
-    const upstreamResult = await api.download_file({
-      url: "https://8.8.8.8/private.pdf",
-      headers: { Authorization: secret },
-    });
-    expect(upstreamResult).toMatchObject({ ok: true, headerNames: ["Authorization"] });
-    expect(calls[0]?.headers).toEqual({ Authorization: secret });
-    expect(JSON.stringify(upstreamResult)).not.toContain(secret);
-
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const downloads = vi.fn(async () => 43);
@@ -548,13 +458,11 @@ describe("complete browser Agent tools", () => {
     expect(downloads).toHaveBeenCalledOnce();
   });
 
-  it("registers every built-in tool from the pinned upstream baseline", async () => {
+  it("omits retired legacy tools from the default registry", () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createUpstreamToolRegistry(database);
-    const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("manage_lifecycle_hooks")).toBe(false);
     expect(registered.has("save_skill")).toBe(false);
     expect(registered.has("annotate")).toBe(false);
@@ -628,53 +536,6 @@ describe("complete browser Agent tools", () => {
 
     expect(definition?.description).toMatch(/优先.*page_snapshot.*click_element/u);
     expect(definition?.description).toMatch(/canvas|地图/u);
-  });
-
-  it("matches current registered upstream tool properties and required fields", async () => {
-    const upstream = await loadUpstreamToolAudit();
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const registry = createUpstreamToolRegistry(database);
-    const gaps: string[] = [];
-    for (const upstreamTool of upstream.toolContracts) {
-      const definition = registry.get(upstreamTool.name)?.definition;
-      if (!definition) {
-        gaps.push(`${upstreamTool.name}: missing tool`);
-        continue;
-      }
-      const parameters = z
-        .object({
-          properties: z.record(z.string(), z.unknown()),
-          required: z.array(z.string()).optional(),
-        })
-        .passthrough()
-        .parse(definition.parameters);
-      for (const property of upstreamTool.properties) {
-        if (property === "confirmed") continue;
-        if (!(property in parameters.properties))
-          gaps.push(`${upstreamTool.name}.${property}: missing`);
-      }
-      for (const [property, values] of Object.entries(upstreamTool.enums)) {
-        const schema = z
-          .object({ enum: z.array(z.string()).optional() })
-          .passthrough()
-          .safeParse(parameters.properties[property]);
-        const actual = schema.success ? (schema.data.enum ?? []) : [];
-        const missing = values.filter((value) => !actual.includes(value));
-        if (missing.length > 0)
-          gaps.push(`${upstreamTool.name}.${property}: enum ${missing.join("|")}`);
-      }
-      const upstreamRequired = upstreamTool.required
-        .filter((property) => property !== "confirmed")
-        .sort();
-      const nativeRequired = [...(parameters.required ?? [])].sort();
-      if (JSON.stringify(upstreamRequired) !== JSON.stringify(nativeRequired)) {
-        gaps.push(
-          `${upstreamTool.name}.required: expected ${upstreamRequired.join("|")}, received ${nativeRequired.join("|")}`,
-        );
-      }
-    }
-    expect(gaps).toEqual([]);
   });
 
   it("exposes llm_process source and output constraints in its JSON Schema", () => {
@@ -3162,57 +3023,6 @@ describe("complete browser Agent tools", () => {
       });
     }
     expect(send).not.toHaveBeenCalled();
-  });
-  it("compares classic-script acceptance with the pinned parser without evaluating code", async () => {
-    const commit = "7ad6548e6678b47423d71118936c59d99dd37b89";
-    const raw = await tryReadUpstreamFile(
-      "userscript/tampermonkey.web-assist.js",
-      process.cwd(),
-      commit,
-    );
-    if (!raw) return;
-    const source = raw.toString("utf8");
-    const start = source.indexOf("  function parseJavaScriptSyntax(");
-    const end = source.indexOf("\n  }", start) + 4;
-    if (start < 0 || end < 4) throw new Error("Pinned parser missing");
-    const parser = source.slice(start, end);
-    const parserModuleStart = source.indexOf("  const JS_SYNTAX_PARSER =");
-    if (parserModuleStart < 0 || parserModuleStart >= start)
-      throw new Error("Pinned Acorn parser missing");
-    const parserModule = source.slice(parserModuleStart, start);
-    expect(createHash("sha256").update(parserModule).digest("hex")).toBe(
-      "344fc79394cdb0fee24e0db34cc214e66e8853593336e35a3784799f9511c731",
-    );
-    expect(createHash("sha256").update(parser).digest("hex")).toBe(
-      "81ae25a1c7d0f11f59efc4267ed65cb3165dea7c539c3209c59e7c1366651c84",
-    );
-    const upstream = runInNewContext(
-      `${parserModule}\n${parser}; (source) => { try { parseJavaScriptSyntax(source); return true; } catch { return false; } }`,
-      {
-        extensionError: (code: string, message: string) =>
-          Object.assign(new Error(message), { code }),
-      },
-    ) as (source: string) => boolean;
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
-    const registry = createRegistry(database, { send });
-    for (const code of [
-      "return 1;",
-      "new.target;",
-      "await Promise.resolve();",
-      "export const x=1;",
-      "import x from 'fixture';",
-      "const x=1;",
-      "(async()=>await Promise.resolve())();",
-      "function f(){return new.target;}",
-      "globalThis.parserFixtureWasExecuted = true;",
-    ]) {
-      const native = JSON.parse((await execute(registry, "verify_js", { code })).observation);
-      expect(native.valid).toBe(upstream(code));
-    }
-    expect(Reflect.get(globalThis, "parserFixtureWasExecuted")).toBeUndefined();
-    expect(send).toHaveBeenCalledTimes(4);
   });
   it.each(["verify_html", "verify_js"])(
     "%s propagates an unavailable verification bridge",

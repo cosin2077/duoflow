@@ -74,7 +74,7 @@ try {
   await writeFile(join(output, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
   // Only the current reviewed bundle belongs in the public download directory.
   for (const name of await readdir(output)) {
-    if (/^(?:DuoFlow|Web-Assist)-\d+\.\d+\.\d+\.zip$/.test(name) && name !== filename) {
+    if (/^DuoFlow-\d+\.\d+\.\d+\.zip$/.test(name) && name !== filename) {
       await rm(join(output, name));
     }
   }
