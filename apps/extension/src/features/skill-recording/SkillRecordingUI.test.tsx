@@ -82,12 +82,28 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     fireEvent.click(deleteBtns[1]!);
     expect(onDeleteStep).toHaveBeenCalledWith("step-2");
 
-    // Finish
+    // Open Phase 3 intent refinement card and test dual exits ("continue" mode)
+    fireEvent.click(screen.getByRole("button", { name: "意图微调" }));
+    fireEvent.change(
+      screen.getByPlaceholderText("筛选或判断标准（可选，如：只关注聚焦 AI 的原创作者）"),
+      { target: { value: "只处理本周未提交项目" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "照这样接着做完" }));
+    expect(onFinish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "continue",
+        refinement: expect.objectContaining({
+          criteria: "只处理本周未提交项目",
+        }),
+      }),
+    );
+
+    // Finish (skill mode)
     fireEvent.click(screen.getByRole("button", { name: "生成 Skill" }));
-    expect(onFinish).toHaveBeenCalledOnce();
+    expect(onFinish).toHaveBeenCalledTimes(2);
   });
 
-  it("extracts skill draft from manage_skills tool result and supports Test Run + Publish", async () => {
+  it("extracts skill draft from manage_skills tool result and supports Test Run + Repair + Publish", async () => {
     const draft = extractSkillDraftFromToolResult(
       JSON.stringify({
         ok: true,
@@ -106,16 +122,25 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     expect(draft?.parameters).toEqual(["project", "hours"]);
 
     const onTestRun = vi.fn();
+    const onRepair = vi.fn();
     const onPublish = vi.fn(async () => true);
 
     render(
       <I18nProvider preference="zh-CN">
-        <SkillDraftCard skill={draft!} onTestRun={onTestRun} onPublish={onPublish} />
+        <SkillDraftCard
+          skill={draft!}
+          onTestRun={onTestRun}
+          onRepair={onRepair}
+          onPublish={onPublish}
+        />
       </I18nProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "试跑验证" }));
     expect(onTestRun).toHaveBeenCalledWith(draft);
+
+    fireEvent.click(screen.getByRole("button", { name: "修正技能" }));
+    expect(onRepair).toHaveBeenCalledWith(draft);
 
     fireEvent.click(screen.getByRole("button", { name: "发布启用" }));
     await waitFor(() => expect(onPublish).toHaveBeenCalledWith(draft));

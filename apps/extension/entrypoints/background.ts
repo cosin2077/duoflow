@@ -3733,13 +3733,14 @@ export default defineBackground(() => {
   };
   const skillRecordingService = new SkillRecordingBackgroundService({
     onBroadcast: broadcastSkillRecordingState,
-    onFinished: (session, synthesisPrompt) => {
+    onFinished: (session, synthesisPrompt, mode) => {
       void chrome.runtime
         .sendMessage({
           type: SKILL_RECORDING_FINISH_BROADCAST_TYPE,
           conversationId: session.conversationId,
           state: session,
           synthesisPrompt,
+          mode,
         })
         .catch(() => undefined);
     },
@@ -3761,6 +3762,58 @@ export default defineBackground(() => {
             workspaceId,
             ownerConvId: session.conversationId,
             operationId: `skill-recording-v2:${session.id}`,
+          },
+        );
+        const file = (saved as { file?: { path?: string; fileRef?: string; revision?: string } })
+          .file;
+        if (file?.path && file?.fileRef && file?.revision) {
+          return { path: file.path, fileRef: file.fileRef, revision: file.revision };
+        }
+        return undefined;
+      },
+      async saveEpisode(session, episode) {
+        if (!fileSystem) return undefined;
+        const origin = session.origin || "global";
+        const workspaceId = `origin:${origin}:conversation:${session.conversationId}`;
+        const path = `recordings/${session.id}.episode.json`;
+        const saved = await fileSystem.execute(
+          {
+            action: "write",
+            path,
+            content: JSON.stringify(episode, null, 2),
+            contentType: "application/json",
+            mode: "create",
+          },
+          {
+            workspaceId,
+            ownerConvId: session.conversationId,
+            operationId: `skill-recording-episode:${session.id}`,
+          },
+        );
+        const file = (saved as { file?: { path?: string; fileRef?: string; revision?: string } })
+          .file;
+        if (file?.path && file?.fileRef && file?.revision) {
+          return { path: file.path, fileRef: file.fileRef, revision: file.revision };
+        }
+        return undefined;
+      },
+      async saveKeyframe(session, keyframeId, dataUrl) {
+        if (!fileSystem) return undefined;
+        const origin = session.origin || "global";
+        const workspaceId = `origin:${origin}:conversation:${session.conversationId}`;
+        const path = `recordings/${session.id}-${keyframeId}.jpg`;
+        const saved = await fileSystem.execute(
+          {
+            action: "write",
+            path,
+            content: dataUrl,
+            contentType: "image/jpeg",
+            mode: "create",
+          },
+          {
+            workspaceId,
+            ownerConvId: session.conversationId,
+            operationId: `skill-recording-kf:${session.id}:${keyframeId}`,
           },
         );
         const file = (saved as { file?: { path?: string; fileRef?: string; revision?: string } })
@@ -3884,11 +3937,41 @@ export default defineBackground(() => {
           ...(params.triggerSynthesis === undefined
             ? {}
             : { triggerSynthesis: params.triggerSynthesis }),
+          ...(params.mode === undefined ? {} : { mode: params.mode }),
+          ...(params.refinement === undefined ? {} : { refinement: params.refinement }),
         });
         if (stopped.ok && stopped.state) {
           runtimeState.authorizeSkillSynthesis(stopped.state.conversationId, stopped.state.origin);
         }
         value = stopped;
+      } else if (params.action === "record_page_context") {
+        value = await skillRecordingService.recordPageContext({
+          ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
+          context: params.context,
+        });
+      } else if (params.action === "capture_keyframe") {
+        let dataUrl = "";
+        try {
+          const windowId = sender.tab?.windowId;
+          if (windowId !== undefined) {
+            dataUrl = await chrome.tabs.captureVisibleTab(windowId, {
+              format: "jpeg",
+              quality: 55,
+            });
+          }
+        } catch {
+          dataUrl = "";
+        }
+        if (dataUrl) {
+          value = await skillRecordingService.appendKeyframe({
+            ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
+            reason: params.reason,
+            pageUrl: params.pageUrl ?? sender.tab?.url ?? "",
+            dataUrl,
+          });
+        } else {
+          value = { ok: true, state: await skillRecordingService.getActiveSession() };
+        }
       } else if (params.action === "annotate_step_effect") {
         value = await skillRecordingService.annotateLatestStepEffect({
           ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
@@ -4635,6 +4718,29 @@ export default defineBackground(() => {
   };
   chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
+  chrome.webNavigation.onCommitted.addListener((details) => {
+    if (details.frameId !== 0 || !details.url) return;
+    if (details.transitionQualifiers?.includes("forward_back")) {
+      void skillRecordingService
+        .recordHistoryNav({ tabId: details.tabId, url: details.url, direction: "back" })
+        .catch(() => undefined);
+    }
+  });
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    void chrome.tabs
+      .get(tabId)
+      .then((tab) => {
+        if (tab.url && /^https?:\/\//iu.test(tab.url)) {
+          return skillRecordingService.recordTabSwitch({
+            tabId,
+            url: tab.url,
+            ...(tab.title ? { title: tab.title } : {}),
+          });
+        }
+        return false;
+      })
+      .catch(() => undefined);
+  });
   chrome.tabs.onCreated.addListener((tab) => {
     if (tab.id !== undefined && tab.openerTabId !== undefined) {
       void skillRecordingService

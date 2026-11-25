@@ -16,6 +16,7 @@ import {
   type ClickCommand,
   ClickCommandSchema,
   type DragCommand,
+  type DragPathCommand,
   type InputCommand,
   type PageCommand,
   PageCommandSchema,
@@ -1052,6 +1053,8 @@ export class ContentPageExecutor {
         } finally {
           this.hideOperationPointer();
         }
+      case "dragPath":
+        return this.dragPath(command);
       case "prepareUploadTarget": {
         this.prunePendingUploadTargets();
         if (this.pendingUploadTargets.size >= 10) {
@@ -1646,6 +1649,77 @@ export class ContentPageExecutor {
   private showOperationPointerForDrag(command: DragCommand): void {
     const source = this.resolve(command.sourceIndex, command.revision);
     this.showOperationPointer(source, "拖拽");
+  }
+
+  private dragPath(command: DragPathCommand): { dragged: true; dispatchedPoints: number } {
+    const view = this.document.defaultView;
+    const vw = Math.max(1, view?.innerWidth ?? 1280);
+    const vh = Math.max(1, view?.innerHeight ?? 720);
+    const toViewport = (pt: { x: number; y: number }) =>
+      command.space === "normalized"
+        ? { x: Math.round(pt.x * vw), y: Math.round(pt.y * vh) }
+        : { x: Math.round(pt.x), y: Math.round(pt.y) };
+
+    const waypoints = command.points.map(toViewport);
+    const first = waypoints[0];
+    const last = waypoints.at(-1);
+    if (!first || !last) {
+      throw new PageControlError("INVALID_ARGUMENT", "dragPath requires at least 2 points");
+    }
+
+    const startTarget =
+      this.document.elementFromPoint?.(first.x, first.y) ?? this.document.body ?? this.document.documentElement;
+    if (!startTarget) {
+      throw new PageControlError("NOT_FOUND", "No element found at dragPath start point");
+    }
+
+    const dispatch = (target: Element, type: string, x: number, y: number, buttons: number) => {
+      const common = {
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons,
+      };
+      if (type.startsWith("pointer") && typeof PointerEvent !== "undefined") {
+        target.dispatchEvent(new PointerEvent(type, { ...common, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      } else if (typeof MouseEvent !== "undefined") {
+        target.dispatchEvent(new MouseEvent(type, common));
+      }
+    };
+
+    const pointer = this.getOperationPointer();
+    let dispatchedPoints = 0;
+    try {
+      pointer?.moveTo(first.x, first.y);
+      dispatch(startTarget, "pointerdown", first.x, first.y, 1);
+      dispatch(startTarget, "mousedown", first.x, first.y, 1);
+      dispatchedPoints += 1;
+
+      const stepsPerSeg = Math.max(1, Math.min(20, command.stepsPerSegment ?? 4));
+      for (let seg = 0; seg < waypoints.length - 1; seg += 1) {
+        const a = waypoints[seg]!;
+        const b = waypoints[seg + 1]!;
+        for (let step = 1; step <= stepsPerSeg; step += 1) {
+          const ratio = step / stepsPerSeg;
+          const x = Math.round(a.x + (b.x - a.x) * ratio);
+          const y = Math.round(a.y + (b.y - a.y) * ratio);
+          const hit = this.document.elementFromPoint?.(x, y) ?? startTarget;
+          pointer?.moveTo(x, y);
+          dispatch(hit, "pointermove", x, y, 1);
+          dispatch(hit, "mousemove", x, y, 1);
+          dispatchedPoints += 1;
+        }
+      }
+
+      const endTarget = this.document.elementFromPoint?.(last.x, last.y) ?? startTarget;
+      dispatch(endTarget, "pointerup", last.x, last.y, 0);
+      dispatch(endTarget, "mouseup", last.x, last.y, 0);
+      return { dragged: true, dispatchedPoints };
+    } finally {
+      this.hideOperationPointer();
+    }
   }
 
   private async clickAt(command: ClickAtCommand, signal?: AbortSignal): Promise<ClickOutcome> {

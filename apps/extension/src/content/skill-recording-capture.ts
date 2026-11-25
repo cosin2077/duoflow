@@ -1,4 +1,11 @@
-import type { SkillRecordingStep, SkillRecordingTarget } from "../features/skill-recording/types";
+import { normalizeUrlPattern } from "../features/skill-recording/compactor";
+import type {
+  SkillRecordingCandidate,
+  SkillRecordingPageContext,
+  SkillRecordingPoint,
+  SkillRecordingStep,
+  SkillRecordingTarget,
+} from "../features/skill-recording/types";
 import { sanitizeSkillRecordingUrl } from "./skill-recording";
 
 export interface CapturedStepPayload {
@@ -13,6 +20,8 @@ export interface SkillRecordingCaptureOptions {
   window: Window;
   onCapture: (payload: CapturedStepPayload) => void;
   onStepEffect?: (effect: string) => void;
+  onPageContext?: (context: Omit<SkillRecordingPageContext, "id" | "at">) => void;
+  onRequestKeyframe?: (reason: "canvas" | "drag" | "state_change", pageUrl: string) => void;
   highlightOnCapture?: boolean;
   framePath?: string;
 }
@@ -95,7 +104,7 @@ export function isSensitiveElement(target: Element): boolean {
 export function isSensitiveSampleValue(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
-  return SENSITIVE_VALUE_PATTERN.test(trimmed) || SENSITIVE_IDENTITY_PATTERN.test(trimmed);
+  return SENSITIVE_VALUE_PATTERN.test(trimmed);
 }
 
 export function deepEventTarget(event: Event): Element | null {
@@ -122,8 +131,167 @@ function isWebAssistOwned(element: Element): boolean {
   return false;
 }
 
+function isCanvasSurface(element: Element): boolean {
+  const tag = element.tagName.toLowerCase();
+  if (tag === "canvas") return true;
+  if (tag === "svg") {
+    const rect = element.getBoundingClientRect?.();
+    if (rect && rect.width >= 120 && rect.height >= 80) return true;
+  }
+  return false;
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Number(Math.max(0, Math.min(1, value)).toFixed(3));
+}
+
+function toNormalizedPoint(
+  clientX: number,
+  clientY: number,
+  target: Element | null,
+  win: Window,
+): SkillRecordingPoint {
+  const vw = Math.max(1, win.innerWidth || 1280);
+  const vh = Math.max(1, win.innerHeight || 720);
+  const point: SkillRecordingPoint = {
+    x: clamp01(clientX / vw),
+    y: clamp01(clientY / vh),
+  };
+  if (target) {
+    const rect = target.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      point.relX = clamp01((clientX - rect.left) / rect.width);
+      point.relY = clamp01((clientY - rect.top) / rect.height);
+    }
+  }
+  return point;
+}
+
+function simplifyWaypoints(points: SkillRecordingPoint[], maxPoints = 8): SkillRecordingPoint[] {
+  if (points.length <= maxPoints) return points;
+  const result: SkillRecordingPoint[] = [];
+  const step = (points.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i += 1) {
+    const picked = points[Math.round(i * step)];
+    if (picked) result.push(picked);
+  }
+  return result;
+}
+
+const LIST_ITEM_SELECTOR =
+  'li, tr, article, [role="listitem"], [role="row"], [data-testid*="tweet" i], [data-testid*="user" i], [data-testid*="cell" i], [class*="card" i], [class*="item" i]';
+
+function summarizeCandidateElement(el: Element): string | undefined {
+  if (isWebAssistOwned(el) || isSensitiveElement(el)) return undefined;
+  const raw = String((el as HTMLElement).innerText ?? el.textContent ?? "");
+  if (!raw.trim() || isSensitiveSampleValue(raw)) return undefined;
+  const cleaned = sanitizedLabel(raw, 140);
+  return cleaned.length >= 2 ? cleaned : undefined;
+}
+
+export function collectSiblingCandidates(element: Element): SkillRecordingCandidate[] | undefined {
+  const item = element.closest(LIST_ITEM_SELECTOR);
+  if (!item || isWebAssistOwned(item)) return undefined;
+  const parent = item.parentElement;
+  if (!parent || isWebAssistOwned(parent)) return undefined;
+  const siblings = [...parent.children].filter(
+    (child) =>
+      child.tagName === item.tagName &&
+      !isWebAssistOwned(child) &&
+      !isSensitiveElement(child),
+  );
+  if (siblings.length < 2) return undefined;
+  const idx = siblings.indexOf(item);
+  if (idx < 0) return undefined;
+  // Collect clicked item plus up to 4 closest siblings (prefer preceding skipped items + immediate next)
+  const indices: number[] = [];
+  for (let i = Math.max(0, idx - 3); i <= Math.min(siblings.length - 1, idx + 2); i += 1) {
+    indices.push(i);
+  }
+  const candidates: SkillRecordingCandidate[] = [];
+  const seen = new Set<string>();
+  for (const i of indices) {
+    const sibling = siblings[i];
+    if (!sibling) continue;
+    const text = summarizeCandidateElement(sibling);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    candidates.push({
+      text,
+      selected: i === idx,
+    });
+    if (candidates.length >= 5) break;
+  }
+  return candidates.length >= 2 && candidates.some((c) => c.selected) ? candidates : undefined;
+}
+
+function collectVisibleHeadings(doc: Document, win: Window, max = 5): string[] {
+  const vh = win.innerHeight || 720;
+  const nodes = doc.querySelectorAll("h1, h2, h3, [role='heading'], article strong, article a");
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const node of nodes) {
+    if (out.length >= max) break;
+    if (isWebAssistOwned(node) || isSensitiveElement(node)) continue;
+    const rect = node.getBoundingClientRect?.();
+    if (rect && (rect.height <= 0 || rect.bottom < 0 || rect.top > vh)) continue;
+    const raw = String((node as HTMLElement).innerText ?? node.textContent ?? "");
+    if (!raw.trim() || isSensitiveSampleValue(raw)) continue;
+    const text = sanitizedLabel(raw, 80);
+    if (text.length < 2 || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  return out;
+}
+
+function samplePageContext(
+  doc: Document,
+  win: Window,
+): Omit<SkillRecordingPageContext, "id" | "at"> {
+  const url = sanitizeSkillRecordingUrl(win.location?.href ?? "");
+  const urlPattern = normalizeUrlPattern(url);
+  const title = sanitizedLabel(doc.title, 140) || undefined;
+  const headings = collectVisibleHeadings(doc, win, 5);
+  let pageKind: SkillRecordingPageContext["pageKind"] = "page";
+  const hasBigCanvas = [...doc.querySelectorAll("canvas")].some((c) => {
+    const r = c.getBoundingClientRect?.();
+    return Boolean(r && r.width >= 160 && r.height >= 120);
+  });
+  if (hasBigCanvas) {
+    pageKind = "canvas";
+  } else if (doc.querySelectorAll("form input, form textarea, form select").length >= 2) {
+    pageKind = "form";
+  } else if (doc.querySelectorAll("article, [role='listitem'], table tbody tr").length >= 3) {
+    pageKind = "list";
+  } else if (headings.length >= 1) {
+    pageKind = "detail";
+  }
+  return {
+    url,
+    urlPattern,
+    ...(title ? { title } : {}),
+    ...(headings.length > 0 ? { headings } : {}),
+    pageKind,
+  };
+}
+
+function hasVisibleSensitiveField(doc: Document): boolean {
+  const inputs = doc.querySelectorAll("input[type='password'], input[autocomplete*='password'], input[autocomplete='one-time-code']");
+  for (const el of inputs) {
+    const rect = el.getBoundingClientRect?.();
+    if (!rect || (rect.width > 0 && rect.height > 0)) return true;
+  }
+  return false;
+}
+
 function findMeaningfulTarget(raw: Element, win: Window): Element | null {
   if (isWebAssistOwned(raw)) return null;
+  const canvasHost = raw.closest("canvas, svg");
+  if (canvasHost && !isWebAssistOwned(canvasHost) && isCanvasSurface(canvasHost)) {
+    return canvasHost;
+  }
   const direct = raw.closest(INTERACTIVE_SELECTOR) ?? editableHost(raw);
   if (direct && !isWebAssistOwned(direct)) return direct;
 
@@ -268,6 +436,7 @@ export function describeRichTarget(element: Element, framePath?: string): SkillR
   if (anchor && anchor !== region) target.anchor = anchor;
   if (selector) target.selector = selector;
   if (framePath) target.framePath = framePath;
+  if (isCanvasSurface(element)) target.isCanvas = true;
   return target;
 }
 
@@ -307,7 +476,8 @@ function flashElementHighlight(doc: Document, element: Element): void {
 export function createSkillRecordingCapture(
   options: SkillRecordingCaptureOptions,
 ): SkillRecordingCaptureHandle {
-  const { document, window, onCapture, onStepEffect, framePath } = options;
+  const { document, window, onCapture, onStepEffect, onPageContext, onRequestKeyframe, framePath } =
+    options;
   const highlightOnCapture = options.highlightOnCapture ?? true;
   let active = false;
   let composing = false;
@@ -315,8 +485,77 @@ export function createSkillRecordingCapture(
   const paramMap = new Map<string, string>();
   let lastClickLabel = "";
   let lastClickAt = 0;
+  let suppressClickUntil = 0;
+  let lastKeyframeAt = 0;
   let effectWindowUntil = 0;
   let effectReported = false;
+
+  // Pointer drag state (supports HTML5 drag, Kanban boards, and <canvas> drawing)
+  let dragSession: {
+    startElement: Element;
+    startX: number;
+    startY: number;
+    lastSampleX: number;
+    lastSampleY: number;
+    distancePx: number;
+    waypoints: SkillRecordingPoint[];
+    isCanvas: boolean;
+  } | null = null;
+
+  // Scroll reading/dwell state
+  let scrollState: {
+    startScrollX: number;
+    startScrollY: number;
+    lastScrollX: number;
+    lastScrollY: number;
+    startedAt: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+
+  const maybeRequestKeyframe = (reason: "canvas" | "drag" | "state_change") => {
+    if (!onRequestKeyframe) return;
+    const now = Date.now();
+    if (now - lastKeyframeAt < 1200) return;
+    if (hasVisibleSensitiveField(document)) return;
+    lastKeyframeAt = now;
+    const pageUrl = sanitizeSkillRecordingUrl(window.location?.href ?? "");
+    onRequestKeyframe(reason, pageUrl);
+  };
+
+  const flushPendingScroll = () => {
+    if (!scrollState) return;
+    const current = scrollState;
+    scrollState = null;
+    clearTimeout(current.timer);
+    const dx = current.lastScrollX - current.startScrollX;
+    const dy = current.lastScrollY - current.startScrollY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const deltaPx = Math.round(Math.max(absX, absY));
+    if (deltaPx < 80) return;
+    const direction: "down" | "up" | "left" | "right" =
+      absY >= absX ? (dy >= 0 ? "down" : "up") : dx >= 0 ? "right" : "left";
+    const axisSize = Math.max(
+      240,
+      absY >= absX ? window.innerHeight || 720 : window.innerWidth || 1280,
+    );
+    const screens = Number(Math.max(0.2, deltaPx / axisSize).toFixed(1));
+    const dwellMs = Math.max(200, Math.min(120_000, Date.now() - current.startedAt));
+    const visibleHeadings = collectVisibleHeadings(document, window, 4);
+    const dirLabel =
+      direction === "down" ? "下" : direction === "up" ? "上" : direction === "right" ? "右" : "左";
+    emitCapture({
+      action: "scroll",
+      scroll: {
+        direction,
+        deltaPx,
+        screens,
+        dwellMs,
+        ...(visibleHeadings.length > 0 ? { visibleHeadings } : {}),
+      },
+      instruction: `向${dirLabel}浏览约 ${screens} 屏（停留 ${(dwellMs / 1000).toFixed(1)}s）`,
+    });
+  };
 
   // Causal hover buffer: records hover triggers that actually reveal new DOM elements/popovers.
   interface HoverCandidate {
@@ -334,6 +573,7 @@ export function createSkillRecordingCapture(
     coalesceKey: string;
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
+  const lastCommittedInput = new Map<string, { value: string; at: number }>();
 
   const nextParam = (key: string, prefix: "input" | "choice") => {
     const full = `${prefix}:${key}`;
@@ -365,6 +605,12 @@ export function createSkillRecordingCapture(
     const current = pendingInput;
     pendingInput = null;
     clearTimeout(current.timer);
+    if (current.step.sampleValue !== undefined) {
+      lastCommittedInput.set(current.coalesceKey, {
+        value: current.step.sampleValue,
+        at: Date.now(),
+      });
+    }
     emitCapture(current.step, current.element, current.coalesceKey);
   };
 
@@ -535,6 +781,8 @@ export function createSkillRecordingCapture(
 
   const onClick = (event: Event) => {
     if (!active || !event.isTrusted) return;
+    if (Date.now() < suppressClickUntil) return;
+    flushPendingScroll();
     flushPendingInput();
     const raw = deepEventTarget(event);
     if (!raw || isSensitiveElement(raw)) return;
@@ -570,9 +818,15 @@ export function createSkillRecordingCapture(
       described.placeholder ||
       described.label ||
       described.testId ||
+      (described.isCanvas ? "画布区域" : undefined) ||
       described.role ||
       described.tag ||
       "页面元素";
+    const mouse = event as MouseEvent;
+    const hasCoords = typeof mouse.clientX === "number" && typeof mouse.clientY === "number" && (mouse.clientX !== 0 || mouse.clientY !== 0);
+    const point = hasCoords ? toNormalizedPoint(mouse.clientX, mouse.clientY, target, window) : undefined;
+    const candidates = collectSiblingCandidates(target);
+
     lastClickLabel = label;
     lastClickAt = Date.now();
     effectWindowUntil = lastClickAt + 500;
@@ -581,10 +835,228 @@ export function createSkillRecordingCapture(
       {
         action: "click",
         target: described,
-        instruction: `点击“${label}”`,
+        ...(point ? { point } : {}),
+        ...(candidates ? { candidates } : {}),
+        instruction: described.isCanvas ? `在画布“${label}”点击` : `点击“${label}”`,
       },
       target,
     );
+    if (described.isCanvas) {
+      maybeRequestKeyframe("canvas");
+    }
+  };
+
+  const onContextMenu = (event: Event) => {
+    if (!active || !event.isTrusted) return;
+    flushPendingScroll();
+    flushPendingInput();
+    const raw = deepEventTarget(event);
+    if (!raw || isWebAssistOwned(raw) || isSensitiveElement(raw)) return;
+    const target = findMeaningfulTarget(raw, window) ?? raw;
+    if (isWebAssistOwned(target) || isSensitiveElement(target)) return;
+    const described = describeRichTarget(target, framePath);
+    const label =
+      described.name ||
+      described.placeholder ||
+      described.label ||
+      (described.isCanvas ? "画布区域" : undefined) ||
+      described.tag ||
+      "页面元素";
+    const mouse = event as MouseEvent;
+    const point =
+      typeof mouse.clientX === "number" && typeof mouse.clientY === "number"
+        ? toNormalizedPoint(mouse.clientX, mouse.clientY, target, window)
+        : undefined;
+    const candidates = collectSiblingCandidates(target);
+    // Clear hover buffer so menus opened by right-click are never misattributed to a prior hover.
+    hoverCandidates.length = 0;
+    effectWindowUntil = Date.now() + 500;
+    effectReported = false;
+    emitCapture(
+      {
+        action: "right_click",
+        target: described,
+        ...(point ? { point } : {}),
+        ...(candidates ? { candidates } : {}),
+        instruction: `右键点击“${label}”`,
+      },
+      target,
+    );
+  };
+
+  const onDblClick = (event: Event) => {
+    if (!active || !event.isTrusted) return;
+    flushPendingScroll();
+    flushPendingInput();
+    const raw = deepEventTarget(event);
+    if (!raw || isWebAssistOwned(raw) || isSensitiveElement(raw)) return;
+    const target = findMeaningfulTarget(raw, window) ?? raw;
+    if (isWebAssistOwned(target) || isSensitiveElement(target)) return;
+    const described = describeRichTarget(target, framePath);
+    const label =
+      described.name ||
+      described.placeholder ||
+      described.label ||
+      (described.isCanvas ? "画布区域" : undefined) ||
+      described.tag ||
+      "页面元素";
+    const mouse = event as MouseEvent;
+    const point =
+      typeof mouse.clientX === "number" && typeof mouse.clientY === "number"
+        ? toNormalizedPoint(mouse.clientX, mouse.clientY, target, window)
+        : undefined;
+    emitCapture(
+      {
+        action: "dblclick",
+        target: described,
+        ...(point ? { point } : {}),
+        instruction: `双击“${label}”`,
+      },
+      target,
+    );
+  };
+
+  const onPointerDown = (event: Event) => {
+    if (!active || !event.isTrusted) return;
+    const ptr = event as PointerEvent;
+    if (ptr.button !== undefined && ptr.button !== 0) return;
+    const raw = deepEventTarget(event);
+    if (!raw || isWebAssistOwned(raw) || isSensitiveElement(raw)) return;
+    const tag = raw.tagName.toLowerCase();
+    // Avoid misclassifying text selection inside text inputs/textareas as drags
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    const target = findMeaningfulTarget(raw, window) ?? raw;
+    if (isWebAssistOwned(target) || isSensitiveElement(target)) return;
+    const isCanvas = isCanvasSurface(target);
+    const startPt = toNormalizedPoint(ptr.clientX, ptr.clientY, target, window);
+    dragSession = {
+      startElement: target,
+      startX: ptr.clientX,
+      startY: ptr.clientY,
+      lastSampleX: ptr.clientX,
+      lastSampleY: ptr.clientY,
+      distancePx: 0,
+      waypoints: [startPt],
+      isCanvas,
+    };
+  };
+
+  const onPointerMove = (event: Event) => {
+    if (!active || !dragSession) return;
+    const ptr = event as PointerEvent;
+    const stepDx = ptr.clientX - dragSession.lastSampleX;
+    const stepDy = ptr.clientY - dragSession.lastSampleY;
+    const stepDist = Math.hypot(stepDx, stepDy);
+    if (stepDist < 12) return;
+    dragSession.distancePx += stepDist;
+    dragSession.lastSampleX = ptr.clientX;
+    dragSession.lastSampleY = ptr.clientY;
+    if (dragSession.waypoints.length < 40) {
+      dragSession.waypoints.push(
+        toNormalizedPoint(ptr.clientX, ptr.clientY, dragSession.startElement, window),
+      );
+    }
+  };
+
+  const onPointerUp = (event: Event) => {
+    if (!active || !dragSession) return;
+    const session = dragSession;
+    dragSession = null;
+    const ptr = event as PointerEvent;
+    const netDist = Math.hypot(ptr.clientX - session.startX, ptr.clientY - session.startY);
+    const totalDist = Math.max(netDist, session.distancePx);
+    const threshold = session.isCanvas ? 8 : 16;
+    if (totalDist < threshold) return;
+
+    // Ignore plain text selection drag on normal paragraphs (user is selecting text to copy)
+    const selectionText = window.getSelection?.()?.toString().trim() ?? "";
+    if (!session.isCanvas && selectionText.length > 0 && !session.startElement.hasAttribute("draggable")) {
+      return;
+    }
+
+    flushPendingScroll();
+    flushPendingInput();
+    suppressClickUntil = Date.now() + 160;
+
+    const endRaw = deepEventTarget(event);
+    const endTarget =
+      endRaw && !isWebAssistOwned(endRaw) && !isSensitiveElement(endRaw)
+        ? (findMeaningfulTarget(endRaw, window) ?? endRaw)
+        : undefined;
+    const fromDescribed = describeRichTarget(session.startElement, framePath);
+    const toDescribed =
+      endTarget && endTarget !== session.startElement
+        ? describeRichTarget(endTarget, framePath)
+        : undefined;
+    const fromPt = session.waypoints[0] ?? toNormalizedPoint(session.startX, session.startY, session.startElement, window);
+    const toPt = toNormalizedPoint(ptr.clientX, ptr.clientY, endTarget ?? session.startElement, window);
+    const allPts = [...session.waypoints, toPt];
+    const simplified = simplifyWaypoints(allPts, 8);
+    const fromLabel =
+      fromDescribed.name || (session.isCanvas ? "画布" : fromDescribed.tag || "元素");
+    const toLabel = toDescribed?.name || toDescribed?.region;
+    const instruction = session.isCanvas
+      ? `在画布上拖拽绘制（约 ${Math.round(totalDist)}px）`
+      : toLabel
+        ? `将“${fromLabel}”拖拽到“${toLabel}”`
+        : `拖拽“${fromLabel}”（位移 ${Math.round(totalDist)}px）`;
+
+    emitCapture(
+      {
+        action: "drag",
+        target: fromDescribed,
+        drag: {
+          from: fromPt,
+          to: toPt,
+          ...(toDescribed ? { toTarget: toDescribed } : {}),
+          ...(simplified.length > 2 ? { waypoints: simplified } : {}),
+          distancePx: Math.round(totalDist),
+          ...(session.isCanvas ? { isCanvas: true } : {}),
+        },
+        instruction,
+      },
+      session.startElement,
+    );
+    maybeRequestKeyframe(session.isCanvas ? "canvas" : "drag");
+  };
+
+  const onScroll = () => {
+    if (!active) return;
+    const sx = window.scrollX ?? 0;
+    const sy = window.scrollY ?? 0;
+    if (!scrollState) {
+      const timer = setTimeout(() => flushPendingScroll(), 650);
+      scrollState = {
+        startScrollX: sx,
+        startScrollY: sy,
+        lastScrollX: sx,
+        lastScrollY: sy,
+        startedAt: Date.now(),
+        timer,
+      };
+    } else {
+      scrollState.lastScrollX = sx;
+      scrollState.lastScrollY = sy;
+      clearTimeout(scrollState.timer);
+      scrollState.timer = setTimeout(() => flushPendingScroll(), 650);
+    }
+  };
+
+  const onCopy = (event: Event) => {
+    if (!active || !event.isTrusted) return;
+    const raw = deepEventTarget(event);
+    if (raw && (isWebAssistOwned(raw) || isSensitiveElement(raw))) return;
+    const selected = String(window.getSelection?.()?.toString() ?? "").trim();
+    if (selected.length < 2 || isSensitiveSampleValue(selected)) return;
+    const cleaned = sanitizedLabel(selected, 180);
+    if (!cleaned) return;
+    const region = raw ? findSemanticRegion(raw) : undefined;
+    emitCapture({
+      action: "copy_selection",
+      selectionText: cleaned,
+      ...(region ? { target: { region } } : {}),
+      instruction: `复制文本“${cleaned.slice(0, 36)}${cleaned.length > 36 ? "…" : ""}”`,
+    });
   };
 
   const onInput = (event: Event) => {
@@ -633,15 +1105,27 @@ export function createSkillRecordingCapture(
       clearTimeout(pendingInput.timer);
     }
 
-    // For `change` events (blur/commit), emit immediately; for `input`, debounce 260ms.
+    // For `change` events (blur/commit), deduplicate identical value already emitted right before blur/Enter.
     if (event.type === "change" || event.type === "compositionend") {
+      const prevCommitted = lastCommittedInput.get(coalesceKey);
+      if (
+        event.type === "change" &&
+        prevCommitted &&
+        prevCommitted.value === rawValue &&
+        Date.now() - prevCommitted.at < 4_000
+      ) {
+        pendingInput = null;
+        return;
+      }
       pendingInput = null;
+      lastCommittedInput.set(coalesceKey, { value: rawValue, at: Date.now() });
       emitCapture(step, target, coalesceKey);
       return;
     }
 
     const timer = setTimeout(() => {
       if (pendingInput?.coalesceKey === coalesceKey) {
+        lastCommittedInput.set(coalesceKey, { value: rawValue, at: Date.now() });
         flushPendingInput();
       }
     }, 260);
@@ -798,15 +1282,23 @@ export function createSkillRecordingCapture(
     if (active) return;
     active = true;
     composing = false;
+    dragSession = null;
     hoverCandidates.length = 0;
     document.addEventListener("pointerover", onPointerOver, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointermove", onPointerMove, true);
+    document.addEventListener("pointerup", onPointerUp, true);
     document.addEventListener("click", onClick, true);
+    document.addEventListener("contextmenu", onContextMenu, true);
+    document.addEventListener("dblclick", onDblClick, true);
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("paste", onPaste, true);
+    document.addEventListener("copy", onCopy, true);
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("compositionstart", onCompositionStart, true);
     document.addEventListener("compositionend", onCompositionEnd, true);
+    window.addEventListener("scroll", onScroll, true);
     if (typeof MutationObserver !== "undefined" && document.body) {
       mutationObserver = new MutationObserver(handleMutations);
       mutationObserver.observe(document.body, {
@@ -816,24 +1308,34 @@ export function createSkillRecordingCapture(
         attributeFilter: ["aria-expanded", "data-state", "hidden", "class", "style"],
       });
     }
+    onPageContext?.(samplePageContext(document, window));
   };
 
   const stop = () => {
     if (!active) return;
+    flushPendingScroll();
     flushPendingInput();
     active = false;
     composing = false;
+    dragSession = null;
     hoverCandidates.length = 0;
     mutationObserver?.disconnect();
     mutationObserver = null;
     document.removeEventListener("pointerover", onPointerOver, true);
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointermove", onPointerMove, true);
+    document.removeEventListener("pointerup", onPointerUp, true);
     document.removeEventListener("click", onClick, true);
+    document.removeEventListener("contextmenu", onContextMenu, true);
+    document.removeEventListener("dblclick", onDblClick, true);
     document.removeEventListener("input", onInput, true);
     document.removeEventListener("change", onChange, true);
     document.removeEventListener("paste", onPaste, true);
+    document.removeEventListener("copy", onCopy, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("compositionstart", onCompositionStart, true);
     document.removeEventListener("compositionend", onCompositionEnd, true);
+    window.removeEventListener("scroll", onScroll, true);
   };
 
   return {

@@ -1,7 +1,23 @@
-import { Check, MessageSquarePlus, Pause, Play, Sparkles, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  FastForward,
+  MessageSquarePlus,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import type { SkillRecordingSession, SkillRecordingStep } from "./types";
+import { compactRecordingEpisode } from "./compactor";
+import type {
+  SkillRecordingFinishMode,
+  SkillRecordingIntentRefinement,
+  SkillRecordingSession,
+  SkillRecordingStep,
+} from "./types";
 import "./skill-recording-ui.css";
 
 export interface SkillRecordingPanelProps {
@@ -9,7 +25,10 @@ export interface SkillRecordingPanelProps {
   busy?: boolean;
   onPause(): void;
   onResume(): void;
-  onFinish(): void;
+  onFinish(options?: {
+    mode?: SkillRecordingFinishMode | undefined;
+    refinement?: SkillRecordingIntentRefinement | undefined;
+  }): void;
   onCancel(): void;
   onUpdateGoal(goal: string): void;
   onUpdateStep(stepId: string, patch: { note?: string; isParameter?: boolean }): void;
@@ -61,6 +80,9 @@ function StepRow({
           ) : null}
           {step.target?.region ? (
             <span className="wa-teach-badge is-region">{step.target.region}</span>
+          ) : null}
+          {step.keyframeId ? (
+            <span className="wa-teach-badge is-region">帧</span>
           ) : null}
         </div>
         {step.effect ? (
@@ -153,9 +175,14 @@ export function SkillRecordingPanel({
 }: SkillRecordingPanelProps) {
   const { t } = useI18n();
   const [goalDraft, setGoalDraft] = useState(session.goal);
+  const [alignOpen, setAlignOpen] = useState(false);
+  const [criteriaDraft, setCriteriaDraft] = useState("");
+  const [loopLimitDraft, setLoopLimitDraft] = useState("5");
   const stepsListRef = useRef<HTMLOListElement>(null);
   const prevStepCountRef = useRef(session.steps.length);
   const paused = session.status === "paused";
+
+  const episode = useMemo(() => compactRecordingEpisode(session), [session]);
 
   useEffect(() => {
     setGoalDraft(session.goal);
@@ -167,6 +194,37 @@ export function SkillRecordingPanel({
     }
     prevStepCountRef.current = session.steps.length;
   }, [session.steps.length]);
+
+  const buildRefinement = (): SkillRecordingIntentRefinement | undefined => {
+    const goal = goalDraft.trim();
+    const criteria = criteriaDraft.trim();
+    const parsedLimit = Number.parseInt(loopLimitDraft, 10);
+    const hasLoopLimit =
+      (episode.detectedLoops.length > 0 || alignOpen) &&
+      Number.isFinite(parsedLimit) &&
+      parsedLimit >= 1 &&
+      parsedLimit <= 200;
+    if (!goal && !criteria && !hasLoopLimit) return undefined;
+    return {
+      ...(goal ? { goal } : {}),
+      ...(criteria ? { criteria } : {}),
+      ...(hasLoopLimit ? { loopLimit: parsedLimit } : {}),
+    };
+  };
+
+  const dispatchFinish = (mode: SkillRecordingFinishMode) => {
+    const refinement = buildRefinement();
+    if (mode === "skill" && !refinement) {
+      onFinish();
+      return;
+    }
+    onFinish({ mode, ...(refinement ? { refinement } : {}) });
+  };
+
+  const hasInsights =
+    episode.detectedLoops.length > 0 ||
+    episode.candidateContrasts.length > 0 ||
+    episode.keyframes.length > 0;
 
   return (
     <section
@@ -202,7 +260,7 @@ export function SkillRecordingPanel({
             type="button"
             className="wa-teach-btn is-primary"
             disabled={busy || session.steps.length === 0}
-            onClick={onFinish}
+            onClick={() => dispatchFinish("skill")}
           >
             <Sparkles size={12} aria-hidden="true" />
             <span>{t("teach.finish")}</span>
@@ -240,6 +298,26 @@ export function SkillRecordingPanel({
 
       <p className="wa-teach-tip">{t("teach.tip")}</p>
 
+      {hasInsights ? (
+        <div className="wa-teach-insights" aria-live="polite">
+          {episode.detectedLoops.length > 0 ? (
+            <span className="wa-teach-insight-chip is-loop">
+              {t("teach.detectedLoops", { count: episode.detectedLoops.length })}
+            </span>
+          ) : null}
+          {episode.candidateContrasts.length > 0 ? (
+            <span className="wa-teach-insight-chip">
+              {t("teach.detectedContrasts", { count: episode.candidateContrasts.length })}
+            </span>
+          ) : null}
+          {episode.keyframes.length > 0 ? (
+            <span className="wa-teach-insight-chip">
+              {t("teach.detectedKeyframes", { count: episode.keyframes.length })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {session.steps.length === 0 ? (
         <div className="wa-teach-empty">{t("teach.emptySteps")}</div>
       ) : (
@@ -255,6 +333,56 @@ export function SkillRecordingPanel({
           ))}
         </ol>
       )}
+
+      {session.steps.length > 0 ? (
+        <div className="wa-teach-footer">
+          {alignOpen ? (
+            <div className="wa-teach-align-card">
+              {episode.detectedLoops.length > 0 ? (
+                <p className="wa-teach-align-summary">{episode.detectedLoops[0]?.summary}</p>
+              ) : null}
+              <input
+                type="text"
+                className="wa-teach-goal-input"
+                value={criteriaDraft}
+                placeholder={t("teach.criteriaPlaceholder")}
+                onChange={(event) => setCriteriaDraft(event.currentTarget.value)}
+              />
+              <label className="wa-teach-limit-row">
+                <span>{t("teach.loopLimitLabel")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  className="wa-teach-limit-input"
+                  value={loopLimitDraft}
+                  onChange={(event) => setLoopLimitDraft(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+          ) : null}
+          <div className="wa-teach-footer-actions">
+            <button
+              type="button"
+              className="wa-teach-btn"
+              disabled={busy}
+              onClick={() => setAlignOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={12} aria-hidden="true" />
+              <span>{alignOpen ? t("teach.alignCollapse") : t("teach.alignIntent")}</span>
+            </button>
+            <button
+              type="button"
+              className="wa-teach-btn is-continue"
+              disabled={busy || session.steps.length === 0}
+              onClick={() => dispatchFinish("continue")}
+            >
+              <FastForward size={12} aria-hidden="true" />
+              <span>{t("teach.continueNow")}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

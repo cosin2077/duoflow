@@ -51,6 +51,7 @@ import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
 import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
 import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
+import { buildSkillRepairPrompt } from "../skill-recording/synthesis-prompt";
 import { useSkillRecording } from "../skill-recording/use-skill-recording";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
@@ -1831,8 +1832,16 @@ export function SidePanelChat({
     return () => window.clearInterval(timer);
   }, [activeRunId, source]);
 
+  const lastEpisodeArtifactPathRef = useRef<string | undefined>(undefined);
+
   const triggerSkillSynthesis = useCallback(
-    (synthesisPrompt: string) => {
+    (
+      synthesisPrompt: string,
+      recordedSession?: { episodeArtifact?: { path?: string } },
+    ) => {
+      if (recordedSession?.episodeArtifact?.path) {
+        lastEpisodeArtifactPathRef.current = recordedSession.episodeArtifact.path;
+      }
       void onSend({
         conversationId,
         text: synthesisPrompt,
@@ -1915,6 +1924,26 @@ export function SidePanelChat({
     [skillRpc, t],
   );
 
+  const handleRepairSkill = useCallback(
+    (skill: SkillDraftCardData) => {
+      const prompt = buildSkillRepairPrompt({
+        skillName: skill.name,
+        scope: skill.scope,
+        site: skill.site,
+        failureSummary: "部分步骤未按预期命中或筛选条件需要调整",
+        episodeArtifactPath: lastEpisodeArtifactPathRef.current,
+      });
+      void onSend({
+        conversationId,
+        text: prompt,
+        artifactIds: [],
+        revision: 0,
+        updatedAt: Date.now(),
+      });
+    },
+    [conversationId, onSend],
+  );
+
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       {loadError !== undefined ? (
@@ -1933,7 +1962,7 @@ export function SidePanelChat({
               busy={skillRecording.busy}
               onPause={() => void skillRecording.pause()}
               onResume={() => void skillRecording.resume()}
-              onFinish={() => void skillRecording.finish()}
+              onFinish={(options) => void skillRecording.finish(options)}
               onCancel={() => void skillRecording.cancel()}
               onUpdateGoal={(goal) => void skillRecording.updateGoal(goal)}
               onUpdateStep={(stepId, patch) => void skillRecording.updateStep(stepId, patch)}
@@ -1945,6 +1974,7 @@ export function SidePanelChat({
         teachingActive={Boolean(skillRecording.session)}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}
+        onRepairSkill={handleRepairSkill}
         runningSendMode={runningSendMode}
         runStartedAt={
           session?.messages.findLast((message) => message.role === "user")?.createdAt ??

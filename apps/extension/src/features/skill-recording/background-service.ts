@@ -1,14 +1,21 @@
 import { sanitizeSkillRecordingUrl } from "../../content/skill-recording";
+import { compactRecordingEpisode, type DemonstrationEpisode } from "./compactor";
+import { buildSkillSynthesisPromptV2 } from "./synthesis-prompt";
 import {
   SKILL_RECORDING_STORAGE_SESSION_KEY,
   type SkillRecordingArtifact,
+  type SkillRecordingFinishMode,
+  type SkillRecordingIntentRefinement,
+  type SkillRecordingKeyframe,
+  type SkillRecordingPageContext,
   type SkillRecordingRpcResult,
   type SkillRecordingSession,
   SkillRecordingSessionSchema,
   type SkillRecordingStep,
 } from "./types";
 
-const MAX_STEPS = 80;
+const MAX_STEPS = 100;
+const MAX_KEYFRAMES = 8;
 
 export interface SkillRecordingSessionStorage {
   get(key: string): Promise<unknown>;
@@ -18,13 +25,26 @@ export interface SkillRecordingSessionStorage {
 
 export interface SkillRecordingArtifactWriter {
   saveRecording(session: SkillRecordingSession): Promise<SkillRecordingArtifact | undefined>;
+  saveEpisode?(
+    session: SkillRecordingSession,
+    episode: DemonstrationEpisode,
+  ): Promise<SkillRecordingArtifact | undefined>;
+  saveKeyframe?(
+    session: SkillRecordingSession,
+    keyframeId: string,
+    dataUrl: string,
+  ): Promise<SkillRecordingArtifact | undefined>;
 }
 
 export interface SkillRecordingBackgroundDependencies {
   storage?: SkillRecordingSessionStorage;
   artifactWriter?: SkillRecordingArtifactWriter;
   onBroadcast?: (state: SkillRecordingSession | null) => void;
-  onFinished?: (session: SkillRecordingSession, synthesisPrompt: string) => void;
+  onFinished?: (
+    session: SkillRecordingSession,
+    synthesisPrompt: string,
+    mode: SkillRecordingFinishMode,
+  ) => void;
   now?: () => number;
   makeId?: (prefix: string) => string;
 }
@@ -60,70 +80,15 @@ function sameTarget(
   );
 }
 
-function defaultRecordingGoal(session: SkillRecordingSession): string {
-  const trimmed = session.goal.trim();
-  if (trimmed) return trimmed;
-  if (session.origin) {
-    try {
-      const host = new URL(session.origin).hostname;
-      if (host) return `${host} 页面操作流程`;
-    } catch {
-      // Fall back below.
-    }
-  }
-  return "网页操作流程";
-}
-
-const GENERIC_REGION_TAGS = new Set(["section", "article", "div", "main"]);
-
-export function buildSkillSynthesisPrompt(session: SkillRecordingSession): string {
-  const goalText = defaultRecordingGoal(session);
-  const lines: string[] = [
-    `我已完成网页演示教学（目标：${goalText}，共 ${session.steps.length} 步）。`,
-  ];
-  if (session.artifact?.path) {
-    lines.push(
-      `演示记录已自动保存到工作区文件：\`${session.artifact.path}\`（fileRef: \`${session.artifact.fileRef}\`）。`,
-    );
-  }
-  lines.push("", "录制步骤摘要：");
-  session.steps.forEach((step, index) => {
-    const parts: string[] = [`${index + 1}. [${step.action}] ${step.instruction}`];
-    if (step.isParameter && step.parameter) {
-      parts.push(`（运行时参数: ${step.parameter}）`);
-    } else if (step.sampleValue && !step.sensitive) {
-      parts.push(`（固定值/示例: ${JSON.stringify(step.sampleValue)}）`);
-    }
-    if (step.target?.anchor) {
-      parts.push(`（所属: ${step.target.anchor}）`);
-    }
-    if (step.target?.selector) {
-      parts.push(`（selector: ${step.target.selector}）`);
-    }
-    if (step.target?.region && !GENERIC_REGION_TAGS.has(step.target.region.toLowerCase())) {
-      parts.push(`（区域: ${step.target.region}）`);
-    }
-    if (step.effect?.trim()) parts.push(`（结果: ${step.effect.trim()}）`);
-    if (step.url && step.action === "navigate") parts.push(`→ ${step.url}`);
-    if (step.note?.trim()) parts.push(`【用户备注: ${step.note.trim()}】`);
-    lines.push(parts.join(" "));
-  });
-  const recordedHost = (() => {
-    if (!session.origin) return "";
-    try {
-      return new URL(session.origin).hostname;
-    } catch {
-      return "";
-    }
-  })();
-  const scopeInstruction = recordedHost
-    ? `\`scope: "site", site: "${recordedHost}"\``
-    : '`scope: "global"`';
-  lines.push(
-    "",
-    `以上摘要已包含全部步骤与关键定位信息，无需再去 \`file_system\` 读取原始录制文件。请直接调用 \`manage_skills\`（若未直接暴露，请先通过 \`search_tools\` 发现再用 \`call_tool\` 调用；\`action: "create"\`，顶层传入 ${scopeInstruction}，以及 \`skill: { name, description, content, steps, preconditions, successCriteria, parameters }\`）整理并保存一份可复用的技能指南草稿，完成后在回复中简要列出技能名称、参数与步骤，方便我直接试跑或启用。`,
-  );
-  return lines.join("\n");
+export function buildSkillSynthesisPrompt(
+  session: SkillRecordingSession,
+  options?: {
+    mode?: SkillRecordingFinishMode | undefined;
+    refinement?: SkillRecordingIntentRefinement | undefined;
+    episode?: DemonstrationEpisode | undefined;
+  },
+): string {
+  return buildSkillSynthesisPromptV2(session, options);
 }
 
 export function createChromeSessionStorageAdapter(): SkillRecordingSessionStorage {
@@ -269,7 +234,7 @@ export class SkillRecordingBackgroundService {
     const startedAt = this.now();
     this.lastCoalesceKey = "";
     this.current = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       id: this.makeId("skill_demo"),
       goal: sanitizeGoal(input.goal),
       conversationId,
@@ -284,6 +249,8 @@ export class SkillRecordingBackgroundService {
       droppedSteps: 0,
       warnings: [],
       steps: [],
+      contextSnapshots: [],
+      keyframes: [],
     };
     await this.persistAndBroadcast();
     return { ok: true, state: structuredClone(this.current) };
@@ -561,9 +528,199 @@ export class SkillRecordingBackgroundService {
     return { ok: true, state: structuredClone(state) };
   }
 
+  async recordHistoryNav(input: {
+    tabId: number;
+    url: string;
+    direction?: "back" | "forward" | "reload";
+  }): Promise<boolean> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") return false;
+    if (state.trackedTabIds.length > 0 && !state.trackedTabIds.includes(input.tabId)) return false;
+    const sanitizedUrl = sanitizeSkillRecordingUrl(input.url);
+    if (!sanitizedUrl) return false;
+    const direction = input.direction ?? "back";
+    const now = this.now();
+    const previous = state.steps.at(-1);
+    if (
+      previous?.action === "history_nav" &&
+      previous.url === sanitizedUrl &&
+      now - previous.at < 2000
+    ) {
+      return false;
+    }
+    state.pageUrl = sanitizedUrl;
+    const nextStep: SkillRecordingStep = {
+      id: this.makeId("step"),
+      action: "history_nav",
+      historyDirection: direction,
+      url: sanitizedUrl,
+      instruction:
+        direction === "forward"
+          ? `浏览器前进到 ${sanitizedUrl}`
+          : direction === "reload"
+            ? `刷新页面 ${sanitizedUrl}`
+            : `返回上一页 ${sanitizedUrl}`,
+      at: now,
+    };
+    // Replace an immediately-preceding duplicate `navigate` to the same URL fired by tabs.onUpdated
+    if (
+      previous?.action === "navigate" &&
+      previous.url === sanitizedUrl &&
+      now - previous.at < 2500
+    ) {
+      state.steps[state.steps.length - 1] = { ...nextStep, id: previous.id };
+    } else if (state.steps.length < MAX_STEPS) {
+      state.steps.push(nextStep);
+    } else {
+      state.incomplete = true;
+      state.droppedSteps += 1;
+    }
+    this.lastCoalesceKey = "";
+    state.updatedAt = now;
+    await this.persistAndBroadcast();
+    return true;
+  }
+
+  async recordTabSwitch(input: { tabId: number; url: string; title?: string }): Promise<boolean> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") return false;
+    const sanitizedUrl = sanitizeSkillRecordingUrl(input.url);
+    if (!sanitizedUrl) return false;
+    if (state.tabId === input.tabId) return false;
+    if (!state.trackedTabIds.includes(input.tabId) && state.trackedTabIds.length < 32) {
+      state.trackedTabIds.push(input.tabId);
+    }
+    const now = this.now();
+    const previous = state.steps.at(-1);
+    if (
+      previous?.action === "tab_switch" &&
+      previous.url === sanitizedUrl &&
+      now - previous.at < 2000
+    ) {
+      return false;
+    }
+    state.tabId = input.tabId;
+    state.pageUrl = sanitizedUrl;
+    const cleanTitle = String(input.title ?? "").trim().slice(0, 120);
+    if (state.steps.length < MAX_STEPS) {
+      state.steps.push({
+        id: this.makeId("step"),
+        action: "tab_switch",
+        url: sanitizedUrl,
+        ...(cleanTitle ? { tabTitle: cleanTitle } : {}),
+        instruction: cleanTitle ? `切换到标签页“${cleanTitle}”` : `切换到标签页 ${sanitizedUrl}`,
+        at: now,
+      });
+    }
+    this.lastCoalesceKey = "";
+    state.updatedAt = now;
+    await this.persistAndBroadcast();
+    return true;
+  }
+
+  async recordPageContext(input: {
+    tabId?: number | undefined;
+    context: Omit<SkillRecordingPageContext, "id" | "at"> & {
+      id?: string | undefined;
+      at?: number | undefined;
+    };
+  }): Promise<SkillRecordingRpcResult> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") {
+      return { ok: false, code: "not_recording", error: "当前未在录制中" };
+    }
+    if (
+      input.tabId !== undefined &&
+      state.trackedTabIds.length > 0 &&
+      !state.trackedTabIds.includes(input.tabId)
+    ) {
+      return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
+    }
+    const snapshots = state.contextSnapshots ?? (state.contextSnapshots = []);
+    const last = snapshots.at(-1);
+    if (
+      last &&
+      last.url === input.context.url &&
+      last.title === input.context.title &&
+      last.pageKind === input.context.pageKind
+    ) {
+      return { ok: true, state: structuredClone(state) };
+    }
+    if (snapshots.length >= 24) snapshots.shift();
+    snapshots.push({
+      ...input.context,
+      id: input.context.id ?? this.makeId("ctx"),
+      at: input.context.at ?? this.now(),
+    });
+    state.updatedAt = this.now();
+    await this.persistAndBroadcast();
+    return { ok: true, state: structuredClone(state) };
+  }
+
+  async appendKeyframe(input: {
+    tabId?: number | undefined;
+    reason: SkillRecordingKeyframe["reason"];
+    pageUrl: string;
+    dataUrl: string;
+    width?: number | undefined;
+    height?: number | undefined;
+  }): Promise<SkillRecordingRpcResult> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") {
+      return { ok: false, code: "not_recording", error: "当前未在录制中" };
+    }
+    if (
+      input.tabId !== undefined &&
+      state.trackedTabIds.length > 0 &&
+      !state.trackedTabIds.includes(input.tabId)
+    ) {
+      return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
+    }
+    const keyframes = state.keyframes ?? (state.keyframes = []);
+    if (keyframes.length >= MAX_KEYFRAMES) {
+      return { ok: true, state: structuredClone(state) };
+    }
+    const id = this.makeId("kf");
+    const latestStep = state.steps.at(-1);
+    let artifactPath: string | undefined;
+    let artifactFileRef: string | undefined;
+    if (this.artifactWriter?.saveKeyframe) {
+      try {
+        const saved = await this.artifactWriter.saveKeyframe(state, id, input.dataUrl);
+        if (saved) {
+          artifactPath = saved.path;
+          artifactFileRef = saved.fileRef;
+        }
+      } catch {
+        // Non-fatal: keep metadata even if workspace write fails.
+      }
+    }
+    const keyframe: SkillRecordingKeyframe = {
+      id,
+      ...(latestStep ? { stepId: latestStep.id } : {}),
+      url: sanitizeSkillRecordingUrl(input.pageUrl),
+      reason: input.reason,
+      ...(artifactPath ? { artifactPath } : {}),
+      ...(artifactFileRef ? { artifactFileRef } : {}),
+      ...(!artifactFileRef && input.dataUrl.length <= 380_000 ? { dataUrl: input.dataUrl } : {}),
+      ...(input.width ? { width: input.width } : {}),
+      ...(input.height ? { height: input.height } : {}),
+      at: this.now(),
+    };
+    keyframes.push(keyframe);
+    if (latestStep && !latestStep.keyframeId) {
+      latestStep.keyframeId = id;
+    }
+    state.updatedAt = this.now();
+    await this.persistAndBroadcast();
+    return { ok: true, state: structuredClone(state) };
+  }
+
   async stop(input?: {
     conversationId?: string;
     triggerSynthesis?: boolean;
+    mode?: SkillRecordingFinishMode;
+    refinement?: SkillRecordingIntentRefinement;
   }): Promise<SkillRecordingRpcResult> {
     const state = await this.ensureLoaded();
     if (!state) {
@@ -572,10 +729,13 @@ export class SkillRecordingBackgroundService {
     if (input?.conversationId && state.conversationId !== input.conversationId) {
       return { ok: false, code: "recording_session_mismatch", error: "录制属于另一个会话" };
     }
+    const mode: SkillRecordingFinishMode = input?.mode ?? "skill";
     const finished = structuredClone(state);
     finished.status = "stopped";
     finished.stoppedAt = this.now();
     finished.updatedAt = finished.stoppedAt;
+
+    const episode = compactRecordingEpisode(finished);
 
     if (this.artifactWriter) {
       try {
@@ -584,23 +744,37 @@ export class SkillRecordingBackgroundService {
       } catch {
         // Non-fatal: still return the recorded steps so synthesis can proceed.
       }
+      if (this.artifactWriter.saveEpisode) {
+        try {
+          const episodeArtifact = await this.artifactWriter.saveEpisode(finished, episode);
+          if (episodeArtifact) finished.episodeArtifact = episodeArtifact;
+        } catch {
+          // Non-fatal.
+        }
+      }
     }
 
-    const synthesisPrompt = buildSkillSynthesisPrompt(finished);
+    const synthesisPrompt = buildSkillSynthesisPromptV2(finished, {
+      mode,
+      ...(input?.refinement ? { refinement: input.refinement } : {}),
+      episode,
+    });
     // Clear active session so the floating bar hides immediately and a new recording can start cleanly.
     this.current = null;
     this.lastCoalesceKey = "";
     await this.persistAndBroadcast();
 
     if (input?.triggerSynthesis) {
-      this.onFinished?.(finished, synthesisPrompt);
+      this.onFinished?.(finished, synthesisPrompt, mode);
     }
 
     return {
       ok: true,
       state: finished,
       ...(finished.artifact ? { artifact: finished.artifact } : {}),
+      ...(finished.episodeArtifact ? { episodeArtifact: finished.episodeArtifact } : {}),
       synthesisPrompt,
+      mode,
     };
   }
 }
