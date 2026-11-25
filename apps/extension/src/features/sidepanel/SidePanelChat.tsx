@@ -1865,15 +1865,16 @@ export function SidePanelChat({
   const handleStartTeaching = useCallback(
     (goal?: string) => {
       if (skillRecording.session) {
+        if (skillRecording.session.status === "paused") {
+          void skillRecording.resume();
+        } else {
+          void skillRecording.pause();
+        }
         return;
       }
-      void skillRecording.start(goal).then((ok) => {
-        if (ok) {
-          toastPush.current?.({ kind: "success", title: t("teach.startedNotice") });
-        }
-      });
+      void skillRecording.start(goal);
     },
-    [skillRecording, t],
+    [skillRecording],
   );
 
   const handleTestRunSkill = useCallback(

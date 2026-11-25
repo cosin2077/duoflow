@@ -63,10 +63,11 @@ function barStyleText(): string {
 .label{flex:1 1 auto!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;font-weight:500!important;color:#f1f5f9!important}
 .actions{display:inline-flex!important;align-items:center!important;gap:6px!important;flex:0 0 auto!important;cursor:default!important}
 button{display:inline-flex!important;align-items:center!important;justify-content:center!important;height:26px!important;padding:0 10px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#f8fafc!important;font:500 11.5px/1 sans-serif!important;cursor:pointer!important;transition:background 120ms ease,border-color 120ms ease!important}
-button:hover{background:rgba(255,255,255,.16)!important}
+button:hover:not(:disabled){background:rgba(255,255,255,.16)!important}
+button:disabled{opacity:.45!important;cursor:not-allowed!important}
 button:focus-visible{outline:2px solid #93c5fd!important;outline-offset:2px!important}
 .finish{border-color:rgba(129,140,248,.55)!important;background:linear-gradient(135deg,#6366f1,#4f46e5)!important;color:#fff!important}
-.finish:hover{background:linear-gradient(135deg,#818cf8,#6366f1)!important}
+.finish:hover:not(:disabled){background:linear-gradient(135deg,#818cf8,#6366f1)!important}
 .cancel{width:26px!important;padding:0!important;border-color:transparent!important;background:transparent!important;color:#94a3b8!important;font-size:15px!important}
 .cancel:hover{background:rgba(255,255,255,.12)!important;color:#fff!important}
 @keyframes wa-rec-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.88)}}
@@ -184,7 +185,7 @@ export function createSkillRecordingBar<
 
   finishButton.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (!current) return;
+    if (!current || current.steps.length === 0) return;
     options.onFinish(current as T);
   });
 
@@ -218,6 +219,7 @@ export function createSkillRecordingBar<
     root.hidden = false;
     bar.dataset.status = current.status;
     const stepCount = current.steps.length;
+    finishButton.disabled = stepCount === 0;
     if (lastStepCount >= 0 && stepCount > lastStepCount) {
       bar.classList.add("pulse");
       if (pulseTimer) clearTimeout(pulseTimer);

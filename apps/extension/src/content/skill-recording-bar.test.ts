@@ -53,13 +53,20 @@ describe("createSkillRecordingBar", () => {
       shadow?.querySelector<HTMLButtonElement>(".toggle")?.click();
       expect(onPause).toHaveBeenCalledOnce();
 
+      bar.update(makeState({ steps: [] }));
+      const finishBtn = shadow?.querySelector<HTMLButtonElement>(".finish");
+      expect(finishBtn?.disabled).toBe(true);
+      finishBtn?.click();
+      expect(onFinish).not.toHaveBeenCalled();
+
       const paused = makeState({ status: "paused" });
       bar.update(paused);
+      expect(finishBtn?.disabled).toBe(false);
       expect(shadow?.querySelector(".label")?.textContent).toContain("录制已暂停");
       shadow?.querySelector<HTMLButtonElement>(".toggle")?.click();
       expect(onResume).toHaveBeenCalledOnce();
 
-      shadow?.querySelector<HTMLButtonElement>(".finish")?.click();
+      finishBtn?.click();
       expect(onFinish).toHaveBeenCalledWith(paused);
 
       shadow?.querySelector<HTMLButtonElement>(".cancel")?.click();
