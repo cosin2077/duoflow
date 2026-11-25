@@ -594,7 +594,8 @@ async function collectRoundWithRetry(
     };
     const abortAttempt = () => {
       clearTimer();
-      const reason = signal.reason ?? new ProviderStreamError("ABORTED", "The model request was aborted");
+      const reason =
+        signal.reason ?? new ProviderStreamError("ABORTED", "The model request was aborted");
       attemptController.abort(reason);
       rejectRace?.(reason);
     };
@@ -722,6 +723,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let outputRecovery: ModelMessage | undefined;
   let repeatedFailureKey = "";
   let repeatedFailureCount = 0;
+  const META_ONLY_TOOLS = new Set(["update_agent_status", "search_tools"]);
+  let consecutiveMetaOnlyTurns = 0;
+  let toolErrorStreakKey = "";
+  let toolErrorStreakCount = 0;
   const verifyAuthority = async () => {
     if (options.verifyAuthority && !(await options.verifyAuthority())) {
       throw new Error("Agent run authority is no longer valid");
@@ -731,6 +736,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   for (let turns = 1; turns <= maxTurns; turns += 1) {
     providerContextRecoveryAttempted = false;
     let countedFailureKeyThisTurn = "";
+    let countedErrorStreakKeyThisTurn = "";
     signal.throwIfAborted();
     await verifyAuthority();
     if (options.steering?.hasPending()) {
@@ -1301,6 +1307,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     let callIndex = 0;
     let awaitingUser = false;
     let noProgressWarning = false;
+    let stagnationWarning: string | undefined;
     while (callIndex < plannedCalls.length) {
       const firstCall = plannedCalls[callIndex];
       if (!firstCall) break;
@@ -1431,10 +1438,27 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               noProgressStop = true;
             }
           }
+          const streakKey = `${call.name}:${result.error?.code ?? "error"}`;
+          if (streakKey !== countedErrorStreakKeyThisTurn) {
+            toolErrorStreakCount = streakKey === toolErrorStreakKey ? toolErrorStreakCount + 1 : 1;
+            toolErrorStreakKey = streakKey;
+            countedErrorStreakKeyThisTurn = streakKey;
+            if (toolErrorStreakCount === 3) {
+              stagnationWarning =
+                "同一工具已连续 3 轮出现同类错误。请先核对参数或目标状态，下一步必须切换方案，不要继续重复同类失败调用。";
+            } else if (toolErrorStreakCount >= 5) {
+              noProgressStop = true;
+            }
+          }
         } else if (result.ok) {
           repeatedFailureKey = "";
           repeatedFailureCount = 0;
           countedFailureKeyThisTurn = "";
+          if (!META_ONLY_TOOLS.has(call.name)) {
+            toolErrorStreakKey = "";
+            toolErrorStreakCount = 0;
+            countedErrorStreakKeyThisTurn = "";
+          }
         }
       }
       if (noProgressStop) {
@@ -1452,6 +1476,29 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
       callIndex += batch.length;
     }
+    if (!awaitingUser && plannedCalls.length > 0) {
+      if (plannedCalls.every((call) => META_ONLY_TOOLS.has(call.name))) {
+        consecutiveMetaOnlyTurns += 1;
+        if (consecutiveMetaOnlyTurns === 3) {
+          stagnationWarning =
+            "已连续 3 轮只调用状态更新或工具检索，没有产生实际任务推进。下一步请直接执行业务工具或向用户给出阶段性结果。";
+        } else if (consecutiveMetaOnlyTurns >= 5) {
+          await options.checkpoint({
+            type: "notice",
+            message: incompleteNotice(conversationId, "no_progress"),
+          });
+          return {
+            status: "incomplete-response",
+            messages: transcript,
+            turns,
+            toolCalls,
+            incompleteReason: "no_progress",
+          };
+        }
+      } else {
+        consecutiveMetaOnlyTurns = 0;
+      }
+    }
     let deferredNoProgressNudge: CanonicalMessage | undefined;
     if (noProgressWarning && repeatedFailureCount >= 3) {
       const warningText = "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。";
@@ -1464,6 +1511,18 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         conversationId,
         "user",
         `<wa_control source="no-progress-warning">${warningText}</wa_control>`,
+      );
+      await options.checkpoint({ type: "notice", message: notice });
+    } else if (stagnationWarning) {
+      const notice = CanonicalMessageSchema.parse({
+        ...createMessage(conversationId, "system", stagnationWarning),
+        kind: "notice",
+        noticeLevel: "warn",
+      });
+      deferredNoProgressNudge = createMessage(
+        conversationId,
+        "user",
+        `<wa_control source="stagnation-guard">${stagnationWarning}</wa_control>`,
       );
       await options.checkpoint({ type: "notice", message: notice });
     }

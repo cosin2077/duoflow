@@ -12,11 +12,11 @@ import type { ArtifactService } from "./service";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_OBSERVATION_CHARS = 200_000;
-const TOOL_RESULT_EXTERNALIZE_BYTES = 16 * 1024;
-const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_800;
-// 预览预算尽量覆盖中等长度落盘结果，减少不必要的 file_system read 往返。
-const TOOL_RESULT_PREVIEW_BYTES = 10 * 1024;
-const TOOL_RESULT_PREVIEW_TOKENS = 2_400;
+const TOOL_RESULT_EXTERNALIZE_BYTES = 12 * 1024;
+const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_200;
+// 预览预算控制在适度范围内，兼顾中等落盘结果直接可用与长任务上下文瘦身。
+const TOOL_RESULT_PREVIEW_BYTES = 8 * 1024;
+const TOOL_RESULT_PREVIEW_TOKENS = 1_800;
 const RESULT_SEMANTIC_KEYS = [
   "ok",
   "error",

@@ -1018,4 +1018,41 @@ describe("bounded ordinary tool results", () => {
     });
     expect(result.observation).not.toContain("data:image/");
   });
+
+  it("externalizes medium-large (>12 KiB) non-file tool outputs at entry time with bounded preview", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const observation = JSON.stringify({
+      ok: true,
+      items: Array.from({ length: 120 }, (_, index) => ({
+        id: index,
+        text: `entry-${index}-${"a".repeat(90)}`,
+      })),
+    });
+    expect(new TextEncoder().encode(observation).byteLength).toBeGreaterThan(12 * 1024);
+    expect(new TextEncoder().encode(observation).byteLength).toBeLessThan(16 * 1024);
+
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId: "conversation-12k-threshold",
+        parentRunId: "run-12k-threshold",
+        toolCallId: "provider-call-12k",
+        toolName: "web_extract",
+      },
+    );
+    const receipt = JSON.parse(result.observation) as {
+      resultType: string;
+      saved: boolean;
+      path: string;
+      preview: string;
+    };
+    expect(receipt).toMatchObject({
+      resultType: "file",
+      saved: true,
+      path: "artifacts/tool-results/provider-call-12k.json",
+    });
+    expect(new TextEncoder().encode(receipt.preview).byteLength).toBeLessThanOrEqual(8 * 1024);
+  });
 });

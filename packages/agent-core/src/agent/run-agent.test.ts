@@ -174,7 +174,7 @@ describe("runAgent", () => {
         { type: "finish", reason: "stop" },
       ],
     ]);
-    const dispatch = vi.fn(async () => ({ ok: true }));
+    const dispatch = vi.fn(async (_call: unknown) => ({ ok: true }));
     await runAgent({
       runId: createId("run"),
       messages: [userMessage()],
@@ -497,6 +497,94 @@ describe("runAgent", () => {
     ]);
   });
 
+  it("nudges at 3 and stops at 5 consecutive meta-only turns without mutating history", async () => {
+    const metaTool = {
+      ...snapshotTool,
+      name: "update_agent_status",
+      description: "Update status",
+    };
+    const rounds: ModelEvent[][] = Array.from({ length: 5 }, (_, index): ModelEvent[] => [
+      { type: "tool-call", id: `meta-${index}`, name: "update_agent_status", arguments: {} },
+      { type: "finish", reason: "tool_calls" },
+    ]);
+    const provider = new FixtureProvider(rounds);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [metaTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"ok":true}' };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "no_progress",
+      turns: 5,
+      toolCalls: 5,
+    });
+    expect(
+      result.messages.some(
+        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+      ),
+    ).toBe(true);
+  });
+
+  it("nudges at 3 and stops at 5 same-tool same-error-code failures even with varying args and interleaved meta calls", async () => {
+    const metaTool = {
+      ...snapshotTool,
+      name: "update_agent_status",
+      description: "Update status",
+    };
+    const rounds: ModelEvent[][] = Array.from({ length: 5 }, (_, index): ModelEvent[] => [
+      {
+        type: "tool-call",
+        id: `fail-${index}`,
+        name: "page_snapshot",
+        arguments: { attempt: index },
+      },
+      {
+        type: "tool-call",
+        id: `status-${index}`,
+        name: "update_agent_status",
+        arguments: {},
+      },
+      { type: "finish", reason: "tool_calls" },
+    ]);
+    const provider = new FixtureProvider(rounds);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool, metaTool],
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          if (call.name === "update_agent_status") {
+            return { ok: true, observation: '{"ok":true}' };
+          }
+          return {
+            ok: false,
+            error: domainError("INVALID_MESSAGE", `bad arg ${String(call.arguments.attempt)}`),
+          };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "no_progress",
+      turns: 5,
+    });
+    expect(
+      result.messages.some(
+        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+      ),
+    ).toBe(true);
+  });
+
   it("counts identical failing calls at most once per turn so the model can recover", async () => {
     const provider = new FixtureProvider([
       [
@@ -637,7 +725,7 @@ describe("runAgent", () => {
       );
       const onContextOverflow = vi.fn(async () => 2);
       const recoverModelInput = vi.fn(async () => [userMessage()]);
-      const dispatch = vi.fn(async () => ({ ok: true }));
+      const dispatch = vi.fn(async (_call: unknown) => ({ ok: true }));
       await expect(
         runAgent({
           runId: createId("run"),
@@ -933,7 +1021,7 @@ describe("runAgent", () => {
   ])("preserves partial output and never dispatches tools for %s", async (reason, code) => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
-    const dispatch = vi.fn(async () => ({ ok: true }));
+    const dispatch = vi.fn(async (_call: unknown) => ({ ok: true }));
     const result = await runAgent({
       maxOutputLimitRecoveries: 0,
       runId: createId("run"),
@@ -2866,7 +2954,7 @@ describe("runAgent", () => {
   });
 
   it("preserves partial text and never dispatches or retries a tool batch ended by a native failure", async () => {
-    const dispatch = vi.fn(async () => ({ ok: true }));
+    const dispatch = vi.fn(async (_call: unknown) => ({ ok: true }));
     const fetch = vi.fn(
       async () =>
         new Response(
