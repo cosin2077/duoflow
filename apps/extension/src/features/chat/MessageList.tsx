@@ -1260,7 +1260,11 @@ export const MessageList = memo(function MessageList({
                               <CollapsibleAssistantContent
                                 message={message}
                                 streaming={messageStreaming}
-                                onToggle={onToggleMessageCollapsed}
+                                onToggle={
+                                  message.role === "assistant"
+                                    ? onToggleMessageCollapsed
+                                    : undefined
+                                }
                               />
                             )
                           ) : null}

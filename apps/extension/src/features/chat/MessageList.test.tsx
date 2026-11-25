@@ -68,6 +68,24 @@ describe("message list actions", () => {
       else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
     }
   });
+
+  it("expands and collapses long user messages locally without persisting collapsed state to the backend", async () => {
+    const range = document.createRange();
+    Object.defineProperty(range, "getBoundingClientRect", {
+      value: () => ({ height: 520 }),
+    });
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    const onToggleMessageCollapsed = vi.fn(async () => true);
+    try {
+      renderList([message("user", "很长的用户指令内容")], { onToggleMessageCollapsed });
+      const toggle = screen.getByRole("button", { name: "展开全文" });
+      await userEvent.click(toggle);
+      expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+      expect(onToggleMessageCollapsed).not.toHaveBeenCalled();
+    } finally {
+      createRange.mockRestore();
+    }
+  });
   it("skips the long-message measurement entirely while streaming", async () => {
     const range = document.createRange();
     const getBoundingClientRect = vi.fn(() => ({ height: 520 }));
