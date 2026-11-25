@@ -1216,6 +1216,52 @@ export function registerPageTools(
     )
     .register(
       defineTool(
+        "drag_path",
+        "沿多点路径执行连续鼠标/指针拖拽（适用于画布绘制、白板连线、滑块与自由拖拽）。支持 viewport 像素坐标或 normalized(0..1) 视口比例坐标。",
+        objectParameters(
+          {
+            points: {
+              type: "array",
+              minItems: 2,
+              maxItems: 24,
+              items: {
+                type: "object",
+                properties: {
+                  x: { type: "number" },
+                  y: { type: "number" },
+                },
+                required: ["x", "y"],
+              },
+            },
+            space: { type: "string", enum: ["viewport", "normalized"], default: "viewport" },
+            steps_per_segment: { type: "integer", minimum: 1, maximum: 20, default: 4 },
+          },
+          ["points"],
+        ),
+        contentWrite,
+      ),
+      async (call, context) => {
+        const input = z
+          .object({
+            points: z
+              .array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict())
+              .min(2)
+              .max(24),
+            space: z.enum(["viewport", "normalized"]).default("viewport"),
+            steps_per_segment: z.number().int().min(1).max(20).default(4),
+          })
+          .strict()
+          .parse(call.arguments);
+        return execute(context, {
+          type: "dragPath",
+          points: input.points,
+          space: input.space,
+          stepsPerSegment: input.steps_per_segment,
+        });
+      },
+    )
+    .register(
+      defineTool(
         "upload_files",
         "最多 10 项、单文件 30 MiB、总量 64 MiB。将当前会话附件原件或文本文件填入页面文件控件；结果只确认控件已填入，不代表网站上传成功；状态不明确时不要自动重试。",
         objectParameters(

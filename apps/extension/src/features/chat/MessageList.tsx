@@ -75,6 +75,13 @@ function scrollMessageListToBottom(boundary: HTMLElement, smooth: boolean): void
 import { toolOutputSourceLabel } from "./tool-presentation";
 
 function formatSkillRecordingUserSummary(content: string): string | null {
+  const continueMatch = content
+    .trim()
+    .match(/^我已完成网页演示教学并希望你照此继续完成剩余项（目标：(.+?)，共\s*(\d+)\s*步）。/u);
+  if (continueMatch) {
+    const [, goal, count] = continueMatch;
+    return `演示完毕，继续执行剩余项：${goal}（共 ${count} 步）`;
+  }
   const match = content.trim().match(/^我已完成网页演示教学（目标：(.+?)，共\s*(\d+)\s*步）。/u);
   if (!match) return null;
   const [, goal, count] = match;
@@ -518,6 +525,7 @@ export interface MessageListProps {
   activity?: ConversationActivityState | undefined;
   onTestRunSkill?: ((skill: SkillDraftCardData) => void) | undefined;
   onPublishSkill?: ((skill: SkillDraftCardData) => Promise<boolean>) | undefined;
+  onRepairSkill?: ((skill: SkillDraftCardData) => void) | undefined;
 }
 
 export const MessageList = memo(function MessageList({
@@ -551,6 +559,7 @@ export const MessageList = memo(function MessageList({
   activity,
   onTestRunSkill,
   onPublishSkill,
+  onRepairSkill,
   compactionFeedback,
   onRetryCompact,
 }: MessageListProps) {
@@ -1229,6 +1238,7 @@ export const MessageList = memo(function MessageList({
                                     skill={draft}
                                     onTestRun={onTestRunSkill}
                                     onPublish={onPublishSkill}
+                                    onRepair={onRepairSkill}
                                   />
                                 );
                               })

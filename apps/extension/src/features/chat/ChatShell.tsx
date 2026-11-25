@@ -186,6 +186,9 @@ export interface ChatShellProps {
   onPublishSkill?:
     | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => Promise<boolean>)
     | undefined;
+  onRepairSkill?:
+    | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
+    | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -553,6 +556,7 @@ export function ChatShell({
   teachingActive,
   onTestRunSkill,
   onPublishSkill,
+  onRepairSkill,
   onNotification,
   conversationId,
   draftController,
@@ -1333,6 +1337,7 @@ export function ChatShell({
         runStartedAt={runStartedAt}
         onTestRunSkill={onTestRunSkill}
         onPublishSkill={onPublishSkill}
+        onRepairSkill={onRepairSkill}
         footer={
           sidepanel && pendingApproval && onResolveApproval ? (
             <ApprovalPrompt

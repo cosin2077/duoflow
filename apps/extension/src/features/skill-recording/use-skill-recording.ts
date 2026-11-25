@@ -3,6 +3,8 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
   SKILL_RECORDING_BROADCAST_TYPE,
   SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+  type SkillRecordingFinishMode,
+  type SkillRecordingIntentRefinement,
   type SkillRecordingRpcResult,
   type SkillRecordingSession,
 } from "./types";
@@ -13,7 +15,11 @@ export interface UseSkillRecordingOptions {
   conversationId: string;
   targetTabId?: number | undefined;
   targetPageUrl?: string | undefined;
-  onSynthesisReady?: (synthesisPrompt: string, session: SkillRecordingSession) => void;
+  onSynthesisReady?: (
+    synthesisPrompt: string,
+    session: SkillRecordingSession,
+    mode?: SkillRecordingFinishMode,
+  ) => void;
   onError?: (error: string) => void;
 }
 
@@ -53,6 +59,7 @@ export function useSkillRecording({
         state?: SkillRecordingSession | null;
         conversationId?: string;
         synthesisPrompt?: string;
+        mode?: SkillRecordingFinishMode;
       };
       if (typed.type === SKILL_RECORDING_BROADCAST_TYPE) {
         const next = typed.state ?? null;
@@ -72,7 +79,7 @@ export function useSkillRecording({
         typed.synthesisPrompt
       ) {
         setSession(null);
-        onSynthesisReady?.(typed.synthesisPrompt, typed.state);
+        onSynthesisReady?.(typed.synthesisPrompt, typed.state, typed.mode);
       }
     };
     chrome.runtime.onMessage.addListener(listener);
@@ -142,24 +149,33 @@ export function useSkillRecording({
     }
   }, [conversationId]);
 
-  const finish = useCallback(async () => {
-    setBusy(true);
-    try {
-      const result = (await rpc.call("skill-recording.manage", {
-        action: "stop",
-        conversationId,
-        triggerSynthesis: false,
-      })) as SkillRecordingRpcResult;
-      setSession(null);
-      if (result.ok && result.state && result.synthesisPrompt) {
-        onSynthesisReady?.(result.synthesisPrompt, result.state);
-      } else if (!result.ok && result.error) {
-        onError?.(result.error);
+  const finish = useCallback(
+    async (options?: {
+      mode?: SkillRecordingFinishMode | undefined;
+      refinement?: SkillRecordingIntentRefinement | undefined;
+    }) => {
+      setBusy(true);
+      try {
+        const mode: SkillRecordingFinishMode = options?.mode ?? "skill";
+        const result = (await rpc.call("skill-recording.manage", {
+          action: "stop",
+          conversationId,
+          triggerSynthesis: false,
+          mode,
+          ...(options?.refinement ? { refinement: options.refinement } : {}),
+        })) as SkillRecordingRpcResult;
+        setSession(null);
+        if (result.ok && result.state && result.synthesisPrompt) {
+          onSynthesisReady?.(result.synthesisPrompt, result.state, result.mode ?? mode);
+        } else if (!result.ok && result.error) {
+          onError?.(result.error);
+        }
+      } finally {
+        setBusy(false);
       }
-    } finally {
-      setBusy(false);
-    }
-  }, [conversationId, onSynthesisReady, onError]);
+    },
+    [conversationId, onSynthesisReady, onError],
+  );
 
   const updateGoal = useCallback(
     async (goal: string) => {

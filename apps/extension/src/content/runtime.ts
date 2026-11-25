@@ -857,6 +857,25 @@ export function installContentExecutor(): InstalledContentExecutor {
         })
         .catch(() => undefined);
     },
+    onPageContext: (context) => {
+      if (!topDocument) return;
+      void background
+        .call("skill-recording.manage", {
+          action: "record_page_context",
+          context,
+        })
+        .catch(() => undefined);
+    },
+    onRequestKeyframe: (reason, pageUrl) => {
+      if (!topDocument) return;
+      void background
+        .call("skill-recording.manage", {
+          action: "capture_keyframe",
+          reason,
+          pageUrl,
+        })
+        .catch(() => undefined);
+    },
   });
 
   const applySkillRecordingSession = (state: SkillRecordingSession | null | undefined) => {

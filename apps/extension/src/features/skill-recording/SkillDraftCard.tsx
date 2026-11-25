@@ -1,4 +1,4 @@
-import { CheckCircle2, Play, Sparkles } from "lucide-react";
+import { CheckCircle2, Play, Sparkles, Wrench } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import "./skill-recording-ui.css";
@@ -17,6 +17,7 @@ export interface SkillDraftCardProps {
   skill: SkillDraftCardData;
   onTestRun(skill: SkillDraftCardData): void;
   onPublish(skill: SkillDraftCardData): Promise<boolean>;
+  onRepair?: ((skill: SkillDraftCardData) => void) | undefined;
 }
 
 /**
@@ -113,7 +114,7 @@ export function extractSkillDraftFromToolResult(
   }
 }
 
-export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardProps) {
+export function SkillDraftCard({ skill, onTestRun, onPublish, onRepair }: SkillDraftCardProps) {
   const { t } = useI18n();
   const [status, setStatus] = useState<"draft" | "published">(skill.status);
   const [publishing, setPublishing] = useState(false);
@@ -160,6 +161,12 @@ export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardPr
           <Play size={12} aria-hidden="true" />
           <span>{t("teach.testRun")}</span>
         </button>
+        {onRepair ? (
+          <button type="button" className="wa-teach-btn" onClick={() => onRepair(skill)}>
+            <Wrench size={12} aria-hidden="true" />
+            <span>{t("teach.repairSkill")}</span>
+          </button>
+        ) : null}
         {status === "published" ? (
           <span className="wa-skill-draft-done">
             <CheckCircle2 size={13} aria-hidden="true" />

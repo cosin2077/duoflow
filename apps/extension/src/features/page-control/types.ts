@@ -134,6 +134,20 @@ export const DragCommandSchema = z
     ({ targetIndex, deltaX, deltaY }) => targetIndex !== undefined || deltaX !== 0 || deltaY !== 0,
     "A drag target or non-zero offset is required",
   );
+export const DragPathPointSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+  })
+  .strict();
+export const DragPathCommandSchema = z
+  .object({
+    type: z.literal("dragPath"),
+    points: z.array(DragPathPointSchema).min(2).max(24),
+    space: z.enum(["viewport", "normalized"]).default("viewport"),
+    stepsPerSegment: z.number().int().min(1).max(20).default(4),
+  })
+  .strict();
 export const UploadTargetSchema = z
   .object({
     label: z.string().trim().min(1).max(240).optional(),
@@ -730,6 +744,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   HoverCommandSchema,
   CheckCommandSchema,
   DragCommandSchema,
+  DragPathCommandSchema,
   PrepareUploadTargetCommandSchema,
   ReleaseUploadTargetCommandSchema,
   UploadFilesCommandSchema,
@@ -775,6 +790,7 @@ export type ResolveClickAtCommand = z.infer<typeof ResolveClickAtCommandSchema>;
 export type ClickAtTargetResolution = z.infer<typeof ClickAtTargetResolutionSchema>;
 export type InputCommand = Omit<z.infer<typeof InputCommandSchema>, "type">;
 export type DragCommand = Omit<z.infer<typeof DragCommandSchema>, "type">;
+export type DragPathCommand = Omit<z.infer<typeof DragPathCommandSchema>, "type">;
 export type PageCommand = z.infer<typeof PageCommandSchema>;
 
 export interface SnapshotNode {
