@@ -18,7 +18,7 @@ import type { RemoteTaskRepository } from "./task-repository.js";
 const TERMINAL = new Set<RemoteTaskStatus>(["completed", "failed", "cancelled"]);
 const ACTIONS = new Set<RemoteAction>(["agent.run", "agent.steer", "tab.open_run"]);
 const MODES = new Set<ConversationMode>(["last", "new", "id"]);
-const TASK_TEXT_MAX = 32 * 1024;
+const TASK_TEXT_MAX = 32_000;
 const TASK_RESULT_MAX = 64 * 1024;
 const MAX_TTL = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_TTL = 60 * 60 * 1000;
@@ -458,6 +458,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       if (!next) continue;
       await persist(next);
       tasks.set(next.taskId, next);
+      emit({ type: "task.updated", task: exposeTask(next) });
       changed += 1;
     }
     changed += await enforceTerminalCap(timestamp);
@@ -1082,8 +1083,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async upsertEndpoint(rawEndpoint) {
       await initialize();
       const endpoint = normalizeEndpoint(rawEndpoint, now());
-      registry.upsert(endpoint);
       await serialize(async () => {
+        registry.upsert(endpoint);
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
@@ -1105,8 +1106,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       const normalized = rawEndpoints
         .map((raw) => normalizeEndpoint(raw, timestamp))
         .filter((ep) => ep.clientId === clientId);
-      registry.replaceClient(clientId, normalized);
       await serialize(async () => {
+        registry.replaceClient(clientId, normalized);
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",

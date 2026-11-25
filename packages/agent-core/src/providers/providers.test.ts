@@ -1295,4 +1295,53 @@ describe("model provider adapters", () => {
     }
     expect(capturedBody?.messages?.[0]).not.toHaveProperty("tool_calls");
   });
+
+  it("allocates separate slots for distinct OpenAI-compatible tool calls when index is omitted", async () => {
+    const response = new Response(
+      [
+        'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_1","function":{"name":"read_a","arguments":"{\\"x\\":1}"}}]}}]}',
+        'data: {"choices":[{"delta":{"tool_calls":[{"id":"call_2","function":{"name":"read_b","arguments":"{\\"y\\":2}"}}]}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+        "data: [DONE]",
+        "",
+      ].join("\n\n"),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () => response),
+    );
+    const events = await collect(provider);
+    const calls = events.filter((e) => e.type === "tool-call");
+    expect(calls).toEqual([
+      { type: "tool-call", id: "call_1", name: "read_a", arguments: { x: 1 } },
+      { type: "tool-call", id: "call_2", name: "read_b", arguments: { y: 2 } },
+    ]);
+  });
+
+  it("accounts for Anthropic cache_read_input_tokens and cache_creation_input_tokens in usage", async () => {
+    const response = new Response(
+      [
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":50,"cache_read_input_tokens":1200,"cache_creation_input_tokens":300}}}',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}',
+        'event: message_stop\ndata: {"type":"message_stop"}',
+        "",
+      ].join("\n\n"),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const provider = new AnthropicProvider(
+      profile("anthropic"),
+      vi.fn(async () => response),
+    );
+    const events = await collect(provider);
+    expect(events).toContainEqual({
+      type: "usage",
+      inputTokens: 1550,
+      outputTokens: 20,
+      totalTokens: 1570,
+      cacheReadTokens: 1200,
+      cacheWriteTokens: 300,
+    });
+  });
 });

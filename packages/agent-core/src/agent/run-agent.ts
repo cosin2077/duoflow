@@ -1286,6 +1286,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
 
     let callIndex = 0;
     let awaitingUser = false;
+    let noProgressWarning = false;
     while (callIndex < plannedCalls.length) {
       const firstCall = plannedCalls[callIndex];
       if (!firstCall) break;
@@ -1327,7 +1328,6 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         throw new Error("Tool dispatcher returned an invalid batch result count");
       }
 
-      let noProgressWarning = false;
       let noProgressStop = false;
       for (const [index, call] of batch.entries()) {
         const result = results[index];
@@ -1436,22 +1436,22 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           incompleteReason: "no_progress",
         };
       }
-      if (noProgressWarning && repeatedFailureCount >= 3) {
-        const warningText = "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。";
-        const notice = CanonicalMessageSchema.parse({
-          ...createMessage(conversationId, "system", warningText),
-          kind: "notice",
-          noticeLevel: "warn",
-        });
-        const nudge = createMessage(
-          conversationId,
-          "user",
-          `<wa_control source="no-progress-warning">${warningText}</wa_control>`,
-        );
-        transcript.push(nudge);
-        await options.checkpoint({ type: "notice", message: notice });
-      }
       callIndex += batch.length;
+    }
+    let deferredNoProgressNudge: CanonicalMessage | undefined;
+    if (noProgressWarning && repeatedFailureCount >= 3) {
+      const warningText = "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。";
+      const notice = CanonicalMessageSchema.parse({
+        ...createMessage(conversationId, "system", warningText),
+        kind: "notice",
+        noticeLevel: "warn",
+      });
+      deferredNoProgressNudge = createMessage(
+        conversationId,
+        "user",
+        `<wa_control source="no-progress-warning">${warningText}</wa_control>`,
+      );
+      await options.checkpoint({ type: "notice", message: notice });
     }
     if (awaitingUser && !options.steering?.hasPending())
       return {
@@ -1476,6 +1476,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         if (refreshed.allTools) executableTools = refreshed.allTools;
         else if (refreshed.tools) executableTools = refreshed.tools;
       }
+    }
+    if (deferredNoProgressNudge) {
+      transcript.push(deferredNoProgressNudge);
     }
   }
 

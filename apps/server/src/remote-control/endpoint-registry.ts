@@ -134,7 +134,15 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
     }
     for (const endpoint of nextEndpoints) {
       if (endpoint.clientId !== clientId) continue;
-      upsert(endpoint);
+      try {
+        upsert(endpoint);
+      } catch (error) {
+        if (error instanceof AppError && error.code === "REMOTE_ENDPOINT_BUSY") {
+          // Skip stale tab snapshots rather than aborting the whole client reconnect hello.
+          continue;
+        }
+        throw error;
+      }
     }
   };
   const touchClient = (clientId: string): void => {

@@ -1485,8 +1485,11 @@ export class AgentWorkflow {
     });
     const policyMode =
       snapshot.conversation.executionMode ??
-      (source === "server-remote" ? "autonomous" : policySettings.executionMode);
+      (source === "server-remote" && policySettings.executionMode !== "read_only"
+        ? "autonomous"
+        : policySettings.executionMode);
     const policyFullAccess =
+      source === "user" &&
       snapshot.conversation.executionMode === undefined &&
       policySettings.fullAccessEnabled &&
       policyMode !== "read_only";

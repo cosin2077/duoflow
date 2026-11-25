@@ -437,4 +437,48 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   await new Promise((resolve) => setTimeout(resolve, 100));
   const afterClients = await (await fetch(`${baseUrl}/remote-control/clients`, { headers })).json();
   assert.equal(afterClients.clients.length, 0);
+
+  // 验证 CSWSH 防护：未授权网页 Origin 发起 WS upgrade 返回 403
+  const badOriginTicketRes = await fetch(`${baseUrl}/remote-control/ws-ticket`, {
+    method: "POST",
+    headers,
+  });
+  const { ticket: badOriginTicket } = await badOriginTicketRes.json();
+  const badOriginStatus = await new Promise((resolve, reject) => {
+    const evilWs = new WebSocket(
+      `${wsBaseUrl}/remote-control/ws?ticket=${encodeURIComponent(badOriginTicket)}`,
+      { headers: { origin: "https://evil.example.com" } },
+    );
+    evilWs.once("unexpected-response", (_req, res) => {
+      resolve(res.statusCode);
+      evilWs.terminate();
+    });
+    evilWs.once("open", () => {
+      evilWs.close();
+      reject(new Error("Expected 403 for untrusted Origin"));
+    });
+    evilWs.once("error", () => undefined);
+  });
+  assert.equal(badOriginStatus, 403);
+
+  // 验证超大 WS 帧不会因未监听 socket error 导致 Server 进程崩溃
+  const oversizeTicketRes = await fetch(`${baseUrl}/remote-control/ws-ticket`, {
+    method: "POST",
+    headers,
+  });
+  const { ticket: oversizeTicket } = await oversizeTicketRes.json();
+  const oversizeWs = new WebSocket(
+    `${wsBaseUrl}/remote-control/ws?ticket=${encodeURIComponent(oversizeTicket)}`,
+  );
+  await new Promise((resolve, reject) => {
+    oversizeWs.once("open", resolve);
+    oversizeWs.once("error", reject);
+  });
+  const oversizeClosed = new Promise((resolve) => oversizeWs.once("close", resolve));
+  oversizeWs.on("error", () => undefined);
+  oversizeWs.send("x".repeat(300 * 1024));
+  await oversizeClosed;
+  // Server 仍然存活并可响应请求
+  const healthAfterOversize = await fetch(`${baseUrl}/health`, { headers });
+  assert.equal(healthAfterOversize.status, 200);
 });

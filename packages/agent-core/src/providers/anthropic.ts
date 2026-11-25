@@ -212,6 +212,8 @@ export class AnthropicProvider implements ModelProvider {
     const tools = new Map<number, ToolBlock>();
     let inputTokens = 0;
     let outputTokens = 0;
+    let cacheReadTokens = 0;
+    let cacheWriteTokens = 0;
     let finished = false;
     let responseStarted = false;
     for await (const event of parseEventStream(response, undefined, observeFrame)) {
@@ -252,7 +254,14 @@ export class AnthropicProvider implements ModelProvider {
         case "message_start": {
           const message = record.message as Record<string, unknown> | undefined;
           const usage = message?.usage as Record<string, unknown> | undefined;
-          inputTokens = typeof usage?.input_tokens === "number" ? usage.input_tokens : 0;
+          const uncached = typeof usage?.input_tokens === "number" ? usage.input_tokens : 0;
+          cacheReadTokens =
+            typeof usage?.cache_read_input_tokens === "number" ? usage.cache_read_input_tokens : 0;
+          cacheWriteTokens =
+            typeof usage?.cache_creation_input_tokens === "number"
+              ? usage.cache_creation_input_tokens
+              : 0;
+          inputTokens = uncached + cacheReadTokens + cacheWriteTokens;
           break;
         }
         case "content_block_start": {
@@ -300,7 +309,11 @@ export class AnthropicProvider implements ModelProvider {
           const tool = tools.get(index);
           if (tool !== undefined) {
             const argumentsValue = parseProviderJson(tool.input || "{}");
-            if (typeof argumentsValue !== "object" || argumentsValue === null) {
+            if (
+              typeof argumentsValue !== "object" ||
+              argumentsValue === null ||
+              Array.isArray(argumentsValue)
+            ) {
               throw new ProviderStreamError(
                 "PROVIDER_ERROR",
                 "The Anthropic tool input is invalid",
@@ -324,6 +337,8 @@ export class AnthropicProvider implements ModelProvider {
             inputTokens,
             outputTokens,
             totalTokens: inputTokens + outputTokens,
+            ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+            ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
           };
           const delta = record.delta as Record<string, unknown> | undefined;
           if (typeof delta?.stop_reason === "string" && delta.stop_reason) {
