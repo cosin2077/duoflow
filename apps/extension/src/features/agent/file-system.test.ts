@@ -1203,6 +1203,13 @@ describe("FileSystemService", () => {
     expect(JSON.parse(head.content.trim().split("\n")[0] ?? "{}").id).toBe(1);
     expect(head.complete).toBe(false);
 
+    const headByLimit = (await service.execute(
+      { action: "read", path: "big.jsonl", range: { startLine: 1, limit: 3 } },
+      context,
+    )) as { content: string; range: { startLine: number; endLine: number } };
+    expect(headByLimit.content.trim().split("\n")).toHaveLength(3);
+    expect(headByLimit.range).toMatchObject({ startLine: 1, endLine: 3 });
+
     const tail = (await service.execute(
       { action: "read", path: "big.jsonl", range: { tailLines: 3 } },
       context,

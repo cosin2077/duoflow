@@ -218,41 +218,142 @@ export const pageSourceToolNames = new Set([
 ]);
 
 export const CORE_DIRECT_TOOL_NAMES = new Set([
-  // Page reading & interaction
+  // Layer 1: Page reading, observation & structured interaction
   "page_snapshot",
   "get_page_text",
   "get_element_text",
+  "get_page_html",
   "click_element",
   "click_at",
   "input_text",
   "press_key",
   "select_option",
   "hover_element",
+  "check_element",
+  "drag_element",
+  "upload_files",
   "scroll",
   "wait",
   "wait_for",
   "navigate",
   "go_back",
-  // Web search & extraction
+  "console_logs",
+  "network_log",
+  // Layer 2: Web search, extraction & browser tab control
   "web_search",
   "web_search_batch",
   "web_extract",
   "fetch_url",
-  // Visual, files, user interaction, status & sub-agent
+  "open_tab",
+  "browser_tabs_list",
+  "browser_tab_create",
+  "browser_tab_update",
+  "browser_tab_close",
+  "browser_tab_group",
+  // Layer 3: Scripting, page-source overlays & skills
+  "run_js",
+  "manage_scripts",
+  "call_script",
+  "manage_skills",
+  "run_skill_guide",
+  "page_source_capture",
+  "page_source_search",
+  "page_source_read",
+  "page_source_overlay_apply",
+  "page_source_overlay_remove",
+  // Layer 4: Visual, files, downloads, clipboard, user interaction & sub-agent
   "take_screenshot",
   "file_system",
+  "create_file",
+  "download_file",
+  "copy_text",
+  "notify_user",
   "read_result",
   "ask_user",
   "update_agent_status",
   "spawn_sub_agent",
-  // Tool discovery, memory & reflection
+  // Layer 5: Memory, shared store, reflection & progressive tool discovery
+  "memorize",
+  "manage_memory",
+  "global_store",
+  "memo",
+  "record_reflection",
   "search_tools",
   "call_tool",
-  "memorize",
-  "record_reflection",
 ]);
 
 const DEFERRED_TOOL_FOLD_THRESHOLD = 32;
+
+const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => boolean }> = [
+  {
+    label: "页面编辑与 UI",
+    test: (name) =>
+      [
+        "add_element",
+        "remove_element",
+        "set_style",
+        "inject_css",
+        "render_ui",
+        "create_ui",
+      ].includes(name),
+  },
+  {
+    label: "录制、监控与自动化",
+    test: (name) =>
+      [
+        "manage_skill_recording",
+        "manage_page_automations",
+        "monitor",
+        "cross_page",
+        "get_mouse_activity",
+      ].includes(name),
+  },
+  {
+    label: "校验与多媒体",
+    test: (name) =>
+      ["verify_html", "verify_js", "verify_research", "analyze_image", "llm_process"].includes(
+        name,
+      ),
+  },
+  {
+    label: "会话、变量与扩展配置",
+    test: (name) =>
+      [
+        "manage_tools",
+        "manage_agent_library",
+        "manage_agent_config",
+        "manage_system_prompt",
+        "manage_cookies",
+        "manage_annotations",
+        "storage",
+        "var_save",
+        "var_load",
+        "var_clear",
+        "compact_history",
+        "export_conversation",
+        "conversation_search",
+        "conversation_get",
+      ].includes(name),
+  },
+];
+
+function formatDeferredCatalog(deferred: readonly ToolDefinition[]): string {
+  const buckets = new Map<string, string[]>();
+  const other: string[] = [];
+  for (const tool of deferred) {
+    const matched = DEFERRED_CATEGORY_RULES.find((rule) => rule.test(tool.name));
+    if (matched) {
+      const list = buckets.get(matched.label) ?? [];
+      list.push(tool.name);
+      buckets.set(matched.label, list);
+    } else {
+      other.push(tool.name);
+    }
+  }
+  const lines = [...buckets.entries()].map(([label, names]) => `- ${label}：${names.join(", ")}`);
+  if (other.length > 0) lines.push(`- 其他工具：${other.join(", ")}`);
+  return `按需发现工具（共 ${deferred.length} 个低频或扩展工具已折叠 Schema；需要时先调用 search_tools 获取完整定义，再用 call_tool 调用）：\n${lines.join("\n")}`;
+}
 
 export function partitionDirectAndDeferredTools(tools: readonly ToolDefinition[]): {
   direct: ToolDefinition[];
@@ -276,11 +377,10 @@ export function partitionDirectAndDeferredTools(tools: readonly ToolDefinition[]
   if (deferred.length === 0) {
     return { direct, deferred };
   }
-  const deferredNames = deferred.map((tool) => tool.name).join(", ");
   return {
     direct,
     deferred,
-    catalogPrompt: `按需发现工具（共 ${deferred.length} 个低频或扩展工具已折叠 Schema；需要时先调用 search_tools 获取完整定义，再用 call_tool 调用）：${deferredNames}`,
+    catalogPrompt: formatDeferredCatalog(deferred),
   };
 }
 

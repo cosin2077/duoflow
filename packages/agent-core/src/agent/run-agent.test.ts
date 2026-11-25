@@ -139,6 +139,60 @@ describe("runAgent", () => {
     expect(dispatch.mock.calls[0]?.[0]).toEqual(planned[0]);
   });
 
+  it("keeps proxy call_tool name in replayed assistant transcript when target is deferred", async () => {
+    const facade = ToolDefinitionSchema.parse({
+      name: "call_tool",
+      description: "Call a discovered tool",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "local",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "generated-data", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const target = ToolDefinitionSchema.parse({
+      ...facade,
+      name: "manage_scripts",
+      description: "Manage scripts",
+    });
+    const provider = new FixtureProvider([
+      [
+        {
+          type: "tool-call",
+          id: "call_proxy_1",
+          name: "call_tool",
+          arguments: { name: "manage_scripts", arguments: { action: "list" } },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const dispatch = vi.fn(async () => ({ ok: true }));
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [facade],
+      allTools: [facade, target],
+      provider,
+      resolveToolCall: async () => ({ name: "manage_scripts", arguments: { action: "list" } }),
+      dispatcher: { dispatch },
+      checkpoint: async () => {},
+    });
+    expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+      name: "manage_scripts",
+      arguments: { action: "list" },
+    });
+    const replayedAssistant = provider.requests[1]?.messages.find((m) => m.role === "assistant");
+    expect(replayedAssistant?.toolCalls?.[0]?.name).toBe("call_tool");
+  });
+
   it("uses the configured output limit in the primary request", async () => {
     const base = new FixtureProvider([
       [
