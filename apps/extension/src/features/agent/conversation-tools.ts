@@ -9,6 +9,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import { parseStoredCanonicalMessage } from "../../platform/storage/repositories";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
@@ -134,7 +135,7 @@ export function registerConversationTools(
           const storedMessages = await database.messages.bulkGet(conversation.messageIds);
           const matchedMessage = storedMessages
             .filter((message) => message !== undefined)
-            .map((message) => CanonicalMessageSchema.parse(message))
+            .map((message) => parseStoredCanonicalMessage(message))
             .find((message) => message.content.toLocaleLowerCase().includes(normalizedQuery));
           if (matchedMessage === undefined) continue;
           results.push({
@@ -181,7 +182,7 @@ export function registerConversationTools(
         let contentTruncated = false;
         const messages = storedMessages
           .filter((message) => message !== undefined)
-          .map((message) => CanonicalMessageSchema.parse(message))
+          .map((message) => parseStoredCanonicalMessage(message))
           .map((message) => {
             const content = message.content.slice(0, remainingChars);
             if (content.length < message.content.length) contentTruncated = true;

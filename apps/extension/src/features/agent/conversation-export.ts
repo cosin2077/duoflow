@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import type { DuoFlowDatabase, SubAgentRunRecord } from "../../platform/storage/database";
+import { parseStoredCanonicalMessage } from "../../platform/storage/repositories";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -400,7 +401,7 @@ export function registerConversationExportTool(
         const rows = await database.messages.bulkGet(parsed.messageIds);
         const currentMessages = rows
           .filter((row) => row !== undefined)
-          .map((row) => CanonicalMessageSchema.parse(row));
+          .map((row) => parseStoredCanonicalMessage(row));
         const runs = (await database.runs.toArray()).filter(
           (run) => run.conversationId === conversationId,
         );
