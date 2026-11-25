@@ -422,4 +422,92 @@ describe("settings guide collection", () => {
     );
     await expect(state.listSkillGuideSites()).resolves.toEqual(["x.com"]);
   });
+
+  it("publishes hyphenated site skills, runs them via run_skill_guide, and accepts scroll/drag steps", async () => {
+    const { state, context } = setup();
+    const siteUrl = "https://ai-pose-gallery.anhao.app/studio";
+
+    const created = (await state.manageSkillGuides(
+      {
+        action: "create",
+        scope: "site",
+        site: "ai-pose-gallery.anhao.app",
+        skill: {
+          name: "ai-pose-character-composite",
+          description: "三图库挑选参考图并合成角色图",
+          steps: [
+            {
+              action: "scroll",
+              instruction: "向下滚动浏览图库",
+              target: { region: "图库列表" },
+            },
+            {
+              action: "click",
+              instruction: "点击加入配方",
+              target: { role: "button", name: "加入配方", anchor: "SPR-0002 春季穿搭" },
+            },
+            {
+              action: "drag",
+              instruction: "拖拽调整图层顺序",
+              target: { role: "region", name: "合成台" },
+            },
+          ],
+          successCriteria: ["角色配方槽已满 3/3"],
+        },
+      },
+      { ...context, site: siteUrl },
+    )) as { ok: boolean; status: string; stepCount: number };
+
+    expect(created).toMatchObject({ ok: true, status: "draft", stepCount: 3 });
+
+    const published = await state.publishSkillGuide({
+      name: "ai-pose-character-composite",
+      scope: "site",
+      site: "ai-pose-gallery.anhao.app",
+    });
+    expect(published).toMatchObject({
+      published: true,
+      name: "ai-pose-character-composite",
+      scope: "site",
+      site: "ai-pose-gallery.anhao.app",
+    });
+
+    const fetched = (await state.manageSkillGuides(
+      {
+        action: "get",
+        scope: "site",
+        site: "ai-pose-gallery.anhao.app",
+        name: "ai-pose-character-composite",
+      },
+      { ...context, site: siteUrl },
+    )) as { status: string; skill: { steps: Array<{ action: string; target?: { anchor?: string } }> } };
+    expect(fetched.status).toBe("published");
+    expect(fetched.skill.steps.map((s) => s.action)).toEqual(["scroll", "click", "drag"]);
+    expect(fetched.skill.steps[1]?.target?.anchor).toBe("SPR-0002 春季穿搭");
+
+    const rendered = await state.useSkillGuide(
+      { name: "ai-pose-character-composite", scope: "site", parameters: {} },
+      siteUrl,
+    );
+    expect(rendered).toContain("ai-pose-character-composite");
+
+    await expect(
+      state.manageSkillGuides(
+        {
+          action: "create",
+          scope: "site",
+          site: "ai-pose-gallery.anhao.app",
+          skill: {
+            name: "bad-step-skill",
+            description: "无效动作测试",
+            steps: [{ action: "teleport", instruction: "无效动作" }],
+          },
+        },
+        { ...context, site: siteUrl },
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+      message: expect.stringContaining("不支持的技能步骤 action: teleport"),
+    });
+  });
 });

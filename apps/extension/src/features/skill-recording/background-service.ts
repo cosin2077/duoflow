@@ -135,7 +135,7 @@ export class SkillRecordingBackgroundService {
   private readonly artifactWriter: SkillRecordingArtifactWriter | undefined;
   private readonly onBroadcast: ((state: SkillRecordingSession | null) => void) | undefined;
   private readonly onFinished:
-    | ((session: SkillRecordingSession, synthesisPrompt: string) => void)
+    | ((session: SkillRecordingSession, synthesisPrompt: string, mode: "skill" | "continue") => void)
     | undefined;
   private readonly now: () => number;
   private readonly makeId: (prefix: string) => string;
