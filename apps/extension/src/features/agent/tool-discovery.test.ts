@@ -243,6 +243,40 @@ describe("ToolDiscoveryService query matching", () => {
     const result = await service.search({ query: "write report" }, context);
     expect(toolNames(result)).toEqual(["write_report"]);
   });
+
+  it("matches exact tool names embedded in multi-word English queries and flags repeat searches", async () => {
+    const { database, context } = fixture();
+    const callScript = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "call_script",
+      description: "主Agent按需调用已保存的callable函数。",
+    });
+    const service = new ToolDiscoveryService(database, async () => [
+      callScript,
+      unrelatedDefinition,
+      writeReport,
+    ]);
+    const first = await service.search(
+      { query: "call_script execute javascript in page async" },
+      context,
+    );
+    expect(first).toMatchObject({ matched: true });
+    expect(toolNames(first)).toEqual(["call_script"]);
+
+    const second = await service.search({ query: "call_script" }, context);
+    expect(second).toMatchObject({
+      matched: true,
+      alreadyDiscovered: true,
+      instruction: expect.stringContaining("无需重复 search_tools"),
+    });
+
+    const englishQuery = await service.search(
+      { query: "execute javascript evaluate on page DOM" },
+      context,
+    );
+    expect(englishQuery).toMatchObject({ matched: true });
+    expect(toolNames(englishQuery)).toContain("run_js");
+  });
   it("keeps two space-separated Chinese words conjunctive", async () => {
     const { database, context } = fixture();
     const translateOnly = ToolDefinitionSchema.parse({

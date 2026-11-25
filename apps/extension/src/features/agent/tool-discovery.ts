@@ -69,8 +69,79 @@ function buildQueryPlan(query: string): QueryPlan {
   };
 }
 
+const LATIN_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "to",
+  "of",
+  "in",
+  "on",
+  "for",
+  "with",
+  "by",
+  "and",
+  "or",
+  "is",
+  "at",
+  "from",
+  "as",
+  "into",
+  "via",
+  "using",
+  "use",
+  "run",
+  "get",
+  "set",
+]);
+
+const BILINGUAL_ALIASES: Record<string, readonly string[]> = {
+  javascript: ["js", "script", "脚本"],
+  js: ["javascript", "script", "脚本"],
+  eval: ["js", "script", "脚本"],
+  evaluate: ["js", "script", "脚本"],
+  execute: ["call_script", "run_js", "执行", "脚本"],
+  script: ["脚本", "js", "callable", "lifecycle"],
+  scripts: ["脚本", "js", "manage_scripts"],
+  dom: ["element", "html", "元素", "页面"],
+  extract: ["get", "read", "提取", "读取"],
+  cookie: ["cookies", "manage_cookies"],
+  cookies: ["cookie", "manage_cookies"],
+  tab: ["tabs", "open_tab", "标签页"],
+  tabs: ["tab", "open_tab", "标签页"],
+  css: ["style", "inject_css", "样式"],
+  style: ["css", "set_style", "样式"],
+  network: ["http", "network_log", "网络"],
+  console: ["log", "console_logs", "控制台"],
+  download: ["file", "download_file", "下载"],
+  skill: ["skills", "manage_skills", "run_skill_guide", "技能"],
+  skills: ["skill", "manage_skills", "run_skill_guide", "技能"],
+  memory: ["memorize", "manage_memory", "记忆"],
+  storage: ["store", "global_store", "存储"],
+  record: ["recording", "manage_skill_recording", "录制"],
+  notify: ["notification", "notify_user", "通知"],
+  clipboard: ["copy", "copy_text", "剪贴板"],
+};
+
 function searchableText(definition: ToolDefinition): string {
-  return `${definition.name} ${definition.description}`.toLocaleLowerCase();
+  const splitName = definition.name.replaceAll("_", " ");
+  return `${definition.name} ${splitName} ${definition.description}`.toLocaleLowerCase();
+}
+
+function expandedTerms(words: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const word of words) {
+    if (!word || LATIN_STOPWORDS.has(word)) continue;
+    out.add(word);
+    for (const part of word.split("_")) {
+      if (part.length >= 2 && !LATIN_STOPWORDS.has(part)) out.add(part);
+    }
+    const aliases = BILINGUAL_ALIASES[word];
+    if (aliases) {
+      for (const alias of aliases) out.add(alias);
+    }
+  }
+  return [...out];
 }
 
 function matches(
@@ -90,7 +161,8 @@ function relevance(definition: ToolDefinition, terms: readonly string[]): number
   const description = definition.description.toLocaleLowerCase();
   let score = 0;
   for (const term of terms) {
-    if (name.includes(term)) score += 3;
+    if (name === term) score += 10;
+    else if (name.includes(term)) score += 3;
     else if (description.includes(term)) score += 1;
   }
   return score;
@@ -151,13 +223,38 @@ export class ToolDiscoveryService {
         break;
       }
     }
+    // If the query explicitly includes one or more exact tool names (e.g. "call_script execute js"),
+    // always match those named tools directly rather than failing strict AND across extra words.
+    if (matched.length === 0 && plan.words.length > 0) {
+      const wordSet = new Set(plan.words);
+      const exactNamed = candidates.filter((definition) =>
+        wordSet.has(definition.name.toLocaleLowerCase()),
+      );
+      if (exactNamed.length > 0) {
+        matched = exactNamed;
+        relaxed = false;
+      }
+    }
+    // For multi-word natural-language Latin queries (e.g. "execute javascript evaluate on page DOM"),
+    // fall back to scored bilingual/token OR matching so Chinese descriptions remain discoverable.
+    const expanded = expandedTerms(plan.words);
+    if (matched.length === 0 && plan.words.length >= 2 && expanded.length > 0) {
+      const scored = candidates.filter((definition) => {
+        const text = searchableText(definition);
+        return expanded.some((term) => text.includes(term));
+      });
+      if (scored.length > 0) {
+        matched = scored;
+        relaxed = false;
+      }
+    }
     if (matched.length === 0 && plan.cjk) {
       // 中文自然语言查询即使一个词都没命中也不能返回空列表：空列表让模型看不到任何工具名，
       // 之后的 call_tool 必然因无 grant 报 PERMISSION_DENIED，发现→调用链直接断裂。
       matched = candidates;
       relaxed = true;
     }
-    const signals = [...plan.words, ...plan.groups.flat()];
+    const signals = [...new Set([...plan.words, ...expanded, ...plan.groups.flat()])];
     const definitions = [...matched]
       .sort(
         (left, right) =>
@@ -175,12 +272,18 @@ export class ToolDiscoveryService {
       ),
     );
     context.signal?.throwIfAborted();
+    let alreadyDiscovered = false;
     await this.database.transaction("rw", this.database.globalState, async () => {
       const stored = DiscoverySchema.safeParse(
         (await this.database.globalState.get(bound.key))?.value,
       );
       const prior =
         stored.success && stored.data.binding === bound.binding ? stored.data.definitions : {};
+      const grantEntries = Object.entries(grants);
+      alreadyDiscovered =
+        !relaxed &&
+        grantEntries.length > 0 &&
+        grantEntries.every(([name, digest]) => prior[name] === digest);
       await this.database.globalState.put({
         key: bound.key,
         value: { binding: bound.binding, definitions: { ...prior, ...grants } },
@@ -198,9 +301,12 @@ export class ToolDiscoveryService {
       })),
       count: definitions.length,
       matched: !relaxed,
+      ...(alreadyDiscovered ? { alreadyDiscovered: true } : {}),
       instruction: relaxed
         ? "没有工具命中当前用词，这里按名称列出候选工具，尚未授权调用；请用目标工具的准确名称再次搜索后再调用 call_tool。"
-        : "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
+        : alreadyDiscovered
+          ? "这些工具在本次运行中已发现并授权，无需重复 search_tools；请直接调用 call_tool({ name, arguments }) 执行目标工具。"
+          : "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
     };
   }
 

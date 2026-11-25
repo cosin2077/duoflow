@@ -284,6 +284,20 @@ export function validateToolArguments(
       for (const name of (schema.required as string[] | undefined) ?? [])
         if (!Object.hasOwn(value, name)) argumentError(`${path}.${name}`, "必填");
       const properties = record(schema.properties) ? schema.properties : {};
+      if (schema.additionalProperties === false) {
+        const extraKeys = Object.keys(value).filter((name) => !Object.hasOwn(properties, name));
+        if (extraKeys.length > 0) {
+          const allowedKeys = Object.keys(properties);
+          const allowedHint =
+            allowedKeys.length > 0
+              ? `（允许的字段：${allowedKeys.join(", ")}）`
+              : "（此对象不允许任何字段）";
+          argumentError(
+            `${path}.${extraKeys[0]}`,
+            `不支持未定义的字段 ${extraKeys.join(", ")}${allowedHint}`,
+          );
+        }
+      }
       for (const [name, child] of Object.entries(value)) {
         if (Object.hasOwn(properties, name))
           check(child, properties[name] as ToolParameterSchema, `${path}.${name}`, depth + 1);

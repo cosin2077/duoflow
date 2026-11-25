@@ -1065,8 +1065,16 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           activeTools.find((tool) => tool.name === resolved.name) ??
           executableTools.find((tool) => tool.name === resolved.name);
         if (!definition) throw new Error(`Model requested an unknown tool: ${resolved.name}`);
-        proposed.name = resolved.name;
-        proposed.arguments = resolved.arguments;
+        // Keep the original proxy call (e.g. `call_tool`) on `proposed` when the resolved
+        // target is not in `activeTools`, so replayed assistant messages always match the
+        // tool definitions exposed to the model on subsequent turns.
+        if (
+          resolved.name === proposed.name ||
+          activeTools.some((tool) => tool.name === resolved.name)
+        ) {
+          proposed.name = resolved.name;
+          proposed.arguments = resolved.arguments;
+        }
         const now = Date.now();
         return ToolCallSchema.parse({
           id: ToolCallIdSchema.parse(createId("tool")),

@@ -1260,7 +1260,16 @@ export class FileSystemService {
             (range.offset === undefined || range.offset === 0) &&
             (range.startLine === undefined || range.startLine === 1)
           ) {
-            const targetEndLine = range.endLine;
+            const lineLimitMode =
+              range.startLine !== undefined &&
+              range.endLine === undefined &&
+              range.limit !== undefined &&
+              Number.isSafeInteger(range.limit) &&
+              range.limit >= 1;
+            const targetEndLine = lineLimitMode ? range.limit : range.endLine;
+            const effectiveCharCap = lineLimitMode
+              ? Math.min(64_000, Math.max(1, raw.maxChars ?? 24_000))
+              : limit;
             if (
               targetEndLine !== undefined &&
               (!Number.isSafeInteger(targetEndLine) || targetEndLine < 1)
@@ -1281,7 +1290,7 @@ export class FileSystemService {
                 pos += p.byteLength;
               }
               decoded = new TextDecoder().decode(merged);
-              const enoughChars = decoded.length >= limit + 1;
+              const enoughChars = decoded.length >= effectiveCharCap + 1;
               const enoughLines =
                 targetEndLine === undefined || decoded.split("\n").length > targetEndLine;
               if (idx === version.chunks.length - 1) {
@@ -1290,13 +1299,13 @@ export class FileSystemService {
               }
               if (enoughChars && enoughLines) break;
             }
-            let effectiveLimit = limit;
+            let effectiveLimit = effectiveCharCap;
             if (targetEndLine !== undefined) {
               const lines = decoded.split("\n");
               const requestedEnd = Math.min(targetEndLine, lines.length);
               const requested = lines.slice(0, requestedEnd).join("\n");
               effectiveLimit = Math.min(
-                limit,
+                effectiveCharCap,
                 requested.length + (requestedEnd < lines.length ? 1 : 0),
               );
             }
@@ -1373,7 +1382,11 @@ export class FileSystemService {
             }
           } else if (range.startLine !== undefined || range.endLine !== undefined) {
             const startLine = range.startLine ?? 1;
-            const endLine = range.endLine ?? startLine;
+            const endLine =
+              range.endLine ??
+              (range.limit !== undefined && Number.isSafeInteger(range.limit) && range.limit >= 1
+                ? startLine + range.limit - 1
+                : startLine);
             if (
               !Number.isSafeInteger(startLine) ||
               startLine < 1 ||
