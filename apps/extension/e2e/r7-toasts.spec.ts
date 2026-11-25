@@ -105,9 +105,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect(layout.belowHeader).toBe(true);
       expect(layout.aboveComposer).toBe(true);
       expect(layout.documentWidth).toBe(layout.viewport);
-      expect(layout.radius).toBe("12px");
-      expect(layout.padding).toBe("12px 8px 12px 12px");
-      expect(layout.close).toEqual({ width: 28, height: 28 });
+      expect(layout.radius).toBe("10px");
+      expect(layout.padding).toBe("8px 8px 8px 10px");
+      expect(layout.close).toEqual({ width: 24, height: 24 });
       if (colorScheme === "dark") {
         const channels = layout.moreBackground.match(/[\d.]+/g)?.map(Number) ?? [];
         expect(channels.length).toBeGreaterThanOrEqual(3);

@@ -71,7 +71,7 @@ describe("ToastViewport", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("stacks concurrent side-panel notifications without a countdown and dismisses them independently", () => {
+  it("stacks concurrent side-panel notifications with countdowns and dismisses them independently or on expiry", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
     function Host() {
@@ -93,14 +93,12 @@ describe("ToastViewport", () => {
     const stack = container.querySelector(".wa-toast-placement-sidepanel") as HTMLElement;
     expect(stack.querySelectorAll(".wa-page-toast")).toHaveLength(3);
     expect(within(stack).getByText("还有 2 条通知")).toBeInTheDocument();
-    expect(stack.querySelectorAll(".wa-page-toast-progress")).toHaveLength(0);
+    expect(stack.querySelectorAll(".wa-page-toast-progress")).toHaveLength(3);
     for (const toast of stack.querySelectorAll(".wa-page-toast")) {
       expect(toast.querySelectorAll(".wa-page-toast-controls button")).toHaveLength(1);
       expect(toast.querySelector(".wa-page-toast-close")).not.toBeNull();
     }
 
-    act(() => vi.advanceTimersByTime(60_000));
-    expect(onDismiss).not.toHaveBeenCalled();
     fireEvent.click(within(stack).getByRole("button", { name: "关闭通知：通知 5" }));
     act(() => vi.advanceTimersByTime(300));
 
@@ -111,6 +109,11 @@ describe("ToastViewport", () => {
     expect(within(stack).getByText("通知 3")).toBeInTheDocument();
     expect(within(stack).getByText("通知 4")).toBeInTheDocument();
     expect(within(stack).queryByText("通知 5")).not.toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(2700));
+    act(() => vi.advanceTimersByTime(300));
+    expect(onDismiss).toHaveBeenCalledTimes(5);
+    expect(container.querySelector(".wa-page-toasts")).toBeNull();
   });
 
   it("does not expire loading notifications or focus them on arrival", () => {

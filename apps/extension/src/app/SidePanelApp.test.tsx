@@ -379,7 +379,7 @@ describe("SidePanelApp paused header state", () => {
     expect(screen.queryByRole("button", { name: "恢复 DuoFlow" })).not.toBeInTheDocument();
     const toast = screen.getByText("DuoFlow 已开启").closest(".wa-page-toast");
     expect(toast).not.toBeNull();
-    expect(toast?.querySelector(".wa-page-toast-progress")).toBeNull();
+    expect(toast?.querySelector(".wa-page-toast-progress")).not.toBeNull();
     expect(toast?.querySelector(".wa-page-toast-action")).toBeNull();
     expect(
       within(toast as HTMLElement).getByRole("button", { name: "关闭通知：DuoFlow 已开启" }),
