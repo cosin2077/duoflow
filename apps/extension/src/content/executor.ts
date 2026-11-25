@@ -792,6 +792,33 @@ export class ContentPageExecutor {
     return signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
   }
 
+  private async dwellForDemoPointer(signal?: AbortSignal): Promise<void> {
+    if (
+      !this.operationPointerEnabled ||
+      this.operationPointerPace !== "demo" ||
+      this.operationPointer?.reducedMotion ||
+      this.document.visibilityState === "hidden"
+    ) {
+      return;
+    }
+    const opSignal = this.operationSignal(signal);
+    if (opSignal.aborted) throw abortError(opSignal);
+    await new Promise<void>((resolve, reject) => {
+      const view = this.document.defaultView;
+      const onAbort = () => {
+        if (view) view.clearTimeout(timer);
+        else globalThis.clearTimeout(timer);
+        reject(abortError(opSignal));
+      };
+      const done = () => {
+        opSignal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const timer = view ? view.setTimeout(done, 260) : globalThis.setTimeout(done, 260);
+      opSignal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   private async waitForScrollTargetStable(target: Element, signal: AbortSignal): Promise<void> {
     const view = this.document.defaultView;
     if (!view) return;
@@ -896,6 +923,7 @@ export class ContentPageExecutor {
     const link = target.closest("a[href]") as HTMLAnchorElement | null;
     const href = link?.href ?? "";
     this.showOperationPointer(target, "点击", true);
+    await this.dwellForDemoPointer(operationSignal);
     try {
       if (!clickTargetStillMatches(this.document, target, x, y, link, href)) {
         throw new PageControlError(
@@ -1200,6 +1228,48 @@ export class ContentPageExecutor {
           sensitive: isSensitiveField(element),
           editable: textEditable(element),
         };
+      }
+      case "pointerCue": {
+        const pointer = this.getOperationPointer();
+        if (command.index !== undefined) {
+          const element = this.resolve(command.index, command.revision);
+          this.showOperationPointer(element, command.action, command.pulse);
+        } else if (command.x !== undefined && command.y !== undefined) {
+          let hitStack: Element[] = [];
+          try {
+            hitStack = this.document.elementsFromPoint?.(command.x, command.y) ?? [];
+          } catch {
+            hitStack = [];
+          }
+          if (hitStack.length === 0) {
+            const topTarget = this.document.elementFromPoint?.(command.x, command.y);
+            if (topTarget) hitStack.push(topTarget);
+          }
+          const target = hitStack.find((element) => !isExtensionMutationTarget(element));
+          if (pointer) {
+            pointer.moveTo(command.x, command.y, { action: command.action, activate: true });
+            if (target) {
+              pointer.highlightElement(target, command.action);
+            } else {
+              pointer.showForRect(
+                { left: command.x - 16, top: command.y - 16, width: 32, height: 32 },
+                command.action,
+                { x: command.x, y: command.y },
+              );
+            }
+            if (command.pulse) pointer.pulse();
+          } else if (target) {
+            this.showOperationPointer(target, command.action, command.pulse, {
+              x: command.x,
+              y: command.y,
+            });
+          }
+        } else {
+          pointer?.setAction(command.action);
+          if (command.pulse) pointer?.pulse();
+        }
+        if (command.dwell) await this.dwellForDemoPointer(signal);
+        return { shown: true };
       }
       case "verifyElementHit": {
         const element = this.resolve(command.index, command.revision);
@@ -1747,12 +1817,13 @@ export class ContentPageExecutor {
     }
     const pointer = this.getOperationPointer();
     if (pointer) {
-      pointer.moveTo(clientX, clientY);
+      pointer.moveTo(clientX, clientY, { action: "点击", activate: true });
       pointer.highlightElement(target, "点击");
       pointer.pulse();
     } else {
       this.showOperationPointer(target, "点击", true, { x: clientX, y: clientY });
     }
+    await this.dwellForDemoPointer(operationSignal);
     const originalLink = target.closest("a[href]") as HTMLAnchorElement | null;
     const originalHref = originalLink?.href ?? "";
     try {

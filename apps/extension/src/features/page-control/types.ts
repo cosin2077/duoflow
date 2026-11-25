@@ -224,6 +224,18 @@ export const GetElementRectCommandSchema = z
     pointerAction: z.enum(["点击", "输入", "按键"]).optional(),
   })
   .strict();
+export const PointerCueCommandSchema = z
+  .object({
+    type: z.literal("pointerCue"),
+    action: z.string().trim().min(1).max(64),
+    x: z.number().finite().optional(),
+    y: z.number().finite().optional(),
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    pulse: z.boolean().default(false),
+    dwell: z.boolean().default(false),
+  })
+  .strict();
 export const VerifyElementHitCommandSchema = z
   .object({
     type: z.literal("verifyElementHit"),
@@ -751,6 +763,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ScrollCommandSchema,
   GetElementTextCommandSchema,
   GetElementRectCommandSchema,
+  PointerCueCommandSchema,
   VerifyElementHitCommandSchema,
   VerifyElementFocusCommandSchema,
   GetPageTextCommandSchema,

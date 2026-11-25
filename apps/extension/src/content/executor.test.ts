@@ -2602,4 +2602,56 @@ describe("ContentPageExecutor", () => {
       }
     }
   });
+
+  it("moves, highlights, pulses, and dwells in demo pace when handling pointerCue commands", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '<button id="cue-target" type="button">Create List</button>';
+    const button = document.querySelector<HTMLButtonElement>("#cue-target");
+    if (!button) throw new Error("missing button");
+    const rect = new DOMRect(120, 180, 140, 40);
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(rect);
+    vi.spyOn(button, "getClientRects").mockReturnValue([rect] as unknown as DOMRectList);
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: () => [button],
+    });
+    const executor = new ContentPageExecutor(document, "pointer-cue-doc");
+    try {
+      executor.setOperationPointerEnabled(true);
+      executor.setOperationPointerPace("demo");
+      executor.operationPointerSource.update(
+        { phase: "tool", label: "Agent · 执行工具 · click_at", active: true, canPause: true },
+        {},
+      );
+      let resolved = false;
+      const pending = executor
+        .execute({
+          type: "pointerCue",
+          x: 190,
+          y: 200,
+          action: "点击",
+          pulse: true,
+          dwell: true,
+        })
+        .then((res) => {
+          resolved = true;
+          return res;
+        });
+      await Promise.resolve();
+      const pointerRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+      expect(pointerRoot?.dataset.mode).toBe("interactive");
+      expect(pointerRoot?.classList.contains("is-clicking")).toBe(true);
+      expect(
+        pointerRoot?.shadowRoot?.querySelectorAll(".wa-agent-operation-pointer__highlight-rect"),
+      ).toHaveLength(1);
+      // Demo pace dwells ~260ms before completing so the user can observe the ripple.
+      expect(resolved).toBe(false);
+      await vi.advanceTimersByTimeAsync(260);
+      await expect(pending).resolves.toEqual({ shown: true });
+      expect(resolved).toBe(true);
+    } finally {
+      executor.dispose();
+      vi.useRealTimers();
+    }
+  });
 });

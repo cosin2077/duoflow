@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import {
+  type AgentRun,
   type AnnotationRecord,
   AnnotationRecordSchema,
   type ConversationId,
@@ -429,20 +430,37 @@ export function PageOverlayApp({
 
   useEffect(() => {
     if (!agent) return;
-    refreshStatusSummary();
-    return agent.subscribe((run) => {
-      refreshStatusSummary();
-      if (operationPointerSource) {
-        const localDocumentId = operationPointerSource.documentId;
-        if (localDocumentId !== undefined && run.target?.documentId !== localDocumentId) {
-          return;
-        }
-        const activity = selectOperationPointerActivity({ main: run });
-        operationPointerSource.update(activity, {
-          hide: hideOperationPointer,
-        });
+    let cancelled = false;
+    const syncPointerForRun = (run: AgentRun | undefined) => {
+      if (!operationPointerSource || !run) return;
+      const localDocumentId = operationPointerSource.documentId;
+      if (localDocumentId !== undefined && run.target?.documentId !== localDocumentId) {
+        return;
       }
+      const activity = selectOperationPointerActivity({ main: run });
+      operationPointerSource.update(activity, {
+        hide: hideOperationPointer,
+      });
+    };
+    refreshStatusSummary();
+    if (operationPointerSource && agent.current) {
+      void agent
+        .current()
+        .then((snapshot) => {
+          if (!cancelled && snapshot?.run) {
+            syncPointerForRun(snapshot.run);
+          }
+        })
+        .catch(() => undefined);
+    }
+    const unsubscribe = agent.subscribe((run) => {
+      refreshStatusSummary();
+      syncPointerForRun(run);
     });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);
 
   useEffect(() => {

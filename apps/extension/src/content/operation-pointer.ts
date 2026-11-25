@@ -8,7 +8,7 @@ export interface AgentOperationPointer {
   setEnabled(enabled: boolean): void;
   setPace(pace: "normal" | "demo"): void;
   setAction(action: string): void;
-  moveTo(x: number, y: number): boolean;
+  moveTo(x: number, y: number, options?: { action?: string; activate?: boolean }): boolean;
   showForRect(
     rect: { left: number; top: number; width: number; height: number },
     action?: string,
@@ -222,9 +222,10 @@ function styleText(): string {
 :host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 120ms cubic-bezier(.16,1,.3,1),visibility 0s linear 120ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
 :host(.is-visible[data-phase="idle"]){opacity:.55!important}
-:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 220ms cubic-bezier(.16,1,.3,1)!important;mask-image:linear-gradient(to right,#000,transparent 64px,transparent calc(100% - 64px),#000),linear-gradient(to bottom,#000,transparent 64px,transparent calc(100% - 64px),#000)!important}
-:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:-5%!important;background:radial-gradient(ellipse at 15% 100%,rgba(99,102,241,.24),transparent 55%),radial-gradient(ellipse at 90% 0%,rgba(56,189,248,.20),transparent 55%),radial-gradient(ellipse at 80% 100%,rgba(167,139,250,.16),transparent 50%)!important;animation:wa-agent-operation-pointer-flow 4s ease-in-out infinite alternate!important;animation-play-state:paused!important}
+:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;box-shadow:inset 0 0 0 2px rgba(99,102,241,.42),inset 0 0 26px rgba(56,189,248,.18)!important;transition:opacity 220ms cubic-bezier(.16,1,.3,1)!important;mask-image:linear-gradient(to right,#000,transparent 64px,transparent calc(100% - 64px),#000),linear-gradient(to bottom,#000,transparent 64px,transparent calc(100% - 64px),#000)!important}
+:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:-5%!important;background:radial-gradient(ellipse at 15% 100%,rgba(99,102,241,.34),transparent 55%),radial-gradient(ellipse at 90% 0%,rgba(56,189,248,.28),transparent 55%),radial-gradient(ellipse at 80% 100%,rgba(167,139,250,.22),transparent 50%)!important;animation:wa-agent-operation-pointer-flow 4s ease-in-out infinite alternate!important;animation-play-state:paused!important}
 :host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
+:host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.68!important}
 :host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host .wa-agent-operation-pointer__trail{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;pointer-events:none!important}
@@ -233,12 +234,11 @@ function styleText(): string {
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:36px!important;height:40px!important;transform-origin:5px 3px!important;will-change:transform!important}
 /* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Keep
-   the cursor arrow softly visible in the corner alongside the compact status pill, while hiding
-   the click ripple, target highlight, and viewport edge glow until an interactive tool targets
-   something on the page. */
+   the cursor arrow softly visible in the corner alongside the compact status pill and keep a soft
+   viewport edge glow while operating, while hiding the click ripple and target highlight until an
+   interactive tool targets something on the page. */
 :host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:.56!important;visibility:visible!important;transform:translate3d(0,0,0) scale(.94);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1)!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
-:host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__ring{opacity:0!important;transition:opacity 300ms ease!important}
@@ -249,9 +249,9 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__icon{display:block!important;width:36px!important;height:40px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 2px 6px rgba(99,102,241,.28)) drop-shadow(0 4px 10px rgba(15,23,42,.18))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
 :host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3.2px!important;stroke-linejoin:round!important;stroke-linecap:round!important}
 :host .wa-agent-operation-pointer__ring{position:absolute!important;width:52px!important;height:52px!important;pointer-events:none!important}
-:host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:2px solid #60a5fa!important;border-radius:50%!important;opacity:0;transform:scale(.22);transform-origin:center!important}
-:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.16),transparent 68%)!important}
-:host .wa-agent-operation-pointer__ring::after{border-color:#818cf8!important}
+:host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:2.5px solid #38bdf8!important;border-radius:50%!important;opacity:0;transform:scale(.22);transform-origin:center!important}
+:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.24),transparent 68%)!important}
+:host .wa-agent-operation-pointer__ring::after{border-color:#6366f1!important}
 :host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:38px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:28px!important;max-width:min(288px,calc(100vw - 24px))!important;padding:4px 6px 4px 10px!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:999px!important;background:rgba(22,24,38,.86)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 6px 20px rgba(15,23,42,.22),0 1px 3px rgba(15,23,42,.14)!important;font-size:11.5px!important;font-weight:500!important;line-height:17px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
 :host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
 :host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:210px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
@@ -298,9 +298,9 @@ function styleText(): string {
 :host(.is-visible.is-operating) .wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect::after{animation-play-state:running!important}
 :host .wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect{opacity:1!important;transform:scale(1)!important}
 :host .wa-agent-operation-pointer__highlight.is-fading .wa-agent-operation-pointer__highlight-rect{opacity:0!important;transform:scale(.995)!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple 480ms cubic-bezier(.16,1,.3,1) forwards!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple 480ms 90ms cubic-bezier(.16,1,.3,1) forwards!important}
-@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.65;transform:scale(.18)}100%{opacity:0;transform:scale(1.65)}}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,480ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,480ms) 110ms cubic-bezier(.16,1,.3,1) forwards!important}
+@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.88;transform:scale(.18)}100%{opacity:0;transform:scale(1.9)}}
 @keyframes wa-agent-operation-pointer-flow{from{transform:translate3d(-2%,0,0) scale(.98)}to{transform:translate3d(2%,1%,0) scale(1.04)}}
 @keyframes wa-agent-operation-pointer-breathe{from{opacity:.58}to{opacity:1}}
 @keyframes wa-agent-operation-pointer-trail-fade{0%{opacity:.85}75%{opacity:.38}100%{opacity:0}}
@@ -1315,6 +1315,7 @@ export function createAgentOperationPointer(
     setPace(value) {
       pace = value === "demo" ? "demo" : "normal";
       cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
+      ring.style.setProperty("--wa-pointer-ripple-duration", `${Math.round(480 * paceFactor())}ms`);
     },
     setAction(action) {
       if (disposed || !enabled || temporaryClosed) return;
@@ -1324,7 +1325,7 @@ export function createAgentOperationPointer(
       showActionStatus(action);
       if (activity.active) reveal();
     },
-    moveTo: (x, y) => moveTo(x, y),
+    moveTo: (x, y, options) => moveTo(x, y, true, options?.action, options?.activate ?? false),
     showForRect,
     showForElement(element, action = "页面操作") {
       if (!element.isConnected) return false;
@@ -1352,13 +1353,14 @@ export function createAgentOperationPointer(
         clearTimer(hideTimer);
         hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
       }
+      ring.style.setProperty("--wa-pointer-ripple-duration", `${Math.round(480 * paceFactor())}ms`);
       root.classList.remove("is-clicking");
       void ring.getBoundingClientRect();
       root.classList.add("is-clicking");
       clearTimer(pulseTimer);
       pulseTimer = setTimeout(
         () => root.classList.remove("is-clicking"),
-        reducedMotion ? 140 : 600,
+        reducedMotion ? 140 : Math.round(600 * paceFactor()),
       );
     },
     hideSoon(delayMs = 720) {
