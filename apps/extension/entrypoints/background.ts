@@ -3380,28 +3380,12 @@ export default defineBackground(() => {
           name: z.string().min(1).max(80),
         })
         .strict(),
-      async (input) => {
-        const collection = await runtimeState.skillGuideCollection(input.scope, input.site);
-        const parsed = JSON.parse(collection.raw) as {
-          schemaVersion?: number;
-          skills?: Array<Record<string, unknown>>;
-        };
-        const list = Array.isArray(parsed.skills) ? parsed.skills : [];
-        const target = list.find((item) => item.name === input.name);
-        if (!target) {
-          throw domainError("NOT_FOUND", `找不到待发布技能：${input.name}`);
-        }
-        target.status = "published";
-        target.enabled = true;
-        target.updatedAt = Date.now();
-        await runtimeState.replaceSkillGuideCollection({
+      (input) =>
+        runtimeState.publishSkillGuide({
+          name: input.name,
           scope: input.scope,
-          raw: JSON.stringify(parsed),
-          expectedRevision: collection.revision,
           ...(input.site === undefined ? {} : { site: input.site }),
-        });
-        return { published: true, name: input.name, scope: input.scope, site: input.site };
-      },
+        }),
     );
 
   settingsRouter

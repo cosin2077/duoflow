@@ -4,7 +4,11 @@ const SkillNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const SkillScopeSchema = z.enum(["global", "site"]);
 const SkillStepActionSchema = z.enum([
   "click",
+  "right_click",
+  "dblclick",
   "hover",
+  "drag",
+  "scroll",
   "input",
   "select",
   "check",
@@ -119,6 +123,12 @@ const transientKeys = new Set([
 const aliases: Record<string, SkillGuideStep["action"]> = {
   click_element: "click",
   click_at: "click",
+  context_menu: "right_click",
+  double_click: "dblclick",
+  drag_path: "drag",
+  drag_and_drop: "drag",
+  scroll_page: "scroll",
+  scroll_to: "scroll",
   input_text: "input",
   select_option: "select",
   check_element: "check",
@@ -456,6 +466,7 @@ export function sanitizeSkillGuideDraft(input: {
       "name",
       "label",
       "region",
+      "anchor",
       "selector",
       "tag",
       "placeholder",

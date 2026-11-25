@@ -138,7 +138,12 @@ function summarizeTarget(step: SkillRecordingStep): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-function formatPoint(pt: { x: number; y: number; relX?: number; relY?: number }): string {
+function formatPoint(pt: {
+  x: number;
+  y: number;
+  relX?: number | undefined;
+  relY?: number | undefined;
+}): string {
   const vp = `(${(pt.x * 100).toFixed(0)}%,${(pt.y * 100).toFixed(0)}%)`;
   if (pt.relX !== undefined && pt.relY !== undefined) {
     return `${vp} [elem ${(pt.relX * 100).toFixed(0)}%,${(pt.relY * 100).toFixed(0)}%]`;

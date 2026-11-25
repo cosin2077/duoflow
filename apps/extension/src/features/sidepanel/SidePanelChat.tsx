@@ -1837,7 +1837,7 @@ export function SidePanelChat({
   const triggerSkillSynthesis = useCallback(
     (
       synthesisPrompt: string,
-      recordedSession?: { episodeArtifact?: { path?: string } },
+      recordedSession?: { episodeArtifact?: { path?: string | undefined } | undefined },
     ) => {
       if (recordedSession?.episodeArtifact?.path) {
         lastEpisodeArtifactPathRef.current = recordedSession.episodeArtifact.path;

@@ -1664,7 +1664,7 @@ export class ContentPageExecutor {
     const first = waypoints[0];
     const last = waypoints.at(-1);
     if (!first || !last) {
-      throw new PageControlError("INVALID_ARGUMENT", "dragPath requires at least 2 points");
+      throw new PageControlError("NOT_FOUND", "dragPath requires at least 2 points");
     }
 
     const startTarget =

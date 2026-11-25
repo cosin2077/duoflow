@@ -462,14 +462,22 @@ export class ToolStateService {
   ): Promise<unknown> {
     const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
     const description = sanitizeSkillGuideText(input.description, 2_000);
-    const sanitized = sanitizeSkillGuideDraft({
-      name: input.name,
-      description,
-      ...(input.content === undefined ? {} : { content: input.content }),
-      steps: input.steps,
-      preconditions: input.preconditions,
-      successCriteria: input.successCriteria,
-    });
+    let sanitized: ReturnType<typeof sanitizeSkillGuideDraft>;
+    try {
+      sanitized = sanitizeSkillGuideDraft({
+        name: input.name,
+        description,
+        ...(input.content === undefined ? {} : { content: input.content }),
+        steps: input.steps,
+        preconditions: input.preconditions,
+        successCriteria: input.successCriteria,
+      });
+    } catch (cause) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        cause instanceof Error ? cause.message : "技能草稿结构校验失败",
+      );
+    }
     const parameters = mergeSkillParameters(input.parameters, sanitized.parameters);
     const warnings = [...sanitized.warnings];
     if (input.sourceKind === "demo") {
@@ -1324,6 +1332,75 @@ export class ToolStateService {
     return this.skillGuideCollection(input.scope, input.site);
   }
 
+  async publishSkillGuide(input: {
+    name: string;
+    scope: "global" | "site";
+    site?: string;
+  }): Promise<{ published: true; name: string; scope: "global" | "site"; site?: string; version: number }> {
+    const normalizedSite =
+      input.scope === "site" && input.site
+        ? (() => {
+            const trimmed = input.site.trim();
+            try {
+              const parsed = /^https?:\/\//iu.test(trimmed)
+                ? new URL(trimmed)
+                : new URL(`https://${trimmed}`);
+              return parsed.hostname.toLowerCase();
+            } catch {
+              return trimmed.toLowerCase();
+            }
+          })()
+        : undefined;
+    if (input.scope === "site" && !normalizedSite) {
+      throw domainError("INVALID_CONFIGURATION", "本站指南需要站点");
+    }
+    const key = skillGuideStorageKey(input.scope, normalizedSite, input.name);
+    let publishedVersion = 1;
+    await this.database.transaction("rw", this.database.globalState, async () => {
+      const record = await this.database.globalState.get(key);
+      if (!record) {
+        throw domainError("NOT_FOUND", `找不到待发布技能：${input.name}`);
+      }
+      const guide = SkillGuideSchema.parse(record.value);
+      const parameters = sanitizeSkillParameterSchema(guide.parameters);
+      const validation = validateSkillGuide({ ...guide, parameters });
+      if (!validation.ok) {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          `技能指南 ${guide.name} 校验失败：${validation.errors.join("；")}`,
+        );
+      }
+      const now = this.now();
+      const next = SkillGuideSchema.parse({
+        ...guide,
+        parameters,
+        status: "published",
+        enabled: true,
+        validation: {
+          status: "valid",
+          level: "structure_only",
+          checkedAt: now,
+          errors: [],
+          warnings: validation.warnings,
+        },
+        updatedAt: now,
+      });
+      publishedVersion = next.version;
+      await this.database.globalState.put({
+        key,
+        value: next,
+        updatedAt: now,
+      });
+    });
+    return {
+      published: true,
+      name: input.name,
+      scope: input.scope,
+      ...(normalizedSite ? { site: normalizedSite } : {}),
+      version: publishedVersion,
+    };
+  }
+
   async relevantSkillGuides(pageUrl: string): Promise<SkillGuide[]> {
     const site = new URL(pageUrl).hostname;
     const records = await this.database.globalState
@@ -1618,7 +1695,7 @@ export function registerStateTools(
       async (call, context) => {
         const input = z
           .object({
-            name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+            name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
             scope: z.enum(["global", "site"]).default("site"),
             parameters: z.record(z.string(), z.unknown()).default({}),
           })
@@ -1656,7 +1733,7 @@ export function registerStateTools(
                 steps: {
                   type: "array",
                   description:
-                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'hover'|'input'|'select'|'check'|'upload'|'navigate'|'keypress'|'wait'|'verify', instruction, target? }",
+                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'right_click'|'dblclick'|'hover'|'drag'|'scroll'|'input'|'select'|'check'|'upload'|'navigate'|'keypress'|'wait'|'verify', instruction, target? }",
                   items: { type: "object" },
                 },
                 preconditions: { type: "array", items: { type: "string" } },

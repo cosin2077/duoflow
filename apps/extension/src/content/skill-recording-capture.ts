@@ -182,6 +182,30 @@ function simplifyWaypoints(points: SkillRecordingPoint[], maxPoints = 8): SkillR
 const LIST_ITEM_SELECTOR =
   'li, tr, article, [role="listitem"], [role="row"], [data-testid*="tweet" i], [data-testid*="user" i], [data-testid*="cell" i], [class*="card" i], [class*="item" i]';
 
+const OVERLAY_REVEAL_SELECTOR =
+  '[role="menu"], [role="listbox"], [role="tooltip"], [role="dialog"], [class*="submenu" i], [class*="dropdown" i], [class*="popover" i], [class*="tooltip" i], [class*="menu" i]';
+
+function isDraggableSurface(element: Element, win: Window): boolean {
+  if (
+    element.closest(
+      '[draggable="true"], [role="slider"], [role="separator"], [role="scrollbar"], [aria-grabbed], [data-draggable], [data-dnd]',
+    )
+  ) {
+    return true;
+  }
+  const className = typeof element.className === "string" ? element.className : "";
+  if (/(?:^|[\s_-])(drag|draggable|slider|knob|thumb|handle|resize|sortable|kanban)(?:$|[\s_-])/iu.test(className)) {
+    return true;
+  }
+  if (typeof win.getComputedStyle === "function") {
+    const cursor = win.getComputedStyle(element).cursor;
+    if (/^(grab|grabbing|move|col-resize|row-resize|[nesw]{1,2}-resize)$/iu.test(cursor)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function summarizeCandidateElement(el: Element): string | undefined {
   if (isWebAssistOwned(el) || isSensitiveElement(el)) return undefined;
   const raw = String((el as HTMLElement).innerText ?? el.textContent ?? "");
@@ -190,18 +214,59 @@ function summarizeCandidateElement(el: Element): string | undefined {
   return cleaned.length >= 2 ? cleaned : undefined;
 }
 
+function findRepeatingItemContainer(element: Element): { item: Element; siblings: Element[] } | null {
+  const ownText = summarizeCandidateElement(element);
+  const clickedIsActionControl = element.matches('button, a, [role="button"], [role="link"]');
+  let fallback: { item: Element; siblings: Element[] } | null = null;
+  let node: Element | null = element;
+  for (let depth = 0; depth < 7 && node && node !== node.ownerDocument?.body; depth += 1) {
+    if (isWebAssistOwned(node)) return null;
+    const parent = node.parentElement;
+    if (parent && parent !== node.ownerDocument?.body && !isWebAssistOwned(parent)) {
+      const siblings = [...parent.children].filter(
+        (child) =>
+          child.tagName === node!.tagName &&
+          !isWebAssistOwned(child) &&
+          !isSensitiveElement(child),
+      );
+      if (siblings.length >= 2) {
+        const matchesListSelector = node.matches(LIST_ITEM_SELECTOR);
+        const nodeText = summarizeCandidateElement(node);
+        const isOnlyOwnButton =
+          Boolean(ownText) && Boolean(nodeText) && nodeText === ownText && node !== element;
+        const otherSiblings = siblings.filter((s) => s !== node);
+        const siblingsShareActionStructure =
+          !clickedIsActionControl ||
+          otherSiblings.some(
+            (s) =>
+              Boolean(s.querySelector('button, a, [role="button"], [role="link"], img')) ||
+              s.matches('button, a, [role="button"], [role="link"]'),
+          );
+        const isCardLike =
+          (matchesListSelector || siblings.length >= 2) &&
+          !isOnlyOwnButton &&
+          siblingsShareActionStructure;
+
+        if (isCardLike) {
+          // Prefer a container that actually adds card context around an inner action button
+          if (clickedIsActionControl && node !== element && ownText && nodeText && nodeText.length > ownText.length + 2) {
+            return { item: node, siblings };
+          }
+          if (!fallback && (matchesListSelector || node === element)) {
+            fallback = { item: node, siblings };
+          }
+        }
+      }
+    }
+    node = node.parentElement;
+  }
+  return fallback;
+}
+
 export function collectSiblingCandidates(element: Element): SkillRecordingCandidate[] | undefined {
-  const item = element.closest(LIST_ITEM_SELECTOR);
-  if (!item || isWebAssistOwned(item)) return undefined;
-  const parent = item.parentElement;
-  if (!parent || isWebAssistOwned(parent)) return undefined;
-  const siblings = [...parent.children].filter(
-    (child) =>
-      child.tagName === item.tagName &&
-      !isWebAssistOwned(child) &&
-      !isSensitiveElement(child),
-  );
-  if (siblings.length < 2) return undefined;
+  const found = findRepeatingItemContainer(element);
+  if (!found) return undefined;
+  const { item, siblings } = found;
   const idx = siblings.indexOf(item);
   if (idx < 0) return undefined;
   // Collect clicked item plus up to 4 closest siblings (prefer preceding skipped items + immediate next)
@@ -338,18 +403,55 @@ function findSemanticRegion(element: Element): string | undefined {
   return role;
 }
 
-function findContextAnchor(element: Element, ownName: string): string | undefined {
-  const container = element.closest(
-    'li, tr, article, [role="listitem"], [role="row"], [role="dialog"], [class*="card" i], [class*="plan" i], [class*="tier" i], [class*="item" i]',
-  );
-  if (!container || container === element || isWebAssistOwned(container)) return undefined;
+const ANCHOR_CONTAINER_SELECTOR =
+  'li, tr, article, [role="listitem"], [role="row"], [role="dialog"], [class*="card" i], [class*="plan" i], [class*="tier" i], [class*="item" i]';
+
+function extractContainerAnchorLabel(container: Element, element: Element, ownName: string): string | undefined {
   const heading = container.querySelector(
     'h1, h2, h3, h4, h5, th, legend, [role="heading"], [class*="title" i], [class*="name" i]',
   );
-  if (!heading || heading === element || element.contains(heading)) return undefined;
-  const label = sanitizedLabel((heading as HTMLElement).innerText || heading.textContent || "", 60);
-  if (!label || label === ownName) return undefined;
-  return label;
+  if (heading && heading !== element && !element.contains(heading)) {
+    const label = sanitizedLabel((heading as HTMLElement).innerText || heading.textContent || "", 60);
+    if (label && label !== ownName) return label;
+  }
+  const img = container.querySelector("img[alt]");
+  if (img && img !== element && !element.contains(img)) {
+    const alt = sanitizedLabel(img.getAttribute("alt") || "", 60);
+    if (alt.length >= 2 && alt !== ownName) return alt;
+  }
+  // Fallback for Tailwind/utility-class cards without semantic h1-h5 headings
+  const textNodes = container.querySelectorAll("p, span, div, strong, b");
+  for (const node of textNodes) {
+    if (node === element || element.contains(node) || node.contains(element)) continue;
+    if (node.closest('button, a, [role="button"], [role="link"]')) continue;
+    if (node.children.length > 0) continue;
+    const raw = String((node as HTMLElement).innerText ?? node.textContent ?? "").trim();
+    if (!raw || isSensitiveSampleValue(raw)) continue;
+    const label = sanitizedLabel(raw, 60);
+    if (label.length >= 2 && label !== ownName) return label;
+  }
+  return undefined;
+}
+
+function findContextAnchor(element: Element, ownName: string): string | undefined {
+  let node: Element | null = element.parentElement;
+  for (let depth = 0; depth < 6 && node && node !== node.ownerDocument?.body; depth += 1) {
+    if (isWebAssistOwned(node)) return undefined;
+    const isNamedContainer = node.matches(ANCHOR_CONTAINER_SELECTOR);
+    const parent = node.parentElement;
+    const isRepeatingCard =
+      !isNamedContainer &&
+      Boolean(parent) &&
+      parent !== node.ownerDocument?.body &&
+      [...parent!.children].filter((c) => c.tagName === node!.tagName).length >= 2 &&
+      Boolean(node.querySelector("img, h1, h2, h3, h4, h5"));
+    if (isNamedContainer || isRepeatingCard) {
+      const label = extractContainerAnchorLabel(node, element, ownName);
+      if (label) return label;
+    }
+    node = node.parentElement;
+  }
+  return undefined;
 }
 
 function buildStableSelector(element: Element): string | undefined {
@@ -489,6 +591,22 @@ export function createSkillRecordingCapture(
   let lastKeyframeAt = 0;
   let effectWindowUntil = 0;
   let effectReported = false;
+  let lastContextUrl = "";
+  let contextSampleTimer: ReturnType<typeof setTimeout> | null = null;
+  let postClickUrlTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const schedulePageContextIfUrlChanged = (delayMs = 260) => {
+    if (!active || !onPageContext) return;
+    const currentUrl = sanitizeSkillRecordingUrl(window.location?.href ?? "");
+    if (!currentUrl || currentUrl === lastContextUrl) return;
+    lastContextUrl = currentUrl;
+    if (contextSampleTimer) clearTimeout(contextSampleTimer);
+    contextSampleTimer = setTimeout(() => {
+      contextSampleTimer = null;
+      if (!active) return;
+      onPageContext(samplePageContext(document, window));
+    }, delayMs);
+  };
 
   // Pointer drag state (supports HTML5 drag, Kanban boards, and <canvas> drawing)
   let dragSession: {
@@ -591,6 +709,7 @@ export function createSkillRecordingCapture(
     coalesceKey?: string,
   ) => {
     const pageUrl = sanitizeSkillRecordingUrl(window.location?.href ?? "");
+    schedulePageContextIfUrlChanged(200);
     if (highlightOnCapture && element) flashElementHighlight(document, element);
     onCapture({
       step,
@@ -712,12 +831,21 @@ export function createSkillRecordingCapture(
     for (const record of records) {
       if (record.type === "childList") {
         for (const node of record.addedNodes) {
-          if (node instanceof Element && !isWebAssistOwned(node)) {
+          if (
+            node instanceof Element &&
+            !isWebAssistOwned(node) &&
+            !node.contains(latestHover.trigger) &&
+            !node.matches("main, body, html")
+          ) {
             latestHover.revealed.add(node);
           }
         }
       } else if (record.type === "attributes" && record.target instanceof Element) {
-        if (!isWebAssistOwned(record.target)) {
+        if (
+          !isWebAssistOwned(record.target) &&
+          !record.target.contains(latestHover.trigger) &&
+          record.target.matches(OVERLAY_REVEAL_SELECTOR)
+        ) {
           latestHover.revealed.add(record.target);
         }
       }
@@ -809,8 +937,9 @@ export function createSkillRecordingCapture(
         },
         hoverTrigger,
       );
-      hoverCandidates.length = 0;
     }
+    // Always clear hover buffer after a click so stale hovers never leak across navigations.
+    hoverCandidates.length = 0;
 
     const described = describeRichTarget(target, framePath);
     const label =
@@ -844,6 +973,11 @@ export function createSkillRecordingCapture(
     if (described.isCanvas) {
       maybeRequestKeyframe("canvas");
     }
+    if (postClickUrlTimer) clearTimeout(postClickUrlTimer);
+    postClickUrlTimer = setTimeout(() => {
+      postClickUrlTimer = null;
+      schedulePageContextIfUrlChanged(200);
+    }, 180);
   };
 
   const onContextMenu = (event: Event) => {
@@ -974,15 +1108,24 @@ export function createSkillRecordingCapture(
       return;
     }
 
-    flushPendingScroll();
-    flushPendingInput();
-    suppressClickUntil = Date.now() + 160;
-
     const endRaw = deepEventTarget(event);
     const endTarget =
       endRaw && !isWebAssistOwned(endRaw) && !isSensitiveElement(endRaw)
         ? (findMeaningfulTarget(endRaw, window) ?? endRaw)
         : undefined;
+
+    // On non-canvas, non-draggable surfaces (e.g. nav cards, links, normal divs), ignore
+    // accidental slight mouse slips (< 80px) or drags that start and end on the same element.
+    if (!session.isCanvas && !isDraggableSurface(session.startElement, window)) {
+      const isPlainControl = session.startElement.matches("a, button");
+      if (isPlainControl || totalDist < 80 || !endTarget || endTarget === session.startElement) {
+        return;
+      }
+    }
+
+    flushPendingScroll();
+    flushPendingInput();
+    suppressClickUntil = Date.now() + 160;
     const fromDescribed = describeRichTarget(session.startElement, framePath);
     const toDescribed =
       endTarget && endTarget !== session.startElement
@@ -1278,6 +1421,10 @@ export function createSkillRecordingCapture(
     }, 80);
   };
 
+  const onHistoryChange = () => {
+    schedulePageContextIfUrlChanged(260);
+  };
+
   const start = () => {
     if (active) return;
     active = true;
@@ -1299,6 +1446,8 @@ export function createSkillRecordingCapture(
     document.addEventListener("compositionstart", onCompositionStart, true);
     document.addEventListener("compositionend", onCompositionEnd, true);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("popstate", onHistoryChange);
+    window.addEventListener("hashchange", onHistoryChange);
     if (typeof MutationObserver !== "undefined" && document.body) {
       mutationObserver = new MutationObserver(handleMutations);
       mutationObserver.observe(document.body, {
@@ -1308,6 +1457,7 @@ export function createSkillRecordingCapture(
         attributeFilter: ["aria-expanded", "data-state", "hidden", "class", "style"],
       });
     }
+    lastContextUrl = sanitizeSkillRecordingUrl(window.location?.href ?? "");
     onPageContext?.(samplePageContext(document, window));
   };
 
@@ -1315,6 +1465,14 @@ export function createSkillRecordingCapture(
     if (!active) return;
     flushPendingScroll();
     flushPendingInput();
+    if (contextSampleTimer) {
+      clearTimeout(contextSampleTimer);
+      contextSampleTimer = null;
+    }
+    if (postClickUrlTimer) {
+      clearTimeout(postClickUrlTimer);
+      postClickUrlTimer = null;
+    }
     active = false;
     composing = false;
     dragSession = null;
@@ -1336,6 +1494,8 @@ export function createSkillRecordingCapture(
     document.removeEventListener("compositionstart", onCompositionStart, true);
     document.removeEventListener("compositionend", onCompositionEnd, true);
     window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("popstate", onHistoryChange);
+    window.removeEventListener("hashchange", onHistoryChange);
   };
 
   return {
