@@ -150,6 +150,7 @@ interface AgentRouteWorkflow {
   findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined>;
   resumeAutomation(conversationId: z.infer<typeof ConversationIdSchema>): Promise<void>;
   steer(runId: AgentRun["id"], message: string, artifactIds?: readonly ArtifactId[]): void;
+  interruptForSteering?(runId: AgentRun["id"]): boolean;
   listQueuedInstructions(runId: AgentRun["id"]): Promise<unknown>;
   enqueueInstruction(
     runId: AgentRun["id"],
@@ -1348,6 +1349,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.error.dismiss":
         case "agent.stop":
         case "agent.steer":
+        case "agent.steer.interrupt":
         case "agent.queue.list":
         case "agent.queue.add":
         case "agent.queue.update":
@@ -1480,6 +1482,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             await workflow.resumeAutomation(snapshot.conversation.id);
             workflow.steer(canonical?.run.id ?? steer.runId, steer.message, steer.artifactIds);
             return success(request, { accepted: true });
+          }
+          if (request.method === "agent.steer.interrupt") {
+            const interrupted = workflow.interruptForSteering?.(targetRunId) ?? false;
+            return success(request, { interrupted });
           }
           await workflow.stop(targetRunId, { kind: "user", code: "USER_STOPPED" });
           return success(request, { stopped: true });

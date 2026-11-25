@@ -325,6 +325,7 @@ export const en = {
   "chat.stopError": "Failed to stop task",
   "chat.pendingSteerLabel": "Pending steer",
   "chat.pendingSteerHeading": "Steered · applies next step",
+  "chat.pendingSteerInterrupt": "Interrupt now",
   "chat.transferringLabel": "Switching input focus",
   "chat.transferringNotice":
     "Switching input location; current draft is locked pending confirmation…",

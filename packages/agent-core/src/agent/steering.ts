@@ -16,13 +16,14 @@ const userSteeringEnvelope = (message: string): PromptEnvelopeProjection => ({
   payload: {
     type: "steer",
     message,
-    instruction: "据此调整当前任务方向，并在完成当前步骤后优先处理与回应",
+    instruction: "用户在任务中途插话，请立即以此为准调整当前任务方向并优先响应",
   },
   meta: { ephemeral: true },
 });
 
 export class SteeringQueue {
   private readonly pending: SteeringInstruction[] = [];
+  private readonly interruptListeners = new Set<() => void>();
 
   push(
     message: string,
@@ -46,5 +47,25 @@ export class SteeringQueue {
 
   drain(): SteeringInstruction[] {
     return this.pending.splice(0);
+  }
+
+  /**
+   * Request immediate interruption of an in-flight model stream so queued steering
+   * instructions can be drained on the very next turn instead of waiting for a
+   * long reasoning/planning response to finish.
+   */
+  requestInterrupt(): boolean {
+    if (this.pending.length === 0 || this.interruptListeners.size === 0) return false;
+    for (const listener of [...this.interruptListeners]) {
+      listener();
+    }
+    return true;
+  }
+
+  onInterrupt(listener: () => void): () => void {
+    this.interruptListeners.add(listener);
+    return () => {
+      this.interruptListeners.delete(listener);
+    };
   }
 }

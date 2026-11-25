@@ -585,6 +585,102 @@ describe("runAgent", () => {
     ).toBe(true);
   });
 
+  it("skips remaining planned tool calls at tool boundary when user steering arrives mid-turn", async () => {
+    const steering = new SteeringQueue();
+    const dispatched: string[] = [];
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "c1", name: "page_snapshot", arguments: { step: 1 } },
+        { type: "tool-call", id: "c2", name: "page_snapshot", arguments: { step: 2 } },
+        { type: "tool-call", id: "c3", name: "page_snapshot", arguments: { step: 3 } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "已按新插话改用 anysearch" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      steering,
+      dispatcher: {
+        async dispatch(call) {
+          dispatched.push(String(call.arguments.step));
+          if (call.arguments.step === 1) {
+            steering.push("改用 anysearch 先广搜");
+          }
+          return { ok: true, observation: '{"ok":true}' };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(dispatched).toEqual(["1"]);
+    const toolMessages = result.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(3);
+    expect(toolMessages[1]?.content).toContain("用户已发送新的插话指令");
+    expect(toolMessages[2]?.content).toContain("用户已发送新的插话指令");
+    const secondRequest = provider.requests[1];
+    expect(
+      secondRequest?.messages.some(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.includes("改用 anysearch 先广搜"),
+      ),
+    ).toBe(true);
+  });
+
+  it("interrupts an in-flight model stream when steering.requestInterrupt() is triggered", async () => {
+    const steering = new SteeringQueue();
+    let callCount = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(request, signal) {
+        callCount += 1;
+        if (callCount === 1) {
+          yield { type: "reasoning", delta: "正在长时间思考…" };
+          steering.push("立刻换方向，先用 anysearch");
+          steering.requestInterrupt();
+          await new Promise<void>((_, reject) => {
+            if (signal.aborted) reject(signal.reason);
+            else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+          return;
+        }
+        expect(
+          request.messages.some(
+            (m) =>
+              m.role === "user" &&
+              typeof m.content === "string" &&
+              m.content.includes("立刻换方向，先用 anysearch"),
+          ),
+        ).toBe(true);
+        yield { type: "text", delta: "收到，已立刻切换方案" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      steering,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"ok":true}' };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(callCount).toBe(2);
+    expect(result.messages.at(-1)?.content).toBe("收到，已立刻切换方案");
+  });
+
   it("counts identical failing calls at most once per turn so the model can recover", async () => {
     const provider = new FixtureProvider([
       [
@@ -1975,7 +2071,7 @@ describe("runAgent", () => {
     expect(JSON.parse(steers[0]!.payload)).toMatchObject({
       type: "steer",
       message: "补充一",
-      instruction: "据此调整当前任务方向，并在完成当前步骤后优先处理与回应",
+      instruction: "用户在任务中途插话，请立即以此为准调整当前任务方向并优先响应",
     });
   });
 
