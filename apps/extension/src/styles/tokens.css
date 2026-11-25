@@ -6474,6 +6474,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   color: var(--wa-accent);
   font-weight: 550;
 }
+.wa-root .wa-action-popover [role="menuitemradio"][aria-checked="true"] > svg {
+  color: var(--wa-accent);
+}
 @media (max-width: 480px), (hover: none), (pointer: coarse) {
   /* In-page touch surfaces use 44px targets; a narrow native Side Panel stays compact. */
   .wa-page-root .wa-composer-card textarea {

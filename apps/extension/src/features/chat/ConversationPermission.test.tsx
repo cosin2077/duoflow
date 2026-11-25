@@ -98,9 +98,8 @@ it.each([
     expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
     expect(trigger).not.toHaveAttribute("title");
     await userEvent.setup().click(trigger);
-    expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    const followGlobal = screen.getByRole("menuitemradio", { name: "跟随全局设置" });
+    expect(followGlobal).toHaveAttribute("aria-checked", "true");
+    expect(followGlobal).toHaveTextContent(expectedLabel);
   },
 );

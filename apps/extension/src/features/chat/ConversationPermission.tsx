@@ -97,6 +97,10 @@ export function ConversationPermission({
         {options.map((option) => {
           const optionLabel = t(option.labelKey);
           const optionDesc = t(option.descKey);
+          const visibleDesc =
+            option.mode === undefined && inheritedLabel
+              ? `${optionDesc}（${t("permission.inheritedTip", { label: inheritedLabel }).replace(/^[^·]*·\s*/u, "")}）`
+              : optionDesc;
           return (
             <button
               key={option.labelKey}
@@ -127,7 +131,7 @@ export function ConversationPermission({
               <option.Icon aria-hidden="true" size={16} />
               <span className="wa-permission-item-copy">
                 <strong>{optionLabel}</strong>
-                <small>{optionDesc}</small>
+                <small>{visibleDesc}</small>
               </span>
               {option.mode === mode ? <Check aria-hidden="true" size={16} /> : null}
             </button>
