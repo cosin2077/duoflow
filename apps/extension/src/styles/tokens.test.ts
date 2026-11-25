@@ -274,4 +274,16 @@ describe("mini HUD surface and tooltip direction", () => {
     expect(rule).toMatch(/top:\s*auto/u);
     expect(rule).toMatch(/bottom:\s*calc\(100% \+ 4px\)/u);
   });
+
+  it("keeps base data-tip selector inside :where() so viewport-fixed message action tooltips win specificity", () => {
+    expect(tokens).toMatch(
+      /:where\(\s*button\[data-tip\]:not\(:disabled\):not\(\[aria-expanded="true"\]\):hover,/u,
+    );
+    const fixedRule = tokens.match(
+      /\.wa-message-actions button\[data-tip-viewport-positioned\]:is\(:hover, :focus-visible\)::after\s*\{([^}]*)\}/u,
+    )?.[1];
+    expect(fixedRule).toBeDefined();
+    expect(fixedRule).toMatch(/position:\s*fixed/u);
+    expect(fixedRule).toMatch(/top:\s*var\(--wa-tip-viewport-top\)/u);
+  });
 });

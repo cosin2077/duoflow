@@ -7443,14 +7443,14 @@ button.is-copied {
 :where([data-tip]:is(button, label, summary)) {
   position: relative;
 }
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(
-  .wa-pointer-focus
-):focus-visible::after,
-label[data-tip]:hover::after,
-label[data-tip]:focus-visible::after,
-summary[data-tip]:hover::after,
-summary[data-tip]:focus-visible::after {
+:where(
+  button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover,
+  button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible,
+  label[data-tip]:hover,
+  label[data-tip]:focus-visible,
+  summary[data-tip]:hover,
+  summary[data-tip]:focus-visible
+)::after {
   position: absolute;
   top: calc(100% + 4px);
   left: var(--wa-tip-left, 50%);
@@ -8190,7 +8190,12 @@ summary[data-tip]:focus-visible::after {
   box-shadow: var(--wa-toast-shadow);
 }
 
-/* Keep an anchored fallback until the UI root has measured the trigger. */
+/* Keep an upward anchored fallback until the UI root has measured the trigger,
+   then float in the viewport so scroll containers cannot clip or shift layout on hover. */
+.wa-message-actions button[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 .wa-message-actions button[data-tip-viewport-positioned]:is(:hover, :focus-visible)::after {
   position: fixed;
   top: var(--wa-tip-viewport-top);
@@ -8206,14 +8211,14 @@ summary[data-tip]:focus-visible::after {
   top: auto;
   bottom: calc(100% + 4px);
 }
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover::after,
-button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(
-  .wa-pointer-focus
-):focus-visible::after,
-label[data-tip]:hover::after,
-label[data-tip]:focus-visible::after,
-summary[data-tip]:hover::after,
-summary[data-tip]:focus-visible::after {
+:where(
+  button[data-tip]:not(:disabled):not([aria-expanded="true"]):hover,
+  button[data-tip]:not(:disabled):not([aria-expanded="true"]):not(.wa-pointer-focus):focus-visible,
+  label[data-tip]:hover,
+  label[data-tip]:focus-visible,
+  summary[data-tip]:hover,
+  summary[data-tip]:focus-visible
+)::after {
   max-width: calc(100vw - 16px);
   width: max-content;
   box-sizing: border-box;
