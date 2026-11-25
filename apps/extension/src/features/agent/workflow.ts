@@ -2515,7 +2515,7 @@ export class AgentWorkflow {
         relatedRuns.some(
           (run) =>
             this.active.has(run.id) ||
-            (!terminalStatuses.has(run.status) && run.status !== "created"),
+            (run.status === "paused" && !terminalStatuses.has(run.status)),
         )
       ) {
         throw domainError("CONVERSATION_BUSY", "The active conversation cannot be deleted");
@@ -2550,7 +2550,7 @@ export class AgentWorkflow {
         relatedRuns.some(
           (run) =>
             this.active.has(run.id) ||
-            (!terminalStatuses.has(run.status) && run.status !== "created"),
+            (run.status === "paused" && !terminalStatuses.has(run.status)),
         )
       ) {
         throw domainError("CONVERSATION_BUSY", "The active conversation cannot be deleted");
