@@ -8,6 +8,7 @@ import {
   document,
   escapeHtml,
   footer,
+  GITHUB_REPO_URL,
   header,
   pathFor,
   SITE_CONTACT,
@@ -109,7 +110,8 @@ const rawTerms = await readFile(new URL("legal/terms.html", import.meta.url), "u
 const terms = rawTerms
   .replaceAll("{{SITE_ORIGIN}}", escapeHtml(SITE_ORIGIN))
   .replaceAll("{{SITE_HOST}}", escapeHtml(siteHost))
-  .replaceAll("{{SITE_CONTACT}}", escapeHtml(SITE_CONTACT));
+  .replaceAll("{{SITE_CONTACT}}", escapeHtml(SITE_CONTACT))
+  .replaceAll("{{GITHUB_REPO_URL}}", escapeHtml(GITHUB_REPO_URL));
 const termHeadings = [...terms.matchAll(/<h2 id="([\w-]+)">\d+\. ([^<]+)<\/h2>/g)];
 const termToc = termHeadings
   .map(
@@ -121,8 +123,8 @@ pages.push({
   locale: "en",
   path: "/tos/",
   title: `Terms of service — ${PRODUCT_NAME}`,
-  description: `Terms for using the ${PRODUCT_NAME} extension, optional server software and public website.`,
-  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">THE TERMS WE WORK BY</span><h1>Terms of service.</h1><p class="page-meta">Effective 10 September 2026 · Version 0.1</p><p>Please read these terms before using ${PRODUCT_NAME}. AI output needs review; your providers and servers remain your responsibility.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
+  description: `Open-source terms of use for ${PRODUCT_NAME} (MIT License).`,
+  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">OPEN-SOURCE · MIT LICENSE</span><h1>Terms of service.</h1><p class="page-meta">Updated November 2026 · Open-source edition</p><p>Simple, open-source-friendly terms for an exploratory project. Use it freely, review AI output, and stay in control of your own providers.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
 });
 pages.push({
   locale: "zh",
