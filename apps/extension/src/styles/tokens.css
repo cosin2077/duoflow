@@ -2492,6 +2492,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--wa-space-6);
+  width: 100%;
   font-size: var(--wa-font-xs);
   line-height: 16px;
   color: var(--wa-ink-soft);
@@ -2500,14 +2501,71 @@
 .wa-sysline::before,
 .wa-sysline::after {
   content: "";
-  flex: 1;
+  flex: 1 1 12px;
+  min-width: 12px;
   height: 1px;
   background: var(--wa-line-subtle);
+}
+.wa-sysline.is-success::before {
+  background: linear-gradient(90deg, transparent 0%, var(--wa-line-strong) 100%);
+}
+.wa-sysline.is-success::after {
+  background: linear-gradient(270deg, transparent 0%, var(--wa-line-strong) 100%);
 }
 .wa-sysline > span {
   display: inline-flex;
   align-items: center;
   gap: var(--wa-space-6);
+}
+.wa-compaction-marker-entry {
+  list-style: none;
+  margin: var(--wa-sm) 0 var(--wa-xs);
+}
+.wa-root .wa-sysline .wa-compaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 36px);
+  padding: 3px 9px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+}
+.wa-root .wa-sysline .wa-compaction-pill > svg {
+  flex: none;
+  color: var(--wa-success);
+}
+.wa-compaction-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-root .wa-sysline button.wa-compaction-pill.is-interactive {
+  padding: 3px 9px;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  transition:
+    background-color var(--wa-dur-fast) var(--wa-ease-out),
+    border-color var(--wa-dur-fast) var(--wa-ease-out),
+    color var(--wa-dur-fast) var(--wa-ease-out);
+}
+.wa-root .wa-sysline button.wa-compaction-pill.is-interactive:hover {
+  border-color: var(--wa-line-strong);
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-root .wa-sysline button.wa-compaction-pill.is-interactive:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
 }
 .wa-sysline.is-success svg {
   color: var(--wa-success);

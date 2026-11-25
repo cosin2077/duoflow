@@ -9,6 +9,7 @@ import {
   ContextSummaryCard,
   useCompactionFeedback,
 } from "./CompactionFeedback";
+import { MessageList } from "./MessageList";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 
@@ -321,5 +322,60 @@ describe("R6 compression acceptance 9", () => {
     expect(screen.getByText("24 条消息")).toBeInTheDocument();
     expect(screen.getByText("已彻底压缩 24 条")).toBeInTheDocument();
     expect(screen.queryByText(/节省/u)).toBeNull();
+  });
+
+  it("renders a trailing compaction divider after sourceLastMessageId when normal compaction hoists the summary", async () => {
+    const conversationId = createId("conversation");
+    const lastAssistantId = createId("message");
+    const summaryId = createId("message");
+    const summary = CanonicalMessageSchema.parse({
+      id: summaryId,
+      conversationId,
+      role: "system",
+      content: "## 目标\n- 梳理今日热点",
+      contextSummary: {
+        throughMessageId: createId("message"),
+        sourceLastMessageId: lastAssistantId,
+        mode: "normal",
+        originalMessageCount: 12,
+        estimatedTokens: 1200,
+        sourceTokens: 9600,
+        summaryTokens: 1800,
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const recentUser = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "继续整理最后一条",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const lastAssistant = CanonicalMessageSchema.parse({
+      id: lastAssistantId,
+      conversationId,
+      role: "assistant",
+      content: "整理完成，以上是核心要点。",
+      createdAt: 3,
+      updatedAt: 3,
+    });
+    const { container } = render(
+      <MessageList messages={[summary, recentUser, lastAssistant]} streaming={false} />,
+    );
+    const markerEntry = container.querySelector(".wa-compaction-marker-entry");
+    expect(markerEntry).not.toBeNull();
+    expect(markerEntry?.previousElementSibling?.getAttribute("data-message-id")).toBe(
+      lastAssistantId,
+    );
+    const jumpButton = screen.getByRole("button", {
+      name: /已压缩 12 条 · 节省 7\.8k tokens/u,
+    });
+    const scrollIntoView = vi.fn();
+    const summaryCard = container.querySelector<HTMLElement>(`[data-summary-id="${summaryId}"]`);
+    if (summaryCard) summaryCard.scrollIntoView = scrollIntoView;
+    await userEvent.setup().click(jumpButton);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
   });
 });
