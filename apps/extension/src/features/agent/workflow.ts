@@ -1182,14 +1182,18 @@ export class AgentWorkflow {
     const siteOrigin = conversationSiteOrigin(target?.url);
     const initialMode = await this.defaultConversationMode();
     if (draftConversationId === undefined && options.reuseEmpty === true) {
-      const candidates = (
-        target === undefined
-          ? await this.listConversationSnapshots()
-          : await this.listForTab(target.tabId)
-      ).sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
-      for (const candidate of candidates) {
-        if (await this.isReusableEmptyDraft(candidate, target, siteOrigin, initialMode))
-          return candidate;
+      try {
+        const candidates = (
+          target === undefined
+            ? await this.listConversationSnapshots()
+            : await this.listForTab(target.tabId)
+        ).sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
+        for (const candidate of candidates) {
+          if (await this.isReusableEmptyDraft(candidate, target, siteOrigin, initialMode))
+            return candidate;
+        }
+      } catch {
+        // Reusing an empty draft is best-effort; never block creating a fresh conversation.
       }
     }
     const runId = RunIdSchema.parse(createId("run"));
@@ -2409,11 +2413,13 @@ export class AgentWorkflow {
         relatedRuns.some(
           (run) =>
             this.active.has(run.id) ||
-            (!terminalStatuses.has(run.status) && run.status !== "created"),
+            (run.status === "paused" && !terminalStatuses.has(run.status)),
         )
       ) {
         throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be deleted");
       }
+      // Orphaned non-terminal runs (e.g. left in waiting_model after a service worker restart
+      // with no live in-memory executor) must still be deletable so users are never stuck.
       await this.removeConversationAggregate(current, relatedRuns);
     });
   }
@@ -4396,7 +4402,27 @@ export class AgentWorkflow {
     } finally {
       active?.controller.abort(new DOMException(request.code, "AbortError"));
     }
-    await active?.promise;
+    let settledInTime = !active;
+    if (active) {
+      const STOP_SETTLE_GRACE_MS = 2_500;
+      let graceTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        settledInTime = await Promise.race([
+          active.promise.then(
+            () => true,
+            () => true,
+          ),
+          new Promise<boolean>((resolve) => {
+            graceTimer = setTimeout(() => resolve(false), STOP_SETTLE_GRACE_MS);
+          }),
+        ]);
+      } finally {
+        if (graceTimer !== undefined) clearTimeout(graceTimer);
+      }
+      if (!settledInTime && this.active.get(runId) === active) {
+        this.active.delete(runId);
+      }
+    }
     // Only a run this call actually aborted has interrupted calls to settle.
     if (aborted && settled) {
       await this.settleInterruptedToolCalls(settled).catch((error: unknown) => {
@@ -4405,7 +4431,7 @@ export class AgentWorkflow {
         });
       });
     }
-    if (!active) await this.notifyRunTerminal(runId);
+    if (!active || !settledInTime) await this.notifyRunTerminal(runId);
   }
 
   /**

@@ -227,7 +227,7 @@ export class GeminiProvider implements ModelProvider {
     let finished = false;
     let responseStarted = false;
     let hasToolCalls = false;
-    for await (const event of parseEventStream(response, undefined, observeFrame)) {
+    for await (const event of parseEventStream(response, undefined, observeFrame, signal)) {
       const payload = parseProviderJson(event.data);
       if (payload !== null && typeof payload === "object" && "error" in payload) {
         const error = payload.error as Record<string, unknown> | undefined;

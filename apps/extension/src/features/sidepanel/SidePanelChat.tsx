@@ -695,15 +695,21 @@ export function SidePanelChat({
           }
         }
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         // 读取失败保留存储的活动任务，只提示可重试，不当作空会话。
         if (
           active &&
           tabRef.current?.id === tabId &&
           currentReadVersion.current === version &&
           snapshotReadVersion.current === readVersion
-        )
-          setLoadError("读不到这个标签页的会话");
+        ) {
+          const msg = cause instanceof Error ? cause.message : String(cause ?? "");
+          setLoadError(
+            /extension context invalidated|receiving end does not exist/iu.test(msg)
+              ? "扩展已更新或后台已重启，请关闭并重新打开侧边栏后重试。"
+              : "读不到这个标签页的会话",
+          );
+        }
       });
     return () => {
       active = false;
@@ -1789,7 +1795,22 @@ export function SidePanelChat({
           try {
             created = await targetSource?.create(undefined, { reuseEmpty: true });
           } catch (cause) {
-            throw new DraftTaskCreationError(cause);
+            const msg = cause instanceof Error ? cause.message : String(cause ?? "");
+            if (
+              /sender document is not registered|page document is not registered|STALE_TARGET/iu.test(
+                msg,
+              ) &&
+              historySource
+            ) {
+              try {
+                created = await historySource.create(undefined, { reuseEmpty: true });
+                setPageNotice("当前页面尚未就绪，已为你创建新对话；刷新网页后即可操作页面。");
+              } catch (fallbackCause) {
+                throw new DraftTaskCreationError(fallbackCause);
+              }
+            } else {
+              throw new DraftTaskCreationError(cause);
+            }
           }
         }
         if (version !== currentReadVersion.current) return;
@@ -2341,18 +2362,19 @@ export function SidePanelChat({
           session
             ? () => {
                 const stoppingRunId = session.run.id;
+                const stopSource = activeSource ?? historySource ?? source;
                 setStopping(true);
-                void (activeSource?.stop(stoppingRunId) ?? Promise.resolve())
+                void (stopSource?.stop(stoppingRunId) ?? Promise.resolve())
                   .then(async () => {
                     setError(undefined);
-                    const latest = await activeSource?.get(stoppingRunId).catch(() => undefined);
+                    const latest = await stopSource?.get(stoppingRunId).catch(() => undefined);
                     if (latest) applySessionReceipt(latest);
                   })
                   .catch((cause: unknown) => {
                     const message = errorText(cause, t("chat.error.stop"), t);
                     if (/the run is not active|the run is not available/iu.test(message)) {
                       setError(undefined);
-                      void activeSource?.get(stoppingRunId).then((latest) => {
+                      void stopSource?.get(stoppingRunId).then((latest) => {
                         if (latest) applySessionReceipt(latest);
                       });
                     } else setError(message);

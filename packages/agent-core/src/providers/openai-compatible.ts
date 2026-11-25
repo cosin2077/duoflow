@@ -324,7 +324,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     let charCount = 0;
     const diagnostics = { rawPreview: "", rawTail: "" };
     try {
-      for await (const event of parseEventStream(response, diagnostics, observeFrame)) {
+      for await (const event of parseEventStream(response, diagnostics, observeFrame, signal)) {
         if (event.data.trim() === "[DONE]") {
           sawDone = true;
           break;

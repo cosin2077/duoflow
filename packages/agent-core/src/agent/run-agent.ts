@@ -582,18 +582,23 @@ async function collectRoundWithRetry(
         ? Math.max(1, Math.min(responseStartTimeoutMs, remainingBeforeAttempt))
         : responseStartTimeoutMs;
     const attemptController = new AbortController();
-    const abortAttempt = () => attemptController.abort(signal.reason);
-    signal.addEventListener("abort", abortAttempt, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let progressed = false;
     let responseStarted = false;
     let timeoutError: ProviderStreamError | undefined;
     let lastUsage: Usage | undefined;
-    let rejectTimeout: ((error: ProviderStreamError) => void) | undefined;
+    let rejectRace: ((error: unknown) => void) | undefined;
     const clearTimer = () => {
       if (timer !== undefined) modelClearTimeout(timer);
       timer = undefined;
     };
+    const abortAttempt = () => {
+      clearTimer();
+      const reason = signal.reason ?? new ProviderStreamError("ABORTED", "The model request was aborted");
+      attemptController.abort(reason);
+      rejectRace?.(reason);
+    };
+    signal.addEventListener("abort", abortAttempt, { once: true });
     const scheduleTimeout = (
       timeoutMs: number,
       phase: "response_start" | "pre_output" | "stream_idle",
@@ -611,7 +616,7 @@ async function collectRoundWithRetry(
           phase,
         );
         attemptController.abort(timeoutError);
-        rejectTimeout?.(timeoutError);
+        rejectRace?.(timeoutError);
       }, timeoutMs);
     };
     const onResponseStarted = () => {
@@ -643,7 +648,8 @@ async function collectRoundWithRetry(
       return await Promise.race([
         roundPromise,
         new Promise<CollectedRound>((_, reject) => {
-          rejectTimeout = reject;
+          rejectRace = reject;
+          if (signal.aborted) abortAttempt();
         }),
       ]);
     } catch (error) {
