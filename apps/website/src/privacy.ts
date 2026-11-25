@@ -1,144 +1,84 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Locale } from "./html.ts";
-import { footer, header, SITE_CONTACT } from "./html.ts";
+import { footer, GITHUB_REPO_URL, header, SITE_CONTACT } from "./html.ts";
 
 export function privacy(locale: Locale): string {
   const en = locale === "en";
   const sections = en
     ? [
         [
-          "scope",
-          "What this policy covers",
-          `<p>This policy covers the ${PRODUCT_NAME} Chrome extension, optional ${PRODUCT_NAME} server and Native Companion software, and this website. Third-party model, search, hosting and OAuth services have their own policies. If you use a server operated by someone else, that operator controls data stored there.</p>`,
+          "local-first",
+          "Local-first by design",
+          `<p>${PRODUCT_NAME} is an open-source Chrome extension designed to keep your data on your device. Conversations, notes, clips, files, task state, and preferences are stored locally in your browser profile. Model, search, and server credentials stay inside trusted extension settings and are never exposed to page scripts.</p><p>We do not run an account system, sell personal data, or use your content for advertising.</p>`,
         ],
         [
           "website",
           "When you visit this website",
-          "<p>This website does not include advertising, analytics scripts or tracking cookies. Fonts and interface assets are served from the same origin. A browser-session preference remembers when you dismiss the announcement. The hosting server and reverse proxy may process normal request data, such as IP addresses, requested paths, timestamps and errors, to serve and secure the site. The interactive demo does not call an AI provider, install an extension, or execute a task.</p>",
+          "<p>This website contains no ads, no analytics scripts, and no tracking cookies. Fonts and assets are served from the same origin, and a browser-session flag only remembers if you dismiss the top notice. Standard web server logs (such as IP address, path, timestamp, and errors) may be processed to serve and protect the site. The interactive demo runs purely in your browser and makes no AI requests.</p>",
         ],
         [
-          "pages",
-          "Pages and browser permissions",
-          "<p>The extension declares access to supported websites and injects page components on those pages. It can inspect page content, selections, tab information and screenshots for features you invoke or enable. Page components also support local console capture, annotations and interactions; injection is not the same as sending the page to a model.</p><p>Browser permissions include tabs, navigation, storage, scripting, downloads, debugger access and other feature-specific capabilities. Bookmarks, browsing history and Native Companion access are optional permissions. User-enabled monitoring, hooks or execution tracing may continue beyond one chat request. Chrome restrictions and your configuration determine what each capability can access.</p>",
-        ],
-        [
-          "data",
-          "Content, settings and credentials",
-          "<p>Prompts, replies, notes, files, task state and preferences may be stored in your browser profile. Provider, search and server credentials are managed in trusted extension settings. Content scripts do not receive the raw provider credentials.</p><p>When a feature uses a configured external service, the relevant prompt, context, files, images or tool output may be sent to that service. Do not submit sensitive content unless you accept the recipient’s handling of it. We do not sell personal data or use your content for an advertising business.</p>",
+          "permissions",
+          "Browser permissions and page access",
+          "<p>To work alongside web pages, the extension injects lightweight page components and requests browser permissions such as tabs, navigation, storage, scripting, downloads, and debugger access. Bookmarks, browsing history, and Native Companion are optional permissions. Injecting page components does <strong>not</strong> send page content to an AI model on its own — content is only processed when you invoke or enable a feature.</p><p>You control how much autonomy the agent has through three permission modes: <strong>read-only</strong>, <strong>confirm as needed</strong>, and <strong>automatic</strong>. Features you explicitly turn on (such as monitors, hooks, or execution tracing) may continue running across requests until you disable them.</p>",
         ],
         [
           "providers",
-          "Models and connected services",
-          "<p>You choose the model provider and endpoint. Model processing, retention, pricing and international transfers depend on that provider. Search, text-to-speech, remote tools and other integrations have separate data flows when used. We do not supply a bundled model or claim control over third-party processing.</p>",
-        ],
-        [
-          "local",
-          "Local storage and exports",
-          "<p>Local conversations and files persist until removed through the product or browser controls. Exports can contain your content and should be handled as private files. Portable Backup v6 uses a user-supplied password for encryption; Archive v5 is a different archive protocol and is not the same encrypted format. Do not assume every backup or remote archive is end-to-end encrypted.</p>",
-        ],
-        [
-          "server",
-          "Servers and Native Companion",
-          "<p>Connecting a server can send archive content, files or task data to that server. The operator controls its authentication, retention, backups and access. A self-hosted server stays under your control; a server run by another operator is subject to that operator’s practices.</p><p>Native Companion accesses explicitly allowed local directories and tools. Optional remote command execution requires server configuration and follows its own approval rules. Enable these integrations only for machines and data you are authorized to use.</p>",
+          "Your model providers and connected services",
+          `<p>${PRODUCT_NAME} does not bundle a model. When you run a task, the relevant prompt, page context, screenshots, files, or tool results are sent directly to the model provider, search API, or other service <strong>you</strong> configured. Their privacy policies and retention rules apply to that traffic.</p><p>If you optionally connect a self-hosted ${PRODUCT_NAME} server or Native Companion, data flows to the machine or server you choose. A server you host stays under your control; a server run by someone else is governed by its operator.</p>`,
         ],
         [
           "drive",
           "Google Drive and OAuth",
-          "<p>When you enable a Drive integration, the chosen access mode determines the requested scope: limited file access uses drive.file; full Drive management requests broader drive access. Authorization information is handled by the configured direct OAuth or broker flow. You can revoke access through your Google account and disable the integration. Disconnecting a service does not automatically delete existing files stored there.</p><p>Google user data is used for the selected user-facing integration, not advertising, sale, creditworthiness or unrelated model training. Connected-service terms also apply.</p>",
+          "<p>Google Drive backup is completely optional. If you enable it, the requested OAuth scope matches the mode you pick: <code>drive.file</code> for app-created files, or broader <code>drive</code> access if you choose full Drive management. You can revoke access anytime from your Google Account and disconnect in settings (disconnecting does not delete files already saved in Drive).</p><p>Google user data is used solely to provide the user-initiated backup or file feature you enabled — never for advertising, sale, creditworthiness, or unrelated model training.</p>",
         ],
         [
           "control",
-          "Permissions and execution modes",
-          "<p>Approval behavior depends on the selected permission mode and the specific action. The permission modes are read-only, confirm as needed, and automatic. Read-only blocks business writes; confirm as needed reviews actions by risk; automatic permits broader execution. Some explicit confirmations and tool-specific checks still apply. Review your configuration before running tasks; not every operation is guaranteed to display a confirmation.</p>",
-        ],
-        [
-          "security",
-          "Security and disclosure",
-          "<p>Security controls include permission checks, scoped credentials and validation of external content. No software can guarantee absolute security. You are responsible for securing your browser, accounts and servers. Content may be disclosed to connected services to fulfill a feature, to a service operator for support you request, or where applicable law requires it. Send only the minimum necessary information when asking for support.</p>",
-        ],
-        [
-          "choices",
-          "Your choices and rights",
-          "<p>You can disable features, change providers, revoke optional permissions, remove local data, export supported data, or uninstall the extension. Remote data must be managed through the relevant server or service. Depending on your location, you may have rights of access, correction, deletion or portability. Contact the operator holding the data; we cannot delete content on infrastructure we do not operate.</p>",
-        ],
-        [
-          "changes",
-          "Children and policy updates",
-          `<p>${PRODUCT_NAME} is not intended for children under 13 or the applicable minimum age of digital consent. This policy may change as the software evolves. The date above identifies the current revision. This version describes the Chrome extension; older userscript versions may have different capabilities.</p>`,
+          "Exports, backups, and your choices",
+          "<p>Local data remains in your browser until you delete it or uninstall the extension. Password-protected backups are encrypted with the passphrase you supply; plain exports and remote archives are not automatically end-to-end encrypted, so treat exported files as private.</p><p>At any time, you can switch providers, revoke optional permissions, clear local storage, export your data, or uninstall the extension. For data stored on an external provider or server, manage or delete it directly through that service.</p>",
         ],
         [
           "contact",
-          "Contact",
-          `<p>For privacy questions or requests, contact <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>. See also our <a href="/tos/">Terms of Service</a>.</p>`,
+          "Updates and contact",
+          `<p>${PRODUCT_NAME} is not intended for children under 13 (or the minimum age of digital consent in your region). As this open-source project evolves, we may update this page and reflect the latest date at the top.</p><p>Questions or feedback? Open an issue on <a href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a> or email <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>. See also our <a href="/tos/">Terms of service</a>.</p>`,
         ],
       ]
     : [
         [
-          "scope",
-          "本政策适用范围",
-          `<p>本政策适用于 ${PRODUCT_NAME} Chrome 扩展、可选的 ${PRODUCT_NAME} 服务端与 Native Companion，以及本官网。第三方模型、搜索、托管和 OAuth 服务有各自的政策。如果你连接由其他人运营的服务端，该运营者控制保存在其服务器上的数据。</p>`,
+          "local-first",
+          "本地优先的设计",
+          `<p>${PRODUCT_NAME} 是一个开源 Chrome 扩展，核心设计是把数据留在你自己的设备上。会话记录、笔记、摘录、文件、任务状态和偏好设置都保存在本地浏览器配置中；模型、搜索和服务端凭据仅保存在可信扩展设置里，不会暴露给网页脚本。</p><p>本项目没有账号体系，不出售个人数据，也不会将你的内容用于广告。</p>`,
         ],
         [
           "website",
           "访问官网时",
-          "<p>本官网不包含广告、分析脚本或跟踪 Cookie。字体和界面资源由本站提供。浏览器会话偏好会记录你是否关闭顶部公告。托管服务器和反向代理可能处理 IP 地址、访问路径、时间戳和错误记录等常规请求信息，用于提供和保护网站。官网交互演示不会调用 AI 模型、安装扩展或执行任务。</p>",
+          "<p>本官网没有任何广告、统计分析脚本或跟踪 Cookie，字体与静态资源均由本站直接提供；仅用浏览器会话状态记住你是否关闭了顶部提示。托管服务器和反向代理可能记录常规请求日志（如 IP、路径、时间和错误）以保障站点正常运行。首页交互演示完全在浏览器本地模拟，不会发起真实 AI 请求。</p>",
         ],
         [
-          "pages",
-          "页面访问与浏览器权限",
-          "<p>扩展声明了受支持网页的访问权限，并会在这些页面中注入组件。你调用或启用的能力可能读取页面内容、选区、标签页信息或截图。页面组件还支持本地控制台采集、标注和交互；页面注入本身不等于向模型发送页面内容。</p><p>浏览器权限包括标签页、导航、存储、脚本、下载、调试器及其他能力所需权限。书签、历史记录和 Native Companion 使用可选权限。用户开启的监控、Hook 或轨迹记录可能持续超过一次聊天请求。实际访问范围取决于浏览器限制与配置。</p>",
-        ],
-        [
-          "data",
-          "内容、设置与凭据",
-          "<p>提示词、回复、笔记、文件、任务状态与偏好可能保存在浏览器配置中。模型、搜索和服务端凭据在可信扩展设置中管理，页面脚本不会获得模型原始凭据。</p><p>当某项能力使用已配置的外部服务时，相关提示词、上下文、文件、图像或工具结果可能发送到该服务。发送敏感内容前，请确认你接受接收方的数据处理方式。我们不出售个人数据，也不将你的内容用于广告业务。</p>",
+          "permissions",
+          "浏览器权限与页面访问",
+          "<p>为了在网页旁协作，扩展会注入轻量页面组件，并声明标签页、导航、存储、脚本、下载、调试器等能力所需权限；书签、历史记录与 Native Companion 为可选权限。页面注入本身<strong>不等于</strong>把网页发给 AI——只有当你主动触发或开启某项能力时，才会读取并处理相应页面内容或截图。</p><p>你可以通过三种权限模式控制 Agent 的自主程度：<strong>只读</strong>、<strong>按需确认</strong>、<strong>自动执行</strong>。如果你主动开启了监控、Hook 或轨迹记录，它们会持续运行直到你关闭。</p>",
         ],
         [
           "providers",
-          "模型与连接服务",
-          "<p>你选择模型服务商和接口地址。处理、保留期限、费用与跨境传输取决于该服务商。搜索、语音、远程工具及其他集成在使用时有各自的数据流。我们不提供内置模型，也不声称能控制第三方如何处理数据。</p>",
-        ],
-        [
-          "local",
-          "本地存储与导出",
-          "<p>本地会话与文件会保留，直到你通过产品或浏览器控件移除。导出可能包含用户内容，应作为私有文件保管。Portable Backup v6 使用用户口令加密；Archive v5 是另一种归档协议，并非相同的加密格式。不要假定所有备份或远程归档都具有端到端加密。</p>",
-        ],
-        [
-          "server",
-          "服务端与本机 Companion",
-          "<p>连接服务端后，归档内容、文件或任务数据可能发送到该服务器。运营者负责鉴权、保留期限、备份与访问控制。自托管服务器由你控制；其他运营者提供的服务器适用其数据处理方式。</p><p>Native Companion 访问明确允许的本地目录与工具。可选远程命令执行需要服务端配置，并遵循独立审批规则。仅在你有权使用的机器和数据范围内开启这些集成。</p>",
+          "你选择的模型与外部服务",
+          `<p>${PRODUCT_NAME} 不内置模型。当你执行任务时，相关的提示词、页面上下文、截图、文件或工具结果会直接发送到<strong>你自己配置</strong>的模型服务商、搜索 API 或其他外部服务，其数据处理和保留策略由对应服务商决定。</p><p>如果你可选连接了自托管的 ${PRODUCT_NAME} 服务端或 Native Companion，相关数据会发往你指定的机器或服务器；自托管环境完全由你掌控，第三方托管的服务端则适用其运营者的规则。</p>`,
         ],
         [
           "drive",
           "Google Drive 与 OAuth",
-          "<p>开启 Drive 集成时，选择的访问模式决定授权范围：受限文件访问使用 drive.file；全盘管理申请更广泛的 drive 权限。授权信息由所配置的直连 OAuth 或 broker 流程处理。你可以在 Google 账户中撤销授权并关闭集成。断开服务不会自动删除已经存储在那里的文件。</p><p>Google 用户数据用于所选的用户功能，不用于广告、出售、信用评估或无关的模型训练。连接服务的条款也适用。</p>",
+          "<p>Google Drive 备份完全可选。开启时，申请的授权范围取决于你的选择：受限模式使用 <code>drive.file</code>（仅访问应用创建的文件），全盘管理模式申请更广泛的 <code>drive</code> 权限。你可以随时在 Google 账户中撤销授权并在设置里断开（断开不会删除 Drive 中已有的文件）。</p><p>Google 用户数据仅用于你主动开启的备份或文件功能，绝不用于广告、出售、信用评估或无关的模型训练。</p>",
         ],
         [
           "control",
-          "权限与执行模式",
-          "<p>审批取决于权限模式和具体操作。权限模式为只读、按需确认、自动执行。只读阻止业务写入；按需确认按风险审阅操作；自动执行允许更广泛的执行。部分显式确认和工具专项检查仍然适用。开始任务前请检查配置；并非每个操作都会弹出确认。</p>",
-        ],
-        [
-          "security",
-          "安全与披露",
-          "<p>安全机制包括权限检查、限定范围的凭据和外部内容校验。任何软件都无法保证绝对安全；你需要保护浏览器、账户和服务器。数据可能为完成能力而提供给连接服务，为你主动请求的支持而提供给服务运营者，或在适用法律要求时披露。寻求支持时，请只提供必要信息。</p>",
-        ],
-        [
-          "choices",
-          "你的选择与权利",
-          "<p>你可以关闭能力、更换服务商、撤销可选权限、移除本地数据、导出支持的数据，或卸载扩展。远程数据需通过相应服务器或服务管理。根据所在地区，你可能享有访问、更正、删除或数据可携带等权利。请联系持有数据的运营者；我们无法删除不由我们运营的基础设施上的内容。</p>",
-        ],
-        [
-          "changes",
-          "儿童与政策更新",
-          `<p>${PRODUCT_NAME} 不面向 13 岁以下儿童，或低于当地数字同意最低年龄的人群。政策可能随软件更新而调整，页面顶部日期标识当前版本。本政策描述 Chrome 扩展，旧版用户脚本的能力可能不同。</p>`,
+          "导出、备份与自主控制",
+          "<p>本地数据会保留在你的浏览器中，直到你主动清空或卸载扩展。加密备份使用你设置的口令进行加密；普通导出文件与远程归档不默认端到端加密，请将导出的文件作为私密文件妥善保管。</p><p>你可以随时更换模型服务商、撤销可选权限、清理本地数据、导出内容或直接卸载扩展。存放在第三方模型商或远程服务器上的数据，请通过对应服务管理或删除。</p>",
         ],
         [
           "contact",
-          "联系我们",
-          `<p>隐私问题或相关请求，请联系 <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>。另请参阅 <a href="/tos/">服务条款（英文）</a>。</p>`,
+          "更新与联系",
+          `<p>${PRODUCT_NAME} 不面向 13 岁以下儿童（或当地法定数字同意最低年龄以下人群）。随着开源项目演进，本页说明可能相应调整并在顶部注明更新日期。</p><p>如有疑问或建议，欢迎在 <a href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a> 提交 Issue，或发邮件至 <a href="mailto:${SITE_CONTACT}">${SITE_CONTACT}</a>。另请参阅 <a href="/tos/">服务条款（英文）</a>。</p>`,
         ],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");
-  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "CLEAR INFORMATION. INFORMED CHOICES." : "清楚的信息，更知情的选择"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated 5 October 2026 · Chrome extension edition" : "更新于 2026 年 10 月 5 日 · Chrome 扩展版"}</p><p>${en ? "Understand what stays in your browser, what reaches a connected service, and which choices are yours." : "了解哪些内容留在浏览器里，哪些会发送到连接的服务，以及你可以做哪些选择。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>The essentials.</strong> The extension stores conversations and settings locally. Features can send relevant content to the providers and services you configure. Permissions, enabled capabilities and execution modes determine what it can access and do. This website’s demo is illustrative and sends no AI request." : "<strong>简要说明：</strong>扩展在本地保存会话与设置，相关能力可能向你配置的模型和服务发送必要内容。访问与操作范围取决于权限、已启用的能力和执行模式。官网演示仅作展示，不发送 AI 请求。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
+  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "LOCAL-FIRST · TRANSPARENT DATA FLOW" : "本地优先 · 透明的数据流向"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated November 2026 · Open-source Chrome extension" : "更新于 2026 年 11 月 · 开源 Chrome 扩展"}</p><p>${en ? "A plain-language overview of what stays on your device, what goes to the providers you configure, and how you stay in control." : "用直白的语言说明：哪些数据留在你的设备里，哪些发往你自己配置的服务，以及你如何随时掌控它们。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>In short:</strong> Your chats and settings stay local in Chrome. Nothing is sent to an AI provider unless you configure one and run a task. No accounts, no tracking cookies, no ads." : "<strong>一句话总结：</strong>你的会话和设置都保存在本地 Chrome 中；除非你自行配置并触发任务，否则不会向任何 AI 服务发送数据。无账号、无追踪 Cookie、无广告。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
 }
