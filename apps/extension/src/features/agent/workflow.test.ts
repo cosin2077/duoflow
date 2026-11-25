@@ -5211,6 +5211,76 @@ describe("AgentWorkflow", () => {
     );
   });
 
+  it("injects agentStatusAnchor and active workspaceFilesAnchor into compaction payload", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const summaryText = validHandoffSummary({
+      goal: "输出 5 个值得模仿的对标博主报告。",
+      debugging: "已完成前 3 个样本分析，结果在 reports/bench.md。",
+    });
+    const outputs = ["已保存中间结果。".repeat(80), summaryText];
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: outputs.shift() ?? "" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "分析对标博主并保存进度", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    await database.conversations.update(started.conversation.id, {
+      agentStatus: {
+        revision: 2,
+        focus: "筛选前 5 个高互动博主",
+        goal: "输出 5 个值得模仿的对标博主报告",
+        completionCriteria: "完成 5 位博主拆解并写入 reports/bench.md",
+        taskPhase: "analysis",
+        taskStatus: "running",
+        todo: [
+          { id: "t1", text: "采集候选列表", status: "completed" },
+          { id: "t2", text: "写入分析报告", status: "in_progress" },
+        ],
+        recent: ["完成 3 位博主数据采集"],
+        counters: { analyzed: 3, target: 5 },
+        taskCycleId: "cycle-1",
+        evidenceRefs: [],
+        verification: "not_checked",
+        stopReason: "",
+        updatedAt: Date.now(),
+      },
+    });
+    const fileSystem = new FileSystemService(database);
+    const workspaceId = `origin:https://example.test:conversation:${started.conversation.id}`;
+    await fileSystem.execute(
+      { action: "write", path: "reports/bench.md", content: "# Benchmark\nline2\n" },
+      { workspaceId },
+    );
+    await fileSystem.execute(
+      { action: "write", path: "artifacts/tool-results/call-1.json", content: '{"raw":true}' },
+      { workspaceId },
+    );
+
+    await workflow.compact(started.run.id, "super");
+
+    const compactionPayload =
+      requests.at(-1)?.messages.find((m) => m.role === "user")?.content ?? "";
+    expect(compactionPayload).toContain("agentStatusAnchor");
+    expect(compactionPayload).toContain("筛选前 5 个高互动博主");
+    expect(compactionPayload).toContain("workspaceFilesAnchor");
+    expect(compactionPayload).toContain("reports/bench.md");
+    expect(compactionPayload).not.toContain("artifacts/tool-results/call-1.json");
+  });
+
   it("does not commit a manual compaction whose summary is larger than its history", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

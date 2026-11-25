@@ -3407,6 +3407,60 @@ export class AgentWorkflow {
               return id !== undefined && previousUserIds.has(id);
             })
           : [];
+      const rawAgentStatus = snapshot.conversation.agentStatus;
+      const agentStatusAnchor =
+        rawAgentStatus &&
+        (rawAgentStatus.goal.trim() ||
+          rawAgentStatus.focus.trim() ||
+          rawAgentStatus.taskPhase.trim() ||
+          rawAgentStatus.todo.length > 0 ||
+          Object.keys(rawAgentStatus.counters).length > 0)
+          ? {
+              goal: rawAgentStatus.goal,
+              focus: rawAgentStatus.focus,
+              taskPhase: rawAgentStatus.taskPhase,
+              taskStatus: rawAgentStatus.taskStatus,
+              completionCriteria: rawAgentStatus.completionCriteria,
+              todo: rawAgentStatus.todo,
+              counters: rawAgentStatus.counters,
+              verification: rawAgentStatus.verification,
+            }
+          : undefined;
+      let workspaceFilesAnchor: Array<{ path: string; bytes: number; lineCount?: number }> = [];
+      try {
+        const workspaceId = conversationFileSystemWorkspaceId(
+          snapshot.conversation.id,
+          snapshot.conversation.siteOrigin,
+        );
+        const listed = (await this.fileSystem.execute(
+          { action: "list", recursive: true, limit: 100 },
+          { workspaceId },
+        )) as {
+          entries?: Array<{
+            type?: string;
+            path?: string;
+            bytes?: number;
+            lineCount?: number;
+          }>;
+        };
+        workspaceFilesAnchor = (listed.entries ?? [])
+          .filter(
+            (entry): entry is { type: "file"; path: string; bytes: number; lineCount?: number } =>
+              entry.type === "file" &&
+              typeof entry.path === "string" &&
+              typeof entry.bytes === "number" &&
+              !entry.path.startsWith("artifacts/tool-results/") &&
+              !entry.path.startsWith("artifacts/extensions/"),
+          )
+          .slice(0, 30)
+          .map((entry) => ({
+            path: entry.path,
+            bytes: entry.bytes,
+            ...(entry.lineCount === undefined ? {} : { lineCount: entry.lineCount }),
+          }));
+      } catch {
+        workspaceFilesAnchor = [];
+      }
       const summarySource = JSON.stringify({
         messages: summarySourceMessages.map((message) => ({
           role: message.role,
@@ -3419,6 +3473,8 @@ export class AgentWorkflow {
             : { promptEnvelope: message.promptEnvelope }),
         })),
         ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
+        ...(agentStatusAnchor ? { agentStatusAnchor } : {}),
+        ...(workspaceFilesAnchor.length ? { workspaceFilesAnchor } : {}),
       });
       const summaryRequestBudget = Math.floor(contextWindow * 0.8);
       const maxOutputTokens = Math.max(
