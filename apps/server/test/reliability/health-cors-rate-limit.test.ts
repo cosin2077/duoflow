@@ -76,10 +76,7 @@ test("live 无需鉴权，业务 health 仍受鉴权并声明协议版本", asyn
     (await app.inject({ method: "GET", url: "/remote/assist/api/health" })).statusCode,
     404,
   );
-  assert.equal(
-    (await app.inject({ method: "GET", url: "/duoflow/api/health" })).statusCode,
-    401,
-  );
+  assert.equal((await app.inject({ method: "GET", url: "/duoflow/api/health" })).statusCode, 401);
   const health = await app.inject({
     method: "GET",
     url: "/duoflow/api/health",
@@ -110,7 +107,10 @@ test("CORS 只回显 allow-list 中的精确 Origin", async (t) => {
     headers: { origin: "https://denied.test" },
   });
   assert.equal(allowed.headers["access-control-allow-origin"], "https://allowed.test");
-  assert.equal(allowed.headers["access-control-allow-methods"], "GET, POST, PUT, DELETE, OPTIONS");
+  assert.equal(
+    allowed.headers["access-control-allow-methods"],
+    "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  );
   assert.equal(
     allowed.headers["access-control-allow-headers"],
     "content-type, authorization, x-request-id",
@@ -125,9 +125,6 @@ test("业务请求超过限流额度返回 429，live 不计入", async (t) => {
   const app = await buildApp({ config, logger: false });
   t.after(() => app.close());
   await app.inject({ method: "GET", url: "/duoflow/api/health/live" });
-  assert.equal(
-    (await app.inject({ method: "GET", url: "/duoflow/api/health" })).statusCode,
-    200,
-  );
+  assert.equal((await app.inject({ method: "GET", url: "/duoflow/api/health" })).statusCode, 200);
   assert.equal((await app.inject({ method: "GET", url: "/duoflow/api/tools" })).statusCode, 429);
 });

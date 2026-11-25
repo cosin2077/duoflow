@@ -392,7 +392,14 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           const reasoning = reasoningDelta(choice.delta);
           if (reasoning) yield { type: "reasoning", delta: reasoning };
           for (const [position, rawDelta] of (choice.delta.tool_calls ?? []).entries()) {
-            const delta = { ...rawDelta, index: rawDelta.index ?? position };
+            let slotIndex = rawDelta.index ?? position;
+            if (rawDelta.index === undefined || rawDelta.index === null) {
+              const existingAtPos = tools.get(slotIndex);
+              if (rawDelta.id && existingAtPos && existingAtPos.id && existingAtPos.id !== rawDelta.id) {
+                slotIndex = tools.size;
+              }
+            }
+            const delta = { ...rawDelta, index: slotIndex };
             if (delta.id || delta.function?.name || delta.function?.arguments) {
               yield { type: "tool-call-progress" };
             }
@@ -424,7 +431,8 @@ export class OpenAiCompatibleProvider implements ModelProvider {
                   !tool.id ||
                   !tool.name ||
                   typeof argumentsValue !== "object" ||
-                  argumentsValue === null
+                  argumentsValue === null ||
+                  Array.isArray(argumentsValue)
                 ) {
                   throw new ProviderStreamError(
                     "PROVIDER_ERROR",
@@ -498,7 +506,8 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             !tool.id ||
             !tool.name ||
             typeof argumentsValue !== "object" ||
-            argumentsValue === null
+            argumentsValue === null ||
+            Array.isArray(argumentsValue)
           ) {
             throw new ProviderStreamError(
               "PROVIDER_ERROR",

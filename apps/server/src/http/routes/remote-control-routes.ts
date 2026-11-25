@@ -66,7 +66,13 @@ export async function registerRemoteControlRoutes(
           }),
         );
       }
+      reply.hijack();
+      const baseHeaders: Record<string, string | number | readonly string[]> = {};
+      for (const [key, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) baseHeaders[key] = value;
+      }
       reply.raw.writeHead(200, {
+        ...baseHeaders,
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-store",
         connection: "keep-alive",
@@ -75,13 +81,16 @@ export async function registerRemoteControlRoutes(
         if (reply.raw.destroyed || reply.raw.writableEnded) return;
         reply.raw.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
       };
-      const isTerminal = (status: string) =>
-        status === "completed" || status === "failed" || status === "cancelled";
+      const isTerminal = (task: { status: string; finishedAt?: number | null }) =>
+        task.finishedAt !== null ||
+        task.status === "completed" ||
+        task.status === "failed" ||
+        task.status === "cancelled";
 
       writeEvent("task", initial);
-      if (isTerminal(initial.status)) {
-        reply.raw.end();
-        return reply;
+      if (isTerminal(initial) || reply.raw.destroyed || reply.raw.writableEnded) {
+        if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end();
+        return;
       }
 
       await new Promise<void>((resolve) => {
@@ -102,7 +111,7 @@ export async function registerRemoteControlRoutes(
             return;
           }
           writeEvent("task", event.task);
-          if (isTerminal(event.task.status)) finish();
+          if (isTerminal(event.task)) finish();
         });
         const keepAlive = setInterval(() => {
           if (reply.raw.destroyed || reply.raw.writableEnded) {
@@ -113,8 +122,9 @@ export async function registerRemoteControlRoutes(
         }, 20_000);
         keepAlive.unref();
         reply.raw.once("close", finish);
+        if (reply.raw.destroyed || reply.raw.writableEnded) finish();
       });
-      return reply;
+      return;
     },
   );
   api.post(
@@ -149,7 +159,7 @@ export async function registerRemoteControlRoutes(
     const data = await context.callRemoteClientRpc(request, clientId, "conversations.list", {
       limit: parsedLimit,
     });
-    return { ok: true, ...data };
+    return { ...data, ok: true };
   });
   api.get(`${apiMount}/remote-control/clients/:clientId/conversations/:convId`, async (request) => {
     const { clientId, convId } = request.params as { clientId: string; convId: string };
@@ -159,7 +169,7 @@ export async function registerRemoteControlRoutes(
       convId,
       ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
     });
-    return { ok: true, ...data };
+    return { ...data, ok: true };
   });
   api.post(
     `${apiMount}/remote-control/clients/:clientId/conversations`,
@@ -174,7 +184,7 @@ export async function registerRemoteControlRoutes(
         ...(body.tabId === undefined ? {} : { tabId: body.tabId }),
         ...(body.title === undefined ? {} : { title: body.title }),
       });
-      return reply.code(201).send({ ok: true, ...data });
+      return reply.code(201).send({ ...data, ok: true });
     },
   );
   api.patch(
@@ -189,7 +199,7 @@ export async function registerRemoteControlRoutes(
         convId,
         title: request.body.title,
       });
-      return { ok: true, ...data };
+      return { ...data, ok: true };
     },
   );
   api.delete(
@@ -199,7 +209,7 @@ export async function registerRemoteControlRoutes(
       const data = await context.callRemoteClientRpc(request, clientId, "conversations.delete", {
         convId,
       });
-      return { ok: true, ...data };
+      return { ...data, ok: true };
     },
   );
   api.post(
@@ -215,7 +225,7 @@ export async function registerRemoteControlRoutes(
         convId,
         ...(body.tabId === undefined ? {} : { tabId: body.tabId }),
       });
-      return { ok: true, ...data };
+      return { ...data, ok: true };
     },
   );
   api.post(

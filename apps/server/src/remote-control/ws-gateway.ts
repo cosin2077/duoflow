@@ -146,6 +146,7 @@ export interface RemoteWsGatewayOptions {
   readonly authenticator: Authenticator;
   readonly tenantFor: (user: AuthUser) => TenantModules;
   readonly log: FastifyBaseLogger;
+  readonly corsOrigins?: readonly string[];
   readonly now?: () => number;
   readonly heartbeatMs?: number;
   readonly zombieTimeoutMs?: number;
@@ -257,7 +258,25 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
 
   const sendJson = (socket: WebSocket, payload: unknown): void => {
     if (socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify(payload));
+    socket.send(JSON.stringify(payload), (err) => {
+      if (err) options.log.warn({ err }, "Remote WebSocket send failed");
+    });
+  };
+
+  const bindClient = (conn: ActiveWsClient, username: string, nextClientId: string): void => {
+    if (conn.clientId && conn.clientId !== nextClientId) {
+      const prevKey = clientKey(username, conn.clientId);
+      if (activeClients.get(prevKey) === conn) {
+        activeClients.delete(prevKey);
+      }
+    }
+    const key = clientKey(username, nextClientId);
+    const existing = activeClients.get(key);
+    if (existing && existing !== conn) {
+      existing.socket.close(4000, "Replaced by newer connection");
+    }
+    conn.clientId = nextClientId;
+    activeClients.set(key, conn);
   };
 
   const dispatchPending = async (conn: ActiveWsClient, clientId: string): Promise<void> => {
@@ -285,6 +304,10 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     const tenant = options.tenantFor(user);
     const conn: ActiveWsClient = { socket, tenant, clientId: undefined, lastSeenAt: now() };
     allConnections.add(conn);
+
+    socket.on("error", (err) => {
+      options.log.warn({ err, clientId: conn.clientId }, "Remote WebSocket socket error");
+    });
 
     socket.on("pong", () => {
       conn.lastSeenAt = now();
@@ -368,13 +391,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
               return;
             }
             case "client.hello": {
-              const key = clientKey(user.username, msg.clientId);
-              const existing = activeClients.get(key);
-              if (existing && existing !== conn) {
-                existing.socket.close(4000, "Replaced by newer connection");
-              }
-              conn.clientId = msg.clientId;
-              activeClients.set(key, conn);
+              bindClient(conn, user.username, msg.clientId);
               await tenant.remote.replaceClientEndpoints(msg.clientId, msg.endpoints);
               replyOk(msg.requestId, { clientId: msg.clientId, count: msg.endpoints.length });
               await dispatchPending(conn, msg.clientId);
@@ -389,8 +406,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
                 );
               }
               if (!conn.clientId) {
-                conn.clientId = msg.endpoint.clientId;
-                activeClients.set(clientKey(user.username, msg.endpoint.clientId), conn);
+                bindClient(conn, user.username, msg.endpoint.clientId);
               }
               await tenant.remote.upsertEndpoint(msg.endpoint);
               replyOk(msg.requestId);
@@ -464,7 +480,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
             }
             case "rpc.result": {
               const pending = pendingRpc.get(msg.requestId);
-              if (!pending) return;
+              if (!pending || pending.socket !== socket) return;
               pendingRpc.delete(msg.requestId);
               clearTimeout(pending.timer);
               if (msg.ok) {
@@ -512,9 +528,31 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     });
   };
 
+  const isAllowedWsOrigin = (origin: string, hostHeader: string | undefined): boolean => {
+    if (origin.startsWith("chrome-extension://") || origin.startsWith("moz-extension://")) {
+      return true;
+    }
+    if (options.corsOrigins?.includes(origin)) return true;
+    if (hostHeader) {
+      try {
+        const parsed = new URL(origin);
+        if (parsed.host === hostHeader) return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const parsedUrl = new URL(request.url ?? "/", "http://127.0.0.1");
     if (parsedUrl.pathname !== wsPath) {
+      socket.destroy();
+      return;
+    }
+    const origin = request.headers.origin;
+    if (origin && !isAllowedWsOrigin(origin, request.headers.host)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }

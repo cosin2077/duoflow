@@ -298,6 +298,7 @@ describe("RemoteControlWsClient", () => {
         clientId: "ext:client-1",
         settings: async () => SETTINGS,
         endpoints: async () => [makeEndpoint()],
+        random: () => 0.5,
         persistClaim: async () => undefined,
         prepareTarget: async () => ({ tabId: "101", convId: "conv-1" }),
         openTarget: async () => undefined,

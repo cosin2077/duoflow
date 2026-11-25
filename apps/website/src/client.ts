@@ -214,8 +214,11 @@ function showHashPanel(focus = false): void {
   if (focus) panel.focus({ preventScroll: true });
   panel.scrollIntoView({ block: "start" });
 }
+const zh = document.documentElement.lang.startsWith("zh");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const scenarioTimers = new WeakMap<HTMLElement, number[]>();
+
 window.addEventListener("hashchange", () => showHashPanel(true));
-showHashPanel();
 for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]')) {
   link.addEventListener("click", () => {
     const destination = new URL(link.href);
@@ -223,8 +226,6 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
       showHashPanel(true);
   });
 }
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const scenarioTimers = new WeakMap<HTMLElement, number[]>();
 
 function clearScenarioTimers(scenario: HTMLElement): void {
   const timers = scenarioTimers.get(scenario);
@@ -926,7 +927,6 @@ function triggerDemoAnimation(scenario: HTMLElement): void {
   scenario.classList.add("is-playing");
   runScenarioChoreography(scenario);
 }
-const zh = document.documentElement.lang.startsWith("zh");
 for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenario]")) {
   if (!scenario.hidden) triggerDemoAnimation(scenario);
   // Playable interactive multi-tab preview in Compare scenario
@@ -1155,3 +1155,4 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")
     }
   });
 }
+showHashPanel();

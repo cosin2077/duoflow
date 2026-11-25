@@ -74,6 +74,7 @@ function sameNavigationUrl(expectedValue: string, actualValue: string): boolean 
 interface RemoteControlTransport {
   start(beforePull?: () => Promise<void>): Promise<void>;
   stop(): void;
+  isStopped?(): boolean;
   report(
     taskId: string,
     executionToken: string,
@@ -141,6 +142,8 @@ export class RemoteControlCoordinator {
   private readonly executor: RemoteTaskExecutor;
   private transport: RemoteControlTransport | undefined;
   private readonly recoveredExecutions = new Map<string, AbortController>();
+  private readonly activeRemoteRuns = new Map<string, { taskId: string; executionToken: string }>();
+  private readonly nonRemoteRuns = new Set<string>();
   private readonly deltaOffsets = new Map<string, number>();
   private pendingRecoveryTaskIds = new Set<string>();
   private pendingRecoveryPromise: Promise<void> | undefined;
@@ -453,13 +456,18 @@ export class RemoteControlCoordinator {
       const previous = this.transport;
       this.transport = undefined;
       this.pendingRecoveryTaskIds.clear();
+      this.activeRemoteRuns.clear();
+      this.nonRemoteRuns.clear();
       this.deltaOffsets.clear();
       previous?.stop();
       for (const controller of this.recoveredExecutions.values()) controller.abort();
       this.recoveredExecutions.clear();
       return;
     }
-    if (this.transport !== undefined) return;
+    if (this.transport !== undefined && !this.transport.isStopped?.()) return;
+    if (this.transport?.isStopped?.()) {
+      this.transport = undefined;
+    }
     const clientId = await getOrCreateRemoteClientId(
       this.options.clientIdStorage,
       this.options.extensionId,
@@ -772,14 +780,25 @@ export class RemoteControlCoordinator {
     if (!this.options.documents.get(prepared.tabId, 0)) {
       throw new Error("Remote Agent document is unavailable");
     }
-    await executeRemoteAgentRun(prepared.runId, task.input.text, signal, {
-      getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
-      continueDraft: (id, prompt, target) => workflow.continueDraft(id, prompt, target),
-      continueDraftFromRemote: (id, prompt, target) =>
-        workflow.continueDraftFromRemote(id, prompt, target),
-      waitForIdle: (id) => workflow.waitForIdle(id),
-      stop: (id) => workflow.stop(id, { kind: "programmatic", code: "REMOTE_CONTROL_CANCELLED" }),
-    });
+    if (task.executionToken) {
+      this.nonRemoteRuns.delete(prepared.runId);
+      this.activeRemoteRuns.set(prepared.runId, {
+        taskId: task.taskId,
+        executionToken: task.executionToken,
+      });
+    }
+    try {
+      await executeRemoteAgentRun(prepared.runId, task.input.text, signal, {
+        getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
+        continueDraft: (id, prompt, target) => workflow.continueDraft(id, prompt, target),
+        continueDraftFromRemote: (id, prompt, target) =>
+          workflow.continueDraftFromRemote(id, prompt, target),
+        waitForIdle: (id) => workflow.waitForIdle(id),
+        stop: (id) => workflow.stop(id, { kind: "programmatic", code: "REMOTE_CONTROL_CANCELLED" }),
+      });
+    } finally {
+      this.activeRemoteRuns.delete(prepared.runId);
+    }
   }
 
   private async steerTask(task: RemoteTask, signal: AbortSignal): Promise<void> {
@@ -803,6 +822,14 @@ export class RemoteControlCoordinator {
   ): Promise<{ status: "completed" | "failed" | "closed" | "cancelled" }> {
     const prepared = await this.preparedTarget(taskId);
     if (!prepared) throw new Error("Remote background Tab was not prepared");
+    const storedOpenTask = await this.options.database.remoteTasks.get(taskId);
+    if (storedOpenTask?.task.executionToken) {
+      this.nonRemoteRuns.delete(prepared.runId);
+      this.activeRemoteRuns.set(prepared.runId, {
+        taskId,
+        executionToken: storedOpenTask.task.executionToken,
+      });
+    }
     try {
       await executeRemoteAgentRun(prepared.runId, input.instruction, signal, {
         getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
@@ -831,6 +858,7 @@ export class RemoteControlCoordinator {
       );
       return { status: run?.status === "failed" ? "failed" : "closed" };
     } finally {
+      this.activeRemoteRuns.delete(prepared.runId);
       if (input.closeOnDone && prepared.createdTab) {
         await this.options.tabs.remove(prepared.tabId).catch(() => undefined);
       }
@@ -1059,6 +1087,13 @@ export class RemoteControlCoordinator {
       }
       const binding = await this.resolveRpcTabBinding(params.tabId, existing);
       const latestOnTab = await this.latestRunForTab(binding.tabId);
+      if (
+        latestOnTab &&
+        latestOnTab.conversationId !== parsedId.data &&
+        !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
+      ) {
+        throw new Error("Target tab currently has an active running conversation");
+      }
       if (latestOnTab?.conversationId !== parsedId.data) {
         const workflow = await this.options.loadWorkflow();
         await workflow.createConversationDraft(parsedId.data, pageTargetFromDocument(binding));
@@ -1075,6 +1110,9 @@ export class RemoteControlCoordinator {
           updatedAt: existing.updatedAt,
         },
       };
+    }
+    if (method !== "conversations.get") {
+      throw new Error(`Unsupported RPC method: ${String(method)}`);
     }
     const parsedId = ConversationIdSchema.safeParse(params.convId);
     if (!parsedId.success) {
@@ -1171,15 +1209,34 @@ export class RemoteControlCoordinator {
     ) {
       return;
     }
-    const records = await this.options.remoteTasks.listRecoverable();
-    const matching = records.filter(
-      ({ task, runId, executionStatus }) =>
-        (task.action === "agent.run" || task.action === "tab.open_run") &&
-        runId === run.id &&
-        executionStatus === "executing" &&
-        Boolean(task.executionToken),
-    );
-    if (matching.length === 0) return;
+    const tracked = this.activeRemoteRuns.get(run.id);
+    if (!tracked && this.nonRemoteRuns.has(run.id)) return;
+    let matching: Array<{ task: { taskId: string; executionToken: string } }>;
+    if (tracked) {
+      matching = [{ task: tracked }];
+    } else {
+      const records = await this.options.remoteTasks.listRecoverable();
+      const found = records.filter(
+        ({ task, runId, executionStatus }) =>
+          (task.action === "agent.run" || task.action === "tab.open_run") &&
+          runId === run.id &&
+          executionStatus === "executing" &&
+          Boolean(task.executionToken),
+      );
+      if (found.length === 0) {
+        if (this.nonRemoteRuns.size >= 200) {
+          const oldest = this.nonRemoteRuns.values().next().value;
+          if (oldest !== undefined) this.nonRemoteRuns.delete(oldest);
+        }
+        this.nonRemoteRuns.add(run.id);
+        return;
+      }
+      matching = found.map(({ task }) => ({
+        task: { taskId: task.taskId, executionToken: task.executionToken as string },
+      }));
+      const first = matching[0];
+      if (first) this.activeRemoteRuns.set(run.id, first.task);
+    }
 
     if (event.type === "activity_changed") {
       const phase = typeof event.payload.phase === "string" ? event.payload.phase : "";

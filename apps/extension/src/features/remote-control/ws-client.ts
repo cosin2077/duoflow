@@ -97,6 +97,7 @@ export class RemoteControlWsClient {
   private readonly httpFallback: RemoteControlClient;
   private readonly transport: ManagedWebSocket;
   private readonly seen = new BoundedSeenSet();
+  private readonly inFlightAccepts = new Set<string>();
   private readonly opened = new Set<string>();
   private readonly active = new Map<
     string,
@@ -124,6 +125,7 @@ export class RemoteControlWsClient {
           RemoteEndpointSchema.parse(input),
         );
         await this.sendHello(endpoints);
+        await this.handoffOpeningEndpoints(endpoints);
         if (isReconnect) {
           void Promise.resolve(this.options.onReconnect?.()).catch(() => undefined);
         }
@@ -156,8 +158,12 @@ export class RemoteControlWsClient {
     this.httpFallback.stop();
   }
 
+  isStopped(): boolean {
+    return this.transport.currentState === "stopped" || this.transport.signal.aborted;
+  }
+
   async pull(): Promise<void> {
-    if (this.transport.signal.aborted) return;
+    if (this.isStopped()) return;
     const settings = await this.options.settings();
     if (!settings.url) return;
     if (this.transport.isOpen()) {
@@ -165,16 +171,17 @@ export class RemoteControlWsClient {
         RemoteEndpointSchema.parse(input),
       );
       await this.sendHello(endpoints);
+      await this.handoffOpeningEndpoints(endpoints);
       return;
     }
     const connected = await this.transport.ensureConnected();
-    if (!connected && this.transport.currentState !== "stopped") {
+    if (!connected && !this.isStopped()) {
       await this.httpFallback.pull();
     }
   }
 
   async upsertEndpoint(endpointValue: RemoteEndpoint): Promise<void> {
-    if (this.transport.signal.aborted) return;
+    if (this.isStopped()) return;
     const endpoint = RemoteEndpointSchema.parse(endpointValue);
     if (this.transport.isOpen()) {
       try {
@@ -187,10 +194,13 @@ export class RemoteControlWsClient {
         // Fall through to HTTP fallback when WS fails mid-flight.
       }
     }
-    await this.httpFallback.pull();
+    if (!this.isStopped()) {
+      await this.httpFallback.pull();
+    }
   }
 
   removeTab(tabId: number, documentId?: string): void {
+    if (this.isStopped()) return;
     if (
       this.transport.sendRaw({
         type: "endpoint.remove",
@@ -459,9 +469,18 @@ export class RemoteControlWsClient {
     }
   }
 
+  private async handoffOpeningEndpoints(endpoints: RemoteEndpoint[]): Promise<void> {
+    for (const endpoint of endpoints) {
+      if (!this.options.openingTaskId(endpoint)) continue;
+      await this.handleOpeningEndpoint(endpoint).catch(() => undefined);
+    }
+  }
+
   private async handleOpeningEndpoint(endpoint: RemoteEndpoint): Promise<void> {
     const openingTaskId = this.options.openingTaskId(endpoint);
-    if (!openingTaskId) return;
+    if (!openingTaskId || this.seen.has(openingTaskId) || this.inFlightAccepts.has(openingTaskId)) {
+      return;
+    }
     const data = await this.transport.sendRequest({
       type: "task.handoff",
       taskId: openingTaskId,
@@ -469,7 +488,7 @@ export class RemoteControlWsClient {
     });
     const task = RemotePublicTaskSchema.parse(data?.task);
     const claimToken = typeof data?.claimToken === "string" ? data.claimToken : "";
-    if (!claimToken || this.seen.has(task.taskId)) return;
+    if (!claimToken || this.seen.has(task.taskId) || this.inFlightAccepts.has(task.taskId)) return;
     await this.acceptAndExecute(task, claimToken, endpoint, () =>
       this.options.clearOpeningTaskId(endpoint, openingTaskId),
     );
@@ -508,52 +527,57 @@ export class RemoteControlWsClient {
     endpoint: RemoteEndpoint,
     afterPersist?: () => Promise<void>,
   ): Promise<void> {
-    if (this.seen.has(task.taskId)) return;
-    await this.options.persistClaim(task, claimToken, endpoint);
-    let target: ResolvedRemoteTarget;
+    if (this.seen.has(task.taskId) || this.inFlightAccepts.has(task.taskId)) return;
+    this.inFlightAccepts.add(task.taskId);
     try {
-      target = await this.options.prepareTarget(task, withoutOpeningMarker(endpoint), claimToken);
-    } catch (error) {
-      if (!isDeterministicPrepareFailure(error)) throw error;
-      this.seen.add(task.taskId);
-      await this.abandonPrepared(task.taskId);
-      return;
-    }
-    let accepted: RemoteTask;
-    try {
-      accepted = await this.accept(task, claimToken, endpoint, target);
-    } catch (error) {
+      await this.options.persistClaim(task, claimToken, endpoint);
+      let target: ResolvedRemoteTarget;
       try {
-        await target.rollback?.();
-        await this.options.discardPrepared(task.taskId);
-      } catch (rollbackError) {
-        throw new AggregateError(
-          [error, rollbackError],
-          "Remote claim failed and prepared browser state could not be rolled back",
-        );
+        target = await this.options.prepareTarget(task, withoutOpeningMarker(endpoint), claimToken);
+      } catch (error) {
+        if (!isDeterministicPrepareFailure(error)) throw error;
+        this.seen.add(task.taskId);
+        await this.abandonPrepared(task.taskId);
+        return;
       }
-      throw error;
+      let accepted: RemoteTask;
+      try {
+        accepted = await this.accept(task, claimToken, endpoint, target);
+      } catch (error) {
+        try {
+          await target.rollback?.();
+          await this.options.discardPrepared(task.taskId);
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            "Remote claim failed and prepared browser state could not be rolled back",
+          );
+        }
+        throw error;
+      }
+      if (task.action === "tab.open_run") {
+        accepted = RemoteTaskSchema.parse({ ...accepted, openTabPrepared: true });
+      }
+      await this.options.commitAcceptance(accepted);
+      await afterPersist?.();
+      this.seen.add(accepted.taskId);
+      this.opened.delete(accepted.taskId);
+      this.sequences.set(accepted.taskId, accepted.execution?.lastSequence ?? 0);
+      const controller = new AbortController();
+      const executionToken = accepted.executionToken ?? "";
+      this.active.set(accepted.taskId, { controller, executionToken });
+      void this.report(accepted.taskId, executionToken, "running", {}).catch(() => undefined);
+      void this.options
+        .execute(accepted, controller.signal)
+        .catch(() => {
+          this.seen.delete(accepted.taskId);
+        })
+        .finally(() => {
+          this.active.delete(accepted.taskId);
+        });
+    } finally {
+      this.inFlightAccepts.delete(task.taskId);
     }
-    if (task.action === "tab.open_run") {
-      accepted = RemoteTaskSchema.parse({ ...accepted, openTabPrepared: true });
-    }
-    await this.options.commitAcceptance(accepted);
-    await afterPersist?.();
-    this.seen.add(accepted.taskId);
-    this.opened.delete(accepted.taskId);
-    this.sequences.set(accepted.taskId, accepted.execution?.lastSequence ?? 0);
-    const controller = new AbortController();
-    const executionToken = accepted.executionToken ?? "";
-    this.active.set(accepted.taskId, { controller, executionToken });
-    void this.report(accepted.taskId, executionToken, "running", {}).catch(() => undefined);
-    void this.options
-      .execute(accepted, controller.signal)
-      .catch(() => {
-        this.seen.delete(accepted.taskId);
-      })
-      .finally(() => {
-        this.active.delete(accepted.taskId);
-      });
   }
 
   private async accept(

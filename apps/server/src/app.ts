@@ -242,7 +242,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       reply.header("access-control-allow-origin", origin);
       reply.header("vary", "Origin");
       reply.header("access-control-allow-headers", "content-type, authorization, x-request-id");
-      reply.header("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
+      reply.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (request.method === "OPTIONS") {
       await reply.code(204).send();
@@ -347,6 +347,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     authenticator,
     tenantFor,
     log: app.log,
+    corsOrigins: config.corsOrigins,
   });
   const issueRemoteWsTicket = (request: FastifyRequest) => wsGateway.issueTicket(getUser(request));
   const callRemoteClientRpc = (
