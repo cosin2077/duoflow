@@ -4366,6 +4366,15 @@ export class AgentWorkflow {
     );
   }
 
+  interruptForSteering(runId: AgentRun["id"]): boolean {
+    const active = this.active.get(runId);
+    if (!active) return false;
+    active.autoSteeringJudge?.abort(
+      new DOMException("User steering interrupted Auto Steering", "AbortError"),
+    );
+    return active.steering.requestInterrupt();
+  }
+
   async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
     const existing = this.stoppingRuns.get(runId);
     if (existing) return existing;
@@ -6708,6 +6717,9 @@ export class AgentWorkflow {
             ...(cycle ? { taskCycleId: cycle } : {}),
           }),
         );
+        await this.options.supervisor.transition(runId, "transcript_updated", {
+          messageId: checkpoint.message.id,
+        });
         if ((await this.options.supervisor.getRun(runId))?.pendingAutoSteering) {
           await this.clearPendingAutoSteering(runId);
         }

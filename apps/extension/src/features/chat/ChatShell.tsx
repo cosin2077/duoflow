@@ -202,6 +202,7 @@ export interface ChatShellProps {
   onRemoveContextReference?: ((id: string) => void) | undefined;
   queuedInstructions?: QueuedInstruction[];
   pendingSteers?: readonly { id: string; text: string }[];
+  onInterruptSteer?: (() => void) | undefined;
   onQueue?: ComposerProps["onQueue"];
   runningSendMode?: "queue" | "steer";
   onSteer?: ComposerProps["onSteer"];
@@ -568,6 +569,7 @@ export function ChatShell({
   onRemoveContextReference,
   queuedInstructions = [],
   pendingSteers = [],
+  onInterruptSteer,
   onQueue,
   runningSendMode = "queue",
   onSteer,
@@ -1524,8 +1526,20 @@ export function ChatShell({
                 aria-label={t("chat.pendingSteerLabel")}
               >
                 <div className="wa-pending-steer-head">
-                  <Zap aria-hidden="true" size={12} />
-                  <span>{t("chat.pendingSteerHeading")}</span>
+                  <span className="wa-pending-steer-title">
+                    <Zap aria-hidden="true" size={12} />
+                    <span>{t("chat.pendingSteerHeading")}</span>
+                  </span>
+                  {onInterruptSteer &&
+                  (status === "waiting_model" || status === "running") ? (
+                    <button
+                      type="button"
+                      className="wa-pending-steer-interrupt"
+                      onClick={onInterruptSteer}
+                    >
+                      {t("chat.pendingSteerInterrupt")}
+                    </button>
+                  ) : null}
                 </div>
                 <ul className="wa-pending-steer-list">
                   {pendingSteers.map((item) => (

@@ -291,10 +291,41 @@
 .wa-chat-shell.is-sidepanel .wa-pending-steer-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: var(--wa-sm);
   color: var(--wa-accent-strong);
   font-weight: 500;
   line-height: 1.4;
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 32%, transparent);
+  background: var(--wa-surface);
+  color: var(--wa-accent-strong);
+  font-size: var(--wa-font-2xs);
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+  transition:
+    background-color var(--wa-dur-fast) var(--wa-ease-out),
+    border-color var(--wa-dur-fast) var(--wa-ease-out);
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt:hover {
+  background: var(--wa-accent);
+  border-color: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 1px;
 }
 .wa-chat-shell.is-sidepanel .wa-pending-steer-list {
   margin: var(--wa-xs) 0 0;

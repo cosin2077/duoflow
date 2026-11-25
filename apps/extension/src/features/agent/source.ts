@@ -98,6 +98,7 @@ export interface AgentSource {
     message: string,
     artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
   ): Promise<boolean | void>;
+  interruptSteer?(runId: AgentRun["id"]): Promise<boolean>;
   listQueue(runId: AgentRun["id"]): Promise<QueuedInstruction[]>;
   enqueue(
     runId: AgentRun["id"],
@@ -332,6 +333,10 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         ...(artifactIds === undefined || artifactIds.length === 0 ? {} : { artifactIds }),
       });
       return z.object({ accepted: z.boolean() }).parse(response).accepted;
+    },
+    async interruptSteer(runId) {
+      const response = await client().call("agent.steer.interrupt", { runId });
+      return z.object({ interrupted: z.boolean() }).parse(response).interrupted;
     },
     async listQueue(runId) {
       return QueuedInstructionSchema.array().parse(

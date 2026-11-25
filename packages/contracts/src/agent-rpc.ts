@@ -164,6 +164,7 @@ export const AGENT_RPC_PARAM_SCHEMAS = {
   "agent.list": AgentRpcEmptyParamsSchema,
   "agent.stop": AgentRpcRunParamsSchema,
   "agent.steer": AgentRpcSteerParamsSchema,
+  "agent.steer.interrupt": AgentRpcRunParamsSchema,
   "agent.compact": AgentRpcCompactParamsSchema,
   "agent.rename": AgentRpcRenameParamsSchema,
   "agent.delete": AgentRpcRunParamsSchema,

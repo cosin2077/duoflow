@@ -2406,6 +2406,13 @@ export function SidePanelChat({
         }
         queuedInstructions={queued}
         pendingSteers={pendingSteers}
+        onInterruptSteer={
+          session && activeSource?.interruptSteer
+            ? () => {
+                void activeSource.interruptSteer?.(session.run.id).catch(() => undefined);
+              }
+            : undefined
+        }
         onSteerQueued={(id) => {
           const item = queued.find((entry) => entry.id === id);
           return queueAction(async (runId, s) => {

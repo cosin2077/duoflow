@@ -944,6 +944,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           { providerCode: "context_window_fixed_overflow" },
         );
     };
+    const STEERING_INTERRUPT_REASON = Symbol("steering-interrupt");
     const sendPreparedRound = async () => {
       signal.throwIfAborted();
       if (options.verifyAuthority && !(await options.verifyAuthority()))
@@ -957,25 +958,51 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           { providerCode: "context_window_fixed_overflow" },
         );
       await options.checkpoint({ type: "model-request", estimatedPromptTokens, contextWindow });
-      return collectRoundWithRetry(
-        options.provider,
-        {
-          sessionId,
-          messages: requestMessages,
-          tools: activeTools,
-          maxOutputTokens: outputReserve,
-        },
-        signal,
-        options.retry,
-        checkpointProgress,
-        () => {
-          emittedProgress = true;
-        },
-        options.onInterruptedUsage === undefined
-          ? undefined
-          : (usage, durationMs) =>
-              options.onInterruptedUsage?.(usage, durationMs, estimatedPromptTokens),
-      );
+      const roundController = new AbortController();
+      const onOuterAbort = () => roundController.abort(signal.reason);
+      if (signal.aborted) {
+        roundController.abort(signal.reason);
+      } else {
+        signal.addEventListener("abort", onOuterAbort, { once: true });
+      }
+      const unsubscribeInterrupt = options.steering?.onInterrupt(() => {
+        if (!roundController.signal.aborted) {
+          roundController.abort(STEERING_INTERRUPT_REASON);
+        }
+      });
+      try {
+        return await collectRoundWithRetry(
+          options.provider,
+          {
+            sessionId,
+            messages: requestMessages,
+            tools: activeTools,
+            maxOutputTokens: outputReserve,
+          },
+          roundController.signal,
+          options.retry,
+          checkpointProgress,
+          () => {
+            emittedProgress = true;
+          },
+          options.onInterruptedUsage === undefined
+            ? undefined
+            : (usage, durationMs) =>
+                options.onInterruptedUsage?.(usage, durationMs, estimatedPromptTokens),
+        );
+      } catch (error) {
+        if (
+          roundController.signal.aborted &&
+          roundController.signal.reason === STEERING_INTERRUPT_REASON &&
+          !signal.aborted
+        ) {
+          throw STEERING_INTERRUPT_REASON;
+        }
+        throw error;
+      } finally {
+        signal.removeEventListener("abort", onOuterAbort);
+        unsubscribeInterrupt?.();
+      }
     };
     if (options.onContextOverflow && estimatedPromptTokens * factor() >= compactionThreshold) {
       try {
@@ -999,6 +1026,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     try {
       round = await sendPreparedRound();
     } catch (error) {
+      if (error === STEERING_INTERRUPT_REASON && !signal.aborted && options.steering?.hasPending()) {
+        continue;
+      }
       // Recovery is a new model request too: no text, reasoning or tool fragment
       // may be replayed by context/image repair after generation has begun.
       if (emittedProgress) throw error;
@@ -1337,14 +1367,24 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         await options.checkpoint({ type: "tool-planned", call });
       }
 
+      const steeredBeforeDispatch = !awaitingUser && Boolean(options.steering?.hasPending());
       const results: AgentToolResult[] | undefined = awaitingUser
         ? batch.map(() => ({
             ok: false,
             error: { code: "AWAITING_USER", message: "正在等待用户提交；此调用未派发" },
           }))
-        : useBatch
-          ? await options.dispatcher.dispatchBatch?.(batch)
-          : [await options.dispatcher.dispatch(firstCall)];
+        : steeredBeforeDispatch
+          ? batch.map(() => ({
+              ok: false,
+              error: {
+                code: "USER_STEERED",
+                message:
+                  "用户已发送新的插话指令；此工具调用已跳过，请立即按最新用户插话调整方向。",
+              },
+            }))
+          : useBatch
+            ? await options.dispatcher.dispatchBatch?.(batch)
+            : [await options.dispatcher.dispatch(firstCall)];
       if (results === undefined || results.length !== batch.length) {
         throw new Error("Tool dispatcher returned an invalid batch result count");
       }
@@ -1420,7 +1460,12 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           ["ask_user", "render_ui"].includes(call.name)
         )
           awaitingUser = true;
-        if (!awaitingUser && !result.ok && !/^(wait|wait_for)$/.test(call.name)) {
+        if (
+          !awaitingUser &&
+          !steeredBeforeDispatch &&
+          !result.ok &&
+          !/^(wait|wait_for)$/.test(call.name)
+        ) {
           const fingerprint = JSON.stringify({
             name: call.name,
             arguments: call.arguments,
