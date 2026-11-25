@@ -54,7 +54,18 @@ export class RunRepository {
 
   async list(): Promise<AgentRun[]> {
     const stored = await this.database.runs.orderBy("updatedAt").reverse().toArray();
-    return stored.map((run) => AgentRunSchema.parse(run));
+    const runs: AgentRun[] = [];
+    for (const raw of stored) {
+      const parsed = AgentRunSchema.safeParse(raw);
+      if (parsed.success) {
+        runs.push(parsed.data);
+      } else {
+        console.warn("[duoflow] 跳过无法解析的历史任务记录", {
+          id: (raw as { id?: unknown } | null)?.id,
+        });
+      }
+    }
+    return runs;
   }
 
   async listByConversation(conversationId: ConversationId): Promise<AgentRun[]> {
@@ -62,7 +73,10 @@ export class RunRepository {
       .where("conversationId")
       .equals(conversationId)
       .toArray();
-    return stored.map((run) => AgentRunSchema.parse(run));
+    return stored.flatMap((run) => {
+      const parsed = AgentRunSchema.safeParse(run);
+      return parsed.success ? [parsed.data] : [];
+    });
   }
 }
 
@@ -455,10 +469,11 @@ export class ConversationRepository {
       const stored = await this.database.messages.get(messageId);
       if (stored === undefined) throw new Error("Conversation message is missing");
       const message = CanonicalMessageSchema.parse(stored);
-      if (message.role !== "assistant" && message.role !== "user") {
-        throw new Error("Only user or assistant messages can be collapsed");
-      }
-      await this.database.messages.put({ ...message, collapsed });
+      // Only assistant messages persist collapsed state in the contract; ignore user messages
+      // safely so we never write a record that fails CanonicalMessageSchema on read.
+      if (message.role !== "assistant") return;
+      const next = CanonicalMessageSchema.parse({ ...message, collapsed });
+      await this.database.messages.put(next);
     });
   }
 
@@ -476,7 +491,20 @@ export class ConversationRepository {
           if (message === undefined) {
             throw new Error(`Conversation message is missing at index ${index}`);
           }
-          return CanonicalMessageSchema.parse(message);
+          const direct = CanonicalMessageSchema.safeParse(message);
+          if (direct.success) return direct.data;
+          // Self-heal legacy poisoned records that stored `collapsed` on a non-assistant message
+          // (e.g. a long user prompt expanded before setMessageCollapsed validated against schema).
+          if (
+            typeof message === "object" &&
+            message !== null &&
+            "collapsed" in message &&
+            (message as { role?: unknown }).role !== "assistant"
+          ) {
+            const { collapsed: _dropped, ...cleaned } = message as Record<string, unknown>;
+            return CanonicalMessageSchema.parse(cleaned);
+          }
+          throw direct.error;
         });
 
         return { conversation, messages };

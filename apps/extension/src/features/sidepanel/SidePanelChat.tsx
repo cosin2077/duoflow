@@ -11,7 +11,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@duoflow/contracts";
-import { CircleAlert, Globe } from "lucide-react";
+import { CircleAlert, Globe, X } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -472,6 +472,7 @@ export function SidePanelChat({
       setDraftConversationId(saved?.draftId ?? newConversationId());
       setPendingApproval(undefined);
       setError(undefined);
+      setLoadError(undefined);
       setLoadRequest(undefined);
       setTab(next);
     },
@@ -613,12 +614,12 @@ export function SidePanelChat({
     void loadRetry;
     const tabId = tab?.id;
     const tabUrl = tab?.url;
+    setLoadError(undefined);
     if (tabId !== undefined && loadRequest?.tabId === tabId && loadRequest.empty) return;
     const version = ++currentReadVersion.current;
     const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
     setPendingApproval(undefined);
-    setLoadError(undefined);
     if (!source && !historySource) {
       return;
     }
@@ -670,13 +671,32 @@ export function SidePanelChat({
       const runId = requestedRunId ?? activeRunId ?? persistedPanel?.runId ?? saved?.run.id;
       if (runId) {
         const typedRunId = runId as AgentSessionSnapshot["run"]["id"];
-        const loaded =
+        const usingHistory =
           persistedPanel?.runId === runId &&
           !activeRunId &&
           !requestedRunId &&
-          historySource?.getHistory
-            ? await historySource.getHistory(typedRunId)
+          Boolean(historySource?.getHistory);
+        let loaded: AgentSessionSnapshot | undefined;
+        try {
+          loaded = usingHistory
+            ? await historySource!.getHistory!(typedRunId)
             : await source.get(typedRunId);
+        } catch (cause) {
+          const code =
+            typeof cause === "object" && cause !== null && "code" in cause
+              ? String((cause as { code?: unknown }).code ?? "")
+              : "";
+          const msg = cause instanceof Error ? cause.message : String(cause ?? "");
+          const isStaleMissing = code === "NOT_FOUND" || /\bnot found\b/iu.test(msg);
+          if (!isStaleMissing) throw cause;
+          // Self-heal stale run pointers in session storage so a deleted run never traps the tab.
+          if (typeof chrome !== "undefined" && chrome.storage?.session) {
+            if (activeRunId === runId) void setActiveRun(tabId, undefined).catch(() => undefined);
+            if (persistedPanel?.runId === runId)
+              void setSidePanelActiveSession(undefined).catch(() => undefined);
+          }
+          loaded = undefined;
+        }
         if (loaded) return loaded;
       }
       return source.current();
@@ -1457,6 +1477,7 @@ export function SidePanelChat({
     ): Promise<boolean> => {
       if ((!source && !historySource) || editorStatus.current.busy || editorStatus.current.readOnly)
         return false;
+      setLoadError(undefined);
       setPageNotice();
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
@@ -1777,6 +1798,8 @@ export function SidePanelChat({
 
   const startNewConversation = () => {
     if (editorStatus.current.busy) return;
+    setLoadError(undefined);
+    setError(undefined);
     const target = browsedTabRef.current;
     const version = ++currentReadVersion.current;
     setChangingTask(true);
@@ -1967,14 +1990,6 @@ export function SidePanelChat({
 
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
-      {loadError !== undefined ? (
-        <div className="wa-sidepanel-load-error" role="alert">
-          <span>{loadError}</span>
-          <button type="button" onClick={retryLoad}>
-            {t("common.retry")}
-          </button>
-        </div>
-      ) : null}
       <ChatShell
         beforeComposer={
           skillRecording.session ? (
@@ -2138,6 +2153,8 @@ export function SidePanelChat({
         conversationHistoryStatus={historySource ? historyStatus : "ready"}
         onSelectConversation={(runId) => {
           if (editorStatus.current.busy || !historySource) return;
+          setLoadError(undefined);
+          setError(undefined);
           const selectedEntry = history.find((entry) => entry.run.id === runId);
           clearConversationUnreadCompleted(selectedEntry?.conversation.id);
           const version = ++currentReadVersion.current;
@@ -2661,6 +2678,24 @@ export function SidePanelChat({
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}
       />
+      {loadError !== undefined && error === undefined ? (
+        <div className="wa-sidepanel-load-error is-inline" role="alert">
+          <span>{loadError}</span>
+          <div className="wa-sidepanel-load-error-actions">
+            <button type="button" onClick={retryLoad}>
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              className="wa-sidepanel-load-error-dismiss"
+              aria-label={t("common.close")}
+              onClick={() => setLoadError(undefined)}
+            >
+              <X aria-hidden="true" size={14} />
+            </button>
+          </div>
+        </div>
+      ) : null}
       {previewArtifact ? (
         <ArtifactPreviewDialog
           artifact={previewArtifact}
