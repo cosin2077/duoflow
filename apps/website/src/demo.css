@@ -1,7 +1,7 @@
 .browser-demo {
   position: relative;
   width: min(1240px, calc(100% - 48px));
-  margin: 26px auto 0;
+  margin: 18px auto 0;
   color: var(--ink);
   scroll-margin-top: var(--scroll-offset, 88px);
 }
@@ -34,7 +34,7 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin: 14px 0 16px;
+  margin: 10px 0 12px;
 }
 .demo-scenarios button {
   display: inline-flex;
@@ -183,7 +183,10 @@
   color: var(--ink-secondary);
   font-size: 11px;
   font-weight: 500;
-  transition: color 150ms, border-color 150ms, background 150ms;
+  transition:
+    color 150ms,
+    border-color 150ms,
+    background 150ms;
 }
 .demo-bar-btn:hover {
   color: var(--ink);
@@ -197,7 +200,7 @@
 .demo-browser-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 372px;
-  height: 620px;
+  height: 560px;
 }
 .demo-mock-clutter {
   display: flex;
@@ -516,7 +519,9 @@
   color: var(--muted);
   font-size: 11.5px;
   white-space: nowrap;
-  transition: color 150ms, background 150ms;
+  transition:
+    color 150ms,
+    background 150ms;
 }
 .mock-tabs-strip button:hover {
   color: var(--ink);
@@ -636,7 +641,9 @@
   opacity: 0;
   pointer-events: none;
   transform: translateY(-2px);
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
 }
 .demo-chrome-icon.has-unread:hover::after {
   opacity: 1;
@@ -1285,7 +1292,9 @@
   border-radius: 6px;
   background: transparent;
   color: var(--sp-ink-soft);
-  transition: color 120ms, background 120ms;
+  transition:
+    color 120ms,
+    background 120ms;
 }
 .demo-chrome-icon:hover,
 .demo-close:hover {
@@ -1672,7 +1681,9 @@
   text-align: left;
   font-size: 12.5px;
   font-weight: 500;
-  transition: background 150ms, border-color 150ms;
+  transition:
+    background 150ms,
+    border-color 150ms;
 }
 .demo-file span {
   flex: 1;
@@ -1703,7 +1714,9 @@
   color: var(--sp-accent);
   font-size: 12px;
   font-weight: 500;
-  transition: background 150ms, border-color 150ms;
+  transition:
+    background 150ms,
+    border-color 150ms;
 }
 .demo-text-button svg {
   width: 13.5px;
@@ -1877,7 +1890,6 @@
   box-shadow: var(--sp-composer-shadow);
 }
 .demo-preset {
-  display: block;
   width: 100%;
   min-height: 28px;
   padding: 3px 0 6px;
@@ -1942,7 +1954,10 @@
   border-radius: 50%;
   background: var(--sp-fill);
   color: var(--sp-ink-soft);
-  transition: background 150ms, color 150ms, transform 140ms;
+  transition:
+    background 150ms,
+    color 150ms,
+    transform 140ms;
 }
 .demo-send-circle.is-has-text,
 .demo-send-circle:hover {
@@ -2841,7 +2856,9 @@
   background: rgba(59, 130, 246, 0.14);
   font-size: 11.5px;
   color: #dbeafe;
-  transition: background 260ms ease, border-color 260ms ease;
+  transition:
+    background 260ms ease,
+    border-color 260ms ease;
 }
 .mock-x-hud.is-done {
   border-bottom-color: rgba(52, 211, 153, 0.4);
@@ -3044,8 +3061,10 @@
 }
 :root[data-theme="light"] .mock-x-dropdown {
   background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.12);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow:
+    0 18px 40px -8px rgba(15, 23, 42, 0.24),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 :root[data-theme="light"] .mock-x-avatar.is-lg {
   border-color: #ffffff;
@@ -3484,7 +3503,7 @@
     padding: 0;
   }
   .demo-chat {
-    height: 490px;
+    height: 530px;
     border-inline-start: 0;
     border-top: 1px solid var(--sp-line);
   }
@@ -3509,13 +3528,14 @@
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: 6px;
-    margin: 14px 0;
-    padding: 0 28px 4px 0;
+    margin: 12px 0;
+    padding: 0 24px 4px 0;
     overflow-x: auto;
+    scroll-snap-type: x proximity;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    mask-image: linear-gradient(to right, #000 0%, #000 84%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
   }
   .demo-scenarios::-webkit-scrollbar {
     display: none;
@@ -3523,9 +3543,10 @@
   .demo-scenarios button {
     flex: none;
     white-space: nowrap;
+    scroll-snap-align: start;
     gap: 6px;
-    padding: 9px 13px;
-    font-size: 13px;
+    padding: 8px 11px;
+    font-size: 12.5px;
   }
   .demo-browser-bar {
     gap: 10px;
@@ -3559,7 +3580,8 @@
     max-width: none;
   }
   .demo-messages {
-    padding: 14px;
+    padding: 12px 14px;
+    gap: 10px;
   }
   .detail-preview {
     padding: 20px;
@@ -3586,7 +3608,7 @@
     height: 400px;
   }
   .demo-chat {
-    height: 460px;
+    height: 520px;
   }
   .mock-x-layout {
     grid-template-columns: minmax(0, 1fr);

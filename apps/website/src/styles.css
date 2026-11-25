@@ -36,7 +36,8 @@
   --spark: #fde047;
   --green: #34d399;
   --scroll-offset: 88px;
-  font-family: "Inter", "Inter Fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family:
+    "Inter", "Inter Fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-optical-sizing: auto;
   font-synthesis: none;
   color: var(--ink);
@@ -544,13 +545,23 @@ svg {
     100% 100%,
     64px 64px,
     64px 64px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.25) 55%, transparent 100%);
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.25) 55%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.25) 55%,
+    transparent 100%
+  );
 }
 .hero-copy {
   position: relative;
   text-align: center;
-  padding-top: 44px;
+  padding-top: 28px;
 }
 .hero-pill {
   display: inline-flex;
@@ -585,7 +596,7 @@ svg {
   color: var(--muted);
 }
 .hero-copy h1 {
-  margin-top: 20px;
+  margin-top: 14px;
   font-size: clamp(44px, 5vw, 68px);
   line-height: 1.08;
   letter-spacing: -1.1px;
@@ -605,7 +616,7 @@ svg {
 }
 .hero-copy > p {
   max-width: 680px;
-  margin: 20px auto 0;
+  margin: 14px auto 0;
   color: var(--ink-secondary);
   font-size: 17px;
   line-height: 1.65;
@@ -616,11 +627,11 @@ svg {
   justify-content: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 28px;
+  margin-top: 20px;
 }
 .hero-requirements {
   display: block;
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--muted);
   font-size: 12px;
   font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
@@ -874,8 +885,7 @@ svg {
   height: 244px;
   padding: 28px 28px 0;
   background:
-    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(59, 130, 246, 0.06), transparent 70%),
-    #0b0d11;
+    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(59, 130, 246, 0.06), transparent 70%), #0b0d11;
   border-bottom: 1px solid var(--line);
 }
 .settings-label {
@@ -1140,8 +1150,7 @@ details[open] > summary .details-icon::after {
   padding: 96px 0 88px;
   border-top: 1px solid var(--line);
   background:
-    radial-gradient(ellipse 65% 70% at 50% 0%, rgba(59, 130, 246, 0.14), transparent 72%),
-    #0b0d11;
+    radial-gradient(ellipse 65% 70% at 50% 0%, rgba(59, 130, 246, 0.14), transparent 72%), #0b0d11;
   color: var(--ink);
   text-align: center;
 }
@@ -1947,8 +1956,7 @@ code {
 }
 :root[data-theme="light"] .control-card > div:first-child {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(37, 99, 235, 0.05), transparent 70%),
-    #f8fafc;
+    radial-gradient(ellipse 90% 70% at 50% 0%, rgba(37, 99, 235, 0.05), transparent 70%), #f8fafc;
 }
 :root[data-theme="light"] .provider-option,
 :root[data-theme="light"] .permission-row {
@@ -1959,8 +1967,7 @@ code {
 }
 :root[data-theme="light"] .closing-section {
   background:
-    radial-gradient(ellipse 65% 70% at 50% 0%, rgba(37, 99, 235, 0.09), transparent 72%),
-    #f8fafc;
+    radial-gradient(ellipse 65% 70% at 50% 0%, rgba(37, 99, 235, 0.09), transparent 72%), #f8fafc;
 }
 :root[data-theme="light"] .code-block {
   background: #f8fafc;

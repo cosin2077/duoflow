@@ -128,7 +128,10 @@ export function productDemo(locale: Locale): string {
       permission: t("按需确认", "Ask as needed"),
       title: t("X.com 自动搜索与滚动采集", "X.com search & scroll capture"),
       activityPhase: t("已完成", "Completed"),
-      activityDetail: t("已采集 100 / 100 条并导出 CSV", "Collected 100 / 100 posts & exported CSV"),
+      activityDetail: t(
+        "已采集 100 / 100 条并导出 CSV",
+        "Collected 100 / 100 posts & exported CSV",
+      ),
       activityTime: "38s",
       reasoning: t(
         "任务拆解：① 在当前 X.com 首页定位搜索框并键入 @elonmusk；② 点击下拉结果跳转至主页；③ 持续自动滚动时间线、提取文本与互动指标并按帖子 ID 去重至 100 条；④ 聚类话题并生成 UTF-8 BOM CSV。",
@@ -181,6 +184,14 @@ export function productDemo(locale: Locale): string {
                     <div class="mock-x-tweet-head"><strong>Chrome for Developers</strong>${xVerifiedSvg}<span>@ChromiumDev · 4h</span></div>
                     <p>${t("Side Panel API + MV3 让扩展能够与网页同屏协作，同时保持清晰可控的本地权限边界。", "Side Panel API + MV3 lets extensions collaborate beside any web page with clean local boundaries.")}</p>
                     ${renderXMetrics("184", "690", "5.4K", "420K")}
+                  </div>
+                </article>
+                <article class="mock-x-tweet">
+                  <span class="mock-x-avatar av-pg">SW</span>
+                  <div class="mock-x-tweet-body">
+                    <div class="mock-x-tweet-head"><strong>Simon Willison</strong>${xVerifiedSvg}<span>@simonw · 6h</span></div>
+                    <p>${t("把可复用的浏览器操作沉淀成 Skill，比每次从零写爬虫脚本省心太多了，还能直接复用你自己的模型。", "Turning repetitive browser tasks into reusable Skills beats writing one-off scrapers—especially with BYOK models.")}</p>
+                    ${renderXMetrics("246", "1.1K", "8.7K", "690K")}
                   </div>
                 </article>
               </div>
@@ -655,7 +666,7 @@ export function productDemo(locale: Locale): string {
   ] as const;
 
   return `<section class="browser-demo" id="demo" aria-labelledby="demo-heading" aria-describedby="demo-note">
-    <div class="demo-intro"><h2 id="demo-heading">${t("6 个交互场景", "6 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("与扩展「快速开始」同源 · 本地预设，不调用模型或操作真实网页", "Same flows as Quick Start · Local preset, no model calls or real page actions")}</p></div>
+    <div class="demo-intro"><h2 id="demo-heading">${t("6 个交互场景", "6 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("本地预设，不调用模型或操作真实网页", "Local preset, no model calls or real page actions")}</p></div>
     <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}${"badge" in s && s.badge ? `<span class="demo-tab-hot" aria-hidden="true">${s.badge}</span>` : ""}</button>`).join("")}</div>
     ${scenarios
       .map(
@@ -722,7 +733,7 @@ export function productDemo(locale: Locale): string {
     </section>`,
       )
       .join("")}
-    <div class="demo-caption"><span>${t("安装后首屏「快速开始」已内置同款入口，点一下即可在你自己的真实网页里复现。", "All flagship workflows are built into Quick Start—click once to run them on your real pages.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
+    <div class="demo-caption"><span>${t("安装后打开侧栏，用自然语言或「快速开始」模板即可在任意真实网页里复现。", "Install DuoFlow and run these workflows—or everyday Quick Start prompts—on any real webpage.")}</span><a href="${en ? "/en/install/" : "/install/"}">${t("查看安装指南", "View install guide")}${arrow}</a></div>
   </section>`;
 }
 

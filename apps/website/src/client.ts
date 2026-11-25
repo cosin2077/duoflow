@@ -1,7 +1,6 @@
 const themeStorageKey = "duoflow.website.theme";
 const themeToggle = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
 const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-const prefersLight = window.matchMedia("(prefers-color-scheme: light)");
 
 function resolveInitialTheme(): "dark" | "light" {
   try {
@@ -36,14 +35,6 @@ applyTheme(resolveInitialTheme());
 themeToggle?.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   applyTheme(next, true);
-});
-prefersLight.addEventListener("change", (event) => {
-  try {
-    if (localStorage.getItem(themeStorageKey)) return;
-  } catch {
-    /* Ignore storage errors. */
-  }
-  applyTheme(event.matches ? "light" : "dark");
 });
 
 const menu = document.querySelector<HTMLButtonElement>(".menu-toggle");
@@ -345,7 +336,8 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
     if (tBtn) tBtn.setAttribute("aria-expanded", "false");
     if (tBody) tBody.hidden = true;
   }
-  if (runState) runState.dataset.runState = scenario.dataset.demoScenario === "teach" ? "approval" : "ready";
+  if (runState)
+    runState.dataset.runState = scenario.dataset.demoScenario === "teach" ? "approval" : "ready";
   if (runStateText) {
     runStateText.textContent =
       scenario.dataset.demoScenario === "teach"
@@ -476,7 +468,11 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     if (progressText && text !== undefined) progressText.textContent = text;
     if (progressTime && time !== undefined) progressTime.textContent = time;
   };
-  const completeRun = (summaryText: string, elapsedText: string, state: "ready" | "approval" = "ready") => {
+  const completeRun = (
+    summaryText: string,
+    elapsedText: string,
+    state: "ready" | "approval" = "ready",
+  ) => {
     targetDot?.classList.remove("is-spinning");
     setRunState(state);
     if (form) form.dataset.running = "false";
@@ -495,7 +491,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     if (actBar) actBar.dataset.phase = "completed";
     if (actPhase) {
       actPhase.textContent =
-        state === "approval" ? (zh ? "等待确认" : "Awaiting approval") : zh ? "已完成" : "Completed";
+        state === "approval"
+          ? zh
+            ? "等待确认"
+            : "Awaiting approval"
+          : zh
+            ? "已完成"
+            : "Completed";
     }
     if (actTime) actTime.textContent = elapsedText;
     if (finalEl) finalEl.hidden = false;
@@ -590,7 +592,8 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     sendBtn?.classList.remove("is-pressing", "is-has-text");
     if (form) form.dataset.running = "true";
     if (composerInput) {
-      composerInput.textContent = composerInput.dataset.runningPlaceholder ?? composerInput.dataset.placeholder ?? "";
+      composerInput.textContent =
+        composerInput.dataset.runningPlaceholder ?? composerInput.dataset.placeholder ?? "";
       composerInput.classList.remove("is-typing");
     }
     if (empty) empty.hidden = true;
@@ -598,7 +601,11 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     if (result) result.hidden = false;
     setRunState("running");
     if (traceSummary) traceSummary.textContent = zh ? "思考中…" : "Thinking…";
-    setProgress(true, zh ? "模型正在思考并规划执行步骤…" : "Model is thinking and planning steps…", "0.2s");
+    setProgress(
+      true,
+      zh ? "模型正在思考并规划执行步骤…" : "Model is thinking and planning steps…",
+      "0.2s",
+    );
     if (actBar) {
       actBar.hidden = false;
       actBar.dataset.phase = "running";
@@ -615,7 +622,10 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     const rSteps = 10;
     for (let r = 1; r <= rSteps; r += 1) {
       schedule(scenario, 1380 + r * 120, () => {
-        reasoningTextEl.textContent = fullReasoning.slice(0, Math.round((fullReasoning.length * r) / rSteps));
+        reasoningTextEl.textContent = fullReasoning.slice(
+          0,
+          Math.round((fullReasoning.length * r) / rSteps),
+        );
         const sec = (r * 0.14).toFixed(1);
         if (reasoningTimeEl) reasoningTimeEl.textContent = `${sec}s`;
         if (progressTime) progressTime.textContent = `${sec}s`;
@@ -624,7 +634,11 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     }
   }
 
-  const setStep = (el: HTMLElement | undefined | null, state: "pending" | "running" | "done", time?: string) => {
+  const setStep = (
+    el: HTMLElement | undefined | null,
+    state: "pending" | "running" | "done",
+    time?: string,
+  ) => {
     if (!el) return;
     el.hidden = state === "pending";
     el.dataset.stepState = state;
@@ -662,10 +676,15 @@ function runScenarioChoreography(scenario: HTMLElement): void {
 
     schedule(scenario, 2750, () => {
       setStep(stepSearch, "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
-      setProgress(true, zh ? "正在执行 search_x · 在搜索框输入 @elonmusk" : "Running search_x · Typing @elonmusk");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
+      setProgress(
+        true,
+        zh ? "正在执行 search_x · 在搜索框输入 @elonmusk" : "Running search_x · Typing @elonmusk",
+      );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
-      if (actDetail) actDetail.textContent = zh ? "search_x · 输入 @elonmusk" : "search_x · Typing @elonmusk";
+      if (actDetail)
+        actDetail.textContent = zh ? "search_x · 输入 @elonmusk" : "search_x · Typing @elonmusk";
       moveGhostTo(stage, searchBox, true);
       if (caret) caret.hidden = false;
       if (searchText) searchText.textContent = "";
@@ -693,10 +712,20 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       navProfile?.classList.add("is-active");
       setStep(stepSearch, "done", "4.8s");
       setStep(stepScroll, "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 3" : "Calling tool · Step 2 / 3";
-      setProgress(true, zh ? "正在执行 scroll_collect · 自动滚动采集 (8 / 100)" : "Running scroll_collect · (8 / 100)");
-      if (actDetail) actDetail.textContent = zh ? "scroll_collect · 自动滚动采集 (8 / 100)" : "scroll_collect · Scrolling (8 / 100)";
-      if (hudText) hudText.textContent = zh ? "正在滚动采集 · 8 / 100 条" : "Scrolling & collecting · 8 / 100";
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 3" : "Calling tool · Step 2 / 3";
+      setProgress(
+        true,
+        zh
+          ? "正在执行 scroll_collect · 自动滚动采集 (8 / 100)"
+          : "Running scroll_collect · (8 / 100)",
+      );
+      if (actDetail)
+        actDetail.textContent = zh
+          ? "scroll_collect · 自动滚动采集 (8 / 100)"
+          : "scroll_collect · Scrolling (8 / 100)";
+      if (hudText)
+        hudText.textContent = zh ? "正在滚动采集 · 8 / 100 条" : "Scrolling & collecting · 8 / 100";
       if (hudPct) hudPct.textContent = "8%";
       hideGhost(stage);
     });
@@ -720,7 +749,11 @@ function runScenarioChoreography(scenario: HTMLElement): void {
           const maxScroll = Math.max(0, track.scrollHeight - viewport.clientHeight);
           const desired = Math.min(
             maxScroll,
-            Math.max(0, targetPost.offsetTop - Math.round((viewport.clientHeight - targetPost.offsetHeight) * 0.42)),
+            Math.max(
+              0,
+              targetPost.offsetTop -
+                Math.round((viewport.clientHeight - targetPost.offsetHeight) * 0.42),
+            ),
           );
           track.style.transform = `translateY(${-desired}px)`;
         }
@@ -754,7 +787,8 @@ function runScenarioChoreography(scenario: HTMLElement): void {
             hud?.classList.add("is-done");
             setStep(stepScroll, "done", "27.8s");
             setStep(stepExport, "running", zh ? "执行中" : "Running");
-            if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 3 / 3" : "Calling tool · Step 3 / 3";
+            if (traceSummary)
+              traceSummary.textContent = zh ? "调用工具 · 步骤 3 / 3" : "Calling tool · Step 3 / 3";
           }
         });
       });
@@ -765,7 +799,10 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setProgress(true, zh ? "正在汇总话题并生成回答…" : "Synthesizing final answer…", "37s");
     });
     schedule(scenario, 37800, () => {
-      if (actDetail) actDetail.textContent = zh ? "已采集 100 / 100 条并导出 CSV" : "Collected 100 / 100 posts & exported CSV";
+      if (actDetail)
+        actDetail.textContent = zh
+          ? "已采集 100 / 100 条并导出 CSV"
+          : "Collected 100 / 100 posts & exported CSV";
       completeRun(zh ? "已执行 3 步 · 38s" : "3 steps · 38s", "38s", "ready");
     });
   } else if (key === "teach") {
@@ -775,14 +812,24 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     if (hoursEl) hoursEl.textContent = "0h";
     schedule(scenario, 2700, () => {
       setStep(traceSteps[0], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
-      setProgress(true, zh ? "正在执行 skill_match · 匹配已录制技能…" : "Running skill_match…", "1.6s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
+      setProgress(
+        true,
+        zh ? "正在执行 skill_match · 匹配已录制技能…" : "Running skill_match…",
+        "1.6s",
+      );
     });
     schedule(scenario, 3300, () => {
       setStep(traceSteps[0], "done", "42ms");
       setStep(traceSteps[1], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 3" : "Calling tool · Step 2 / 3";
-      setProgress(true, zh ? "正在执行 fill_fields · 逐日填充 8h" : "Running fill_fields · Filling 8h/day", "2.1s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 3" : "Calling tool · Step 2 / 3";
+      setProgress(
+        true,
+        zh ? "正在执行 fill_fields · 逐日填充 8h" : "Running fill_fields · Filling 8h/day",
+        "2.1s",
+      );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
     });
     cells.forEach((cell, idx) => {
@@ -797,22 +844,39 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       setStep(traceSteps[1], "done", "185ms");
       setStep(traceSteps[2], "running", zh ? "等待授权" : "Approval");
       moveGhostTo(stage, submitBtn, true);
-      if (actDetail) actDetail.textContent = zh ? "已填好工时，等待你确认提交" : "Timesheet filled, waiting for approval";
-      completeRun(zh ? "已执行 2 步 · 等待确认" : "2 steps run · Awaiting approval", "5s", "approval");
+      if (actDetail)
+        actDetail.textContent = zh
+          ? "已填好工时，等待你确认提交"
+          : "Timesheet filled, waiting for approval";
+      completeRun(
+        zh ? "已执行 2 步 · 等待确认" : "2 steps run · Awaiting approval",
+        "5s",
+        "approval",
+      );
     });
     schedule(scenario, 7800, () => hideGhost(stage));
   } else if (key === "overlay") {
     schedule(scenario, 2700, () => {
       setStep(traceSteps[0], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
-      setProgress(true, zh ? "正在执行 page_snapshot · 扫描干扰区块" : "Running page_snapshot · Locating clutter", "1.6s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 page_snapshot · 扫描干扰区块" : "Running page_snapshot · Locating clutter",
+        "1.6s",
+      );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
     });
     schedule(scenario, 3700, () => {
       setStep(traceSteps[0], "done", "96ms");
       setStep(traceSteps[1], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
-      setProgress(true, zh ? "正在执行 inject_overlay · 隐藏广告并挂载按钮" : "Running inject_overlay…", "2.4s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 inject_overlay · 隐藏广告并挂载按钮" : "Running inject_overlay…",
+        "2.4s",
+      );
       if (pageBefore && pageAfter) {
         pageBefore.hidden = true;
         pageAfter.hidden = false;
@@ -827,8 +891,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   } else if (key === "extract") {
     schedule(scenario, 2700, () => {
       setStep(traceSteps[0], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
-      setProgress(true, zh ? "正在执行 paginate_scan · 自动翻阅第 1 / 5 页" : "Running paginate_scan · Page 1 / 5", "1.6s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 paginate_scan · 自动翻阅第 1 / 5 页" : "Running paginate_scan · Page 1 / 5",
+        "1.6s",
+      );
       if (pageBefore && pageAfter) {
         pageBefore.hidden = true;
         pageAfter.hidden = false;
@@ -843,14 +912,17 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       schedule(scenario, 3000 + idx * 520, () => {
         for (const other of pager) other.classList.toggle("is-current", other === dot);
         moveGhostTo(stage, dot, true);
-        if (countEl) countEl.textContent = zh ? `${counts[idx]} 条已去重` : `${counts[idx]} deduplicated`;
+        if (countEl)
+          countEl.textContent = zh ? `${counts[idx]} 条已去重` : `${counts[idx]} deduplicated`;
         if (labelEl)
           labelEl.textContent = zh
             ? `自动翻页采集 · ${idx + 1} / 5 页`
             : `AUTO-PAGINATING · ${idx + 1} / 5 PAGES`;
         setProgress(
           true,
-          zh ? `正在执行 paginate_scan · 第 ${idx + 1} / 5 页（${counts[idx]} 条）` : `Running paginate_scan · Page ${idx + 1} / 5`,
+          zh
+            ? `正在执行 paginate_scan · 第 ${idx + 1} / 5 页（${counts[idx]} 条）`
+            : `Running paginate_scan · Page ${idx + 1} / 5`,
           `${(2.0 + idx * 0.5).toFixed(1)}s`,
         );
       });
@@ -858,8 +930,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     schedule(scenario, 5600, () => {
       setStep(traceSteps[0], "done", "640ms");
       setStep(traceSteps[1], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
-      setProgress(true, zh ? "正在执行 export_csv · 去重并写入 UTF-8 BOM" : "Running export_csv…", "4.5s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 export_csv · 去重并写入 UTF-8 BOM" : "Running export_csv…",
+        "4.5s",
+      );
     });
     schedule(scenario, 6400, () => {
       setStep(traceSteps[1], "done", "24ms");
@@ -869,8 +946,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     const tabs = [...stage.querySelectorAll<HTMLElement>("[data-mock-tab]")];
     schedule(scenario, 2700, () => {
       setStep(traceSteps[0], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
-      setProgress(true, zh ? "正在执行 read_tabs · 并发读取 3 个定价标签页" : "Running read_tabs · 3 tabs", "1.6s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 read_tabs · 并发读取 3 个定价标签页" : "Running read_tabs · 3 tabs",
+        "1.6s",
+      );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
     });
     tabs.forEach((tab, idx) => {
@@ -886,8 +968,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       }
       setStep(traceSteps[0], "done", "210ms");
       setStep(traceSteps[1], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
-      setProgress(true, zh ? "正在执行 normalize_schema · 生成可筛选看板" : "Running normalize_schema…", "3.4s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 normalize_schema · 生成可筛选看板" : "Running normalize_schema…",
+        "3.4s",
+      );
     });
     schedule(scenario, 5500, () => {
       setStep(traceSteps[1], "done", "85ms");
@@ -896,8 +983,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   } else if (key === "research") {
     schedule(scenario, 2700, () => {
       setStep(traceSteps[0], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
-      setProgress(true, zh ? "正在执行 web_research · 交叉核验 12 份一手来源" : "Running web_research · 12 sources", "1.6s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 2" : "Calling tool · Step 1 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 web_research · 交叉核验 12 份一手来源" : "Running web_research · 12 sources",
+        "1.6s",
+      );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
     });
     schedule(scenario, 3700, () => {
@@ -907,8 +999,13 @@ function runScenarioChoreography(scenario: HTMLElement): void {
       }
       setStep(traceSteps[0], "done", "1.4s");
       setStep(traceSteps[1], "running", zh ? "执行中" : "Running");
-      if (traceSummary) traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
-      setProgress(true, zh ? "正在执行 cite_claims · 逐条绑定出处编号" : "Running cite_claims…", "2.8s");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 2" : "Calling tool · Step 2 / 2";
+      setProgress(
+        true,
+        zh ? "正在执行 cite_claims · 逐条绑定出处编号" : "Running cite_claims…",
+        "2.8s",
+      );
       const bars = [...stage.querySelectorAll<HTMLElement>(".mock-bar")];
       bars.forEach((bar, idx) => {
         schedule(scenario, 150 + idx * 480, () => moveGhostTo(stage, bar, true));
@@ -1004,22 +1101,18 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
       event.preventDefault();
       triggerDemoAnimation(scenario);
     });
-  scenario
-    .querySelector<HTMLButtonElement>("[data-demo-replay]")
-    ?.addEventListener("click", () => {
-      triggerDemoAnimation(scenario);
-    });
-  scenario
-    .querySelector<HTMLButtonElement>("[data-demo-skip]")
-    ?.addEventListener("click", () => {
-      finishScenarioImmediately(scenario);
-      if (approval && description) {
-        description.textContent = zh
-          ? "已按学会的技能填好本周工时。点击最终提交前，需要你的确认。"
-          : "Timesheet filled using your learned skill. Submitting needs your approval.";
-      }
-      result?.focus({ preventScroll: true });
-    });
+  scenario.querySelector<HTMLButtonElement>("[data-demo-replay]")?.addEventListener("click", () => {
+    triggerDemoAnimation(scenario);
+  });
+  scenario.querySelector<HTMLButtonElement>("[data-demo-skip]")?.addEventListener("click", () => {
+    finishScenarioImmediately(scenario);
+    if (approval && description) {
+      description.textContent = zh
+        ? "已按学会的技能填好本周工时。点击最终提交前，需要你的确认。"
+        : "Timesheet filled using your learned skill. Submitting needs your approval.";
+    }
+    result?.focus({ preventScroll: true });
+  });
   for (const button of scenario.querySelectorAll<HTMLButtonElement>("[data-demo-decision]")) {
     button.addEventListener("click", () => {
       if (!approval || !outcome || !pageStatus || !status) return;
