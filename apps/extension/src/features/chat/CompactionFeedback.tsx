@@ -143,6 +143,58 @@ function formatTokens(tokens: number): string {
   return `${(tokens / 1_000).toFixed(1)}k`;
 }
 
+function formatCompactionLabel(
+  message: CanonicalMessage,
+  t: ReturnType<typeof useI18n>["t"],
+): string | null {
+  const boundary = message.contextSummary;
+  if (!boundary) return null;
+  const hasTokens = boundary.sourceTokens !== undefined && boundary.summaryTokens !== undefined;
+  const saved = hasTokens
+    ? t("compaction.savedTokens", {
+        tokens: formatTokens(
+          Math.max(0, (boundary.sourceTokens ?? 0) - (boundary.summaryTokens ?? 0)),
+        ),
+      })
+    : "";
+  return boundary.mode === "super"
+    ? t("compaction.doneSuper", { count: boundary.originalMessageCount, saved })
+    : t("compaction.done", { count: boundary.originalMessageCount, saved });
+}
+
+export function CompactionBoundaryMarker({
+  message,
+  onJumpToSummary,
+}: {
+  message: CanonicalMessage;
+  onJumpToSummary?: (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const label = formatCompactionLabel(message, t);
+  if (!label) return null;
+  return (
+    <div className="wa-sysline is-success wa-compaction-marker" role="status">
+      {onJumpToSummary ? (
+        <button
+          type="button"
+          className="wa-compaction-pill is-interactive"
+          aria-label={`${label}，${t("compaction.summaryTitle")}`}
+          title={t("compaction.summaryTitle")}
+          onClick={onJumpToSummary}
+        >
+          <Check size={12} strokeWidth={2.25} aria-hidden="true" />
+          <span className="wa-compaction-pill-text">{label}</span>
+        </button>
+      ) : (
+        <span className="wa-compaction-pill">
+          <Check size={12} strokeWidth={2.25} aria-hidden="true" />
+          <span className="wa-compaction-pill-text">{label}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -160,16 +212,13 @@ export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
     .split("\n")
     .filter((line) => line.trim() && !/^#{1,6}\s/u.test(line));
   const sections = message.content.match(/^#{1,6}\s/gmu)?.length ?? points.length;
-  const saved = hasTokens
-    ? t("compaction.savedTokens", {
-        tokens: formatTokens(
-          Math.max(0, (boundary.sourceTokens ?? 0) - (boundary.summaryTokens ?? 0)),
-        ),
-      })
-    : "";
+  const doneLabel = formatCompactionLabel(message, t);
   return (
     <>
-      <div className={`wa-context-summary-card${expanded ? " is-expanded" : ""}`}>
+      <div
+        className={`wa-context-summary-card${expanded ? " is-expanded" : ""}`}
+        data-summary-id={message.id}
+      >
         <button
           type="button"
           className="wa-summary-toggle"
@@ -205,14 +254,14 @@ export function ContextSummaryCard({ message }: { message: CanonicalMessage }) {
           </div>
         ) : null}
       </div>
-      <div className="wa-sysline is-success" role="status">
-        <span>
-          <Check size={14} aria-hidden="true" />
-          {boundary.mode === "super"
-            ? t("compaction.doneSuper", { count: boundary.originalMessageCount, saved })
-            : t("compaction.done", { count: boundary.originalMessageCount, saved })}
-        </span>
-      </div>
+      {doneLabel ? (
+        <div className="wa-sysline is-success" role="status">
+          <span className="wa-compaction-pill">
+            <Check size={12} strokeWidth={2.25} aria-hidden="true" />
+            <span className="wa-compaction-pill-text">{doneLabel}</span>
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }

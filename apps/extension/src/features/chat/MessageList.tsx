@@ -17,6 +17,7 @@ import {
   Square,
 } from "lucide-react";
 import {
+  Fragment,
   memo,
   type ReactNode,
   useEffect,
@@ -36,6 +37,7 @@ import {
   type SkillDraftCardData,
 } from "../skill-recording/SkillDraftCard";
 import {
+  CompactionBoundaryMarker,
   CompactionFeedback,
   type CompactionFeedbackState,
   ContextSummaryCard,
@@ -700,6 +702,31 @@ export const MessageList = memo(function MessageList({
     () => projectMessagesForDisplay(visibleMessages),
     [visibleMessages],
   );
+  // In normal compaction mode, projectHistoryForDisplay hoists the summary card to index 0
+  // above the retained recent tail. Render a lightweight boundary marker right after
+  // sourceLastMessageId so users immediately see the compaction divider at the bottom.
+  const trailingCompactionAfterId = useMemo(() => {
+    if (
+      !leadingSummary?.contextSummary ||
+      leadingSummary.contextSummary.mode !== "normal" ||
+      renderedMessages.length <= 1
+    ) {
+      return undefined;
+    }
+    const sourceLastId = leadingSummary.contextSummary.sourceLastMessageId;
+    if (!sourceLastId) return undefined;
+    const renderedIds = new Set(renderedMessages.map(({ message }) => message.id));
+    if (renderedIds.has(sourceLastId)) return sourceLastId;
+    const sourceIndex = visibleMessages.findIndex((item) => item.id === sourceLastId);
+    if (sourceIndex < 0) return undefined;
+    for (let index = sourceIndex - 1; index >= 0; index -= 1) {
+      const candidate = visibleMessages[index];
+      if (candidate && candidate.contextSummary === undefined && renderedIds.has(candidate.id)) {
+        return candidate.id;
+      }
+    }
+    return undefined;
+  }, [leadingSummary, renderedMessages, visibleMessages]);
 
   let activeScrollState = conversationScrollStates.current.get(conversationKey);
   if (!activeScrollState) {
@@ -727,7 +754,11 @@ export const MessageList = memo(function MessageList({
   useLayoutEffect(() => {
     const boundary = scrollBoundaryRef.current;
     if (!boundary) return;
-    if (compactionFeedback?.status !== "failed" && !latestMessage?.contextSummary) {
+    if (
+      compactionFeedback?.status !== "failed" &&
+      !latestMessage?.contextSummary &&
+      !trailingCompactionAfterId
+    ) {
       boundary.style.removeProperty("--wa-compaction-toast-space");
       return;
     }
@@ -743,7 +774,12 @@ export const MessageList = memo(function MessageList({
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     if (toast) observer?.observe(toast);
     return () => observer?.disconnect();
-  }, [compactionFeedback?.status, latestMessage?.contextSummary, isFollowing]);
+  }, [
+    compactionFeedback?.status,
+    latestMessage?.contextSummary,
+    trailingCompactionAfterId,
+    isFollowing,
+  ]);
   const activityProjection = useMemo(
     () =>
       deriveConversationActivity({
@@ -1061,14 +1097,13 @@ export const MessageList = memo(function MessageList({
                   : -1;
                 const editorRemaining =
                   editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
-                return message.contextSummary ? (
-                  <li key={message.id} className="wa-summary-entry">
+                const item = message.contextSummary ? (
+                  <li className="wa-summary-entry">
                     <ContextSummaryCard message={message} />
                   </li>
                 ) : message.kind === "notice" ? (
                   <li
                     className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
-                    key={message.id}
                     role={message.noticeLevel === "error" ? "alert" : "status"}
                   >
                     {message.userInput ? (
@@ -1418,6 +1453,24 @@ export const MessageList = memo(function MessageList({
                       </fieldset>
                     )}
                   </li>
+                );
+                return (
+                  <Fragment key={message.id}>
+                    {item}
+                    {leadingSummary && trailingCompactionAfterId === message.id ? (
+                      <li className="wa-compaction-marker-entry">
+                        <CompactionBoundaryMarker
+                          message={leadingSummary}
+                          onJumpToSummary={() => {
+                            const card = scrollBoundaryRef.current?.querySelector<HTMLElement>(
+                              `[data-summary-id="${leadingSummary.id}"]`,
+                            );
+                            card?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
+                        />
+                      </li>
+                    ) : null}
+                  </Fragment>
                 );
               })}
               {compactionFeedback ? (
