@@ -35,6 +35,7 @@ function makeSession(overrides: Partial<SkillRecordingSession> = {}): SkillRecor
         id: "step-2",
         action: "click",
         instruction: "点击“提交”",
+        effect: "出现提示「已提交成功」",
         at: 180,
       },
     ],
@@ -70,9 +71,10 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     expect(screen.getByText("演示教学中")).toBeTruthy();
     expect(screen.getByText("2 步")).toBeTruthy();
     expect(screen.getByText("Web Assist")).toBeTruthy();
+    expect(screen.getByText("→ 出现提示「已提交成功」")).toBeTruthy();
 
     // Toggle parameter mode on step 1
-    fireEvent.click(screen.getByRole("button", { name: "设为参数" }));
+    fireEvent.click(screen.getByRole("button", { name: "变量参数" }));
     expect(onUpdateStep).toHaveBeenCalledWith("step-1", { isParameter: false });
 
     // Delete step 2
@@ -81,7 +83,7 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     expect(onDeleteStep).toHaveBeenCalledWith("step-2");
 
     // Finish
-    fireEvent.click(screen.getByRole("button", { name: "完成并生成 Skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "生成 Skill" }));
     expect(onFinish).toHaveBeenCalledOnce();
   });
 

@@ -63,6 +63,11 @@ function StepRow({
             <span className="wa-teach-badge is-region">{step.target.region}</span>
           ) : null}
         </div>
+        {step.effect ? (
+          <span className="wa-teach-step-effect" title={step.effect}>
+            → {step.effect}
+          </span>
+        ) : null}
         {step.note && !editingNote ? (
           <button type="button" className="wa-teach-step-note" onClick={() => setEditingNote(true)}>
             {step.note}
@@ -148,7 +153,20 @@ export function SkillRecordingPanel({
 }: SkillRecordingPanelProps) {
   const { t } = useI18n();
   const [goalDraft, setGoalDraft] = useState(session.goal);
+  const stepsListRef = useRef<HTMLOListElement>(null);
+  const prevStepCountRef = useRef(session.steps.length);
   const paused = session.status === "paused";
+
+  useEffect(() => {
+    setGoalDraft(session.goal);
+  }, [session.goal]);
+
+  useEffect(() => {
+    if (session.steps.length > prevStepCountRef.current && stepsListRef.current) {
+      stepsListRef.current.scrollTop = stepsListRef.current.scrollHeight;
+    }
+    prevStepCountRef.current = session.steps.length;
+  }, [session.steps.length]);
 
   return (
     <section
@@ -225,7 +243,7 @@ export function SkillRecordingPanel({
       {session.steps.length === 0 ? (
         <div className="wa-teach-empty">{t("teach.emptySteps")}</div>
       ) : (
-        <ol className="wa-teach-steps">
+        <ol ref={stepsListRef} className="wa-teach-steps">
           {session.steps.map((step, index) => (
             <StepRow
               key={step.id}

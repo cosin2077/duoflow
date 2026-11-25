@@ -738,6 +738,7 @@ export function installContentExecutor(): InstalledContentExecutor {
   }
   const loadPublicPageSettings = () =>
     background.call<{
+      agent?: { uiLocale?: "system" | "zh-CN" | "en" };
       capabilities?: {
         agentOperationPointerEnabled?: boolean;
         agentOperationPointerPace?: "normal" | "demo";
@@ -749,6 +750,10 @@ export function installContentExecutor(): InstalledContentExecutor {
     if (request !== annotationSettingsRequest) return;
     if (engine === "mark" || engine === "highlight")
       executor.setPageAnnotationHighlightEngine(engine);
+  };
+  const applySkillRecordingBarLocale = (uiLocale: "system" | "zh-CN" | "en" | undefined) => {
+    const resolved = resolveLocale(uiLocale ?? "system", chrome.i18n?.getUILanguage?.());
+    skillRecordingBar?.setLocale?.(resolved === "en" ? "en" : "zh-CN");
   };
   const onSettingsMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
     if (
@@ -763,7 +768,10 @@ export function installContentExecutor(): InstalledContentExecutor {
       return;
     const request = ++annotationSettingsRequest;
     void loadPublicPageSettings()
-      .then(({ shortcuts }) => applyHighlightEngine(request, shortcuts?.highlightEngine))
+      .then((snapshot) => {
+        applyHighlightEngine(request, snapshot.shortcuts?.highlightEngine);
+        applySkillRecordingBarLocale(snapshot.agent?.uiLocale);
+      })
       .catch(() => undefined);
   };
   const initialSettingsRequest = ++annotationSettingsRequest;
@@ -772,6 +780,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     .then(loadPublicPageSettings)
     .then((snapshot) => {
       applyHighlightEngine(initialSettingsRequest, snapshot.shortcuts?.highlightEngine);
+      applySkillRecordingBarLocale(snapshot.agent?.uiLocale);
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
       if (typeof enabled === "boolean")
         executor.setOperationPointerEnabled(

@@ -1322,7 +1322,7 @@ export const en = {
   "teach.emptySteps": "Waiting for your first action… Elements briefly highlight when captured.",
   "teach.pause": "Pause",
   "teach.resume": "Resume",
-  "teach.finish": "Finish & Create Skill",
+  "teach.finish": "Create Skill",
   "teach.cancel": "Cancel",
   "teach.param": "Param",
   "teach.fixed": "Fixed",
