@@ -130,17 +130,11 @@ describe("parseShellCommandDetail", () => {
     expect(
       parseShellCommandDetail({ type: "duoflow.shell.ask-ui", question: "   " }),
     ).toBeUndefined();
-    expect(
-      parseShellCommandDetail({ type: "duoflow.shell.ask-ui", question: 1 }),
-    ).toBeUndefined();
-    expect(
-      parseShellCommandDetail({ type: "duoflow.shell.notify", message: "" }),
-    ).toBeUndefined();
+    expect(parseShellCommandDetail({ type: "duoflow.shell.ask-ui", question: 1 })).toBeUndefined();
+    expect(parseShellCommandDetail({ type: "duoflow.shell.notify", message: "" })).toBeUndefined();
   });
 
   it("never returns a forged prototype value as a command", () => {
-    expect(
-      parseShellCommandDetail(Object.create({ type: "duoflow.shell.open" })),
-    ).toBeUndefined();
+    expect(parseShellCommandDetail(Object.create({ type: "duoflow.shell.open" }))).toBeUndefined();
   });
 });

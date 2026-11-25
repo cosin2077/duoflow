@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { DEFAULT_STARTER_TEMPLATES, type StarterTemplate } from "@duoflow/contracts";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DEFAULT_STARTER_TEMPLATES, type StarterTemplate } from "@duoflow/contracts";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageList } from "./MessageList";

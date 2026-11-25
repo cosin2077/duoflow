@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { AgentBehaviorSettings } from "@duoflow/contracts";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";

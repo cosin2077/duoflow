@@ -1,4 +1,3 @@
-import type { BrowserContext } from "@playwright/test";
 import {
   AgentSessionSnapshotSchema,
   createId,
@@ -6,6 +5,7 @@ import {
   RuntimeTaskSchema,
   ToolCallSchema,
 } from "@duoflow/contracts";
+import type { BrowserContext } from "@playwright/test";
 
 export const visualTime = new Date("2026-11-04T10:42:00Z").getTime();
 export function visualSeeds(tabId: number) {

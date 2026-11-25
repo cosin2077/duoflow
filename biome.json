@@ -18,8 +18,7 @@
       "!**/playwright-report",
       "!**/test-results",
       "!apps/extension/output",
-      "!docs/upstream-source-ledger.json",
-      "!docs/upstream-surface-index.json",
+      "!apps/website/src/legal/terms.html",
       "!apps/server/test/fixtures",
       "!apps/extension/public/vendor"
     ]

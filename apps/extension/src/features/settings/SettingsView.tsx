@@ -17,8 +17,8 @@ import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
-import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
+import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
 import {
   dismissToast,
   type PageToast,

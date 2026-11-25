@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 async function capture(page: import("@playwright/test").Page, name: string) {

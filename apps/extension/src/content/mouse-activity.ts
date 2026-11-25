@@ -70,7 +70,11 @@ function boundedElementText(element: Element, maxChars = 120): string {
   const walker = doc.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
   let out = "";
   let nodes = 0;
-  for (let node = walker.nextNode(); node && nodes < 16 && out.length < maxChars; node = walker.nextNode()) {
+  for (
+    let node = walker.nextNode();
+    node && nodes < 16 && out.length < maxChars;
+    node = walker.nextNode()
+  ) {
     nodes += 1;
     const raw = node.nodeValue;
     if (raw) out += raw;

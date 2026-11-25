@@ -1,9 +1,9 @@
 import { domainError } from "@duoflow/contracts";
 import type {
+  DuoFlowDatabase,
   LifecycleHookFileChunkRecord,
   LifecycleHookFileStageRecord,
   LifecycleHookRuntimeGrantRecord,
-  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import {
   type ConversationStateRecord,

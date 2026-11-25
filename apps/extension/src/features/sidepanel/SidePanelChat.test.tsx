@@ -1,6 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
   type AgentSessionSnapshot,
@@ -11,6 +9,8 @@ import {
   QueuedInstructionSchema,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { createMemoryArtifactSource } from "../artifacts/source";

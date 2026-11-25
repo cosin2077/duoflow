@@ -1,6 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   AnnotationRecordSchema,
@@ -9,6 +7,8 @@ import {
   ResearchAnchorRecordSchema,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishShellCommand } from "../content/shell-command-bus";
 import type { AgentSource, AgentStatusSummary } from "../features/agent/source";

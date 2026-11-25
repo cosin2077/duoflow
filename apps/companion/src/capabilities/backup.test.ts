@@ -20,11 +20,9 @@ describe("BackupCapability", () => {
     const backup = await BackupCapability.create(root);
     const data = Buffer.from("encrypted-payload").toString("base64");
 
-    await expect(backup.save({ name: "state.duoflow", data, overwrite: false })).resolves.toEqual(
-      {
-        bytes: 17,
-      },
-    );
+    await expect(backup.save({ name: "state.duoflow", data, overwrite: false })).resolves.toEqual({
+      bytes: 17,
+    });
     await expect(backup.load({ name: "state.duoflow" })).resolves.toEqual({ data, bytes: 17 });
     await expect(readFile(join(root, "state.duoflow"))).resolves.toEqual(
       Buffer.from(data, "base64"),

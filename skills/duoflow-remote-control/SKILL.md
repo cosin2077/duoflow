@@ -9,10 +9,10 @@ Use this skill when you need to observe or operate pages in a user's live Chrome
 
 ## 1. Prerequisites & Connection
 
-Every request targets the DuoFlow Server base URL (commonly `http://127.0.0.1:8787/duoflow`, or whatever `WA_BASE_PATH` is configured to) with a Bearer token:
+Every request targets the DuoFlow Server API mount (`${WA_BASE_PATH}/api`, defaulting to `http://127.0.0.1:8787/duoflow/api`) with a Bearer token:
 
 ```bash
-export DUOFLOW_BASE_URL="${DUOFLOW_BASE_URL:-http://127.0.0.1:8787/duoflow}"
+export DUOFLOW_BASE_URL="${DUOFLOW_BASE_URL:-http://127.0.0.1:8787/duoflow/api}"
 export DUOFLOW_TOKEN="<your-bearer-token>"
 ```
 
@@ -30,7 +30,7 @@ If `clients` is empty, the user's Chrome extension is either not running or Remo
 
 Remote Control represents explicit user authorization for an external Agent to operate browser tabs on their behalf:
 
-- Tasks executed via Remote Control (`source: "server-remote"`) automatically run in **`autonomous` mode** (unless the target conversation explicitly pinned a different `executionMode`, such as `read_only`).
+- Tasks executed via Remote Control (`source: "server-remote"`) automatically run in **`autonomous` mode** unless the target conversation explicitly pinned an `executionMode` or the user's global execution mode is set to `read_only`.
 - Regular page interactions (reading DOM, clicking, typing, submitting forms, scrolling, navigating, fetching) execute **headlessly without pausing for manual approval clicks** in the browser Side Panel.
 - **Safety boundary**: Self-modification tools that alter DuoFlow's own security configuration or hooks (`manage_agent_config`, `manage_lifecycle_hooks`, `manage_page_automations`, extension management) still retain explicit confirmation requirements.
 - **Prompt tip**: Because no human is watching the Side Panel, instruct DuoFlow clearly in `input.text` to complete the action and return the final result directly without asking unnecessary confirmation questions.
@@ -94,7 +94,7 @@ All conversation management endpoints execute over the active WebSocket tunnel t
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/remote-control/tasks/:taskId/stream` | **Preferred.** Server-Sent Events (SSE) stream emitting `event: state` (lifecycle transitions) and `event: delta` (live `text` / `tool` / `status` updates) until a terminal state (`completed`, `failed`, `cancelled`, `uncertain`). |
+| `GET` | `/remote-control/tasks/:taskId/stream` | **Preferred.** Server-Sent Events (SSE) stream emitting `event: task` (task state snapshots) and `event: delta` (live `text` / `tool` / `status` updates) until a terminal state (`completed`, `failed`, `cancelled`, or any task with `finishedAt !== null` such as timed-out `uncertain`). |
 | `GET` | `/remote-control/tasks/:taskId` | Fetch current task snapshot (`status`, `result`, `error`, `resolvedTabId`, `resolvedConvId`). |
 | `POST` | `/remote-control/tasks/:taskId/cancel` | Request cancellation of a queued or running task. |
 

@@ -3,7 +3,7 @@ import { estimateTextTokens } from "@duoflow/agent-core";
 import { createId } from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type FileSystemVersionRecord, DuoFlowDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase, type FileSystemVersionRecord } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
 import { FileSystemService } from "./file-system";

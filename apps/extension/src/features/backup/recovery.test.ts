@@ -1,11 +1,6 @@
 import "fake-indexeddb/auto";
 
-import {
-  AgentRunSchema,
-  createId,
-  domainError,
-  SettingsSnapshotSchema,
-} from "@duoflow/contracts";
+import { AgentRunSchema, createId, domainError, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";

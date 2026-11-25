@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen } from "@testing-library/react";
 import { createId, type RunId, type ToolCallId, ToolCallSchema } from "@duoflow/contracts";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityBar } from "../../features/chat/ActivityBar";

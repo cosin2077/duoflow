@@ -29,13 +29,13 @@ import {
   type ConversationLeaseAuthority,
   type ConversationLeaseRecord,
   ConversationLeaseRecordSchema,
+  type DuoFlowDatabase,
   type RemoteNavigationIntent,
   type StoredArtifact,
   StoredArtifactSchema,
   type StoredRemoteTask,
   type SubAgentRunRecord,
   SubAgentRunRecordSchema,
-  type DuoFlowDatabase,
 } from "./database";
 
 export class RunRepository {

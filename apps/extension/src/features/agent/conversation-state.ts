@@ -1,7 +1,7 @@
 import {
+  type DuoFlowDatabase,
   type ToolVariableRecord,
   toolVariableRecordId,
-  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 
 export const CONVERSATION_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;

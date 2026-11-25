@@ -49,7 +49,8 @@ for (const variant of ["page", "sidepanel"] as const) {
     if (variant === "sidepanel") await isolateSidepanelEditorPort(host);
     const page = variant === "page" ? host : await extension.openExtensionPage("sidepanel.html");
     await page.setViewportSize({ width: variant === "page" ? 1280 : 360, height: 900 });
-    if (variant === "page") await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
+    if (variant === "page")
+      await page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
     const composer = page.locator(".wa-composer");
     await expect(composer.locator(".wa-deep-research-toggle")).toHaveCount(0);
     const input = composer.locator("textarea");

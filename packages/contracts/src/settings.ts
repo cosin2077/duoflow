@@ -68,8 +68,7 @@ export const DEFAULT_STARTER_TEMPLATES = [
   },
   {
     label: "提取关键信息与要点",
-    prompt:
-      "帮我提取当前页面里的关键信息、数据或表格，整理成结构清晰、方便直接复用的清单或表格。",
+    prompt: "帮我提取当前页面里的关键信息、数据或表格，整理成结构清晰、方便直接复用的清单或表格。",
   },
 ] as const;
 

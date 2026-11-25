@@ -1,11 +1,6 @@
 import "fake-indexeddb/auto";
 
-import {
-  AgentRunSchema,
-  ConversationSchema,
-  createId,
-  ToolCallSchema,
-} from "@duoflow/contracts";
+import { AgentRunSchema, ConversationSchema, createId, ToolCallSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DuoFlowDatabase } from "../../platform/storage/database";

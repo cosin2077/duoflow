@@ -41,6 +41,7 @@ import {
   ContextSummaryCard,
 } from "./CompactionFeedback";
 import { copyText } from "./conversation-download";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 import { presentError } from "./error-presentation";
 import {
   PROVIDER_ONBOARDING_ACTION,
@@ -53,7 +54,6 @@ import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
 import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */

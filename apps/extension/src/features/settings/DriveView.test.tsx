@@ -1,9 +1,9 @@
 import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DriveView } from "./DriveView";

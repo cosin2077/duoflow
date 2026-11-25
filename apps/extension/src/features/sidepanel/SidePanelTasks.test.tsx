@@ -1,5 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import {
   AgentRunSchema,
   AgentSessionSnapshotSchema,
@@ -7,6 +6,7 @@ import {
   ConversationSchema,
   createId,
 } from "@duoflow/contracts";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { RunsView, snapshotTaskTitle } from "../../app/SidePanelApp";
 import type { AgentSource } from "../agent/source";

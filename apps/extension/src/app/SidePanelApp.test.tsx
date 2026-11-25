@@ -1,6 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
   AgentSessionSnapshotSchema,
@@ -10,6 +8,8 @@ import {
   type RunStatus,
   RuntimeTaskSchema,
 } from "@duoflow/contracts";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "../../tests/select-option";
 import type { AgentSource } from "../features/agent/source";

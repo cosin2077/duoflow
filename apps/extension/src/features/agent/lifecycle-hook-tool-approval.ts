@@ -3,10 +3,8 @@ import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_PORT = "duoflow.lifecycle-hook-tool-approval";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_PREFIX = "lifecycle-hook-tool-approval:";
-export const LIFECYCLE_HOOK_TOOL_APPROVAL_REQUEST =
-  "duoflow.lifecycle-hook-tool-approval.request";
-export const LIFECYCLE_HOOK_TOOL_APPROVAL_DISMISS =
-  "duoflow.lifecycle-hook-tool-approval.dismiss";
+export const LIFECYCLE_HOOK_TOOL_APPROVAL_REQUEST = "duoflow.lifecycle-hook-tool-approval.request";
+export const LIFECYCLE_HOOK_TOOL_APPROVAL_DISMISS = "duoflow.lifecycle-hook-tool-approval.dismiss";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION =
   "duoflow.lifecycle-hook-tool-approval.decision";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION_RESULT =

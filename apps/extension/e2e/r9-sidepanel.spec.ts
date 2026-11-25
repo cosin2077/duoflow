@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 

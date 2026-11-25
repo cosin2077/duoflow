@@ -1,7 +1,7 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 import { baselineSourceCommit, recordIdleToolbarBaseline } from "./helpers/r2-toolbar-baseline";

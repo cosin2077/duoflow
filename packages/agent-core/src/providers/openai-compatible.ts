@@ -395,7 +395,12 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             let slotIndex = rawDelta.index ?? position;
             if (rawDelta.index === undefined || rawDelta.index === null) {
               const existingAtPos = tools.get(slotIndex);
-              if (rawDelta.id && existingAtPos && existingAtPos.id && existingAtPos.id !== rawDelta.id) {
+              if (
+                rawDelta.id &&
+                existingAtPos &&
+                existingAtPos.id &&
+                existingAtPos.id !== rawDelta.id
+              ) {
                 slotIndex = tools.size;
               }
             }

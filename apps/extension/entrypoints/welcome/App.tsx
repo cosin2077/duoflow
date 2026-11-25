@@ -107,12 +107,7 @@ export function WelcomeApp() {
   return (
     <main className="wa-welcome">
       <header className="wa-welcome-hero">
-        <img
-          src={chrome.runtime.getURL("icons/duoflow-logo.png")}
-          alt=""
-          width={72}
-          height={72}
-        />
+        <img src={chrome.runtime.getURL("icons/duoflow-logo.png")} alt="" width={72} height={72} />
         <div>
           <h1>{PRODUCT_NAME}</h1>
           <p>{t("welcome.heroDesc")}</p>

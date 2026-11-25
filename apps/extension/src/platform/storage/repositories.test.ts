@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { registerSettingsRoutes } from "../../features/settings/routes";
 import { RpcRouter } from "../messaging/router";
-import { type StoredArtifact, DuoFlowDatabase } from "./database";
+import { DuoFlowDatabase, type StoredArtifact } from "./database";
 import {
   ArtifactRepository,
   ConversationAutomationRepository,

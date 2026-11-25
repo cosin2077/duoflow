@@ -12,7 +12,7 @@ import {
 } from "@duoflow/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { SubAgentRunRecordSchema, DuoFlowDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase, SubAgentRunRecordSchema } from "../../platform/storage/database";
 import { ArtifactService } from "../artifacts/service";
 import { ToolRegistry } from "../tools/registry";
 import { registerConversationExportTool } from "./conversation-export";

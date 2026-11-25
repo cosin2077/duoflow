@@ -1,8 +1,6 @@
 import { selectOption } from "../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
   AgentSessionSnapshotSchema,
@@ -14,6 +12,8 @@ import {
   SettingsSnapshotSchema,
   ToolCallSchema,
 } from "@duoflow/contracts";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompanionView } from "../features/settings/CompanionView";
 import { DataSettingsView } from "../features/settings/DataSettingsView";

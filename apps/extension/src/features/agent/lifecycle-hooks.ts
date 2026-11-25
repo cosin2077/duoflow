@@ -754,9 +754,7 @@ export function createLifecycleHookManager(
     )
       return;
     observer = new MutationObserver((records) => {
-      if (
-        !hooks.some((hook) => hook.enabled && hook.triggers.includes("elements_available"))
-      ) {
+      if (!hooks.some((hook) => hook.enabled && hook.triggers.includes("elements_available"))) {
         return;
       }
       const roots = records.flatMap(

@@ -67,15 +67,15 @@ import {
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import {
   type CollectOverlapDetail,
+  DUOFLOW_COLLECT_OVERLAP_EVENT,
+  DUOFLOW_DISMISS_V3_CARD_EVENT,
+  DUOFLOW_OPEN_OVERLAP_EVENT,
+  DUOFLOW_V3_CARD_OPENED_EVENT,
   isOverlapClickHandled,
   markOverlapClickHandled,
   mergeOverlapCandidates,
   type OpenOverlapDetail,
   type OverlapCandidate,
-  DUOFLOW_COLLECT_OVERLAP_EVENT,
-  DUOFLOW_DISMISS_V3_CARD_EVENT,
-  DUOFLOW_OPEN_OVERLAP_EVENT,
-  DUOFLOW_V3_CARD_OPENED_EVENT,
 } from "../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";

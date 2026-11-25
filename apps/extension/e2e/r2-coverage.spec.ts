@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { defaultPanelWidth } from "../src/features/chat/panel-geometry";
 import { expect, test } from "./fixtures/extension";
 import { measureIdleToolbar } from "./helpers/r2-toolbar-baseline";

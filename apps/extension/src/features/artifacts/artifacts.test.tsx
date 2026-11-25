@@ -2,8 +2,8 @@ import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 
 import { Buffer, Blob as NodeBlob } from "node:buffer";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ArtifactIdSchema } from "@duoflow/contracts";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RpcRouter } from "../../platform/messaging/router";
 import { DuoFlowDatabase } from "../../platform/storage/database";

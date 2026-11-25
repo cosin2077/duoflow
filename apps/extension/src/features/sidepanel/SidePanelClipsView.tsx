@@ -1,8 +1,4 @@
-import type {
-  AnnotationColor,
-  AnnotationRecord,
-  ResearchAnchorRecord,
-} from "@duoflow/contracts";
+import type { AnnotationColor, AnnotationRecord, ResearchAnchorRecord } from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { ClipLibrary } from "../research/ClipLibrary";

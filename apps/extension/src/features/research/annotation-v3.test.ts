@@ -476,9 +476,7 @@ describe("PageAnnotationService", () => {
       renderer.setHighlightEngine("highlight");
       expect(mark.style.backgroundColor).toBe("transparent");
       expect(document.querySelectorAll("mark")).toHaveLength(1);
-      expect([...(highlights.get("duoflow-yellow") ?? [])].map(String)).toEqual([
-        "Example text",
-      ]);
+      expect([...(highlights.get("duoflow-yellow") ?? [])].map(String)).toEqual(["Example text"]);
       mark.click();
       expect(document.querySelector<HTMLElement>("[data-duoflow-annotation-card]")?.hidden).toBe(
         false,
@@ -629,9 +627,7 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(retry, document, false);
 
     renderer.render([first, second], document.body);
-    document
-      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)
-      ?.click();
+    document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)?.click();
 
     const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     expect(host?.shadowRoot?.textContent).toContain("第一段");
@@ -695,9 +691,7 @@ describe("PageAnnotationService", () => {
     const renderer = new PageAnnotationRenderer(retry, document, false);
 
     renderer.render([first, second, third, note], document.body);
-    document
-      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)
-      ?.click();
+    document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${first.id}"]`)?.click();
 
     const host = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]");
     host?.shadowRoot
@@ -744,12 +738,8 @@ describe("PageAnnotationService", () => {
     );
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
     renderer.render([record], document.body);
-    document
-      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
-      ?.click();
-    const card = document.querySelector<HTMLElement>(
-      "[data-duoflow-annotation-card]",
-    )?.shadowRoot;
+    document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)?.click();
+    const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]")?.shadowRoot;
     card?.querySelector<HTMLButtonElement>('[data-annotation-color="green"]')?.click();
 
     await vi.waitFor(() => expect(mutate).toHaveBeenCalledWith([record], "color", "green"));
@@ -788,12 +778,8 @@ describe("PageAnnotationService", () => {
     );
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
     renderer.render([record], document.body);
-    document
-      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
-      ?.click();
-    const card = document.querySelector<HTMLElement>(
-      "[data-duoflow-annotation-card]",
-    )?.shadowRoot;
+    document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)?.click();
+    const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]")?.shadowRoot;
     [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
       .find((button) => button.textContent === "移除注释")
       ?.click();
@@ -840,12 +826,8 @@ describe("PageAnnotationService", () => {
     const refresh = vi.fn(async () => refreshed);
     const renderer = new PageAnnotationRenderer(undefined, document, false, mutate, refresh);
     renderer.render([record], document.body);
-    document
-      .querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)
-      ?.click();
-    const card = document.querySelector<HTMLElement>(
-      "[data-duoflow-annotation-card]",
-    )?.shadowRoot;
+    document.querySelector<HTMLElement>(`mark[data-duoflow-annotation-v3="${record.id}"]`)?.click();
+    const card = document.querySelector<HTMLElement>("[data-duoflow-annotation-card]")?.shadowRoot;
     [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
       .find((button) => button.textContent === "编辑")
       ?.click();

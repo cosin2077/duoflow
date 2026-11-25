@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { AnnotationRecordSchema, createId } from "@duoflow/contracts";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AnnotationRecordSchema, createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchSource } from "../research/source";
 import { SidePanelClipsView } from "./SidePanelClipsView";

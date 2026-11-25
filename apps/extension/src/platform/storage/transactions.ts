@@ -1,9 +1,4 @@
-import {
-  type AgentRun,
-  AgentRunSchema,
-  type RunEvent,
-  RunEventSchema,
-} from "@duoflow/contracts";
+import { type AgentRun, AgentRunSchema, type RunEvent, RunEventSchema } from "@duoflow/contracts";
 
 import type { DuoFlowDatabase } from "./database";
 

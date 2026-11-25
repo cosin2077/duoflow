@@ -165,9 +165,7 @@ export class ManagedWebSocket {
     }
   }
 
-  sendRequest(
-    payload: Record<string, unknown>,
-  ): Promise<Record<string, unknown> | undefined> {
+  sendRequest(payload: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
     const ws = this.socket;
     if (!ws || !this.isOpen()) {
       return Promise.reject(new Error("WebSocket is not connected"));

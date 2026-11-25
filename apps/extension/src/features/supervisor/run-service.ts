@@ -9,10 +9,7 @@ import {
 } from "@duoflow/contracts";
 import Dexie, { type Transaction } from "dexie";
 
-import type {
-  ConversationLeaseAuthority,
-  DuoFlowDatabase,
-} from "../../platform/storage/database";
+import type { ConversationLeaseAuthority, DuoFlowDatabase } from "../../platform/storage/database";
 import { RunRepository } from "../../platform/storage/repositories";
 import { commitRunTransition } from "../../platform/storage/transactions";
 import { createRunEvent } from "./events";

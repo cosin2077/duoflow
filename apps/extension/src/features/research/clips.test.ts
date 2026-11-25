@@ -1,8 +1,4 @@
-import {
-  AnnotationRecordSchema,
-  createId,
-  ResearchAnchorRecordSchema,
-} from "@duoflow/contracts";
+import { AnnotationRecordSchema, createId, ResearchAnchorRecordSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { buildClipEntries, filterClipEntries } from "./clips";

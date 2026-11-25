@@ -2,14 +2,14 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 import { selectOption } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   domainError,
   ProviderProfileSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OptionsApp as OptionsAppComponent } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";
@@ -89,7 +89,9 @@ it("places the global enable switch in general settings", async () => {
   const body = container.querySelector(".wa-set-body:not([hidden])");
   if (!top || !body) throw new Error("Settings layout missing");
   expect(top.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(body as HTMLElement).queryByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeNull();
+  expect(
+    within(body as HTMLElement).queryByRole("switch", { name: `启用 ${PRODUCT_NAME}` }),
+  ).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "自动化通用" }));
   expect(screen.getByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).toBeChecked();
   expect(container.querySelector(".wa-extension-master-card")).toBeNull();

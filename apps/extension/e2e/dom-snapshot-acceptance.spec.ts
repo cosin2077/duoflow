@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { PRODUCT_NAME } from "@duoflow/brand";
 
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 

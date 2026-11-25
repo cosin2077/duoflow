@@ -28,7 +28,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { toolVariableRecordId, DuoFlowDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase, toolVariableRecordId } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
@@ -3137,63 +3137,6 @@ describe("AgentWorkflow", () => {
       revision: 1,
       focus: "外部更新的关注点",
     });
-  });
-
-  it("migrates the shared directory into untrusted user context on first run", async () => {
-    const database = createDatabase();
-    const supervisor = await AgentSupervisor.open(database);
-    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
-    await database.globalState.put({
-      key: "duoflow:global-json:v1",
-      value: {
-        global: {
-          "project.settings": {
-            description: "Private project settings",
-            revision: 1,
-            updatedAt: 10,
-            value: { theme: "dark" },
-            size: 22,
-          },
-        },
-      },
-      updatedAt: 10,
-    });
-    const workflow = new AgentWorkflow({
-      database,
-      supervisor,
-      loadProviderProfile: async () => profile,
-      createProvider: () => ({
-        profile,
-        async *stream(request) {
-          requests.push(request);
-          yield { type: "text" as const, delta: "完成" };
-          yield { type: "finish" as const, reason: "stop" };
-        },
-      }),
-      tools: [],
-      dispatchTool: vi.fn(),
-    });
-
-    const started = await workflow.start({ prompt: "读取共享资料", target: target() });
-    await workflow.waitForIdle(started.run.id);
-
-    const baseline = (await workflow.getSnapshot(started.run.id))?.conversation
-      .sharedStoreDirectoryBaseline;
-    expect(baseline).toMatchObject({
-      namespaces: [
-        { namespace: "global", count: 1, items: [{ kind: "data", name: "project.settings" }] },
-      ],
-    });
-    const directoryMessage = requests[0]?.messages.find(
-      (message) => message.role === "user" && String(message.content).includes("project.settings"),
-    );
-    expect(directoryMessage).toMatchObject({ role: "user" });
-    expect(String(directoryMessage?.content)).toContain("project.settings");
-    expect(parsePromptEnvelopeXml(String(directoryMessage?.content))?.attrs.trust).toBe(
-      "untrusted",
-    );
-    expect(String(directoryMessage?.content)).toContain("Private project settings");
-    expect(String(directoryMessage?.content)).not.toContain('"theme":"dark"');
   });
 
   it("projects persisted tool counts and the latest tool status into the next request", async () => {

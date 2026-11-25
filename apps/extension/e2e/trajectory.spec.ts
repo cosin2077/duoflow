@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { PNG } from "pngjs";
 import { expandRequestBody, type InputDefinition } from "../src/features/trajectory/input-codec";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";

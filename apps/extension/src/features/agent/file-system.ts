@@ -2,11 +2,11 @@ import { estimateTextTokens } from "@duoflow/agent-core";
 import type { PageTarget } from "@duoflow/contracts";
 import Dexie from "dexie";
 import type {
+  DuoFlowDatabase,
   FileSystemChunkRecord,
   FileSystemEntryRecord,
   FileSystemOperationRecord,
   FileSystemVersionRecord,
-  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { fileContentType, validateFileText } from "./file-content-type";
 

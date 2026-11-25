@@ -1,10 +1,10 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRODUCT_NAME } from "@duoflow/brand";
 
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
@@ -126,7 +126,9 @@ test("recovers an upstream Remote Control task after the extension Worker restar
     await checkRunner();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await checkRunner();
-    await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
+    await expect(
+      extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }),
+    ).toBeVisible();
     await extension.configureServer(`${origin}/duoflow`, token);
     await checkRunner();
     await extension.enablePermissions(["remoteControl"]);

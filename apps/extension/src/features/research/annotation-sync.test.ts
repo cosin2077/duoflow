@@ -181,8 +181,7 @@ it("reconciles a restored V3 highlight after deleting its workbench projection",
   const updated = await dispatch("research.annotation.update", { id, pageUrl, color: "blue" });
   expect(updated.ok).toBe(true);
   expect(
-    (document.querySelector("[data-duoflow-annotation-v3]") as HTMLElement).style
-      .backgroundColor,
+    (document.querySelector("[data-duoflow-annotation-v3]") as HTMLElement).style.backgroundColor,
   ).not.toBe("rgb(246, 201, 69)");
 
   const deleted = await dispatch("research.annotation.delete", {

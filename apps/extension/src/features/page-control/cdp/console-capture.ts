@@ -340,7 +340,12 @@ export function installPageConsoleCaptureBridge(
         sendReady();
       })
       .catch(() => {
-        if (disposed || mainWorldReady || readyTimer !== undefined || readyAttempts >= MAX_READY_ATTEMPTS)
+        if (
+          disposed ||
+          mainWorldReady ||
+          readyTimer !== undefined ||
+          readyAttempts >= MAX_READY_ATTEMPTS
+        )
           return;
         readyTimer = target.setTimeout(() => {
           readyTimer = undefined;

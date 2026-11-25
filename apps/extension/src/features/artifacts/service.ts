@@ -1,9 +1,9 @@
 import { ArtifactIdSchema, createId, domainError } from "@duoflow/contracts";
 
 import {
+  type DuoFlowDatabase,
   type StoredArtifact,
   StoredArtifactSchema,
-  type DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { ArtifactRepository } from "../../platform/storage/repositories";
 import { readBlobBytes } from "./blob-bytes";

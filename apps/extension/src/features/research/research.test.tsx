@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   type ModelEvent,
   type ModelProvider,
@@ -16,6 +14,8 @@ import {
   type ProviderProfile,
   ResearchAnchorRecordSchema,
 } from "@duoflow/contracts";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PageOverlayApp } from "../../app/PageOverlayApp";
@@ -1074,9 +1074,7 @@ describe("AnnotationRenderer", () => {
     const renderer = new MarkAnnotationRenderer();
 
     expect(renderer.render([annotation], article)).toEqual([]);
-    expect(article.querySelector("mark[data-duoflow-highlight='green']")).toHaveTextContent(
-      "目标",
-    );
+    expect(article.querySelector("mark[data-duoflow-highlight='green']")).toHaveTextContent("目标");
 
     renderer.clear();
     expect(article.querySelector("mark")).toBeNull();
@@ -1899,9 +1897,7 @@ describe("SelectionToolbar", () => {
     expect(source.createAnnotation).not.toHaveBeenCalled();
     expect(source.updateAnnotation).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(article.querySelector("mark")?.getAttribute("data-duoflow-highlight")).toBe(
-        "yellow",
-      ),
+      expect(article.querySelector("mark")?.getAttribute("data-duoflow-highlight")).toBe("yellow"),
     );
   });
 

@@ -8,7 +8,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { SubAgentRunRecord, DuoFlowDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase, SubAgentRunRecord } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";

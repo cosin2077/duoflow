@@ -2,10 +2,10 @@ import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@duoflow/cont
 import { domainError, SettingsSnapshotSchema } from "@duoflow/contracts";
 import Dexie from "dexie";
 import type {
+  DuoFlowDatabase,
   TrajectoryEventRecord,
   TrajectoryPayloadRecord,
   TrajectoryTraceRecord,
-  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { DUOFLOW_VERSION } from "../../version";
 import { ExtensionSourceProtection } from "../agent/extension-source-protection";

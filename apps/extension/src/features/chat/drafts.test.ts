@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { createId } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type StoredArtifact, DuoFlowDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase, type StoredArtifact } from "../../platform/storage/database";
 import {
   ConversationDraftRepository,
   maximumDraftAttachmentBytes,

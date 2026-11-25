@@ -82,9 +82,7 @@ export function ResearchAnchorIcons({
   const hoverCloseTimer = useRef<number | undefined>(undefined);
   const confirmButtons = useRef(new Map<string, HTMLButtonElement>());
   const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
-  const resolvedRangeCache = useRef(
-    new Map<string, { anchorKey: string; range: Range | null }>(),
-  );
+  const resolvedRangeCache = useRef(new Map<string, { anchorKey: string; range: Range | null }>());
   const positions = useMemo<PositionedAnchor[]>(() => {
     void revision;
     if (hideIcons || records.length === 0) return [];
@@ -198,8 +196,8 @@ export function ResearchAnchorIcons({
         target?.closest<HTMLElement>("[data-duoflow-anchor-control]")?.dataset
           .webAssistAnchorControl === activeId;
       const inMark =
-        target?.closest<HTMLElement>("mark[data-duoflow-research]")?.dataset
-          .webAssistResearch === activeId;
+        target?.closest<HTMLElement>("mark[data-duoflow-research]")?.dataset.webAssistResearch ===
+        activeId;
       if (inControl || inMark) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
