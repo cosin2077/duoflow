@@ -11,9 +11,9 @@ import {
   type SettingsSnapshot,
 } from "@duoflow/contracts";
 import type {
+  DuoFlowDatabase,
   RemoteOutboxRecord,
   StoredRemoteTask,
-  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import type {
   ConversationRepository,
@@ -563,7 +563,10 @@ export class RemoteControlCoordinator {
     };
   }
 
-  private async buildEndpointForTab(clientId: string, tabId: number): Promise<RemoteEndpoint | undefined> {
+  private async buildEndpointForTab(
+    clientId: string,
+    tabId: number,
+  ): Promise<RemoteEndpoint | undefined> {
     const binding = this.options.documents.get(tabId, 0);
     if (!binding) return undefined;
     const [allRuns, snapshot] = await Promise.all([
@@ -939,7 +942,8 @@ export class RemoteControlCoordinator {
     conversation?: { id: string; siteOrigin?: string | undefined },
   ): Promise<DocumentBinding> {
     if (rawTabId !== undefined && rawTabId !== null && rawTabId !== "") {
-      const numericTabId = typeof rawTabId === "number" ? rawTabId : Number(String(rawTabId).trim());
+      const numericTabId =
+        typeof rawTabId === "number" ? rawTabId : Number(String(rawTabId).trim());
       if (!Number.isInteger(numericTabId) || numericTabId < 0) {
         throw new Error("Invalid tabId");
       }

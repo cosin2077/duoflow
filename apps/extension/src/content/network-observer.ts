@@ -120,7 +120,8 @@ function redactStructured(
     return out;
   }
   if (typeof value === "string") {
-    const bounded = value.length > MAX_SUMMARY_CHARS * 2 ? value.slice(0, MAX_SUMMARY_CHARS * 2) : value;
+    const bounded =
+      value.length > MAX_SUMMARY_CHARS * 2 ? value.slice(0, MAX_SUMMARY_CHARS * 2) : value;
     return bounded
       .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[redacted]")
       .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[redacted]")
@@ -643,7 +644,11 @@ export class NetworkObserver {
       (this.totalBufferChars > MAX_BUFFER_CHARS && this.entries.length > 20)
     ) {
       const removed = this.entries.shift();
-      if (removed) this.totalBufferChars = Math.max(0, this.totalBufferChars - (removed.size ?? entrySize(removed.entry)));
+      if (removed)
+        this.totalBufferChars = Math.max(
+          0,
+          this.totalBufferChars - (removed.size ?? entrySize(removed.entry)),
+        );
     }
   }
 

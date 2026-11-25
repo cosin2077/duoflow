@@ -10,9 +10,7 @@ describe("CompanionHostField", () => {
   it("keeps an invalid host as a draft and explains why it was not saved", async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();
-    render(
-      <CompanionHostField settings={{ hostName: "com.duoflow.companion" }} onSave={onSave} />,
-    );
+    render(<CompanionHostField settings={{ hostName: "com.duoflow.companion" }} onSave={onSave} />);
     const input = screen.getByLabelText("Native Messaging Host");
     await user.clear(input);
     await user.tab();

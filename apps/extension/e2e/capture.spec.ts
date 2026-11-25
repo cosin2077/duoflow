@@ -37,7 +37,7 @@ test("captures a nonblank visible page and attaches the selected region to the A
   await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
   const uiSentinelInstalled = await extension.page.evaluate(() => {
     const host = Array.from(document.querySelectorAll<HTMLElement>("*")).find((element) =>
-      element.shadowRoot?.querySelector('[aria-label=`打开 ${PRODUCT_NAME}`]'),
+      element.shadowRoot?.querySelector(`[aria-label="打开 ${PRODUCT_NAME}"]`),
     );
     if (!host?.shadowRoot) return false;
     const sentinel = document.createElement("div");

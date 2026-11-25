@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Page } from "@playwright/test";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 

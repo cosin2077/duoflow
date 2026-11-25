@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 
 import { expect, test } from "./fixtures/extension";
 import { openOptionsCategory } from "./fixtures/options-navigation";

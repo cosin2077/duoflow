@@ -1,12 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 
+import { AnnotationRecordSchema, createId, ResearchAnchorRecordSchema } from "@duoflow/contracts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  AnnotationRecordSchema,
-  createId,
-  ResearchAnchorRecordSchema,
-} from "@duoflow/contracts";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

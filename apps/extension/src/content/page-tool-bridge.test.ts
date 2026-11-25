@@ -9,11 +9,11 @@ import { DUOFLOW_VERSION } from "../version";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import {
+  type DuoFlowAgentPageApi,
+  type DuoFlowBridgePageApi,
   installPageToolApi,
   PAGE_TOOL_REGISTRATION_COMPLETED_EVENT,
   type PageToolRegistrationResult,
-  type DuoFlowAgentPageApi,
-  type DuoFlowBridgePageApi,
 } from "./page-tool-api";
 import { PageToolBridgeClient } from "./page-tool-bridge";
 

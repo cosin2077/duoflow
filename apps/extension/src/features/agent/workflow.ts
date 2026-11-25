@@ -81,7 +81,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
-import type { StoredArtifact, DuoFlowDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase, StoredArtifact } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,

@@ -7,16 +7,16 @@ import type {
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import {
   type CollectOverlapDetail,
+  DUOFLOW_COLLECT_OVERLAP_EVENT,
+  DUOFLOW_DISMISS_V3_CARD_EVENT,
+  DUOFLOW_OPEN_OVERLAP_EVENT,
+  DUOFLOW_V3_CARD_OPENED_EVENT,
   isOverlapClickHandled,
   markOverlapClickHandled,
   mergeOverlapCandidates,
   type OpenOverlapDetail,
   type OverlapCandidate,
   overlapCandidateLabel,
-  DUOFLOW_COLLECT_OVERLAP_EVENT,
-  DUOFLOW_DISMISS_V3_CARD_EVENT,
-  DUOFLOW_OPEN_OVERLAP_EVENT,
-  DUOFLOW_V3_CARD_OPENED_EVENT,
 } from "./overlap-candidates";
 import { appendSafeMarkdown } from "./safe-markdown";
 import { normalizeQuoteText, resolveTextQuote } from "./text-quote";
@@ -2136,9 +2136,7 @@ export class PageAnnotationRenderer {
   }
 
   private findRenderedAnchors(ids: readonly string[]): HTMLElement[] {
-    const candidates = this.document.querySelectorAll<HTMLElement>(
-      "[data-duoflow-annotation-v3]",
-    );
+    const candidates = this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]");
     return [...candidates].filter((candidate) =>
       ids.includes(candidate.dataset.duoflowAnnotationV3 ?? ""),
     );

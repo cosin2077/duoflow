@@ -196,9 +196,7 @@ describe("DriveClient", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            files: [
-              { id: "newest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" },
-            ],
+            files: [{ id: "newest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" }],
           }),
           { status: 200 },
         ),
@@ -210,10 +208,9 @@ describe("DriveClient", () => {
         }),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ id: "newest", name: "duoflow-backup.duoflow", size: "4" }),
-          { status: 200 },
-        ),
+        new Response(JSON.stringify({ id: "newest", name: "duoflow-backup.duoflow", size: "4" }), {
+          status: 200,
+        }),
       );
     const client = new DriveClient({ accessToken: async () => "drive-secret" }, request);
 
@@ -241,9 +238,7 @@ describe("DriveClient", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            files: [
-              { id: "latest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" },
-            ],
+            files: [{ id: "latest", name: "duoflow-backup.duoflow", modifiedTime: "2026-08-21" }],
           }),
           { status: 200 },
         ),

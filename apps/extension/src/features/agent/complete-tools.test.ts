@@ -985,9 +985,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("cleans only a matching orphan recording artifact when cancelling a pending save", async () => {
-    const database = new DuoFlowDatabase(
-      `complete-tools-recording-cancel-${crypto.randomUUID()}`,
-    );
+    const database = new DuoFlowDatabase(`complete-tools-recording-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     const conversationId = createId("conversation");
     const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
@@ -3957,9 +3955,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("does not persist a CDP screenshot canceled while capture is in flight", async () => {
-    const database = new DuoFlowDatabase(
-      `complete-tools-screenshot-cancel-${crypto.randomUUID()}`,
-    );
+    const database = new DuoFlowDatabase(`complete-tools-screenshot-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     let markCaptureStarted!: () => void;
     const captureStarted = new Promise<void>((resolve) => {

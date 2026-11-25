@@ -13,7 +13,7 @@ import {
   type SettingsSnapshot,
 } from "@duoflow/contracts";
 
-import type { FileSystemOperationRecord, DuoFlowDatabase } from "../../platform/storage/database";
+import type { DuoFlowDatabase, FileSystemOperationRecord } from "../../platform/storage/database";
 import type {
   AgentStorageImportRollbackSnapshot,
   AgentStorageService,

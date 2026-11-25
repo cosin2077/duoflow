@@ -296,8 +296,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       consoleCapture === undefined ||
       sender.id !== chrome.runtime.id ||
       messageDocumentId !== identity.documentId ||
-      (consoleCommand !== "duoflow.console.clear" &&
-        consoleCommand !== "duoflow.console.flush")
+      (consoleCommand !== "duoflow.console.clear" && consoleCommand !== "duoflow.console.flush")
     ) {
       return undefined;
     }
@@ -1149,9 +1148,7 @@ export function installContentExecutor(): InstalledContentExecutor {
             `[duoflow] page automation startup failed: ${describeFailure(pageResult.reason)}`,
           );
         } else if (pageStarted?.ok !== true && !benignStartupFailure(pageStarted)) {
-          console.warn(
-            `[duoflow] page automation startup failed: ${describeFailure(pageStarted)}`,
-          );
+          console.warn(`[duoflow] page automation startup failed: ${describeFailure(pageStarted)}`);
         }
         if (lifecycleResult.status === "rejected") {
           console.warn(

@@ -1,8 +1,4 @@
-import {
-  domainError,
-  type PageSourceOverlay,
-  PageSourceOverlaySchema,
-} from "@duoflow/contracts";
+import { domainError, type PageSourceOverlay, PageSourceOverlaySchema } from "@duoflow/contracts";
 
 import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { classifyChromeTarget } from "../browser-control/controller";

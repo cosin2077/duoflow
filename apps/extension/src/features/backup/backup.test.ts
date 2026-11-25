@@ -20,9 +20,9 @@ import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DuoFlowDatabase,
   SubAgentRunRecordSchema,
   toolVariableRecordId,
-  DuoFlowDatabase,
 } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import {

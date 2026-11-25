@@ -41,6 +41,7 @@ import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 import type { ConversationDraftController } from "./draft-controller";
 import { formatErrorSummary } from "./error-presentation";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
@@ -48,7 +49,6 @@ import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 
 type RelatedPage = { title: string; url: string; text: string };
 export interface ComposerContextReference {

@@ -1,8 +1,4 @@
-import {
-  type AgentStorageAdapter,
-  domainError,
-  type SettingsSnapshot,
-} from "@duoflow/contracts";
+import { type AgentStorageAdapter, domainError, type SettingsSnapshot } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createId, ResearchAnchorRecordSchema } from "@duoflow/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { ResearchAnchorIcons } from "./research-anchor-icons";

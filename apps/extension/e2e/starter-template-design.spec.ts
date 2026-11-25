@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { expect, test } from "./fixtures/extension";
 
 test("matches the approved starter-template dialog at narrow widths and themes", async ({

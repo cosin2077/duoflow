@@ -27,14 +27,12 @@ describe("selection operation marker", () => {
     const layer = document.querySelector("[data-duoflow-selection-operation-layer]");
     expect(layer).toBeInTheDocument();
     expect(layer).toHaveStyle({ pointerEvents: "none" });
-    expect(layer?.querySelector("[data-duoflow-selection-operation='translation']")).toHaveStyle(
-      {
-        left: "12px",
-        top: "20px",
-        width: "64px",
-        height: "18px",
-      },
-    );
+    expect(layer?.querySelector("[data-duoflow-selection-operation='translation']")).toHaveStyle({
+      left: "12px",
+      top: "20px",
+      width: "64px",
+      height: "18px",
+    });
 
     marker?.clear();
     expect(document.querySelector("[data-duoflow-selection-operation-layer]")).toBeNull();
@@ -74,9 +72,7 @@ describe("selection operation marker", () => {
       second = beginSelectionOperationMarker(makeRange(secondParagraph, 72), "note");
       const layer = document.querySelector("[data-duoflow-selection-operation-layer]");
 
-      expect(document.querySelectorAll("[data-duoflow-selection-operation-layer]")).toHaveLength(
-        1,
-      );
+      expect(document.querySelectorAll("[data-duoflow-selection-operation-layer]")).toHaveLength(1);
       expect(layer?.children).toHaveLength(2);
       expect(documentListener.mock.calls.filter(([type]) => type === "scroll")).toHaveLength(1);
       expect(windowListener.mock.calls.filter(([type]) => type === "resize")).toHaveLength(1);

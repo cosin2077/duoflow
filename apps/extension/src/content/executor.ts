@@ -211,9 +211,7 @@ function notifyReadingAidChange(
     | { action: "upsert"; record: Extract<PageCommand, { type: "renderReadingAid" }>["record"] }
     | { action: "remove"; ids: string[] },
 ): void {
-  document.defaultView?.dispatchEvent(
-    new CustomEvent("duoflow:reading-aid-changed", { detail }),
-  );
+  document.defaultView?.dispatchEvent(new CustomEvent("duoflow:reading-aid-changed", { detail }));
 }
 
 function hitDescription(element: Element): string {
@@ -1344,9 +1342,9 @@ export class ContentPageExecutor {
               : (command.records?.find((candidate) => candidate.id === command.id) ??
                 this.pageAnnotations.get(command.id));
           const mark = record
-            ? [
-                ...this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]"),
-              ].find((candidate) => candidate.dataset.duoflowAnnotationV3 === record.id)
+            ? [...this.document.querySelectorAll<HTMLElement>("[data-duoflow-annotation-v3]")].find(
+                (candidate) => candidate.dataset.duoflowAnnotationV3 === record.id,
+              )
             : undefined;
           mark?.scrollIntoView?.({
             block: "center",

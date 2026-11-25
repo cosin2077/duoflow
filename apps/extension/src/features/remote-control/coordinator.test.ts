@@ -1258,7 +1258,13 @@ describe("RemoteControlCoordinator", () => {
         await database.conversations.put(conv as never);
         return {
           conversation: conv,
-          run: { id: createdRunId, conversationId: createdConvId, target, status: "created", updatedAt: 100 },
+          run: {
+            id: createdRunId,
+            conversationId: createdConvId,
+            target,
+            status: "created",
+            updatedAt: 100,
+          },
           messages: [],
         };
       },
@@ -1311,7 +1317,10 @@ describe("RemoteControlCoordinator", () => {
     const invoke = (method: string, params: Record<string, unknown>) =>
       (
         coordinator as unknown as {
-          handleClientRpc(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+          handleClientRpc(
+            method: string,
+            params: Record<string, unknown>,
+          ): Promise<Record<string, unknown>>;
         }
       ).handleClientRpc(method, params);
 

@@ -19,7 +19,9 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
   }) => {
     const marker = `passive-${field}-${crypto.randomUUID()}`;
     await extension.configureProvider(providerServer.primaryUrl);
-    await expect(extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` })).toBeVisible();
+    await expect(
+      extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }),
+    ).toBeVisible();
     const result = await extension.page.evaluate(
       async ({ field, marker }) => {
         const iframe = document.createElement("iframe");

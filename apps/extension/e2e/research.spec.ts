@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { createHash } from "node:crypto";
+import { PRODUCT_NAME } from "@duoflow/brand";
 
 import { expect, test } from "./fixtures/extension";
 import { nativeArtifactDownload } from "./fixtures/native-download";

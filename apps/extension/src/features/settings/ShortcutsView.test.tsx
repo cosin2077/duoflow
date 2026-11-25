@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 
+import { ShortcutSettingsSchema } from "@duoflow/contracts";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ShortcutSettingsSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ShortcutsView } from "./ShortcutsView";

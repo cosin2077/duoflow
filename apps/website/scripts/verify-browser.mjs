@@ -31,10 +31,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
         const panel = page.locator(`#demo-panel-${key}`);
         check(await panel.isVisible(), `${language}/${width}/${key}: selected panel visible`);
         await panel.locator("[data-demo-skip]").click();
-        check(
-          await panel.locator("[data-demo-result]").isVisible(),
-          "Skip must reveal the result",
-        );
+        check(await panel.locator("[data-demo-result]").isVisible(), "Skip must reveal the result");
         check(
           await panel.locator("[data-demo-user]").isVisible(),
           "Skip must reveal the user message",

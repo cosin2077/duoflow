@@ -1,8 +1,8 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Page } from "@playwright/test";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { RuntimeTask } from "@duoflow/contracts";
+import type { Page } from "@playwright/test";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 const execFileAsync = promisify(execFile);

@@ -32,9 +32,9 @@ import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 import "./sidepanel-menus.css";
 
 export interface ConversationListItem {

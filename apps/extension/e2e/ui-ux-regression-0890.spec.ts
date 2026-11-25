@@ -1,6 +1,6 @@
-import type { Page, TestInfo } from "@playwright/test";
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { AgentRun } from "@duoflow/contracts";
+import type { Page, TestInfo } from "@playwright/test";
 import { DUOFLOW_VERSION } from "../src/version";
 import { expect, test, trustedRpc } from "./fixtures/extension";
 
@@ -192,9 +192,7 @@ test.describe("Side Panel and webpage overlay UI/UX regression", () => {
     // 7. Options page (1280px light & dark, verify v0.89.0 and toggles)
     const options = await extension.openExtensionPage("options.html");
     await options.setViewportSize({ width: 1280, height: 800 });
-    await expect(
-      options.getByText(`Options v${DUOFLOW_VERSION}`, { exact: true }),
-    ).toBeVisible();
+    await expect(options.getByText(`Options v${DUOFLOW_VERSION}`, { exact: true })).toBeVisible();
     await options.getByRole("button", { name: "通用与数据管理" }).click();
     await expect(options.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
     await expect(options.getByRole("switch", { name: "默认附带当前页上下文" })).toBeVisible();

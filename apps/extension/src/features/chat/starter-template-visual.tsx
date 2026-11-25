@@ -56,14 +56,13 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
     }
   >
 > = {
-  "通俗讲解这篇内容|帮我用通俗易懂的语言讲明白当前页面的核心内容，遇到专业或复杂概念请举例说明。":
-    {
-      icon: BookOpen,
-      labelKey: "starter.builtin.explain.label",
-      descKey: "starter.builtin.explain.desc",
-      promptKey: "starter.builtin.explain.prompt",
-      desc: "拆解复杂概念，用大白话讲明白",
-    },
+  "通俗讲解这篇内容|帮我用通俗易懂的语言讲明白当前页面的核心内容，遇到专业或复杂概念请举例说明。": {
+    icon: BookOpen,
+    labelKey: "starter.builtin.explain.label",
+    descKey: "starter.builtin.explain.desc",
+    promptKey: "starter.builtin.explain.prompt",
+    desc: "拆解复杂概念，用大白话讲明白",
+  },
   "精炼总结当前页面|帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。": {
     icon: FileText,
     labelKey: "starter.builtin.conciseSummary.label",

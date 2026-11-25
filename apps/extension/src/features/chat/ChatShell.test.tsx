@@ -1,7 +1,5 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { normalizeProviderError } from "@duoflow/agent-core";
 import {
   AnnotationRecordSchema,
@@ -13,6 +11,8 @@ import {
   RunIdSchema,
   RuntimeTaskSchema,
 } from "@duoflow/contracts";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deepActiveElement, getFocusableElements, UiRootProvider } from "../../platform/ui/ui-root";

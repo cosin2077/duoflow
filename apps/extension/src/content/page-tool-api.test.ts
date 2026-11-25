@@ -6,12 +6,12 @@ import {
 } from "../features/runtime/site-tool-registration";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import {
+  type DuoFlowBridgeRegistration,
   installPageToolApi,
   PAGE_TOOL_CHANNEL,
   PAGE_TOOL_REGISTRATION_COMPLETED_EVENT,
   type PageToolRegistration,
   type PageToolRegistrationResult,
-  type DuoFlowBridgeRegistration,
 } from "./page-tool-api";
 
 const manifest: PageToolRegistration["manifest"] = {

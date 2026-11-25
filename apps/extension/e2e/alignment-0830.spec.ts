@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Page } from "@playwright/test";
 import { DUOFLOW_VERSION } from "../src/version";
 import { expect, test } from "./fixtures/extension";

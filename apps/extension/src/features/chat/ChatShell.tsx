@@ -58,6 +58,7 @@ import { CompactionActivity, useCompactionFeedback } from "./CompactionFeedback"
 import { Composer, type ComposerContextReference, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { conversationMarkdown, downloadText, exportFileBase } from "./conversation-download";
+import { DuoFlowIcon } from "./DuoFlowIcon";
 import { displayConversationTitle } from "./display-title";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
@@ -70,7 +71,6 @@ import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands
 import { starterTemplateVisual } from "./starter-template-visual";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 
 export interface ChatShellProps {
   runStartedAt?: number | undefined;

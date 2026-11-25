@@ -9,10 +9,7 @@ import type {
   ToolCall,
 } from "@duoflow/contracts";
 
-import type {
-  ConversationLeaseAuthority,
-  DuoFlowDatabase,
-} from "../../platform/storage/database";
+import type { ConversationLeaseAuthority, DuoFlowDatabase } from "../../platform/storage/database";
 import { RunService, type RunServiceOptions } from "./run-service";
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);

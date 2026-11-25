@@ -1,5 +1,5 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { writeFile } from "node:fs/promises";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
@@ -279,9 +279,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   // The capsule enables the extension and offers an undo toast.
   await sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true }).click();
   await expect(sidepanel.getByText(`${PRODUCT_NAME} 已开启`)).toBeVisible();
-  await expect(sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    sidepanel.getByRole("button", { name: `恢复 ${PRODUCT_NAME}`, exact: true }),
+  ).toHaveCount(0);
 
   // Write full report JSON
   await writeFile(`${OUT}/report.json`, JSON.stringify(report, null, 2));

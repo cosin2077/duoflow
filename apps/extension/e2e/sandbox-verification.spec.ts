@@ -1,6 +1,6 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { PNG } from "pngjs";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";

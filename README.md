@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://duoflow.baserun.link"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
-  <a href="https://duoflow.baserun.link/install/"><img src="https://img.shields.io/badge/Release-v0.95.18-1c1d1f?style=flat-square" alt="Release" /></a>
+  <a href="https://duoflow.baserun.link/install/"><img src="https://img.shields.io/badge/Release-Latest-1c1d1f?style=flat-square" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>

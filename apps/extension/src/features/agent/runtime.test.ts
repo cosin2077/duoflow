@@ -12,7 +12,7 @@ import {
   ToolCallSchema,
 } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { StoredArtifactSchema, DuoFlowDatabase } from "../../platform/storage/database";
+import { DuoFlowDatabase, StoredArtifactSchema } from "../../platform/storage/database";
 import type { CreateArtifactInput } from "../artifacts/service";
 import { registerEnhancedControlTool } from "../enhanced-control/tool";
 import { UserScriptExecutor } from "../enhanced-control/user-scripts";

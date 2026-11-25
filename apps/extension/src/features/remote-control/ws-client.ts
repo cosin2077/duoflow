@@ -15,11 +15,7 @@ import {
   type RemoteControlClientOptions,
   type ResolvedRemoteTarget,
 } from "./client";
-import {
-  ManagedWebSocket,
-  type WebSocketFactory,
-  type WebSocketLike,
-} from "./managed-ws";
+import { ManagedWebSocket, type WebSocketFactory, type WebSocketLike } from "./managed-ws";
 
 export type { WebSocketFactory, WebSocketLike } from "./managed-ws";
 

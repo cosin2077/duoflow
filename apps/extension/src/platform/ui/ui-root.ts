@@ -236,7 +236,10 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
   let scrollFrame = 0;
   const updateOnScroll = () => {
     if (scrollFrame) return;
-    const view = root instanceof ShadowRoot ? root.host.ownerDocument.defaultView : root.ownerDocument.defaultView;
+    const view =
+      root instanceof ShadowRoot
+        ? root.host.ownerDocument.defaultView
+        : root.ownerDocument.defaultView;
     const raf = view?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => setTimeout(cb, 16));
     scrollFrame = raf(() => {
       scrollFrame = 0;

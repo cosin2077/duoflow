@@ -11,9 +11,7 @@ function providerConfig() {
   const model = process.env.DUOFLOW_EVAL_MODEL?.trim();
   const apiKey = process.env.DUOFLOW_EVAL_API_KEY?.trim();
   if (!baseUrl || !model || !apiKey) {
-    throw new Error(
-      "Set DUOFLOW_EVAL_BASE_URL, DUOFLOW_EVAL_MODEL and DUOFLOW_EVAL_API_KEY",
-    );
+    throw new Error("Set DUOFLOW_EVAL_BASE_URL, DUOFLOW_EVAL_MODEL and DUOFLOW_EVAL_API_KEY");
   }
   const endpoint = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
   const loopback = endpoint?.hostname === "127.0.0.1";

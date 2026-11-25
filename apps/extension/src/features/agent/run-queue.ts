@@ -10,7 +10,7 @@ import {
   RuntimeTaskSchema,
 } from "@duoflow/contracts";
 
-import { QueueClaimRecordSchema, type DuoFlowDatabase } from "../../platform/storage/database";
+import { type DuoFlowDatabase, QueueClaimRecordSchema } from "../../platform/storage/database";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "./research-mode";
 
 export interface QueueClaim {
