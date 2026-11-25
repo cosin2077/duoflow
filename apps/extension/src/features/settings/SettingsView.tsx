@@ -286,7 +286,9 @@ export function SettingsView({
   const { siteKey, siteOrigin } = initialSiteContext ?? loadedSiteContext ?? {};
   const [companionOpen, setCompanionOpen] = useState(false);
   const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
-  const openAdvancedOnEntry = false;
+  const openAdvancedOnEntry =
+    Boolean(initialTrajectoryManagerOpen) ||
+    (initialSection !== undefined && referenceAdvancedSections.has(initialSection));
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
   const [activeCategory, setActiveCategory] = useState(
@@ -388,7 +390,14 @@ export function SettingsView({
     return () => {
       active = false;
     };
-  }, [settingsSource, initialSiteContext, desktopOptionsLayout, initialCategory, initialSection]);
+  }, [
+    settingsSource,
+    initialSiteContext,
+    desktopOptionsLayout,
+    initialCategory,
+    initialSection,
+    openAdvancedOnEntry,
+  ]);
   useEffect(() => {
     if (settingsSource.subscribe === undefined) return;
     return settingsSource.subscribe((next) => {
@@ -402,7 +411,7 @@ export function SettingsView({
         setShowAdvanced(next.agent.showAdvancedSettings);
       setFormResetRevision((revision) => revision + 1);
     });
-  }, [settingsSource]);
+  }, [settingsSource, openAdvancedOnEntry]);
   useEffect(
     () => () => {
       if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);

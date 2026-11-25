@@ -554,13 +554,15 @@ describe("SidePanelChat", () => {
     await waitFor(() =>
       expect(screen.getByText("运行中的任务", { selector: ".wa-message-content" })).toBeVisible(),
     );
+    const composer = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(composer, { target: { value: "未保存的草稿" } });
     let release: (() => void) | undefined;
-    const get = dependencies.draftSource.get.bind(dependencies.draftSource);
-    vi.spyOn(dependencies.draftSource, "get").mockImplementationOnce(async (id) => {
+    const updateDraft = dependencies.draftSource.update.bind(dependencies.draftSource);
+    vi.spyOn(dependencies.draftSource, "update").mockImplementationOnce(async (...args) => {
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return get(id);
+      return updateDraft(...args);
     });
     view.rerender(
       <SidePanelChat

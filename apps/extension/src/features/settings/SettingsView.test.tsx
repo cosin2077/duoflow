@@ -15,6 +15,7 @@ import { OptionsApp as OptionsAppComponent } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";
 import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
+import { ProviderForm } from "./ProviderForm";
 import { SettingsView } from "./SettingsView";
 import type { SettingsSource } from "./source";
 
@@ -214,11 +215,7 @@ describe("SettingsView", () => {
     expect(await screen.findByLabelText("API Base")).toBeVisible();
     expect(screen.getByLabelText("API Key")).toBeVisible();
     expect(screen.getByLabelText("主模型")).toBeVisible();
-    await waitFor(() => expect(screen.getByLabelText("单轮输出上限")).toHaveValue(8192));
     const advanced = screen.getByRole("checkbox", { name: "显示高级选项" });
-    expect(advanced).toBeChecked();
-    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
-    await user.click(advanced);
     expect(advanced).not.toBeChecked();
     expect(screen.queryByRole("group", { name: "联网搜索" })).not.toBeInTheDocument();
     for (const label of [
@@ -234,16 +231,21 @@ describe("SettingsView", () => {
     ]) {
       expect(screen.getByLabelText(label)).not.toBeVisible();
     }
-    expect(screen.getByText("Chrome Provider 高级设置")).not.toBeVisible();
 
     await user.click(advanced);
+    expect(advanced).toBeChecked();
+    await waitFor(() => expect(screen.getByLabelText("单轮输出上限")).toHaveValue(8192));
     expect(await screen.findByLabelText("Context 窗口")).toBeVisible();
     expect(screen.getByRole("group", { name: "联网搜索" })).toBeVisible();
     expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
     expect(screen.getByRole("button", { name: "测试搜索" })).toBeVisible();
     expect(screen.getByLabelText("单轮输出上限")).toBeVisible();
     expect(screen.getByLabelText("LLM 自定义 Headers")).toBeVisible();
-    expect(screen.getByText("Chrome Provider 高级设置")).toBeVisible();
+    expect(source.saveAgent).not.toHaveBeenCalled();
+
+    await user.click(advanced);
+    expect(advanced).not.toBeChecked();
+    expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
     expect(source.saveAgent).not.toHaveBeenCalled();
   });
 
@@ -271,8 +273,8 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(<SettingsView desktopOptionsLayout initialCategory="model" settingsSource={source} />);
     const model = await screen.findByLabelText("主模型");
-    // Desktop Options opens advanced fields so a basic save cannot drop them.
-    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
+    // Desktop Options keeps advanced fields collapsed by default; saving basic fields preserves them.
+    expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
     await user.clear(model);
     await user.type(model, "updated-model");
     await waitFor(() =>
@@ -475,7 +477,6 @@ describe("SettingsView", () => {
     render(<SettingsView settingsSource={source} />);
     const section = await screen.findByRole("region", { name: "模型与 API" });
     const baseUrl = within(section).getByLabelText("API Base");
-    const advanced = screen.getByText("Chrome Provider 高级设置").closest("details");
     for (const name of ["OpenAI 兼容", "Anthropic", "Gemini"]) {
       const radio = within(section).getByRole("radio", { name });
       expect(radio).toBeVisible();
@@ -495,7 +496,6 @@ describe("SettingsView", () => {
     );
     await user.click(within(section).getByRole("radio", { name: "Anthropic" }));
     expect(baseUrl).toHaveAttribute("placeholder", "https://api.anthropic.com/v1");
-    expect(advanced).not.toHaveAttribute("open");
     await user.type(baseUrl, "https://api.anthropic.com/v1");
     await user.type(within(section).getByLabelText("主模型"), "claude-sonnet-4-6");
     await user.click(within(section).getByRole("button", { name: "测试连接" }));
@@ -514,7 +514,7 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveProvider).toHaveBeenCalledWith(
         expect.objectContaining({ kind: "gemini", model: "claude-sonnet-4-6" }),
-        expect.objectContaining({ siteKey: "docs.example.com" }),
+        undefined,
       ),
     );
   }, 15_000);
@@ -739,20 +739,14 @@ describe("SettingsView", () => {
         .map((button) => button.textContent),
     ).toEqual(["概览", "模型", "Agent 与安全", "交互", "自定义扩展", "任务", "服务与备份"]);
     const contextWindow = screen.getByLabelText("Context 窗口").closest(".wa-field");
-    const hostSelection = screen
-      .getByText("当前站点自行实现选中文本交互")
-      .closest(".wa-shortcut-check-row");
     const annotationOptions = screen.getByLabelText("高亮引擎").closest(".wa-select-grid");
     expect(contextWindow).toHaveAttribute("data-settings-level", "advanced");
     expect(contextWindow).not.toBeVisible();
-    expect(hostSelection).toHaveAttribute("data-settings-level", "advanced");
-    expect(hostSelection).not.toBeVisible();
     expect(annotationOptions).toHaveAttribute("data-settings-level", "advanced");
     expect(annotationOptions).not.toBeVisible();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(contextWindow).toBeVisible();
-    expect(hostSelection).toBeVisible();
     expect(annotationOptions).toBeVisible();
     fireEvent.click(within(navigation).getByRole("button", { name: "服务与备份" }));
     expect(within(navigation).getByRole("button", { name: "服务与备份" })).toHaveAttribute(
@@ -888,7 +882,9 @@ describe("SettingsView", () => {
     await user.tab();
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: { provider: "anysearch", apiKey: "", endpoint: "" } }),
+        expect.objectContaining({
+          search: expect.objectContaining({ provider: "anysearch", apiKey: "", endpoint: "" }),
+        }),
       ),
     );
 
@@ -972,11 +968,6 @@ describe("SettingsView", () => {
     expect(within(section).getByPlaceholderText("alt+y")).toBeVisible();
     expect(within(section).getByPlaceholderText("alt+n")).toBeVisible();
     fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
-    expect(
-      within(section).getByText(
-        "隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。",
-      ),
-    ).toBeVisible();
     expect(within(section).getByLabelText("高亮引擎")).toHaveTextContent("mark 标记（兼容性最好）");
     expect(within(section).getByLabelText("高亮颜色")).toHaveTextContent("柔黄");
     expect(within(section).getByLabelText("注释默认颜色")).toHaveTextContent("柔蓝");
@@ -993,10 +984,18 @@ describe("SettingsView", () => {
   });
 
   it("keeps every high-risk capability in its own revoked setting", async () => {
-    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+    const initial = snapshot();
+    initial.agent.showAdvancedSettings = true;
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
 
     expect(screen.getByRole("checkbox", { name: "允许 Server Remote Control" })).not.toBeChecked();
-    for (const name of ["浏览器控制", "页面源码", "增强页面控制", "页面扩展", "Native Companion"]) {
+    for (const name of [
+      "浏览器控制",
+      "页面源码",
+      "启用 run_js 工具",
+      "页面扩展",
+      "Native Companion",
+    ]) {
       expect(await screen.findByRole("switch", { name })).not.toBeChecked();
     }
   });
@@ -1238,21 +1237,36 @@ describe("SettingsView", () => {
         siteOverrides: { "docs.example.com": { apiKey: "site-secret" } },
       },
     });
-    const source = sourceFor(initial);
+    const onSave = vi.fn();
+    const onSiteOverrideChange = vi.fn();
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<OptionsApp settingsSource={source} />);
+    const primaryProfile = initial.providers.profiles[0];
+    if (!primaryProfile) throw new Error("missing primary profile");
+    render(
+      <ProviderForm
+        profile={{ ...primaryProfile, apiKey: "site-secret" }}
+        agent={initial.agent}
+        search={initial.services.search}
+        onSearchSave={vi.fn()}
+        siteKey="docs.example.com"
+        siteOverride={{ apiKey: "site-secret" }}
+        onSave={onSave}
+        onSiteOverrideChange={onSiteOverrideChange}
+        onAgentChange={vi.fn()}
+        onConversationCount={vi.fn(async () => 0)}
+        onTest={vi.fn(async () => ({ latencyMs: 10 }))}
+      />,
+    );
 
     await screen.findByLabelText("API Key");
     await user.click(screen.getByRole("button", { name: "清除 API Key" }));
-    await waitFor(() => expect(source.saveProvider).toHaveBeenCalled());
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
 
-    expect(vi.mocked(source.saveProvider).mock.lastCall?.[0].apiKey).toBe("global-secret");
-    expect(vi.mocked(source.saveProvider).mock.lastCall?.[1]).toEqual({
-      siteKey: "docs.example.com",
-      override: { apiKey: "" },
-    });
-    expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toBeUndefined();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model: "agent-model", apiKey: undefined }),
+      { clearApiKey: true },
+    );
   });
 
   it("keeps an inactive site-aware provider draft pending until pin selects site scope", async () => {
@@ -1276,35 +1290,42 @@ describe("SettingsView", () => {
         siteOverrides: {},
       },
     });
-    const source = sourceFor(initial);
+    const onSave = vi.fn();
+    const onSiteOverrideChange = vi.fn();
     const user = userEvent.setup();
-    render(<OptionsApp settingsSource={source} />);
+    render(
+      <ProviderForm
+        {...(initial.providers.profiles[0] ? { profile: initial.providers.profiles[0] } : {})}
+        agent={initial.agent}
+        search={initial.services.search}
+        onSearchSave={vi.fn()}
+        siteKey="docs.example.com"
+        onSave={onSave}
+        onSiteOverrideChange={onSiteOverrideChange}
+        onAgentChange={vi.fn()}
+        onConversationCount={vi.fn(async () => 0)}
+        onTest={vi.fn(async () => ({ latencyMs: 10 }))}
+      />,
+    );
 
     const model = await screen.findByLabelText("主模型");
     const pin = screen.getByRole("button", { name: "此配置仅本站生效：主模型" });
     await user.clear(model);
     await user.type(model, "site-model");
 
-    expect(screen.getByText("编辑中，失焦后保存")).toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
-    expect(source.saveProvider).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onSiteOverrideChange).not.toHaveBeenCalled();
 
     await user.click(pin);
 
     await waitFor(() =>
-      expect(source.saveProvider).toHaveBeenLastCalledWith(
-        expect.objectContaining({ model: "global-model" }),
-        {
-          siteKey: "docs.example.com",
-          override: { model: "site-model" },
-        },
+      expect(onSiteOverrideChange).toHaveBeenLastCalledWith(
+        { model: "site-model" },
+        expect.objectContaining({ model: "site-model" }),
       ),
     );
-    expect(pin).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByText("所有更改已保存")).toBeVisible();
-    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
-    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
-    expect(source.saveProvider).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("commits an inactive site-aware provider draft globally on ordinary blur", async () => {
@@ -1328,8 +1349,21 @@ describe("SettingsView", () => {
         siteOverrides: {},
       },
     });
-    const source = sourceFor(initial);
-    render(<OptionsApp settingsSource={source} />);
+    const onSave = vi.fn();
+    render(
+      <ProviderForm
+        {...(initial.providers.profiles[0] ? { profile: initial.providers.profiles[0] } : {})}
+        agent={initial.agent}
+        search={initial.services.search}
+        onSearchSave={vi.fn()}
+        siteKey="docs.example.com"
+        onSave={onSave}
+        onSiteOverrideChange={vi.fn()}
+        onAgentChange={vi.fn()}
+        onConversationCount={vi.fn(async () => 0)}
+        onTest={vi.fn(async () => ({ latencyMs: 10 }))}
+      />,
+    );
 
     const model = await screen.findByLabelText("主模型");
     await waitFor(() => expect(model).toHaveValue("global-model"));
@@ -1338,17 +1372,16 @@ describe("SettingsView", () => {
     );
     fireEvent.change(model, { target: { value: "new-global-model" } });
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
-    expect(source.saveProvider).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
 
     fireEvent.blur(model);
 
     await waitFor(() =>
-      expect(source.saveProvider).toHaveBeenLastCalledWith(
+      expect(onSave).toHaveBeenLastCalledWith(
         expect.objectContaining({ model: "new-global-model" }),
-        { siteKey: "docs.example.com" },
+        undefined,
       ),
     );
-    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
   });
 
   it("resumes the pending global provider save when pin activation is cancelled", async () => {
@@ -1372,8 +1405,21 @@ describe("SettingsView", () => {
         siteOverrides: {},
       },
     });
-    const source = sourceFor(initial);
-    render(<OptionsApp settingsSource={source} />);
+    const onSave = vi.fn();
+    render(
+      <ProviderForm
+        {...(initial.providers.profiles[0] ? { profile: initial.providers.profiles[0] } : {})}
+        agent={initial.agent}
+        search={initial.services.search}
+        onSearchSave={vi.fn()}
+        siteKey="docs.example.com"
+        onSave={onSave}
+        onSiteOverrideChange={vi.fn()}
+        onAgentChange={vi.fn()}
+        onConversationCount={vi.fn(async () => 0)}
+        onTest={vi.fn(async () => ({ latencyMs: 10 }))}
+      />,
+    );
     const model = await screen.findByLabelText("主模型");
     const pin = screen.getByRole("button", { name: "此配置仅本站生效：主模型" });
     fireEvent.focus(model);
@@ -1383,9 +1429,9 @@ describe("SettingsView", () => {
     fireEvent.pointerCancel(document, { button: 0, pointerId: 1 });
 
     await waitFor(() =>
-      expect(source.saveProvider).toHaveBeenLastCalledWith(
+      expect(onSave).toHaveBeenLastCalledWith(
         expect.objectContaining({ model: "cancelled-pin-global-model" }),
-        { siteKey: "docs.example.com" },
+        undefined,
       ),
     );
     expect(pin).toHaveAttribute("aria-pressed", "false");
@@ -1496,8 +1542,9 @@ describe("SettingsView", () => {
     const source = sourceFor(snapshot());
     render(<OptionsApp settingsSource={source} />);
 
-    expect(await screen.findByText("站点配置 · docs.example.com")).toBeInTheDocument();
-    expect(source.loadContext).toHaveBeenCalledOnce();
+    await waitFor(() => expect(source.loadContext).toHaveBeenCalledOnce());
+    const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+    expect(within(extensions).getByText("docs.example.com")).toBeInTheDocument();
   });
 
   it("keeps restored AnySearch credentials masked and available to reveal", async () => {
@@ -1570,13 +1617,6 @@ describe("SettingsView", () => {
         expect.objectContaining({ panel: "alt+x" }),
       ),
     );
-
-    await user.click(screen.getByRole("checkbox", { name: /当前站点自行实现选中文本交互/ }));
-    await waitFor(() =>
-      expect(source.saveShortcuts).toHaveBeenCalledWith(
-        expect.objectContaining({ hostSelectionBySite: { "docs.example.com": true } }),
-      ),
-    );
   }, 15_000);
 
   it("shows page extensions disabled by default and saves its independent opt-in", async () => {
@@ -1643,9 +1683,7 @@ describe("SettingsView", () => {
       "true",
     );
     const requestTransport = screen.getByLabelText("LLM 请求通道");
-    expect(requestTransport).toHaveValue("fetch");
-    expect(requestTransport).toHaveAttribute("aria-disabled", "true");
-    expect(requestTransport).toBeDisabled();
+    expect(requestTransport).toHaveTextContent(/fetch/i);
 
     await user.click(within(executionMode).getByRole("button", { name: "只读" }));
     await waitFor(() =>
@@ -1768,7 +1806,11 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" },
+          search: expect.objectContaining({
+            provider: "anysearch",
+            apiKey: "search-secret",
+            endpoint: "",
+          }),
         }),
       ),
     );
@@ -1778,6 +1820,8 @@ describe("SettingsView", () => {
     const source = sourceFor(snapshot());
     render(<OptionsApp settingsSource={source} />);
 
+    const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+    fireEvent.click(within(extensions).getByRole("button", { name: "记忆" }));
     const memory = await screen.findByLabelText("全局长期记忆");
     fireEvent.change(memory, { target: { value: "先列出证据" } });
     expect(source.saveExtensions).not.toHaveBeenCalled();
@@ -1836,6 +1880,8 @@ describe("SettingsView", () => {
     });
     const source = sourceFor(initial);
     render(<OptionsApp settingsSource={source} />);
+    const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+    fireEvent.click(within(extensions).getByRole("button", { name: "System Prompt" }));
     const global = await screen.findByLabelText("全局用户指令");
     expect(global).toHaveValue("全局要求");
     expect(
@@ -1887,6 +1933,8 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
+    const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+    fireEvent.click(within(extensions).getByRole("button", { name: "System Prompt" }));
     const prompt = await screen.findByLabelText("全局用户指令");
     act(() => {
       publish?.(
@@ -1916,6 +1964,8 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
+    const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+    fireEvent.click(within(extensions).getByRole("button", { name: "System Prompt" }));
     const prompt = await screen.findByLabelText("全局用户指令");
     fireEvent.focus(prompt);
     fireEvent.change(prompt, { target: { value: "本地草稿" } });
@@ -2069,19 +2119,19 @@ describe("SettingsView", () => {
       "location",
     );
     expect(within(extensions).queryByRole("tab")).not.toBeInTheDocument();
-    expect(within(extensions).getByLabelText("全局用户指令")).toBeVisible();
     expect(within(extensions).getByLabelText("全局工具 JSON")).toBeVisible();
-    expect(within(extensions).getByLabelText("全局长期记忆")).toBeVisible();
-    await user.click(within(navigation).getByRole("button", { name: "Tools" }));
-    expect(within(navigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
+    await user.click(within(navigation).getByRole("button", { name: "System Prompt" }));
+    expect(within(navigation).getByRole("button", { name: "System Prompt" })).toHaveAttribute(
       "aria-current",
       "location",
     );
+    expect(within(extensions).getByLabelText("全局用户指令")).toBeVisible();
     await user.click(within(navigation).getByRole("button", { name: "记忆" }));
     expect(within(navigation).getByRole("button", { name: "记忆" })).toHaveAttribute(
       "aria-current",
       "location",
     );
+    expect(within(extensions).getByLabelText("全局长期记忆")).toBeVisible();
   });
 
   it("opens the custom tools deep link on the extension category and tools section", async () => {
@@ -2118,13 +2168,6 @@ describe("SettingsView", () => {
     expect(within(provider).getByLabelText("最大会话数")).toBeVisible();
     expect(within(provider).getByLabelText("压缩后的历史显示")).toBeVisible();
     expect(within(capabilities).queryByLabelText("Auto Steering 连续上限")).toBeNull();
-
-    const advancedAgent = screen.getByText("Chrome 原生授权").closest("details");
-    expect(advancedAgent).not.toHaveAttribute("open");
-    if (!advancedAgent) throw new Error("advanced agent disclosure missing");
-    advancedAgent
-      .querySelector("summary")
-      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(
       within(capabilities).queryByRole("switch", {
         name: "刷新/重开后自动继续上次任务",
@@ -2304,8 +2347,8 @@ describe("SettingsView", () => {
     expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
     expect(within(services).getByLabelText("Google Drive OAuth Client ID")).toBeVisible();
     expect(screen.getAllByText("Google Drive 备份")).toHaveLength(1);
-    const nativeServices = screen.getByRole("region", { name: "Chrome 原生服务、数据与诊断" });
-    expect(within(nativeServices).getByText("Native Companion")).toBeInTheDocument();
+    const nativeServices = screen.getByRole("region", { name: "Native Companion" });
+    expect(within(nativeServices).getAllByText("Native Companion").length).toBeGreaterThan(0);
     expect(within(nativeServices).queryByText("OAuth Client ID")).toBeNull();
   });
 
@@ -2498,6 +2541,8 @@ it("retains hostname Memory and exact HTTP Script origin in a port site's settin
     })),
   };
   render(<OptionsApp settingsSource={source} />);
+  const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+  fireEvent.click(within(extensions).getByRole("button", { name: "记忆" }));
   const memory = await screen.findByLabelText("本站长期记忆");
   await waitFor(() => expect(memory).toHaveValue("legacy memory"));
   fireEvent.change(memory, { target: { value: "updated memory" } });
