@@ -127,9 +127,19 @@ export function MessageQueue({
     cancel(id);
   };
   return (
-    <section ref={queue} className="wa-message-queue" aria-label={t("queue.aria")}>
+    <section
+      ref={queue}
+      className={`wa-message-queue${stopped ? " is-stopped" : ""}`}
+      aria-label={t("queue.aria")}
+    >
       <header>
-        <strong>{t("queue.title", { count: items.length })}</strong>
+        <span className="wa-queue-title">
+          <span
+            className={`wa-queue-status-dot${stopped ? " is-paused" : ""}`}
+            aria-hidden="true"
+          />
+          <strong>{t("queue.title", { count: items.length })}</strong>
+        </span>
         {stopped ? (
           <span>
             {t("queue.stoppedPrefix")}

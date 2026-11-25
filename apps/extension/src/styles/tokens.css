@@ -2673,11 +2673,11 @@
 .wa-message-queue {
   position: relative;
   margin: 0 var(--wa-sm) -1px;
-  border: 1px solid var(--wa-line-subtle);
+  border: 1px solid var(--wa-line);
   border-bottom: 0;
   border-radius: var(--wa-radius-field) var(--wa-radius-field) 0 0;
   background: var(--wa-paper-muted);
-  padding: var(--wa-xs) var(--wa-xs) var(--wa-sm);
+  padding: var(--wa-space-6) var(--wa-space-6) var(--wa-sm);
 }
 .wa-message-queue > header {
   display: flex;
@@ -2685,15 +2685,48 @@
   justify-content: space-between;
   gap: var(--wa-sm);
   height: 24px;
-  padding: 0 var(--wa-sm);
+  padding: 0 var(--wa-space-6) var(--wa-xs);
   font-size: var(--wa-font-2xs);
   line-height: 16px;
-  color: var(--wa-queue-ink);
+  color: var(--wa-ink-soft);
   white-space: nowrap;
+}
+.wa-queue-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-queue-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-accent);
+  box-shadow: 0 0 0 2px var(--wa-accent-soft);
+  flex: none;
+  animation: wa-queue-pulse 2s ease-in-out infinite;
+}
+.wa-queue-status-dot.is-paused {
+  background: var(--wa-warning-icon);
+  box-shadow: none;
+  animation: none;
+}
+@keyframes wa-queue-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-queue-status-dot {
+    animation: none;
+  }
 }
 .wa-message-queue > header strong {
   font-weight: 600;
-  color: var(--wa-queue-ink);
+  color: var(--wa-ink);
 }
 .wa-message-queue button {
   border: 0;
@@ -2705,12 +2738,16 @@
   color: var(--wa-accent);
   padding: 0;
   font-size: var(--wa-font-2xs);
+  font-weight: 500;
 }
 .wa-message-queue ol {
-  max-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 112px;
   overflow-y: auto;
   margin: 0;
-  padding: 0;
+  padding: 1px;
   list-style: none;
 }
 .wa-message-queue ol:has(.is-editing) {
@@ -2721,26 +2758,37 @@
   align-items: center;
   gap: var(--wa-sm);
   min-width: 0;
-  height: 32px;
+  height: 34px;
   padding: 0 var(--wa-xs) 0 var(--wa-sm);
   border-radius: var(--wa-radius-md);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-queue-row-shadow);
+  transition:
+    box-shadow var(--wa-dur-fast) var(--wa-ease-out),
+    background-color var(--wa-dur-fast) var(--wa-ease-out);
 }
 .wa-message-queue li:hover,
 .wa-message-queue li:focus-within {
   background: var(--wa-surface);
-  box-shadow: var(--wa-queue-row-shadow);
+  box-shadow:
+    inset 0 0 0 1px var(--wa-line-strong),
+    0 1px 3px rgb(15 23 42 / 0.06);
 }
 .wa-queue-number {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--wa-radius-round);
-  background: var(--wa-fill-strong);
-  color: var(--wa-queue-ink);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent);
   font-size: var(--wa-font-2xs);
-  line-height: 16px;
+  line-height: 18px;
   text-align: center;
-  font-weight: 500;
+  font-weight: 600;
+}
+.wa-message-queue.is-stopped .wa-queue-number {
+  background: var(--wa-fill-strong);
+  color: var(--wa-ink-soft);
 }
 .wa-queue-grip {
   padding: 0;
@@ -2748,8 +2796,8 @@
   border: 0;
   display: none;
   flex: none;
-  width: 16px;
-  color: var(--wa-queue-ink);
+  width: 18px;
+  color: var(--wa-ink-soft);
   cursor: grab;
 }
 .wa-queue-text {
@@ -2760,6 +2808,8 @@
   white-space: nowrap;
   font-size: var(--wa-font-sm);
   line-height: 20px;
+  color: var(--wa-ink);
+  cursor: text;
 }
 .wa-queue-research-badge {
   display: inline-flex;
@@ -2788,25 +2838,32 @@
 }
 .wa-queue-actions {
   display: flex;
-  width: 0;
-  overflow: hidden;
+  align-items: center;
+  gap: 2px;
   flex: none;
 }
 .wa-message-queue .wa-queue-actions button {
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 26px;
+  min-height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--wa-radius-sm);
   background: transparent;
-  color: var(--wa-queue-ink);
+  color: var(--wa-ink-faint);
   padding: 0;
+  transition:
+    color var(--wa-dur-fast) var(--wa-ease-out),
+    background-color var(--wa-dur-fast) var(--wa-ease-out);
+}
+.wa-message-queue li:is(:hover, :focus-within) .wa-queue-actions button {
+  color: var(--wa-ink-soft);
 }
 .wa-message-queue .wa-queue-actions .wa-queue-steer {
+  display: none;
   white-space: nowrap;
   width: auto;
   padding: 0 var(--wa-space-6);
@@ -2815,12 +2872,13 @@
   font-size: var(--wa-font-xs);
   font-weight: 500;
 }
+.wa-message-queue li:is(:hover, :focus-within) .wa-queue-actions .wa-queue-steer {
+  display: inline-flex;
+  color: var(--wa-accent);
+}
 .wa-queue-actions button:hover {
   background: var(--wa-fill-strong);
-}
-.wa-message-queue li:is(:hover, :focus-within) .wa-queue-actions {
-  width: auto;
-  overflow: visible;
+  color: var(--wa-ink);
 }
 .wa-message-queue li:is(:hover, :focus-within) .wa-queue-number,
 .wa-message-queue li:is(:hover, :focus-within) .wa-queue-research-badge {
@@ -2830,7 +2888,9 @@
   padding: 0;
   background: transparent;
   border: 0;
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .wa-message-queue li.is-editing {
   display: block;
