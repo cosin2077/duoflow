@@ -721,6 +721,41 @@ describe("storage repositories", () => {
     });
   });
 
+  it("ignores setMessageCollapsed on user messages and self-heals legacy poisoned user collapsed rows", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database, () => 100);
+    const conversationId = createId("conversation");
+    const userMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "很长的用户指令",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Long user prompt",
+      messageIds: [userMessage.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+
+    await repository.save(conversation, [userMessage]);
+    // 1. Calling setMessageCollapsed on a user message must not poison the DB.
+    await repository.setMessageCollapsed(userMessage.id, false);
+    await expect(repository.get(conversationId)).resolves.toMatchObject({
+      messages: [{ id: userMessage.id, role: "user" }],
+    });
+
+    // 2. Simulate an already-poisoned row written by an older version and verify self-healing read.
+    await database.messages.put({ ...userMessage, collapsed: false });
+    const healed = await repository.get(conversationId);
+    expect(healed?.messages[0]?.id).toBe(userMessage.id);
+    expect(healed?.messages[0]?.collapsed).toBeUndefined();
+  });
+
   it("rejects an aggregate write after its matching conversation lease expires", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database, () => 100);

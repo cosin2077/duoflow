@@ -4649,10 +4649,44 @@ summary:focus-visible,
   color: var(--wa-error-ink);
   font-size: var(--wa-font-sm);
 }
+.wa-sidepanel-load-error.is-inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  margin: 0 var(--wa-md) var(--wa-sm);
+  padding: var(--wa-xs) var(--wa-sm);
+  border: 1px solid color-mix(in oklab, var(--wa-error) 35%, var(--wa-line));
+  border-radius: var(--wa-radius-md);
+  font-size: var(--wa-font-xs);
+}
+.wa-sidepanel-load-error-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--wa-xs);
+}
 .wa-sidepanel-load-error button {
   width: auto;
-  height: 30px;
-  padding: 0 var(--wa-md);
+  height: 28px;
+  padding: 0 var(--wa-sm);
+  border: 1px solid color-mix(in oklab, var(--wa-error) 35%, var(--wa-line));
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  cursor: pointer;
+}
+.wa-sidepanel-load-error .wa-sidepanel-load-error-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--wa-error-ink);
 }
 .wa-editor-handoff-notice {
   display: flex;

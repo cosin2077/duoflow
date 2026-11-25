@@ -1819,6 +1819,55 @@ describe("SidePanelChat", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("self-heals a stale NOT_FOUND active run pointer and lets the user dismiss inline load alerts", async () => {
+    const user = userEvent.setup();
+    const fallback = snapshot(1, "completed", ["已恢复的会话"]);
+    const remove = vi.fn(async () => undefined);
+    const set = vi.fn(async () => undefined);
+    const agent = source({
+      get: vi.fn(async () => {
+        throw Object.assign(new Error("Run not found"), { code: "NOT_FOUND" });
+      }),
+      current: vi.fn(async () => fallback),
+    });
+    vi.stubGlobal("chrome", {
+      storage: {
+        session: {
+          get: async () => ({ "wa-active-run:1": createId("run") }),
+          set,
+          remove,
+        },
+      },
+    });
+    try {
+      render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+      expect(
+        await screen.findByText("已恢复的会话", { selector: ".wa-message-content" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(agent.current).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+
+    // Transient load errors can be dismissed directly without blocking the header.
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => {
+            throw new Error("boom");
+          },
+        })}
+        tabSource={tabs()}
+      />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("uses the current page after same-tab navigation", async () => {
     const user = userEvent.setup();
     const start = vi.fn<AgentSource["start"]>(async () => snapshot(1, "running", ["继续总结"]));

@@ -1790,7 +1790,9 @@ export class AgentWorkflow {
           : right.conversation.id.localeCompare(left.conversation.id),
       );
     }
-    const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
+    const snapshots = await Promise.all(
+      runs.map((run) => this.getSnapshot(run.id).catch(() => undefined)),
+    );
     return snapshots
       .filter(
         (snapshot): snapshot is AgentSessionSnapshot =>
@@ -2403,7 +2405,47 @@ export class AgentWorkflow {
   }
 
   async deleteConversation(runId: AgentRun["id"]): Promise<void> {
-    const snapshot = await this.requireEditableSnapshot(runId);
+    let snapshot: AgentSessionSnapshot;
+    try {
+      snapshot = await this.requireEditableSnapshot(runId);
+    } catch (error) {
+      // Allow deleting a conversation whose stored messages are corrupted or missing,
+      // as long as there is no live in-memory executor for this run.
+      if (this.active.has(runId)) throw error;
+      const rawRun = await this.options.database.runs.get(runId);
+      if (!rawRun) throw error;
+      const conversationId = rawRun.conversationId;
+      const relatedRuns = await this.options.database.runs
+        .where("conversationId")
+        .equals(conversationId)
+        .toArray();
+      if (relatedRuns.some((run) => this.active.has(run.id))) {
+        throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be deleted");
+      }
+      await this.options.database.transaction(
+        "rw",
+        [
+          this.options.database.conversations,
+          this.options.database.messages,
+          this.options.database.runs,
+          this.options.database.runEvents,
+          this.options.database.toolCalls,
+        ],
+        async () => {
+          await this.options.database.messages
+            .where("conversationId")
+            .equals(conversationId)
+            .delete();
+          await this.options.database.conversations.delete(conversationId);
+          for (const run of relatedRuns) {
+            await this.options.database.runEvents.where("runId").equals(run.id).delete();
+            await this.options.database.toolCalls.where("runId").equals(run.id).delete();
+            await this.options.database.runs.delete(run.id);
+          }
+        },
+      );
+      return;
+    }
     await this.conversationLease.run(snapshot.conversation.id, async () => {
       const current = await this.requireEditableSnapshot(runId);
       const relatedRuns = (await this.options.supervisor.listRuns()).filter(
@@ -3116,16 +3158,15 @@ export class AgentWorkflow {
       (run) => run.target?.tabId === tabId,
     );
     const runs = [...selectCanonicalRunsByConversation(tabRuns).values()];
-    const chosen = runs.find((run) => !terminalStatuses.has(run.status)) ?? runs[0];
-    if (!chosen) return undefined;
-    const snapshot = await this.getSnapshot(chosen.id);
-    const fallback = runs[0];
-    return (
-      snapshot ??
-      (fallback === undefined || fallback.id === chosen.id
-        ? undefined
-        : this.getSnapshot(fallback.id))
-    );
+    const activeRun = runs.find((run) => !terminalStatuses.has(run.status));
+    const ordered = activeRun
+      ? [activeRun, ...runs.filter((run) => run.id !== activeRun.id)]
+      : runs;
+    for (const candidate of ordered) {
+      const snapshot = await this.getSnapshot(candidate.id).catch(() => undefined);
+      if (snapshot) return snapshot;
+    }
+    return undefined;
   }
 
   async compact(

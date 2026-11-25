@@ -1062,6 +1062,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             request.method === "agent.history.rename"
               ? RenameSchema.parse(request.params)
               : RunSchema.parse(request.params);
+          if (request.method === "agent.history.delete") {
+            let deleteSnapshot: AgentSessionSnapshot | undefined;
+            try {
+              deleteSnapshot = await workflow.getSnapshot(runId);
+            } catch {
+              // Corrupted conversation snapshots must still be deletable from history.
+              deleteSnapshot = undefined;
+            }
+            if (deleteSnapshot?.conversation.ephemeralTask)
+              throw domainError("NOT_FOUND", "Conversation not found");
+            await workflow.deleteConversation(runId);
+            return success(request, { deleted: true });
+          }
           const snapshot =
             request.method === "agent.history.get" && workflow.getCanonicalSnapshot
               ? await workflow.getCanonicalSnapshot(runId)
@@ -1073,12 +1086,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             );
           if (!snapshot || snapshot.conversation.ephemeralTask)
             throw domainError("NOT_FOUND", "Conversation not found");
-          if (request.method === "agent.history.rename") {
-            const { title } = RenameSchema.parse(request.params);
-            return success(request, await workflow.renameConversation(runId, title));
-          }
-          await workflow.deleteConversation(runId);
-          return success(request, { deleted: true });
+          return success(
+            request,
+            await workflow.renameConversation(runId, RenameSchema.parse(request.params).title),
+          );
         }
         case "agent.list": {
           EmptySchema.parse(request.params);
@@ -1359,7 +1370,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                           request.method === "agent.queue.steer"
                         ? QueueItemSchema.parse(request.params).runId
                         : RunSchema.parse(request.params).runId;
-          const snapshot = await workflow.getSnapshot(runId);
+          let snapshot: AgentSessionSnapshot | undefined;
+          try {
+            snapshot = await workflow.getSnapshot(runId);
+          } catch (error) {
+            if (request.method === "agent.stop" && trustedPage) {
+              await workflow.stop(runId, { kind: "user", code: "USER_STOPPED" });
+              return success(request, { stopped: true });
+            }
+            throw error;
+          }
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (
             !trustedPage &&
