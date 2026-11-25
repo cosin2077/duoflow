@@ -49,7 +49,7 @@ function buildBaseSystemPrompt(options: {
 
   if (options.hasPageTarget) {
     const enhancedLine = options.enhancedControlEnabled
-      ? "- 仅在结构化工具不足时使用 `run_js` 或自定义代码工具；大批量页面数据提取优先通过 `run_js` 的 `output`（`append`/`replace`/`create`）直写工作区文件，避免撑爆上下文；后台标签页虚拟列表因节流停止渲染时，可短暂激活前台再切回。"
+      ? "- 点击、输入、勾选等交互优先用 `click_element` / `input_text` / `click_at`（提供真实浏览器事件与可视化操作指针），避免用 `run_js` 暗箱 `el.click()`；仅在结构化工具不足或大批量页面数据提取时使用 `run_js`（大数据优先通过 `run_js` 的 `output` 直写工作区文件，避免撑爆上下文）；后台标签页虚拟列表因节流停止渲染时，可短暂激活前台再切回。"
       : undefined;
     sections.push(
       [

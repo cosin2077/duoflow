@@ -1,4 +1,4 @@
-import { domainError, ToolDefinitionSchema } from "@duoflow/contracts";
+import { domainError, type PageTarget, ToolDefinitionSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
 import type { FileSystemService } from "../agent/file-system";
@@ -77,6 +77,9 @@ export function registerEnhancedControlTool(
   registry: ToolRegistry,
   executor: UserScriptExecutor,
   fileSystem?: FileSystemService,
+  options?: {
+    onBeforeExecute?: (target: PageTarget) => Promise<void> | void;
+  },
 ): ToolRegistry {
   return registry.register(runJavaScript, async (call, context) => {
     if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
@@ -109,6 +112,13 @@ export function registerEnhancedControlTool(
       }
       const registered = await executor.registerForRun(request, executionContext);
       return { observation: `Registered run-scoped user script: ${registered.id}` };
+    }
+    if (options?.onBeforeExecute) {
+      try {
+        await options.onBeforeExecute(executionContext.target);
+      } catch {
+        /* Visual pointer cue must never block script execution. */
+      }
     }
     if (request.output === undefined) {
       return executor.execute(request, executionContext);

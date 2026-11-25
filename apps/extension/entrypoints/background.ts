@@ -2080,6 +2080,20 @@ export default defineBackground(() => {
     ),
     enhancedControl,
     fileSystem,
+    {
+      onBeforeExecute: (target) => {
+        if (!target.documentId) return;
+        return pageCommandSender(target, {
+          type: "pointerCue",
+          action: "执行页面脚本",
+          pulse: false,
+          dwell: false,
+        }).then(
+          () => undefined,
+          () => undefined,
+        );
+      },
+    },
   );
   const allBuiltInToolDefinitions = pageTools.definitions();
   const pageExtensions = new DynamicExtensionGateway();

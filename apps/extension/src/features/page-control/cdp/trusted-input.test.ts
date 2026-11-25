@@ -353,4 +353,44 @@ describe("trusted page input", () => {
     ).toBe(0);
     controller.dispose();
   });
+
+  it("dispatches pointerCue with pulse and dwell before trusted click, clickAt, input, and pressKey", async () => {
+    const rpc = installPageRpc();
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      await send(target, {
+        type: "click",
+        index: 3,
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      });
+      await send(target, {
+        type: "clickAt",
+        x: 320,
+        y: 240,
+        space: "viewport",
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      });
+      await send(target, {
+        type: "pressKey",
+        key: "Enter",
+        modifiers: [],
+      });
+      const pointerCues = rpc.mock.calls
+        .map(([, req]) => req.params.command)
+        .filter((cmd) => cmd.type === "pointerCue");
+      expect(pointerCues).toEqual([
+        { type: "pointerCue", index: 3, action: "点击", pulse: true, dwell: true },
+        { type: "pointerCue", x: 320, y: 240, action: "点击", pulse: true, dwell: true },
+        { type: "pointerCue", action: "⌨ Enter", pulse: true, dwell: true },
+      ]);
+    } finally {
+      controller.dispose();
+    }
+  });
 });

@@ -935,4 +935,48 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps the viewport active ambient glow visible during passive operating phases and scales ripple duration in demo pace", () => {
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+      pace: "demo",
+    });
+    try {
+      const styleText =
+        pointer.root.shadowRoot?.querySelector("#webassist-agent-pointer-style")?.textContent ?? "";
+      expect(styleText).toContain(
+        ':host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.68!important}',
+      );
+      expect(styleText).not.toContain(
+        ':host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}',
+      );
+      pointer.setAgentActivity({
+        phase: "requesting",
+        label: "Agent · 等待模型响应",
+        active: true,
+        canPause: true,
+      });
+      expect(pointer.root.classList.contains("is-operating")).toBe(true);
+      expect(pointer.root.dataset.mode).toBe("passive");
+
+      // Interactive moveTo promotes mode, draws trail, and updates action status without relocating away.
+      expect(pointer.moveTo(40, 40, { action: "点击", activate: true })).toBe(true);
+      expect(pointer.root.dataset.mode).toBe("interactive");
+      expect(
+        pointer.root.shadowRoot?.querySelector(".wa-agent-operation-pointer__status-text")
+          ?.textContent,
+      ).toBe("Agent · 点击");
+
+      pointer.pulse();
+      const ring = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__ring",
+      );
+      expect(pointer.root.classList.contains("is-clicking")).toBe(true);
+      expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("864ms");
+    } finally {
+      pointer.dispose();
+    }
+  });
 });

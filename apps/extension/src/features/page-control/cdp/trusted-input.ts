@@ -276,6 +276,19 @@ export function createTrustedPageCommandSender(
   const inputQueue = new KeyedRunLease<number>();
   const synthetic = (target: PageTarget, command: PageCommand) =>
     contentClient(target).call("page.execute", { documentId: target.documentId, command });
+  const sendPointerCue = async (
+    target: PageTarget,
+    command: Extract<PageCommand, { type: "pointerCue" }>,
+    signal?: AbortSignal,
+  ) => {
+    signal?.throwIfAborted();
+    try {
+      await synthetic(target, command);
+    } catch {
+      /* Visual pointer feedback must never block trusted input. */
+    }
+    signal?.throwIfAborted();
+  };
 
   const execute = async (target: PageTarget, command: PageCommand, signal?: AbortSignal) => {
     signal?.throwIfAborted();
@@ -317,6 +330,18 @@ export function createTrustedPageCommandSender(
           y: rect.viewportY + rect.height / 2,
           ...(command.revision === undefined ? {} : { revision: command.revision }),
         });
+        await sendPointerCue(
+          target,
+          {
+            type: "pointerCue",
+            index: command.index,
+            ...(command.revision === undefined ? {} : { revision: command.revision }),
+            action: "点击",
+            pulse: true,
+            dwell: true,
+          },
+          signal,
+        );
         const result = await dispatchTrustedClick(
           lease,
           rect.viewportX + rect.width / 2,
@@ -350,6 +375,18 @@ export function createTrustedPageCommandSender(
         });
         const offset = await layoutOffset(lease);
         const coordinates = coordinateInput(command, offset.pageX, offset.pageY);
+        await sendPointerCue(
+          target,
+          {
+            type: "pointerCue",
+            x: coordinates.x,
+            y: coordinates.y,
+            action: "点击",
+            pulse: true,
+            dwell: true,
+          },
+          signal,
+        );
         const result = await dispatchTrustedClick(
           lease,
           coordinates.x,
@@ -379,6 +416,18 @@ export function createTrustedPageCommandSender(
           y: rect.viewportY + rect.height / 2,
           ...(command.revision === undefined ? {} : { revision: command.revision }),
         });
+        await sendPointerCue(
+          target,
+          {
+            type: "pointerCue",
+            index: command.index,
+            ...(command.revision === undefined ? {} : { revision: command.revision }),
+            action: "输入",
+            pulse: true,
+            dwell: true,
+          },
+          signal,
+        );
         await dispatchTrustedClick(
           lease,
           rect.viewportX + rect.width / 2,
@@ -415,6 +464,10 @@ export function createTrustedPageCommandSender(
         }
         return { input: true, inputTrust: "trusted", eventTrust: "browser" };
       }
+      const keyCombo = command.modifiers?.length
+        ? `${command.modifiers.map((mod) => mod.toUpperCase()).join("+")}+${command.key}`
+        : command.key;
+      const keyLabel = `⌨ ${keyCombo}`;
       if (command.index !== undefined) {
         const rect = await elementRect(target, command.index, command.revision);
         assertWritable(rect, "click");
@@ -425,6 +478,18 @@ export function createTrustedPageCommandSender(
           y: rect.viewportY + rect.height / 2,
           ...(command.revision === undefined ? {} : { revision: command.revision }),
         });
+        await sendPointerCue(
+          target,
+          {
+            type: "pointerCue",
+            index: command.index,
+            ...(command.revision === undefined ? {} : { revision: command.revision }),
+            action: keyLabel,
+            pulse: true,
+            dwell: true,
+          },
+          signal,
+        );
         await dispatchTrustedClick(
           lease,
           rect.viewportX + rect.width / 2,
@@ -433,6 +498,17 @@ export function createTrustedPageCommandSender(
             button: "left",
             clickCount: 1,
             modifiers: [],
+          },
+          signal,
+        );
+      } else {
+        await sendPointerCue(
+          target,
+          {
+            type: "pointerCue",
+            action: keyLabel,
+            pulse: true,
+            dwell: true,
           },
           signal,
         );
