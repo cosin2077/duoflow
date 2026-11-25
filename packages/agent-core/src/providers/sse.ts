@@ -12,7 +12,11 @@ export async function* parseEventStream(
   response: Response,
   diagnostics?: EventStreamDiagnostics,
   observeFrame?: ModelStreamObserver,
+  signal?: AbortSignal,
 ): AsyncGenerator<EventSourceMessage> {
+  if (signal?.aborted) {
+    throw normalizeProviderError(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  }
   if (!response.body) {
     throw new ProviderStreamError("PROVIDER_ERROR", "The model provider returned no response body");
   }
@@ -31,13 +35,33 @@ export async function* parseEventStream(
     }
   };
   let finished = false;
+  let rejectOnAbort: ((reason: unknown) => void) | undefined;
+  const abortPromise = signal
+    ? new Promise<never>((_, reject) => {
+        rejectOnAbort = reject;
+      })
+    : undefined;
+  void abortPromise?.catch(() => undefined);
+  const onAbort = () => {
+    rejectOnAbort?.(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
     while (true) {
+      if (signal?.aborted) {
+        throw normalizeProviderError(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      }
       let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        chunk = await reader.read();
+        chunk = abortPromise
+          ? await Promise.race([reader.read(), abortPromise])
+          : await reader.read();
       } catch (error) {
         throw normalizeProviderError(error);
+      }
+      if (signal?.aborted) {
+        throw normalizeProviderError(signal.reason ?? new DOMException("Aborted", "AbortError"));
       }
       const decoded = chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
       capture(decoded);
@@ -65,6 +89,7 @@ export async function* parseEventStream(
       }
     }
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     // A custom transport may never settle cancellation. Initiate it, release the
     // raw reader immediately, and preserve the provider's result/original error.
     if (!finished) void reader.cancel().catch(() => undefined);

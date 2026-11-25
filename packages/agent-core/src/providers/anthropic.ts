@@ -216,7 +216,7 @@ export class AnthropicProvider implements ModelProvider {
     let cacheWriteTokens = 0;
     let finished = false;
     let responseStarted = false;
-    for await (const event of parseEventStream(response, undefined, observeFrame)) {
+    for await (const event of parseEventStream(response, undefined, observeFrame, signal)) {
       const value = parseProviderJson(event.data);
       const base = AnthropicEventSchema.safeParse(value);
       if (!base.success) {

@@ -108,3 +108,19 @@ it("cancels the native provider body after DONE while retaining emitted text", a
   expect(output).toContainEqual({ type: "text", delta: "result" });
   await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
 });
+
+it("immediately aborts a stalled SSE reader.read() when AbortSignal fires", async () => {
+  const cancelled = vi.fn();
+  const stalledStream = new ReadableStream<Uint8Array>({
+    start() {
+      // Never enqueues any bytes or closes — simulates a silent upstream proxy / thinking model
+    },
+    cancel: cancelled,
+  });
+  const controller = new AbortController();
+  const events = parseEventStream(new Response(stalledStream), undefined, undefined, controller.signal);
+  const nextPromise = events.next();
+  controller.abort(new DOMException("USER_STOPPED", "AbortError"));
+  await expect(nextPromise).rejects.toMatchObject({ code: "ABORTED" });
+  await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
+});

@@ -275,6 +275,14 @@ export function isStaleRunConflictError(error: unknown): boolean {
 }
 
 export function errorText(error: unknown, fallback: string, t?: TranslateFn): string {
+  const rootCause =
+    error instanceof DraftFlushError || error instanceof DraftTaskCreationError
+      ? (error.cause ?? error)
+      : error;
+  const rootMessage = rootCause instanceof Error ? rootCause.message : String(rootCause ?? "");
+  if (/extension context invalidated|receiving end does not exist/iu.test(rootMessage)) {
+    return "扩展已更新或后台已重启，请关闭并重新打开侧边栏后重试。";
+  }
   if (error instanceof DraftFlushError)
     return t ? t("chat.error.draftFlush") : "草稿保存失败，已保留原目标和输入，请重试。";
   if (error instanceof DraftTaskCreationError)
