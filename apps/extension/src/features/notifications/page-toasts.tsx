@@ -115,7 +115,7 @@ export function pageToastForTransition(
 }
 
 function ToastIcon({ kind }: { kind: Toast["kind"] }) {
-  const props = { "aria-hidden": true, size: 16, strokeWidth: 1.75 };
+  const props = { "aria-hidden": true, size: 14, strokeWidth: 1.8 };
   if (kind === "success") return <CircleCheck {...props} />;
   if (kind === "info") return <Info {...props} />;
   if (kind === "warning") return <TriangleAlert {...props} />;
@@ -123,8 +123,7 @@ function ToastIcon({ kind }: { kind: Toast["kind"] }) {
   return <CircleX {...props} />;
 }
 
-function toastDuration(toast: Toast, placement?: ToastPlacement): number {
-  if (placement === "sidepanel") return 0;
+function toastDuration(toast: Toast): number {
   // A warning carrying an action is a decision request: it must survive until
   // the user acts, so it stays resident like errors and loading rows.
   if (
@@ -171,7 +170,6 @@ function ToastProgress({
 
 function ToastItem({
   toast,
-  placement,
   onDismiss,
   paused,
   leaving,
@@ -179,14 +177,13 @@ function ToastItem({
   clockRevision,
 }: {
   toast: Toast;
-  placement: ToastPlacement;
   onDismiss(id: string): void;
   paused: boolean;
   leaving: boolean;
   remaining: number;
   clockRevision: number;
 }) {
-  const duration = toastDuration(toast, placement);
+  const duration = toastDuration(toast);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const previous = useRef(toast);
@@ -261,7 +258,7 @@ function ToastItem({
           aria-label={`关闭通知：${toast.title}`}
           onClick={() => onDismiss(toast.id)}
         >
-          <X aria-hidden="true" size={14} />
+          <X aria-hidden="true" size={13} />
         </button>
       </div>
       {duration > 0 ? (
@@ -455,9 +452,9 @@ export function ToastViewport({
     });
     // Fold the countdown restart key into this dispatch so a changed toast set
     // costs one commit instead of a second pass of its own.
-    if (desired.some((toast) => toastDuration(toast, placement) > 0))
+    if (desired.some((toast) => toastDuration(toast) > 0))
       setClockRevision((current) => current + 1);
-  }, [toasts, dismissed, rows, placement]);
+  }, [toasts, dismissed, rows]);
   useEffect(() => {
     if (!overflowing)
       setCollapsed(
@@ -486,21 +483,16 @@ export function ToastViewport({
   // Hidden overflow rows share the same lifetime as visible rows. The data is
   // removed immediately; row snapshots alone remain for the complete exit.
   useEffect(() => {
-    const entries = toasts.filter(
-      (toast) => !dismissed.has(toast.id) && toastDuration(toast, placement) > 0,
-    );
+    const entries = toasts.filter((toast) => !dismissed.has(toast.id) && toastDuration(toast) > 0);
     for (const toast of entries) {
-      if (!clock.has(toast)) clock.set(toast, toastDuration(toast, placement));
+      if (!clock.has(toast)) clock.set(toast, toastDuration(toast));
     }
     if (paused) return;
     const started = performance.now();
     const timers = entries.map((toast) => ({
       toast,
-      remaining: clock.get(toast) ?? toastDuration(toast, placement),
-      timer: window.setTimeout(
-        () => dismiss(toast.id),
-        clock.get(toast) ?? toastDuration(toast, placement),
-      ),
+      remaining: clock.get(toast) ?? toastDuration(toast),
+      timer: window.setTimeout(() => dismiss(toast.id), clock.get(toast) ?? toastDuration(toast)),
     }));
     return () => {
       const elapsed = performance.now() - started;
@@ -509,7 +501,7 @@ export function ToastViewport({
         clock.set(entry.toast, Math.max(0, entry.remaining - elapsed));
       }
     };
-  }, [toasts, dismissed, paused, clock, dismiss, placement]);
+  }, [toasts, dismissed, paused, clock, dismiss]);
   const finish = (id: string) => {
     const viewport = viewportRef.current;
     const root = viewport?.getRootNode();
@@ -602,11 +594,10 @@ export function ToastViewport({
           >
             <ToastItem
               toast={toast}
-              placement={placement}
               onDismiss={dismiss}
               paused={hidden || hovered || focused}
               leaving={leaving}
-              remaining={clock.get(toast) ?? toastDuration(toast, placement)}
+              remaining={clock.get(toast) ?? toastDuration(toast)}
               clockRevision={clockRevision}
             />
           </ToastRow>

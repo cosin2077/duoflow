@@ -950,7 +950,6 @@ function SidePanelAppInner({
           ? {
               kind: "success",
               title: `${PRODUCT_NAME} 已开启`,
-              persistent: true,
             }
           : { kind: "info", title: "已暂停" },
       );
