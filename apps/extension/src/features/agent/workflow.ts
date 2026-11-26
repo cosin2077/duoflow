@@ -6740,7 +6740,7 @@ export class AgentWorkflow {
       }
       case "assistant-stream":
         await saveMessage(checkpoint.message);
-        await this.options.supervisor.transition(runId, "transcript_updated", {
+        await this.options.supervisor.notifyTranscriptUpdated(runId, {
           messageId: checkpoint.message.id,
         });
         return;
