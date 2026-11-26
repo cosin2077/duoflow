@@ -1701,6 +1701,19 @@ export class AgentWorkflow {
     return this.listConversationSnapshots(tabId);
   }
 
+  private statusSummaryRunsInFlight: Promise<AgentRun[]> | undefined;
+
+  private listRunsForStatusSummary(): Promise<AgentRun[]> {
+    if (this.statusSummaryRunsInFlight) return this.statusSummaryRunsInFlight;
+    const pending = this.options.supervisor.listRuns().finally(() => {
+      if (this.statusSummaryRunsInFlight === pending) {
+        this.statusSummaryRunsInFlight = undefined;
+      }
+    });
+    this.statusSummaryRunsInFlight = pending;
+    return pending;
+  }
+
   /**
    * Lightweight status summary for minimal in-page FAB and extension badge.
    * Never loads full conversation transcripts or message bodies.
@@ -1713,7 +1726,7 @@ export class AgentWorkflow {
     tabActiveCount: number;
     tabStatus?: AgentRun["status"];
   }> {
-    const runs = await this.options.supervisor.listRuns();
+    const runs = await this.listRunsForStatusSummary();
     const activeStatuses = new Set<AgentRun["status"]>([
       "running",
       "waiting_model",

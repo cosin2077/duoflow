@@ -214,15 +214,99 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
 }
 
 const REMARK_PLUGINS = [remarkGfm];
+const STREAMING_SPLIT_MIN_CHARS = 1200;
+const REFERENCE_DEF_LINE_RE = /^[ ]{0,3}\[[^\]]+\]:\s*\S/m;
+const FENCE_RE = /^[ ]{0,3}(`{3,}|~{3,})/;
+const CONTINUATION_START_RE = /^(?:[ ]{2,}|\t|[-*+]\s|\d+[.)]\s|>\s?|\|)/;
+
+/**
+ * Splits a long streaming Markdown string into settled top-level blocks plus the active tail block.
+ * Only splits at blank-line boundaries outside fenced code blocks and skips documents containing
+ * link-reference definitions so cross-block references stay intact.
+ */
+function splitStreamingMarkdownBlocks(source: string): string[] {
+  if (source.length < STREAMING_SPLIT_MIN_CHARS || REFERENCE_DEF_LINE_RE.test(source)) {
+    return [source];
+  }
+  const lines = source.split("\n");
+  const blocks: string[] = [];
+  let blockStart = 0;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const fenceMatch = FENCE_RE.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1] ?? "";
+      if (!fenceChar) {
+        fenceChar = marker[0] ?? "";
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (fenceChar) continue;
+    if (line.trim() !== "") continue;
+
+    // Look ahead to the next non-blank line to ensure we don't split inside a list/table/blockquote.
+    let next = i + 1;
+    while (next < lines.length && (lines[next] ?? "").trim() === "") next += 1;
+    if (next >= lines.length) break;
+    const nextLine = lines[next] ?? "";
+    if (CONTINUATION_START_RE.test(nextLine)) continue;
+    // Also don't split if the previous non-blank line was a table row or list continuation.
+    let prev = i - 1;
+    while (prev >= blockStart && (lines[prev] ?? "").trim() === "") prev -= 1;
+    if (prev < blockStart) continue;
+
+    const chunk = lines.slice(blockStart, i).join("\n");
+    if (chunk.trim()) {
+      blocks.push(chunk);
+      blockStart = next;
+      i = next - 1;
+    }
+  }
+
+  const tail = lines.slice(blockStart).join("\n");
+  if (tail || blocks.length === 0) blocks.push(tail);
+  return blocks;
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({
+  content,
+  components,
+}: {
+  content: string;
+  components: Components;
+}): ReactNode {
+  const markdown = useMemo(() => prepareMarkdownTables(content), [content]);
+  return (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      components={components}
+      urlTransform={safeMarkdownUrlTransform}
+    >
+      {markdown}
+    </ReactMarkdown>
+  );
+});
 
 export const SafeMarkdown = memo(function SafeMarkdown({
   children,
   components,
+  streaming = false,
 }: {
   children: string;
   components?: Components;
+  streaming?: boolean;
 }): ReactNode {
-  const markdown = useMemo(() => prepareMarkdownTables(children), [children]);
+  const blocks = useMemo(
+    () => (streaming ? splitStreamingMarkdownBlocks(children) : [children]),
+    [children, streaming],
+  );
   const [lightboxImage, setLightboxImage] = useState<LightboxImage>();
   const uiRoot = useUiRoot();
   const closeLightbox = useCallback(() => setLightboxImage(undefined), []);
@@ -272,13 +356,14 @@ export const SafeMarkdown = memo(function SafeMarkdown({
 
   return (
     <>
-      <ReactMarkdown
-        remarkPlugins={REMARK_PLUGINS}
-        components={mergedComponents}
-        urlTransform={safeMarkdownUrlTransform}
-      >
-        {markdown}
-      </ReactMarkdown>
+      {blocks.length === 1 ? (
+        <MarkdownBlock content={blocks[0] ?? ""} components={mergedComponents} />
+      ) : (
+        blocks.map((block, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Settled streaming blocks are append-only by positional index.
+          <MarkdownBlock key={index} content={block} components={mergedComponents} />
+        ))
+      )}
       {lightboxImage ? (
         <MarkdownImageLightbox image={lightboxImage} onClose={closeLightbox} />
       ) : null}

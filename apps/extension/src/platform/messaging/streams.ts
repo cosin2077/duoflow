@@ -13,14 +13,20 @@ export type ReconnectScheduler = (
   attempt: number,
 ) => (() => void) | { cancel: () => void; abandoned?: boolean };
 
-export type RunSnapshotPreFilter = (rawRun: { id?: unknown; conversationId?: unknown }) => boolean;
+export type RunSnapshotPreFilter = (
+  rawRun: { id?: unknown; conversationId?: unknown; status?: unknown },
+  eventType?: unknown,
+) => boolean;
 
 function passesPreFilter(message: unknown, preFilter: RunSnapshotPreFilter | undefined): boolean {
   if (!preFilter) return true;
   if (!message || typeof message !== "object" || !("run" in message)) return true;
   const rawRun = (message as { run?: unknown }).run;
   if (!rawRun || typeof rawRun !== "object") return true;
-  return preFilter(rawRun as { id?: unknown; conversationId?: unknown });
+  return preFilter(
+    rawRun as { id?: unknown; conversationId?: unknown; status?: unknown },
+    (message as { eventType?: unknown }).eventType,
+  );
 }
 
 export function subscribeRunSnapshots(

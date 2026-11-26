@@ -361,14 +361,20 @@ export function RunsView({
     [agentSource, selected?.target?.tabId],
   );
 
+  const activeSelectedRunId = selected?.id;
+  const activeSelectedRevision = selected?.revision;
+  const activeSelectedStatus = selected?.status;
+  const activeSelectedActivityPhase = selected?.activity?.phase;
+
   useEffect(() => {
-    if (!selected || !conversationSource) {
+    if (!activeSelectedRunId || !conversationSource) {
       setMessages([]);
       return;
     }
+    void activeSelectedRevision;
     let active = true;
     void conversationSource
-      .get(selected.id)
+      .get(activeSelectedRunId)
       .then((snapshot) => {
         if (active) setMessages(snapshot?.messages ?? []);
       })
@@ -378,16 +384,18 @@ export function RunsView({
     return () => {
       active = false;
     };
-  }, [conversationSource, selected]);
+  }, [conversationSource, activeSelectedRunId, activeSelectedRevision]);
 
   useEffect(() => {
-    if (!selected || !conversationSource?.getPendingApproval) {
+    if (!activeSelectedRunId || !conversationSource?.getPendingApproval) {
       setPendingApproval(undefined);
       return;
     }
+    void activeSelectedStatus;
+    void activeSelectedActivityPhase;
     let active = true;
     void conversationSource
-      .getPendingApproval(selected.id)
+      .getPendingApproval(activeSelectedRunId)
       .then((call) => {
         if (active) setPendingApproval(call);
       })
@@ -397,9 +405,9 @@ export function RunsView({
     return () => {
       active = false;
     };
-  }, [conversationSource, selected]);
+  }, [conversationSource, activeSelectedRunId, activeSelectedStatus, activeSelectedActivityPhase]);
 
-  const titleKey = runs.map((run) => `${run.id}:${run.revision}`).join(",");
+  const titleKey = runs.map((run) => `${run.id}:${run.status}:${run.target?.url ?? ""}`).join(",");
   const [pageTitles, setPageTitles] = useState<ReadonlyMap<string, { url: string; title: string }>>(
     new Map(),
   );

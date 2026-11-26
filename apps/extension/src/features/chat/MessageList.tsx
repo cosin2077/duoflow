@@ -60,6 +60,11 @@ import { UserInputCard, type UserInputChange } from "./UserInputCard";
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
 const MAX_CONVERSATION_SCROLL_STATES = 24;
+const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
 
@@ -441,7 +446,7 @@ const CollapsibleAssistantContent = memo(
                   : undefined
           }
         >
-          <SafeMarkdown components={ASSISTANT_MARKDOWN_COMPONENTS}>
+          <SafeMarkdown components={ASSISTANT_MARKDOWN_COMPONENTS} streaming={streaming}>
             {streaming ? displayedContent : message.content}
           </SafeMarkdown>
         </div>
@@ -1442,11 +1447,7 @@ export const MessageList = memo(function MessageList({
                           </span>
                           <span className="wa-message-time-short">
                             {message.createdAt
-                              ? new Date(message.createdAt).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  hour12: false,
-                                })
+                              ? SHORT_TIME_FORMATTER.format(new Date(message.createdAt))
                               : ""}
                           </span>
                         </time>

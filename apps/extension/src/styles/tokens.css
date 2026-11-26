@@ -889,6 +889,7 @@
   position: relative;
   max-width: 100%;
   min-width: 0;
+  contain: layout style;
 }
 .wa-message.wa-message-new {
   animation: wa-message-enter 220ms var(--wa-ease-out);

@@ -164,14 +164,15 @@ export class RunNotificationService {
   }
 
   async handleSnapshot(run: AgentRun, eventType?: RunEventType): Promise<void> {
-    if (this.dependencies.shouldDisplayRun && !(await this.dependencies.shouldDisplayRun(run))) {
-      this.runs.delete(run.id);
-      await this.refreshBadge();
-      return;
-    }
     const previous = this.runs.get(run.id);
     if (previous && previous.revision > run.revision) {
       if (eventType === "runtime_recovered") {
+        if (
+          this.dependencies.shouldDisplayRun &&
+          !(await this.dependencies.shouldDisplayRun(run))
+        ) {
+          return;
+        }
         await this.notifySnapshot(run, previous.status, eventType);
       }
       return;
@@ -183,10 +184,16 @@ export class RunNotificationService {
     const previousPhase = previous ? deriveRunConversationActivity(previous).phase : undefined;
     const currentPhase = deriveRunConversationActivity(run).phase;
     const enteredApproval = currentPhase === "approval" && previousPhase !== "approval";
-    this.runs.set(run.id, run);
     if (statusUnchanged && !enteredApproval && eventType !== "runtime_recovered") {
+      this.runs.set(run.id, run);
       return;
     }
+    if (this.dependencies.shouldDisplayRun && !(await this.dependencies.shouldDisplayRun(run))) {
+      this.runs.delete(run.id);
+      await this.refreshBadge();
+      return;
+    }
+    this.runs.set(run.id, run);
     try {
       await this.refreshBadge();
     } catch (error) {
@@ -249,7 +256,8 @@ export class RunNotificationService {
             : approvalDetail;
         const titleLookup = this.dependencies.conversationTitle ?? storedConversationTitle;
         const conversationTitle =
-          (await titleLookup(run).catch(() => undefined))?.trim() || t("notifications.untitledChat");
+          (await titleLookup(run).catch(() => undefined))?.trim() ||
+          t("notifications.untitledChat");
         const options = {
           type: "basic",
           iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),

@@ -572,7 +572,21 @@ export function SidePanelChat({
       }
       const summary: AgentSessionSnapshot =
         snapshot.messages.length === 0 ? snapshot : { ...snapshot, messages: [] };
-      setHistory((current) => mergeSnapshotIntoList(current, summary));
+      setHistory((current) => {
+        const existing = current.find((entry) => entry.conversation.id === summary.conversation.id);
+        if (
+          existing &&
+          existing.run.id === summary.run.id &&
+          existing.run.status === summary.run.status &&
+          existing.conversation.title === summary.conversation.title &&
+          existing.run.target?.url === summary.run.target?.url &&
+          existing.run.taskError?.message === summary.run.taskError?.message &&
+          existing.run.activity?.phase === summary.run.activity?.phase
+        ) {
+          return current;
+        }
+        return mergeSnapshotIntoList(current, summary);
+      });
     },
     [clearConversationUnreadCompleted],
   );
@@ -942,12 +956,19 @@ export function SidePanelChat({
           return;
         if (pendingRun && !shouldPreferConversationRun(run, pendingRun)) return;
         pendingRun = run;
-        timer ??= setTimeout(flush, 120);
+        const delayMs =
+          typeof document !== "undefined" && document.visibilityState === "hidden" ? 2000 : 120;
+        timer ??= setTimeout(flush, delayMs);
       },
-      (rawRun) => {
-        const status = (rawRun as { status?: unknown }).status;
+      (rawRun, eventType) => {
+        if (rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current)) {
+          return true;
+        }
+        // Background conversations only affect history badges on status/completion transitions,
+        // never on per-token transcript_updated deltas.
+        if (eventType === "transcript_updated") return false;
+        const status = rawRun.status;
         return (
-          rawRun.conversationId === (sessionRef.current?.conversation.id ?? draftIdRef.current) ||
           status === "completed" ||
           (typeof status === "string" && isActiveBackgroundStatus(status as AgentRun["status"]))
         );
