@@ -286,6 +286,7 @@ import {
   SubAgentRunRepository,
 } from "../src/platform/storage/repositories";
 import { pruneDatabaseEventLogs } from "../src/platform/storage/retention";
+import { applyManagedBootstrap } from "../src/platform/storage/managed-bootstrap";
 import {
   remoteControlConnectionFingerprint,
   SETTINGS_STORAGE_KEY,
@@ -1074,6 +1075,15 @@ export default defineBackground(() => {
     createConversationRepository: (source) => new ConversationRepository(source),
   });
   remoteControlCoordinator.start();
+  void applyManagedBootstrap(settings, chrome.storage.local, chrome.storage.managed)
+    .then((applied) => {
+      if (applied) {
+        void remoteControlCoordinator.reconcile().catch(() => undefined);
+      }
+    })
+    .catch((error) => {
+      console.warn("[duoflow] Managed bootstrap failed", error);
+    });
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
