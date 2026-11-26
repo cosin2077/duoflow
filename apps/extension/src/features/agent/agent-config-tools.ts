@@ -71,6 +71,7 @@ const SAFE_KEYS = new Set([
   "reasoningBankEnabled",
   "desktopNotifications",
   "notificationSound",
+  "autoTabGroup",
   "defaultStorageProvider",
   "archiveBackupProvider",
   "archiveAutoBackup",

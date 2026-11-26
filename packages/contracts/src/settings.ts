@@ -139,6 +139,7 @@ export const AgentBehaviorSettingsSchema = z
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
     notificationSound: NotificationSoundModeSchema.default("background_only"),
+    autoTabGroup: z.boolean().default(true),
     // Page surfaces only. The side panel stays available so the extension can be turned back on.
     extensionEnabled: z.boolean().default(true),
     fabEnabled: z.boolean().default(true),
@@ -454,6 +455,7 @@ export const SettingsSnapshotSchema = z
       reasoningBankEnabled: false,
       desktopNotifications: true,
       notificationSound: "background_only",
+      autoTabGroup: true,
       extensionEnabled: true,
       fabEnabled: true,
       attachActivePageByDefault: true,

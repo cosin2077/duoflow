@@ -1026,6 +1026,14 @@ export function SettingsView({
         </div>
       </SettingsRow>
       <SettingsSwitchRow
+        id="wa-auto-tab-group"
+        label={t("settings.general.autoTabGroup")}
+        description={t("settings.general.autoTabGroupDesc", { product: PRODUCT_NAME })}
+        checked={settings.agent.autoTabGroup}
+        disabled={!settingsLoaded}
+        onChange={(autoTabGroup) => saveChatPreference({ autoTabGroup })}
+      />
+      <SettingsSwitchRow
         id="wa-extension-enabled"
         label={t("settings.general.enableProduct", { product: PRODUCT_NAME })}
         description={
@@ -1424,6 +1432,14 @@ export function SettingsView({
                 </button>
               </div>
             </SettingsRow>
+            <SettingsSwitchRow
+              id="wa-auto-tab-group-full"
+              label={t("settings.general.autoTabGroup")}
+              description={t("settings.general.autoTabGroupDesc", { product: PRODUCT_NAME })}
+              checked={settings.agent.autoTabGroup}
+              disabled={!settingsLoaded}
+              onChange={(autoTabGroup) => saveChatPreference({ autoTabGroup })}
+            />
             <SettingsSwitchRow
               label={t("settings.general.fab")}
               description={t("settings.general.fabDesc")}

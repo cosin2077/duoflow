@@ -885,6 +885,7 @@ describe("shared contracts", () => {
       trajectoryScope: "site",
       desktopNotifications: true,
       notificationSound: "background_only",
+      autoTabGroup: true,
       extensionEnabled: true,
     });
   });

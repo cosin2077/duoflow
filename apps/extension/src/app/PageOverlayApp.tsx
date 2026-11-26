@@ -439,6 +439,9 @@ export function PageOverlayApp({
       }
       const activity = selectOperationPointerActivity({ main: run });
       operationPointerSource.update(activity, {
+        pause: () => {
+          void agent.stop(run.id).catch(() => undefined);
+        },
         hide: hideOperationPointer,
       });
     };

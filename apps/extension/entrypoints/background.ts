@@ -137,6 +137,7 @@ import { createChromeBrowserController } from "../src/features/browser-control/s
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
+import { AgentTabGroupService } from "../src/features/browser-control/agent-tab-group";
 import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
@@ -1522,12 +1523,40 @@ export default defineBackground(() => {
     setSidePanelIntent: (intent) => chromeSidePanelIntentSource.write(intent),
     resolveRun: async (runId) => (await supervisor).getRun(runId),
   });
+  const agentTabGroups = new AgentTabGroupService({
+    tabs: {
+      get: (tabId) => chrome.tabs.get(tabId),
+      query: (queryInfo) => chrome.tabs.query(queryInfo),
+      group: (options) =>
+        chrome.tabs.group(
+          options.groupId !== undefined
+            ? { tabIds: options.tabIds, groupId: options.groupId }
+            : { tabIds: options.tabIds, createProperties: options.createProperties },
+        ),
+      ungroup: (tabIds) => chrome.tabs.ungroup(tabIds),
+    },
+    tabGroups: {
+      query: (queryInfo) => chrome.tabGroups.query(queryInfo),
+      update: (groupId, updateProperties) =>
+        chrome.tabGroups.update(
+          groupId,
+          updateProperties as chrome.tabGroups.UpdateProperties,
+        ),
+    },
+    isEnabled: async () => (await settings.getSnapshot()).agent.autoTabGroup,
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void agentTabGroups.handleTabRemoved(tabId).catch(() => undefined);
+  });
   void supervisor
     .then(async (ready) => {
       await connectRunNotifications(runNotifications, {
         listRuns: () => listVisibleRuns(),
         subscribeSnapshots: (listener) =>
-          ready.subscribeSnapshots((run, event) => listener(run, event.type)),
+          ready.subscribeSnapshots((run, event) => {
+            listener(run, event.type);
+            void agentTabGroups.handleSnapshot(run).catch(() => undefined);
+          }),
       });
     })
     .catch(() => undefined);
