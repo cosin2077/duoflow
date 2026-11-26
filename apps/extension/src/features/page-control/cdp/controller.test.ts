@@ -261,6 +261,31 @@ describe("CdpPageController", () => {
     controller.dispose();
   });
 
+  it("enables focus emulation on attach and disables it before idle detach", async () => {
+    vi.useFakeTimers();
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 50);
+    const lease = await controller.acquire(7);
+
+    expect(adapter.commands).toContainEqual({
+      target: { tabId: 7 },
+      method: "Emulation.setFocusEmulationEnabled",
+      params: { enabled: true },
+    });
+
+    lease.release();
+    await vi.advanceTimersByTimeAsync(60);
+
+    expect(adapter.commands).toContainEqual({
+      target: { tabId: 7 },
+      method: "Emulation.setFocusEmulationEnabled",
+      params: { enabled: false },
+    });
+    expect(controller.status(7)).toEqual({ attached: false, reason: "idle" });
+    controller.dispose();
+    vi.useRealTimers();
+  });
+
   it("allows only the typed source commands and scopes events to the lease tab", async () => {
     const debuggerAdapter = new FakeDebugger();
     const controller = new CdpPageController(debuggerAdapter);

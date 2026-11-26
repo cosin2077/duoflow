@@ -5377,6 +5377,52 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(runA.run.id);
   });
 
+  it("disables tab auto-discard while a run is active and restores it on completion", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const updateCalls: Array<[number, { autoDiscardable: boolean }]> = [];
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      ...(typeof originalChrome === "object" && originalChrome !== null ? originalChrome : {}),
+      tabs: {
+        update: vi.fn(async (tabId: number, props: { autoDiscardable: boolean }) => {
+          updateCalls.push([tabId, props]);
+        }),
+      },
+    };
+    try {
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () => ({
+          profile,
+          async *stream() {
+            yield { type: "text" as const, delta: "完成" };
+            yield { type: "finish" as const, reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+      const started = await workflow.start({
+        prompt: "后台检查 x.com",
+        target: { ...target(), tabId: 42, url: "https://x.com/home" },
+      });
+      await workflow.waitForIdle(started.run.id);
+      expect(updateCalls).toEqual([
+        [42, { autoDiscardable: false }],
+        [42, { autoDiscardable: true }],
+      ]);
+    } finally {
+      if (originalChrome === undefined) {
+        delete (globalThis as { chrome?: unknown }).chrome;
+      } else {
+        (globalThis as { chrome?: unknown }).chrome = originalChrome;
+      }
+    }
+  });
+
   it("does not commit a manual compaction whose summary is larger than its history", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
