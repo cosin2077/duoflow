@@ -178,6 +178,10 @@ if server_url:
     managed["browserControlEnabled"] = True
     managed["pageSourceEnabled"] = True
     managed["enhancedControlEnabled"] = True
+    managed["agentOperationPointerEnabled"] = (
+        os.environ.get("DUOFLOW_AGENT_OPERATION_POINTER", "").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
 
 anysearch_key = os.environ.get("DUOFLOW_ANY_SEARCH_KEYS", "").strip()
 if anysearch_key:
