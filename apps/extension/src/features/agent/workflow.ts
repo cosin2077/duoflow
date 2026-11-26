@@ -1099,6 +1099,15 @@ export class AgentWorkflow {
     const now = this.now();
     const conversationId =
       parsed.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
+    if (parsed.target?.tabId !== undefined) {
+      const occupyingRun = await this.findActiveRunOnTab(parsed.target.tabId, conversationId);
+      if (occupyingRun) {
+        throw domainError(
+          "CONVERSATION_BUSY",
+          `标签页 ${parsed.target.tabId} 正被另一个运行中的任务占用，请等待其完成或切换其他标签页`,
+        );
+      }
+    }
     const prompt = stripDeepResearchCommand(parsed.prompt);
     const firstMessage = userMessage(
       conversationId,
@@ -1453,6 +1462,15 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
+    if (target?.tabId !== undefined) {
+      const occupyingRun = await this.findActiveRunOnTab(target.tabId, snapshot.conversation.id);
+      if (occupyingRun) {
+        throw domainError(
+          "CONVERSATION_BUSY",
+          `标签页 ${target.tabId} 正被另一个运行中的任务占用，请等待其完成或切换其他标签页`,
+        );
+      }
+    }
     const savedTarget = snapshot.run.target;
     const changedPage =
       target?.tabId !== savedTarget?.tabId ||
@@ -2819,6 +2837,58 @@ export class AgentWorkflow {
     }
   }
 
+  private async findActiveRunOnTab(
+    tabId: number,
+    excludeConversationId: Conversation["id"],
+  ): Promise<AgentRun | undefined> {
+    for (const activeRunId of this.active.keys()) {
+      const activeRun = await this.options.supervisor.getRun(activeRunId);
+      if (
+        activeRun &&
+        !terminalStatuses.has(activeRun.status) &&
+        activeRun.conversationId !== excludeConversationId &&
+        activeRun.target?.tabId === tabId
+      ) {
+        return activeRun;
+      }
+    }
+    return undefined;
+  }
+
+  private async checkTabOccupancyForTool(
+    call: ToolCall,
+    run: AgentRun,
+    context: DispatchContext,
+  ): Promise<DispatchResult | undefined> {
+    const affectedTabIds = new Set<number>();
+    if (call.name === "browser_tab_update" || call.name === "browser_tab_close") {
+      const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
+      if (typeof args.tab_id === "number" && Number.isSafeInteger(args.tab_id)) {
+        affectedTabIds.add(args.tab_id);
+      }
+      if (Array.isArray(args.tab_ids)) {
+        for (const id of args.tab_ids) {
+          if (typeof id === "number" && Number.isSafeInteger(id)) affectedTabIds.add(id);
+        }
+      }
+    } else if (call.capability.effect !== "read" && context.target?.tabId !== undefined) {
+      affectedTabIds.add(context.target.tabId);
+    }
+    for (const tabId of affectedTabIds) {
+      const occupying = await this.findActiveRunOnTab(tabId, run.conversationId);
+      if (occupying) {
+        return {
+          ok: false,
+          error: domainError(
+            "CONVERSATION_BUSY",
+            `标签页 ${tabId} 正被另一个运行中的任务占用，禁止修改或导航；如需访问其他网页，请改用 browser_tab_open({ active: false }) 新开后台标签页。`,
+          ),
+        };
+      }
+    }
+    return undefined;
+  }
+
   private async lookupActiveTabInfo(): Promise<{ title?: string; url?: string } | undefined> {
     const query = (
       globalThis as {
@@ -2874,8 +2944,9 @@ export class AgentWorkflow {
           : tabInfo?.active === true
             ? ("active" as const)
             : undefined;
-    const activeTab =
-      tabState === "background" || !boundUrl ? await this.lookupActiveTabInfo() : undefined;
+    // Only expose foreground activeTab when the run has no bound page of its own;
+    // background page-bound tasks must stay focused on their own bound tab.
+    const activeTab = !boundUrl ? await this.lookupActiveTabInfo() : undefined;
     const previousTargetUrl = conversationRuns
       .filter(
         (entry) => entry.id !== run.id && entry.target?.url && entry.target.url !== "about:blank",
@@ -5284,6 +5355,8 @@ export class AgentWorkflow {
       const context = dispatchContext();
       const invalid = await this.options.preflightTool?.(call, context);
       if (invalid) return invalid;
+      const tabOccupied = await this.checkTabOccupancyForTool(call, run, context);
+      if (tabOccupied) return tabOccupied;
       let approvalRequirement = await this.options.requiresToolApproval?.(call, context);
       if (approvalRequirement === true) {
         const reused = await this.options.reuseToolApproval?.(call, context);

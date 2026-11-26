@@ -79,12 +79,22 @@ export class NavigationService {
   }
 
   async openRunTab(runId: RunId, url: string): Promise<AgentRun> {
+    const existing = await this.supervisor.getRun(runId);
+    let openActive = true;
+    if (existing?.target?.tabId !== undefined && typeof chrome !== "undefined" && chrome.tabs?.get) {
+      try {
+        const currentTab = await chrome.tabs.get(existing.target.tabId);
+        if (currentTab.active === false) openActive = false;
+      } catch {
+        // Keep active: true if the prior tab is gone.
+      }
+    }
     await this.supervisor.transition(runId, "document_waiting", {
       url,
       openTab: true,
       stage: "navigation_prepare",
     });
-    const tab = await this.tabs.create({ url, active: true });
+    const tab = await this.tabs.create({ url, active: openActive });
     if (tab.id === undefined) throw new Error("Chrome did not return the created tab ID");
     const epoch = this.documents.currentEpoch(tab.id);
     return this.supervisor.transitionWith(runId, "tab_opened", { tabId: tab.id }, (next) =>

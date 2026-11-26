@@ -5281,6 +5281,102 @@ describe("AgentWorkflow", () => {
     expect(compactionPayload).not.toContain("artifacts/tool-results/call-1.json");
   });
 
+  it("blocks another task from starting on or mutating a tab occupied by an active run", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseTaskA!: () => void;
+    const taskAStarted = new Promise<void>((resolve) => {
+      releaseTaskA = resolve;
+    });
+    let allowTaskAFinish!: () => void;
+    const taskAWait = new Promise<void>((resolve) => {
+      allowTaskAFinish = resolve;
+    });
+    let callNum = 0;
+    const dispatchedTools: string[] = [];
+    const browserTabClose = ToolDefinitionSchema.parse({
+      ...pageSnapshot,
+      name: "browser_tab_close",
+      capability: {
+        ...pageSnapshot.capability,
+        scope: "browser",
+        effect: "reversible-write",
+        executor: "background",
+      },
+      parameters: {
+        type: "object",
+        properties: { tab_ids: { type: "array", items: { type: "integer" } } },
+        required: ["tab_ids"],
+      },
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          callNum += 1;
+          const isTaskA = request.messages.some(
+            (m) => typeof m.content === "string" && m.content.includes("任务 A"),
+          );
+          if (isTaskA) {
+            releaseTaskA();
+            await taskAWait;
+            yield { type: "text" as const, delta: "任务 A 完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          if (callNum <= 2) {
+            yield {
+              type: "tool-call" as const,
+              id: "close-a",
+              name: "browser_tab_close",
+              arguments: { tab_ids: [10] },
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "已避开被占用标签页" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [browserTabClose],
+      dispatchTool: vi.fn(async (call) => {
+        dispatchedTools.push(call.name);
+        return {
+          ok: true as const,
+          observation: '{"ok":true}',
+          outputTrust: "trusted-status" as const,
+        };
+      }),
+    });
+
+    const tabATarget = { ...target(), tabId: 10, url: "https://x.com/home" };
+    const tabBTarget = { ...target(), tabId: 20, url: "https://b.com/page" };
+    const runA = await workflow.start({ prompt: "在 x.com 执行任务 A", target: tabATarget });
+    await taskAStarted;
+
+    // 1. Starting a second task on occupied tab 10 must be rejected with CONVERSATION_BUSY
+    await expect(
+      workflow.start({ prompt: "误绑到 x.com 的任务 B", target: tabATarget }),
+    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+
+    // 2. Starting Task B on tab 20 succeeds, but trying to close occupied tab 10 is blocked before dispatch
+    const runB = await workflow.start({ prompt: "在 b.com 执行任务 B", target: tabBTarget });
+    await workflow.waitForIdle(runB.run.id);
+    expect(dispatchedTools).toEqual([]);
+    const snapB = await workflow.getSnapshot(runB.run.id);
+    expect(
+      snapB?.messages.some(
+        (m) => m.role === "tool" && m.content.includes("标签页 10 正被另一个运行中的任务占用"),
+      ),
+    ).toBe(true);
+
+    allowTaskAFinish();
+    await workflow.waitForIdle(runA.run.id);
+  });
+
   it("does not commit a manual compaction whose summary is larger than its history", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
