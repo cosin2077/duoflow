@@ -2837,6 +2837,21 @@ export class AgentWorkflow {
     }
   }
 
+  private setTabAutoDiscardable(tabId: number | undefined, autoDiscardable: boolean): void {
+    if (tabId === undefined) return;
+    const update = (
+      globalThis as {
+        chrome?: {
+          tabs?: {
+            update?: (tabId: number, updateProperties: { autoDiscardable: boolean }) => Promise<unknown>;
+          };
+        };
+      }
+    ).chrome?.tabs?.update;
+    if (typeof update !== "function") return;
+    void Promise.resolve(update(tabId, { autoDiscardable })).catch(() => undefined);
+  }
+
   private async findActiveRunOnTab(
     tabId: number,
     excludeConversationId: Conversation["id"],
@@ -4742,12 +4757,21 @@ export class AgentWorkflow {
       promise: Promise.resolve(),
     };
     this.active.set(snapshot.run.id, active);
+    const boundTabId = snapshot.run.target?.tabId;
+    this.setTabAutoDiscardable(boundTabId, false);
     active.promise = Promise.resolve()
       .then(() => this.execute(snapshot, provider, active, mode, conversationLeaseAcquired))
       .finally(async () => {
         try {
           if (this.active.get(snapshot.run.id) === active) this.active.delete(snapshot.run.id);
           const terminal = await this.options.supervisor.getRun(snapshot.run.id);
+          const releaseTabId = terminal?.target?.tabId ?? boundTabId;
+          if (
+            releaseTabId !== undefined &&
+            !(await this.findActiveRunOnTab(releaseTabId, snapshot.conversation.id))
+          ) {
+            this.setTabAutoDiscardable(releaseTabId, true);
+          }
           if (terminal) {
             await this.queue.finishClaimForRun(snapshot.run.id, terminal.status === "completed");
           }

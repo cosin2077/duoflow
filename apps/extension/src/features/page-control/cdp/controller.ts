@@ -20,6 +20,7 @@ export type ApprovedCdpMethod =
   | "Debugger.getScriptSource"
   | "DOM.enable"
   | "DOMSnapshot.captureSnapshot"
+  | "Emulation.setFocusEmulationEnabled"
   | "Input.dispatchKeyEvent"
   | "Input.dispatchMouseEvent"
   | "Input.insertText"
@@ -42,6 +43,7 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Debugger.getScriptSource",
   "DOM.enable",
   "DOMSnapshot.captureSnapshot",
+  "Emulation.setFocusEmulationEnabled",
   "Input.dispatchKeyEvent",
   "Input.dispatchMouseEvent",
   "Input.insertText",
@@ -351,6 +353,11 @@ export class CdpPageController {
           waitForDebuggerOnStart: false,
           flatten: true,
         });
+        // Keep document.hasFocus() true while operating a background tab (e.g. SPA
+        // editors and focus-gated submit buttons) without stealing window focus.
+        await this.debuggerAdapter
+          .sendCommand(target, "Emulation.setFocusEmulationEnabled", { enabled: true })
+          .catch(() => undefined);
         return state;
       } catch (error) {
         state.attached = false;
@@ -396,7 +403,11 @@ export class CdpPageController {
       delete state.idleTimer;
       if (!state.attached || state.references > 0 || state.detaching) return;
       const detaching = this.debuggerAdapter
-        .detach({ tabId: state.tabId })
+        .sendCommand({ tabId: state.tabId }, "Emulation.setFocusEmulationEnabled", {
+          enabled: false,
+        })
+        .catch(() => undefined)
+        .then(() => this.debuggerAdapter.detach({ tabId: state.tabId }))
         .then(() => {
           state.attached = false;
           state.reason = "idle";
