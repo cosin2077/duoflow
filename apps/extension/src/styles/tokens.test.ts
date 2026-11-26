@@ -285,5 +285,10 @@ describe("mini HUD surface and tooltip direction", () => {
     expect(fixedRule).toBeDefined();
     expect(fixedRule).toMatch(/position:\s*fixed/u);
     expect(fixedRule).toMatch(/top:\s*var\(--wa-tip-viewport-top\)/u);
+    const messageRule = tokens
+      .match(/\.wa-message\s*\{([^}]*)\}/u)?.[1]
+      ?.replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(messageRule).toBeDefined();
+    expect(messageRule).not.toMatch(/contain:\s*[^;]*\blayout\b/u);
   });
 });

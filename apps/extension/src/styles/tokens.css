@@ -889,7 +889,10 @@
   position: relative;
   max-width: 100%;
   min-width: 0;
-  contain: layout style;
+  /* Avoid `contain: layout` here: layout containment turns `.wa-message` into a
+     containing block for `position: fixed` descendants, breaking viewport-fixed
+     tooltips on `.wa-message-actions` and letting the scroller clip them. */
+  contain: style;
 }
 .wa-message.wa-message-new {
   animation: wa-message-enter 220ms var(--wa-ease-out);
@@ -8323,6 +8326,7 @@ button.is-copied {
   top: var(--wa-tip-viewport-top);
   left: var(--wa-tip-viewport-left);
   bottom: auto;
+  z-index: var(--wa-z-overlay);
   transform: none;
 }
 /* The composer sits directly above the send hint, so a downward tip would cover it. The upward
