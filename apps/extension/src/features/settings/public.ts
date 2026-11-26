@@ -25,6 +25,7 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   settingsDensity: true,
   desktopNotifications: true,
   notificationSound: true,
+  autoTabGroup: true,
   skipSettingsCloseConfirmation: true,
 }).strict();
 
@@ -77,6 +78,7 @@ const PublicAgentPatchSchema = z
     settingsDensity: PublicAgentSettingsSchema.shape.settingsDensity.unwrap().optional(),
     desktopNotifications: PublicAgentSettingsSchema.shape.desktopNotifications.unwrap().optional(),
     notificationSound: PublicAgentSettingsSchema.shape.notificationSound.unwrap().optional(),
+    autoTabGroup: PublicAgentSettingsSchema.shape.autoTabGroup.unwrap().optional(),
     skipSettingsCloseConfirmation: PublicAgentSettingsSchema.shape.skipSettingsCloseConfirmation
       .unwrap()
       .optional(),
@@ -170,6 +172,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
       notificationSound: settings.agent.notificationSound,
+      autoTabGroup: settings.agent.autoTabGroup,
       skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,
     },
     capabilities: {

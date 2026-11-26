@@ -78,6 +78,9 @@ export const en = {
   "settings.general.notificationSoundBackground": "Only when away",
   "settings.general.notificationSoundAlways": "Always (including active tab)",
   "settings.general.notificationSoundTest": "Test",
+  "settings.general.autoTabGroup": "Auto-group Agent tabs",
+  "settings.general.autoTabGroupDesc":
+    "Group Agent-controlled tabs into a purple {product} tab group while running; single-tab runs ungroup on finish, multi-tab groups stay for easy cleanup",
   "settings.general.enableProduct": "Enable {product}",
   "settings.general.enableProductOn": "Disable to stop page injection and shortcuts",
   "settings.general.enableProductOff": "Paused: page injection and shortcuts are off",

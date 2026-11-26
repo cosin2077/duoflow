@@ -72,6 +72,9 @@ export const zhCN = {
   "settings.general.notificationSoundBackground": "仅切走时提醒",
   "settings.general.notificationSoundAlways": "始终播放（含当前标签页）",
   "settings.general.notificationSoundTest": "试听",
+  "settings.general.autoTabGroup": "自动归入标签页组",
+  "settings.general.autoTabGroupDesc":
+    "Agent 运行时将控制的标签页自动归入紫色 {product} 分组；单页任务结束后自动解散，多页任务保留分组便于统一清理",
   "settings.general.enableProduct": "启用 {product}",
   "settings.general.enableProductOn": "关闭后不注入页面、不响应快捷键",
   "settings.general.enableProductOff": "已暂停：不注入页面、不响应快捷键",
