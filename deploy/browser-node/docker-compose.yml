@@ -1,4 +1,12 @@
 services:
+  duoflow-proxy:
+    image: metacubex/mihomo:latest
+    container_name: duoflow-proxy
+    profiles: ["proxy"]
+    restart: unless-stopped
+    volumes:
+      - ./data/proxy/config.yaml:/root/.config/mihomo/config.yaml:ro
+
   duoflow-server:
     build:
       context: ../..
@@ -41,7 +49,7 @@ services:
       TZ: "${TZ:-Asia/Shanghai}"
       DUOFLOW_START_URL: "${DUOFLOW_START_URL:-https://x.com}"
       DUOFLOW_BOOTSTRAP_REVISION: "${DUOFLOW_BOOTSTRAP_REVISION:-v1}"
-      DUOFLOW_SERVER_URL: "${DUOFLOW_INTERNAL_SERVER_URL:-http://duoflow-server:8787/duoflow/api}"
+      DUOFLOW_SERVER_URL: "${DUOFLOW_INTERNAL_SERVER_URL:-http://duoflow-server:8787/duoflow}"
       DUOFLOW_TOKEN: "${DUOFLOW_TOKEN:-}"
       DUOFLOW_CLIENT_NAME: "${DUOFLOW_CLIENT_NAME:-DuoFlow Browser Node}"
       DUOFLOW_LLM_KIND: "${DUOFLOW_LLM_KIND:-openai-compatible}"
@@ -49,6 +57,8 @@ services:
       DUOFLOW_LLM_API_KEY: "${DUOFLOW_LLM_API_KEY:-}"
       DUOFLOW_LLM_MODEL: "${DUOFLOW_LLM_MODEL:-}"
       DUOFLOW_LLM_NAME: "${DUOFLOW_LLM_NAME:-Managed Default}"
+      CHROME_PROXY_SERVER: "${CHROME_PROXY_SERVER:-}"
+      CHROME_PROXY_BYPASS_LIST: "${CHROME_PROXY_BYPASS_LIST:-localhost;127.0.0.1;duoflow-server}"
     ports:
       - "${NOVNC_BIND:-127.0.0.1}:${NOVNC_PORT:-6080}:6080"
     volumes:
