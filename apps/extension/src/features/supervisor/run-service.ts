@@ -57,6 +57,7 @@ export class RunService {
   private readonly subscribers = new Map<RunId, Set<Subscriber>>();
   private readonly snapshotSubscribers = new Set<SnapshotSubscriber>();
   private readonly publicationQueues = new WeakMap<Transaction, PublicationQueue>();
+  private readonly lastPublishedRuns = new Map<RunId, AgentRun>();
 
   constructor(
     private readonly database: DuoFlowDatabase,
@@ -106,6 +107,33 @@ export class RunService {
         },
       );
       this.subscribers.delete(id);
+      this.lastPublishedRuns.delete(id);
+    });
+  }
+
+  /**
+   * Broadcasts an ephemeral streaming transcript update to live snapshot subscribers without
+   * persisting a runEvents row, rewriting runs, or running full AgentRunSchema validation.
+   */
+  async notifyTranscriptUpdated(id: RunId, payload: Record<string, unknown> = {}): Promise<void> {
+    if (this.snapshotSubscribers.size === 0) return;
+    const base = this.lastPublishedRuns.get(id) ?? (await this.repository.get(id));
+    if (!base) return;
+    const now = Date.now();
+    const run: AgentRun = {
+      ...base,
+      updatedAt: Math.max(base.updatedAt, now),
+    };
+    const event = createRunEvent(run, "transcript_updated", payload, now);
+    const listeners = [...this.snapshotSubscribers];
+    Dexie.ignoreTransaction(() => {
+      for (const listener of listeners) {
+        try {
+          listener(structuredClone(run), structuredClone(event));
+        } catch (error) {
+          this.reportPublicationError(error, "run-snapshot-publish", event);
+        }
+      }
     });
   }
 
@@ -289,8 +317,10 @@ export class RunService {
       );
       return;
     }
+    const clonedRun = structuredClone(run);
+    this.lastPublishedRuns.set(run.id, clonedRun);
     const publication: Publication = {
-      run: structuredClone(run),
+      run: clonedRun,
       event: structuredClone(event),
       subscribers: [...(this.subscribers.get(run.id) ?? [])],
       snapshots: [...this.snapshotSubscribers],

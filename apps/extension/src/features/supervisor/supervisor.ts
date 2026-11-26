@@ -57,6 +57,10 @@ export class AgentSupervisor {
     return this.runs.transition(id, type, payload);
   }
 
+  notifyTranscriptUpdated(id: RunId, payload: Record<string, unknown> = {}): Promise<void> {
+    return this.runs.notifyTranscriptUpdated(id, payload);
+  }
+
   setActivity(id: RunId, phase: ConversationActivityPhase, detail = ""): Promise<AgentRun> {
     return this.runs.transition(id, "activity_changed", { phase, detail });
   }
