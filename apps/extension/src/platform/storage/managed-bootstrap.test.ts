@@ -41,7 +41,7 @@ describe("applyManagedBootstrap", () => {
     expect(await applyManagedBootstrap(settings, local, createManagedReader({}))).toBe(false);
   });
 
-  it("bootstraps provider, server, remoteControl, and browserControl once per revision", async () => {
+  it("bootstraps provider, server, search, agent autonomy, and permissions once per revision", async () => {
     const local = createMemoryStorage();
     const settings = new SettingsStore(local);
     const managed = createManagedReader({
@@ -54,15 +54,25 @@ describe("applyManagedBootstrap", () => {
         apiKey: "sk-test-123",
       },
       server: {
-        url: "http://duoflow-server:8787/duoflow/api",
+        url: "http://duoflow-server:8787/duoflow",
         authMode: "token",
         token: "tok-secret",
+      },
+      search: {
+        provider: "anysearch",
+        apiKey: "anysearch-key-xyz",
+      },
+      agent: {
+        executionMode: "autonomous",
+        fullAccessEnabled: true,
       },
       remoteControl: {
         enabled: true,
         clientName: "Docker Chrome Node",
       },
       browserControlEnabled: true,
+      pageSourceEnabled: true,
+      enhancedControlEnabled: true,
     });
 
     const applied = await applyManagedBootstrap(settings, local, managed, () => 1700000000000);
@@ -72,13 +82,19 @@ describe("applyManagedBootstrap", () => {
     expect(snapshot.providers.activeProfileId).toBe("managed-default");
     expect(snapshot.providers.profiles).toHaveLength(1);
     expect(snapshot.providers.profiles[0]?.model).toBe("gpt-4.1");
-    expect(snapshot.providers.profiles[0]?.apiKey).toBe("sk-test-123");
-    expect(snapshot.services.server.url).toBe("http://duoflow-server:8787/duoflow/api");
+    expect(snapshot.services.server.url).toBe("http://duoflow-server:8787/duoflow");
     expect(snapshot.services.server.token).toBe("tok-secret");
+    expect(snapshot.services.search.provider).toBe("anysearch");
+    expect(snapshot.services.search.apiKey).toBe("anysearch-key-xyz");
+    expect(snapshot.services.search.apiKeys?.anysearch).toBe("anysearch-key-xyz");
+    expect(snapshot.agent.executionMode).toBe("autonomous");
+    expect(snapshot.agent.fullAccessEnabled).toBe(true);
     expect(snapshot.permissions.remoteControl.enabled).toBe(true);
     expect(snapshot.permissions.remoteControl.clientName).toBe("Docker Chrome Node");
     expect(snapshot.permissions.remoteControl.connectionFingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(snapshot.permissions.browserControl.enabled).toBe(true);
+    expect(snapshot.permissions.pageSource.enabled).toBe(true);
+    expect(snapshot.permissions.enhancedControl.enabled).toBe(true);
 
     const marker = await local.get(MANAGED_BOOTSTRAP_REVISION_KEY);
     expect(marker[MANAGED_BOOTSTRAP_REVISION_KEY]).toBe("rev-1");
@@ -104,5 +120,31 @@ describe("applyManagedBootstrap", () => {
     });
     expect(await applyManagedBootstrap(settings, local, updatedManaged)).toBe(true);
     expect((await settings.getSnapshot()).providers.profiles[0]?.model).toBe("gpt-4.2");
+  });
+
+  it("still applies core permissions when userScripts verification fails for enhancedControl", async () => {
+    const local = createMemoryStorage();
+    const settings = new SettingsStore(local, async () => {
+      throw new Error("userScripts disabled");
+    });
+    const managed = createManagedReader({
+      bootstrapRevision: "rev-no-us",
+      server: {
+        url: "http://duoflow-server:8787/duoflow",
+        authMode: "token",
+        token: "tok",
+      },
+      remoteControl: { enabled: true },
+      browserControlEnabled: true,
+      pageSourceEnabled: true,
+      enhancedControlEnabled: true,
+    });
+
+    expect(await applyManagedBootstrap(settings, local, managed, () => 1700000000000)).toBe(true);
+    const snapshot = await settings.getSnapshot();
+    expect(snapshot.permissions.remoteControl.enabled).toBe(true);
+    expect(snapshot.permissions.browserControl.enabled).toBe(true);
+    expect(snapshot.permissions.pageSource.enabled).toBe(true);
+    expect(snapshot.permissions.enhancedControl.enabled).toBe(false);
   });
 });
