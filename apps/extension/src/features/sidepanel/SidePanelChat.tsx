@@ -1504,8 +1504,27 @@ export function SidePanelChat({
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
-      const destination = browsedTab;
-      if (!sameTab(destination, browsedTabRef.current)) {
+      const browsedOccupiedByOtherRun =
+        browsedTab?.id !== undefined &&
+        sessionRef.current?.run.target?.tabId !== undefined &&
+        browsedTab.id !== sessionRef.current.run.target.tabId &&
+        history.some(
+          (entry) =>
+            entry.conversation.id !== sessionRef.current?.conversation.id &&
+            entry.run.target?.tabId === browsedTab.id &&
+            ["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
+              entry.run.status,
+            ),
+        );
+      const destination =
+        browsedOccupiedByOtherRun &&
+        targetRef.current?.id === sessionRef.current?.run.target?.tabId
+          ? targetRef.current
+          : browsedTab;
+      if (
+        !browsedOccupiedByOtherRun &&
+        !sameTab(destination, browsedTabRef.current)
+      ) {
         setPageNotice("当前页面已切换，请重新发送。输入已保留。");
         return false;
       }
@@ -1526,6 +1545,7 @@ export function SidePanelChat({
       attachCurrentPage,
       browsedTab,
       contextReferences,
+      history,
       historySource,
       providerConfigured,
       setPageNotice,
