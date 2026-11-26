@@ -95,6 +95,7 @@ describe("applyManagedBootstrap", () => {
     expect(snapshot.permissions.browserControl.enabled).toBe(true);
     expect(snapshot.permissions.pageSource.enabled).toBe(true);
     expect(snapshot.permissions.enhancedControl.enabled).toBe(true);
+    expect(snapshot.capabilities.agentOperationPointerEnabled).toBe(false);
 
     const marker = await local.get(MANAGED_BOOTSTRAP_REVISION_KEY);
     expect(marker[MANAGED_BOOTSTRAP_REVISION_KEY]).toBe("rev-1");

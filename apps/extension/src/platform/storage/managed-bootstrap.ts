@@ -61,6 +61,7 @@ export const ManagedBootstrapPolicySchema = z.object({
   browserControlEnabled: z.boolean().optional(),
   pageSourceEnabled: z.boolean().optional(),
   enhancedControlEnabled: z.boolean().optional(),
+  agentOperationPointerEnabled: z.boolean().optional(),
 });
 
 export type ManagedBootstrapPolicy = z.infer<typeof ManagedBootstrapPolicySchema>;
@@ -124,7 +125,8 @@ export async function applyManagedBootstrap(
     !policy.remoteControl &&
     policy.browserControlEnabled === undefined &&
     policy.pageSourceEnabled === undefined &&
-    policy.enhancedControlEnabled === undefined
+    policy.enhancedControlEnabled === undefined &&
+    policy.agentOperationPointerEnabled === undefined
   ) {
     return false;
   }
@@ -199,6 +201,16 @@ export async function applyManagedBootstrap(
     if (agentFields.length > 0) {
       await settings.saveDomain("agent", nextAgent, undefined, agentFields);
     }
+  }
+
+  const desiredPointerEnabled =
+    policy.agentOperationPointerEnabled ?? (policy.remoteControl?.enabled ? false : undefined);
+  if (desiredPointerEnabled !== undefined) {
+    const current = await settings.getSnapshot();
+    await settings.saveDomain("capabilities", {
+      ...current.capabilities,
+      agentOperationPointerEnabled: desiredPointerEnabled,
+    });
   }
 
   if (

@@ -80,6 +80,10 @@
     "enhancedControlEnabled": {
       "type": "boolean",
       "description": "Auto-enable enhancedControl (run_js / userScripts) permission when available."
+    },
+    "agentOperationPointerEnabled": {
+      "type": "boolean",
+      "description": "Enable or disable the on-page Agent operation pointer overlay (defaults to false when remoteControl is enabled)."
     }
   }
 }
