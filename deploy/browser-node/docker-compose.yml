@@ -4,6 +4,8 @@ services:
     container_name: duoflow-proxy
     profiles: ["proxy"]
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PROXY_API_PORT:-9090}:9090"
     volumes:
       - ./data/proxy/config.yaml:/root/.config/mihomo/config.yaml:ro
 
