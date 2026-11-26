@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "bootstrapRevision": {
+      "type": "string",
+      "description": "Opaque revision marker. Changing this value re-applies the managed bootstrap configuration."
+    },
+    "provider": {
+      "type": "object",
+      "description": "Default LLM provider profile injected into DuoFlow.",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "type": "string",
+          "enum": ["openai-compatible", "anthropic", "gemini"]
+        },
+        "baseUrl": { "type": "string" },
+        "model": { "type": "string" },
+        "apiKey": { "type": "string" },
+        "translationModel": { "type": "string" },
+        "visionModel": { "type": "string" },
+        "contextWindow": { "type": "integer" },
+        "maxOutputTokens": { "type": "integer" }
+      }
+    },
+    "server": {
+      "type": "object",
+      "description": "DuoFlow Server connection settings.",
+      "properties": {
+        "url": { "type": "string" },
+        "authMode": {
+          "type": "string",
+          "enum": ["token", "basic"]
+        },
+        "token": { "type": "string" },
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "remoteControl": {
+      "type": "object",
+      "description": "Remote Control permission and browser node identity.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "clientName": { "type": "string" }
+      }
+    },
+    "browserControlEnabled": {
+      "type": "boolean",
+      "description": "Auto-enable browserControl permission on managed browser nodes."
+    }
+  }
+}

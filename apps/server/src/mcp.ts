@@ -1,0 +1,509 @@
+#!/usr/bin/env node
+import { createInterface } from "node:readline";
+
+export interface DuoFlowMcpConfig {
+  baseUrl: string;
+  token: string;
+  takeoverUrl?: string;
+}
+
+interface JsonRpcRequest {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const MCP_PROTOCOL_VERSION = "2024-11-05";
+
+export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
+  {
+    name: "duoflow_list_clients",
+    description:
+      "List online DuoFlow Chrome browser nodes, their open tabs (tabId, url, title, activeConvId), and the human takeover URL if configured.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_run_task",
+    description:
+      "Dispatch an agent.run task to an existing tab in a live DuoFlow Chrome browser and wait via SSE until completion.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: {
+          type: "string",
+          description: "Target browser clientId from duoflow_list_clients.",
+        },
+        tabId: { type: "string", description: "Target tabId (optional if host is provided)." },
+        host: { type: "string", description: "Optional lowercase hostname match, e.g. x.com." },
+        text: { type: "string", description: "Instruction for the DuoFlow browser agent." },
+        conversationMode: {
+          type: "string",
+          enum: ["new", "last", "id"],
+          description: "Conversation binding mode. Defaults to 'new'.",
+        },
+        conversationId: {
+          type: "string",
+          description: "Required when conversationMode is 'id'.",
+        },
+        expiresInMs: {
+          type: "integer",
+          description: "Task timeout in milliseconds (default 300000).",
+        },
+      },
+      required: ["clientId", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_open_and_run",
+    description:
+      "Open a fresh URL in a new tab on a DuoFlow Chrome browser node and run an agent instruction on it, waiting via SSE until completion.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string", description: "Target browser clientId." },
+        url: { type: "string", description: "HTTP(S) URL to open." },
+        text: { type: "string", description: "Instruction to execute after the page loads." },
+        expiresInMs: {
+          type: "integer",
+          description: "Task timeout in milliseconds (default 300000).",
+        },
+      },
+      required: ["clientId", "url", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_steer_task",
+    description:
+      "Inject mid-flight steering guidance into an already running conversation on a tab (agent.steer).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        text: { type: "string", description: "Steering message for the running agent." },
+      },
+      required: ["clientId", "tabId", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_list_conversations",
+    description: "List recent DuoFlow conversations stored on a browser client.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        limit: { type: "integer", description: "Max conversations to return (1-200, default 50)." },
+      },
+      required: ["clientId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_read_conversation",
+    description:
+      "Read metadata and recent messages of a specific conversation on a browser client.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        convId: { type: "string" },
+        limit: { type: "integer", description: "Max messages to return (1-500, default 100)." },
+      },
+      required: ["clientId", "convId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_get_takeover_info",
+    description:
+      "Return the web-based Human Takeover URL (noVNC) for the managed Chrome browser node so a human can handle login, 2FA, CAPTCHA, or final review.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Optional short reason explaining why human intervention is needed.",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+function trimTrailingSlash(url: string): string {
+  return url.replace(/\/+$/u, "");
+}
+
+async function apiJson(
+  config: DuoFlowMcpConfig,
+  path: string,
+  init: RequestInit = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  const url = `${trimTrailingSlash(config.baseUrl)}${path}`;
+  const headers = new Headers(init.headers);
+  if (config.token) headers.set("Authorization", `Bearer ${config.token}`);
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetchImpl(url, { ...init, headers });
+  const text = await response.text();
+  let parsed: unknown = text;
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    // keep raw text
+  }
+  if (!response.ok) {
+    throw new Error(
+      `DuoFlow Server ${response.status} on ${path}: ${
+        typeof parsed === "string" ? parsed : JSON.stringify(parsed)
+      }`,
+    );
+  }
+  return parsed;
+}
+
+async function waitForTaskCompletion(
+  config: DuoFlowMcpConfig,
+  taskId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Record<string, unknown>> {
+  const url = `${trimTrailingSlash(config.baseUrl)}/remote-control/tasks/${encodeURIComponent(taskId)}/stream`;
+  const headers: Record<string, string> = { Accept: "text/event-stream" };
+  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+
+  const response = await fetchImpl(url, { headers });
+  if (!response.ok || !response.body) {
+    const fallback = (await apiJson(
+      config,
+      `/remote-control/tasks/${encodeURIComponent(taskId)}`,
+      {},
+      fetchImpl,
+    )) as Record<string, unknown>;
+    return fallback;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let latestTask: Record<string, unknown> | undefined;
+  let eventName = "";
+
+  const processBlock = (block: string) => {
+    eventName = "";
+    const dataLines: string[] = [];
+    for (const rawLine of block.split(/\r?\n/u)) {
+      if (rawLine.startsWith("event:")) {
+        eventName = rawLine.slice(6).trim();
+      } else if (rawLine.startsWith("data:")) {
+        dataLines.push(rawLine.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return false;
+    try {
+      const payload = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+      if (eventName === "task" || (!eventName && "status" in payload)) {
+        const taskObj =
+          payload.task && typeof payload.task === "object"
+            ? (payload.task as Record<string, unknown>)
+            : payload;
+        latestTask = taskObj;
+        const status = String(taskObj.status ?? "");
+        if (
+          status === "completed" ||
+          status === "failed" ||
+          status === "cancelled" ||
+          (taskObj.finishedAt !== undefined && taskObj.finishedAt !== null)
+        ) {
+          return true;
+        }
+      }
+    } catch {
+      // ignore non-JSON heartbeat frames
+    }
+    return false;
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let separatorIdx = buffer.indexOf("\n\n");
+    while (separatorIdx !== -1) {
+      const block = buffer.slice(0, separatorIdx);
+      buffer = buffer.slice(separatorIdx + 2);
+      if (processBlock(block)) {
+        await reader.cancel().catch(() => undefined);
+        return latestTask ?? { taskId, status: "completed" };
+      }
+      separatorIdx = buffer.indexOf("\n\n");
+    }
+  }
+
+  if (latestTask) return latestTask;
+  return (await apiJson(
+    config,
+    `/remote-control/tasks/${encodeURIComponent(taskId)}`,
+    {},
+    fetchImpl,
+  )) as Record<string, unknown>;
+}
+
+export async function executeMcpTool(
+  name: string,
+  args: Record<string, unknown>,
+  config: DuoFlowMcpConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  switch (name) {
+    case "duoflow_list_clients": {
+      const data = (await apiJson(config, "/remote-control/clients", {}, fetchImpl)) as Record<
+        string,
+        unknown
+      >;
+      return {
+        ...data,
+        ...(config.takeoverUrl ? { takeoverUrl: config.takeoverUrl } : {}),
+      };
+    }
+
+    case "duoflow_run_task": {
+      const clientId = String(args.clientId ?? "");
+      const text = String(args.text ?? "");
+      const mode = String(args.conversationMode ?? "new");
+      const target: Record<string, unknown> = {
+        clientId,
+        conversation:
+          mode === "id" ? { mode: "id", id: String(args.conversationId ?? "") } : { mode },
+      };
+      if (args.tabId) target.tabId = String(args.tabId);
+      if (args.host) target.host = String(args.host).toLowerCase();
+
+      const created = (await apiJson(
+        config,
+        "/remote-control/tasks",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action: "agent.run",
+            target,
+            input: { text },
+            expiresInMs: typeof args.expiresInMs === "number" ? args.expiresInMs : 300_000,
+          }),
+        },
+        fetchImpl,
+      )) as { task?: { taskId?: string } };
+
+      const taskId = created.task?.taskId;
+      if (!taskId) return created;
+      return waitForTaskCompletion(config, taskId, fetchImpl);
+    }
+
+    case "duoflow_open_and_run": {
+      const clientId = String(args.clientId ?? "");
+      const url = String(args.url ?? "");
+      const text = String(args.text ?? "");
+      const created = (await apiJson(
+        config,
+        "/remote-control/tasks",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action: "tab.open_run",
+            target: { clientId },
+            input: { url, text },
+            expiresInMs: typeof args.expiresInMs === "number" ? args.expiresInMs : 300_000,
+          }),
+        },
+        fetchImpl,
+      )) as { task?: { taskId?: string } };
+
+      const taskId = created.task?.taskId;
+      if (!taskId) return created;
+      return waitForTaskCompletion(config, taskId, fetchImpl);
+    }
+
+    case "duoflow_steer_task": {
+      return apiJson(
+        config,
+        "/remote-control/tasks",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action: "agent.steer",
+            target: {
+              clientId: String(args.clientId ?? ""),
+              tabId: String(args.tabId ?? ""),
+            },
+            input: { text: String(args.text ?? "") },
+          }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_list_conversations": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const limit = typeof args.limit === "number" ? args.limit : 50;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/conversations?limit=${limit}`,
+        {},
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_read_conversation": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const convId = encodeURIComponent(String(args.convId ?? ""));
+      const limit = typeof args.limit === "number" ? args.limit : 100;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/conversations/${convId}?limit=${limit}`,
+        {},
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_get_takeover_info": {
+      return {
+        takeoverUrl: config.takeoverUrl ?? null,
+        configured: Boolean(config.takeoverUrl),
+        reason: args.reason ? String(args.reason) : undefined,
+        instructions: config.takeoverUrl
+          ? "Open takeoverUrl in your browser to interact directly with the managed Chrome session, then tell the agent when you are ready to hand control back."
+          : "DUOFLOW_TAKEOVER_URL is not configured on this MCP server.",
+      };
+    }
+
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+export async function handleJsonRpcMessage(
+  request: JsonRpcRequest,
+  config: DuoFlowMcpConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Record<string, unknown> | null> {
+  if (request.method === "notifications/initialized") {
+    return null;
+  }
+
+  const id = request.id ?? null;
+
+  if (request.method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: { name: "duoflow-mcp", version: "0.1.0" },
+      },
+    };
+  }
+
+  if (request.method === "ping") {
+    return { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (request.method === "tools/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { tools: DUOFLOW_MCP_TOOLS },
+    };
+  }
+
+  if (request.method === "tools/call") {
+    const params = request.params ?? {};
+    const toolName = String(params.name ?? "");
+    const toolArgs =
+      params.arguments && typeof params.arguments === "object"
+        ? (params.arguments as Record<string, unknown>)
+        : {};
+    try {
+      const output = await executeMcpTool(toolName, toolArgs, config, fetchImpl);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+        },
+      };
+    } catch (error) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: error instanceof Error ? error.message : String(error),
+            },
+          ],
+        },
+      };
+    }
+  }
+
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: { code: -32601, message: `Method not found: ${request.method}` },
+  };
+}
+
+function startStdioServer(): void {
+  const config: DuoFlowMcpConfig = {
+    baseUrl: process.env.DUOFLOW_BASE_URL ?? "http://127.0.0.1:8787/duoflow/api",
+    token: process.env.DUOFLOW_TOKEN ?? "",
+    ...(process.env.DUOFLOW_TAKEOVER_URL ? { takeoverUrl: process.env.DUOFLOW_TAKEOVER_URL } : {}),
+  };
+
+  const rl = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
+  rl.on("line", (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let request: JsonRpcRequest;
+    try {
+      request = JSON.parse(trimmed) as JsonRpcRequest;
+    } catch {
+      process.stdout.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`,
+      );
+      return;
+    }
+    void handleJsonRpcMessage(request, config).then((response) => {
+      if (response) {
+        process.stdout.write(`${JSON.stringify(response)}\n`);
+      }
+    });
+  });
+}
+
+const isMainModule =
+  typeof process !== "undefined" &&
+  process.argv[1] &&
+  (process.argv[1].endsWith("/mcp.js") || process.argv[1].endsWith("/mcp.ts"));
+
+if (isMainModule) {
+  startStdioServer();
+}

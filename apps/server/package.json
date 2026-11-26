@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/server",
-  "version": "0.25.2",
+  "version": "0.25.3",
   "private": true,
   "type": "module",
   "description": "DuoFlow Server runtime",
@@ -9,7 +9,8 @@
   },
   "packageManager": "pnpm@9.15.9",
   "bin": {
-    "duoflow-server": "./dist/main.js"
+    "duoflow-server": "./dist/main.js",
+    "duoflow-mcp": "./dist/mcp.js"
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",
