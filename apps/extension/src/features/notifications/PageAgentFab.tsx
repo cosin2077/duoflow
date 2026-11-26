@@ -7,7 +7,14 @@ import type { PageAgentLauncherState } from "./page-agent-launcher";
 import styles from "./page-agent-launcher.css?inline";
 
 function viewport() {
-  return { width: window.innerWidth, height: window.innerHeight };
+  const clientW = document.documentElement?.clientWidth || 0;
+  const clientH = document.documentElement?.clientHeight || 0;
+  const innerW = window.innerWidth || 0;
+  const innerH = window.innerHeight || 0;
+  return {
+    width: clientW > 0 && innerW > 0 ? Math.min(clientW, innerW) : clientW || innerW,
+    height: clientH > 0 && innerH > 0 ? Math.min(clientH, innerH) : clientH || innerH,
+  };
 }
 
 function clampLauncherToSafeHeading(

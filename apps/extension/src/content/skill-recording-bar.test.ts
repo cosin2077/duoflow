@@ -78,4 +78,51 @@ describe("createSkillRecordingBar", () => {
       bar.dispose();
     }
   });
+
+  it("isolates host sizing and clamps dragged positions inside the visible viewport across resizes", () => {
+    const bar = createSkillRecordingBar({
+      document,
+      onPause: vi.fn(),
+      onResume: vi.fn(),
+      onFinish: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    try {
+      vi.stubGlobal("innerWidth", 1200);
+      vi.stubGlobal("innerHeight", 800);
+      bar.update(makeState());
+
+      const styleText = bar.root.shadowRoot?.querySelector("style")?.textContent ?? "";
+      expect(styleText).toContain("all:initial!important");
+      expect(styleText).toContain("box-sizing:border-box!important");
+      expect(styleText).toContain("max-width:calc(100vw - 16px)!important");
+
+      const innerBar = bar.root.shadowRoot?.querySelector<HTMLElement>(".bar");
+      if (!innerBar) throw new Error("missing bar element");
+      vi.spyOn(bar.root, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 740, 380, 40));
+      vi.spyOn(innerBar, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 740, 380, 40));
+
+      // Drag far past the bottom-right corner.
+      innerBar.dispatchEvent(new MouseEvent("pointerdown", { clientX: 450, clientY: 750, bubbles: true }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 2000, clientY: 1800 }));
+      window.dispatchEvent(new MouseEvent("pointerup"));
+
+      expect(Number.parseFloat(bar.root.style.left)).toBe(1200 - 380 - 8);
+      expect(Number.parseFloat(bar.root.style.top)).toBe(800 - 40 - 8);
+
+      // Shrink viewport (e.g. Chrome SidePanel opens) -> bar must re-clamp inside visible area.
+      vi.stubGlobal("innerWidth", 600);
+      vi.stubGlobal("innerHeight", 500);
+      window.dispatchEvent(new Event("resize"));
+
+      expect(Number.parseFloat(bar.root.style.left)).toBe(600 - 380 - 8);
+      expect(Number.parseFloat(bar.root.style.top)).toBe(500 - 40 - 8);
+    } finally {
+      vi.stubGlobal("innerWidth", originalInnerWidth);
+      vi.stubGlobal("innerHeight", originalInnerHeight);
+      bar.dispose();
+    }
+  });
 });
