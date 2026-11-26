@@ -66,9 +66,19 @@ export class RunService {
     this.repository = new RunRepository(database);
   }
 
+  private runSerialized<T>(id: RunId, operation: () => Promise<T>): Promise<T> {
+    // Inside an already-open Dexie transaction, awaiting a non-Dexie Promise (like KeyedRunLease)
+    // causes IndexedDB to auto-commit the transaction early ("Transaction committed too early").
+    // IndexedDB's own rw table lock already serializes concurrent transactions.
+    if (this.currentRootTransaction() !== undefined) {
+      return operation();
+    }
+    return this.lease.run(id, operation);
+  }
+
   create(input: unknown): Promise<AgentRun> {
     const seed = AgentRunSchema.parse(input);
-    return this.lease.run(seed.id, async () => {
+    return this.runSerialized(seed.id, async () => {
       const publicationQueue = this.capturePublicationQueue();
       if (await this.repository.get(seed.id)) throw new Error(`Run already exists: ${seed.id}`);
       const event = createRunEvent(seed, "created", {}, seed.createdAt);
@@ -92,7 +102,7 @@ export class RunService {
   }
 
   deleteDraft(id: RunId): Promise<void> {
-    return this.lease.run(id, async () => {
+    return this.runSerialized(id, async () => {
       const current = await this.repository.get(id);
       if (!current) return;
       if (current.status !== "created")
@@ -151,7 +161,7 @@ export class RunService {
     payload: Record<string, unknown>,
     mutate: (run: AgentRun) => AgentRun,
   ): Promise<AgentRun> {
-    return this.lease.run(id, async () => {
+    return this.runSerialized(id, async () => {
       const publicationQueue = this.capturePublicationQueue();
       const current = await this.repository.get(id);
       if (!current) throw new Error(`Run not found: ${id}`);
@@ -172,7 +182,7 @@ export class RunService {
     mutate: (run: AgentRun) => AgentRun = (run) => run,
     now = Date.now(),
   ): Promise<AgentRun | undefined> {
-    return this.lease.run(id, async () => {
+    return this.runSerialized(id, async () => {
       const publicationQueue = this.capturePublicationQueue();
       const committed = await this.database.transaction(
         "rw",
