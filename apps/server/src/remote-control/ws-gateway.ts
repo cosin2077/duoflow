@@ -14,7 +14,7 @@ const TICKET_TTL_MS = 30_000;
 const TICKET_MAX_PENDING = 1024;
 const DEFAULT_HEARTBEAT_MS = 18_000;
 const DEFAULT_ZOMBIE_TIMEOUT_MS = 45_000;
-const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 const NonEmptyIdSchema = z.string().trim().min(1).max(200);
 
@@ -158,7 +158,13 @@ export type RemoteWsRpcMethod =
   | "conversations.create"
   | "conversations.rename"
   | "conversations.delete"
-  | "conversations.select";
+  | "conversations.select"
+  | "tabs.open"
+  | "tabs.close"
+  | "tabs.navigate"
+  | "tabs.screenshot"
+  | "tabs.content"
+  | "tabs.eval";
 
 export interface RemoteWsGateway {
   issueTicket(user: AuthUser): { ticket: string; expiresAt: number };

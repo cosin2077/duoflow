@@ -228,6 +228,75 @@ export async function registerRemoteControlRoutes(
       return { ...data, ok: true };
     },
   );
+  // Fast Path atomic tab RPCs (bypass extension LLM for sub-second read/screenshot/lifecycle ops)
+  api.post(`${apiMount}/remote-control/clients/:clientId/tabs`, async (request, reply) => {
+    const { clientId } = request.params as { clientId: string };
+    const body = (request.body ?? {}) as { url?: string; active?: boolean };
+    const data = await context.callRemoteClientRpc(request, clientId, "tabs.open", {
+      url: body.url ?? "",
+      ...(body.active === undefined ? {} : { active: body.active }),
+    });
+    return reply.code(201).send({ ...data, ok: true });
+  });
+  api.delete(`${apiMount}/remote-control/clients/:clientId/tabs/:tabId`, async (request) => {
+    const { clientId, tabId } = request.params as { clientId: string; tabId: string };
+    const query = (request.query ?? {}) as { force?: string };
+    const data = await context.callRemoteClientRpc(request, clientId, "tabs.close", {
+      tabId,
+      ...(query.force === "true" || query.force === "1" ? { force: true } : {}),
+    });
+    return { ...data, ok: true };
+  });
+  api.post(`${apiMount}/remote-control/clients/:clientId/tabs/:tabId/navigate`, async (request) => {
+    const { clientId, tabId } = request.params as { clientId: string; tabId: string };
+    const body = (request.body ?? {}) as { url?: string };
+    const data = await context.callRemoteClientRpc(request, clientId, "tabs.navigate", {
+      tabId,
+      url: body.url ?? "",
+    });
+    return { ...data, ok: true };
+  });
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/screenshot`,
+    async (request) => {
+      const { clientId, tabId } = request.params as { clientId: string; tabId: string };
+      const body = (request.body ?? {}) as { format?: "jpeg" | "png"; quality?: number };
+      const data = await context.callRemoteClientRpc(request, clientId, "tabs.screenshot", {
+        tabId,
+        ...(body.format ? { format: body.format } : {}),
+        ...(typeof body.quality === "number" ? { quality: body.quality } : {}),
+      });
+      return { ...data, ok: true };
+    },
+  );
+  api.post(`${apiMount}/remote-control/clients/:clientId/tabs/:tabId/content`, async (request) => {
+    const { clientId, tabId } = request.params as { clientId: string; tabId: string };
+    const body = (request.body ?? {}) as {
+      selector?: string;
+      maxItems?: number;
+      maxChars?: number;
+      includeLinks?: boolean;
+      includeAria?: boolean;
+    };
+    const data = await context.callRemoteClientRpc(request, clientId, "tabs.content", {
+      tabId,
+      ...(body.selector ? { selector: body.selector } : {}),
+      ...(typeof body.maxItems === "number" ? { maxItems: body.maxItems } : {}),
+      ...(typeof body.maxChars === "number" ? { maxChars: body.maxChars } : {}),
+      ...(typeof body.includeLinks === "boolean" ? { includeLinks: body.includeLinks } : {}),
+      ...(typeof body.includeAria === "boolean" ? { includeAria: body.includeAria } : {}),
+    });
+    return { ...data, ok: true };
+  });
+  api.post(`${apiMount}/remote-control/clients/:clientId/tabs/:tabId/eval`, async (request) => {
+    const { clientId, tabId } = request.params as { clientId: string; tabId: string };
+    const body = (request.body ?? {}) as { expression?: string };
+    const data = await context.callRemoteClientRpc(request, clientId, "tabs.eval", {
+      tabId,
+      expression: body.expression ?? "",
+    });
+    return { ...data, ok: true };
+  });
   api.post(
     `${apiMount}/remote-control/pull`,
     {

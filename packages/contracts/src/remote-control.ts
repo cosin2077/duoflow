@@ -430,6 +430,12 @@ export const RemoteWsRpcMethodSchema = z.enum([
   "conversations.rename",
   "conversations.delete",
   "conversations.select",
+  "tabs.open",
+  "tabs.close",
+  "tabs.navigate",
+  "tabs.screenshot",
+  "tabs.content",
+  "tabs.eval",
 ]);
 export type RemoteWsRpcMethod = z.infer<typeof RemoteWsRpcMethodSchema>;
 
