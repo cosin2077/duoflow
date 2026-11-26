@@ -52,9 +52,9 @@ function barCopy(locale: "zh-CN" | "en") {
 
 function barStyleText(): string {
   return `
-:host{position:fixed!important;left:50%!important;bottom:20px!important;transform:translateX(-50%)!important;z-index:2147483644!important;pointer-events:auto!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+:host{all:initial!important;display:block!important;position:fixed!important;left:50%!important;bottom:20px!important;transform:translateX(-50%)!important;z-index:2147483644!important;box-sizing:border-box!important;max-width:calc(100vw - 16px)!important;pointer-events:auto!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host([hidden]){display:none!important}
-.bar{display:flex!important;align-items:center!important;gap:8px!important;max-width:min(560px,calc(100vw - 24px))!important;padding:6px 8px 6px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 10px 30px rgba(15,23,42,.32),0 1px 3px rgba(15,23,42,.2)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important;user-select:none!important;cursor:grab!important;transition:box-shadow 180ms ease,border-color 180ms ease!important}
+.bar{display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;width:max-content!important;max-width:min(560px,calc(100vw - 16px))!important;overflow:hidden!important;padding:6px 8px 6px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 10px 30px rgba(15,23,42,.32),0 1px 3px rgba(15,23,42,.2)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important;user-select:none!important;cursor:grab!important;transition:box-shadow 180ms ease,border-color 180ms ease!important}
 .bar:active{cursor:grabbing!important}
 .bar.pulse{border-color:rgba(129,140,248,.75)!important;box-shadow:0 0 0 4px rgba(99,102,241,.28),0 10px 30px rgba(15,23,42,.32)!important}
 .grip{flex:0 0 auto!important;color:rgba(148,163,184,.7)!important;font-size:11px!important;letter-spacing:-1px!important;padding-right:2px!important}
@@ -136,31 +136,70 @@ export function createSkillRecordingBar<
   cancelButton.className = "cancel";
   cancelButton.textContent = "×";
 
-  // Draggable pill support (ignores clicks on action buttons).
+  // Draggable pill support (ignores clicks on action buttons) with viewport clamping.
+  const VIEWPORT_MARGIN = 8;
   let dragging = false;
+  let hasCustomPosition = false;
   let dragStartX = 0;
   let dragStartY = 0;
   let originLeft = 0;
   let originTop = 0;
+  let customLeft = 0;
+  let customTop = 0;
 
-  const onPointerMove = (event: PointerEvent) => {
-    if (!dragging) return;
+  const visibleViewport = () => {
     const view = document.defaultView;
-    const maxLeft = Math.max(8, (view?.innerWidth ?? 1280) - root.offsetWidth - 8);
-    const maxTop = Math.max(8, (view?.innerHeight ?? 720) - root.offsetHeight - 8);
-    const nextLeft = Math.min(maxLeft, Math.max(8, originLeft + (event.clientX - dragStartX)));
-    const nextTop = Math.min(maxTop, Math.max(8, originTop + (event.clientY - dragStartY)));
+    const clientW = document.documentElement?.clientWidth || 0;
+    const clientH = document.documentElement?.clientHeight || 0;
+    const innerW = view?.innerWidth || 0;
+    const innerH = view?.innerHeight || 0;
+    const width =
+      clientW > 0 && innerW > 0 ? Math.min(clientW, innerW) : clientW || innerW || 1280;
+    const height =
+      clientH > 0 && innerH > 0 ? Math.min(clientH, innerH) : clientH || innerH || 720;
+    return { width: Math.max(1, width), height: Math.max(1, height) };
+  };
+
+  const applyClampedPosition = (desiredLeft: number, desiredTop: number) => {
+    const { width: vw, height: vh } = visibleViewport();
+    const rect = root.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    const elWidth = Math.max(rect.width, barRect.width, root.offsetWidth || 0);
+    const elHeight = Math.max(rect.height, barRect.height, root.offsetHeight || 0);
+    const maxLeft = Math.max(VIEWPORT_MARGIN, vw - elWidth - VIEWPORT_MARGIN);
+    const maxTop = Math.max(VIEWPORT_MARGIN, vh - elHeight - VIEWPORT_MARGIN);
+    const nextLeft = Math.min(maxLeft, Math.max(VIEWPORT_MARGIN, desiredLeft));
+    const nextTop = Math.min(maxTop, Math.max(VIEWPORT_MARGIN, desiredTop));
+    customLeft = nextLeft;
+    customTop = nextTop;
+    hasCustomPosition = true;
     root.style.setProperty("left", `${nextLeft}px`, "important");
     root.style.setProperty("top", `${nextTop}px`, "important");
     root.style.setProperty("bottom", "auto", "important");
     root.style.setProperty("transform", "none", "important");
   };
 
+  const clampIfPositioned = () => {
+    if (disposed || root.hidden || !hasCustomPosition) return;
+    applyClampedPosition(customLeft, customTop);
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (!dragging) return;
+    applyClampedPosition(
+      originLeft + (event.clientX - dragStartX),
+      originTop + (event.clientY - dragStartY),
+    );
+  };
+
   const onPointerUp = () => {
     if (!dragging) return;
     dragging = false;
-    document.defaultView?.removeEventListener("pointermove", onPointerMove);
-    document.defaultView?.removeEventListener("pointerup", onPointerUp);
+    const view = document.defaultView;
+    view?.removeEventListener("pointermove", onPointerMove);
+    view?.removeEventListener("pointerup", onPointerUp);
+    view?.removeEventListener("pointercancel", onPointerUp);
+    view?.removeEventListener("blur", onPointerUp);
   };
 
   bar.addEventListener("pointerdown", (event: PointerEvent) => {
@@ -172,9 +211,16 @@ export function createSkillRecordingBar<
     dragStartY = event.clientY;
     originLeft = rect.left;
     originTop = rect.top;
-    document.defaultView?.addEventListener("pointermove", onPointerMove);
-    document.defaultView?.addEventListener("pointerup", onPointerUp);
+    const view = document.defaultView;
+    view?.addEventListener("pointermove", onPointerMove);
+    view?.addEventListener("pointerup", onPointerUp);
+    view?.addEventListener("pointercancel", onPointerUp);
+    view?.addEventListener("blur", onPointerUp);
   });
+
+  const viewForResize = document.defaultView;
+  viewForResize?.addEventListener("resize", clampIfPositioned);
+  viewForResize?.visualViewport?.addEventListener("resize", clampIfPositioned);
 
   toggleButton.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -235,6 +281,7 @@ export function createSkillRecordingBar<
       "aria-label",
       current.status === "paused" ? copy.resumeAria : copy.pauseAria,
     );
+    clampIfPositioned();
   };
 
   render();
@@ -254,6 +301,8 @@ export function createSkillRecordingBar<
       disposed = true;
       if (pulseTimer) clearTimeout(pulseTimer);
       onPointerUp();
+      viewForResize?.removeEventListener("resize", clampIfPositioned);
+      viewForResize?.visualViewport?.removeEventListener("resize", clampIfPositioned);
       current = null;
       root.remove();
     },

@@ -736,6 +736,7 @@ export function createAgentOperationPointer(
     );
   };
   window.addEventListener("resize", layoutStatus);
+  window.visualViewport?.addEventListener("resize", layoutStatus);
   // The panel can open or close while the pointer sits idle, which changes what the pointer must
   // avoid. The panel mounts *inside* a UI host's shadow root, so a document-level observer never
   // sees it; observe each host's shadow root instead.
@@ -1373,6 +1374,7 @@ export function createAgentOperationPointer(
       if (disposed) return;
       disposed = true;
       window.removeEventListener("resize", layoutStatus);
+      window.visualViewport?.removeEventListener("resize", layoutStatus);
       for (const observer of panelObservers) observer.disconnect();
       for (const remove of panelListeners) remove();
       panelObservers.length = 0;
