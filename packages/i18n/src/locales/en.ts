@@ -70,7 +70,14 @@ export const en = {
   "settings.general.title": "General preferences",
   "settings.general.desktopNotifications": "Desktop notifications",
   "settings.general.desktopNotificationsDesc":
-    "Send browser notifications when tasks complete, fail, need review, or resume",
+    "Send browser notifications when tasks complete, fail, wait for approval, need review, or resume",
+  "settings.general.notificationSound": "Notification sound",
+  "settings.general.notificationSoundDesc":
+    "Play a built-in chime when tasks complete, fail, or need approval",
+  "settings.general.notificationSoundOff": "Off",
+  "settings.general.notificationSoundBackground": "Only when away",
+  "settings.general.notificationSoundAlways": "Always (including active tab)",
+  "settings.general.notificationSoundTest": "Test",
   "settings.general.enableProduct": "Enable {product}",
   "settings.general.enableProductOn": "Disable to stop page injection and shortcuts",
   "settings.general.enableProductOff": "Paused: page injection and shortcuts are off",
@@ -547,6 +554,7 @@ export const en = {
   "notifications.completed": "{product} task completed",
   "notifications.failed": "{product} task failed",
   "notifications.uncertain": "{product} task needs review",
+  "notifications.approval": "{product} needs your approval",
   "notifications.recovered": "{product} task resumed",
   "notifications.browserTask": "Browser task",
 

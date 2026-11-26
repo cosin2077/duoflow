@@ -137,6 +137,7 @@ import { createChromeBrowserController } from "../src/features/browser-control/s
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
+import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
 import { CompanionClient } from "../src/features/companion/client";
@@ -1410,13 +1411,25 @@ export default defineBackground(() => {
     },
     (tabId) => documents.get(tabId, 0),
   );
+  const notificationSoundService = new OffscreenNotificationSoundService({
+    coordinator: offscreenCoordinator,
+    runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
+  });
   const runNotifications = new RunNotificationService({
     action: chrome.action,
     notifications: chrome.notifications,
     runtime: chrome.runtime,
-    settings: async () => ({
-      desktopNotifications: (await settings.getSnapshot()).agent.desktopNotifications,
-    }),
+    settings: async () => {
+      const snapshot = await settings.getSnapshot();
+      return {
+        desktopNotifications: snapshot.agent.desktopNotifications,
+        notificationSound: snapshot.agent.notificationSound,
+        uiLocale: snapshot.agent.uiLocale,
+      };
+    },
+    playSound: async (kind) => {
+      await notificationSoundService.play(kind);
+    },
     isTargetConversationVisible: async (run) => {
       const tabId = run.target?.tabId;
       if (tabId === undefined) return false;

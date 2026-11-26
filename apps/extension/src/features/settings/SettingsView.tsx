@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   AgentBehaviorSettingsSchema,
   DEFAULT_STARTER_TEMPLATES,
+  type NotificationSoundMode,
   type PermissionSettings,
   type ProviderProfile,
   type ProviderSiteOverride,
@@ -19,6 +20,7 @@ import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
+import { playNotificationChime } from "../notifications/notification-sound";
 import {
   dismissToast,
   type PageToast,
@@ -991,6 +993,38 @@ export function SettingsView({
         disabled={!settingsLoaded}
         onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
       />
+      <SettingsRow
+        title={t("settings.general.notificationSound")}
+        description={t("settings.general.notificationSoundDesc")}
+      >
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <SettingsSelect
+            id="wa-notification-sound"
+            ariaLabel={t("settings.general.notificationSound")}
+            value={settings.agent.notificationSound}
+            disabled={!settingsLoaded}
+            onChange={(value) =>
+              saveChatPreference({ notificationSound: value as NotificationSoundMode })
+            }
+            options={[
+              { value: "off", label: t("settings.general.notificationSoundOff") },
+              {
+                value: "background_only",
+                label: t("settings.general.notificationSoundBackground"),
+              },
+              { value: "always", label: t("settings.general.notificationSoundAlways") },
+            ]}
+          />
+          <button
+            type="button"
+            className="wa-btn wa-btn-secondary wa-btn-sm"
+            disabled={!settingsLoaded || settings.agent.notificationSound === "off"}
+            onClick={() => void playNotificationChime("completed")}
+          >
+            {t("settings.general.notificationSoundTest")}
+          </button>
+        </div>
+      </SettingsRow>
       <SettingsSwitchRow
         id="wa-extension-enabled"
         label={t("settings.general.enableProduct", { product: PRODUCT_NAME })}
@@ -1358,6 +1392,38 @@ export function SettingsView({
               disabled={!settingsLoaded}
               onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
             />
+            <SettingsRow
+              title={t("settings.general.notificationSound")}
+              description={t("settings.general.notificationSoundDesc")}
+            >
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <SettingsSelect
+                  id="wa-notification-sound-full"
+                  ariaLabel={t("settings.general.notificationSound")}
+                  value={settings.agent.notificationSound}
+                  disabled={!settingsLoaded}
+                  onChange={(value) =>
+                    saveChatPreference({ notificationSound: value as NotificationSoundMode })
+                  }
+                  options={[
+                    { value: "off", label: t("settings.general.notificationSoundOff") },
+                    {
+                      value: "background_only",
+                      label: t("settings.general.notificationSoundBackground"),
+                    },
+                    { value: "always", label: t("settings.general.notificationSoundAlways") },
+                  ]}
+                />
+                <button
+                  type="button"
+                  className="wa-btn wa-btn-secondary wa-btn-sm"
+                  disabled={!settingsLoaded || settings.agent.notificationSound === "off"}
+                  onClick={() => void playNotificationChime("completed")}
+                >
+                  {t("settings.general.notificationSoundTest")}
+                </button>
+              </div>
+            </SettingsRow>
             <SettingsSwitchRow
               label={t("settings.general.fab")}
               description={t("settings.general.fabDesc")}
@@ -1733,7 +1799,19 @@ export function SettingsView({
                   id: "notifications",
                   label: t("settings.general.desktopNotifications"),
                   categoryLabel: t("settings.cat.services"),
-                  keywords: ["notification", "desktop", "alert", "通知", "提醒", "桌面"],
+                  keywords: [
+                    "notification",
+                    "desktop",
+                    "alert",
+                    "sound",
+                    "audio",
+                    "chime",
+                    "通知",
+                    "提醒",
+                    "桌面",
+                    "声音",
+                    "提示音",
+                  ],
                   onSelect: () => jumpToSettingsSection("services", "extension-state"),
                 },
                 {

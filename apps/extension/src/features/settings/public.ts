@@ -24,6 +24,7 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   attachActivePageByDefault: true,
   settingsDensity: true,
   desktopNotifications: true,
+  notificationSound: true,
   skipSettingsCloseConfirmation: true,
 }).strict();
 
@@ -75,6 +76,7 @@ const PublicAgentPatchSchema = z
       .optional(),
     settingsDensity: PublicAgentSettingsSchema.shape.settingsDensity.unwrap().optional(),
     desktopNotifications: PublicAgentSettingsSchema.shape.desktopNotifications.unwrap().optional(),
+    notificationSound: PublicAgentSettingsSchema.shape.notificationSound.unwrap().optional(),
     skipSettingsCloseConfirmation: PublicAgentSettingsSchema.shape.skipSettingsCloseConfirmation
       .unwrap()
       .optional(),
@@ -167,6 +169,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       attachActivePageByDefault: settings.agent.attachActivePageByDefault,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
+      notificationSound: settings.agent.notificationSound,
       skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,
     },
     capabilities: {

@@ -1,5 +1,6 @@
 export const OFFSCREEN_CLIPBOARD_REASON = "CLIPBOARD";
 export const OFFSCREEN_BLOBS_REASON = "BLOBS";
+export const OFFSCREEN_AUDIO_REASON = "AUDIO_PLAYBACK";
 
 export const OFFSCREEN_LEASES_KEY = "duoflow.offscreen.persistentLeases.v1";
 
@@ -91,8 +92,9 @@ export class OffscreenDocumentCoordinator {
     if (await this.offscreen.hasDocument()) return;
     await this.offscreen.createDocument({
       url: "offscreen.html",
-      reasons: [OFFSCREEN_CLIPBOARD_REASON, OFFSCREEN_BLOBS_REASON],
-      justification: "Write clipboard text and download binary exports outside the page context",
+      reasons: [OFFSCREEN_CLIPBOARD_REASON, OFFSCREEN_BLOBS_REASON, OFFSCREEN_AUDIO_REASON],
+      justification:
+        "Write clipboard text, download binary exports, and play notification chimes outside the page context",
     });
   }
 

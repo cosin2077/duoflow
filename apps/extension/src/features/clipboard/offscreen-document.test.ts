@@ -48,8 +48,9 @@ describe("OffscreenDocumentCoordinator", () => {
 
     expect(restored.offscreen.createDocument).toHaveBeenCalledWith({
       url: "offscreen.html",
-      reasons: ["CLIPBOARD", "BLOBS"],
-      justification: "Write clipboard text and download binary exports outside the page context",
+      reasons: ["CLIPBOARD", "BLOBS", "AUDIO_PLAYBACK"],
+      justification:
+        "Write clipboard text, download binary exports, and play notification chimes outside the page context",
     });
     expect(restored.offscreen.closeDocument).not.toHaveBeenCalled();
   });

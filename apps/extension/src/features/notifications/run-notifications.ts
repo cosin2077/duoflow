@@ -2,6 +2,7 @@ import { conversationActivityLabels, deriveRunConversationActivity } from "@duof
 import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   type AgentRun,
+  type NotificationSoundMode,
   type RunEventType,
   type RunId,
   RunIdSchema,
@@ -11,6 +12,7 @@ import { createTranslator, resolveLocale, type TranslateFn } from "@duoflow/i18n
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { presentError } from "../chat/error-presentation";
+import type { NotificationSoundKind } from "./notification-sound";
 
 interface ActionApi {
   setBadgeText(details: { text: string }): Promise<void>;
@@ -32,6 +34,7 @@ interface NotificationsApi {
 
 interface RunNotificationSettings {
   desktopNotifications: boolean;
+  notificationSound?: NotificationSoundMode;
   uiLocale?: UiLocalePreference;
 }
 
@@ -43,6 +46,7 @@ export interface RunNotificationDependencies {
   isTargetConversationVisible(run: AgentRun): Promise<boolean>;
   shouldDisplayRun?(run: AgentRun): Promise<boolean>;
   conversationTitle?(run: AgentRun): Promise<string | undefined>;
+  playSound?(kind: NotificationSoundKind): Promise<void>;
 }
 
 export interface RunNotificationSource {
@@ -94,7 +98,11 @@ function notificationTitle(
   t: TranslateFn,
   previousStatus?: AgentRun["status"],
   eventType?: RunEventType,
+  enteredApproval = false,
 ): string | undefined {
+  if (enteredApproval) {
+    return t("notifications.approval", { product: PRODUCT_NAME });
+  }
   if (
     eventType === "runtime_recovered" ||
     (previousStatus === "paused" && activeStatuses.has(status))
@@ -111,6 +119,16 @@ function notificationTitle(
     default:
       return undefined;
   }
+}
+
+function notificationSoundKind(
+  status: AgentRun["status"],
+  enteredApproval: boolean,
+): NotificationSoundKind | undefined {
+  if (enteredApproval) return "approval";
+  if (status === "completed") return "completed";
+  if (status === "failed" || status === "uncertain") return "failed";
+  return undefined;
 }
 
 export function runIdFromNotification(notificationId: string): RunId | undefined {
@@ -162,8 +180,11 @@ export class RunNotificationService {
       return;
     }
     const statusUnchanged = previous !== undefined && previous.status === run.status;
+    const previousPhase = previous ? deriveRunConversationActivity(previous).phase : undefined;
+    const currentPhase = deriveRunConversationActivity(run).phase;
+    const enteredApproval = currentPhase === "approval" && previousPhase !== "approval";
     this.runs.set(run.id, run);
-    if (statusUnchanged && eventType !== "runtime_recovered") {
+    if (statusUnchanged && !enteredApproval && eventType !== "runtime_recovered") {
       return;
     }
     try {
@@ -173,61 +194,90 @@ export class RunNotificationService {
       else this.runs.delete(run.id);
       throw error;
     }
-    if (!previous || (statusUnchanged && eventType === undefined)) return;
+    if (!previous || (statusUnchanged && !enteredApproval && eventType === undefined)) return;
     // The run state and the badge are already committed: a desktop notification that cannot be
     // created is a missing nicety, never a reason to roll the run back or to fail the caller.
-    await this.notifySnapshot(run, previous.status, eventType);
+    await this.notifySnapshot(run, previous.status, eventType, enteredApproval);
   }
 
   private async notifySnapshot(
     run: AgentRun,
     previousStatus: AgentRun["status"],
     eventType?: RunEventType,
+    enteredApproval = false,
   ): Promise<void> {
     const settings = await this.dependencies.settings();
     const browserLang = typeof chrome !== "undefined" ? chrome.i18n?.getUILanguage?.() : undefined;
     const t = createTranslator(
       resolveLocale(settings.uiLocale ?? (browserLang ? "system" : "zh-CN"), browserLang),
     );
-    const title = notificationTitle(run.status, t, previousStatus, eventType);
-    if (!title || !settings.desktopNotifications) return;
-    // The user is looking at this conversation: the inline result is enough.
-    if (await this.dependencies.isTargetConversationVisible(run)) return;
+    const title = notificationTitle(run.status, t, previousStatus, eventType, enteredApproval);
+    const soundKind = notificationSoundKind(run.status, enteredApproval);
+    const soundMode: NotificationSoundMode = settings.notificationSound ?? "background_only";
+    const wantDesktop = Boolean(title && settings.desktopNotifications);
+    const wantSound = Boolean(soundKind && this.dependencies.playSound && soundMode !== "off");
+    if (!wantDesktop && !wantSound) return;
 
-    const notificationId = RunNotificationService.notificationId(run);
-    // One OS notification per run outcome, regardless of revision churn.
-    const outcomeKey = run.status;
-    const revisionKey = `${run.status}:${run.revision}`;
+    const visible = await this.dependencies.isTargetConversationVisible(run);
+    const shouldShowDesktop = wantDesktop && !visible;
+    const shouldPlaySound = wantSound && (soundMode === "always" || !visible);
+    if (!shouldShowDesktop && !shouldPlaySound) return;
+
+    // One OS notification / chime per run outcome (or per distinct approval pause), regardless of
+    // revision churn.
+    const outcomeKey = enteredApproval
+      ? `approval:${run.activity?.startedAt ?? run.revision}`
+      : run.status;
+    const revisionKey = `${outcomeKey}:${run.revision}`;
     const notified = this.notified.get(run.id);
-    if (notified?.has(outcomeKey) || notified?.has(revisionKey)) return;
     const keys = notified ?? new Set<string>();
-    keys.add(outcomeKey);
     this.notified.set(run.id, keys);
-    const reason =
-      run.status === "failed" && run.taskError?.message
-        ? ` · ${presentError(run.taskError.message).summary}`
-        : "";
-    const titleLookup = this.dependencies.conversationTitle ?? storedConversationTitle;
-    const conversationTitle =
-      (await titleLookup(run).catch(() => undefined))?.trim() || t("notifications.untitledChat");
-    const options = {
-      type: "basic",
-      iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
-      title,
-      message: `${conversationTitle} · ${safeTargetLabel(run, t)}${reason}`,
-      priority: run.status === "completed" ? 0 : 2,
-    } as const;
-    // A failing OS notification must not fail the caller: the badge is already refreshed and the
-    // run state is already applied. One *degraded* retry (quiet priority instead of alerting),
-    // then give up rather than repeat the identical request that just failed.
-    try {
-      await this.dependencies.notifications.create(notificationId, options);
-    } catch {
-      await this.dependencies.notifications
-        .create(notificationId, { ...options, priority: 0 })
-        .catch(() => undefined);
+
+    if (shouldShowDesktop && title) {
+      const desktopOutcomeKey = `desktop:${outcomeKey}`;
+      const desktopRevisionKey = `desktop:${revisionKey}`;
+      if (!keys.has(desktopOutcomeKey) && !keys.has(desktopRevisionKey)) {
+        keys.add(desktopOutcomeKey);
+        const notificationId = RunNotificationService.notificationId(run);
+        const approvalDetail =
+          enteredApproval && run.activity?.detail?.trim()
+            ? ` · ${run.activity.detail.trim().slice(0, 80)}`
+            : "";
+        const reason =
+          run.status === "failed" && run.taskError?.message
+            ? ` · ${presentError(run.taskError.message).summary}`
+            : approvalDetail;
+        const titleLookup = this.dependencies.conversationTitle ?? storedConversationTitle;
+        const conversationTitle =
+          (await titleLookup(run).catch(() => undefined))?.trim() || t("notifications.untitledChat");
+        const options = {
+          type: "basic",
+          iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
+          title,
+          message: `${conversationTitle} · ${safeTargetLabel(run, t)}${reason}`,
+          priority: run.status === "completed" ? 0 : 2,
+        } as const;
+        // A failing OS notification must not fail the caller: the badge is already refreshed and the
+        // run state is already applied. One *degraded* retry (quiet priority instead of alerting),
+        // then give up rather than repeat the identical request that just failed.
+        try {
+          await this.dependencies.notifications.create(notificationId, options);
+        } catch {
+          await this.dependencies.notifications
+            .create(notificationId, { ...options, priority: 0 })
+            .catch(() => undefined);
+        }
+        keys.add(desktopRevisionKey);
+      }
     }
-    keys.add(revisionKey);
+
+    if (shouldPlaySound && soundKind && this.dependencies.playSound) {
+      const soundOutcomeKey = `sound:${outcomeKey}`;
+      if (!keys.has(soundOutcomeKey)) {
+        keys.add(soundOutcomeKey);
+        await this.dependencies.playSound(soundKind).catch(() => undefined);
+      }
+    }
   }
 
   private async refreshBadge(): Promise<void> {
