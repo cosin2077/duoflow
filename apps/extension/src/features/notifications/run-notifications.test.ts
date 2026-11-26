@@ -425,4 +425,100 @@ describe("RunNotificationService", () => {
     await service.handleSnapshot(retriedRun, "completed");
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
   });
+
+  it("sends a desktop notification and approval chime when a run enters approval phase", async () => {
+    const playSound = vi.fn(async () => undefined);
+    const create = vi.fn(async (id: string, _options?: unknown) => id);
+    const service = new RunNotificationService({
+      action: {
+        setBadgeText: vi.fn(async () => undefined),
+        setBadgeBackgroundColor: vi.fn(async () => undefined),
+        setTitle: vi.fn(async () => undefined),
+      },
+      notifications: { create },
+      runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+      settings: async () => ({
+        desktopNotifications: true,
+        notificationSound: "background_only",
+        uiLocale: "zh-CN",
+      }),
+      isTargetConversationVisible: async () => false,
+      conversationTitle: async () => "长任务",
+      playSound,
+    });
+    const base = run("waiting_tool", {
+      revision: 1,
+      activity: { phase: "tool", detail: "click_element", startedAt: 1_000 },
+    });
+    await service.hydrate([base]);
+
+    await service.handleSnapshot({
+      ...base,
+      revision: 2,
+      activity: { phase: "approval", detail: "run_js", startedAt: 2_000 },
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[1]).toMatchObject({
+      title: expect.stringContaining("需要你的审批"),
+      message: expect.stringContaining("run_js"),
+      priority: 2,
+    });
+    expect(playSound).toHaveBeenCalledWith("approval");
+
+    // Duplicate snapshot in the same approval phase does not re-notify.
+    await service.handleSnapshot({
+      ...base,
+      revision: 3,
+      activity: { phase: "approval", detail: "run_js", startedAt: 2_000 },
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(playSound).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects notificationSound modes (background_only, always, off) across active and background tabs", async () => {
+    const runScenario = async (
+      mode: "off" | "background_only" | "always",
+      visible: boolean,
+    ) => {
+      const playSound = vi.fn(async () => undefined);
+      const create = vi.fn(async (id: string) => id);
+      const service = new RunNotificationService({
+        action: {
+          setBadgeText: vi.fn(async () => undefined),
+          setBadgeBackgroundColor: vi.fn(async () => undefined),
+          setTitle: vi.fn(async () => undefined),
+        },
+        notifications: { create },
+        runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+        settings: async () => ({
+          desktopNotifications: true,
+          notificationSound: mode,
+          uiLocale: "zh-CN",
+        }),
+        isTargetConversationVisible: async () => visible,
+        conversationTitle: async () => "后台任务",
+        playSound,
+      });
+      const current = run("running", { revision: 1 });
+      await service.hydrate([current]);
+      await service.handleSnapshot({ ...current, status: "completed", revision: 2 });
+      return { create, playSound };
+    };
+
+    const bgAway = await runScenario("background_only", false);
+    expect(bgAway.create).toHaveBeenCalledTimes(1);
+    expect(bgAway.playSound).toHaveBeenCalledWith("completed");
+
+    const bgVisible = await runScenario("background_only", true);
+    expect(bgVisible.create).not.toHaveBeenCalled();
+    expect(bgVisible.playSound).not.toHaveBeenCalled();
+
+    const alwaysVisible = await runScenario("always", true);
+    expect(alwaysVisible.create).not.toHaveBeenCalled();
+    expect(alwaysVisible.playSound).toHaveBeenCalledWith("completed");
+
+    const offAway = await runScenario("off", false);
+    expect(offAway.create).toHaveBeenCalledTimes(1);
+    expect(offAway.playSound).not.toHaveBeenCalled();
+  });
 });

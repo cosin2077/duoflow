@@ -70,6 +70,7 @@ const SAFE_KEYS = new Set([
   "autoSteerPrompt",
   "reasoningBankEnabled",
   "desktopNotifications",
+  "notificationSound",
   "defaultStorageProvider",
   "archiveBackupProvider",
   "archiveAutoBackup",

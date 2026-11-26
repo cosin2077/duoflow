@@ -884,6 +884,7 @@ describe("shared contracts", () => {
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",
       desktopNotifications: true,
+      notificationSound: "background_only",
       extensionEnabled: true,
     });
   });

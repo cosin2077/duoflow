@@ -3,6 +3,10 @@ import {
   createOffscreenDownloadHandler,
   handleOffscreenClipboardMessage,
 } from "../../src/features/clipboard/offscreen-handler";
+import {
+  isOffscreenNotificationSoundMessage,
+  playNotificationChime,
+} from "../../src/features/notifications/notification-sound";
 import { DuoFlowDatabase } from "../../src/platform/storage/database";
 
 const database = new DuoFlowDatabase();
@@ -14,6 +18,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   }
   if (isOffscreenClipboardMessage(message)) {
     return handleOffscreenClipboardMessage(message, navigator.clipboard);
+  }
+  if (isOffscreenNotificationSoundMessage(message)) {
+    return playNotificationChime(message.kind).then((ok) => ({ ok }));
   }
   return handleDownloadMessage(message);
 });

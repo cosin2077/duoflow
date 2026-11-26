@@ -84,6 +84,9 @@ export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 export const UiLocalePreferenceSchema = z.enum(["system", "zh-CN", "en"]);
 export type UiLocalePreference = z.infer<typeof UiLocalePreferenceSchema>;
 
+export const NotificationSoundModeSchema = z.enum(["off", "background_only", "always"]);
+export type NotificationSoundMode = z.infer<typeof NotificationSoundModeSchema>;
+
 export const AgentBehaviorSettingsSchema = z
   .object({
     uiLocale: UiLocalePreferenceSchema.default("system"),
@@ -135,6 +138,7 @@ export const AgentBehaviorSettingsSchema = z
     skipSettingsCloseConfirmation: z.boolean().default(true),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
+    notificationSound: NotificationSoundModeSchema.default("background_only"),
     // Page surfaces only. The side panel stays available so the extension can be turned back on.
     extensionEnabled: z.boolean().default(true),
     fabEnabled: z.boolean().default(true),
@@ -449,6 +453,7 @@ export const SettingsSnapshotSchema = z
       skipSettingsCloseConfirmation: true,
       reasoningBankEnabled: false,
       desktopNotifications: true,
+      notificationSound: "background_only",
       extensionEnabled: true,
       fabEnabled: true,
       attachActivePageByDefault: true,
