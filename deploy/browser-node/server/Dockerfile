@@ -18,15 +18,16 @@ RUN pnpm --filter @duoflow/server build
 
 FROM node:22-bookworm-slim AS runtime
 
-WORKDIR /app
+WORKDIR /repo/apps/server
 ENV NODE_ENV=production
 
 COPY --from=builder /repo/node_modules /repo/node_modules
-COPY --from=builder /repo/apps/server/node_modules ./node_modules
-COPY --from=builder /repo/apps/server/dist ./dist
-COPY --from=builder /repo/apps/server/package.json ./package.json
+COPY --from=builder /repo/apps/server/node_modules /repo/apps/server/node_modules
+COPY --from=builder /repo/apps/server/dist /repo/apps/server/dist
+COPY --from=builder /repo/apps/server/assets /repo/apps/server/assets
+COPY --from=builder /repo/apps/server/package.json /repo/apps/server/package.json
 
-RUN mkdir -p /data/workspace && chown -R node:node /data/workspace /app
+RUN mkdir -p /data/workspace && chown -R node:node /data/workspace /repo/apps/server
 USER node
 
 EXPOSE 8787
