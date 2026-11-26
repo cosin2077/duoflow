@@ -315,9 +315,16 @@ if (metadata.status === 200) {
     "Served extension release metadata must be valid",
   );
   for (const route of ["/install/", "/en/install/"]) {
+    const html = pageBodies.get(route);
     check(
-      pageBodies.get(route).includes(`href="/downloads/${release.filename}"`),
-      `${route} must link to the served release`,
+      html.includes(
+        `href="https://github.com/cosin2077/duoflow/releases/download/v${release.version}/${release.filename}"`,
+      ),
+      `${route} must link primary download to GitHub Releases`,
+    );
+    check(
+      html.includes(`href="/downloads/${release.filename}"`),
+      `${route} must include the local mirror download link when bundled`,
     );
   }
   const download = await request(`/downloads/${release.filename}`);
@@ -342,12 +349,15 @@ if (metadata.status === 200) {
     const html = pageBodies.get(route);
     check(
       !/href="\/downloads\/[^"]+\.zip"/.test(html),
-      `${route} must not advertise a missing ZIP`,
+      `${route} must not advertise a missing local ZIP`,
     );
     check(
-      html.includes(`href="mailto:${SITE_CONTACT}"`) &&
+      html.includes(
+        'href="https://github.com/cosin2077/duoflow/releases/latest/download/DuoFlow-latest.zip"',
+      ) &&
+        html.includes('href="https://github.com/cosin2077/duoflow/releases"') &&
         html.includes("pnpm --filter @duoflow/extension build"),
-      `${route} must offer contact and source-build alternatives`,
+      `${route} must link to GitHub Releases and source-build instructions`,
     );
   }
 }

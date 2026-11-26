@@ -12,6 +12,16 @@ export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://duoflow.baser
 );
 export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "hello@example.com";
 export const GITHUB_REPO_URL = "https://github.com/cosin2077/duoflow";
+export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
+export const GITHUB_LATEST_DOWNLOAD_URL = `${GITHUB_RELEASES_URL}/latest/download/DuoFlow-latest.zip`;
+export const DOWNLOAD_MIRROR_BASE_URL = (process.env.WA_DOWNLOAD_MIRROR_URL ?? "").replace(
+  /\/+$/u,
+  "",
+);
+
+export function githubReleaseDownloadUrl(version: string, filename: string): string {
+  return `${GITHUB_RELEASES_URL}/download/v${version}/${filename}`;
+}
 
 export function escapeHtml(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => {
