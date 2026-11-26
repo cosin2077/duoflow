@@ -119,6 +119,7 @@ policy = {
     "DefaultBrowserSettingEnabled": False,
     "PasswordManagerEnabled": False,
     "MetricsReportingEnabled": False,
+    "TranslateEnabled": False,
 }
 
 if RESOLVED_EXT_ID:
@@ -170,7 +171,20 @@ if server_url:
         "enabled": True,
         "clientName": os.environ.get("DUOFLOW_CLIENT_NAME", "DuoFlow Browser Node").strip() or "DuoFlow Browser Node",
     }
+    managed["agent"] = {
+        "executionMode": "autonomous",
+        "fullAccessEnabled": True,
+    }
     managed["browserControlEnabled"] = True
+    managed["pageSourceEnabled"] = True
+    managed["enhancedControlEnabled"] = True
+
+anysearch_key = os.environ.get("DUOFLOW_ANY_SEARCH_KEYS", "").strip()
+if anysearch_key:
+    managed["search"] = {
+        "provider": "anysearch",
+        "apiKey": anysearch_key,
+    }
 
 if managed:
     ext_map = {PINNED_EXT_ID: managed}

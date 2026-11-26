@@ -38,6 +38,29 @@
         "password": { "type": "string" }
       }
     },
+    "search": {
+      "type": "object",
+      "description": "Web search provider configuration (e.g. AnySearch).",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["anysearch", "tavily", "brave", "searxng"]
+        },
+        "apiKey": { "type": "string" },
+        "endpoint": { "type": "string" }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "description": "Agent execution mode and autonomy settings for managed browser nodes.",
+      "properties": {
+        "executionMode": {
+          "type": "string",
+          "enum": ["read_only", "guarded", "autonomous"]
+        },
+        "fullAccessEnabled": { "type": "boolean" }
+      }
+    },
     "remoteControl": {
       "type": "object",
       "description": "Remote Control permission and browser node identity.",
@@ -49,6 +72,14 @@
     "browserControlEnabled": {
       "type": "boolean",
       "description": "Auto-enable browserControl permission on managed browser nodes."
+    },
+    "pageSourceEnabled": {
+      "type": "boolean",
+      "description": "Auto-enable pageSource permission on managed browser nodes."
+    },
+    "enhancedControlEnabled": {
+      "type": "boolean",
+      "description": "Auto-enable enhancedControl (run_js / userScripts) permission when available."
     }
   }
 }

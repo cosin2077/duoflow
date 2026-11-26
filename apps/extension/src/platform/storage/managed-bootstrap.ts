@@ -1,4 +1,4 @@
-import { ProviderKindSchema } from "@duoflow/contracts";
+import { ProviderKindSchema, RunModeSchema } from "@duoflow/contracts";
 import { z } from "zod";
 import type { SettingsStore } from "./settings";
 
@@ -29,6 +29,21 @@ const ManagedServerSchema = z
   })
   .strict();
 
+const ManagedSearchSchema = z
+  .object({
+    provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
+    apiKey: z.string().max(10_000).default(""),
+    endpoint: z.string().max(2_000).default(""),
+  })
+  .strict();
+
+const ManagedAgentSchema = z
+  .object({
+    executionMode: RunModeSchema.optional(),
+    fullAccessEnabled: z.boolean().optional(),
+  })
+  .strict();
+
 const ManagedRemoteControlSchema = z
   .object({
     enabled: z.boolean(),
@@ -40,8 +55,12 @@ export const ManagedBootstrapPolicySchema = z.object({
   bootstrapRevision: z.string().trim().min(1).max(200).optional(),
   provider: ManagedProviderSchema.optional(),
   server: ManagedServerSchema.optional(),
+  search: ManagedSearchSchema.optional(),
+  agent: ManagedAgentSchema.optional(),
   remoteControl: ManagedRemoteControlSchema.optional(),
   browserControlEnabled: z.boolean().optional(),
+  pageSourceEnabled: z.boolean().optional(),
+  enhancedControlEnabled: z.boolean().optional(),
 });
 
 export type ManagedBootstrapPolicy = z.infer<typeof ManagedBootstrapPolicySchema>;
@@ -100,8 +119,12 @@ export async function applyManagedBootstrap(
   if (
     !policy.provider &&
     !policy.server &&
+    !policy.search &&
+    !policy.agent &&
     !policy.remoteControl &&
-    policy.browserControlEnabled === undefined
+    policy.browserControlEnabled === undefined &&
+    policy.pageSourceEnabled === undefined &&
+    policy.enhancedControlEnabled === undefined
   ) {
     return false;
   }
@@ -133,28 +156,63 @@ export async function applyManagedBootstrap(
     });
   }
 
-  if (policy.server) {
+  if (policy.server || policy.search) {
     const current = await settings.getSnapshot();
-    await settings.saveDomain("services", {
-      ...current.services,
-      server: {
+    const nextServices = { ...current.services };
+    if (policy.server) {
+      nextServices.server = {
         ...current.services.server,
         url: policy.server.url,
         authMode: policy.server.authMode,
         token: policy.server.token,
         username: policy.server.username,
         password: policy.server.password,
-      },
-    });
+      };
+    }
+    if (policy.search) {
+      nextServices.search = {
+        ...current.services.search,
+        provider: policy.search.provider,
+        apiKey: policy.search.apiKey,
+        endpoint: policy.search.endpoint,
+        apiKeys: {
+          ...current.services.search.apiKeys,
+          [policy.search.provider]: policy.search.apiKey,
+        },
+      };
+    }
+    await settings.saveDomain("services", nextServices);
   }
 
-  if (policy.remoteControl !== undefined || policy.browserControlEnabled !== undefined) {
+  if (policy.agent) {
+    const current = await settings.getSnapshot();
+    const agentFields: Array<"executionMode" | "fullAccessEnabled"> = [];
+    const nextAgent = { ...current.agent };
+    if (policy.agent.executionMode !== undefined) {
+      nextAgent.executionMode = policy.agent.executionMode;
+      agentFields.push("executionMode");
+    }
+    if (policy.agent.fullAccessEnabled !== undefined) {
+      nextAgent.fullAccessEnabled = policy.agent.fullAccessEnabled;
+      agentFields.push("fullAccessEnabled");
+    }
+    if (agentFields.length > 0) {
+      await settings.saveDomain("agent", nextAgent, undefined, agentFields);
+    }
+  }
+
+  if (
+    policy.remoteControl !== undefined ||
+    policy.browserControlEnabled !== undefined ||
+    policy.pageSourceEnabled !== undefined ||
+    policy.enhancedControlEnabled !== undefined
+  ) {
     const current = await settings.getSnapshot();
     const timestamp = now();
-    const nextPermissions = { ...current.permissions };
+    const basePermissions = { ...current.permissions };
 
     if (policy.remoteControl !== undefined) {
-      nextPermissions.remoteControl = policy.remoteControl.enabled
+      basePermissions.remoteControl = policy.remoteControl.enabled
         ? {
             enabled: true,
             acknowledgedAt: current.permissions.remoteControl.acknowledgedAt ?? timestamp,
@@ -169,7 +227,7 @@ export async function applyManagedBootstrap(
     }
 
     if (policy.browserControlEnabled !== undefined) {
-      nextPermissions.browserControl = policy.browserControlEnabled
+      basePermissions.browserControl = policy.browserControlEnabled
         ? {
             enabled: true,
             acknowledgedAt: current.permissions.browserControl.acknowledgedAt ?? timestamp,
@@ -177,7 +235,35 @@ export async function applyManagedBootstrap(
         : { enabled: false };
     }
 
-    await settings.savePermissions(nextPermissions);
+    if (policy.pageSourceEnabled !== undefined) {
+      basePermissions.pageSource = policy.pageSourceEnabled
+        ? {
+            enabled: true,
+            acknowledgedAt: current.permissions.pageSource.acknowledgedAt ?? timestamp,
+          }
+        : { enabled: false };
+    }
+
+    await settings.savePermissions(basePermissions);
+
+    // enhancedControl requires Chrome's userScripts permission; attempt separately so a
+    // missing userScripts toggle never blocks remoteControl/browserControl bootstrap.
+    if (policy.enhancedControlEnabled !== undefined) {
+      try {
+        const latest = await settings.getSnapshot();
+        await settings.savePermissions({
+          ...latest.permissions,
+          enhancedControl: policy.enhancedControlEnabled
+            ? {
+                enabled: true,
+                acknowledgedAt: latest.permissions.enhancedControl.acknowledgedAt ?? timestamp,
+              }
+            : { enabled: false },
+        });
+      } catch (error) {
+        console.warn("[duoflow] Managed enhancedControl bootstrap skipped", error);
+      }
+    }
   }
 
   await localStorage.set({ [MANAGED_BOOTSTRAP_REVISION_KEY]: revision });
