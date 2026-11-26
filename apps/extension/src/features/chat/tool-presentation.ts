@@ -30,9 +30,10 @@ function truncateText(value: unknown, limit: number): string {
 }
 
 export function firstSentence(value: unknown, limit = 90): string {
-  const text = String(value ?? "")
-    .replace(/\s+/gu, " ")
-    .trim();
+  const raw = String(value ?? "");
+  const slice =
+    raw.length > Math.max(limit * 4, 400) ? raw.slice(0, Math.max(limit * 4, 400)) : raw;
+  const text = slice.replace(/\s+/gu, " ").trim();
   if (!text) return "";
   const first = text.match(/^[^。！？!?；;]+[。！？!?；;]?/u)?.[0] ?? text;
   return first.length > limit ? `${first.slice(0, limit)}…` : first;
@@ -117,21 +118,40 @@ export function toolDisplayName(name: string): string {
   return TOOL_LABELS[name] ?? name;
 }
 
+const PARSED_TOOL_RESULT_CACHE_MAX = 128;
+const parsedToolResultCache = new Map<string, Record<string, unknown> | undefined>();
+
 function parseToolResult(result: string | undefined): Record<string, unknown> | undefined {
   if (!result) return undefined;
+  if (parsedToolResultCache.has(result)) {
+    const cached = parsedToolResultCache.get(result);
+    parsedToolResultCache.delete(result);
+    parsedToolResultCache.set(result, cached);
+    return cached;
+  }
+  let resolved: Record<string, unknown> | undefined;
   try {
     const parsed: unknown = JSON.parse(result);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    const record = parsed as Record<string, unknown>;
-    for (const key of ["data", "result", "value"]) {
-      const inner = record[key];
-      if (inner && typeof inner === "object" && !Array.isArray(inner))
-        return { ...record, ...(inner as Record<string, unknown>) };
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      resolved = record;
+      for (const key of ["data", "result", "value"]) {
+        const inner = record[key];
+        if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+          resolved = { ...record, ...(inner as Record<string, unknown>) };
+          break;
+        }
+      }
     }
-    return record;
   } catch {
-    return undefined;
+    resolved = undefined;
   }
+  if (parsedToolResultCache.size >= PARSED_TOOL_RESULT_CACHE_MAX) {
+    const oldest = parsedToolResultCache.keys().next().value;
+    if (oldest !== undefined) parsedToolResultCache.delete(oldest);
+  }
+  parsedToolResultCache.set(result, resolved);
+  return resolved;
 }
 
 /** Element label reported by the page (e.g. "Submit order"), when the tool returned one. */

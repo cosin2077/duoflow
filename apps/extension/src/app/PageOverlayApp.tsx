@@ -453,12 +453,25 @@ export function PageOverlayApp({
         })
         .catch(() => undefined);
     }
-    const unsubscribe = agent.subscribe((run) => {
-      refreshStatusSummary();
-      syncPointerForRun(run);
-    });
+    let summaryTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefreshStatusSummary = () => {
+      if (summaryTimer !== undefined) return;
+      summaryTimer = setTimeout(() => {
+        summaryTimer = undefined;
+        if (!cancelled) refreshStatusSummary();
+      }, 250);
+    };
+    const unsubscribe = agent.subscribe(
+      (run, eventType) => {
+        if (eventType === "transcript_updated") return;
+        scheduleRefreshStatusSummary();
+        syncPointerForRun(run);
+      },
+      (_rawRun, eventType) => eventType !== "transcript_updated",
+    );
     return () => {
       cancelled = true;
+      if (summaryTimer !== undefined) clearTimeout(summaryTimer);
       unsubscribe();
     };
   }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);

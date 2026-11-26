@@ -34,6 +34,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -476,6 +477,8 @@ function DraftComposerSlot({
   );
 }
 
+const EMPTY_ARRAY: never[] = [];
+
 export function ChatShell({
   runStartedAt,
   variant = "page",
@@ -512,7 +515,7 @@ export function ChatShell({
   onRetryConversationSave,
   onDismissTaskError,
   onResolveConversationRecovery,
-  runtimeTasks = [],
+  runtimeTasks = EMPTY_ARRAY,
   onDisableRuntimeTask,
   onOpenSettings,
   onConnectModel,
@@ -567,8 +570,8 @@ export function ChatShell({
   composerFocusRequest,
   contextReferences,
   onRemoveContextReference,
-  queuedInstructions = [],
-  pendingSteers = [],
+  queuedInstructions = EMPTY_ARRAY,
+  pendingSteers = EMPTY_ARRAY,
   onInterruptSteer,
   onQueue,
   runningSendMode = "queue",
@@ -592,7 +595,7 @@ export function ChatShell({
   onPreviewArtifact,
   onLoadArtifact,
   onDownloadArtifact,
-  clipEntries = [],
+  clipEntries = EMPTY_ARRAY,
   onLocateClip,
   onEditClipAnnotation,
   onCycleClipColor,
@@ -706,10 +709,11 @@ export function ChatShell({
       onStop?.();
     },
   });
-  const handleStopClick = () => {
-    if (editorDisabled || providerNotConfigured || !draftReady) fallbackStop.request();
+  const fallbackStopRequest = fallbackStop.request;
+  const handleStopClick = useCallback(() => {
+    if (editorDisabled || providerNotConfigured || !draftReady) fallbackStopRequest();
     else setStopRequest((request) => request + 1);
-  };
+  }, [draftReady, editorDisabled, fallbackStopRequest, providerNotConfigured]);
   const attachmentDrop = useAttachmentDrop({
     onFeedback: showActionNotice,
     onFiles: async (files) => {
@@ -722,19 +726,23 @@ export function ChatShell({
   const awaitingApproval =
     pendingApproval !== undefined ||
     (status === "paused" && !recoveryPending && activity?.phase === "approval");
-  const effectiveActivity = compacting
-    ? {
-        phase: "compacting" as const,
-        detail: t("chat.compactingDetail"),
-        startedAt: compactionFeedback.startedAt,
-      }
-    : awaitingApproval && activity?.phase !== "approval"
-      ? {
-          phase: "approval" as const,
-          detail: t("chat.waitingApproval"),
-          startedAt: activity?.startedAt ?? Date.now(),
-        }
-      : activity;
+  const effectiveActivity = useMemo(
+    () =>
+      compacting
+        ? {
+            phase: "compacting" as const,
+            detail: t("chat.compactingDetail"),
+            startedAt: compactionFeedback.startedAt,
+          }
+        : awaitingApproval && activity?.phase !== "approval"
+          ? {
+              phase: "approval" as const,
+              detail: t("chat.waitingApproval"),
+              startedAt: activity?.startedAt ?? Date.now(),
+            }
+          : activity,
+    [activity, awaitingApproval, compacting, compactionFeedback?.startedAt, t],
+  );
   const hasConversationProgress =
     compacting ||
     active.includes(status) ||
@@ -747,24 +755,6 @@ export function ChatShell({
     !hasConversationProgress &&
     !providerNotConfigured &&
     welcomeTemplates.length > 0;
-  const sendStarterPrompt = (prompt: string) => {
-    if (editorDisabled) return;
-    if (providerNotConfigured || routeEmptyChipsToSettings) {
-      (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
-      return;
-    }
-    const recordMatch = /^\/record(?:\s+(.*))?$/iu.exec(prompt.trim());
-    if (recordMatch && onStartTeaching) {
-      showActionNotice(undefined);
-      onStartTeaching(recordMatch[1]?.trim() || undefined);
-      return;
-    }
-    showActionNotice(undefined);
-    void draftController
-      .setText(conversationId, prompt)
-      .then(({ draft }) => handleSend(draft))
-      .catch(() => showActionNotice(t("chat.starterSendError")));
-  };
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
    * be `created`/`paused` for a tick. Without this the send button vanishes with nothing in its
@@ -783,35 +773,83 @@ export function ChatShell({
     return () => window.clearTimeout(timer);
   }, [startingRun, status, stopping]);
   const starting = startingRun && !active.includes(status) && !stopping;
-  const handleSend = async (
-    draft: import("@duoflow/contracts").ConversationDraft,
-    relatedPages?: Array<{ title: string; url: string; text: string }>,
-  ) => {
-    if (editorDisabled) return false;
-    setStartingRun(true);
-    const accepted = await onSend(draft, relatedPages);
-    if (accepted === false) setStartingRun(false);
-    else setFollowRequest((current) => current + 1);
-    return accepted;
-  };
+  const handleSend = useCallback(
+    async (
+      draft: import("@duoflow/contracts").ConversationDraft,
+      relatedPages?: Array<{ title: string; url: string; text: string }>,
+    ) => {
+      if (editorDisabled) return false;
+      setStartingRun(true);
+      const accepted = await onSend(draft, relatedPages);
+      if (accepted === false) setStartingRun(false);
+      else setFollowRequest((current) => current + 1);
+      return accepted;
+    },
+    [editorDisabled, onSend],
+  );
+  const sendStarterPrompt = useCallback(
+    (prompt: string) => {
+      if (editorDisabled) return;
+      if (providerNotConfigured || routeEmptyChipsToSettings) {
+        (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
+        return;
+      }
+      const recordMatch = /^\/record(?:\s+(.*))?$/iu.exec(prompt.trim());
+      if (recordMatch && onStartTeaching) {
+        showActionNotice(undefined);
+        onStartTeaching(recordMatch[1]?.trim() || undefined);
+        return;
+      }
+      showActionNotice(undefined);
+      void draftController
+        .setText(conversationId, prompt)
+        .then(({ draft }) => handleSend(draft))
+        .catch(() => showActionNotice(t("chat.starterSendError")));
+    },
+    [
+      conversationId,
+      draftController,
+      editorDisabled,
+      handleSend,
+      onConnectModel,
+      onOpenSettings,
+      onStartTeaching,
+      providerNotConfigured,
+      routeEmptyChipsToSettings,
+      showActionNotice,
+      t,
+    ],
+  );
   const lastMessage = messages.at(-1);
   const lastMessageIsError = lastMessage?.kind === "notice" && lastMessage.noticeLevel === "error";
-  const handleRegenerate =
-    onRegenerate && !editorDisabled
-      ? async (message: CanonicalMessage) => {
-          const accepted = await onRegenerate(message);
-          if (accepted !== false) setFollowRequest((current) => current + 1);
-          return accepted;
-        }
-      : undefined;
-  const handleEdit =
-    onEdit && !editorDisabled
-      ? async (message: CanonicalMessage, content: string) => {
-          const accepted = await onEdit(message, content);
-          if (accepted !== false) setFollowRequest((current) => current + 1);
-          return accepted;
-        }
-      : undefined;
+  const handleRegenerate = useMemo(
+    () =>
+      onRegenerate && !editorDisabled
+        ? async (message: CanonicalMessage) => {
+            const accepted = await onRegenerate(message);
+            if (accepted !== false) setFollowRequest((current) => current + 1);
+            return accepted;
+          }
+        : undefined,
+    [editorDisabled, onRegenerate],
+  );
+  const handleEdit = useMemo(
+    () =>
+      onEdit && !editorDisabled
+        ? async (message: CanonicalMessage, content: string) => {
+            const accepted = await onEdit(message, content);
+            if (accepted !== false) setFollowRequest((current) => current + 1);
+            return accepted;
+          }
+        : undefined,
+    [editorDisabled, onEdit],
+  );
+  const handleRetryCompact = useCallback(
+    (mode: "normal" | "super") => {
+      void handleCompact(mode);
+    },
+    [handleCompact],
+  );
   // R7/P3: owner-side hint that the other surface is mirroring this conversation. It only
   // exists while that surface is online and never replaces the composer.
   const sidebarChip =
@@ -1364,7 +1402,7 @@ export function ChatShell({
         conversationKey={conversationId}
         messages={messages}
         compactionFeedback={compactionFeedback}
-        onRetryCompact={(mode) => void handleCompact(mode)}
+        onRetryCompact={handleRetryCompact}
         onRegenerate={handleRegenerate}
         onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
@@ -1530,8 +1568,7 @@ export function ChatShell({
                     <Zap aria-hidden="true" size={12} />
                     <span>{t("chat.pendingSteerHeading")}</span>
                   </span>
-                  {onInterruptSteer &&
-                  (status === "waiting_model" || status === "running") ? (
+                  {onInterruptSteer && (status === "waiting_model" || status === "running") ? (
                     <button
                       type="button"
                       className="wa-pending-steer-interrupt"

@@ -1372,6 +1372,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                           request.method === "agent.queue.steer"
                         ? QueueItemSchema.parse(request.params).runId
                         : RunSchema.parse(request.params).runId;
+          if (request.method === "agent.get" && trustedPage) {
+            const current = workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(runId, true)
+              : await workflow.getSnapshot(runId, true);
+            if (!current) throw domainError("NOT_FOUND", "Run not found");
+            return success(request, current);
+          }
           let snapshot: AgentSessionSnapshot | undefined;
           try {
             snapshot = await workflow.getSnapshot(runId);

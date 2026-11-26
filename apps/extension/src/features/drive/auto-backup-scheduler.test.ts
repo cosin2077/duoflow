@@ -10,16 +10,22 @@ function alarmApi() {
 }
 
 describe("DriveAutoBackupScheduler", () => {
-  it("debounces changes with one replaceable 30-second Chrome alarm", async () => {
+  it("throttles rapid changes into one replaceable 30-second Chrome alarm", async () => {
     const alarms = alarmApi();
+    let now = 10_000;
     const scheduler = new DriveAutoBackupScheduler(
       alarms,
       vi.fn(async () => undefined),
+      DRIVE_AUTO_BACKUP_ALARM,
+      () => now,
     );
 
     await scheduler.schedule();
     await scheduler.schedule();
+    expect(alarms.create).toHaveBeenCalledTimes(1);
 
+    now += 5_000;
+    await scheduler.schedule();
     expect(alarms.create).toHaveBeenCalledTimes(2);
     expect(alarms.create).toHaveBeenLastCalledWith(DRIVE_AUTO_BACKUP_ALARM, {
       delayInMinutes: 0.5,

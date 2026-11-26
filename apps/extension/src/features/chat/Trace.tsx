@@ -154,10 +154,12 @@ export const Trace = memo(function Trace({
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
   useEffect(() => setCollapsed(compact || !streaming), [compact, streaming]);
+  const reasoningOpen = !collapsed && openSteps.has("reasoning");
   useEffect(() => {
     const node = reasoningTail.current;
-    if (thinking && normalizedReasoning && node) node.scrollTop = node.scrollHeight;
-  }, [thinking, normalizedReasoning]);
+    if (thinking && reasoningOpen && normalizedReasoning && node)
+      node.scrollTop = node.scrollHeight;
+  }, [thinking, reasoningOpen, normalizedReasoning]);
   if (
     !streaming &&
     !runOutcome &&
@@ -392,166 +394,173 @@ export const Trace = memo(function Trace({
         </>
       )}
       <div id={bodyId} className="wa-execution-trace-body" hidden={collapsed}>
-        {normalizedReasoning ? (
-          <div
-            className={`wa-execution-trace-step is-reasoning${openSteps.has("reasoning") ? " is-open" : ""}`}
-          >
-            <button
-              type="button"
-              className="wa-execution-trace-step-toggle"
-              aria-label={`${openSteps.has("reasoning") ? "收起" : "展开"}思考详情`}
-              aria-expanded={openSteps.has("reasoning")}
-              onClick={() => toggleStep("reasoning")}
-            >
-              <span className="wa-execution-trace-icon" aria-hidden="true">
-                <Sparkles />
-              </span>
-              <span className="wa-execution-trace-summary" title={normalizedReasoning}>
-                {openSteps.has("reasoning") ? "思考过程" : firstSentence(normalizedReasoning)}
-              </span>
-              {traceDurationMs !== undefined ? (
-                <span className="wa-execution-trace-time">
-                  {`${Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1)))}s`}
-                </span>
-              ) : null}
-            </button>
-            <div
-              ref={reasoningTail}
-              className={`wa-execution-trace-detail${thinking ? " is-live" : ""}`}
-              // While thinking, show the reasoning live (userscript parity); collapsible after.
-              // The streamed text itself stays collapsed unless the user opens it: models often
-              // reason in another language, and an open pane pushed the answer down (WA-024).
-              hidden={!openSteps.has("reasoning")}
-              aria-live={thinking ? "polite" : undefined}
-            >
-              {normalizedReasoning}
-            </div>
-          </div>
-        ) : null}
-        {toolCalls.map((call) => {
-          const resultMessage = resultByCallId.get(call.id);
-          const result = resultMessage?.toolResult;
-          const open = openSteps.has(call.id);
-          const source = result ? toolOutputSourceLabel(result.outputTrust) : "";
-          const terminalWithoutResult = !streaming && runOutcome !== undefined && !resultMessage;
-          const callStatus =
-            (result?.status === "completed" && resultMessage?.status !== "error") ||
-            call.status === "committed"
-              ? "completed"
-              : result?.status === "failed" ||
-                  resultMessage?.status === "error" ||
-                  call.status === "failed"
-                ? "failed"
-                : result !== undefined
-                  ? "completed"
-                  : (call.status === "uncertain" && result === undefined) ||
-                      // A stopped run never resolves the call it was holding, so keep showing the
-                      // step instead of leaving it "running"/"pending" forever.
-                      (terminalWithoutResult &&
-                        (call.status === "dispatched" || call.status === "acknowledged"))
-                    ? "uncertain"
-                    : call.status === "dispatched" || call.status === "acknowledged"
-                      ? "running"
-                      : call.status === "planned" || call.status === "approved"
-                        ? terminalWithoutResult
-                          ? "cancelled"
-                          : "pending"
-                        : streaming
-                          ? activity?.phase === "approval"
-                            ? "approval"
-                            : activity?.phase === "tool"
-                              ? "running"
-                              : "planning"
-                          : "unknown";
-          const failureReason =
-            failureForCall(call) ||
-            (callStatus === "uncertain"
-              ? "执行结果未确认，请核验后再操作"
-              : callStatus === "cancelled"
-                ? runOutcome === "aborted"
-                  ? "任务已停止，这一步没有执行"
-                  : "这一步没有执行"
-                : "");
-          const callStatusLabel =
-            callStatus === "failed"
-              ? "失败"
-              : callStatus === "completed"
-                ? "完成"
-                : callStatus === "uncertain"
-                  ? "结果待确认"
-                  : callStatus === "cancelled"
-                    ? "未执行"
-                    : callStatus === "running"
-                      ? "执行中"
-                      : callStatus === "approval"
-                        ? "等待授权"
-                        : callStatus === "planning"
-                          ? "正在规划"
-                          : callStatus === "pending"
-                            ? "待执行"
-                            : "";
-          const durationMs = result?.durationMs ?? call.durationMs;
-          const displayName = toolDisplayName(call.targetName ?? call.name);
-          const summaryText = toolSummary(call, toolElementLabel(result?.result));
-          const resultSummary =
-            callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
-          const showStepSummary = summaryText !== displayName || Boolean(resultSummary);
-          const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
-          return (
-            <div
-              className={`wa-execution-trace-step is-tool${open ? " is-open" : ""}`}
-              data-status={callStatus}
-              key={call.id}
-            >
-              <button
-                type="button"
-                className="wa-execution-trace-step-toggle"
-                aria-label={`${open ? "收起" : "展开"}工具 ${call.targetName ?? call.name} 详情`}
-                aria-expanded={open}
-                onClick={() => toggleStep(call.id)}
+        {collapsed && streaming ? null : (
+          <>
+            {normalizedReasoning ? (
+              <div
+                className={`wa-execution-trace-step is-reasoning${openSteps.has("reasoning") ? " is-open" : ""}`}
               >
-                <span className="wa-execution-trace-icon" aria-hidden="true">
-                  <Box />
-                </span>
-                <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
-                  {displayName}
-                </span>
-                {showStepSummary ? (
-                  <span className="wa-execution-trace-summary">
-                    {summaryText !== displayName ? summaryText : null}
-                    {resultSummary ? (
-                      <span className="wa-execution-trace-result"> → {resultSummary}</span>
-                    ) : null}
+                <button
+                  type="button"
+                  className="wa-execution-trace-step-toggle"
+                  aria-label={`${openSteps.has("reasoning") ? "收起" : "展开"}思考详情`}
+                  aria-expanded={openSteps.has("reasoning")}
+                  onClick={() => toggleStep("reasoning")}
+                >
+                  <span className="wa-execution-trace-icon" aria-hidden="true">
+                    <Sparkles />
                   </span>
-                ) : null}
-                <span className="wa-execution-trace-time">{callStatusText}</span>
-              </button>
-              {failureReason ? (
-                <div className="wa-execution-trace-error">
-                  {callStatus === "uncertain" ? "结果：" : "原因："}
-                  {failureReason}
+                  <span className="wa-execution-trace-summary" title={normalizedReasoning}>
+                    {openSteps.has("reasoning") ? "思考过程" : firstSentence(normalizedReasoning)}
+                  </span>
+                  {traceDurationMs !== undefined ? (
+                    <span className="wa-execution-trace-time">
+                      {`${Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1)))}s`}
+                    </span>
+                  ) : null}
+                </button>
+                <div
+                  ref={reasoningTail}
+                  className={`wa-execution-trace-detail${thinking ? " is-live" : ""}`}
+                  // While thinking, show the reasoning live (userscript parity); collapsible after.
+                  // The streamed text itself stays collapsed unless the user opens it: models often
+                  // reason in another language, and an open pane pushed the answer down (WA-024).
+                  hidden={!openSteps.has("reasoning")}
+                  aria-live={thinking ? "polite" : undefined}
+                >
+                  {normalizedReasoning}
                 </div>
-              ) : null}
-              <div className="wa-execution-trace-detail" hidden={!open}>
-                {open ? (
-                  <>
-                    <div className="wa-execution-trace-label">参数</div>
-                    <pre className="wa-execution-trace-code">{JSON.stringify(call.arguments)}</pre>
-                    <div className="wa-execution-trace-label">
-                      返回结果
-                      {source ? <span className="wa-tool-source">{source}</span> : null}
-                    </div>
-                    <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>
-                  </>
-                ) : null}
               </div>
-            </div>
-          );
-        })}
-        {runDurationMs === undefined ? null : (
-          <div className="wa-execution-trace-run-duration">
-            整次任务 {(runDurationMs / 1000).toFixed(1)}s
-          </div>
+            ) : null}
+            {toolCalls.map((call) => {
+              const resultMessage = resultByCallId.get(call.id);
+              const result = resultMessage?.toolResult;
+              const open = openSteps.has(call.id);
+              const source = result ? toolOutputSourceLabel(result.outputTrust) : "";
+              const terminalWithoutResult =
+                !streaming && runOutcome !== undefined && !resultMessage;
+              const callStatus =
+                (result?.status === "completed" && resultMessage?.status !== "error") ||
+                call.status === "committed"
+                  ? "completed"
+                  : result?.status === "failed" ||
+                      resultMessage?.status === "error" ||
+                      call.status === "failed"
+                    ? "failed"
+                    : result !== undefined
+                      ? "completed"
+                      : (call.status === "uncertain" && result === undefined) ||
+                          // A stopped run never resolves the call it was holding, so keep showing the
+                          // step instead of leaving it "running"/"pending" forever.
+                          (terminalWithoutResult &&
+                            (call.status === "dispatched" || call.status === "acknowledged"))
+                        ? "uncertain"
+                        : call.status === "dispatched" || call.status === "acknowledged"
+                          ? "running"
+                          : call.status === "planned" || call.status === "approved"
+                            ? terminalWithoutResult
+                              ? "cancelled"
+                              : "pending"
+                            : streaming
+                              ? activity?.phase === "approval"
+                                ? "approval"
+                                : activity?.phase === "tool"
+                                  ? "running"
+                                  : "planning"
+                              : "unknown";
+              const failureReason =
+                failureForCall(call) ||
+                (callStatus === "uncertain"
+                  ? "执行结果未确认，请核验后再操作"
+                  : callStatus === "cancelled"
+                    ? runOutcome === "aborted"
+                      ? "任务已停止，这一步没有执行"
+                      : "这一步没有执行"
+                    : "");
+              const callStatusLabel =
+                callStatus === "failed"
+                  ? "失败"
+                  : callStatus === "completed"
+                    ? "完成"
+                    : callStatus === "uncertain"
+                      ? "结果待确认"
+                      : callStatus === "cancelled"
+                        ? "未执行"
+                        : callStatus === "running"
+                          ? "执行中"
+                          : callStatus === "approval"
+                            ? "等待授权"
+                            : callStatus === "planning"
+                              ? "正在规划"
+                              : callStatus === "pending"
+                                ? "待执行"
+                                : "";
+              const durationMs = result?.durationMs ?? call.durationMs;
+              const displayName = toolDisplayName(call.targetName ?? call.name);
+              const summaryText = toolSummary(call, toolElementLabel(result?.result));
+              const resultSummary =
+                callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
+              const showStepSummary = summaryText !== displayName || Boolean(resultSummary);
+              const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
+              return (
+                <div
+                  className={`wa-execution-trace-step is-tool${open ? " is-open" : ""}`}
+                  data-status={callStatus}
+                  key={call.id}
+                >
+                  <button
+                    type="button"
+                    className="wa-execution-trace-step-toggle"
+                    aria-label={`${open ? "收起" : "展开"}工具 ${call.targetName ?? call.name} 详情`}
+                    aria-expanded={open}
+                    onClick={() => toggleStep(call.id)}
+                  >
+                    <span className="wa-execution-trace-icon" aria-hidden="true">
+                      <Box />
+                    </span>
+                    <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
+                      {displayName}
+                    </span>
+                    {showStepSummary ? (
+                      <span className="wa-execution-trace-summary">
+                        {summaryText !== displayName ? summaryText : null}
+                        {resultSummary ? (
+                          <span className="wa-execution-trace-result"> → {resultSummary}</span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    <span className="wa-execution-trace-time">{callStatusText}</span>
+                  </button>
+                  {failureReason ? (
+                    <div className="wa-execution-trace-error">
+                      {callStatus === "uncertain" ? "结果：" : "原因："}
+                      {failureReason}
+                    </div>
+                  ) : null}
+                  <div className="wa-execution-trace-detail" hidden={!open}>
+                    {open ? (
+                      <>
+                        <div className="wa-execution-trace-label">参数</div>
+                        <pre className="wa-execution-trace-code">
+                          {JSON.stringify(call.arguments)}
+                        </pre>
+                        <div className="wa-execution-trace-label">
+                          返回结果
+                          {source ? <span className="wa-tool-source">{source}</span> : null}
+                        </div>
+                        <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+            {runDurationMs === undefined ? null : (
+              <div className="wa-execution-trace-run-duration">
+                整次任务 {(runDurationMs / 1000).toFixed(1)}s
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
