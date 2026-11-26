@@ -378,4 +378,26 @@ describe("RunService transaction publication", () => {
     });
     await expect(service.getRun(run.id)).resolves.toMatchObject({ status: "paused" });
   });
+
+  it("does not commit an outer Dexie transaction prematurely when another transition holds the run lease", async () => {
+    const database = createDatabase();
+    const service = new RunService(database);
+    const run = makeRun();
+    await database.runs.add(run);
+
+    // Start a standalone transition (acquires KeyedRunLease) and concurrently run an outer
+    // Dexie transaction (mirroring stopOnce calling setActivity + transition("aborted")).
+    const first = service.transition(run.id, "resumed");
+    const stopTx = database.transaction("rw", [database.runs, database.runEvents], async () => {
+      await service.transition(run.id, "activity_changed", {
+        phase: "stopping",
+        detail: "正在结束当前任务",
+      });
+      await service.transition(run.id, "aborted", { kind: "user", code: "USER_STOPPED" });
+    });
+
+    await expect(stopTx).resolves.toBeUndefined();
+    await first.catch(() => undefined);
+    await expect(service.getRun(run.id)).resolves.toMatchObject({ status: "aborted" });
+  });
 });
