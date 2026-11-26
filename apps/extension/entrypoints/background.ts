@@ -132,13 +132,12 @@ import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
 import { restoreExtensionArchiveSideEffects } from "../src/features/backup/extension-archive";
 import { createRestoreRecovery } from "../src/features/backup/recovery";
 import { createServerArchiveService } from "../src/features/backup/server-archive-service";
+import { AgentTabGroupService } from "../src/features/browser-control/agent-tab-group";
 import { classifyChromeTarget } from "../src/features/browser-control/controller";
 import { createChromeBrowserController } from "../src/features/browser-control/source";
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
-import { AgentTabGroupService } from "../src/features/browser-control/agent-tab-group";
-import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
 import { CompanionClient } from "../src/features/companion/client";
@@ -163,6 +162,7 @@ import {
 } from "../src/features/enhanced-control/user-scripts";
 import { DynamicExtensionGateway } from "../src/features/extensions/gateway";
 import { ConversationVisibilityRegistry } from "../src/features/notifications/conversation-visibility";
+import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import {
   connectRunNotifications,
   RunNotificationService,
@@ -279,6 +279,7 @@ import {
 import { configureSidePanel } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { DuoFlowDatabase } from "../src/platform/storage/database";
+import { applyManagedBootstrap } from "../src/platform/storage/managed-bootstrap";
 import {
   ConversationRepository,
   RemoteControlTaskRepository,
@@ -286,7 +287,6 @@ import {
   SubAgentRunRepository,
 } from "../src/platform/storage/repositories";
 import { pruneDatabaseEventLogs } from "../src/platform/storage/retention";
-import { applyManagedBootstrap } from "../src/platform/storage/managed-bootstrap";
 import {
   remoteControlConnectionFingerprint,
   SETTINGS_STORAGE_KEY,
@@ -1050,9 +1050,146 @@ export default defineBackground(() => {
     tabs: {
       create: async (properties) => ({ id: (await chrome.tabs.create(properties)).id }),
       remove: (tabId) => chrome.tabs.remove(tabId),
-      get: async (tabId) => ({ title: (await chrome.tabs.get(tabId)).title }),
+      get: async (tabId) => {
+        const tab = await chrome.tabs.get(tabId);
+        return { title: tab.title, url: tab.url, windowId: tab.windowId };
+      },
       queryActive: async () =>
         (await chrome.tabs.query({ active: true, currentWindow: true })).map(({ id }) => ({ id })),
+      update: async (tabId, properties) => {
+        await chrome.tabs.update(tabId, properties);
+      },
+      capture: async (tabId, options) => {
+        const tab = await chrome.tabs.get(tabId);
+        if (typeof tab.windowId !== "number") {
+          throw new Error("Target tab has no window");
+        }
+        const [previousActive] = await chrome.tabs.query({
+          active: true,
+          windowId: tab.windowId,
+        });
+        const needSwitch = previousActive?.id !== tabId;
+        if (needSwitch) {
+          await chrome.tabs.update(tabId, { active: true });
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        try {
+          const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+            format: options.format,
+            ...(options.format === "jpeg" ? { quality: options.quality } : {}),
+          });
+          return { dataUrl, format: options.format };
+        } finally {
+          if (needSwitch && typeof previousActive?.id === "number") {
+            await chrome.tabs.update(previousActive.id, { active: true }).catch(() => undefined);
+          }
+        }
+      },
+      extractContent: async (tabId, options) => {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId },
+          args: [options],
+          func: (opts: {
+            selector?: string;
+            maxItems: number;
+            maxChars: number;
+            includeLinks: boolean;
+            includeAria: boolean;
+          }) => {
+            const url = location.href;
+            const title = document.title;
+            const trimText = (s: string) => s.replace(/\s+/g, " ").trim();
+            if (opts.selector) {
+              const nodes = Array.from(document.querySelectorAll(opts.selector)).slice(
+                0,
+                opts.maxItems,
+              );
+              const items: Array<{
+                text: string;
+                links?: Array<{ text: string; href: string }>;
+                aria?: string[];
+              }> = [];
+              let used = 0;
+              let truncated = false;
+              for (const el of nodes) {
+                const rawText = (el instanceof HTMLElement ? el.innerText : el.textContent) ?? "";
+                const text = rawText.trim().slice(0, Math.max(0, opts.maxChars - used));
+                used += text.length;
+                const item: {
+                  text: string;
+                  links?: Array<{ text: string; href: string }>;
+                  aria?: string[];
+                } = { text };
+                if (opts.includeLinks) {
+                  const seenHref = new Set<string>();
+                  const links: Array<{ text: string; href: string }> = [];
+                  for (const a of el.querySelectorAll("a[href]")) {
+                    const href = (a as HTMLAnchorElement).href;
+                    if (!href || seenHref.has(href)) continue;
+                    seenHref.add(href);
+                    links.push({ text: trimText(a.textContent ?? "").slice(0, 120), href });
+                    if (links.length >= 16) break;
+                  }
+                  if (links.length > 0) item.links = links;
+                }
+                if (opts.includeAria) {
+                  const seenAria = new Set<string>();
+                  const aria: string[] = [];
+                  for (const node of el.querySelectorAll("[aria-label]")) {
+                    const label = trimText(node.getAttribute("aria-label") ?? "");
+                    if (!label || seenAria.has(label)) continue;
+                    seenAria.add(label);
+                    aria.push(label.slice(0, 160));
+                    if (aria.length >= 16) break;
+                  }
+                  if (aria.length > 0) item.aria = aria;
+                }
+                items.push(item);
+                if (used >= opts.maxChars) {
+                  truncated = true;
+                  break;
+                }
+              }
+              return { url, title, items, text: "", truncated };
+            }
+            const fullText = (document.body?.innerText ?? "").trim();
+            const truncated = fullText.length > opts.maxChars;
+            return {
+              url,
+              title,
+              items: [],
+              text: fullText.slice(0, opts.maxChars),
+              truncated,
+            };
+          },
+        });
+        const first = results[0]?.result;
+        if (!first) throw new Error("Failed to extract page content");
+        return first;
+      },
+      evalExpression: async (tabId, expression) => {
+        const execFn = (
+          userScriptsApi as unknown as {
+            execute?: (injection: {
+              target: { tabId: number };
+              world: "USER_SCRIPT";
+              js: Array<{ code: string }>;
+            }) => Promise<Array<{ result?: unknown; error?: string }>>;
+          }
+        ).execute;
+        if (!execFn) {
+          throw new Error("chrome.userScripts.execute is unavailable");
+        }
+        const wrapped = `(async () => { const __r = await (${expression}); return __r === undefined ? null : JSON.parse(JSON.stringify(__r)); })()`;
+        const results = await execFn({
+          target: { tabId },
+          world: "USER_SCRIPT",
+          js: [{ code: wrapped }],
+        });
+        const first = results[0];
+        if (first?.error) throw new Error(first.error);
+        return { value: first?.result ?? null };
+      },
       clearOpeningTaskId: async (tabId, taskId) => {
         await chrome.scripting.executeScript({
           target: { tabId },
@@ -1548,10 +1685,7 @@ export default defineBackground(() => {
     tabGroups: {
       query: (queryInfo) => chrome.tabGroups.query(queryInfo),
       update: (groupId, updateProperties) =>
-        chrome.tabGroups.update(
-          groupId,
-          updateProperties as chrome.tabGroups.UpdateProperties,
-        ),
+        chrome.tabGroups.update(groupId, updateProperties as chrome.tabGroups.UpdateProperties),
     },
     isEnabled: async () => (await settings.getSnapshot()).agent.autoTabGroup,
   });

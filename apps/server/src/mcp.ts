@@ -142,6 +142,100 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "duoflow_open_tab",
+    description: "Fast Path: open a new HTTP(S) tab directly without invoking the extension LLM.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        url: { type: "string" },
+        active: { type: "boolean" },
+      },
+      required: ["clientId", "url"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_close_tab",
+    description: "Fast Path: close a browser tab directly to free memory.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        force: { type: "boolean" },
+      },
+      required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_navigate_tab",
+    description: "Fast Path: navigate an existing idle tab to a new HTTP(S) URL.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        url: { type: "string" },
+      },
+      required: ["clientId", "tabId", "url"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_screenshot_tab",
+    description: "Fast Path: capture a live screenshot (dataUrl) of a browser tab in <1s.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        format: { type: "string", enum: ["jpeg", "png"] },
+        quality: { type: "integer" },
+      },
+      required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_read_tab_content",
+    description:
+      "Fast Path: extract page text or structured CSS-selector items (text + links + aria-labels) in <1s without invoking the extension LLM.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        selector: {
+          type: "string",
+          description: 'Optional CSS selector, e.g. article[data-testid="tweet"].',
+        },
+        maxItems: { type: "integer" },
+        maxChars: { type: "integer" },
+        includeLinks: { type: "boolean" },
+        includeAria: { type: "boolean" },
+      },
+      required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_eval_tab",
+    description:
+      "Fast Path: evaluate a JS expression inside a tab (requires enhancedControl permission) and return its JSON value.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        expression: { type: "string" },
+      },
+      required: ["clientId", "tabId", "expression"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function trimTrailingSlash(url: string): string {
@@ -389,6 +483,99 @@ export async function executeMcpTool(
           ? "Open takeoverUrl in your browser to interact directly with the managed Chrome session, then tell the agent when you are ready to hand control back."
           : "DUOFLOW_TAKEOVER_URL is not configured on this MCP server.",
       };
+    }
+
+    case "duoflow_open_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            url: String(args.url ?? ""),
+            ...(typeof args.active === "boolean" ? { active: args.active } : {}),
+          }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_close_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const force = args.force === true ? "?force=true" : "";
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}${force}`,
+        { method: "DELETE" },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_navigate_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/navigate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ url: String(args.url ?? "") }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_screenshot_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/screenshot`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(args.format ? { format: String(args.format) } : {}),
+            ...(typeof args.quality === "number" ? { quality: args.quality } : {}),
+          }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_read_tab_content": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/content`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(args.selector ? { selector: String(args.selector) } : {}),
+            ...(typeof args.maxItems === "number" ? { maxItems: args.maxItems } : {}),
+            ...(typeof args.maxChars === "number" ? { maxChars: args.maxChars } : {}),
+            ...(typeof args.includeLinks === "boolean" ? { includeLinks: args.includeLinks } : {}),
+            ...(typeof args.includeAria === "boolean" ? { includeAria: args.includeAria } : {}),
+          }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_eval_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/eval`,
+        {
+          method: "POST",
+          body: JSON.stringify({ expression: String(args.expression ?? "") }),
+        },
+        fetchImpl,
+      );
     }
 
     default:

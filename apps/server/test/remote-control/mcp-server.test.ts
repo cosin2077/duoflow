@@ -121,4 +121,75 @@ describe("duoflow-mcp stdio server", () => {
     assert.equal(parsed.takeoverUrl, "http://127.0.0.1:6080/vnc.html");
     assert.equal(parsed.reason, "Please complete X 2FA login");
   });
+
+  it("calls Fast Path tab content, screenshot, and close endpoints", async () => {
+    const calls: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/tabs/42/content")) {
+        return new Response(
+          JSON.stringify({ ok: true, tabId: "42", items: [{ text: "hello" }], text: "" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/tabs/42/screenshot")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            tabId: "42",
+            format: "jpeg",
+            dataUrl: "data:image/jpeg;base64,AA==",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/tabs/42")) {
+        return new Response(JSON.stringify({ ok: true, closed: true, tabId: "42" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const r1 = await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: {
+          name: "duoflow_read_tab_content",
+          arguments: { clientId: "c1", tabId: "42", selector: 'article[data-testid="tweet"]' },
+        },
+      },
+      config,
+      mockFetch,
+    );
+    assert.ok(r1);
+    const r2 = await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "duoflow_screenshot_tab", arguments: { clientId: "c1", tabId: "42" } },
+      },
+      config,
+      mockFetch,
+    );
+    assert.ok(r2);
+    const r3 = await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "duoflow_close_tab", arguments: { clientId: "c1", tabId: "42" } },
+      },
+      config,
+      mockFetch,
+    );
+    assert.ok(r3);
+    assert.equal(calls.length, 3);
+    assert.ok(calls[2]?.startsWith("DELETE "));
+  });
 });

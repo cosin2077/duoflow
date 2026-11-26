@@ -100,9 +100,39 @@ interface RemoteControlTransport {
 interface RemoteControlTabs {
   create(properties: { url: string; active: boolean }): Promise<{ id: number | undefined }>;
   remove(tabId: number): Promise<void>;
-  get(tabId: number): Promise<{ title: string | undefined }>;
+  get(tabId: number): Promise<{
+    title: string | undefined;
+    url?: string | undefined;
+    windowId?: number | undefined;
+  }>;
   queryActive(): Promise<Array<{ id: number | undefined }>>;
   clearOpeningTaskId?(tabId: number, taskId: string): Promise<void>;
+  update?(tabId: number, properties: { url?: string; active?: boolean }): Promise<void>;
+  capture?(
+    tabId: number,
+    options: { format: "jpeg" | "png"; quality: number },
+  ): Promise<{ dataUrl: string; format: "jpeg" | "png" }>;
+  extractContent?(
+    tabId: number,
+    options: {
+      selector?: string;
+      maxItems: number;
+      maxChars: number;
+      includeLinks: boolean;
+      includeAria: boolean;
+    },
+  ): Promise<{
+    url: string;
+    title: string;
+    items: Array<{
+      text: string;
+      links?: Array<{ text: string; href: string }>;
+      aria?: string[];
+    }>;
+    text: string;
+    truncated: boolean;
+  }>;
+  evalExpression?(tabId: number, expression: string): Promise<{ value: unknown }>;
 }
 
 interface RemoteControlCoordinatorOptions {
@@ -1114,6 +1144,125 @@ export class RemoteControlCoordinator {
           updatedAt: existing.updatedAt,
         },
       };
+    }
+    if (method === "tabs.open") {
+      const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
+      const url = assertRemoteHttpUrl(rawUrl);
+      const active = params.active === true;
+      const created = await this.options.tabs.create({ url: url.href, active });
+      if (typeof created.id !== "number") {
+        throw new Error("Failed to open tab");
+      }
+      return { tabId: String(created.id), url: url.href, active };
+    }
+    if (method === "tabs.close") {
+      const tabId = Number(params.tabId);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error("Invalid tabId");
+      }
+      if (params.force !== true) {
+        const latestOnTab = await this.latestRunForTab(tabId);
+        if (
+          latestOnTab &&
+          !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
+        ) {
+          throw new Error("TAB_BUSY: Target tab currently has an active running conversation");
+        }
+      }
+      await this.options.tabs.remove(tabId);
+      this.removeTab(tabId);
+      return { closed: true, tabId: String(tabId) };
+    }
+    if (method === "tabs.navigate") {
+      const tabId = Number(params.tabId);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error("Invalid tabId");
+      }
+      const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
+      const url = assertRemoteHttpUrl(rawUrl);
+      const latestOnTab = await this.latestRunForTab(tabId);
+      if (
+        latestOnTab &&
+        !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
+      ) {
+        throw new Error("TAB_BUSY: Target tab currently has an active running conversation");
+      }
+      if (!this.options.tabs.update) {
+        throw new Error("Tab navigation is not available in this runtime");
+      }
+      await this.options.tabs.update(tabId, { url: url.href });
+      return { navigated: true, tabId: String(tabId), url: url.href };
+    }
+    if (method === "tabs.screenshot") {
+      const tabId = Number(params.tabId);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error("Invalid tabId");
+      }
+      if (!this.options.tabs.capture) {
+        throw new Error("Tab screenshot is not available in this runtime");
+      }
+      const format = params.format === "png" ? "png" : "jpeg";
+      const quality =
+        typeof params.quality === "number" && Number.isFinite(params.quality)
+          ? Math.min(100, Math.max(10, Math.floor(params.quality)))
+          : 75;
+      const shot = await this.options.tabs.capture(tabId, { format, quality });
+      return {
+        tabId: String(tabId),
+        format: shot.format,
+        dataUrl: shot.dataUrl,
+        bytes: shot.dataUrl.length,
+      };
+    }
+    if (method === "tabs.content") {
+      const tabId = Number(params.tabId);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error("Invalid tabId");
+      }
+      if (!this.options.tabs.extractContent) {
+        throw new Error("Tab content extraction is not available in this runtime");
+      }
+      const selector =
+        typeof params.selector === "string" && params.selector.trim()
+          ? params.selector.trim().slice(0, 500)
+          : undefined;
+      const maxItems =
+        typeof params.maxItems === "number" && Number.isFinite(params.maxItems)
+          ? Math.min(100, Math.max(1, Math.floor(params.maxItems)))
+          : 20;
+      const maxChars =
+        typeof params.maxChars === "number" && Number.isFinite(params.maxChars)
+          ? Math.min(120_000, Math.max(500, Math.floor(params.maxChars)))
+          : 40_000;
+      const includeLinks = params.includeLinks !== false;
+      const includeAria = params.includeAria !== false;
+      const extracted = await this.options.tabs.extractContent(tabId, {
+        ...(selector ? { selector } : {}),
+        maxItems,
+        maxChars,
+        includeLinks,
+        includeAria,
+      });
+      return { tabId: String(tabId), ...extracted };
+    }
+    if (method === "tabs.eval") {
+      const tabId = Number(params.tabId);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error("Invalid tabId");
+      }
+      const expression = typeof params.expression === "string" ? params.expression.trim() : "";
+      if (!expression || expression.length > 16_000) {
+        throw new Error("Expression must be 1-16000 characters");
+      }
+      const snapshot = await this.options.loadSettings();
+      if (!snapshot.permissions.enhancedControl.enabled) {
+        throw new Error("PERMISSION_DENIED: tabs.eval requires enhancedControl permission");
+      }
+      if (!this.options.tabs.evalExpression) {
+        throw new Error("Tab eval is not available in this runtime");
+      }
+      const evaluated = await this.options.tabs.evalExpression(tabId, expression);
+      return { tabId: String(tabId), value: evaluated.value };
     }
     if (method !== "conversations.get") {
       throw new Error(`Unsupported RPC method: ${String(method)}`);
