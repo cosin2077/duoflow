@@ -21,47 +21,50 @@ import { privacy } from "./privacy.ts";
 const root = new URL("../", import.meta.url);
 let release: ExtensionRelease | null = null;
 const releaseFile = new URL("public/downloads/release.json", root);
-try {
-  const parsed: unknown = JSON.parse(await readFile(releaseFile, "utf8"));
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    !("version" in parsed) ||
-    typeof parsed.version !== "string" ||
-    !("filename" in parsed) ||
-    typeof parsed.filename !== "string" ||
-    !/^DuoFlow-\d+\.\d+\.\d+\.zip$/.test(parsed.filename) ||
-    !("sha256" in parsed) ||
-    typeof parsed.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
-    !("bytes" in parsed) ||
-    typeof parsed.bytes !== "number" ||
-    parsed.bytes <= 0 ||
-    !("minimumChromeVersion" in parsed) ||
-    typeof parsed.minimumChromeVersion !== "string"
-  )
-    throw new Error("Invalid extension release metadata. Run package:extension again.");
-  const bytes = await readFile(new URL(`public/downloads/${parsed.filename}`, root));
-  if (
-    bytes.byteLength !== parsed.bytes ||
-    createHash("sha256").update(bytes).digest("hex") !== parsed.sha256
-  ) {
-    throw new Error("Extension release checksum mismatch. Run package:extension again.");
-  }
-  release = parsed as ExtensionRelease;
-} catch (error) {
-  if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
-  // Missing metadata is permitted; metadata referencing a missing ZIP is an error.
+const includeLocalDownload = process.env.WA_INCLUDE_LOCAL_DOWNLOAD === "1";
+if (includeLocalDownload) {
   try {
-    await stat(releaseFile);
-    throw new Error("Release metadata exists but its ZIP is missing. Run package:extension again.");
-  } catch (metadataError) {
+    const parsed: unknown = JSON.parse(await readFile(releaseFile, "utf8"));
     if (
-      !(metadataError instanceof Error) ||
-      !("code" in metadataError) ||
-      metadataError.code !== "ENOENT"
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("version" in parsed) ||
+      typeof parsed.version !== "string" ||
+      !("filename" in parsed) ||
+      typeof parsed.filename !== "string" ||
+      !/^DuoFlow-\d+\.\d+\.\d+\.zip$/.test(parsed.filename) ||
+      !("sha256" in parsed) ||
+      typeof parsed.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
+      !("bytes" in parsed) ||
+      typeof parsed.bytes !== "number" ||
+      parsed.bytes <= 0 ||
+      !("minimumChromeVersion" in parsed) ||
+      typeof parsed.minimumChromeVersion !== "string"
     )
-      throw metadataError;
+      throw new Error("Invalid extension release metadata. Run package:extension again.");
+    const bytes = await readFile(new URL(`public/downloads/${parsed.filename}`, root));
+    if (
+      bytes.byteLength !== parsed.bytes ||
+      createHash("sha256").update(bytes).digest("hex") !== parsed.sha256
+    ) {
+      throw new Error("Extension release checksum mismatch. Run package:extension again.");
+    }
+    release = parsed as ExtensionRelease;
+  } catch (error) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+    // Missing metadata is permitted; metadata referencing a missing ZIP is an error.
+    try {
+      await stat(releaseFile);
+      throw new Error("Release metadata exists but its ZIP is missing. Run package:extension again.");
+    } catch (metadataError) {
+      if (
+        !(metadataError instanceof Error) ||
+        !("code" in metadataError) ||
+        metadataError.code !== "ENOENT"
+      )
+        throw metadataError;
+    }
   }
 }
 

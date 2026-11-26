@@ -1,0 +1,104 @@
+name: Release Extension
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<extension-version>, e.g. v0.95.60)"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark as prerelease"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check extension
+        run: pnpm --filter @duoflow/extension typecheck
+
+      - name: Build extension
+        run: pnpm --filter @duoflow/extension build
+
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          EXT_VERSION=$(node -p "require('./apps/extension/package.json').version")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            RELEASE_TAG="${INPUT_TAG}"
+          else
+            RELEASE_TAG="v${EXT_VERSION}"
+          fi
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${EXT_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Package release ZIP and checksums
+        run: |
+          node scripts/package-extension-release.mjs \
+            --out-dir release-artifacts \
+            --expected-tag "${{ steps.meta.outputs.tag }}"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          EXT_VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ inputs.prerelease == true }}
+        run: |
+          ASSETS=(
+            "release-artifacts/DuoFlow-${EXT_VERSION}.zip"
+            "release-artifacts/DuoFlow-latest.zip"
+            "release-artifacts/release.json"
+            "release-artifacts/SHA256SUMS.txt"
+          )
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${ASSETS[@]}" --clobber
+          else
+            EXTRA_FLAGS=()
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              EXTRA_FLAGS+=(--prerelease)
+            fi
+            gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
+              --title "DuoFlow ${RELEASE_TAG}" \
+              --generate-notes \
+              --verify-tag \
+              "${EXTRA_FLAGS[@]}" || \
+            gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
+              --title "DuoFlow ${RELEASE_TAG}" \
+              --generate-notes \
+              "${EXTRA_FLAGS[@]}"
+          fi

@@ -20,7 +20,20 @@ test("install copy derives version number from shared sources", () => {
   assert.ok(install("en", null).includes(english));
 });
 
-test("download verification identifies the exact extension build", () => {
+test("install page defaults to GitHub Releases download without local server ZIP", () => {
+  for (const locale of ["zh", "en"] as const) {
+    const html = install(locale, null);
+    assert.ok(
+      html.includes(
+        'href="https://github.com/cosin2077/duoflow/releases/latest/download/DuoFlow-latest.zip"',
+      ),
+    );
+    assert.ok(html.includes('href="https://github.com/cosin2077/duoflow/releases"'));
+    assert.ok(!html.includes('href="/downloads/'));
+  }
+});
+
+test("download verification identifies the exact extension build and links to GitHub Release tag", () => {
   for (const locale of ["zh", "en"] as const) {
     const html = install(locale, {
       version: DISTRIBUTION_VERSION,
@@ -31,6 +44,11 @@ test("download verification identifies the exact extension build", () => {
       bytes: 1_900_000,
       minimumChromeVersion: "138",
     });
+    assert.ok(
+      html.includes(
+        `href="https://github.com/cosin2077/duoflow/releases/download/v${DISTRIBUTION_VERSION}/DuoFlow-${DISTRIBUTION_VERSION}.zip"`,
+      ),
+    );
     assert.ok(html.includes("build 0123456789abcdef"));
     assert.ok(html.includes("commit <code>abc123</code>"));
   }

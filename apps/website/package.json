@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/website",
-  "version": "2.5.3",
+  "version": "2.5.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,7 @@
     "test": "node --experimental-strip-types --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "package:extension": "node scripts/package-extension.mjs",
-    "release": "pnpm --filter @duoflow/extension build && pnpm run package:extension && pnpm run build && pnpm run bundle"
+    "release": "pnpm run build && pnpm run bundle"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
