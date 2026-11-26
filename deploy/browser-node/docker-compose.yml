@@ -38,6 +38,8 @@ services:
     container_name: duoflow-browser
     restart: unless-stopped
     shm_size: "2gb"
+    cap_add:
+      - SYS_ADMIN
     depends_on:
       duoflow-server:
         condition: service_healthy
