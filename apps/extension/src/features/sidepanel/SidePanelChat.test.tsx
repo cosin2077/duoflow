@@ -2434,4 +2434,131 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(within(drawer).getByText("旧的已完成会话")).toBeInTheDocument();
     expect(within(drawer).queryByRole("img", { name: "已完成（未读）" })).not.toBeInTheDocument();
   });
+
+  it("focuses the original tab when clicking the completed task origin chip if the tab is still open on the same origin", async () => {
+    const user = userEvent.setup();
+    const completed = {
+      ...snapshot(10, "completed", ["帮我查一下", "已查好"]),
+      run: {
+        ...snapshot(10, "completed", ["帮我查一下", "已查好"]).run,
+        target: {
+          tabId: 10,
+          windowId: 7,
+          frameId: 0,
+          url: "https://www.google.com/search?q=duoflow",
+        },
+      },
+    };
+    const tabsGet = vi.fn(async () => ({
+      id: 10,
+      windowId: 7,
+      url: "https://www.google.com/search?q=duoflow",
+    }));
+    const tabsUpdate = vi.fn(async () => ({ id: 10 }));
+    const tabsCreate = vi.fn(async () => ({ id: 99 }));
+    const windowsUpdate = vi.fn(async () => ({ id: 7 }));
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: { get: tabsGet, update: tabsUpdate, create: tabsCreate },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      const tabSource = tabs({
+        id: 10,
+        title: "Google",
+        url: "https://www.google.com/search?q=duoflow",
+      });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: async () => completed,
+            get: async () => completed,
+          })}
+          tabSource={tabSource}
+        />,
+      );
+
+      await screen.findByText("已查好");
+      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
+
+      const originChip = await screen.findByTestId("completed-task-origin-chip");
+      expect(originChip.tagName).toBe("BUTTON");
+      expect(originChip).toHaveTextContent("任务页面");
+      expect(originChip).toHaveTextContent("www.google.com");
+
+      await user.click(originChip);
+
+      await waitFor(() => {
+        expect(tabsGet).toHaveBeenCalledWith(10);
+        expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true });
+        expect(tabsUpdate).toHaveBeenCalledWith(10, { active: true });
+      });
+      expect(tabsCreate).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
+
+  it("reopens the original task URL in a new active tab when clicking the completed task origin chip after the original tab was closed or navigated away", async () => {
+    const user = userEvent.setup();
+    const targetUrl = "https://www.google.com/search?q=duoflow";
+    const completed = {
+      ...snapshot(10, "completed", ["帮我查一下", "已查好"]),
+      run: {
+        ...snapshot(10, "completed", ["帮我查一下", "已查好"]).run,
+        target: { tabId: 10, windowId: 7, frameId: 0, url: targetUrl },
+      },
+    };
+    const tabsGet = vi
+      .fn<() => Promise<{ id: number; windowId: number; url: string }>>()
+      .mockRejectedValueOnce(new Error("No tab with id: 10"))
+      .mockResolvedValueOnce({ id: 10, windowId: 7, url: "https://github.com/openai" });
+    const tabsUpdate = vi.fn(async () => ({ id: 10 }));
+    const tabsCreate = vi.fn(async () => ({ id: 99 }));
+    const windowsUpdate = vi.fn(async () => ({ id: 7 }));
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: { get: tabsGet, update: tabsUpdate, create: tabsCreate },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      const tabSource = tabs({ id: 10, title: "Google", url: targetUrl });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: async () => completed,
+            get: async () => completed,
+          })}
+          tabSource={tabSource}
+        />,
+      );
+
+      await screen.findByText("已查好");
+      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
+
+      const originChip = await screen.findByTestId("completed-task-origin-chip");
+
+      // Case 1: Original tab was closed -> reopen in a new active tab.
+      await user.click(originChip);
+      await waitFor(() => {
+        expect(tabsCreate).toHaveBeenCalledTimes(1);
+        expect(tabsCreate).toHaveBeenLastCalledWith({ url: targetUrl, active: true });
+      });
+      expect(tabsUpdate).not.toHaveBeenCalled();
+
+      // Case 2: Original tab navigated to another origin -> reopen in a new active tab without hijacking it.
+      await user.click(originChip);
+      await waitFor(() => {
+        expect(tabsCreate).toHaveBeenCalledTimes(2);
+        expect(tabsCreate).toHaveBeenLastCalledWith({ url: targetUrl, active: true });
+      });
+      expect(tabsUpdate).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
 });

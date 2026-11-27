@@ -1517,14 +1517,10 @@ export function SidePanelChat({
             ),
         );
       const destination =
-        browsedOccupiedByOtherRun &&
-        targetRef.current?.id === sessionRef.current?.run.target?.tabId
+        browsedOccupiedByOtherRun && targetRef.current?.id === sessionRef.current?.run.target?.tabId
           ? targetRef.current
           : browsedTab;
-      if (
-        !browsedOccupiedByOtherRun &&
-        !sameTab(destination, browsedTabRef.current)
-      ) {
+      if (!browsedOccupiedByOtherRun && !sameTab(destination, browsedTabRef.current)) {
         setPageNotice("当前页面已切换，请重新发送。输入已保留。");
         return false;
       }
@@ -1753,16 +1749,70 @@ export function SidePanelChat({
     if (browsedTab && !targetRef.current && !request) switchTarget(browsedTab);
   }, [browsedTab, request, switchTarget]);
 
-  const focusPage = (target: FollowedTab | undefined) => {
-    if (!target || typeof chrome === "undefined" || !chrome.tabs?.update) {
+  const focusOrOpenTarget = (
+    target:
+      | { tabId?: number | undefined; windowId?: number | undefined; url?: string | undefined }
+      | undefined,
+  ) => {
+    if (
+      !target ||
+      typeof chrome === "undefined" ||
+      (!chrome.tabs?.update && !chrome.tabs?.create)
+    ) {
       setError(t("chat.error.focusTab"));
       return;
     }
+    const isReopenableUrl = (url: string | undefined): url is string => {
+      if (!url) return false;
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
+    const sameOriginUrl = (a: string | undefined, b: string | undefined): boolean => {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      try {
+        const originA = new URL(a).origin;
+        const originB = new URL(b).origin;
+        return originA !== "null" && originA === originB;
+      } catch {
+        return false;
+      }
+    };
     void (async () => {
-      if (target.windowId !== undefined)
-        await chrome.windows.update(target.windowId, { focused: true });
-      await chrome.tabs.update(target.id, { active: true });
+      if (target.tabId !== undefined && chrome.tabs?.update) {
+        try {
+          const liveTab = chrome.tabs.get ? await chrome.tabs.get(target.tabId) : undefined;
+          const canFocusOriginal =
+            liveTab === undefined
+              ? !chrome.tabs.get
+              : !target.url || sameOriginUrl(liveTab.url, target.url);
+          if (canFocusOriginal) {
+            const winId = liveTab?.windowId ?? target.windowId;
+            if (winId !== undefined && chrome.windows?.update) {
+              await chrome.windows.update(winId, { focused: true });
+            }
+            await chrome.tabs.update(target.tabId, { active: true });
+            return;
+          }
+        } catch {
+          // 原标签页已关闭或不可访问，回退到按原 URL 重新打开。
+        }
+      }
+      if (isReopenableUrl(target.url) && chrome.tabs?.create) {
+        await chrome.tabs.create({ url: target.url, active: true });
+        return;
+      }
+      throw new Error("tab-unavailable");
     })().catch(() => setError(t("chat.error.focusTab")));
+  };
+  const focusPage = (target: FollowedTab | undefined) => {
+    focusOrOpenTarget(
+      target ? { tabId: target.id, windowId: target.windowId, url: target.url } : undefined,
+    );
   };
   const lockedUnboundTask =
     startingUnbound ||
@@ -1778,7 +1828,7 @@ export function SidePanelChat({
     try {
       const sessionHost = new URL(session.run.target.url).hostname;
       const browsedHost = new URL(browsedTab.url).hostname;
-      return sessionHost && browsedHost && sessionHost !== browsedHost ? sessionHost : undefined;
+      return sessionHost && sessionHost !== browsedHost ? sessionHost : undefined;
     } catch {
       return undefined;
     }
@@ -2078,14 +2128,17 @@ export function SidePanelChat({
           <>
             <div className="wa-target-chips-row">
               {completedTaskHost ? (
-                <span
+                <button
+                  type="button"
                   className="wa-target-chip is-task-pill"
                   title={session?.run.target?.url}
                   data-testid="completed-task-origin-chip"
+                  disabled={editorStatus.current.busy}
+                  onClick={() => focusOrOpenTarget(session?.run.target)}
                 >
                   <span className="wa-target-chip-prefix">{t("chat.taskPage")}</span>
                   <span className="wa-target-chip-label">{completedTaskHost}</span>
-                </span>
+                </button>
               ) : null}
               <button
                 type="button"
