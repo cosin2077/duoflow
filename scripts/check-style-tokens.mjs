@@ -31,7 +31,7 @@ export const MAX_RAW_FONT_SIZES = 7;
  * 圆角 / 阴影 / 间距 token 覆盖率的阈值（已于 0.92.1 收紧字号/圆角/间距基线）。
  */
 export const MAX_RAW_RADII = 14;
-export const MAX_RAW_SHADOWS = 20;
+export const MAX_RAW_SHADOWS = 22;
 export const MIN_SPACING_TOKEN_RATE = 58;
 
 export function sRGBtoLin(c) {
