@@ -2561,4 +2561,83 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       (globalThis as { chrome?: unknown }).chrome = prevChrome;
     }
   });
+
+  it("reuses an already-open matching tab (including Google search URLs with changed sei) or a previously reopened tab instead of opening duplicates", async () => {
+    const user = userEvent.setup();
+    const targetUrl =
+      "https://www.google.com/search?q=Governing+the+Commons%3A+The+Evolution+of+Institutions+for+Collective+Action&sei=u60Ha8KwMqqkkPIP8I6j-QU";
+    const completed = {
+      ...snapshot(10, "completed", ["查一下这本书", "已查好"]),
+      run: {
+        ...snapshot(10, "completed", ["查一下这本书", "已查好"]).run,
+        target: { tabId: 10, windowId: 7, frameId: 0, url: targetUrl },
+      },
+    };
+    const openTabs: Array<{ id: number; windowId: number; url: string }> = [
+      {
+        id: 42,
+        windowId: 8,
+        url: "https://www.google.com/search?q=Governing+the+Commons%3A+The+Evolution+of+Institutions+for+Collective+Action&sei=DIFFERENT_SEI",
+      },
+    ];
+    const tabsGet = vi.fn(async (tabId: number) => {
+      const found = openTabs.find((entry) => entry.id === tabId);
+      if (!found) throw new Error(`No tab with id: ${tabId}`);
+      return found;
+    });
+    const tabsQuery = vi.fn(async () => openTabs);
+    const tabsUpdate = vi.fn(async () => ({ id: 42 }));
+    const tabsCreate = vi.fn(async ({ url }: { url: string }) => {
+      const created = { id: 99, windowId: 8, url };
+      openTabs.push(created);
+      return created;
+    });
+    const windowsUpdate = vi.fn(async () => ({ id: 8 }));
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: { get: tabsGet, query: tabsQuery, update: tabsUpdate, create: tabsCreate },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      const tabSource = tabs({ id: 10, title: "Google", url: targetUrl });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: async () => completed,
+            get: async () => completed,
+          })}
+          tabSource={tabSource}
+        />,
+      );
+
+      await screen.findByText("已查好");
+      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
+      const originChip = await screen.findByTestId("completed-task-origin-chip");
+
+      // Click 1: original tab 10 is closed, but tab 42 already has the same Google search query (different sei) -> focuses tab 42!
+      await user.click(originChip);
+      await waitFor(() => {
+        expect(windowsUpdate).toHaveBeenCalledWith(8, { focused: true });
+        expect(tabsUpdate).toHaveBeenCalledWith(42, { active: true });
+      });
+      expect(tabsCreate).not.toHaveBeenCalled();
+
+      // Close tab 42 -> Click 2 creates tab 99, Click 3 reuses remembered tab 99 without creating another tab!
+      openTabs.length = 0;
+      await user.click(originChip);
+      await waitFor(() => {
+        expect(tabsCreate).toHaveBeenCalledTimes(1);
+      });
+
+      await user.click(originChip);
+      await waitFor(() => {
+        expect(tabsUpdate).toHaveBeenLastCalledWith(99, { active: true });
+      });
+      expect(tabsCreate).toHaveBeenCalledTimes(1);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
 });
