@@ -2851,7 +2851,10 @@ export class AgentWorkflow {
       globalThis as {
         chrome?: {
           tabs?: {
-            update?: (tabId: number, updateProperties: { autoDiscardable: boolean }) => Promise<unknown>;
+            update?: (
+              tabId: number,
+              updateProperties: { autoDiscardable: boolean },
+            ) => Promise<unknown>;
           };
         };
       }

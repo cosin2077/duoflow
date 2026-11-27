@@ -56,7 +56,9 @@ if (includeLocalDownload) {
     // Missing metadata is permitted; metadata referencing a missing ZIP is an error.
     try {
       await stat(releaseFile);
-      throw new Error("Release metadata exists but its ZIP is missing. Run package:extension again.");
+      throw new Error(
+        "Release metadata exists but its ZIP is missing. Run package:extension again.",
+      );
     } catch (metadataError) {
       if (
         !(metadataError instanceof Error) ||

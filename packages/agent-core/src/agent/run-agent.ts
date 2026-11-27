@@ -1026,7 +1026,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     try {
       round = await sendPreparedRound();
     } catch (error) {
-      if (error === STEERING_INTERRUPT_REASON && !signal.aborted && options.steering?.hasPending()) {
+      if (
+        error === STEERING_INTERRUPT_REASON &&
+        !signal.aborted &&
+        options.steering?.hasPending()
+      ) {
         continue;
       }
       // Recovery is a new model request too: no text, reasoning or tool fragment
@@ -1378,8 +1382,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               ok: false,
               error: {
                 code: "USER_STEERED",
-                message:
-                  "用户已发送新的插话指令；此工具调用已跳过，请立即按最新用户插话调整方向。",
+                message: "用户已发送新的插话指令；此工具调用已跳过，请立即按最新用户插话调整方向。",
               },
             }))
           : useBatch

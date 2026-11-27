@@ -1739,7 +1739,9 @@ export class ContentPageExecutor {
     }
 
     const startTarget =
-      this.document.elementFromPoint?.(first.x, first.y) ?? this.document.body ?? this.document.documentElement;
+      this.document.elementFromPoint?.(first.x, first.y) ??
+      this.document.body ??
+      this.document.documentElement;
     if (!startTarget) {
       throw new PageControlError("NOT_FOUND", "No element found at dragPath start point");
     }
@@ -1754,7 +1756,14 @@ export class ContentPageExecutor {
         buttons,
       };
       if (type.startsWith("pointer") && typeof PointerEvent !== "undefined") {
-        target.dispatchEvent(new PointerEvent(type, { ...common, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            ...common,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+          }),
+        );
       } else if (typeof MouseEvent !== "undefined") {
         target.dispatchEvent(new MouseEvent(type, common));
       }

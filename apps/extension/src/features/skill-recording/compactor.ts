@@ -89,9 +89,21 @@ export function normalizeUrlPattern(rawUrl: string | undefined): string {
         // Single-segment user handles or dynamic detail slugs after common list segments
         const prev = idx > 0 ? (all[idx - 1] ?? "").toLowerCase() : "";
         if (
-          ["status", "post", "posts", "item", "items", "user", "users", "u", "p", "profile", "repo", "issues", "pull"].includes(
-            prev,
-          )
+          [
+            "status",
+            "post",
+            "posts",
+            "item",
+            "items",
+            "user",
+            "users",
+            "u",
+            "p",
+            "profile",
+            "repo",
+            "issues",
+            "pull",
+          ].includes(prev)
         ) {
           return ":slug";
         }
@@ -99,9 +111,17 @@ export function normalizeUrlPattern(rawUrl: string | undefined): string {
         if (
           idx === 0 &&
           all.length === 1 &&
-          !["home", "search", "explore", "notifications", "messages", "settings", "login", "signup", "dashboard"].includes(
-            seg.toLowerCase(),
-          ) &&
+          ![
+            "home",
+            "search",
+            "explore",
+            "notifications",
+            "messages",
+            "settings",
+            "login",
+            "signup",
+            "dashboard",
+          ].includes(seg.toLowerCase()) &&
           /^[A-Za-z0-9_.-]{2,32}$/u.test(seg)
         ) {
           return ":slug";
@@ -206,11 +226,14 @@ export function detectLoopPatterns(steps: readonly CompactedEpisodeStep[]): Dete
       if (iterations >= 2) {
         const slice = steps.slice(start, start + len);
         const actions = slice.map((s) => s.action);
-        const urlPatterns = [...new Set(slice.map((s) => s.urlPattern).filter(Boolean) as string[])];
+        const urlPatterns = [
+          ...new Set(slice.map((s) => s.urlPattern).filter(Boolean) as string[]),
+        ];
         const humanChain = slice
           .map((s) => {
             if (s.action === "scroll") return "浏览滚动";
-            if (s.action === "history_nav") return s.historyDirection === "forward" ? "前进" : "返回上一页";
+            if (s.action === "history_nav")
+              return s.historyDirection === "forward" ? "前进" : "返回上一页";
             if (s.action === "navigate") {
               const pathPart = s.urlPattern?.replace(/^[^/]+/u, "") || "/";
               return `进入 ${pathPart}`;
@@ -270,7 +293,10 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
       normalizeUrlPattern(prev.url) === normalizeUrlPattern(step.url)
     ) {
       const mergedHeadings = [
-        ...new Set([...(prev.scroll.visibleHeadings ?? []), ...(step.scroll.visibleHeadings ?? [])]),
+        ...new Set([
+          ...(prev.scroll.visibleHeadings ?? []),
+          ...(step.scroll.visibleHeadings ?? []),
+        ]),
       ].slice(0, 6);
       const totalDelta = prev.scroll.deltaPx + step.scroll.deltaPx;
       const totalScreens = Number((prev.scroll.screens + step.scroll.screens).toFixed(1));
@@ -314,7 +340,9 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
     if (step.drag) {
       const wpCount = step.drag.waypoints?.length ?? 0;
       const dist = step.drag.distancePx ? `, ${Math.round(step.drag.distancePx)}px` : "";
-      const toLabel = step.drag.toTarget?.name ? ` → "${step.drag.toTarget.name.slice(0, 40)}"` : "";
+      const toLabel = step.drag.toTarget?.name
+        ? ` → "${step.drag.toTarget.name.slice(0, 40)}"`
+        : "";
       item.dragSummary = `${formatPoint(step.drag.from)} → ${formatPoint(step.drag.to)}${toLabel}${wpCount > 0 ? ` (${wpCount} 拐点${dist})` : dist ? ` (${dist.slice(2)})` : ""}`;
     }
     if (step.scroll) {
@@ -347,7 +375,8 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
     if (step.isParameter && step.parameter && !step.sensitive && !paramMap.has(step.parameter)) {
       paramMap.set(step.parameter, {
         name: step.parameter,
-        label: step.target?.name || step.target?.placeholder || step.target?.label || step.parameter,
+        label:
+          step.target?.name || step.target?.placeholder || step.target?.label || step.parameter,
         ...(step.sampleValue ? { sampleValue: step.sampleValue } : {}),
       });
     }
@@ -404,7 +433,9 @@ export function formatEpisodeForPrompt(episode: DemonstrationEpisode, maxChars =
     for (const ctx of episode.pageContexts.slice(0, 8)) {
       const titlePart = ctx.title ? `「${ctx.title.slice(0, 60)}」` : "";
       const kindPart = ctx.pageKind ? ` [${ctx.pageKind}]` : "";
-      const headPart = ctx.headings?.length ? ` · 标题: ${ctx.headings.slice(0, 3).join(" / ")}` : "";
+      const headPart = ctx.headings?.length
+        ? ` · 标题: ${ctx.headings.slice(0, 3).join(" / ")}`
+        : "";
       lines.push(`- \`${ctx.urlPattern}\`${kindPart} ${titlePart}${headPart}`.trim());
     }
     lines.push("");
@@ -454,7 +485,10 @@ export function formatEpisodeForPrompt(episode: DemonstrationEpisode, maxChars =
   }
 
   if (episode.keyframes.length > 0) {
-    lines.push("", `### 视觉关键帧（共 ${episode.keyframes.length} 张，用于画布/视觉元素定位参考）`);
+    lines.push(
+      "",
+      `### 视觉关键帧（共 ${episode.keyframes.length} 张，用于画布/视觉元素定位参考）`,
+    );
     for (const kf of episode.keyframes) {
       lines.push(
         `- ${kf.id}（原因: ${kf.reason}${kf.artifactPath ? `, 文件: \`${kf.artifactPath}\`` : ""}）`,

@@ -153,10 +153,8 @@ export function createSkillRecordingBar<
     const clientH = document.documentElement?.clientHeight || 0;
     const innerW = view?.innerWidth || 0;
     const innerH = view?.innerHeight || 0;
-    const width =
-      clientW > 0 && innerW > 0 ? Math.min(clientW, innerW) : clientW || innerW || 1280;
-    const height =
-      clientH > 0 && innerH > 0 ? Math.min(clientH, innerH) : clientH || innerH || 720;
+    const width = clientW > 0 && innerW > 0 ? Math.min(clientW, innerW) : clientW || innerW || 1280;
+    const height = clientH > 0 && innerH > 0 ? Math.min(clientH, innerH) : clientH || innerH || 720;
     return { width: Math.max(1, width), height: Math.max(1, height) };
   };
 
