@@ -105,7 +105,9 @@ describe("createSkillRecordingBar", () => {
       vi.spyOn(innerBar, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 740, 380, 40));
 
       // Drag far past the bottom-right corner.
-      innerBar.dispatchEvent(new MouseEvent("pointerdown", { clientX: 450, clientY: 750, bubbles: true }));
+      innerBar.dispatchEvent(
+        new MouseEvent("pointerdown", { clientX: 450, clientY: 750, bubbles: true }),
+      );
       window.dispatchEvent(new MouseEvent("pointermove", { clientX: 2000, clientY: 1800 }));
       window.dispatchEvent(new MouseEvent("pointerup"));
 

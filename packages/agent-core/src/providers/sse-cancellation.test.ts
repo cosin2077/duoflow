@@ -118,7 +118,12 @@ it("immediately aborts a stalled SSE reader.read() when AbortSignal fires", asyn
     cancel: cancelled,
   });
   const controller = new AbortController();
-  const events = parseEventStream(new Response(stalledStream), undefined, undefined, controller.signal);
+  const events = parseEventStream(
+    new Response(stalledStream),
+    undefined,
+    undefined,
+    controller.signal,
+  );
   const nextPromise = events.next();
   controller.abort(new DOMException("USER_STOPPED", "AbortError"));
   await expect(nextPromise).rejects.toMatchObject({ code: "ABORTED" });

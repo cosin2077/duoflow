@@ -1336,7 +1336,13 @@ export class ToolStateService {
     name: string;
     scope: "global" | "site";
     site?: string;
-  }): Promise<{ published: true; name: string; scope: "global" | "site"; site?: string; version: number }> {
+  }): Promise<{
+    published: true;
+    name: string;
+    scope: "global" | "site";
+    site?: string;
+    version: number;
+  }> {
     const normalizedSite =
       input.scope === "site" && input.site
         ? (() => {

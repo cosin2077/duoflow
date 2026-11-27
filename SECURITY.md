@@ -2,7 +2,7 @@
 
 ## 报告漏洞
 
-如果你发现安全或隐私问题，**请不要开公开 issue**。请优先使用 GitHub 的 private security advisory（仓库 **Security** 标签页 → “Report a vulnerability”）。如果无法使用该渠道，可发邮件到仓库 README 或发布站点 Footer 中列出的联系邮箱。
+如果你发现安全或隐私问题，**请不要开公开 issue**。请通过 GitHub 的 private security advisory（仓库 **Security** 标签页 → “Report a vulnerability”）私下报告。
 
 请在报告里包含：受影响的版本或提交、复现步骤、以及你判断的影响面。我们会尽快确认并在修复后与你协调披露时间。
 

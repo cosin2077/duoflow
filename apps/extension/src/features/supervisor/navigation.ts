@@ -81,7 +81,11 @@ export class NavigationService {
   async openRunTab(runId: RunId, url: string): Promise<AgentRun> {
     const existing = await this.supervisor.getRun(runId);
     let openActive = true;
-    if (existing?.target?.tabId !== undefined && typeof chrome !== "undefined" && chrome.tabs?.get) {
+    if (
+      existing?.target?.tabId !== undefined &&
+      typeof chrome !== "undefined" &&
+      chrome.tabs?.get
+    ) {
       try {
         const currentTab = await chrome.tabs.get(existing.target.tabId);
         if (currentTab.active === false) openActive = false;

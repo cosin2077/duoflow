@@ -480,7 +480,10 @@ describe("settings guide collection", () => {
         name: "ai-pose-character-composite",
       },
       { ...context, site: siteUrl },
-    )) as { status: string; skill: { steps: Array<{ action: string; target?: { anchor?: string } }> } };
+    )) as {
+      status: string;
+      skill: { steps: Array<{ action: string; target?: { anchor?: string } }> };
+    };
     expect(fetched.status).toBe("published");
     expect(fetched.skill.steps.map((s) => s.action)).toEqual(["scroll", "click", "drag"]);
     expect(fetched.skill.steps[1]?.target?.anchor).toBe("SPR-0002 春季穿搭");

@@ -476,10 +476,7 @@ describe("RunNotificationService", () => {
   });
 
   it("respects notificationSound modes (background_only, always, off) across active and background tabs", async () => {
-    const runScenario = async (
-      mode: "off" | "background_only" | "always",
-      visible: boolean,
-    ) => {
+    const runScenario = async (mode: "off" | "background_only" | "always", visible: boolean) => {
       const playSound = vi.fn(async () => undefined);
       const create = vi.fn(async (id: string) => id);
       const service = new RunNotificationService({

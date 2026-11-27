@@ -2,7 +2,11 @@ import { type AgentRun, AgentRunSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AgentTabGroupService } from "./agent-tab-group";
 
-function makeRun(status: AgentRun["status"], tabId: number, overrides: Partial<AgentRun> = {}): AgentRun {
+function makeRun(
+  status: AgentRun["status"],
+  tabId: number,
+  overrides: Partial<AgentRun> = {},
+): AgentRun {
   return AgentRunSchema.parse({
     id: overrides.id ?? createId("run"),
     conversationId: overrides.conversationId ?? createId("conversation"),
@@ -24,7 +28,10 @@ function createHarness(enabled = true) {
     number,
     { id: number; windowId: number; groupId: number; pinned: boolean }
   >();
-  const groupStore = new Map<number, { id: number; windowId: number; title?: string; color?: string }>();
+  const groupStore = new Map<
+    number,
+    { id: number; windowId: number; title?: string; color?: string }
+  >();
 
   const addTab = (id: number, windowId = 1, opts: { groupId?: number; pinned?: boolean } = {}) => {
     tabStore.set(id, {
@@ -57,7 +64,10 @@ function createHarness(enabled = true) {
         let groupId = options.groupId;
         if (groupId === undefined) {
           groupId = nextGroupId++;
-          groupStore.set(groupId, { id: groupId, windowId: options.createProperties?.windowId ?? tab.windowId });
+          groupStore.set(groupId, {
+            id: groupId,
+            windowId: options.createProperties?.windowId ?? tab.windowId,
+          });
         }
         tab.groupId = groupId;
         return groupId;

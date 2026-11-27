@@ -6,7 +6,10 @@ import type {
   SkillRecordingSession,
 } from "./types";
 
-function resolveGoalLabel(session: SkillRecordingSession, refinement?: SkillRecordingIntentRefinement): string {
+function resolveGoalLabel(
+  session: SkillRecordingSession,
+  refinement?: SkillRecordingIntentRefinement,
+): string {
   const custom = refinement?.goal?.trim();
   if (custom) return custom;
   const trimmed = session.goal.trim();
@@ -57,7 +60,8 @@ export function buildSkillSynthesisPromptV2(
     lines.push("", "### 用户补充的意图约束（高优先级）");
     if (refinement.criteria?.trim()) lines.push(`- 筛选/判断标准：${refinement.criteria.trim()}`);
     if (refinement.loopLimit) lines.push(`- 目标处理数量上限：${refinement.loopLimit}`);
-    if (refinement.extraGuidance?.trim()) lines.push(`- 额外要求：${refinement.extraGuidance.trim()}`);
+    if (refinement.extraGuidance?.trim())
+      lines.push(`- 额外要求：${refinement.extraGuidance.trim()}`);
   }
 
   lines.push("", formatEpisodeForPrompt(episode));
@@ -113,7 +117,7 @@ export function buildSkillRepairPrompt(input: {
     );
   } else {
     lines.push(
-      "请结合当前页面状态（`page_snapshot`）定位失效原因，用 `manage_skills`（`action: \"update\"`）修正定位线索或判断步骤后重新验证。",
+      '请结合当前页面状态（`page_snapshot`）定位失效原因，用 `manage_skills`（`action: "update"`）修正定位线索或判断步骤后重新验证。',
     );
   }
   return lines.join("\n");

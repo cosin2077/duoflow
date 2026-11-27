@@ -81,9 +81,7 @@ function StepRow({
           {step.target?.region ? (
             <span className="wa-teach-badge is-region">{step.target.region}</span>
           ) : null}
-          {step.keyframeId ? (
-            <span className="wa-teach-badge is-region">帧</span>
-          ) : null}
+          {step.keyframeId ? <span className="wa-teach-badge is-region">帧</span> : null}
         </div>
         {step.effect ? (
           <span className="wa-teach-step-effect" title={step.effect}>

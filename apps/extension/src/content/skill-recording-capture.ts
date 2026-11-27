@@ -194,7 +194,11 @@ function isDraggableSurface(element: Element, win: Window): boolean {
     return true;
   }
   const className = typeof element.className === "string" ? element.className : "";
-  if (/(?:^|[\s_-])(drag|draggable|slider|knob|thumb|handle|resize|sortable|kanban)(?:$|[\s_-])/iu.test(className)) {
+  if (
+    /(?:^|[\s_-])(drag|draggable|slider|knob|thumb|handle|resize|sortable|kanban)(?:$|[\s_-])/iu.test(
+      className,
+    )
+  ) {
     return true;
   }
   if (typeof win.getComputedStyle === "function") {
@@ -214,7 +218,9 @@ function summarizeCandidateElement(el: Element): string | undefined {
   return cleaned.length >= 2 ? cleaned : undefined;
 }
 
-function findRepeatingItemContainer(element: Element): { item: Element; siblings: Element[] } | null {
+function findRepeatingItemContainer(
+  element: Element,
+): { item: Element; siblings: Element[] } | null {
   const ownText = summarizeCandidateElement(element);
   const clickedIsActionControl = element.matches('button, a, [role="button"], [role="link"]');
   let fallback: { item: Element; siblings: Element[] } | null = null;
@@ -225,9 +231,7 @@ function findRepeatingItemContainer(element: Element): { item: Element; siblings
     if (parent && parent !== node.ownerDocument?.body && !isWebAssistOwned(parent)) {
       const siblings = [...parent.children].filter(
         (child) =>
-          child.tagName === node!.tagName &&
-          !isWebAssistOwned(child) &&
-          !isSensitiveElement(child),
+          child.tagName === node!.tagName && !isWebAssistOwned(child) && !isSensitiveElement(child),
       );
       if (siblings.length >= 2) {
         const matchesListSelector = node.matches(LIST_ITEM_SELECTOR);
@@ -249,7 +253,13 @@ function findRepeatingItemContainer(element: Element): { item: Element; siblings
 
         if (isCardLike) {
           // Prefer a container that actually adds card context around an inner action button
-          if (clickedIsActionControl && node !== element && ownText && nodeText && nodeText.length > ownText.length + 2) {
+          if (
+            clickedIsActionControl &&
+            node !== element &&
+            ownText &&
+            nodeText &&
+            nodeText.length > ownText.length + 2
+          ) {
             return { item: node, siblings };
           }
           if (!fallback && (matchesListSelector || node === element)) {
@@ -343,7 +353,9 @@ function samplePageContext(
 }
 
 function hasVisibleSensitiveField(doc: Document): boolean {
-  const inputs = doc.querySelectorAll("input[type='password'], input[autocomplete*='password'], input[autocomplete='one-time-code']");
+  const inputs = doc.querySelectorAll(
+    "input[type='password'], input[autocomplete*='password'], input[autocomplete='one-time-code']",
+  );
   for (const el of inputs) {
     const rect = el.getBoundingClientRect?.();
     if (!rect || (rect.width > 0 && rect.height > 0)) return true;
@@ -406,12 +418,19 @@ function findSemanticRegion(element: Element): string | undefined {
 const ANCHOR_CONTAINER_SELECTOR =
   'li, tr, article, [role="listitem"], [role="row"], [role="dialog"], [class*="card" i], [class*="plan" i], [class*="tier" i], [class*="item" i]';
 
-function extractContainerAnchorLabel(container: Element, element: Element, ownName: string): string | undefined {
+function extractContainerAnchorLabel(
+  container: Element,
+  element: Element,
+  ownName: string,
+): string | undefined {
   const heading = container.querySelector(
     'h1, h2, h3, h4, h5, th, legend, [role="heading"], [class*="title" i], [class*="name" i]',
   );
   if (heading && heading !== element && !element.contains(heading)) {
-    const label = sanitizedLabel((heading as HTMLElement).innerText || heading.textContent || "", 60);
+    const label = sanitizedLabel(
+      (heading as HTMLElement).innerText || heading.textContent || "",
+      60,
+    );
     if (label && label !== ownName) return label;
   }
   const img = container.querySelector("img[alt]");
@@ -952,8 +971,13 @@ export function createSkillRecordingCapture(
       described.tag ||
       "页面元素";
     const mouse = event as MouseEvent;
-    const hasCoords = typeof mouse.clientX === "number" && typeof mouse.clientY === "number" && (mouse.clientX !== 0 || mouse.clientY !== 0);
-    const point = hasCoords ? toNormalizedPoint(mouse.clientX, mouse.clientY, target, window) : undefined;
+    const hasCoords =
+      typeof mouse.clientX === "number" &&
+      typeof mouse.clientY === "number" &&
+      (mouse.clientX !== 0 || mouse.clientY !== 0);
+    const point = hasCoords
+      ? toNormalizedPoint(mouse.clientX, mouse.clientY, target, window)
+      : undefined;
     const candidates = collectSiblingCandidates(target);
 
     lastClickLabel = label;
@@ -1104,7 +1128,11 @@ export function createSkillRecordingCapture(
 
     // Ignore plain text selection drag on normal paragraphs (user is selecting text to copy)
     const selectionText = window.getSelection?.()?.toString().trim() ?? "";
-    if (!session.isCanvas && selectionText.length > 0 && !session.startElement.hasAttribute("draggable")) {
+    if (
+      !session.isCanvas &&
+      selectionText.length > 0 &&
+      !session.startElement.hasAttribute("draggable")
+    ) {
       return;
     }
 
@@ -1131,8 +1159,15 @@ export function createSkillRecordingCapture(
       endTarget && endTarget !== session.startElement
         ? describeRichTarget(endTarget, framePath)
         : undefined;
-    const fromPt = session.waypoints[0] ?? toNormalizedPoint(session.startX, session.startY, session.startElement, window);
-    const toPt = toNormalizedPoint(ptr.clientX, ptr.clientY, endTarget ?? session.startElement, window);
+    const fromPt =
+      session.waypoints[0] ??
+      toNormalizedPoint(session.startX, session.startY, session.startElement, window);
+    const toPt = toNormalizedPoint(
+      ptr.clientX,
+      ptr.clientY,
+      endTarget ?? session.startElement,
+      window,
+    );
     const allPts = [...session.waypoints, toPt];
     const simplified = simplifyWaypoints(allPts, 8);
     const fromLabel =

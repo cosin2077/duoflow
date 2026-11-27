@@ -65,7 +65,8 @@ export const zhCN = {
     "管理语言、通知、快捷键和加密备份。打开高级选项可管理定时任务、轨迹与服务。",
   "settings.general.title": "通用偏好",
   "settings.general.desktopNotifications": "桌面运行通知",
-  "settings.general.desktopNotificationsDesc": "任务完成、失败、等待审批、状态不确定与恢复时发送浏览器通知",
+  "settings.general.desktopNotificationsDesc":
+    "任务完成、失败、等待审批、状态不确定与恢复时发送浏览器通知",
   "settings.general.notificationSound": "任务提示音",
   "settings.general.notificationSoundDesc": "任务完成、失败或等待审批时播放内置提示音",
   "settings.general.notificationSoundOff": "关闭",

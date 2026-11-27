@@ -135,7 +135,11 @@ export class SkillRecordingBackgroundService {
   private readonly artifactWriter: SkillRecordingArtifactWriter | undefined;
   private readonly onBroadcast: ((state: SkillRecordingSession | null) => void) | undefined;
   private readonly onFinished:
-    | ((session: SkillRecordingSession, synthesisPrompt: string, mode: "skill" | "continue") => void)
+    | ((
+        session: SkillRecordingSession,
+        synthesisPrompt: string,
+        mode: "skill" | "continue",
+      ) => void)
     | undefined;
   private readonly now: () => number;
   private readonly makeId: (prefix: string) => string;
@@ -601,7 +605,9 @@ export class SkillRecordingBackgroundService {
     }
     state.tabId = input.tabId;
     state.pageUrl = sanitizedUrl;
-    const cleanTitle = String(input.title ?? "").trim().slice(0, 120);
+    const cleanTitle = String(input.title ?? "")
+      .trim()
+      .slice(0, 120);
     if (state.steps.length < MAX_STEPS) {
       state.steps.push({
         id: this.makeId("step"),
@@ -636,7 +642,10 @@ export class SkillRecordingBackgroundService {
     ) {
       return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
     }
-    const snapshots = state.contextSnapshots ?? (state.contextSnapshots = []);
+    if (!state.contextSnapshots) {
+      state.contextSnapshots = [];
+    }
+    const snapshots = state.contextSnapshots;
     const last = snapshots.at(-1);
     if (
       last &&
@@ -676,7 +685,10 @@ export class SkillRecordingBackgroundService {
     ) {
       return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
     }
-    const keyframes = state.keyframes ?? (state.keyframes = []);
+    if (!state.keyframes) {
+      state.keyframes = [];
+    }
+    const keyframes = state.keyframes;
     if (keyframes.length >= MAX_KEYFRAMES) {
       return { ok: true, state: structuredClone(state) };
     }
