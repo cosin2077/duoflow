@@ -277,6 +277,7 @@ export async function registerRemoteControlRoutes(
       maxChars?: number;
       includeLinks?: boolean;
       includeAria?: boolean;
+      scrollBy?: number;
     };
     const data = await context.callRemoteClientRpc(request, clientId, "tabs.content", {
       tabId,
@@ -285,6 +286,7 @@ export async function registerRemoteControlRoutes(
       ...(typeof body.maxChars === "number" ? { maxChars: body.maxChars } : {}),
       ...(typeof body.includeLinks === "boolean" ? { includeLinks: body.includeLinks } : {}),
       ...(typeof body.includeAria === "boolean" ? { includeAria: body.includeAria } : {}),
+      ...(typeof body.scrollBy === "number" ? { scrollBy: body.scrollBy } : {}),
     });
     return { ...data, ok: true };
   });
