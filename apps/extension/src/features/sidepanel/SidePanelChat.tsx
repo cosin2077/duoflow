@@ -407,6 +407,9 @@ export function SidePanelChat({
         status: r.status,
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
+        ...(conversation.lastUserMessageAt === undefined
+          ? {}
+          : { lastUserMessageAt: conversation.lastUserMessageAt }),
         hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
         unreadCompleted:
           r.status === "completed" &&

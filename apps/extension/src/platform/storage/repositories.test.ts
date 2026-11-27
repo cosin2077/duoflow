@@ -577,9 +577,100 @@ describe("storage repositories", () => {
     await repository.save(conversation, [message]);
 
     await expect(repository.get(conversation.id)).resolves.toEqual({
-      conversation,
+      conversation: { ...conversation, lastUserMessageAt: 10 },
       messages: [message],
     });
+  });
+
+  it("tracks lastUserMessageAt on real user turns and keeps it stable across assistant/streaming/system writes", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database, () => 400);
+    const conversationId = createId("conversation");
+    const firstUserMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "First prompt",
+      createdAt: 100,
+      updatedAt: 100,
+    });
+    const baseConversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Stable ordering",
+      messageIds: [firstUserMessage.id],
+      createdAt: 100,
+      updatedAt: 100,
+      revision: 1,
+    });
+
+    await repository.save(baseConversation, [firstUserMessage]);
+    expect((await repository.get(conversationId))?.conversation.lastUserMessageAt).toBe(100);
+
+    // Assistant reply and background-tab-outcome pseudo-user message must NOT advance lastUserMessageAt.
+    const assistantMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "Working on it",
+      createdAt: 200,
+      updatedAt: 200,
+    });
+    const backgroundOutcome = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      kind: "background-tab-outcome",
+      content: "Background tab finished",
+      createdAt: 300,
+      updatedAt: 300,
+    });
+    await repository.save(
+      ConversationSchema.parse({
+        ...baseConversation,
+        messageIds: [firstUserMessage.id, assistantMessage.id, backgroundOutcome.id],
+        updatedAt: 300,
+        revision: 2,
+      }),
+      [firstUserMessage, assistantMessage, backgroundOutcome],
+    );
+    expect((await repository.get(conversationId))?.conversation.lastUserMessageAt).toBe(100);
+
+    // Streaming upsert must NOT change lastUserMessageAt.
+    await repository.upsertStreamingMessage(
+      conversationId,
+      CanonicalMessageSchema.parse({
+        ...assistantMessage,
+        content: "Streaming chunk...",
+        updatedAt: 400,
+      }),
+      400,
+    );
+    expect((await repository.get(conversationId))?.conversation.lastUserMessageAt).toBe(100);
+
+    // A real follow-up user turn DOES advance lastUserMessageAt.
+    const followUpUserMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Follow-up prompt",
+      createdAt: 500,
+      updatedAt: 500,
+    });
+    await repository.save(
+      ConversationSchema.parse({
+        ...baseConversation,
+        messageIds: [
+          firstUserMessage.id,
+          assistantMessage.id,
+          backgroundOutcome.id,
+          followUpUserMessage.id,
+        ],
+        updatedAt: 500,
+        revision: 4,
+      }),
+      [firstUserMessage, assistantMessage, backgroundOutcome, followUpUserMessage],
+    );
+    expect((await repository.get(conversationId))?.conversation.lastUserMessageAt).toBe(500);
   });
 
   it("uses the expected revision as a transactional CAS for concurrent aggregate edits", async () => {
@@ -902,7 +993,7 @@ describe("storage repositories", () => {
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
     await expect(repository.get(conversation.id)).resolves.toEqual({
-      conversation,
+      conversation: { ...conversation, lastUserMessageAt: 10 },
       messages: [message],
     });
   });
@@ -944,7 +1035,7 @@ describe("storage repositories", () => {
       ),
     ).rejects.toBeDefined();
     await expect(repository.get(conversation.id)).resolves.toEqual({
-      conversation,
+      conversation: { ...conversation, lastUserMessageAt: 10 },
       messages: [message],
     });
   });

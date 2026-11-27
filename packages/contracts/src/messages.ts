@@ -389,6 +389,7 @@ export const ConversationSchema = z.preprocess(
       messageIds: z.array(MessageIdSchema).default([]),
       createdAt: TimestampSchema,
       updatedAt: TimestampSchema,
+      lastUserMessageAt: TimestampSchema.optional(),
       revision: z.number().int().nonnegative(),
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
@@ -455,5 +456,10 @@ export type CanonicalToolCall = z.infer<typeof CanonicalToolCallSchema>;
 export type CanonicalToolResult = z.infer<typeof CanonicalToolResultSchema>;
 export type ContextSummaryBoundary = z.infer<typeof ContextSummaryBoundarySchema>;
 export type Conversation = z.infer<typeof ConversationSchema>;
+export function conversationSortTimestamp(
+  conversation: Pick<Conversation, "createdAt" | "lastUserMessageAt">,
+): number {
+  return conversation.lastUserMessageAt ?? conversation.createdAt;
+}
 export type ConversationDraft = z.infer<typeof ConversationDraftSchema>;
 export type AgentSessionSnapshot = z.infer<typeof AgentSessionSnapshotSchema>;

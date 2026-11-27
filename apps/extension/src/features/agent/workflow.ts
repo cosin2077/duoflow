@@ -1815,11 +1815,15 @@ export class AgentWorkflow {
           messages: [],
         });
       }
-      return summaries.sort((left, right) =>
-        right.conversation.createdAt !== left.conversation.createdAt
-          ? right.conversation.createdAt - left.conversation.createdAt
-          : right.conversation.id.localeCompare(left.conversation.id),
-      );
+      return summaries.sort((left, right) => {
+        const rightSort = right.conversation.lastUserMessageAt ?? right.conversation.createdAt;
+        const leftSort = left.conversation.lastUserMessageAt ?? left.conversation.createdAt;
+        if (rightSort !== leftSort) return rightSort - leftSort;
+        if (right.conversation.createdAt !== left.conversation.createdAt) {
+          return right.conversation.createdAt - left.conversation.createdAt;
+        }
+        return right.conversation.id.localeCompare(left.conversation.id);
+      });
     }
     const snapshots = await Promise.all(
       runs.map((run) => this.getSnapshot(run.id).catch(() => undefined)),
@@ -1829,11 +1833,15 @@ export class AgentWorkflow {
         (snapshot): snapshot is AgentSessionSnapshot =>
           snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
       )
-      .sort((left, right) =>
-        right.conversation.createdAt !== left.conversation.createdAt
-          ? right.conversation.createdAt - left.conversation.createdAt
-          : right.conversation.id.localeCompare(left.conversation.id),
-      );
+      .sort((left, right) => {
+        const rightSort = right.conversation.lastUserMessageAt ?? right.conversation.createdAt;
+        const leftSort = left.conversation.lastUserMessageAt ?? left.conversation.createdAt;
+        if (rightSort !== leftSort) return rightSort - leftSort;
+        if (right.conversation.createdAt !== left.conversation.createdAt) {
+          return right.conversation.createdAt - left.conversation.createdAt;
+        }
+        return right.conversation.id.localeCompare(left.conversation.id);
+      });
   }
 
   async searchConversationHistory(
