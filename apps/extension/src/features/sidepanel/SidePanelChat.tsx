@@ -1749,6 +1749,7 @@ export function SidePanelChat({
     if (browsedTab && !targetRef.current && !request) switchTarget(browsedTab);
   }, [browsedTab, request, switchTarget]);
 
+  const reopenedTabsRef = useRef<Map<string, number>>(new Map());
   const focusOrOpenTarget = (
     target:
       | { tabId?: number | undefined; windowId?: number | undefined; url?: string | undefined }
@@ -1782,28 +1783,107 @@ export function SidePanelChat({
         return false;
       }
     };
+    const matchTargetUrl = (
+      candidateUrl: string | undefined,
+      targetUrl: string,
+    ): "exact" | "canonical" | false => {
+      if (!candidateUrl) return false;
+      if (candidateUrl === targetUrl) return "exact";
+      try {
+        const cand = new URL(candidateUrl);
+        const targ = new URL(targetUrl);
+        if (cand.origin !== targ.origin || cand.pathname !== targ.pathname) return false;
+        if (cand.search === targ.search) return "exact";
+        // 搜索结果页（如 Google /search?q=...&sei=...）重开或刷新后会变化追踪参数，按同路径 + 同 q 复用。
+        const targQ = targ.searchParams.get("q");
+        if (targQ && cand.searchParams.get("q") === targQ) return "canonical";
+        return false;
+      } catch {
+        return false;
+      }
+    };
+    const focusTab = async (tabId: number, windowId?: number) => {
+      if (windowId !== undefined && chrome.windows?.update) {
+        await chrome.windows.update(windowId, { focused: true });
+      }
+      await chrome.tabs.update(tabId, { active: true });
+    };
+    const tryFocusTabId = async (
+      tabId: number | undefined,
+      fallbackWindowId?: number,
+    ): Promise<boolean> => {
+      if (tabId === undefined || !chrome.tabs?.update) return false;
+      try {
+        const liveTab = chrome.tabs.get ? await chrome.tabs.get(tabId) : undefined;
+        const liveUrl = liveTab?.url || liveTab?.pendingUrl;
+        const canFocusOriginal =
+          liveTab === undefined
+            ? !chrome.tabs.get
+            : !target.url || sameOriginUrl(liveUrl, target.url);
+        if (canFocusOriginal) {
+          await focusTab(tabId, liveTab?.windowId ?? fallbackWindowId);
+          return true;
+        }
+      } catch {
+        // 原标签页已关闭或不可访问。
+      }
+      return false;
+    };
     void (async () => {
-      if (target.tabId !== undefined && chrome.tabs?.update) {
+      // 1. 优先聚焦任务记录的原标签页。
+      if (await tryFocusTabId(target.tabId, target.windowId)) return;
+
+      // 2. 若之前已为该任务 URL 重开过标签页，优先复用它，避免重复点一次开一个。
+      const rememberedTabId = target.url ? reopenedTabsRef.current.get(target.url) : undefined;
+      if (
+        rememberedTabId !== undefined &&
+        rememberedTabId !== target.tabId &&
+        (await tryFocusTabId(rememberedTabId))
+      ) {
+        return;
+      }
+      if (target.url && rememberedTabId !== undefined) {
+        reopenedTabsRef.current.delete(target.url);
+      }
+
+      // 3. 在当前已打开标签页中查找同 URL（或同搜索词）的标签页，避免重复打开。
+      if (
+        isReopenableUrl(target.url) &&
+        typeof chrome.tabs?.query === "function" &&
+        typeof chrome.tabs?.update === "function"
+      ) {
         try {
-          const liveTab = chrome.tabs.get ? await chrome.tabs.get(target.tabId) : undefined;
-          const canFocusOriginal =
-            liveTab === undefined
-              ? !chrome.tabs.get
-              : !target.url || sameOriginUrl(liveTab.url, target.url);
-          if (canFocusOriginal) {
-            const winId = liveTab?.windowId ?? target.windowId;
-            if (winId !== undefined && chrome.windows?.update) {
-              await chrome.windows.update(winId, { focused: true });
+          const openTabs = await chrome.tabs.query({});
+          let canonicalMatch: chrome.tabs.Tab | undefined;
+          let exactMatch: chrome.tabs.Tab | undefined;
+          for (const candidate of openTabs) {
+            if (candidate.id === undefined) continue;
+            const kind = matchTargetUrl(candidate.url || candidate.pendingUrl, target.url);
+            if (kind === "exact") {
+              exactMatch = candidate;
+              break;
             }
-            await chrome.tabs.update(target.tabId, { active: true });
+            if (kind === "canonical" && !canonicalMatch) {
+              canonicalMatch = candidate;
+            }
+          }
+          const matched = exactMatch ?? canonicalMatch;
+          if (matched?.id !== undefined) {
+            reopenedTabsRef.current.set(target.url, matched.id);
+            await focusTab(matched.id, matched.windowId);
             return;
           }
         } catch {
-          // 原标签页已关闭或不可访问，回退到按原 URL 重新打开。
+          // 查询失败时回退到新建标签页。
         }
       }
+
+      // 4. 确实没有对应页面时，按原 URL 打开新标签页并记住 tabId。
       if (isReopenableUrl(target.url) && chrome.tabs?.create) {
-        await chrome.tabs.create({ url: target.url, active: true });
+        const created = await chrome.tabs.create({ url: target.url, active: true });
+        if (created?.id !== undefined) {
+          reopenedTabsRef.current.set(target.url, created.id);
+        }
         return;
       }
       throw new Error("tab-unavailable");
