@@ -1095,7 +1095,12 @@ export default defineBackground(() => {
             maxChars: number;
             includeLinks: boolean;
             includeAria: boolean;
+            scrollBy?: number;
           }) => {
+            if (typeof opts.scrollBy === "number" && opts.scrollBy !== 0) {
+              window.scrollBy(0, opts.scrollBy);
+            }
+            const scrollY = Math.round(window.scrollY);
             const url = location.href;
             const title = document.title;
             const trimText = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -1150,13 +1155,14 @@ export default defineBackground(() => {
                   break;
                 }
               }
-              return { url, title, items, text: "", truncated };
+              return { url, title, scrollY, items, text: "", truncated };
             }
             const fullText = (document.body?.innerText ?? "").trim();
             const truncated = fullText.length > opts.maxChars;
             return {
               url,
               title,
+              scrollY,
               items: [],
               text: fullText.slice(0, opts.maxChars),
               truncated,

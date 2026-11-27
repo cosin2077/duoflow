@@ -120,6 +120,7 @@ interface RemoteControlTabs {
       maxChars: number;
       includeLinks: boolean;
       includeAria: boolean;
+      scrollBy?: number;
     },
   ): Promise<{
     url: string;
@@ -1236,12 +1237,17 @@ export class RemoteControlCoordinator {
           : 40_000;
       const includeLinks = params.includeLinks !== false;
       const includeAria = params.includeAria !== false;
+      const scrollBy =
+        typeof params.scrollBy === "number" && Number.isFinite(params.scrollBy)
+          ? Math.max(-20_000, Math.min(20_000, Math.round(params.scrollBy)))
+          : undefined;
       const extracted = await this.options.tabs.extractContent(tabId, {
         ...(selector ? { selector } : {}),
         maxItems,
         maxChars,
         includeLinks,
         includeAria,
+        ...(scrollBy !== undefined ? { scrollBy } : {}),
       });
       return { tabId: String(tabId), ...extracted };
     }
