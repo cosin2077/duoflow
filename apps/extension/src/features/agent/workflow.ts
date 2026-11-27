@@ -2449,8 +2449,18 @@ export class AgentWorkflow {
       snapshot = await this.requireEditableSnapshot(runId);
     } catch (error) {
       // Allow deleting a conversation whose stored messages are corrupted or missing,
-      // as long as there is no live in-memory executor for this run.
-      if (this.active.has(runId)) throw error;
+      // as long as there is no live in-memory executor or active conversation lease.
+      const errorCode =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (
+        this.active.has(runId) ||
+        errorCode === "CONVERSATION_BUSY" ||
+        errorCode === "INVALID_CONFIGURATION"
+      ) {
+        throw error;
+      }
       const rawRun = await this.options.database.runs.get(runId);
       if (!rawRun) throw error;
       const conversationId = rawRun.conversationId;

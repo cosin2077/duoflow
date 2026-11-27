@@ -476,7 +476,7 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   });
   const oversizeClosed = new Promise((resolve) => oversizeWs.once("close", resolve));
   oversizeWs.on("error", () => undefined);
-  oversizeWs.send("x".repeat(300 * 1024));
+  oversizeWs.send("x".repeat(2 * 1024 * 1024 + 64 * 1024));
   await oversizeClosed;
   // Server 仍然存活并可响应请求
   const healthAfterOversize = await fetch(`${baseUrl}/health`, { headers });
