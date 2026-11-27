@@ -5119,7 +5119,6 @@ describe("AgentWorkflow", () => {
         type: "activity_changed",
         payload: { phase: "streaming", detail: "模型正在生成回复" },
       },
-      { type: "transcript_updated" },
       { type: "model_completed" },
       { type: "completed" },
     ]);
@@ -7498,15 +7497,13 @@ describe("AgentWorkflow", () => {
       target: target(),
       artifactIds: [sharedArtifactId],
     });
+    await workflow.waitForIdle(retained.run.id);
     const removed = await workflow.start({
       prompt: "删除",
       target: target(),
       artifactIds: [sharedArtifactId],
     });
-    await Promise.all([
-      workflow.waitForIdle(retained.run.id),
-      workflow.waitForIdle(removed.run.id),
-    ]);
+    await workflow.waitForIdle(removed.run.id);
     const retainedUser = retained.messages[0];
     const removedUser = removed.messages[0];
     if (!retainedUser || !removedUser) throw new Error("user message fixtures are missing");

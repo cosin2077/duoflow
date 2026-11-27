@@ -552,6 +552,7 @@ describe("page tool registry", () => {
         "cross_page",
         "download_file",
         "drag_element",
+        "drag_path",
         "export_conversation",
         "fetch_url",
         "file_system",
