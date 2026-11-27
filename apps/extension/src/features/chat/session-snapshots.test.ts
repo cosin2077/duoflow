@@ -16,8 +16,17 @@ function snapshot(
     revision,
     runId,
     runRevision,
+    createdAt = 1,
     updatedAt,
-  }: { revision: number; runId?: string; runRevision?: number; updatedAt: number },
+    lastUserMessageAt,
+  }: {
+    revision: number;
+    runId?: string;
+    runRevision?: number;
+    createdAt?: number;
+    updatedAt: number;
+    lastUserMessageAt?: number;
+  },
 ): AgentSessionSnapshot {
   return {
     run: AgentRunSchema.parse({
@@ -29,15 +38,16 @@ function snapshot(
       target: { tabId: 1, frameId: 0, documentId: "doc-1", url: "https://example.test/" },
       revision: runRevision ?? revision,
       eventSequence: revision,
-      createdAt: 1,
+      createdAt,
       updatedAt,
     }),
     conversation: ConversationSchema.parse({
       id: conversationId,
       title: conversationId,
       messageIds: [],
-      createdAt: 1,
+      createdAt,
       updatedAt,
+      ...(lastUserMessageAt === undefined ? {} : { lastUserMessageAt }),
       revision,
     }),
     messages: [],
@@ -78,20 +88,40 @@ describe("session snapshot merging", () => {
     ).toBe(false);
   });
 
-  it("inserts, dedupes and orders by conversation updatedAt", () => {
-    const one = snapshot(conversation(), { revision: 1, updatedAt: 10 });
-    const two = snapshot(conversation(), { revision: 1, updatedAt: 20 });
+  it("inserts, dedupes and orders by lastUserMessageAt with createdAt fallback", () => {
+    const one = snapshot(conversation(), { revision: 1, createdAt: 10, updatedAt: 10 });
+    const two = snapshot(conversation(), { revision: 1, createdAt: 20, updatedAt: 20 });
     const merged = mergeSnapshotIntoList([two], one);
     expect(merged.map((entry) => entry.conversation.id)).toEqual([
       two.conversation.id,
       one.conversation.id,
     ]);
 
-    const newer = { ...two, conversation: { ...two.conversation, revision: 2, updatedAt: 30 } };
-    const deduped = mergeSnapshotIntoList(merged, newer);
-    expect(deduped).toHaveLength(2);
-    expect(deduped[0]?.conversation.id).toBe(two.conversation.id);
-    expect(deduped[0]?.conversation.revision).toBe(2);
+    // Streaming/status updatedAt bump without a new user message must not jump order.
+    const oneStreaming = {
+      ...one,
+      conversation: { ...one.conversation, revision: 2, updatedAt: 999 },
+    };
+    const stable = mergeSnapshotIntoList(merged, oneStreaming);
+    expect(stable.map((entry) => entry.conversation.id)).toEqual([
+      two.conversation.id,
+      one.conversation.id,
+    ]);
+
+    // Continuing an older conversation with a new user message bubbles it to the top.
+    const oneContinued = {
+      ...oneStreaming,
+      conversation: {
+        ...oneStreaming.conversation,
+        revision: 3,
+        updatedAt: 1_000,
+        lastUserMessageAt: 500,
+      },
+    };
+    const bubbled = mergeSnapshotIntoList(stable, oneContinued);
+    expect(bubbled).toHaveLength(2);
+    expect(bubbled[0]?.conversation.id).toBe(one.conversation.id);
+    expect(bubbled[0]?.conversation.revision).toBe(3);
   });
 
   it("keeps the shared identity for a stale or unchanged receipt", () => {
@@ -107,8 +137,8 @@ describe("session snapshot merging", () => {
   });
 
   it("merges a listed library without rewinding live entries", () => {
-    const live = snapshot(conversation(), { revision: 5, updatedAt: 10 });
-    const fresh = snapshot(conversation(), { revision: 1, updatedAt: 30 });
+    const live = snapshot(conversation(), { revision: 5, createdAt: 10, updatedAt: 10 });
+    const fresh = snapshot(conversation(), { revision: 1, createdAt: 30, updatedAt: 30 });
     const stale = { ...live, conversation: { ...live.conversation, revision: 4 } };
     const merged = mergeSnapshotLists([live], [stale, fresh]);
     expect(merged.map((entry) => entry.conversation.id)).toEqual([

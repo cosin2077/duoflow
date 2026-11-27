@@ -45,6 +45,7 @@ export interface ConversationListItem {
   status: RunStatus;
   createdAt?: number;
   updatedAt: number;
+  lastUserMessageAt?: number;
   activity?: ConversationActivityState;
   messages?: CanonicalMessage[];
   hasMessages?: boolean;
@@ -424,7 +425,12 @@ export const ConversationMenu = memo(function ConversationMenu({
     if (sidepanel) {
       const dayNow = Date.now();
       for (const item of pagedConversations) {
-        const day = formatDay(item.conversation.createdAt ?? item.conversation.updatedAt, dayNow);
+        const day = formatDay(
+          item.conversation.lastUserMessageAt ??
+            item.conversation.createdAt ??
+            item.conversation.updatedAt,
+          dayNow,
+        );
         const current = groups[groups.length - 1];
         if (current?.day === day) current.items.push(item);
         else groups.push({ day, items: [item] });
@@ -947,15 +953,21 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   <time
                                     className="wa-conversation-time"
                                     dateTime={new Date(
-                                      conversation.createdAt ?? conversation.updatedAt,
+                                      conversation.lastUserMessageAt ??
+                                        conversation.createdAt ??
+                                        conversation.updatedAt,
                                     ).toISOString()}
                                   >
                                     {sidepanel
                                       ? formatConversationClock(
-                                          conversation.createdAt ?? conversation.updatedAt,
+                                          conversation.lastUserMessageAt ??
+                                            conversation.createdAt ??
+                                            conversation.updatedAt,
                                         )
                                       : formatWorkbenchDate(
-                                          conversation.createdAt ?? conversation.updatedAt,
+                                          conversation.lastUserMessageAt ??
+                                            conversation.createdAt ??
+                                            conversation.updatedAt,
                                         )}
                                   </time>
                                   <span

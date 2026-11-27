@@ -1,4 +1,4 @@
-import type { AgentSessionSnapshot } from "@duoflow/contracts";
+import { type AgentSessionSnapshot, conversationSortTimestamp } from "@duoflow/contracts";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
 
 /**
@@ -18,10 +18,13 @@ export function isOlderSnapshot(
   return !shouldPreferConversationRun(next.run, current.run);
 }
 
-function compareSnapshotsByCreatedAtDesc(
+function compareSnapshotsByRecentUserTurnDesc(
   left: AgentSessionSnapshot,
   right: AgentSessionSnapshot,
 ): number {
+  const rightSort = conversationSortTimestamp(right.conversation);
+  const leftSort = conversationSortTimestamp(left.conversation);
+  if (rightSort !== leftSort) return rightSort - leftSort;
   if (right.conversation.createdAt !== left.conversation.createdAt) {
     return right.conversation.createdAt - left.conversation.createdAt;
   }
@@ -29,8 +32,9 @@ function compareSnapshotsByCreatedAtDesc(
 }
 
 /**
- * Dedupe by conversation, drop stale receipts, and keep stable createdAt newest-first ordering
- * so concurrently running conversations never jump around as agent messages stream in.
+ * Dedupe by conversation, drop stale receipts, and order newest-first by the latest user turn
+ * (`lastUserMessageAt ?? createdAt`) so continuing an older conversation bubbles it to the top
+ * while concurrent streaming, tool writes, or metadata edits never make the list jump.
  * Returns the same array identity when nothing changed so callers do not re-render for a no-op flush.
  */
 export function mergeSnapshotIntoList(
@@ -42,7 +46,7 @@ export function mergeSnapshotIntoList(
   return [
     snapshot,
     ...list.filter(({ conversation }) => conversation.id !== snapshot.conversation.id),
-  ].sort(compareSnapshotsByCreatedAtDesc);
+  ].sort(compareSnapshotsByRecentUserTurnDesc);
 }
 
 /** Merge a freshly listed library into the cached one without rewinding live entries. */
@@ -57,5 +61,5 @@ export function mergeSnapshotLists(
     const previous = merged.get(id) ?? latest.get(id);
     merged.set(id, previous && isOlderSnapshot(previous, entry) ? previous : entry);
   }
-  return [...merged.values()].sort(compareSnapshotsByCreatedAtDesc);
+  return [...merged.values()].sort(compareSnapshotsByRecentUserTurnDesc);
 }

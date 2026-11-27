@@ -366,10 +366,21 @@ export class ConversationRepository {
                 currentConversation.agentStatus.revision >= conversation.agentStatus.revision
               ? currentConversation.agentStatus
               : conversation.agentStatus;
+        let latestUserMessageAt = Math.max(
+          conversation.lastUserMessageAt ?? 0,
+          currentConversation?.lastUserMessageAt ?? 0,
+        );
+        for (const message of messages) {
+          if (message.role === "user" && message.kind === undefined) {
+            const messageTime = Math.max(message.updatedAt ?? 0, message.createdAt ?? 0);
+            if (messageTime > latestUserMessageAt) latestUserMessageAt = messageTime;
+          }
+        }
         const persistedConversation = ConversationSchema.parse({
           ...conversation,
           revision: Math.max(conversation.revision, currentConversation?.revision ?? 0),
           updatedAt: Math.max(conversation.updatedAt, currentConversation?.updatedAt ?? 0),
+          ...(latestUserMessageAt > 0 ? { lastUserMessageAt: latestUserMessageAt } : {}),
           ...(agentStatus === undefined ? {} : { agentStatus }),
         });
         if (options.lease !== undefined) {
