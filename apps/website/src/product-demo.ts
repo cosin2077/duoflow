@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { Locale } from "./html.ts";
 import { arrow, check, escapeHtml, icon, logo } from "./html.ts";
+import { buildXhsMoodboardCsv, renderXhsMockPage } from "./xhs-demo.ts";
 
 const shieldIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v6c0 5 3.4 8.7 7 9.9 3.6-1.2 7-4.9 7-9.9V6z"/></svg>`;
 const plusIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>`;
@@ -117,11 +118,64 @@ export function productDemo(locale: Locale): string {
   ].join("\n");
   const elonCsvContent = `${elonCsv}\n`;
 
+  const xhsMoodboardCsv = buildXhsMoodboardCsv(locale);
+
   const scenarios = [
+    {
+      key: "xhs",
+      label: t("小红书精选情绪板", "REDnote moodboard"),
+      badge: "HOT",
+      symbol: "write" as const,
+      address: "xiaohongshu.com / explore",
+      tabBadge: "xiaohongshu.com/explore",
+      permission: t("自动执行", "Automatic"),
+      title: t("小红书视觉筛图与情绪板重构", "REDnote visual curation & moodboard"),
+      activityPhase: t("已完成", "Completed"),
+      activityDetail: t(
+        "已精选 20 组灵感 · 过滤 14 条软广并重排情绪板",
+        "Curated 20 looks · Filtered 14 ads & arranged moodboard",
+      ),
+      activityTime: "13s",
+      reasoning: t(
+        "任务拆解：① 接管当前小红书「发现」瀑布流并逐屏扫描封面构图与标题；② 剔除软广、促销赞助与低质水贴；③ 提取 20 组高质感极简穿搭与胶片人像，实时收纳并原地重排为情绪板画廊；④ 导出结构化清单 CSV。",
+        "Plan: 1) Scan the Explore masonry feed for editorial minimalist & film portrait aesthetics; 2) Strip sponsored ads & off-topic noise; 3) Curate 20 top looks into an in-place FLIP moodboard; 4) Export structured CSV.",
+      ),
+      prompt: t(
+        "帮我刷完小红书首页，筛出 20 组高质感极简穿搭与胶片人像灵感，去掉广告和水贴，现场拼成情绪板并导出清单。",
+        "Scan this feed, curate 20 editorial minimalist fashion & film portrait looks, strip ads & noise, arrange a live moodboard, and export CSV.",
+      ),
+      page: renderXhsMockPage(locale, renderGhostCursor(PRODUCT_NAME)),
+      answer: `${renderTrace(
+        [
+          {
+            tool: "scan_feed",
+            label: t("视觉扫描瀑布流封面构图与标签", "Visual-scan feed covers & metadata"),
+            result: t("遍历 56 条笔记 · 识别 14 条广告/水贴", "56 notes scanned · 14 ads flagged"),
+            ms: "4.6s",
+          },
+          {
+            tool: "curate_looks",
+            label: t("筛选高质感穿搭/胶片人像并收集", "Filter & collect top 20 looks"),
+            result: t("20 / 20 组已收纳 · 均分 9.5", "20 / 20 curated · avg 9.5"),
+            ms: "5.8s",
+          },
+          {
+            tool: "arrange_moodboard",
+            label: t("隐藏广告并原地 FLIP 重排精选画廊", "Hide ads & FLIP-arrange moodboard"),
+            result: t("页面已重构为 3 列情绪板", "Live 3-column moodboard ready"),
+            ms: "1.4s",
+          },
+        ],
+        t("已执行 3 步 · 13s", "3 steps · 13s"),
+        t(
+          "任务拆解：① 接管当前小红书「发现」瀑布流并逐屏扫描封面构图与标题；② 剔除软广、促销赞助与低质水贴；③ 提取 20 组高质感极简穿搭与胶片人像，实时收纳并原地重排为情绪板画廊；④ 导出结构化清单 CSV。",
+          "Plan: 1) Scan the Explore masonry feed for editorial minimalist & film portrait aesthetics; 2) Strip sponsored ads & off-topic noise; 3) Curate 20 top looks into an in-place FLIP moodboard; 4) Export structured CSV.",
+        ),
+      )}<div class="demo-final-answer" data-demo-final><h3>${t("已精选 20 组高质感灵感，并原地拼好情绪板。", "20 editorial looks curated into a live moodboard.")}</h3><ol><li>${t("<strong>极简穿搭（11 组）</strong>：燕麦大衣、Clean Fit 白衬衫、静奢羊绒针织，低饱和大地色系占比最高。", "<strong>Minimalist Fashion (11)</strong>: Oatmeal coats, Clean Fit layering, quiet-luxury cashmere palettes.")}</li><li>${t("<strong>胶片人像（9 组）</strong>：Portra 400 阴天海边、美术馆黑白光影、理光 GR3 蓝调扫街与百叶窗丁达尔光。", "<strong>Film Portraits (9)</strong>: Portra 400 coastal tones, gallery monochrome geometry, Ricoh GR3 blue hour.")}</li><li>${t("<strong>噪音清理</strong>：已自动识别并隐藏 14 条促销广告、赞助推广与无关水贴，可点击页面顶部按钮随时切回原瀑布流。", "<strong>Noise stripped</strong>: Auto-hid 14 sponsored ads & off-topic posts. Toggle original feed anytime on the page.")}</li></ol><p class="demo-grounding">${t("点击下方下载精选清单，或在左侧页面点击「看原瀑布流」体验原地 FLIP 重排切换。", "Download the curated list below, or click “Original feed” on the left to toggle the live FLIP layout.")}</p><button type="button" class="demo-file" data-download-checklist data-filename="duoflow-xhs-moodboard-20.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(xhsMoodboardCsv)}">${icon("write")}<span>${t("下载 duoflow-xhs-moodboard-20.csv", "Download duoflow-xhs-moodboard-20.csv")}</span>${arrow}</button></div>`,
+    },
     {
       key: "xcollect",
       label: t("X 刷推采集 100 条", "X.com 100-post scrape"),
-      badge: "HOT",
       symbol: "act" as const,
       address: "x.com / home",
       tabBadge: "x.com/home",
@@ -666,7 +720,7 @@ export function productDemo(locale: Locale): string {
   ] as const;
 
   return `<section class="browser-demo" id="demo" aria-labelledby="demo-heading" aria-describedby="demo-note">
-    <div class="demo-intro"><h2 id="demo-heading">${t("6 个交互场景", "6 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("本地预设，不调用模型或操作真实网页", "Local preset, no model calls or real page actions")}</p></div>
+    <div class="demo-intro"><h2 id="demo-heading">${t("7 个交互场景", "7 interactive demos")}</h2><span class="demo-intro-sep" aria-hidden="true">·</span><p id="demo-note">${t("本地预设，不调用模型或操作真实网页", "Local preset, no model calls or real page actions")}</p></div>
     <div class="demo-scenarios" role="tablist" aria-label="${t("选择官网示例场景", "Choose a website example")}" aria-orientation="horizontal" data-tab-group="scenario">${scenarios.map((s, i) => `<button type="button" role="tab" id="demo-tab-${s.key}" aria-controls="demo-panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.symbol)}${s.label}${"badge" in s && s.badge ? `<span class="demo-tab-hot" aria-hidden="true">${s.badge}</span>` : ""}</button>`).join("")}</div>
     ${scenarios
       .map(
