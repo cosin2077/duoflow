@@ -322,8 +322,25 @@ const indexedParameters = objectParameters(
   { idx: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
   ["idx"],
 );
-const pageSnapshotParameters = objectParameters({ snapshotRef: { type: "string", minLength: 1 } });
-const PageSnapshotSchema = z.object({ snapshotRef: z.string().min(1).optional() });
+const pageSnapshotParameters = objectParameters({
+  snapshotRef: { type: "string", minLength: 1 },
+  viewportOnly: {
+    type: "boolean",
+    default: false,
+    description: "仅采集当前视口附近的可交互元素，长流/弹窗页面开启可大幅缩小快照体积",
+  },
+  selector: {
+    type: "string",
+    minLength: 1,
+    maxLength: 4_000,
+    description: "可选 CSS 容器选择器，仅采集该局部区域内的可交互元素",
+  },
+});
+const PageSnapshotSchema = z.object({
+  snapshotRef: z.string().min(1).optional(),
+  viewportOnly: z.boolean().optional(),
+  selector: z.string().trim().min(1).max(4_000).optional(),
+});
 const elementTextParameters = objectParameters({
   idx: { type: "integer", minimum: 1 },
   elementRef: { type: "string", minLength: 1 },
@@ -992,7 +1009,11 @@ export function registerPageTools(
               : {}),
           });
         }
-        return execute(context, { type: "snapshot" });
+        return execute(context, {
+          type: "snapshot",
+          ...(input.viewportOnly === undefined ? {} : { viewportOnly: input.viewportOnly }),
+          ...(input.selector === undefined ? {} : { selector: input.selector }),
+        });
       },
     )
     .register(

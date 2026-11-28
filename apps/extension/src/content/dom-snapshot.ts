@@ -170,15 +170,126 @@ function accessibleName(element: Element): string {
     .slice(0, MAX_SNAPSHOT_NAME_CHARS);
 }
 
-function collectBoundedElements(document: Document): { elements: Element[]; truncated: boolean } {
+export interface DomSnapshotOptions {
+  viewportOnly?: boolean;
+  selector?: string;
+}
+
+export interface ElementFingerprint {
+  tag: string;
+  role: string;
+  name: string;
+  type: string;
+  placeholder: string;
+  testId: string;
+  ariaLabel: string;
+  sensitive: boolean;
+}
+
+export function elementFingerprint(element: Element): ElementFingerprint {
+  const sensitive = isSensitiveField(element);
+  const role = (
+    element.getAttribute("role")?.trim().split(/\s+/u)[0] || implicitRole(element)
+  ).slice(0, MAX_SNAPSHOT_ROLE_CHARS);
+  const type =
+    element instanceof HTMLInputElement || element instanceof HTMLButtonElement
+      ? (element.type || "").toLowerCase()
+      : "";
+  const placeholder =
+    !sensitive && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
+      ? (element.placeholder || "").slice(0, 120)
+      : "";
+  return {
+    tag: element.tagName.toLowerCase(),
+    role,
+    name: accessibleName(element),
+    type,
+    placeholder,
+    testId: (element.getAttribute("data-testid") || "").trim().slice(0, 120),
+    ariaLabel: (element.getAttribute("aria-label") || "").trim().slice(0, 120),
+    sensitive,
+  };
+}
+
+export function fingerprintsMatch(left: ElementFingerprint, right: ElementFingerprint): boolean {
+  return (
+    left.tag === right.tag &&
+    left.role === right.role &&
+    left.name === right.name &&
+    left.type === right.type &&
+    left.placeholder === right.placeholder &&
+    left.testId === right.testId &&
+    left.ariaLabel === right.ariaLabel &&
+    left.sensitive === right.sensitive
+  );
+}
+
+export function findUniqueReboundElement(
+  document: Document,
+  target: ElementFingerprint,
+): Element | undefined {
+  // Never auto-rebind sensitive fields (passwords, OTP, payment inputs)
+  if (target.sensitive) return undefined;
+  // Require at least one semantic anchor beyond bare tag/role to avoid ambiguous rebinds
+  if (!target.name && !target.testId && !target.ariaLabel && !target.placeholder) return undefined;
+  const { elements } = collectBoundedElements(document);
+  let matched: Element | undefined;
+  for (const candidate of elements) {
+    if (fingerprintsMatch(elementFingerprint(candidate), target)) {
+      if (matched !== undefined) return undefined; // Ambiguous (>= 2 matches) -> refuse rebind
+      matched = candidate;
+    }
+  }
+  return matched;
+}
+
+function isInViewport(element: Element, view: Window | null): boolean {
+  if (!view || !view.innerWidth || !view.innerHeight) return true;
+  if (element.getClientRects().length === 0) return false;
+  const rect = element.getBoundingClientRect();
+  const margin = 120;
+  return (
+    rect.bottom >= -margin &&
+    rect.top <= view.innerHeight + margin &&
+    rect.right >= -margin &&
+    rect.left <= view.innerWidth + margin
+  );
+}
+
+function collectBoundedElements(
+  document: Document,
+  options: DomSnapshotOptions = {},
+): { elements: Element[]; truncated: boolean } {
   const elements: Element[] = [];
   let scanned = 0;
   let truncated = false;
   const ancestorHiddenCache = new WeakMap<Element, boolean>();
+  const view = document.defaultView;
 
-  const visit = (root: Document | ShadowRoot, shadowDepth = 0): void => {
+  let startRoot: Document | Element = document;
+  if (options.selector) {
+    try {
+      const scoped = document.querySelector(options.selector);
+      if (!scoped) return { elements: [], truncated: false };
+      startRoot = scoped;
+    } catch {
+      return { elements: [], truncated: false };
+    }
+  }
+
+  const visit = (root: Document | Element | ShadowRoot, shadowDepth = 0): void => {
     const ownerDocument: Document =
-      root.nodeType === 9 ? (root as Document) : (root as ShadowRoot).ownerDocument;
+      root.nodeType === 9 ? (root as Document) : (root as Element | ShadowRoot).ownerDocument;
+    if (root.nodeType === 1) {
+      const rootEl = root as Element;
+      if (
+        rootEl.matches(ACTIONABLE_SELECTOR) &&
+        !isHidden(rootEl, ancestorHiddenCache) &&
+        (!options.viewportOnly || isInViewport(rootEl, view))
+      ) {
+        elements.push(rootEl);
+      }
+    }
     const walker = ownerDocument.createTreeWalker(
       root,
       ownerDocument.defaultView?.NodeFilter.SHOW_ELEMENT ?? 1,
@@ -191,7 +302,11 @@ function collectBoundedElements(document: Document): { elements: Element[]; trun
         return;
       }
       const element = current as Element;
-      if (element.matches(ACTIONABLE_SELECTOR) && !isHidden(element, ancestorHiddenCache)) {
+      if (
+        element.matches(ACTIONABLE_SELECTOR) &&
+        !isHidden(element, ancestorHiddenCache) &&
+        (!options.viewportOnly || isInViewport(element, view))
+      ) {
         if (elements.length === MAX_PAGE_SNAPSHOT_NODES) {
           truncated = true;
           return;
@@ -210,7 +325,7 @@ function collectBoundedElements(document: Document): { elements: Element[]; trun
     }
   };
 
-  visit(document);
+  visit(startRoot);
   return { elements, truncated };
 }
 
@@ -218,8 +333,9 @@ export function createDomSnapshot(
   document: Document,
   documentId: string,
   revision: number,
+  options: DomSnapshotOptions = {},
 ): { snapshot: PageSnapshot; elements: Map<number, Element> } {
-  const { elements: actionable, truncated } = collectBoundedElements(document);
+  const { elements: actionable, truncated } = collectBoundedElements(document, options);
   const elements = new Map<number, Element>();
   const nodes: SnapshotNode[] = [];
   let snapshotBytes = 2;
