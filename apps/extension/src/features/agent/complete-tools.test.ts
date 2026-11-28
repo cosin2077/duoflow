@@ -3912,11 +3912,37 @@ describe("complete browser Agent tools", () => {
       analyze: true,
     });
 
-    expect(result.observation).toContain("视觉模型解读失败：未配置可用的视觉模型");
+    expect(result.observation).toContain(
+      "未配置独立视觉模型，已直接附带原图供当前模型查看（无需重复截图）",
+    );
+    expect(result.observation).not.toContain("视觉模型解读失败");
     expect(result.artifactIds).toHaveLength(1);
     expect(result.modelArtifactIds).toEqual(result.artifactIds);
     expect(interpretScreenshot).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("ignores harmless extra metadata keys on indexed page tools", async () => {
+    const database = new DuoFlowDatabase(`complete-tools-extra-keys-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ text: "回复按钮" }));
+    const registry = createRegistry(database, { send });
+
+    const result = await execute(registry, "get_element_text", {
+      idx: 52,
+      elementRef: "el_52",
+      maxChars: 1000,
+      viewportX: 120,
+      viewportY: 340,
+      disabled: false,
+    });
+
+    expect(result.observation).toContain("回复按钮");
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      { type: "getElementText", index: 52 },
+      undefined,
+    );
   });
 
   it("falls back to CDP when the visible viewport screenshot API fails", async () => {

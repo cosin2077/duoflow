@@ -104,17 +104,18 @@ const pageAutomationParameters = objectParameters(
   ["action"],
 );
 
-const IndexedSchema = z
-  .object({ idx: z.number().int().positive(), revision: z.number().int().positive().optional() })
-  .strict();
-const InputSchema = IndexedSchema.extend({ text: z.string().max(200_000) }).strict();
+const IndexedSchema = z.object({
+  idx: z.number().int().positive(),
+  revision: z.number().int().positive().optional(),
+});
+const InputSchema = IndexedSchema.extend({ text: z.string().max(200_000) });
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 const ClickSchema = IndexedSchema.extend({
   button: z.enum(["left", "right", "middle"]).default("left"),
   clickCount: z.number().int().min(1).max(3).default(1),
   modifiers: z.array(ModifierSchema).max(4).default([]),
   confirmed: z.boolean().optional(),
-}).strict();
+});
 export const ClickAtArgumentsSchema = z
   .object({
     x: z.number().finite(),
@@ -127,7 +128,6 @@ export const ClickAtArgumentsSchema = z
     modifiers: z.array(ModifierSchema).max(4).default([]),
     confirmed: z.boolean().optional(),
   })
-  .strict()
   .superRefine((input, context) => {
     if (input.space === "element" && input.origin_x === undefined) {
       context.addIssue({
@@ -144,16 +144,14 @@ export const ClickAtArgumentsSchema = z
       });
     }
   });
-const PressKeySchema = z
-  .object({
-    idx: z.number().int().positive().optional(),
-    revision: z.number().int().positive().optional(),
-    key: z.string().min(1).max(64),
-    modifiers: z.array(ModifierSchema).max(4).default([]),
-  })
-  .strict();
-const SelectSchema = IndexedSchema.extend({ value: z.string().max(50_000) }).strict();
-const CheckSchema = IndexedSchema.extend({ checked: z.boolean().optional() }).strict();
+const PressKeySchema = z.object({
+  idx: z.number().int().positive().optional(),
+  revision: z.number().int().positive().optional(),
+  key: z.string().min(1).max(64),
+  modifiers: z.array(ModifierSchema).max(4).default([]),
+});
+const SelectSchema = IndexedSchema.extend({ value: z.string().max(50_000) });
+const CheckSchema = IndexedSchema.extend({ checked: z.boolean().optional() });
 const DragSchema = z
   .object({
     from_idx: z.number().int().positive(),
@@ -163,7 +161,6 @@ const DragSchema = z
     dy: z.number().finite().default(0),
     mode: z.enum(["html5", "mouse"]).default("html5"),
   })
-  .strict()
   .refine(
     ({ to_idx, dx, dy }) => to_idx !== undefined || dx !== 0 || dy !== 0,
     "A drag target or non-zero offset is required",
@@ -257,54 +254,45 @@ function sameSkillRecordingState(
   );
 }
 
-const ScrollSchema = z
-  .object({
-    idx: z.number().int().positive().optional(),
-    revision: z.number().int().positive().optional(),
-    direction: z.enum(["up", "down", "top", "bottom"]),
-    x: z.number().finite().default(0),
-    y: z.number().finite().default(0),
-  })
-  .strict();
-const PageTextSchema = z
-  .object({
-    scope: z.enum(["main", "selection", "element", "page"]).default("main"),
-    segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
-    idx: z.number().int().positive().optional(),
-    selector: z.string().trim().min(1).max(4_000).optional(),
-    snapshotRef: z.string().min(1).optional(),
-    cursor: z.string().min(1).optional(),
-    textRef: z.string().min(1).optional(),
-    elementRef: z.string().min(1).optional(),
-    maxChars: z.number().int().min(1).max(32_000).optional(),
-    includeBlocks: z.boolean().default(false),
-    output: z
-      .object({
-        path: z.string().trim().min(1).max(1_024),
-        mode: z.enum(["create", "replace"]).default("create"),
-        expectedRevision: z.string().trim().min(1).max(1_024).optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-const ResolveTextSchema = z
-  .object({
-    snapshotRef: z.string().min(1),
-    queries: z.array(PageContentResolveQuerySchema).min(1).max(100),
-  })
-  .strict();
-const PageHtmlSchema = z
-  .object({
-    selector: z.string().trim().min(1).max(4_000).optional(),
-    maxLength: z.number().int().min(1).max(200_000).default(10_000),
-    offset: z.number().int().min(0).max(50_000_000).default(0),
-  })
-  .strict();
-const MouseActivitySchema = z
-  .object({ limit: z.number().int().min(1).max(200).default(40) })
-  .strict();
-const WaitSchema = z.object({ ms: z.number().int().min(0).max(60_000) }).strict();
+const ScrollSchema = z.object({
+  idx: z.number().int().positive().optional(),
+  revision: z.number().int().positive().optional(),
+  direction: z.enum(["up", "down", "top", "bottom"]),
+  x: z.number().finite().default(0),
+  y: z.number().finite().default(0),
+});
+const PageTextSchema = z.object({
+  scope: z.enum(["main", "selection", "element", "page"]).default("main"),
+  segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
+  idx: z.number().int().positive().optional(),
+  selector: z.string().trim().min(1).max(4_000).optional(),
+  snapshotRef: z.string().min(1).optional(),
+  cursor: z.string().min(1).optional(),
+  textRef: z.string().min(1).optional(),
+  elementRef: z.string().min(1).optional(),
+  maxChars: z.number().int().min(1).max(32_000).optional(),
+  includeBlocks: z.boolean().default(false),
+  output: z
+    .object({
+      path: z.string().trim().min(1).max(1_024),
+      mode: z.enum(["create", "replace"]).default("create"),
+      expectedRevision: z.string().trim().min(1).max(1_024).optional(),
+    })
+    .optional(),
+});
+const ResolveTextSchema = z.object({
+  snapshotRef: z.string().min(1),
+  queries: z.array(PageContentResolveQuerySchema).min(1).max(100),
+});
+const PageHtmlSchema = z.object({
+  selector: z.string().trim().min(1).max(4_000).optional(),
+  maxLength: z.number().int().min(1).max(200_000).default(10_000),
+  offset: z.number().int().min(0).max(50_000_000).default(0),
+});
+const MouseActivitySchema = z.object({
+  limit: z.number().int().min(1).max(200).default(40),
+});
+const WaitSchema = z.object({ ms: z.number().int().min(0).max(60_000) });
 const WaitForSchema = z
   .object({
     selector: z.string().trim().min(1).max(4_000),
@@ -335,7 +323,7 @@ const indexedParameters = objectParameters(
   ["idx"],
 );
 const pageSnapshotParameters = objectParameters({ snapshotRef: { type: "string", minLength: 1 } });
-const PageSnapshotSchema = z.object({ snapshotRef: z.string().min(1).optional() }).strict();
+const PageSnapshotSchema = z.object({ snapshotRef: z.string().min(1).optional() });
 const elementTextParameters = objectParameters({
   idx: { type: "integer", minimum: 1 },
   elementRef: { type: "string", minLength: 1 },
@@ -1457,7 +1445,6 @@ export function registerPageTools(
               idx: z.number().int().positive().optional(),
               elementRef: z.string().min(1).optional(),
             })
-            .strict()
             .parse(call.arguments);
           if (isSubagentContext(context)) {
             assertSubagentPageRead("get_element_text", input, context);
