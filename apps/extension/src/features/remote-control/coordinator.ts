@@ -1295,6 +1295,13 @@ export class RemoteControlCoordinator {
         role: string;
         content: string;
         status?: string;
+        toolCalls?: unknown[];
+        toolResult?: unknown;
+        usage?: unknown;
+        traceDurationMs?: number;
+        runDurationMs?: number;
+        traceError?: string;
+        incompleteReason?: string;
         createdAt: number;
         updatedAt: number;
       }>;
@@ -1303,22 +1310,41 @@ export class RemoteControlCoordinator {
       typeof params.limit === "number" && Number.isFinite(params.limit)
         ? Math.min(500, Math.max(1, Math.floor(params.limit)))
         : 100;
+    const includeToolCalls = params.includeToolCalls !== false;
     const allMessages = (typed.messages ?? []).map((msg) => ({
       id: msg.id,
       role: msg.role,
       content: msg.content,
       status: msg.status ?? "complete",
+      ...(includeToolCalls && msg.toolCalls !== undefined ? { toolCalls: msg.toolCalls } : {}),
+      ...(includeToolCalls && msg.toolResult !== undefined ? { toolResult: msg.toolResult } : {}),
+      ...(includeToolCalls && msg.usage !== undefined ? { usage: msg.usage } : {}),
+      ...(includeToolCalls && msg.traceDurationMs !== undefined
+        ? { traceDurationMs: msg.traceDurationMs }
+        : {}),
+      ...(includeToolCalls && msg.runDurationMs !== undefined
+        ? { runDurationMs: msg.runDurationMs }
+        : {}),
+      ...(includeToolCalls && msg.traceError !== undefined ? { traceError: msg.traceError } : {}),
+      ...(includeToolCalls && msg.incompleteReason !== undefined
+        ? { incompleteReason: msg.incompleteReason }
+        : {}),
       createdAt: msg.createdAt,
       updatedAt: msg.updatedAt,
     }));
     const totalMessages = allMessages.length;
-    const sliced = allMessages.slice(-limit);
+    const endIndex =
+      typeof params.beforeIndex === "number" && Number.isFinite(params.beforeIndex)
+        ? Math.min(totalMessages, Math.max(0, Math.floor(params.beforeIndex)))
+        : totalMessages;
+    const sliceStart = Math.max(0, endIndex - limit);
+    const sliced = allMessages.slice(sliceStart, endIndex);
     const MAX_RPC_MESSAGES_BYTES = 192 * 1024;
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
     const bounded: typeof allMessages = [];
     let usedBytes = 0;
-    let truncated = totalMessages > sliced.length;
+    let truncated = sliceStart > 0;
 
     for (let i = sliced.length - 1; i >= 0; i -= 1) {
       const msg = sliced[i];
@@ -1342,6 +1368,8 @@ export class RemoteControlCoordinator {
       break;
     }
     bounded.reverse();
+    const startIndex = Math.max(0, endIndex - bounded.length);
+    const hasMore = startIndex > 0;
 
     return {
       conversation: {
@@ -1353,6 +1381,9 @@ export class RemoteControlCoordinator {
       },
       messages: bounded,
       totalMessages,
+      startIndex,
+      nextBeforeIndex: hasMore ? startIndex : null,
+      hasMore,
       truncated,
     };
   }

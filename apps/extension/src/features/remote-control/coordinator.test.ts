@@ -1218,9 +1218,28 @@ describe("RemoteControlCoordinator", () => {
 
       expect(result.truncated).toBe(true);
       expect(result.totalMessages).toBe(12);
+      expect(result.hasMore).toBe(true);
+      expect(typeof result.nextBeforeIndex).toBe("number");
       expect(Array.isArray(result.messages)).toBe(true);
       expect((result.messages as Array<{ content: string }>).at(-1)?.content).toContain("msg-11-");
       expect(serializedBytes).toBeLessThan(200 * 1024);
+
+      const page2 = await (
+        coordinator as unknown as {
+          handleClientRpc(
+            method: "conversations.get",
+            params: Record<string, unknown>,
+          ): Promise<Record<string, unknown>>;
+        }
+      ).handleClientRpc("conversations.get", {
+        convId: conversationId,
+        beforeIndex: result.nextBeforeIndex,
+        limit: 2,
+      });
+      expect((page2.messages as Array<{ content: string }>).length).toBe(2);
+      expect((page2.messages as Array<{ content: string }>).at(-1)?.content).toContain(
+        `msg-${(result.nextBeforeIndex as number) - 1}-`,
+      );
     } finally {
       database.close();
     }

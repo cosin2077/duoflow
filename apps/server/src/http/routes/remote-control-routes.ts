@@ -163,11 +163,25 @@ export async function registerRemoteControlRoutes(
   });
   api.get(`${apiMount}/remote-control/clients/:clientId/conversations/:convId`, async (request) => {
     const { clientId, convId } = request.params as { clientId: string; convId: string };
-    const { limit } = request.query as { limit?: string };
+    const { limit, beforeIndex, includeToolCalls } = request.query as {
+      limit?: string;
+      beforeIndex?: string;
+      includeToolCalls?: string;
+    };
     const parsedLimit = limit ? Math.min(500, Math.max(1, Number(limit) || 100)) : undefined;
+    const parsedBeforeIndex =
+      beforeIndex !== undefined && beforeIndex !== "" && Number.isFinite(Number(beforeIndex))
+        ? Math.max(0, Math.floor(Number(beforeIndex)))
+        : undefined;
+    const parsedIncludeToolCalls =
+      includeToolCalls === undefined
+        ? undefined
+        : !["false", "0", "no"].includes(includeToolCalls.toLowerCase());
     const data = await context.callRemoteClientRpc(request, clientId, "conversations.get", {
       convId,
       ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
+      ...(parsedBeforeIndex === undefined ? {} : { beforeIndex: parsedBeforeIndex }),
+      ...(parsedIncludeToolCalls === undefined ? {} : { includeToolCalls: parsedIncludeToolCalls }),
     });
     return { ...data, ok: true };
   });
