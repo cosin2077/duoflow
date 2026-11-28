@@ -281,6 +281,114 @@ function hideGhost(stage: HTMLElement): void {
   stage.querySelector<HTMLElement>("[data-ai-viewfinder]")?.classList.remove("is-locked");
 }
 
+function launchXhsFlyGhost(stage: HTMLElement, card: HTMLElement, dock: HTMLElement | null): void {
+  const layer = stage.querySelector<HTMLElement>("[data-xhs-fly-layer]");
+  if (!layer || !dock) return;
+  const stageRect = stage.getBoundingClientRect();
+  const cardRect = card.getBoundingClientRect();
+  const dockRect = dock.getBoundingClientRect();
+  if (cardRect.width === 0 || dockRect.width === 0) return;
+
+  const ghost = document.createElement("span");
+  ghost.className = "xhs-fly-ghost";
+  const accent = card.dataset.xhsColor || "#ff2442";
+  const rank = card.dataset.xhsRank ? `#${String(card.dataset.xhsRank).padStart(2, "0")}` : "★";
+  ghost.style.setProperty("--fly-accent", accent);
+  ghost.textContent = rank;
+
+  const startX = cardRect.left - stageRect.left + cardRect.width * 0.5 - 22;
+  const startY = cardRect.top - stageRect.top + Math.min(cardRect.height * 0.35, 56) - 28;
+  const endX = dockRect.left - stageRect.left + dockRect.width * 0.5 - 14;
+  const endY = dockRect.top - stageRect.top + dockRect.height * 0.5 - 14;
+  const midX = (startX + endX) * 0.5 + (endX > startX ? 28 : -28);
+  const midY = Math.min(startY, endY) - 46;
+
+  ghost.style.left = `${Math.round(startX)}px`;
+  ghost.style.top = `${Math.round(startY)}px`;
+  layer.append(ghost);
+
+  const dxMid = midX - startX;
+  const dyMid = midY - startY;
+  const dxEnd = endX - startX;
+  const dyEnd = endY - startY;
+
+  if (typeof ghost.animate === "function") {
+    const anim = ghost.animate(
+      [
+        { transform: "translate3d(0, 0, 0) scale(1.06) rotate(-4deg)", opacity: 0.96 },
+        {
+          transform: `translate3d(${Math.round(dxMid)}px, ${Math.round(dyMid)}px, 0) scale(0.84) rotate(8deg)`,
+          opacity: 1,
+          offset: 0.48,
+        },
+        {
+          transform: `translate3d(${Math.round(dxEnd)}px, ${Math.round(dyEnd)}px, 0) scale(0.32) rotate(18deg)`,
+          opacity: 0.15,
+        },
+      ],
+      { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
+    );
+    anim.onfinish = () => {
+      ghost.remove();
+      dock.classList.remove("is-bump");
+      void dock.offsetWidth;
+      dock.classList.add("is-bump");
+    };
+  } else {
+    ghost.remove();
+  }
+}
+
+function setXhsMoodboardMode(stage: HTMLElement, enable: boolean, animate = true): void {
+  const picks = [...stage.querySelectorAll<HTMLElement>('[data-xhs-kind="pick"]')];
+  const viewport = stage.querySelector<HTMLElement>("[data-xhs-viewport]");
+  const banner = stage.querySelector<HTMLElement>("[data-xhs-mood-banner]");
+  const toggleBtn = stage.querySelector<HTMLButtonElement>("[data-xhs-toggle-mode]");
+  const firstRects = new Map<HTMLElement, DOMRect>();
+  if (animate) {
+    for (const card of picks) {
+      firstRects.set(card, card.getBoundingClientRect());
+    }
+  }
+
+  stage.classList.toggle("is-moodboard", enable);
+  if (banner) banner.hidden = !enable;
+  if (viewport) viewport.scrollTop = 0;
+  if (toggleBtn) {
+    toggleBtn.hidden = false;
+    toggleBtn.textContent = enable
+      ? zh
+        ? "看原瀑布流"
+        : "Original feed"
+      : zh
+        ? "切回情绪板"
+        : "Moodboard";
+  }
+
+  if (!animate) return;
+  for (const card of picks) {
+    const first = firstRects.get(card);
+    const last = card.getBoundingClientRect();
+    if (!first || first.width === 0 || last.width === 0) continue;
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.02) continue;
+    card.style.transition = "none";
+    card.style.transformOrigin = "top left";
+    card.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+  }
+  void stage.offsetWidth;
+  requestAnimationFrame(() => {
+    for (const card of picks) {
+      card.style.transition =
+        "transform 680ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 360ms ease, border-color 360ms ease";
+      card.style.transform = "";
+    }
+  });
+}
+
 function scrollMessagesBottom(scenario: HTMLElement): void {
   const box = scenario.querySelector<HTMLElement>("[data-demo-messages]");
   if (box) box.scrollTop = box.scrollHeight;
@@ -370,6 +478,38 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
   }
   if (actPhase && scenario.dataset.demoScenario !== "teach") {
     actPhase.textContent = zh ? "已完成" : "Completed";
+  }
+  if (scenario.dataset.demoScenario === "xhs" && stage) {
+    const hud = stage.querySelector<HTMLElement>("[data-xhs-hud]");
+    const hudText = stage.querySelector<HTMLElement>("[data-xhs-hud-text]");
+    const hudFiltered = stage.querySelector<HTMLElement>("[data-xhs-hud-filtered]");
+    const countEl = stage.querySelector<HTMLElement>("[data-xhs-count]");
+    const beam = stage.querySelector<HTMLElement>("[data-xhs-beam]");
+    const flyLayer = stage.querySelector<HTMLElement>("[data-xhs-fly-layer]");
+    if (flyLayer) flyLayer.innerHTML = "";
+    beam?.classList.remove("is-scanning");
+    if (hud) {
+      hud.hidden = false;
+      hud.classList.add("is-done");
+    }
+    if (hudText)
+      hudText.textContent = zh
+        ? "✓ 已拼好情绪板 · 20 组高质感灵感"
+        : "✓ Moodboard ready · 20 curated looks";
+    if (hudFiltered) hudFiltered.textContent = zh ? "已过滤 14 条广告" : "14 ads hidden";
+    if (countEl) countEl.textContent = "20";
+    for (const card of stage.querySelectorAll<HTMLElement>("[data-xhs-card]")) {
+      card.style.transition = "";
+      card.style.transform = "";
+      if (card.dataset.xhsKind === "pick") {
+        card.classList.add("is-picked");
+        card.classList.remove("is-rejected");
+      } else {
+        card.classList.add("is-rejected");
+        card.classList.remove("is-picked");
+      }
+    }
+    setXhsMoodboardMode(stage, true, false);
   }
   if (scenario.dataset.demoScenario === "xcollect" && stage) {
     const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
@@ -545,6 +685,36 @@ function runScenarioChoreography(scenario: HTMLElement): void {
     li.dataset.stepState = "pending";
   }
 
+  if (key === "xhs") {
+    const hud = stage.querySelector<HTMLElement>("[data-xhs-hud]");
+    const hudText = stage.querySelector<HTMLElement>("[data-xhs-hud-text]");
+    const hudFiltered = stage.querySelector<HTMLElement>("[data-xhs-hud-filtered]");
+    const countEl = stage.querySelector<HTMLElement>("[data-xhs-count]");
+    const toggleBtn = stage.querySelector<HTMLButtonElement>("[data-xhs-toggle-mode]");
+    const banner = stage.querySelector<HTMLElement>("[data-xhs-mood-banner]");
+    const beam = stage.querySelector<HTMLElement>("[data-xhs-beam]");
+    const viewport = stage.querySelector<HTMLElement>("[data-xhs-viewport]");
+    const flyLayer = stage.querySelector<HTMLElement>("[data-xhs-fly-layer]");
+    stage.classList.remove("is-moodboard");
+    if (hud) {
+      hud.hidden = true;
+      hud.classList.remove("is-done");
+    }
+    if (hudText) hudText.textContent = zh ? "正在扫描瀑布流 · 0 / 20 组" : "Scanning feed · 0 / 20";
+    if (hudFiltered) hudFiltered.textContent = zh ? "过滤 0 条广告" : "0 ads hidden";
+    if (countEl) countEl.textContent = "0";
+    if (toggleBtn) toggleBtn.hidden = true;
+    if (banner) banner.hidden = true;
+    beam?.classList.remove("is-scanning");
+    if (viewport) viewport.scrollTop = 0;
+    if (flyLayer) flyLayer.innerHTML = "";
+    for (const card of stage.querySelectorAll<HTMLElement>("[data-xhs-card]")) {
+      card.classList.remove("is-picked", "is-rejected", "is-scanning-hit");
+      card.style.transition = "";
+      card.style.transform = "";
+    }
+  }
+
   if (key === "xcollect") {
     const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
     const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
@@ -648,7 +818,123 @@ function runScenarioChoreography(scenario: HTMLElement): void {
   };
 
   // 4) Scenario-specific live execution + reveal [data-demo-final] ONLY when tools complete!
-  if (key === "xcollect") {
+  if (key === "xhs") {
+    const hud = stage.querySelector<HTMLElement>("[data-xhs-hud]");
+    const hudText = stage.querySelector<HTMLElement>("[data-xhs-hud-text]");
+    const hudFiltered = stage.querySelector<HTMLElement>("[data-xhs-hud-filtered]");
+    const countEl = stage.querySelector<HTMLElement>("[data-xhs-count]");
+    const dock = stage.querySelector<HTMLElement>("[data-xhs-dock]");
+    const beam = stage.querySelector<HTMLElement>("[data-xhs-beam]");
+    const viewport = stage.querySelector<HTMLElement>("[data-xhs-viewport]");
+    const cards = [...stage.querySelectorAll<HTMLElement>("[data-xhs-card]")];
+    const [stepScan, stepCurate, stepArrange] = traceSteps;
+
+    for (let sec = 2; sec <= 13; sec += 1) {
+      schedule(scenario, 1300 + sec * 1000, () => {
+        if (actTime) actTime.textContent = `${sec}s`;
+        if (progressTime) progressTime.textContent = `${sec}s`;
+      });
+    }
+
+    // Step 1: Visual scan takeover + laser scan beam
+    schedule(scenario, 2650, () => {
+      setStep(stepScan, "running", zh ? "执行中" : "Running");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
+      setProgress(
+        true,
+        zh
+          ? "正在执行 scan_feed · 视觉解析瀑布流封面与标签"
+          : "Running scan_feed · Visual scanning feed",
+      );
+      if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
+      if (actDetail)
+        actDetail.textContent = zh
+          ? "scan_feed · 扫描瀑布流与广告特征"
+          : "scan_feed · Scanning feed & ads";
+      if (hud) hud.hidden = false;
+      beam?.classList.add("is-scanning");
+    });
+
+    // Step 2: Rapid card triage — pick + parabolic fly-to-dock vs reject ad/noise
+    const pickMilestones = [2, 5, 7, 10, 12, 14, 16, 18, 20];
+    const filterMilestones = [3, 6, 9, 12, 14];
+    let pickCursor = 0;
+    let rejectCursor = 0;
+
+    cards.forEach((card, idx) => {
+      const atMs = 3450 + idx * 540;
+      const isPick = card.dataset.xhsKind === "pick";
+      const pickDisplay = isPick ? (pickMilestones[pickCursor] ?? 20) : null;
+      const rejectDisplay = !isPick ? (filterMilestones[rejectCursor] ?? 14) : null;
+      if (isPick) pickCursor += 1;
+      else rejectCursor += 1;
+
+      schedule(scenario, atMs, () => {
+        if (idx === 3) {
+          setStep(stepScan, "done", "4.6s");
+          setStep(stepCurate, "running", zh ? "执行中" : "Running");
+          if (traceSummary)
+            traceSummary.textContent = zh ? "调用工具 · 步骤 2 / 3" : "Calling tool · Step 2 / 3";
+        }
+        if (viewport) {
+          const desiredScroll = Math.max(0, card.offsetTop - 92);
+          viewport.scrollTo({ top: desiredScroll, behavior: "smooth" });
+        }
+        moveGhostTo(stage, card, true, viewport);
+        if (isPick && pickDisplay !== null) {
+          card.classList.add("is-picked");
+          launchXhsFlyGhost(stage, card, dock);
+          if (countEl) countEl.textContent = String(pickDisplay);
+          if (hudText)
+            hudText.textContent = zh
+              ? `正在精选收集 · ${pickDisplay} / 20 组`
+              : `Curating looks · ${pickDisplay} / 20`;
+          const msg = zh
+            ? `curate_looks · 已收入 ${pickDisplay} / 20 组高质感灵感`
+            : `curate_looks · Collected ${pickDisplay} / 20 editorial looks`;
+          setProgress(true, msg);
+          if (actDetail) actDetail.textContent = msg;
+        } else if (rejectDisplay !== null) {
+          card.classList.add("is-rejected");
+          if (hudFiltered)
+            hudFiltered.textContent = zh
+              ? `过滤 ${rejectDisplay} 条广告`
+              : `${rejectDisplay} ads hidden`;
+        }
+      });
+    });
+
+    // Step 3: FLIP rearrange in-place into curated editorial moodboard!
+    schedule(scenario, 11350, () => {
+      beam?.classList.remove("is-scanning");
+      hideGhost(stage);
+      setStep(stepCurate, "done", "5.8s");
+      setStep(stepArrange, "running", zh ? "执行中" : "Running");
+      if (traceSummary)
+        traceSummary.textContent = zh ? "调用工具 · 步骤 3 / 3" : "Calling tool · Step 3 / 3";
+      const msg = zh
+        ? "arrange_moodboard · 折叠广告并原地 FLIP 重排精选墙"
+        : "arrange_moodboard · Collapsing ads & FLIP-arranging moodboard";
+      setProgress(true, msg);
+      if (actDetail) actDetail.textContent = msg;
+      setXhsMoodboardMode(stage, true, true);
+    });
+
+    schedule(scenario, 12650, () => {
+      setStep(stepArrange, "done", "1.4s");
+      if (hud) hud.classList.add("is-done");
+      if (hudText)
+        hudText.textContent = zh
+          ? "✓ 已拼好情绪板 · 20 组高质感灵感"
+          : "✓ Moodboard ready · 20 curated looks";
+      if (actDetail)
+        actDetail.textContent = zh
+          ? "已精选 20 组灵感 · 过滤 14 条软广并重排情绪板"
+          : "Curated 20 looks · Filtered 14 ads & arranged moodboard";
+      completeRun(zh ? "已执行 3 步 · 13s" : "3 steps · 13s", "13s", "ready");
+    });
+  } else if (key === "xcollect") {
     const homeView = stage.querySelector<HTMLElement>('[data-x-view="home"]');
     const profileView = stage.querySelector<HTMLElement>('[data-x-view="profile"]');
     const searchBox = stage.querySelector<HTMLElement>("[data-x-search]");
@@ -1104,6 +1390,14 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
   scenario.querySelector<HTMLButtonElement>("[data-demo-replay]")?.addEventListener("click", () => {
     triggerDemoAnimation(scenario);
   });
+  scenario
+    .querySelector<HTMLButtonElement>("[data-xhs-toggle-mode]")
+    ?.addEventListener("click", () => {
+      const stage = scenario.querySelector<HTMLElement>('[data-magic-stage="xhs"]');
+      if (!stage) return;
+      const next = !stage.classList.contains("is-moodboard");
+      setXhsMoodboardMode(stage, next, !reducedMotion.matches);
+    });
   scenario.querySelector<HTMLButtonElement>("[data-demo-skip]")?.addEventListener("click", () => {
     finishScenarioImmediately(scenario);
     if (approval && description) {
