@@ -95,6 +95,48 @@ async function elementRect(
   return rect;
 }
 
+function isStaleTargetError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "STALE_TARGET"
+  );
+}
+
+async function resolveVerifiedRect(
+  target: PageTarget,
+  synthetic: (target: PageTarget, command: PageCommand) => Promise<unknown>,
+  index: number,
+  revision: number | undefined,
+  kind: "click" | "input",
+  pointerAction: "点击" | "输入",
+  signal?: AbortSignal,
+): Promise<ElementRect> {
+  const attempt = async (): Promise<ElementRect> => {
+    const rect = await elementRect(target, index, revision, pointerAction);
+    assertWritable(rect, kind);
+    await synthetic(target, {
+      type: "verifyElementHit",
+      index,
+      x: rect.viewportX + rect.width / 2,
+      y: rect.viewportY + rect.height / 2,
+      ...(revision === undefined ? {} : { revision }),
+    });
+    return rect;
+  };
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!isStaleTargetError(error)) throw error;
+    signal?.throwIfAborted();
+    // Single settle retry handles transient Chrome debugger infobar / post-scroll layout shifts.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    signal?.throwIfAborted();
+    return attempt();
+  }
+}
+
 function assertWritable(rect: ElementRect, kind: "click" | "input"): void {
   if (rect.disabled) throw domainError("PERMISSION_DENIED", "The target is disabled");
   if (kind === "input" && rect.sensitive) {
@@ -321,15 +363,15 @@ export function createTrustedPageCommandSender(
     const lease = await cdp.acquire(target.tabId);
     try {
       if (command.type === "click") {
-        const rect = await elementRect(target, command.index, command.revision);
-        assertWritable(rect, "click");
-        await synthetic(target, {
-          type: "verifyElementHit",
-          index: command.index,
-          x: rect.viewportX + rect.width / 2,
-          y: rect.viewportY + rect.height / 2,
-          ...(command.revision === undefined ? {} : { revision: command.revision }),
-        });
+        const rect = await resolveVerifiedRect(
+          target,
+          synthetic,
+          command.index,
+          command.revision,
+          "click",
+          "点击",
+          signal,
+        );
         await sendPointerCue(
           target,
           {
@@ -407,15 +449,15 @@ export function createTrustedPageCommandSender(
         };
       }
       if (command.type === "input") {
-        const rect = await elementRect(target, command.index, command.revision, "输入");
-        assertWritable(rect, "input");
-        await synthetic(target, {
-          type: "verifyElementHit",
-          index: command.index,
-          x: rect.viewportX + rect.width / 2,
-          y: rect.viewportY + rect.height / 2,
-          ...(command.revision === undefined ? {} : { revision: command.revision }),
-        });
+        const rect = await resolveVerifiedRect(
+          target,
+          synthetic,
+          command.index,
+          command.revision,
+          "input",
+          "输入",
+          signal,
+        );
         await sendPointerCue(
           target,
           {

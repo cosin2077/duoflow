@@ -14,7 +14,13 @@ import { ManagePageAutomationsCommandSchema } from "../agent/page-automation-sch
 export { ManageLifecycleHooksCommandSchema } from "../agent/lifecycle-hooks-schema";
 export { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
 
-export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
+export const SnapshotCommandSchema = z
+  .object({
+    type: z.literal("snapshot"),
+    viewportOnly: z.boolean().optional(),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+  })
+  .strict();
 const ValidatePasswordTargetCommandSchema = z
   .object({
     type: z.literal("validatePasswordTarget"),

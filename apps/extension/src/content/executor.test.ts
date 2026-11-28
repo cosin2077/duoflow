@@ -2654,4 +2654,62 @@ describe("ContentPageExecutor", () => {
       vi.useRealTimers();
     }
   });
+
+  it("safely rebinds a uniquely matched button replaced in-place by an SPA re-render", async () => {
+    document.body.innerHTML =
+      '<div id="composer"><button type="button" data-testid="tweetButtonInline">回复</button></div>';
+    const executor = new ContentPageExecutor(document, "rebind-unique-doc");
+    try {
+      const snap = executor.snapshot();
+      const idx = snap.nodes.find((n) => n.name === "回复")?.index;
+      expect(idx).toBe(1);
+
+      // Simulate React unmounting and remounting an identical button in-place
+      const composer = document.querySelector("#composer")!;
+      composer.innerHTML =
+        '<button type="button" data-testid="tweetButtonInline">回复</button>';
+
+      const res = (await executor.execute({
+        type: "getElementText",
+        index: idx,
+        revision: snap.revision,
+      })) as { text: string };
+      expect(res.text).toBe("回复");
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("refuses to rebind when multiple matching buttons exist (ambiguous)", async () => {
+    document.body.innerHTML =
+      '<div id="list"><button type="button">添加</button></div>';
+    const executor = new ContentPageExecutor(document, "rebind-ambiguous-doc");
+    try {
+      const snap = executor.snapshot();
+      const list = document.querySelector("#list")!;
+      list.innerHTML =
+        '<button type="button">添加</button><button type="button">添加</button>';
+
+      await expect(
+        executor.execute({ type: "getElementText", index: 1, revision: snap.revision }),
+      ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("scopes page_snapshot to a container when selector is provided", async () => {
+    document.body.innerHTML =
+      '<nav><button type="button">外层导航</button></nav><div role="dialog"><button type="button">弹窗确认</button></div>';
+    const executor = new ContentPageExecutor(document, "snapshot-selector-doc");
+    try {
+      const scoped = (await executor.execute({
+        type: "snapshot",
+        selector: '[role="dialog"]',
+      })) as { nodes: Array<{ name: string }> };
+      expect(scoped.nodes.map((n) => n.name)).toEqual(["弹窗确认"]);
+    } finally {
+      executor.dispose();
+    }
+  });
 });

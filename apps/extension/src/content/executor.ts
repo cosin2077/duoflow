@@ -47,7 +47,14 @@ import {
   selectElementOptions,
   uploadElementFiles,
 } from "./dom-actions";
-import { createDomSnapshot } from "./dom-snapshot";
+import {
+  createDomSnapshot,
+  type DomSnapshotOptions,
+  type ElementFingerprint,
+  elementFingerprint,
+  findUniqueReboundElement,
+  fingerprintsMatch,
+} from "./dom-snapshot";
 import { observeMonitor } from "./monitor-observation";
 import { MouseActivityTracker } from "./mouse-activity";
 import { type NetworkObservation, NetworkObserver } from "./network-observer";
@@ -517,6 +524,13 @@ export class ContentPageExecutor {
   private readonly lifetime = new AbortController();
   private revision = 0;
   private elements = new Map<number, Element>();
+  private readonly snapshotHistory = new Map<
+    number,
+    {
+      url: string;
+      entries: Map<number, { element: Element; fingerprint: ElementFingerprint }>;
+    }
+  >();
   private readonly modifications: PageModificationRegistry;
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
@@ -634,10 +648,23 @@ export class ContentPageExecutor {
     });
   }
 
-  snapshot(): PageSnapshot {
+  snapshot(options: DomSnapshotOptions = {}): PageSnapshot {
     this.revision += 1;
-    const result = createDomSnapshot(this.document, this.documentId, this.revision);
+    const result = createDomSnapshot(this.document, this.documentId, this.revision, options);
     this.elements = result.elements;
+    const entries = new Map<number, { element: Element; fingerprint: ElementFingerprint }>();
+    for (const [idx, element] of result.elements.entries()) {
+      entries.set(idx, { element, fingerprint: elementFingerprint(element) });
+    }
+    this.snapshotHistory.set(this.revision, {
+      url: this.document.location.href,
+      entries,
+    });
+    while (this.snapshotHistory.size > 4) {
+      const oldest = this.snapshotHistory.keys().next().value;
+      if (oldest === undefined) break;
+      this.snapshotHistory.delete(oldest);
+    }
     return result.snapshot;
   }
 
@@ -969,7 +996,10 @@ export class ContentPageExecutor {
     }
     switch (command.type) {
       case "snapshot":
-        return this.snapshot();
+        return this.snapshot({
+          ...(command.viewportOnly === undefined ? {} : { viewportOnly: command.viewportOnly }),
+          ...(command.selector === undefined ? {} : { selector: command.selector }),
+        });
       case "classifyTarget": {
         const target =
           command.index === undefined
@@ -2147,12 +2177,45 @@ export class ContentPageExecutor {
   }
 
   private resolve(index: number, revision?: number): Element {
+    const requestedRevision = revision ?? this.revision;
+    const snapshotRecord = this.snapshotHistory.get(requestedRevision);
+    const sameUrl = snapshotRecord !== undefined && this.document.location.href === snapshotRecord.url;
+
     if (revision !== undefined && revision !== this.revision) {
+      // Safe element-level rebase across recent revisions when URL and element identity are unchanged.
+      const historical = sameUrl ? snapshotRecord.entries.get(index) : undefined;
+      if (
+        historical &&
+        historical.element.isConnected &&
+        historical.element.ownerDocument === this.document &&
+        !historical.fingerprint.sensitive &&
+        fingerprintsMatch(elementFingerprint(historical.element), historical.fingerprint)
+      ) {
+        return historical.element;
+      }
+      if (historical && sameUrl) {
+        const rebound = findUniqueReboundElement(this.document, historical.fingerprint);
+        if (rebound) {
+          historical.element = rebound;
+          return rebound;
+        }
+      }
       throw new PageControlError("STALE_TARGET", "The page snapshot is stale");
     }
+
     const element = this.elements.get(index);
     if (!element) throw new PageControlError("NOT_FOUND", "The page target index does not exist");
     if (!element.isConnected || element.ownerDocument !== this.document) {
+      // Safe React/Vue re-render rebind: only when same URL and strictly 1 unique semantic match exists.
+      const currentEntry = sameUrl ? snapshotRecord.entries.get(index) : undefined;
+      if (currentEntry) {
+        const rebound = findUniqueReboundElement(this.document, currentEntry.fingerprint);
+        if (rebound) {
+          currentEntry.element = rebound;
+          this.elements.set(index, rebound);
+          return rebound;
+        }
+      }
       throw new PageControlError("STALE_TARGET", "The page target is no longer attached");
     }
     return element;
