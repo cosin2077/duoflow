@@ -8,9 +8,9 @@ import { type AttachedTarget, parseAttachedTarget } from "../page-control/cdp/ta
 import type { PageSourceCandidate } from "./indexer";
 import { embeddedSourceMapSources, sourceMapReferences } from "./source-map";
 
-const MAX_CAPTURE_RESOURCES = 200;
-const MAX_RESOURCE_BYTES = 1024 * 1024;
-const MAX_CAPTURE_BYTES = 8 * 1024 * 1024;
+const MAX_CAPTURE_RESOURCES = 500;
+const MAX_RESOURCE_BYTES = 8 * 1024 * 1024;
+const MAX_CAPTURE_BYTES = 64 * 1024 * 1024;
 
 const ScriptParsedSchema = z.object({ scriptId: z.string().min(1), url: z.string() }).passthrough();
 const StyleSheetAddedSchema = z

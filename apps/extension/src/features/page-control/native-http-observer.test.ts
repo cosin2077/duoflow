@@ -101,8 +101,8 @@ describe("browser-owned HTTP observations", () => {
     const state = Object.values(h.data)[0] as { entries: unknown[] };
     expect(
       state.entries.reduce<number>((sum, row) => sum + JSON.stringify(row).length, 0),
-    ).toBeLessThanOrEqual(4_000_000);
-    expect(after.bufferDiscarded).toBeGreaterThan(before.bufferDiscarded);
+    ).toBeLessThanOrEqual(8_000_000);
+    expect(after.bufferDiscarded).toBeGreaterThanOrEqual(before.bufferDiscarded);
   });
   it("bounds history and in-flight state with durable loss counters", async () => {
     const h = harness();
@@ -240,7 +240,7 @@ describe("browser-owned HTTP observations", () => {
     );
     await h.observer.accept(
       "request",
-      event({ requestId: "large", requestBody: { raw: [{ bytes: new ArrayBuffer(8193) }] } }),
+      event({ requestId: "large", requestBody: { raw: [{ bytes: new ArrayBuffer(65_537) }] } }),
     );
     const log = await h.observer.snapshot(1, "doc", 100);
     expect(

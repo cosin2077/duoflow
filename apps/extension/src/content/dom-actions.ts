@@ -157,8 +157,12 @@ export function clickElementAt(
   return dispatchClickSequence(element, clientX, clientY, options);
 }
 
-export function inputElement(element: Element, value: string): void {
-  if (isSensitiveField(element)) {
+export function inputElement(
+  element: Element,
+  value: string,
+  options: { allowSensitive?: boolean } = {},
+): void {
+  if (isSensitiveField(element) && options.allowSensitive !== true) {
     throw new PageControlError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
   const contentEditable =

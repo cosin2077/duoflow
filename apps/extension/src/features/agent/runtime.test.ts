@@ -749,6 +749,7 @@ describe("page tool registry", () => {
         target,
         readOnly: true,
         surface: "subagent",
+        subagentResourceRefs: ["snapshot_parent"],
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     await expect(
@@ -759,7 +760,7 @@ describe("page tool registry", () => {
         surface: "subagent",
         subagentResourceRefs: ["snapshot_parent"],
       }),
-    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    ).resolves.toMatchObject({ observation: expect.stringContaining("snapshot_parent") });
 
     await expect(
       registry

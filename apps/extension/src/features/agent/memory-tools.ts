@@ -7,7 +7,7 @@ import {
 import { z } from "zod";
 
 import { LegacyMemoryManager } from "../research/legacy-memory-manager";
-import type { MemoryService } from "../research/memory";
+import { MEMORY_SCOPE_MAX_CHARS, type MemoryService } from "../research/memory";
 import type { ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
 import {
@@ -30,7 +30,7 @@ const MemoryScopeSchema = z.enum(["global", "site", "all", "both"]);
 const ManageMemorySchema = z.discriminatedUnion("action", [
   MemorizeSchema.extend({
     action: z.literal("create"),
-    content: z.string().trim().min(1).max(4000),
+    content: z.string().trim().min(1).max(MEMORY_SCOPE_MAX_CHARS),
     title: z.string().max(100).optional(),
     active: z.boolean().optional(),
   }).strict(),
@@ -74,7 +74,7 @@ const ManageMemorySchema = z.discriminatedUnion("action", [
       id: z.string().min(1),
       scope: MemoryScopeSchema.default("all"),
       title: z.string().max(100).optional(),
-      content: z.string().trim().min(1).max(4000).optional(),
+      content: z.string().trim().min(1).max(MEMORY_SCOPE_MAX_CHARS).optional(),
       active: z.boolean().optional(),
       expected_revision: z.number().int().positive().optional(),
       confirmed: z.boolean().optional(),

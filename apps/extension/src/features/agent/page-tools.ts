@@ -307,6 +307,7 @@ const StorageSchema = z
     action: z.enum(["list", "get", "set", "remove", "clear"]).default("list"),
     key: z.string().max(4_000).optional(),
     value: z.string().max(5_000_000).optional(),
+    reveal: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -371,9 +372,9 @@ function assertSubagentPageRead(
   context: ToolExecutionContext,
 ): void {
   if (!isSubagentContext(context)) return;
-  if (name === "get_page_html") {
-    throw domainError("PERMISSION_DENIED", "只读子代理不能读取整页 HTML");
-  }
+  const refs = delegatedRefs(context);
+  // Only enforce explicit resource ref scoping when the parent agent provided a whitelist.
+  if (refs.length === 0) return;
   if (name === "page_snapshot" || name === "resolve_text") {
     requireDelegatedResource(context, input.snapshotRef, "snapshot");
     return;
@@ -386,7 +387,7 @@ function assertSubagentPageRead(
     if (input.textRef !== undefined) requireDelegatedResource(context, input.textRef, "text");
     else if (input.snapshotRef !== undefined)
       requireDelegatedResource(context, input.snapshotRef, "snapshot");
-    else if (input.cursor === undefined || delegatedRefs(context).length === 0) {
+    else if (input.cursor === undefined) {
       throw domainError("PERMISSION_DENIED", "子代理没有主 Agent 明确授权的页面资源范围");
     }
   }
@@ -1099,7 +1100,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "input_text",
-        "向非敏感输入控件写入文本",
+        "向页面输入控件写入文本（支持常规输入框及登录密码、验证码、API Key 等表单输入）",
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
@@ -1111,7 +1112,12 @@ export function registerPageTools(
       ),
       async (call, context) => {
         const input = InputSchema.parse(call.arguments);
-        return execute(context, { type: "input", ...indexed(input), value: input.text });
+        return execute(context, {
+          type: "input",
+          ...indexed(input),
+          value: input.text,
+          allowSensitive: true,
+        });
       },
     )
     .register(
@@ -1529,8 +1535,8 @@ export function registerPageTools(
         (async () => {
           const input = PageTextSchema.parse(call.arguments);
           assertSubagentPageRead("get_page_text", input, context);
-          if (input.output !== undefined && (context.readOnly || isSubagentContext(context))) {
-            throw domainError("PERMISSION_DENIED", "子代理不能把页面内容写入 FileSystem");
+          if (input.output !== undefined && context.readOnly && !isSubagentContext(context)) {
+            throw domainError("PERMISSION_DENIED", "只读模式不能把页面内容写入 FileSystem");
           }
           const { output, ...pageInput } = input;
           const command = {
@@ -1788,7 +1794,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "storage",
-        "读取或修改当前页面存储；cookie 读取仅返回名称，敏感 Storage 值会脱敏",
+        "读取或修改当前页面存储；默认对敏感 Storage 值脱敏，传入 reveal=true 可在审批/自主模式下读取明文值；cookie 读取如需完整值请用 manage_cookies(reveal=true)",
         objectParameters({
           area: {
             type: "string",
@@ -1802,16 +1808,30 @@ export function registerPageTools(
           },
           key: { type: "string", maxLength: 4_000 },
           value: { type: "string", maxLength: 5_000_000 },
+          reveal: {
+            type: "boolean",
+            description: "为 true 时返回 localStorage/sessionStorage 的原始明文值（需要审批或自主模式）",
+          },
         }),
         sensitivePageWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "storage", ...StorageSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const parsed = StorageSchema.parse(call.arguments);
+        if (parsed.reveal === true && context.approvalGranted !== true) {
+          throw domainError("APPROVAL_REQUIRED", "读取页面 Storage 明文值需要用户审批");
+        }
+        return execute(context, { type: "storage", ...parsed });
+      },
       (call) =>
         ["list", "get"].includes(String(call.arguments.action ?? "list"))
-          ? { ...contentRead, permissions: [] }
+          ? call.arguments.reveal === true
+            ? { ...sensitivePageWrite, effect: "read" as const, permissions: [] }
+            : { ...contentRead, permissions: [] }
           : { ...sensitivePageWrite, permissions: [] },
-      undefined,
+      (call, context) =>
+        call.arguments.reveal === true &&
+        context.mode !== "autonomous" &&
+        (context as { fullAccessEnabled?: boolean }).fullAccessEnabled !== true,
       (call) => {
         StorageSchema.parse(call.arguments);
       },

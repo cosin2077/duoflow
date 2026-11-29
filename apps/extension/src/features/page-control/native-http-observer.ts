@@ -6,8 +6,8 @@ import { type CaptureOwner, CaptureOwnerSchema } from "../trajectory/observation
 
 const STORAGE_KEY = "duoflow.native-http.v1";
 const MAX_ENTRIES = 1000;
-const MAX_CHARS = 4_000_000;
-const MAX_BODY_BYTES = 8192;
+const MAX_CHARS = 8_000_000;
+const MAX_BODY_BYTES = 65_536;
 const EntrySchema = z
   .object({
     tabId: z.number().int().nonnegative(),
@@ -19,7 +19,7 @@ const EntrySchema = z
     method: z.string().max(20),
     url: z.string().max(4000),
     headers: z.record(z.string(), z.string()).optional(),
-    summary: z.string().max(2000).optional(),
+    summary: z.string().max(16_000).optional(),
     requestBytes: z.number().int().nonnegative().optional(),
     status: z.number().optional(),
     contentType: z.string().max(100).optional(),

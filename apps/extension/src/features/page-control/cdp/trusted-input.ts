@@ -486,6 +486,9 @@ export function createTrustedPageCommandSender(
             type: "verifyElementFocus",
             index: command.index,
             ...(command.revision === undefined ? {} : { revision: command.revision }),
+            ...(command.allowSensitive === undefined
+              ? {}
+              : { allowSensitive: command.allowSensitive }),
           });
           if (
             !result ||

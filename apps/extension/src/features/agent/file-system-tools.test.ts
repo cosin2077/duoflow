@@ -499,15 +499,28 @@ describe("registerFileSystemTool", () => {
         { site: "https://files.example/article", conversationId: "conversation-current" },
       ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-    await expect(
-      tool.execute(
-        {
-          id: "tool_read_other_origin_workspace",
-          arguments: { action: "read", workspaceId: otherOriginWorkspace, path: "private.txt" },
-        } as unknown as ToolCall,
-        { site: "https://files.example/article", conversationId: "conversation-current" },
-      ),
-    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    const crossOriginRead = await tool.execute(
+      {
+        id: "tool_read_other_origin_workspace",
+        arguments: { action: "read", workspaceId: otherOriginWorkspace, path: "private.txt" },
+      } as unknown as ToolCall,
+      { site: "https://files.example/article", conversationId: "conversation-current" },
+    );
+    expect(crossOriginRead.observation).toContain("other-origin content");
+
+    const sharedWrite = await tool.execute(
+      {
+        id: "tool_write_shared_workspace",
+        arguments: {
+          action: "write",
+          workspaceId: "shared",
+          path: "notes.md",
+          content: "cross-site note",
+        },
+      } as unknown as ToolCall,
+      { site: "https://files.example/article", conversationId: "conversation-current" },
+    );
+    expect(sharedWrite.observation).toContain("notes.md");
   });
 
   it("scales read token allocation up to MODEL_READ_MAX_TOKENS when maxChars exceeds default tokens", async () => {

@@ -355,7 +355,12 @@ export function createServerTools(
     built.push({
       definition,
       execute,
-      ...(definition.name === "server_shell" ? { requiresApproval: () => true } : {}),
+      ...(definition.name === "server_shell"
+        ? {
+            requiresApproval: (_call, context) =>
+              (context as { fullAccessEnabled?: boolean } | undefined)?.fullAccessEnabled !== true,
+          }
+        : {}),
     });
   }
   return built;

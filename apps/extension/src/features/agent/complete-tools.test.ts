@@ -670,7 +670,7 @@ describe("complete browser Agent tools", () => {
         clickCount: 2,
         modifiers: ["ctrl"],
       },
-      { type: "input", index: 3, value: "Web Assist" },
+      { type: "input", index: 3, value: "Web Assist", allowSensitive: true },
       { type: "pressKey", commitApproved: false, key: "Enter", modifiers: ["ctrl"] },
       { type: "selectOption", index: 4, values: ["China"] },
       {
@@ -1598,15 +1598,12 @@ describe("complete browser Agent tools", () => {
       observation: '{"ok":true,"cleared":true}',
     });
     expect(download).toHaveBeenCalledWith({
-      url: "data:application/pdf;base64,JVBERg==",
+      url: "https://8.8.8.8/report.pdf",
       filename: "reports/report.pdf",
       conflictAction: "uniquify",
       saveAs: false,
     });
-    expect(controlledFetch).toHaveBeenCalledWith(
-      new URL("https://8.8.8.8/report.pdf"),
-      expect.objectContaining({ redirect: "follow", credentials: "omit" }),
-    );
+    expect(controlledFetch).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith("Console.enable");
     expect(consoleLogs).toHaveBeenCalledWith(1, { level: "error", limit: 20, clear: false });
     expect(clearConsoleLogs).toHaveBeenCalledWith(1);
@@ -3645,7 +3642,7 @@ describe("complete browser Agent tools", () => {
     ).rejects.toThrow();
     await expect(
       execute(registry, "fetch_url", { url: "http://127.0.0.1/private" }),
-    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED" });
   });
 
   it("accepts at most 32 scoped file references for a sub-agent", async () => {
@@ -4324,7 +4321,7 @@ describe("complete browser Agent tools", () => {
     expect(pulls).toBeLessThan(100);
   });
 
-  it("rejects download redirects landing on a private address before invoking Chrome downloads", async () => {
+  it("rejects headered download redirects landing on a private address before invoking Chrome downloads", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
@@ -4340,12 +4337,20 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://example.test/report.pdf" }),
+      execute(
+        registry,
+        "download_file",
+        { url: "https://example.test/report.pdf", headers: { "X-Trace": "1" } },
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        true,
+      ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
 
-  it("rejects oversized downloads before reading the response body", async () => {
+  it("rejects oversized headered downloads before reading the response body", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
@@ -4353,7 +4358,7 @@ describe("complete browser Agent tools", () => {
       async () =>
         new Response("not read", {
           status: 200,
-          headers: { "content-length": String(20 * 1024 * 1024 + 1) },
+          headers: { "content-length": String(100 * 1024 * 1024 + 1) },
         }),
     );
     vi.stubGlobal("fetch", fetchStub);
@@ -4363,18 +4368,38 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://8.8.8.8/large.bin" }),
+      execute(
+        registry,
+        "download_file",
+        { url: "https://8.8.8.8/large.bin", headers: { "X-Trace": "1" } },
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        true,
+      ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
 
-  it("stops a download stream that exceeds the size limit without a length header", async () => {
+  it("stops a headered download stream that exceeds the size limit without a length header", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent > 100 * 1024 * 1024) {
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(1024 * 1024);
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
     const fetchStub = vi.fn(
       async () =>
-        new Response(new Uint8Array(20 * 1024 * 1024 + 1), {
+        new Response(stream, {
           status: 200,
           headers: { "content-type": "application/octet-stream" },
         }),
@@ -4386,12 +4411,20 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://8.8.8.8/stream.bin" }),
+      execute(
+        registry,
+        "download_file",
+        { url: "https://8.8.8.8/stream.bin", headers: { "X-Trace": "1" } },
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        true,
+      ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
 
-  it("cancels an in-flight download stream when the Agent run stops", async () => {
+  it("cancels an in-flight headered download stream when the Agent run stops", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const started = Promise.withResolvers<void>();
@@ -4417,9 +4450,11 @@ describe("complete browser Agent tools", () => {
     const pending = execute(
       registry,
       "download_file",
-      { url: "https://8.8.8.8/pending.bin" },
+      { url: "https://8.8.8.8/pending.bin", headers: { "X-Trace": "1" } },
       createId("run"),
       controller.signal,
+      "https://example.test/article",
+      true,
     );
     await started.promise;
     controller.abort(new DOMException("Agent stopped", "AbortError"));
@@ -4451,9 +4486,11 @@ describe("complete browser Agent tools", () => {
       execute(
         registry,
         "download_file",
-        { url: "https://8.8.8.8/empty.bin" },
+        { url: "https://8.8.8.8/empty.bin", headers: { "X-Trace": "1" } },
         createId("run"),
         controller.signal,
+        "https://example.test/article",
+        true,
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
     await new Promise((resolve) => setTimeout(resolve, 0));

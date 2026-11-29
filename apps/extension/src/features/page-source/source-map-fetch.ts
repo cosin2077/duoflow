@@ -1,4 +1,4 @@
-const MAX_SOURCE_MAP_BYTES = 1024 * 1024;
+const MAX_SOURCE_MAP_BYTES = 16 * 1024 * 1024;
 
 export type SourceMapFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 

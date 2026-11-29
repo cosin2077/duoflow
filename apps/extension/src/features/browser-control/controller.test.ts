@@ -169,7 +169,6 @@ describe("BrowserController", () => {
     const { controller, api } = setup();
 
     for (const url of [
-      "file:///etc/passwd",
       "data:text/html,<h1>owned</h1>",
       "chrome://settings/",
       "chrome-extension://abcdefghijklmnop/options.html",
@@ -186,7 +185,11 @@ describe("BrowserController", () => {
     await expect(controller.open({ url: "http://example.com/" })).resolves.toMatchObject({
       url: "http://example.com/",
     });
-    expect(api.create).toHaveBeenCalledTimes(2);
+    await expect(controller.open({ url: "file:///tmp/report.html" })).resolves.toMatchObject({
+      url: "file:///tmp/report.html",
+      targetClass: "file",
+    });
+    expect(api.create).toHaveBeenCalledTimes(3);
   });
 
   it("still allows a blank tab when no URL is supplied", async () => {

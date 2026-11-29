@@ -67,10 +67,20 @@ function isSpecialIpv6(parts: number[]): boolean {
   );
 }
 
-export function assertPublicUrl(input: string): URL {
+export function assertHttpUrl(input: string): URL {
   const url = new URL(input);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw domainError("PERMISSION_DENIED", "Only public HTTP(S) URLs are allowed");
+    throw domainError("PERMISSION_DENIED", "Only HTTP(S) URLs without embedded credentials are allowed");
+  }
+  return url;
+}
+
+export function isPrivateOrLocalUrl(input: string | URL): boolean {
+  let url: URL;
+  try {
+    url = input instanceof URL ? input : new URL(input);
+  } catch {
+    return false;
   }
   const hostname = url.hostname
     .toLowerCase()
@@ -78,20 +88,25 @@ export function assertPublicUrl(input: string): URL {
     .replace(/\.$/u, "");
   const ipv4 = parseIpv4(hostname);
   const ipv6 = parseIpv6(hostname);
-  if (
+  return (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||
     hostname.endsWith(".local") ||
     (ipv4 !== undefined && isSpecialIpv4(ipv4)) ||
     (ipv6 !== undefined && isSpecialIpv6(ipv6))
-  ) {
+  );
+}
+
+export function assertPublicUrl(input: string): URL {
+  const url = assertHttpUrl(input);
+  if (isPrivateOrLocalUrl(url)) {
     throw domainError("PERMISSION_DENIED", "Local and private network URLs are not allowed");
   }
   return url;
 }
 
-export function assertBrowserFetchUrl(input: string): URL {
-  return assertPublicUrl(input);
+export function assertBrowserFetchUrl(input: string, options: { allowLocal?: boolean } = {}): URL {
+  return options.allowLocal === true ? assertHttpUrl(input) : assertPublicUrl(input);
 }
 
 export async function fetchPublicUrl(
@@ -100,27 +115,30 @@ export async function fetchPublicUrl(
   init: Omit<RequestInit, "redirect"> = {},
 ): Promise<{ response: Response; url: URL }> {
   const url = assertPublicUrl(input.toString());
-  return fetchValidatedUrl(fetcher, url, init);
+  return fetchValidatedUrl(fetcher, url, init, false);
 }
 
 export async function fetchBrowserPublicUrl(
   fetcher: typeof fetch,
   input: string | URL,
   init: Omit<RequestInit, "redirect"> = {},
+  options: { allowLocal?: boolean } = {},
 ): Promise<{ response: Response; url: URL }> {
-  const url = assertBrowserFetchUrl(input.toString());
-  return fetchValidatedUrl(fetcher, url, init);
+  const allowLocal = options.allowLocal === true;
+  const url = assertBrowserFetchUrl(input.toString(), { allowLocal });
+  return fetchValidatedUrl(fetcher, url, init, allowLocal);
 }
 
 async function fetchValidatedUrl(
   fetcher: typeof fetch,
   url: URL,
   init: Omit<RequestInit, "redirect">,
+  allowLocal: boolean,
 ): Promise<{ response: Response; url: URL }> {
   const response = await fetcher(url, { ...init, redirect: "follow" });
   if (response.url) {
     try {
-      const finalUrl = assertPublicUrl(response.url);
+      const finalUrl = allowLocal ? assertHttpUrl(response.url) : assertPublicUrl(response.url);
       return { response, url: finalUrl };
     } catch (error) {
       void response.body?.cancel().catch(() => undefined);

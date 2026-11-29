@@ -29,7 +29,7 @@ describe("fetchSameOriginSourceMap", () => {
       }),
     );
 
-    const oversized = vi.fn(async () => response("x".repeat(1024 * 1024 + 1)));
+    const oversized = vi.fn(async () => response("x".repeat(16 * 1024 * 1024 + 1)));
     await expect(
       fetchSameOriginSourceMap(
         "https://example.test/app.js.map",

@@ -96,6 +96,7 @@ export const InputCommandSchema = z
     index: z.number().int().positive(),
     revision: z.number().int().positive().optional(),
     value: z.string(),
+    allowSensitive: z.boolean().optional(),
   })
   .strict();
 const IndexedCommandFields = {
@@ -251,7 +252,11 @@ export const VerifyElementHitCommandSchema = z
   })
   .strict();
 export const VerifyElementFocusCommandSchema = z
-  .object({ type: z.literal("verifyElementFocus"), ...IndexedCommandFields })
+  .object({
+    type: z.literal("verifyElementFocus"),
+    ...IndexedCommandFields,
+    allowSensitive: z.boolean().optional(),
+  })
   .strict();
 export const GetPageTextCommandSchema = z
   .object({
@@ -441,6 +446,7 @@ export const StorageCommandSchema = z
     action: z.enum(["list", "get", "set", "remove", "clear"]),
     key: z.string().max(4_000).optional(),
     value: z.string().max(5_000_000).optional(),
+    reveal: z.boolean().optional(),
   })
   .strict()
   .superRefine((command, context) => {

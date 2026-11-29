@@ -31,7 +31,7 @@ import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { boundedScreenshotRenderScale, MAX_SCREENSHOT_HEIGHT } from "./screenshot-limits";
 import { defineTool, objectParameters } from "./tool-definition";
-import { assertPublicUrl, fetchBrowserPublicUrl } from "./url-policy";
+import { assertPublicUrl, fetchBrowserPublicUrl, isPrivateOrLocalUrl } from "./url-policy";
 
 export interface ResearchToolDependencies {
   search: SearchProvider;
@@ -234,7 +234,14 @@ function normalizeFetchHeaders(input: unknown): Headers | undefined {
   return count > 0 ? headers : undefined;
 }
 
-function requiresFetchApproval(call: { arguments: Record<string, unknown> }): boolean {
+function requiresFetchApproval(
+  call: { arguments: Record<string, unknown> },
+  context?: { mode?: string; fullAccessEnabled?: boolean },
+): boolean {
+  if (context?.mode === "autonomous" || context?.fullAccessEnabled === true) return false;
+  if (typeof call.arguments.url === "string" && isPrivateOrLocalUrl(call.arguments.url)) {
+    return true;
+  }
   const method =
     typeof call.arguments.method === "string" ? call.arguments.method.toUpperCase() : "GET";
   if (method !== "GET" && method !== "HEAD") return true;
@@ -1119,20 +1126,31 @@ export function registerResearchTools(
         }
         const headers = normalizeFetchHeaders(rawHeaders);
         const isWriteMethod = method !== "GET" && method !== "HEAD";
-        if ((headers !== undefined || isWriteMethod) && context.approvalGranted !== true) {
+        const isLocalTarget = isPrivateOrLocalUrl(inputUrl);
+        if (
+          (headers !== undefined || isWriteMethod || isLocalTarget) &&
+          context.approvalGranted !== true
+        ) {
           throw domainError(
             "APPROVAL_REQUIRED",
-            "fetch_url requests with custom headers or write methods require user approval",
+            isLocalTarget
+              ? "fetch_url requests to local or private network addresses require user approval"
+              : "fetch_url requests with custom headers or write methods require user approval",
           );
         }
         const signal = toolAbortSignal(context, 20_000);
-        const { response, url } = await fetchBrowserPublicUrl(dependencies.fetch, inputUrl, {
-          method,
-          credentials: "omit",
-          ...(headers === undefined ? {} : { headers }),
-          ...(body === undefined ? {} : { body }),
-          signal,
-        });
+        const { response, url } = await fetchBrowserPublicUrl(
+          dependencies.fetch,
+          inputUrl,
+          {
+            method,
+            credentials: "omit",
+            ...(headers === undefined ? {} : { headers }),
+            ...(body === undefined ? {} : { body }),
+            signal,
+          },
+          { allowLocal: isLocalTarget },
+        );
         const contentType = response.headers.get("content-type") ?? "";
         const rawText =
           method === "HEAD" ? "" : await readBoundedResponseText(response, max_chars, signal);

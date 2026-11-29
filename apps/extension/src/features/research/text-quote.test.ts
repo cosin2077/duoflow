@@ -103,25 +103,27 @@ describe("selection annotation text quotes", () => {
     ).toEqual([records[0]]);
   });
 
-  it("accepts a 32K selection and rejects an oversized batch", () => {
-    document.body.innerHTML = `<p>${"a".repeat(18_000)}</p><p>${"b".repeat(14_000)}</p>`;
-    const first = document.querySelector("p")?.firstChild;
-    const second = document.querySelectorAll("p")[1]?.firstChild;
-    if (!(first instanceof Text) || !(second instanceof Text)) {
+  it("accepts a 200K selection and rejects an oversized batch", () => {
+    const blocks = Array.from({ length: 10 }, (_, idx) => `<p>${String(idx).repeat(20_000)}</p>`);
+    document.body.innerHTML = blocks.join("");
+    const paragraphs = document.querySelectorAll("p");
+    const first = paragraphs[0]?.firstChild;
+    const last = paragraphs[9]?.firstChild;
+    if (!(first instanceof Text) || !(last instanceof Text)) {
       throw new Error("selection fixture is missing text nodes");
     }
-    expect(createTextQuoteSegments(rangeBetween(first, 0, second, second.length))).toHaveLength(2);
+    expect(createTextQuoteSegments(rangeBetween(first, 0, last, last.length))).toHaveLength(10);
 
-    document.querySelectorAll("p")[1]?.replaceChildren(document.createTextNode("b".repeat(14_001)));
-    const oversized = document.querySelectorAll("p")[1]?.firstChild;
+    paragraphs[9]?.replaceChildren(document.createTextNode("9".repeat(20_001)));
+    const oversized = paragraphs[9]?.firstChild;
     if (!(oversized instanceof Text)) throw new Error("oversized selection fixture is missing");
     expect(() =>
       createTextQuoteSegments(rangeBetween(first, 0, oversized, oversized.length)),
-    ).toThrow("选中文本超过 32K");
+    ).toThrow("选中文本超过 200K");
   });
 
-  it("counts selected inter-block whitespace against the 32K input limit", () => {
-    document.body.innerHTML = `<p>${"a".repeat(16_000)}</p>\n<p>${"b".repeat(16_000)}</p>`;
+  it("counts selected inter-block whitespace against the 200K input limit", () => {
+    document.body.innerHTML = `<p>${"a".repeat(100_000)}</p>\n<p>${"b".repeat(100_000)}</p>`;
     const first = document.querySelector("p")?.firstChild;
     const second = document.querySelectorAll("p")[1]?.firstChild;
     if (!(first instanceof Text) || !(second instanceof Text)) {
@@ -129,7 +131,7 @@ describe("selection annotation text quotes", () => {
     }
     const range = rangeBetween(first, 0, second, second.length);
 
-    expect(range.toString()).toHaveLength(32_001);
-    expect(() => createTextQuoteSegments(range)).toThrow("选中文本超过 32K");
+    expect(range.toString()).toHaveLength(200_001);
+    expect(() => createTextQuoteSegments(range)).toThrow("选中文本超过 200K");
   });
 });

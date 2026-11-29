@@ -9,9 +9,9 @@ import {
 import Dexie from "dexie";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
 
-export const MEMORY_SCOPE_MAX_CHARS = 4_000;
-export const MEMORY_SUMMARY_INPUT_MAX_CHARS = 4_000;
-export const MEMORY_SUMMARY_MAX_CHARS = 500;
+export const MEMORY_SCOPE_MAX_CHARS = 32_000;
+export const MEMORY_SUMMARY_INPUT_MAX_CHARS = 16_000;
+export const MEMORY_SUMMARY_MAX_CHARS = 2_000;
 export const MEMORY_SUMMARY_MAX_OUTPUT_TOKENS = 2_000;
 export const MEMORY_SUMMARY_RESPONSE_START_TIMEOUT_MS = 30_000;
 export const MEMORY_SUMMARY_STREAM_IDLE_TIMEOUT_MS = 15_000;

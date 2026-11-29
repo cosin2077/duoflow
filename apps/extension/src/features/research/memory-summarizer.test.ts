@@ -25,7 +25,7 @@ describe("memory summarizer", () => {
         profile: selectedProfile,
         async *stream(modelRequest) {
           request = modelRequest;
-          yield { type: "text", delta: "- 摘要".repeat(200) };
+          yield { type: "text", delta: "- 摘要".repeat(600) };
           yield { type: "finish", reason: "stop" };
         },
       }),
@@ -40,15 +40,15 @@ describe("memory summarizer", () => {
           site: "docs.example.test",
           pageUrl: "https://docs.example.test/article",
           sessionId: "summary-session-stable",
-          content: "记忆".repeat(5_000),
+          content: "记忆".repeat(10_000),
         },
         new AbortController().signal,
       ),
-    ).resolves.toHaveLength(500);
+    ).resolves.toHaveLength(2_000);
     expect(loadProfile).toHaveBeenCalledWith("https://docs.example.test/article");
     expect(createProvider).toHaveBeenCalledWith(profile);
-    expect(request?.messages[0]?.content).toContain("最多 6 条、共 500 字");
-    expect(request?.messages[1]?.content).toHaveLength(4_000);
+    expect(request?.messages[0]?.content).toContain("共 2000 字");
+    expect(request?.messages[1]?.content).toHaveLength(16_000);
     expect(request?.maxOutputTokens).toBe(2_000);
     expect(request?.tools).toEqual([]);
     expect(request?.sessionId).toBe("summary-session-stable");

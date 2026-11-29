@@ -138,12 +138,12 @@ describe("structured Agent memory", () => {
     const service = new MemoryService(database, () => 10, summarize);
     await service.remember({
       scope: "global",
-      content: `old fact. ${"A".repeat(2_000)}`,
+      content: `old fact. ${"A".repeat(18_000)}`,
       provenance: "fixture",
     });
     await service.remember({
       scope: "global",
-      content: `new fact. ${"B".repeat(2_000)}`,
+      content: `new fact. ${"B".repeat(18_000)}`,
       provenance: "fixture",
     });
 
@@ -161,7 +161,7 @@ describe("structured Agent memory", () => {
     const { database, service: existingService } = createService();
     await existingService.remember({
       scope: "global",
-      content: `old fact. ${"A".repeat(2_000)}`,
+      content: `old fact. ${"A".repeat(18_000)}`,
       provenance: "fixture",
     });
     const started = Promise.withResolvers<void>();
@@ -175,7 +175,7 @@ describe("structured Agent memory", () => {
     );
     const controller = new AbortController();
     const pending = service.remember(
-      { scope: "global", content: `new fact. ${"B".repeat(2_000)}`, provenance: "fixture" },
+      { scope: "global", content: `new fact. ${"B".repeat(18_000)}`, provenance: "fixture" },
       { signal: controller.signal },
     );
 
@@ -183,7 +183,7 @@ describe("structured Agent memory", () => {
     controller.abort(new Error("fixture memory append stopped"));
     await expect(pending).rejects.toThrow("fixture memory append stopped");
     await expect(database.memories.toArray()).resolves.toMatchObject([
-      expect.objectContaining({ content: `old fact. ${"A".repeat(2_000)}` }),
+      expect.objectContaining({ content: `old fact. ${"A".repeat(18_000)}` }),
     ]);
   });
 
@@ -223,7 +223,7 @@ describe("structured Agent memory", () => {
     const original = MemoryEntrySchema.parse({
       id: createId("memory"),
       scope: "global",
-      content: `original fact. ${"A".repeat(1_000)}`,
+      content: `original fact. ${"A".repeat(8_000)}`,
       provenance: "fixture",
       active: true,
       revision: 1,
@@ -233,7 +233,7 @@ describe("structured Agent memory", () => {
     const other = MemoryEntrySchema.parse({
       id: createId("memory"),
       scope: "global",
-      content: `other fact. ${"C".repeat(2_000)}`,
+      content: `other fact. ${"C".repeat(18_000)}`,
       provenance: "fixture",
       active: true,
       revision: 1,
@@ -252,7 +252,7 @@ describe("structured Agent memory", () => {
       },
     );
     const competing = new MemoryService(database, () => 20);
-    const updatedContent = `updated fact. ${"B".repeat(2_000)}`;
+    const updatedContent = `updated fact. ${"B".repeat(18_000)}`;
     const update = updating.update(original.id, updatedContent);
 
     await summarizeStarted.promise;
