@@ -2900,6 +2900,51 @@ describe("ChatShell", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "继续输入" })).toHaveFocus());
   });
 
+  it("renders viewport-fixed grip tooltip outside scroll clipping and drags with a full-row floating ghost", async () => {
+    const first = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "第一条排队指令",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const second = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "第二条排队指令",
+      position: 1,
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const onReorder = vi.fn();
+    render(<MessageQueue items={[first, second]} onReorder={onReorder} />);
+
+    const grip = screen.getByRole("button", { name: "拖动排序：第一条排队指令" });
+    const [row0, row1] = screen.getAllByRole("listitem");
+    if (!row0 || !row1) throw new Error("expected two queue rows");
+    vi.spyOn(row0, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 100, 320, 34));
+    vi.spyOn(row1, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 138, 320, 34));
+    vi.spyOn(grip, "getBoundingClientRect").mockReturnValue(new DOMRect(18, 108, 18, 18));
+
+    // Hovering grip mounts tooltip in document.body (outside overflow-y:auto list)
+    fireEvent.mouseEnter(grip);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toBeInTheDocument();
+    expect(tip.closest("ol")).toBeNull();
+
+    // Pointer-drag row 1 past row 2 midpoint -> floating ghost + placeholder + reorder on pointerup
+    fireEvent(grip, new MouseEvent("pointerdown", { button: 0, clientY: 117, bubbles: true }));
+    fireEvent(window, new MouseEvent("pointermove", { clientY: 162, bubbles: true }));
+    expect(document.querySelector(".wa-queue-drag-ghost")).not.toBeNull();
+    expect(document.querySelector(".wa-message-queue li.is-drag-placeholder")).not.toBeNull();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent(window, new MouseEvent("pointerup", { clientY: 162, bubbles: true }));
+    expect(document.querySelector(".wa-queue-drag-ghost")).toBeNull();
+    expect(onReorder).toHaveBeenCalledWith([second.id, first.id]);
+  });
+
   it("edits queued text without exposing a research setting", async () => {
     const user = userEvent.setup();
     const instruction = QueuedInstructionSchema.parse({
