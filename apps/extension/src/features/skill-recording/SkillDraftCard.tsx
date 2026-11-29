@@ -1,4 +1,4 @@
-import { CheckCircle2, Play, Sparkles, Wrench } from "lucide-react";
+import { Check, CheckCircle2, Play, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import "./skill-recording-ui.css";
@@ -114,19 +114,19 @@ export function extractSkillDraftFromToolResult(
   }
 }
 
-export function SkillDraftCard({ skill, onTestRun, onPublish, onRepair }: SkillDraftCardProps) {
+export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardProps) {
   const { t } = useI18n();
   const [status, setStatus] = useState<"draft" | "published">(skill.status);
-  const [publishing, setPublishing] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const handlePublish = async () => {
-    if (publishing || status === "published") return;
-    setPublishing(true);
+  const handleConfirmSave = async () => {
+    if (saving || status === "published") return;
+    setSaving(true);
     try {
       const ok = await onPublish(skill);
       if (ok) setStatus("published");
     } finally {
-      setPublishing(false);
+      setSaving(false);
     }
   };
 
@@ -156,30 +156,28 @@ export function SkillDraftCard({ skill, onTestRun, onPublish, onRepair }: SkillD
           ))}
         </div>
       ) : null}
+      {status === "draft" ? <p className="wa-skill-draft-hint">{t("teach.reviewHint")}</p> : null}
       <div className="wa-skill-draft-actions">
-        <button type="button" className="wa-teach-btn" onClick={() => onTestRun(skill)}>
-          <Play size={12} aria-hidden="true" />
-          <span>{t("teach.testRun")}</span>
-        </button>
-        {onRepair ? (
-          <button type="button" className="wa-teach-btn" onClick={() => onRepair(skill)}>
-            <Wrench size={12} aria-hidden="true" />
-            <span>{t("teach.repairSkill")}</span>
-          </button>
-        ) : null}
         {status === "published" ? (
-          <span className="wa-skill-draft-done">
-            <CheckCircle2 size={13} aria-hidden="true" />
-            {t("teach.publishedBadge")}
-          </span>
+          <>
+            <span className="wa-skill-draft-done">
+              <CheckCircle2 size={13} aria-hidden="true" />
+              {t("teach.publishedBadge")}
+            </span>
+            <button type="button" className="wa-teach-btn" onClick={() => onTestRun(skill)}>
+              <Play size={12} aria-hidden="true" />
+              <span>{t("teach.testRun")}</span>
+            </button>
+          </>
         ) : (
           <button
             type="button"
             className="wa-teach-btn is-primary"
-            disabled={publishing}
-            onClick={() => void handlePublish()}
+            disabled={saving}
+            onClick={() => void handleConfirmSave()}
           >
-            <span>{publishing ? t("teach.publishing") : t("teach.publish")}</span>
+            <Check size={12} aria-hidden="true" />
+            <span>{saving ? t("teach.publishing") : t("teach.publish")}</span>
           </button>
         )}
       </div>

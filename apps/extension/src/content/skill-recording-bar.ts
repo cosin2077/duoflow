@@ -31,7 +31,7 @@ function barCopy(locale: "zh-CN" | "en") {
       resume: "Resume",
       pauseAria: "Pause teaching",
       resumeAria: "Resume teaching",
-      finish: "Finish & Create Skill",
+      finish: "Finish",
       cancelAria: "Cancel teaching",
       dragTitle: "Drag to reposition",
     };
@@ -44,7 +44,7 @@ function barCopy(locale: "zh-CN" | "en") {
     resume: "继续",
     pauseAria: "暂停录制",
     resumeAria: "继续录制",
-    finish: "完成并生成 Skill",
+    finish: "完成录制",
     cancelAria: "取消演示录制",
     dragTitle: "拖动调整位置",
   };

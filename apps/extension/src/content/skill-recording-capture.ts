@@ -779,6 +779,38 @@ export function createSkillRecordingCapture(
     hoverCandidates.push({ trigger, at: now, revealed: new Set() });
   };
 
+  const isElementVisibleForEffect = (element: Element): boolean => {
+    if (element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") {
+      return false;
+    }
+    const style = window.getComputedStyle?.(element);
+    if (style) {
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        style.visibility === "collapse"
+      ) {
+        return false;
+      }
+      const opacity = Number.parseFloat(style.opacity);
+      if (Number.isFinite(opacity) && opacity <= 0.01) {
+        return false;
+      }
+    }
+    if (typeof element.getBoundingClientRect === "function") {
+      const rect = element.getBoundingClientRect();
+      // In real browsers hidden/collapsed modals report 0x0; in jsdom (where all rects are 0x0) rely on style/attributes above.
+      const hasLayoutEngine =
+        typeof window.innerWidth === "number" &&
+        window.innerWidth > 0 &&
+        document.documentElement.getBoundingClientRect().width > 0;
+      if (hasLayoutEngine && (rect.width < 4 || rect.height < 4)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const extractEffectSummary = (element: Element): string | undefined => {
     if (isWebAssistOwned(element) || isSensitiveElement(element)) return undefined;
     const feedbackEl = element.matches(
@@ -789,6 +821,7 @@ export function createSkillRecordingCapture(
           'dialog, [role="dialog"], [role="alertdialog"], [role="alert"], [role="status"], [class*="toast" i], [class*="snackbar" i]',
         );
     if (!feedbackEl || isWebAssistOwned(feedbackEl)) return undefined;
+    if (!isElementVisibleForEffect(feedbackEl)) return undefined;
     const isDialog = feedbackEl.matches(
       'dialog, [role="dialog"], [role="alertdialog"], [class*="modal" i]',
     );

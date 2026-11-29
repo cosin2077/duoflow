@@ -1,3 +1,22 @@
+.wa-teach-strip {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent, #6366f1) 28%, var(--wa-line, #e2e8f0));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wa-accent, #6366f1) 6%, var(--wa-paper-raised, #ffffff));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wa-skill-draft-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--wa-ink-soft, #64748b);
+}
+
 .wa-teach-panel {
   margin: 0 12px 8px;
   padding: 10px 12px;
