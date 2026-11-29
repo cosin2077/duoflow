@@ -681,6 +681,10 @@ export const en = {
   "chat.unnamedPage": "Untitled page",
   "chat.readingCurrentPage": "Reading current page",
   "chat.taskPage": "Task page",
+  "chat.switchToCurrentPage": "Use current tab",
+  "chat.boundTabClosed": "Original tab closed",
+  "chat.boundTabClosedNotice":
+    "The original bound tab was closed. Click “Use current tab” to rebind, or turn off page context to continue in chat-only mode.",
   "chat.returnToPage": "Go to this page",
   "chat.liveBrowsedPage": "Currently viewed page",
   "chat.pureChatFallback":

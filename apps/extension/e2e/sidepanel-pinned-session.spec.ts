@@ -82,7 +82,11 @@ test("browsing keeps the chat and sending or starting a new chat uses the active
   const secondPage = await extension.context.newPage();
   await secondPage.goto(`${providerServer.secondaryUrl}/next`);
   await secondPage.bringToFront();
-  await expect(target).toContainText("当前页面 · E2E Next");
+  // Sticky Tab Binding: browsing to Tab B keeps the completed conversation anchored to Tab A
+  // and offers an explicit "切到当前页" button to rebind.
+  await expect(target).toContainText("任务页面 · E2E Basic");
+  const switchBtn = panel.getByTestId("switch-to-browsed-tab-chip");
+  await expect(switchBtn).toContainText("切到当前页 · E2E Next");
   await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
   await expect(input).toHaveValue("在新页面继续");
   const context = panel.locator(".wa-r9-page-context");
@@ -102,15 +106,33 @@ test("browsing keeps the chat and sending or starting a new chat uses the active
   await expect(panel.getByRole("button", { name: "打开此页会话" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "发送指令" })).toBeEnabled();
   await panel.screenshot({ path: testInfo.outputPath("sidepanel-current-page.png") });
+
+  // Sending directly while browsing Tab B continues on original Tab A!
   await panel.getByRole("button", { name: "发送指令" }).click();
   await expect(panel.getByText("收到：在新页面继续", { exact: true })).toBeVisible();
+  await expect(panel.locator(".wa-composer")).toHaveAttribute("data-task-state", "idle", {
+    timeout: 30_000,
+  });
+  expect(
+    (await getRuns()).find((run) => run.conversationId === original.conversationId),
+  ).toMatchObject({
+    target: expect.objectContaining({ url: firstPage.url() }),
+  });
+
+  // Explicitly clicking "切到当前页" rebinds the conversation to Tab B.
+  await expect(switchBtn).toBeVisible();
+  await switchBtn.click();
+  await expect(target).toContainText("当前页面 · E2E Next");
+  await input.fill("显式切到新页面执行");
+  await panel.getByRole("button", { name: "发送指令" }).click();
+  await expect(panel.getByText("收到：显式切到新页面执行", { exact: true })).toBeVisible();
   await expect(panel.getByText("收到：在原页面执行", { exact: true })).toBeVisible();
   await expect(target).toContainText("E2E Next");
   expect((await getRuns()).find((run) => run.target?.url === secondPage.url())).toMatchObject({
     conversationId: original.conversationId,
   });
   await panel.getByRole("button", { name: "新建会话" }).click();
-  await expect(panel.getByText("收到：在新页面继续", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("收到：显式切到新页面执行", { exact: true })).toHaveCount(0);
   await expect(target).toContainText("当前页面 · E2E Next");
   const newRun = (await getRuns()).find(
     (run) => run.target?.url === secondPage.url() && run.conversationId !== original.conversationId,
@@ -162,8 +184,8 @@ test("side panel searches all saved tabs and continues closed-tab history from t
 
   await second.goto(`${providerServer.secondaryUrl}/next`);
   await second.bringToFront();
-  await expect(target).toContainText("E2E Next");
-  await side.getByRole("button", { name: "新建会话" }).click();
+  await expect(side.getByTestId("switch-to-browsed-tab-chip")).toContainText("E2E Next");
+  await side.getByRole("button", { name: "新建会话", exact: true }).click();
   await input.fill("另一个域名的会话");
   await input.press("Enter");
   await expect(side.getByText("收到：另一个域名的会话", { exact: true })).toBeVisible();
@@ -208,6 +230,13 @@ test("side panel searches all saved tabs and continues closed-tab history from t
   await expect(side.getByText(`收到：${longTitle}`, { exact: true })).toBeVisible();
   await input.fill("从历史继续");
   const sentBeforeContinuation = sent.length;
+  // Original tab was closed: sending directly warns instead of silently hijacking Tab 2.
+  await input.press("Enter");
+  await expect(side.getByText(/原绑定标签页已关闭/u)).toBeVisible();
+  expect(sent.length).toBe(sentBeforeContinuation);
+  // Clicking "切到当前页" explicitly rebinds to the active tab and sends cleanly.
+  await side.getByTestId("switch-to-browsed-tab-chip").click();
+  await input.click();
   await input.press("Enter");
   await expect(side.getByText("收到：从历史继续", { exact: true })).toBeVisible();
   expect(sent.slice(sentBeforeContinuation)).toContain("从历史继续");
