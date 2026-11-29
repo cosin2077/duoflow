@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
+import type { ConfigSyncStatusResult } from "../server/config-sync";
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
@@ -16,7 +17,7 @@ import {
 } from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
-function connectionErrorMessage(cause: unknown): string {
+function connectionErrorMessage(cause: unknown, allowDetailMessage = false): string {
   if (
     (cause instanceof ServerHttpError && cause.status === 401) ||
     (cause !== null &&
@@ -26,7 +27,32 @@ function connectionErrorMessage(cause: unknown): string {
   ) {
     return "Server 鉴权失败（401）";
   }
+  if (
+    allowDetailMessage &&
+    cause instanceof Error &&
+    cause.message &&
+    !cause.message.startsWith("Server HTTP ")
+  ) {
+    return cause.message;
+  }
   return "Server 连接失败";
+}
+
+function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): string {
+  if (status === undefined) return "使用当前 Server Token 自动端到端加密，服务端不保存明文密钥。";
+  if (!status.found) return "云端尚无配置备份；点击「一键上传」即可加密保存当前全部配置。";
+  const time = new Date(status.updatedAt).toLocaleString(undefined, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const parts = [`${status.summary.providerCount} 个模型`];
+  if (status.summary.memoryCount > 0) parts.push(`${status.summary.memoryCount} 条记忆`);
+  if (status.summary.skillCount > 0) parts.push(`${status.summary.skillCount} 个技能`);
+  const rulesCount = status.summary.hookCount + status.summary.automationCount;
+  if (rulesCount > 0) parts.push(`${rulesCount} 条规则`);
+  return `云端已有备份（${time}）· ${parts.join(" · ")}`;
 }
 
 function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
@@ -98,6 +124,7 @@ export function ServerView({
     resetSignal,
   });
   const [health, setHealth] = useState<Awaited<ReturnType<ServerSource["health"]>>>();
+  const [cloudStatus, setCloudStatus] = useState<ConfigSyncStatusResult>();
   const [toolCount, setToolCount] = useState<number>();
   const [toolDiagnostics, setToolDiagnostics] = useState<ServerToolDiagnostic[]>([]);
   const [busy, setBusy] = useState<string>();
@@ -154,6 +181,7 @@ export function ServerView({
     setProbeError(undefined);
     setMessage(undefined);
     setHealth(undefined);
+    setCloudStatus(undefined);
     setToolCount(undefined);
     setToolDiagnostics([]);
     const candidate = { ...server, ...next };
@@ -179,8 +207,8 @@ export function ServerView({
         if (!isCurrent()) return;
         // A probe reports its own failure: the status badge must not fall back to 未检测 once
         // the user has actually tested the connection and it did not work.
-        if (name === "health") setProbeError(connectionErrorMessage(cause));
-        else setError(connectionErrorMessage(cause));
+        if (name === "health") setProbeError(connectionErrorMessage(cause, false));
+        else setError(connectionErrorMessage(cause, true));
       })
       .finally(() => {
         if (generation === requestGeneration.current) setBusy(undefined);
@@ -200,6 +228,66 @@ export function ServerView({
     setHealth(status.health);
     setToolCount(status.toolCount);
     setToolDiagnostics(status.toolDiagnostics);
+    if (
+      source.configSyncStatus !== undefined &&
+      status.health.capabilities.includes("config_sync")
+    ) {
+      void source
+        .configSyncStatus()
+        .then((syncStatus) => {
+          if (isCurrent()) setCloudStatus(syncStatus);
+        })
+        .catch(() => undefined);
+    }
+  };
+  const hasServerCredentials =
+    Boolean(server.url.trim()) &&
+    (server.authMode === "token"
+      ? Boolean(server.token.trim() || tokenDraft.trim())
+      : Boolean(server.username.trim() || server.password || passwordDraft));
+  const showCloudConfigSync =
+    source.configSyncPush !== undefined && source.configSyncPull !== undefined;
+  const handleCloudConfigPush = () =>
+    run("config-sync-push", async (isCurrent) => {
+      await flushBeforeAction();
+      if (!isCurrent()) return;
+      const result = await source.configSyncPush?.();
+      if (!isCurrent() || result === undefined) return;
+      setCloudStatus({
+        found: true,
+        updatedAt: result.updatedAt,
+        sizeBytes: result.sizeBytes,
+        summary: result.summary,
+      });
+      setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能与规则）");
+    });
+  const handleCloudConfigPull = () => {
+    if (
+      !window.confirm(
+        "确认从云端一键还原配置？将覆盖本机的模型配置（含 API Key）、记忆、技能与规则，但保留当前 Server 连接。",
+      )
+    ) {
+      return;
+    }
+    run("config-sync-pull", async (isCurrent) => {
+      await flushBeforeAction();
+      if (!isCurrent()) return;
+      const result = await source.configSyncPull?.();
+      if (!isCurrent() || result === undefined) return;
+      if (!result.found) {
+        setCloudStatus({ found: false });
+        setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
+        return;
+      }
+      setCloudStatus({
+        found: true,
+        updatedAt: result.updatedAt,
+        sizeBytes: result.sizeBytes,
+        summary: result.summary,
+      });
+      onRestore?.(result.settings);
+      setMessage("已从云端解密还原全部配置（当前 Server 连接已保留）");
+    });
   };
   const flushBeforeAction = async () => {
     flush();
@@ -350,6 +438,32 @@ export function ServerView({
             <SettingsRow title="操作结果" description={<span role="status">{message}</span>} />
           ) : null}
         </SettingsGroup>
+        {showCloudConfigSync ? (
+          <SettingsGroup title="云端加密配置同步" note={formatCloudSyncStatus(cloudStatus)}>
+            <div data-server-config-sync>
+              <SettingsRow title="上传当前配置" description="端到端加密上传全部配置与 API Key">
+                <button
+                  className="wa-set-btn"
+                  type="button"
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={handleCloudConfigPush}
+                >
+                  {busy === "config-sync-push" ? "上传中" : "一键上传配置"}
+                </button>
+              </SettingsRow>
+              <SettingsRow title="还原云端配置" description="新设备填入地址和 Token 后即可还原">
+                <button
+                  className="wa-set-btn"
+                  type="button"
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={handleCloudConfigPull}
+                >
+                  {busy === "config-sync-pull" ? "还原中" : "一键还原配置"}
+                </button>
+              </SettingsRow>
+            </div>
+          </SettingsGroup>
+        ) : null}
         {archive !== undefined ? (
           <SettingsGroup title="自动归档" note="Archive v5 独立保存，连接目标后按会话变更调度。">
             <SettingsRow title="备份目标">
@@ -627,6 +741,32 @@ export function ServerView({
           </div>
         ) : null}
       </div>
+      {showCloudConfigSync ? (
+        <div className="wa-field wa-server-config-sync" data-server-config-sync>
+          <span className="wa-field-label">云端加密配置同步</span>
+          <div className="wa-drive-actions wa-server-actions">
+            <button
+              className="wa-settings-button wa-primary-command"
+              type="button"
+              disabled={!hasServerCredentials || busy !== undefined}
+              onClick={handleCloudConfigPush}
+            >
+              {busy === "config-sync-push" ? "上传中..." : "一键上传配置"}
+            </button>
+            <button
+              className="wa-settings-button"
+              type="button"
+              disabled={!hasServerCredentials || busy !== undefined}
+              onClick={handleCloudConfigPull}
+            >
+              {busy === "config-sync-pull" ? "还原中..." : "一键还原配置"}
+            </button>
+          </div>
+          <div className="wa-hint" aria-live="polite">
+            {formatCloudSyncStatus(cloudStatus)}
+          </div>
+        </div>
+      ) : null}
       {archive !== undefined ? (
         <div className="wa-field wa-service-archive-settings" data-archive-settings>
           <label className="wa-field-label" htmlFor="wa-archive-provider">

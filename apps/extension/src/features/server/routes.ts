@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
 import { SERVER_TTS_TIMEOUT_MS, type ServerClient } from "./client";
+import type { ServerConfigSyncService } from "./config-sync";
 import { ServerHealthSchema, ServerHttpError } from "./types";
 
 export interface ServerRouteSettings {
@@ -90,8 +91,9 @@ export function registerServerRoutes<T extends RpcRouter>(
   router: T,
   client: ServerClient,
   settings: ServerRouteSettings,
+  configSync?: ServerConfigSyncService,
 ): T {
-  return router
+  const registered = router
     .register("server.health", z.object({}).strict(), async () => {
       const snapshot = await settings.getSnapshot();
       return withServerRequest(async () =>
@@ -169,4 +171,17 @@ export function registerServerRoutes<T extends RpcRouter>(
         }));
       },
     );
+  if (configSync) {
+    registered
+      .register("server.config-sync.status", z.object({}).strict(), () =>
+        withServerRequest(() => configSync.status()),
+      )
+      .register("server.config-sync.push", z.object({}).strict(), () =>
+        withServerRequest(() => configSync.push()),
+      )
+      .register("server.config-sync.pull", z.object({}).strict(), () =>
+        withServerRequest(() => configSync.pull()),
+      );
+  }
+  return registered;
 }

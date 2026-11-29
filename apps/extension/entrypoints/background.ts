@@ -222,7 +222,9 @@ import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-reg
 import { DynamicWebSearch } from "../src/features/search/web-search";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { createMagnetIndexFetcher } from "../src/features/server/magnet-fetch";
+import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
+import { DUOFLOW_VERSION } from "../src/version";
 import { serverSettingsIdentity } from "../src/features/server/types";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
@@ -3662,7 +3664,14 @@ export default defineBackground(() => {
       throw domainError("PERMISSION_DENIED", "Chrome Native Messaging permission is disabled");
     }
   });
-  const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
+  const serverConfigSync = new ServerConfigSyncService({
+    client: server,
+    settings,
+    database,
+    storageArea: chrome.storage.local,
+    extensionVersion: DUOFLOW_VERSION,
+  });
+  const serverRouter = registerServerRoutes(new RpcRouter(), server, settings, serverConfigSync);
   const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive, restoreRecovery);
 
   // The Apps runtime (Google Drive agent tools) was removed in 0.90.0. Its keys are never read
