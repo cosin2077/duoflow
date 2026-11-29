@@ -179,6 +179,55 @@ describe("PageOverlayApp", () => {
     );
   });
 
+  it("immediately toggles FAB visibility from duoflow:settings-changed detail even if RPC reload fails", async () => {
+    const publicSettings = createPublicSettingsSource({ extensionEnabled: true, fabEnabled: true });
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={createResearchSource()}
+        publicSettingsSource={publicSettings}
+        openSidePanel={vi.fn(async () => ({ ok: true }))}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
+    ).toBeInTheDocument();
+
+    // Simulate MV3 SW restart where subsequent settings.public.get RPC rejects with PERMISSION_DENIED.
+    publicSettings.load = vi.fn(async () => {
+      throw new Error("PERMISSION_DENIED");
+    });
+
+    window.dispatchEvent(
+      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: false } }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
+      ).not.toBeInTheDocument(),
+    );
+
+    window.dispatchEvent(
+      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: true } }),
+    );
+    expect(
+      await screen.findByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
+    ).toBeInTheDocument();
+
+    // Disabling the master switch also hides the FAB immediately.
+    window.dispatchEvent(
+      new CustomEvent("duoflow:settings-changed", {
+        detail: { extensionEnabled: false, fabEnabled: true },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("sends selected text to Side Panel draft when clicking Ask Agent on SelectionToolbar", async () => {
     const paragraph = document.createElement("p");
     paragraph.textContent = "前置 重点选区 后置";

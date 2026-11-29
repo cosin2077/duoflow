@@ -518,4 +518,18 @@ describe("RunNotificationService", () => {
     expect(offAway.create).toHaveBeenCalledTimes(1);
     expect(offAway.playSound).not.toHaveBeenCalled();
   });
+
+  it("shows an OFF badge and paused title on the Chrome action icon when DuoFlow is disabled", async () => {
+    const { service, setBadgeText, setBadgeBackgroundColor, setTitle } = harness();
+    await service.hydrate([]);
+
+    await service.setExtensionEnabled(false);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "OFF" });
+    expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#64748b" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}（已暂停）` });
+
+    await service.setExtensionEnabled(true);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}` });
+  });
 });

@@ -82,11 +82,13 @@ export const en = {
   "settings.general.autoTabGroupDesc":
     "Group Agent-controlled tabs into a purple {product} tab group while running; single-tab runs ungroup on finish, multi-tab groups stay for easy cleanup",
   "settings.general.enableProduct": "Enable {product}",
-  "settings.general.enableProductOn": "Disable to stop page injection and shortcuts",
-  "settings.general.enableProductOff": "Paused: page injection and shortcuts are off",
+  "settings.general.enableProductOn":
+    "Controls in-page button, selection tools, and shortcuts; disable to pause",
+  "settings.general.enableProductOff": "Paused: in-page button, injection, and shortcuts are off",
   "settings.general.fab": "Show in-page status button",
   "settings.general.fabDesc":
     "Show a compact status badge on pages to open the side panel in one click",
+  "settings.general.fabDescPaused": "Paused while Enable {product} is off",
   "settings.general.attachPage": "Attach current page by default",
   "settings.general.attachPageDesc":
     "Include the active webpage context when sending from the side panel",
