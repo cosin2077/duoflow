@@ -664,6 +664,51 @@ describe("UserScriptExecutor", () => {
     expect(userScripts.execute).toHaveBeenCalledWith(expect.objectContaining({ world: "MAIN" }));
   });
 
+  it("surfaces uncaught async rejections from run_js instead of returning null", async () => {
+    const userScripts = api();
+    userScripts.execute = vi.fn(async (injection) => {
+      const code = injection.js?.[0] && "code" in injection.js[0] ? injection.js[0].code : "";
+      const evaluated = await (0, eval)(code);
+      return [{ documentId: "doc-1", frameId: 0, result: evaluated }];
+    });
+    const registry = registerEnhancedControlTool(
+      new ToolRegistry(),
+      new UserScriptExecutor(userScripts, async () => ({ enabled: true, acknowledgedAt: 10 })),
+    );
+    const registered = registry.get("run_js");
+    const makeCall = (code: string) =>
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId,
+        name: "run_js",
+        arguments: { world: "MAIN", code, persistAcrossNavigation: false },
+        capability: registered?.definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "planned",
+        idempotencyKey: `provider_call_${Math.random()}`,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+    await expect(
+      registered?.execute(
+        makeCall("(async () => { throw new TypeError('Failed to fetch'); })()"),
+        { approvalGranted: true, site: context.site, target: context.target },
+      ),
+    ).rejects.toMatchObject({
+      code: "INTERNAL",
+      message: expect.stringContaining("Failed to fetch"),
+    });
+
+    await expect(
+      registered?.execute(makeCall("const x = 2; (async () => x * 21)()"), {
+        approvalGranted: true,
+        site: context.site,
+        target: context.target,
+      }),
+    ).resolves.toEqual({ observation: "42" });
+  });
+
   it("registers an approved script for the lifetime of its run", async () => {
     const userScripts = api();
     const registry = registerEnhancedControlTool(

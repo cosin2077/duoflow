@@ -172,8 +172,87 @@ const AnnotateSchema = z
   })
   .strict();
 const FetchSchema = z
-  .object({ url: z.url(), max_chars: z.number().int().min(1).max(200_000).default(50_000) })
+  .object({
+    url: z.url(),
+    method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+    headers: z.record(z.string(), z.unknown()).optional(),
+    body: z.string().max(200_000).optional(),
+    max_chars: z.number().int().min(1).max(200_000).default(50_000),
+  })
   .strict();
+
+const MAX_FETCH_HEADERS = 32;
+const MAX_FETCH_HEADER_BYTES = 16 * 1024;
+const MANAGED_FETCH_HEADERS = new Set([
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+  "origin",
+  "proxy-authorization",
+  "set-cookie",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+function normalizeFetchHeaders(input: unknown): Headers | undefined {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const entries = Object.entries(input);
+  if (entries.length > MAX_FETCH_HEADERS) {
+    throw domainError("QUOTA_EXCEEDED", `Request headers cannot exceed ${MAX_FETCH_HEADERS}`);
+  }
+  const headers = new Headers();
+  let size = 0;
+  let count = 0;
+  for (const [rawName, rawValue] of entries) {
+    const name = rawName.trim();
+    if (!name || rawValue === null || rawValue === undefined) continue;
+    const value = String(rawValue).trim();
+    if (!value) continue;
+    size += new TextEncoder().encode(`${name}: ${value}\r\n`).byteLength;
+    if (size > MAX_FETCH_HEADER_BYTES) {
+      throw domainError("QUOTA_EXCEEDED", "Request headers exceed 16 KiB");
+    }
+    const normalizedName = name.toLowerCase();
+    if (
+      MANAGED_FETCH_HEADERS.has(normalizedName) ||
+      normalizedName.startsWith("proxy-") ||
+      normalizedName.startsWith("sec-")
+    ) {
+      throw domainError("PERMISSION_DENIED", `fetch_url cannot set the ${name} header`);
+    }
+    try {
+      headers.append(name, value);
+    } catch {
+      throw domainError("INVALID_MESSAGE", `Request header ${name} is invalid`);
+    }
+    count += 1;
+  }
+  return count > 0 ? headers : undefined;
+}
+
+function requiresFetchApproval(call: { arguments: Record<string, unknown> }): boolean {
+  const method =
+    typeof call.arguments.method === "string" ? call.arguments.method.toUpperCase() : "GET";
+  if (method !== "GET" && method !== "HEAD") return true;
+  const headers = call.arguments.headers;
+  return (
+    headers !== null &&
+    typeof headers === "object" &&
+    !Array.isArray(headers) &&
+    Object.entries(headers).some(
+      ([name, value]) => name.trim() && value != null && String(value).trim(),
+    )
+  );
+}
+
+function isHtmlContentType(contentType: string): boolean {
+  const mime = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return mime === "text/html" || mime === "application/xhtml+xml";
+}
 const WebSearchSchema = z
   .object({
     query: z.string().trim().min(1),
@@ -1001,10 +1080,26 @@ export function registerResearchTools(
     .register(
       defineTool(
         "fetch_url",
-        "仅用于浏览器直抓公网 IP 地址的 HTTP(S) 文本（不支持域名，抓取普通网站/GitHub/文档请优先使用 web_extract）",
+        "通过扩展后台直接发起 HTTP(S) 请求（支持公网域名与 IP，不受网页 CORS 限制，不携带浏览器 Cookie）；支持 GET/HEAD/POST/PUT/PATCH/DELETE、自定义 headers（如 Authorization）与 body；带自定义 headers 或非 GET/HEAD 方法需要用户审批。抓取普通网页正文可优先使用 web_extract，调用外部 API 或跨域接口请直接使用本工具",
         objectParameters(
           {
             url: { type: "string" },
+            method: {
+              type: "string",
+              enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+              default: "GET",
+            },
+            headers: {
+              type: "object",
+              description:
+                "可选自定义请求头（如 Authorization、Accept、Content-Type）；设置自定义请求头需要用户审批；Cookie、Host、Origin、Sec-* 与 Proxy-* 等浏览器托管字段禁止设置",
+              additionalProperties: { type: "string" },
+            },
+            body: {
+              type: "string",
+              description: "可选请求体（仅 POST/PUT/PATCH/DELETE 可用，最长 200,000 字符）",
+              maxLength: 200_000,
+            },
             max_chars: { type: "integer", minimum: 1, maximum: 200_000, default: 50_000 },
           },
           ["url"],
@@ -1012,25 +1107,51 @@ export function registerResearchTools(
         backgroundRead,
       ),
       async (call, context) => {
-        const { url: inputUrl, max_chars } = FetchSchema.parse(call.arguments);
+        const {
+          url: inputUrl,
+          method,
+          headers: rawHeaders,
+          body,
+          max_chars,
+        } = FetchSchema.parse(call.arguments);
+        if (body !== undefined && (method === "GET" || method === "HEAD")) {
+          throw domainError("INVALID_MESSAGE", `${method} requests cannot include a request body`);
+        }
+        const headers = normalizeFetchHeaders(rawHeaders);
+        const isWriteMethod = method !== "GET" && method !== "HEAD";
+        if ((headers !== undefined || isWriteMethod) && context.approvalGranted !== true) {
+          throw domainError(
+            "APPROVAL_REQUIRED",
+            "fetch_url requests with custom headers or write methods require user approval",
+          );
+        }
         const signal = toolAbortSignal(context, 20_000);
         const { response, url } = await fetchBrowserPublicUrl(dependencies.fetch, inputUrl, {
+          method,
           credentials: "omit",
+          ...(headers === undefined ? {} : { headers }),
+          ...(body === undefined ? {} : { body }),
           signal,
         });
-        const text = extractHtmlText(
-          await readBoundedResponseText(response, max_chars, signal),
-        ).slice(0, max_chars);
+        const contentType = response.headers.get("content-type") ?? "";
+        const rawText =
+          method === "HEAD" ? "" : await readBoundedResponseText(response, max_chars, signal);
+        const text = (isHtmlContentType(contentType) ? extractHtmlText(rawText) : rawText).slice(
+          0,
+          max_chars,
+        );
         return {
           observation: JSON.stringify({
             ok: response.ok,
             status: response.status,
             url: redactNetworkUrl(url.toString()),
-            contentType: response.headers.get("content-type") ?? "",
+            contentType,
             text,
           }),
         };
       },
+      undefined,
+      requiresFetchApproval,
     )
     .register(
       defineTool(

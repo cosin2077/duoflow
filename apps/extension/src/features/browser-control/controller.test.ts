@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BrowserController, classifyChromeTarget } from "./controller";
 
-function tab(id: number, url = "https://example.com/") {
+function tab(id: number, url = "https://example.com/", pendingUrl?: string) {
   return {
     id,
     windowId: id < 3 ? 1 : 2,
@@ -13,6 +13,7 @@ function tab(id: number, url = "https://example.com/") {
     discarded: false,
     groupId: -1,
     url,
+    ...(pendingUrl === undefined ? {} : { pendingUrl }),
     title: `Tab ${id}`,
   };
 }
@@ -192,5 +193,30 @@ describe("BrowserController", () => {
     const { controller, api } = setup();
     await expect(controller.open({})).resolves.toMatchObject({ id: 4 });
     expect(api.create).toHaveBeenCalledWith({});
+  });
+
+  it("uses pendingUrl or requested url when Chrome returns an empty url immediately after tabs.create", async () => {
+    const { controller, api } = setup();
+    api.create.mockResolvedValueOnce({
+      ...tab(5, "", "https://nanomail.teleapp.top/"),
+    });
+    await expect(
+      controller.open({ url: "https://nanomail.teleapp.top/" }),
+    ).resolves.toMatchObject({
+      id: 5,
+      url: "https://nanomail.teleapp.top/",
+      targetClass: "injectable",
+    });
+
+    api.create.mockResolvedValueOnce({
+      ...tab(6, ""),
+    });
+    await expect(
+      controller.open({ url: "https://example.com/inbox" }),
+    ).resolves.toMatchObject({
+      id: 6,
+      url: "https://example.com/inbox",
+      targetClass: "injectable",
+    });
   });
 });

@@ -25,7 +25,7 @@ const ExecuteScriptArgumentsSchema = z
 const runJavaScript = ToolDefinitionSchema.parse({
   name: "run_js",
   description:
-    "Execute explicitly approved JavaScript in the current page through Chrome User Scripts. Code runs with eval/script expression semantics (returns the value of the last expression; top-level return/await is not supported—wrap in an IIFE like (async()=>{...})() when needed). Pass output: { path, mode: 'create' | 'replace' | 'append' } to write/append large string output (e.g., JSONL/CSV) verbatim to a workspace file without bloating model context.",
+    "Execute explicitly approved JavaScript in the conversation's bound tab through Chrome User Scripts. Always runs in the bound tab (activating another tab with browser_tab_update does NOT retarget run_js) and is subject to that page's CORS/CSP—use fetch_url for cross-origin HTTP/API requests or open_tab to operate on another site. Code runs with eval/script expression semantics (returns the value of the last expression; top-level return/await is not supported—wrap in an IIFE like (async()=>{...})() when needed). Pass output: { path, mode: 'create' | 'replace' | 'append' } to write/append large string output (e.g., JSONL/CSV) verbatim to a workspace file without bloating model context.",
   parameters: {
     type: "object",
     properties: {
@@ -121,7 +121,7 @@ export function registerEnhancedControlTool(
       }
     }
     if (request.output === undefined) {
-      return executor.execute(request, executionContext);
+      return executor.execute({ ...request, captureRejection: true }, executionContext);
     }
     if (!fileSystem) {
       throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem，无法直写文件");
@@ -130,7 +130,10 @@ export function registerEnhancedControlTool(
       context.workspaceOrigin ?? context.site,
       context.conversationId,
     );
-    const result = await executor.execute({ ...request, rawOutput: true }, executionContext);
+    const result = await executor.execute(
+      { ...request, rawOutput: true, captureRejection: true },
+      executionContext,
+    );
     const content = result.observation;
     const baseFileContext = {
       workspaceId,

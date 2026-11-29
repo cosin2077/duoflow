@@ -91,18 +91,7 @@ export function assertPublicUrl(input: string): URL {
 }
 
 export function assertBrowserFetchUrl(input: string): URL {
-  const url = assertPublicUrl(input);
-  const hostname = url.hostname
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.$/u, "");
-  if (parseIpv4(hostname) === undefined && parseIpv6(hostname) === undefined) {
-    throw domainError(
-      "PERMISSION_DENIED",
-      "Direct browser fetches require a public IP address because browser Fetch cannot pin DNS; use Companion or Server fetch for hostnames",
-    );
-  }
-  return url;
+  return assertPublicUrl(input);
 }
 
 export async function fetchPublicUrl(
@@ -128,17 +117,15 @@ async function fetchValidatedUrl(
   url: URL,
   init: Omit<RequestInit, "redirect">,
 ): Promise<{ response: Response; url: URL }> {
-  try {
-    // Browsers hide manual redirect targets behind opaque responses, so rejecting redirects is
-    // the only Fetch API boundary that prevents an unvalidated second request.
-    return { response: await fetcher(url, { ...init, redirect: "error" }), url };
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw domainError(
-        "PERMISSION_DENIED",
-        "The public request failed or redirected; redirects are not allowed",
-      );
+  const response = await fetcher(url, { ...init, redirect: "follow" });
+  if (response.url) {
+    try {
+      const finalUrl = assertPublicUrl(response.url);
+      return { response, url: finalUrl };
+    } catch (error) {
+      void response.body?.cancel().catch(() => undefined);
+      throw error;
     }
-    throw error;
   }
+  return { response, url };
 }
