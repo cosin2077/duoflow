@@ -1435,14 +1435,25 @@ export class ToolStateService {
     input: {
       name: string;
       scope: "global" | "site";
+      site?: string | undefined;
       parameters: Record<string, unknown>;
       allowDraft?: boolean | undefined;
     },
     pageUrl: string,
     invocation?: { call: Pick<ToolCall, "id" | "runId">; context: ToolExecutionContext },
   ): Promise<string> {
-    const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
-    const key = skillGuideStorageKey(input.scope, site, input.name);
+    const explicitSite = (() => {
+      const trimmed = input.site?.trim();
+      if (!trimmed) return undefined;
+      try {
+        return new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`).hostname.toLowerCase();
+      } catch {
+        return undefined;
+      }
+    })();
+    const resolvedSite =
+      input.scope === "site" ? explicitSite || new URL(pageUrl).hostname : undefined;
+    const key = skillGuideStorageKey(input.scope, resolvedSite, input.name);
     const row = await this.database.globalState.get(key);
     if (!row) throw domainError("NOT_FOUND", `Skill guide ${input.name} not found`);
     const guide = SkillGuideSchema.parse(row.value);
@@ -1706,6 +1717,10 @@ export function registerStateTools(
           {
             name: { type: "string" },
             scope: { type: "string", enum: ["global", "site"], default: "site" },
+            site: {
+              type: "string",
+              description: "可选：scope 为 site 时显式指定目标站点域名（如 example.com）",
+            },
             parameters: { type: "object" },
             allowDraft: {
               type: "boolean",
@@ -1721,6 +1736,7 @@ export function registerStateTools(
           .object({
             name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
             scope: z.enum(["global", "site"]).default("site"),
+            site: z.string().min(1).max(255).optional(),
             parameters: z.record(z.string(), z.unknown()).default({}),
             allowDraft: z.boolean().optional(),
           })
