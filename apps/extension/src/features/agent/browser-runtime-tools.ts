@@ -5,7 +5,7 @@ import type { CdpLease, PageConsoleEntry } from "../page-control/cdp/controller"
 import type { ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
-import { fetchBrowserPublicUrl } from "./url-policy";
+import { assertBrowserFetchUrl, fetchBrowserPublicUrl, isPrivateOrLocalUrl } from "./url-policy";
 
 interface DownloadsApi {
   download(options: {
@@ -88,7 +88,7 @@ const OpenTabSchema = z
   })
   .strict();
 
-const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_DOWNLOAD_HEADERS = 32;
 const MAX_DOWNLOAD_HEADER_BYTES = 16 * 1024;
 const SENSITIVE_DOWNLOAD_HEADER =
@@ -178,8 +178,12 @@ function normalizeDownloadHeaders(
 
 function requiresCrossOriginDownloadHeaderApproval(
   call: { arguments: Record<string, unknown> },
-  context: { mode: string; site: string },
+  context: { mode: string; site: string; fullAccessEnabled?: boolean },
 ): boolean {
+  if (context.fullAccessEnabled === true) return false;
+  if (typeof call.arguments.url === "string" && isPrivateOrLocalUrl(call.arguments.url)) {
+    return context.mode !== "autonomous";
+  }
   if (context.mode !== "autonomous") return false;
   const headers = call.arguments.headers;
   if (
@@ -361,7 +365,7 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "download_file",
-        "通过扩展后台下载不超过 20 MiB 的公开 HTTP(S) 文件（支持公网域名与重定向，不发送浏览器 Cookie）；如需自定义 headers 会触发审批",
+        "通过 Chrome 原生下载管理器下载 HTTP(S) 文件（默认直连下载，支持大文件、重定向、断点续传与当前浏览器登录态；支持公网域名及经审批的本地/局域网地址；传自定义 headers 时走后台 fetch，上限 100 MiB 且需审批）",
         objectParameters(
           {
             url: { type: "string" },
@@ -394,33 +398,46 @@ export function registerBrowserRuntimeTools(
       async (call, context) => {
         const input = DownloadSchema.parse(call.arguments);
         const normalizedHeaders = normalizeDownloadHeaders(input.headers, context.site);
-        if (normalizedHeaders !== undefined && context.approvalGranted !== true) {
+        const isLocalTarget = isPrivateOrLocalUrl(input.url);
+        if ((normalizedHeaders !== undefined || isLocalTarget) && context.approvalGranted !== true) {
           throw domainError(
             "APPROVAL_REQUIRED",
-            "Download requests with custom headers require user approval",
+            isLocalTarget
+              ? "Download requests to local or private network addresses require user approval"
+              : "Download requests with custom headers require user approval",
           );
         }
         const signal = toolAbortSignal(context, 30_000);
-        const fetched = await fetchBrowserPublicUrl(globalThis.fetch, input.url, {
-          credentials: "omit",
-          ...(normalizedHeaders === undefined
-            ? {}
-            : {
-                headers: normalizedHeaders.headers,
-                ...(normalizedHeaders.referrer === undefined
-                  ? {}
-                  : { referrer: normalizedHeaders.referrer }),
-              }),
-          signal,
-        });
-        signal.throwIfAborted();
-        const { response, url: finalUrl } = fetched;
-        if (!response.ok) {
-          throw domainError("INTERNAL", `Download request failed with status ${response.status}`);
+        let url: string;
+        let downloadUrl: string;
+        if (normalizedHeaders === undefined) {
+          const validated = assertBrowserFetchUrl(input.url, { allowLocal: isLocalTarget });
+          url = validated.toString();
+          downloadUrl = url;
+        } else {
+          const fetched = await fetchBrowserPublicUrl(
+            globalThis.fetch,
+            input.url,
+            {
+              credentials: "omit",
+              headers: normalizedHeaders.headers,
+              ...(normalizedHeaders.referrer === undefined
+                ? {}
+                : { referrer: normalizedHeaders.referrer }),
+              signal,
+            },
+            { allowLocal: isLocalTarget },
+          );
+          signal.throwIfAborted();
+          const { response, url: finalUrl } = fetched;
+          if (!response.ok) {
+            throw domainError("INTERNAL", `Download request failed with status ${response.status}`);
+          }
+          const bytes = await readBoundedBody(response, signal);
+          signal.throwIfAborted();
+          url = finalUrl.toString();
+          downloadUrl = `data:${responseMimeType(response)};base64,${encodeBase64(bytes)}`;
         }
-        const bytes = await readBoundedBody(response, signal);
-        signal.throwIfAborted();
-        const url = finalUrl.toString();
         let fallback: string;
         try {
           fallback = decodeURIComponent(
@@ -433,7 +450,7 @@ export function registerBrowserRuntimeTools(
         const downloadPath = input.path === undefined ? undefined : `${input.path}/${filename}`;
         signal.throwIfAborted();
         const downloadId = await dependencies.downloads.download({
-          url: `data:${responseMimeType(response)};base64,${encodeBase64(bytes)}`,
+          url: downloadUrl,
           filename: downloadPath ?? filename,
           conflictAction: input.conflictAction ?? "uniquify",
           saveAs: input.saveAs ?? false,

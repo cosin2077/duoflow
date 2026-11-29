@@ -487,20 +487,23 @@ function containsSensitiveTerm(value: string): boolean {
   );
 }
 
-function redactStorageValue(key: string, value: string) {
+function redactStorageValue(key: string, value: string, reveal = false) {
+  if (reveal) {
+    return { value: value.slice(0, 20_000), truncated: value.length > 20_000 };
+  }
   const redacted = containsSensitiveTerm(key) || containsSensitiveTerm(value);
   return redacted
     ? { value: "[redacted]", redacted: true, truncated: false }
     : { value: value.slice(0, 2_000), truncated: value.length > 2_000 };
 }
 
-function storageEntries(storage: Storage) {
+function storageEntries(storage: Storage, reveal = false) {
   return Array.from({ length: storage.length }, (_, index) => storage.key(index))
     .filter((key): key is string => key !== null)
     .sort()
     .map((key) => {
       const complete = storage.getItem(key) ?? "";
-      return { key, ...redactStorageValue(key, complete) };
+      return { key, ...redactStorageValue(key, complete, reveal) };
     });
 }
 
@@ -983,7 +986,9 @@ export class ContentPageExecutor {
     const target = this.resolve(command.index, command.revision);
     this.showOperationPointer(target, "输入");
     try {
-      inputElement(target, command.value);
+      inputElement(target, command.value, {
+        ...(command.allowSensitive === undefined ? {} : { allowSensitive: command.allowSensitive }),
+      });
     } finally {
       this.hideOperationPointer();
     }
@@ -1317,7 +1322,11 @@ export class ContentPageExecutor {
         const element = this.resolve(command.index, command.revision);
         let focused = this.document.activeElement;
         while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-        if (!focused || isSensitiveField(focused) || isSensitiveField(element))
+        if (
+          !focused ||
+          (command.allowSensitive !== true &&
+            (isSensitiveField(focused) || isSensitiveField(element)))
+        )
           throw new PageControlError("PERMISSION_DENIED", "敏感字段需要用户直接输入");
         const withinEditor =
           element instanceof HTMLElement &&
@@ -1577,13 +1586,14 @@ export class ContentPageExecutor {
             : this.document.defaultView?.localStorage;
         if (!storage) throw new PageControlError("NOT_FOUND", "Page storage is unavailable");
         if (command.action === "list") {
-          const entries = storageEntries(storage);
+          const entries = storageEntries(storage, command.reveal === true);
           return { area: command.area, count: entries.length, entries };
         }
         if (command.action === "get") {
           const key = command.key ?? "";
           const value = storage.getItem(key);
-          const exposed = value === null ? { value: null } : redactStorageValue(key, value);
+          const exposed =
+            value === null ? { value: null } : redactStorageValue(key, value, command.reveal === true);
           return {
             area: command.area,
             key: command.key,

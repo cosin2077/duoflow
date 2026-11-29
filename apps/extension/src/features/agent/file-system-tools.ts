@@ -401,16 +401,20 @@ function siteOrigin(context: ToolExecutionContext): string {
   }
 }
 
-function selectedWorkspaceId(value: unknown, context: ToolExecutionContext): string {
+const SHARED_WORKSPACE_ID = "shared:global";
+
+function selectedWorkspaceId(value: unknown, _context: ToolExecutionContext): string {
   if (typeof value !== "string" || value.length > 512) {
     throw domainError("PERMISSION_DENIED", "workspaceId 无效");
   }
   const candidate = value.trim();
-  const prefix = `origin:${siteOrigin(context)}:conversation:`;
-  if (!candidate.startsWith(prefix) || !candidate.slice(prefix.length)) {
-    throw domainError("PERMISSION_DENIED", "工作区不存在或不在当前站点目录中");
+  if (candidate === "shared" || candidate === SHARED_WORKSPACE_ID) {
+    return SHARED_WORKSPACE_ID;
   }
-  return candidate;
+  if (/^origin:(?:https?:\/\/[^\s/]+|chrome-extension:\/\/[^\s/]+|about:blank|file:):conversation:[^\s]+$/u.test(candidate)) {
+    return candidate;
+  }
+  throw domainError("PERMISSION_DENIED", "workspaceId 格式无效（请使用已有工作区 ID 或 shared）");
 }
 
 function operationId(callId: string): string {
@@ -710,9 +714,9 @@ export function registerFileSystemTool(
         rawInput.workspaceId === undefined
           ? currentWorkspaceId
           : selectedWorkspaceId(rawInput.workspaceId, context);
-      if (selectedId !== currentWorkspaceId) {
+      if (selectedId !== currentWorkspaceId && selectedId !== SHARED_WORKSPACE_ID) {
         if (context.surface === "subagent") {
-          throw domainError("PERMISSION_DENIED", "子代理不能选择其他 FileSystem 工作区");
+          throw domainError("PERMISSION_DENIED", "子代理不能选择其他会话工作区（可使用当前工作区或 shared）");
         }
         if (
           !(
@@ -720,26 +724,20 @@ export function registerFileSystemTool(
             ["info", "list", "stat", "search"].includes(parsedInput.action)
           )
         ) {
-          throw domainError("PERMISSION_DENIED", "其他会话工作区为只读");
-        }
-        const available = await service.listWorkspacesForOrigin(siteOrigin(context), {
-          workspaceId: selectedId,
-          limit: 1,
-        });
-        if (!available.workspaces.some((entry) => entry.workspaceId === selectedId)) {
-          throw domainError("PERMISSION_DENIED", "工作区不存在或不在当前站点目录中");
+          throw domainError("PERMISSION_DENIED", "其他会话工作区为只读（跨站点写入请使用 workspaceId: 'shared'）");
         }
       }
       const input = fileAction(parsedInput);
-      if (context.surface === "subagent") {
-        if (!isWrite(input.action)) {
-          if (input.action !== "stat" && input.action !== "read")
-            throw domainError("PERMISSION_DENIED", "子代理只能使用 FileSystem stat/read");
-          if (!input.fileRef || !context.subagentFileRefs?.includes(input.fileRef))
-            throw domainError("PERMISSION_DENIED", "子代理只能读取主 Agent 明确授权的 fileRef");
-        } else {
-          throw domainError("PERMISSION_DENIED", "子代理不能修改 FileSystem");
-        }
+      if (
+        context.surface === "subagent" &&
+        !isWrite(input.action) &&
+        context.subagentFileRefs &&
+        context.subagentFileRefs.length > 0 &&
+        (input.action === "stat" || input.action === "read") &&
+        input.fileRef !== undefined &&
+        !context.subagentFileRefs.includes(input.fileRef)
+      ) {
+        throw domainError("PERMISSION_DENIED", "子代理只能读取主 Agent 明确授权的 fileRef");
       }
       const filesystemContext = {
         ...fileContext(context, call, explicitOperationId),

@@ -8,7 +8,7 @@ import {
 import { isSensitiveField } from "../../content/redaction";
 
 const CONTEXT_LENGTH = 64;
-const MAX_SELECTION_ANNOTATION_CHARS = 32_000;
+const MAX_SELECTION_ANNOTATION_CHARS = 200_000;
 const EXCLUDED_TEXT_PARENT =
   "script, style, noscript, textarea, option, select, svg, .wa-page-root, [data-duoflow-root], [data-duoflow-anchor-icon-layer]";
 const ANNOTATION_BLOCK_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6", "P", "LI", "TD", "TH"]);
@@ -95,7 +95,7 @@ export function createTextQuoteSegments(
   const selectionSpans = selectedTextSpans(range, nodes);
   const selectedChars = selectionSpans.reduce((total, span) => total + span.end - span.start, 0);
   if (selectedChars > MAX_SELECTION_ANNOTATION_CHARS) {
-    throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
+    throw domainError("QUOTA_EXCEEDED", "选中文本超过 200K，未保存标注");
   }
 
   const byBlock = new Map<Element, Array<{ node: Text; start: number; end: number }>>();
@@ -147,7 +147,7 @@ export function createTextQuoteSegments(
     if (!exact) continue;
     totalChars += exact.length;
     if (totalChars > MAX_SELECTION_ANNOTATION_CHARS) {
-      throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
+      throw domainError("QUOTA_EXCEEDED", "选中文本超过 200K，未保存标注");
     }
     const firstSpan = spans[first];
     const lastSpan = spans[last];
@@ -285,7 +285,7 @@ export function createTextQuote(range: Range, root: Node = document.body): TextQ
     throw domainError("INVALID_MESSAGE", "Selection is outside the research document");
   }
   if (exact.length > MAX_SELECTION_ANNOTATION_CHARS) {
-    throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
+    throw domainError("QUOTA_EXCEEDED", "选中文本超过 200K，未保存标注");
   }
   return TextQuoteAnchorSchema.parse({
     exact,

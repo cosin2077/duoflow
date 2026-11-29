@@ -760,8 +760,8 @@ describe("PageSourceCollector", () => {
 
     const captured = await collector.capture({ tabId: 11, documentId: "document-bounded" });
 
-    expect(captured).toHaveLength(200);
-    expect(store).toHaveBeenCalledTimes(200);
+    expect(captured).toHaveLength(251);
+    expect(store).toHaveBeenCalledTimes(251);
   });
 
   it("aborts a pending CDP body read without waiting for the command to finish", async () => {
@@ -847,7 +847,7 @@ describe("PageSourceCollector", () => {
               };
             }
             if (method === "Page.getResourceContent") {
-              return { content: "A".repeat(1_500_000), base64Encoded: true };
+              return { content: "A".repeat(12_000_000), base64Encoded: true };
             }
             return {};
           }),
@@ -890,7 +890,7 @@ describe("PageSourceCollector", () => {
         })),
       },
       getTab: vi.fn(async () => ({ url: "https://example.test/" })),
-      captureDom: vi.fn(async () => `<html>${"x".repeat(1_100_000)}</html>`),
+      captureDom: vi.fn(async () => `<html>${"x".repeat(8_500_000)}</html>`),
       store,
     });
 

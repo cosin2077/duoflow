@@ -10,8 +10,8 @@ const SENSITIVE_FRAGMENT_PARAMETER =
   /^(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|auth(?:orization)?(?:[_-](?:token|key))?|session(?:[_-](?:id|token))?|password|passwd|secret|credential|cookie|api[_-]?(?:key|token)|client[_-]?(?:secret|token))$/i;
 const PAGE_ENTRY_TYPES = new Set(["fetch", "xhr", "ws", "sse"] as const);
 const MAX_ENTRIES = 1_000;
-const MAX_BUFFER_CHARS = 4_000_000;
-const MAX_SUMMARY_CHARS = 2_000;
+const MAX_BUFFER_CHARS = 8_000_000;
+const MAX_SUMMARY_CHARS = 16_000;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 const SAMPLE_TIMEOUT_MS = 1_000;
 const MAX_ACTIVE_SAMPLES = 2;

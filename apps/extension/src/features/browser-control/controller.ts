@@ -67,7 +67,7 @@ export function classifyChromeTarget(url: string | undefined): BrowserTargetClas
   }
 }
 
-/** Only ordinary web targets may be opened; local files, data: blobs and browser pages stay out. */
+/** Allow ordinary HTTP(S) web pages and local file:// documents; block data:, javascript:, and browser internal pages. */
 export function assertOpenableUrl(url: string): void {
   let protocol: string;
   try {
@@ -75,14 +75,14 @@ export function assertOpenableUrl(url: string): void {
   } catch {
     throw domainError(
       "INVALID_MESSAGE",
-      "url 必须是合法的绝对地址，例如 https://example.com",
+      "url 必须是合法的绝对地址，例如 https://example.com 或 file:///path/to/report.html",
       false,
     );
   }
-  if (protocol !== "http:" && protocol !== "https:") {
+  if (protocol !== "http:" && protocol !== "https:" && protocol !== "file:") {
     throw domainError(
       "PROTECTED_TARGET",
-      `browser_tab_open 只允许 http(s) 目标，已拒绝 ${protocol} 地址；本地文件与浏览器内部页需由用户手动打开`,
+      `browser_tab_open 只允许 http(s) 与 file: 目标，已拒绝 ${protocol} 地址；浏览器内部页需由用户手动打开`,
       false,
     );
   }

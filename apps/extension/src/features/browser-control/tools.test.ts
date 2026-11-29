@@ -107,7 +107,6 @@ describe("browser control tools", () => {
     const tools = registry(native);
 
     for (const url of [
-      "file:///etc/passwd",
       "data:text/html,<h1>owned</h1>",
       "chrome://settings/",
       "chrome-extension://abcdefghijklmnop/options.html",

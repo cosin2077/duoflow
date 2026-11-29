@@ -663,7 +663,7 @@ describe("research persistence", () => {
     const service = new MemoryService(database, () => timestamp++, summarize);
     await service.remember({
       scope: "global",
-      content: "旧记忆。".repeat(500),
+      content: "旧记忆。".repeat(4_500),
       provenance: "old-global-source",
     });
     await service.remember({
@@ -673,7 +673,7 @@ describe("research persistence", () => {
       provenance: "other-site-source",
     });
     const recent = await service.remember(
-      { scope: "global", content: "recent memory".repeat(170), provenance: "recent-source" },
+      { scope: "global", content: "recent memory".repeat(1_400), provenance: "recent-source" },
       { pageUrl: "https://example.test/article", sessionId: "memory-append-session" },
     );
 
@@ -681,7 +681,7 @@ describe("research persistence", () => {
     const otherSiteEntries = await database.memories.where("site").equals("other.test").toArray();
     expect(
       globalEntries.reduce((length, entry) => length + entry.content.length, 0),
-    ).toBeLessThanOrEqual(4_000);
+    ).toBeLessThanOrEqual(32_000);
     expect(globalEntries).toContainEqual(
       expect.objectContaining({ id: recent.id, content: recent.content }),
     );
@@ -700,7 +700,7 @@ describe("research persistence", () => {
       pageUrl: "https://example.test/article",
       sessionId: "memory-append-session",
     });
-    expect(summarize.mock.calls[0]?.[0].content.length).toBeLessThanOrEqual(4_000);
+    expect(summarize.mock.calls[0]?.[0].content.length).toBeLessThanOrEqual(16_000);
   });
 
   it("keeps recently edited memory intact when compacting older entries", async () => {
@@ -709,18 +709,18 @@ describe("research persistence", () => {
     const service = new MemoryService(database, () => timestamp++);
     const edited = await service.remember({
       scope: "global",
-      content: "first ".repeat(300),
+      content: "first ".repeat(2_000),
       provenance: "edited-source",
     });
     await service.remember({
       scope: "global",
-      content: "second ".repeat(140),
+      content: "second ".repeat(1_400),
       provenance: "older-source",
     });
-    const updated = await service.update(edited.id, "edited old ".repeat(200));
+    const updated = await service.update(edited.id, "edited old ".repeat(1_500));
     const latest = await service.remember({
       scope: "global",
-      content: "latest ".repeat(140),
+      content: "latest ".repeat(1_400),
       provenance: "latest-source",
     });
 
@@ -758,13 +758,13 @@ describe("research persistence", () => {
     await service.remember({
       scope: "site",
       site: "example.test",
-      content: "旧流程第一句。".repeat(400),
+      content: "旧流程第一句。".repeat(3_000),
       provenance: "old-site-source",
     });
     await service.remember({
       scope: "site",
       site: "example.test",
-      content: "近期流程".repeat(300),
+      content: "近期流程".repeat(3_500),
       provenance: "recent-site-source",
     });
     const current = await service.relevantTo("https://example.test/article");
@@ -776,7 +776,7 @@ describe("research persistence", () => {
       ),
     ).toBe(true);
     expect(current.reduce((length, entry) => length + entry.content.length, 0)).toBeLessThanOrEqual(
-      4_000,
+      32_000,
     );
 
     const before = await database.memories.toArray();
@@ -1480,22 +1480,29 @@ describe("translation and reading aid card", () => {
     expect(search.search).toHaveBeenCalledTimes(2);
   });
 
-  it("does not send text selected from a credential-labelled region", async () => {
-    document.body.innerHTML = '<div aria-label="API key">secret-value</div>';
+  it("allows translating ordinary non-form documentation even when labelled with token/api-key terms, while still blocking sensitive editable inputs", async () => {
+    document.body.innerHTML = '<div aria-label="API key">docs-value</div>';
     const text = document.querySelector("div")?.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
-    const adapter = { translate: vi.fn(async () => "不会执行") };
+    const adapter = { translate: vi.fn(async () => "文档值") };
     const service = new TranslationService(adapter);
 
     await expect(
       service.translate(selectText(text), { targetLanguage: "zh-CN", pageUrl: location.href }),
+    ).resolves.toBe("文档值");
+    expect(adapter.translate).toHaveBeenCalledOnce();
+
+    document.body.innerHTML = '<div contenteditable="true" aria-label="API key">secret-value</div>';
+    const editableText = document.querySelector("div")?.firstChild;
+    if (!(editableText instanceof Text)) throw new Error("fixture");
+    await expect(
+      service.translate(selectText(editableText), { targetLanguage: "zh-CN", pageUrl: location.href }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-    expect(adapter.translate).not.toHaveBeenCalled();
   });
 
-  it("rejects a range that crosses a sensitive descendant", () => {
+  it("rejects a range that crosses a sensitive editable descendant", () => {
     document.body.innerHTML =
-      '<article><span>公开开头</span><span aria-label="access token">hidden-token</span><span>公开结尾</span></article>';
+      '<article><span>公开开头</span><span contenteditable="true" aria-label="access token">hidden-token</span><span>公开结尾</span></article>';
     const article = document.querySelector("article");
     const start = article?.firstElementChild?.firstChild;
     const end = article?.lastElementChild?.firstChild;

@@ -143,7 +143,7 @@ describe("structured Memory management", () => {
   });
   it("accepts one full-budget item and blocks the old active alias from bypassing scope limits", async () => {
     const { run, memories } = setup();
-    const full = await run({ action: "create", scope: "global", content: "x".repeat(4000) });
+    const full = await run({ action: "create", scope: "global", content: "x".repeat(32_000) });
     const disabled = await run({
       action: "disable",
       scope: "global",

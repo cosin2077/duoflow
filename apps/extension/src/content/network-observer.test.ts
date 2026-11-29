@@ -681,12 +681,12 @@ describe("NetworkObserver", () => {
 
   it("redacts sensitive fields in long JSON before limiting the summary", () => {
     const summary = redactObservationSummary(
-      JSON.stringify({ nested: { password: "LEAK-ME" }, padding: "x".repeat(2_100) }),
+      JSON.stringify({ nested: { password: "LEAK-ME" }, padding: "x".repeat(16_500) }),
     );
 
     expect(summary).toContain('"password":"[redacted]"');
     expect(summary).not.toContain("LEAK-ME");
-    expect(summary.length).toBeLessThanOrEqual(2_000);
+    expect(summary.length).toBeLessThanOrEqual(16_000);
   });
 
   it("redacts credential assignments in form-encoded and plain-text summaries", () => {

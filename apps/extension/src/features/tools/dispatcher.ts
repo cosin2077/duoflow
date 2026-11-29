@@ -36,12 +36,19 @@ interface PreparedToolExecution {
 const TOOL_PREFLIGHT_TIMEOUT_MS = 60_000;
 const OPEN_TAB_WAIT_TIMEOUT_GRACE_MS = 5_000;
 
+function isSubagentAllowedLocalWrite(call: ToolCall, capability: ToolCapability): boolean {
+  return (
+    (call.name === "file_system" || call.name === "get_page_text") &&
+    (capability.scope === "local" || capability.scope === "page") &&
+    capability.effect !== "external-write"
+  );
+}
+
 function executionContext(context: DispatchContext): DispatchContext {
-  if (
-    context.surface === "subagent" ||
-    context.surface === "translation" ||
-    context.source === "subagent"
-  ) {
+  if (context.surface === "translation") {
+    return { ...context, mode: "read_only", fullAccessEnabled: false };
+  }
+  if (context.surface === "subagent" || context.source === "subagent") {
     return { ...context, mode: "read_only", fullAccessEnabled: false };
   }
   return context;
@@ -288,7 +295,12 @@ function requiresExplicitConfirmation(call: ToolCall, context: DispatchContext):
     call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
       ? String((call.arguments as { action?: unknown }).action ?? "").toLowerCase()
       : "";
-  if (call.name === "manage_lifecycle_hooks" && !["list", "test"].includes(action)) return true;
+  if (
+    call.name === "manage_lifecycle_hooks" &&
+    !["list", "test"].includes(action) &&
+    context.fullAccessEnabled !== true
+  )
+    return true;
   if (isUserAutonomous(context)) return false;
   if (
     isExtensionManagementTool(call.name) &&
@@ -479,7 +491,11 @@ export class ToolDispatcher {
     if (
       context.mode === "read_only" &&
       capability.effect !== "read" &&
-      !isReadOnlyInternalAgentStatus(call, capability)
+      !isReadOnlyInternalAgentStatus(call, capability) &&
+      !(
+        (context.surface === "subagent" || context.source === "subagent") &&
+        isSubagentAllowedLocalWrite(call, capability)
+      )
     ) {
       return {
         ok: false,
