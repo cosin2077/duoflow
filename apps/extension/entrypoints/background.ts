@@ -4929,13 +4929,20 @@ export default defineBackground(() => {
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     void chrome.tabs
       .get(tabId)
-      .then((tab) => {
+      .then(async (tab) => {
         if (tab.url && /^https?:\/\//iu.test(tab.url)) {
-          return skillRecordingService.recordTabSwitch({
+          const recorded = await skillRecordingService.recordTabSwitch({
             tabId,
             url: tab.url,
             ...(tab.title ? { title: tab.title } : {}),
           });
+          const latest = await skillRecordingService.getActiveSession();
+          if (latest && (latest.status === "recording" || latest.status === "paused")) {
+            void chrome.tabs
+              .sendMessage(tabId, { type: SKILL_RECORDING_BROADCAST_TYPE, state: latest })
+              .catch(() => undefined);
+          }
+          return recorded;
         }
         return false;
       })

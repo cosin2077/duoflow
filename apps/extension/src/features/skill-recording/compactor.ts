@@ -70,6 +70,16 @@ export interface DemonstrationEpisode {
 }
 
 const GENERIC_REGION_TAGS = new Set(["section", "article", "div", "main"]);
+const ROOT_HANDLE_HOSTS = new Set([
+  "x.com",
+  "twitter.com",
+  "instagram.com",
+  "github.com",
+  "tiktok.com",
+  "threads.net",
+  "weibo.com",
+  "xiaohongshu.com",
+]);
 
 /**
  * Normalize concrete URLs into stable structural patterns so loop detection can recognize
@@ -107,10 +117,12 @@ export function normalizeUrlPattern(rawUrl: string | undefined): string {
         ) {
           return ":slug";
         }
-        // On social/profile sites (e.g. x.com/karpathy), treat non-reserved root segment as :handle
+        // On known social/profile hosts (e.g. x.com/karpathy), treat non-reserved root segment as :slug
+        const normalizedHost = parsed.hostname.toLowerCase().replace(/^www\./u, "");
         if (
           idx === 0 &&
           all.length === 1 &&
+          ROOT_HANDLE_HOSTS.has(normalizedHost) &&
           ![
             "home",
             "search",
@@ -397,6 +409,25 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
   const endedAt = session.stoppedAt ?? session.updatedAt ?? session.startedAt;
   const durationMs = Math.max(0, endedAt - session.startedAt);
 
+  // Deduplicate repeated page context snapshots by (urlPattern, title), keeping latest headings.
+  const dedupedContexts: SkillRecordingPageContext[] = [];
+  const contextIndex = new Map<string, number>();
+  for (const snapshot of session.contextSnapshots ?? []) {
+    const normalizedPattern = normalizeUrlPattern(snapshot.url) || snapshot.urlPattern;
+    const normalizedSnapshot: SkillRecordingPageContext = {
+      ...snapshot,
+      urlPattern: normalizedPattern,
+    };
+    const key = `${normalizedPattern}::${snapshot.title ?? ""}`;
+    const existingIdx = contextIndex.get(key);
+    if (existingIdx !== undefined) {
+      dedupedContexts[existingIdx] = normalizedSnapshot;
+    } else {
+      contextIndex.set(key, dedupedContexts.length);
+      dedupedContexts.push(normalizedSnapshot);
+    }
+  }
+
   return {
     schemaVersion: 3,
     recordingId: session.id,
@@ -409,7 +440,7 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
     hasCanvasInteraction,
     hasDragInteraction,
     hasSelectionCopy,
-    pageContexts: (session.contextSnapshots ?? []).slice(-12),
+    pageContexts: dedupedContexts.slice(-12),
     steps: compactedSteps,
     detectedLoops,
     candidateContrasts: candidateContrasts.slice(0, 8),

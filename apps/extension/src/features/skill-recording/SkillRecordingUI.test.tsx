@@ -7,9 +7,9 @@ import type { SkillRecordingSession } from "./types";
 
 function makeSession(overrides: Partial<SkillRecordingSession> = {}): SkillRecordingSession {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: "skill_demo_ui",
-    goal: "每周提报工时",
+    goal: "",
     conversationId: "conv-1",
     origin: "https://oa.example.test",
     pageUrl: "https://oa.example.test/form",
@@ -44,14 +44,11 @@ function makeSession(overrides: Partial<SkillRecordingSession> = {}): SkillRecor
 }
 
 describe("SkillRecordingPanel & SkillDraftCard", () => {
-  it("renders live steps, toggles parameter mode, adds note, deletes step, and finishes", () => {
+  it("renders a minimal single-row recording strip without mid-recording forms", () => {
     const onPause = vi.fn();
     const onResume = vi.fn();
     const onFinish = vi.fn();
     const onCancel = vi.fn();
-    const onUpdateGoal = vi.fn();
-    const onUpdateStep = vi.fn();
-    const onDeleteStep = vi.fn();
 
     render(
       <I18nProvider preference="zh-CN">
@@ -61,49 +58,27 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
           onResume={onResume}
           onFinish={onFinish}
           onCancel={onCancel}
-          onUpdateGoal={onUpdateGoal}
-          onUpdateStep={onUpdateStep}
-          onDeleteStep={onDeleteStep}
         />
       </I18nProvider>,
     );
 
     expect(screen.getByText("演示教学中")).toBeTruthy();
     expect(screen.getByText("2 步")).toBeTruthy();
-    expect(screen.getByText("Web Assist")).toBeTruthy();
-    expect(screen.getByText("→ 出现提示「已提交成功」")).toBeTruthy();
+    // No mid-recording goal input or step-level form clutter
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "变量参数" })).toBeNull();
 
-    // Toggle parameter mode on step 1
-    fireEvent.click(screen.getByRole("button", { name: "变量参数" }));
-    expect(onUpdateStep).toHaveBeenCalledWith("step-1", { isParameter: false });
+    fireEvent.click(screen.getByRole("button", { name: "暂停" }));
+    expect(onPause).toHaveBeenCalledOnce();
 
-    // Delete step 2
-    const deleteBtns = screen.getAllByRole("button", { name: "删除此步骤" });
-    fireEvent.click(deleteBtns[1]!);
-    expect(onDeleteStep).toHaveBeenCalledWith("step-2");
+    fireEvent.click(screen.getByRole("button", { name: "完成" }));
+    expect(onFinish).toHaveBeenCalledOnce();
 
-    // Open Phase 3 intent refinement card and test dual exits ("continue" mode)
-    fireEvent.click(screen.getByRole("button", { name: "意图微调" }));
-    fireEvent.change(
-      screen.getByPlaceholderText("筛选或判断标准（可选，如：只关注聚焦 AI 的原创作者）"),
-      { target: { value: "只处理本周未提交项目" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "照这样接着做完" }));
-    expect(onFinish).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mode: "continue",
-        refinement: expect.objectContaining({
-          criteria: "只处理本周未提交项目",
-        }),
-      }),
-    );
-
-    // Finish (skill mode)
-    fireEvent.click(screen.getByRole("button", { name: "生成 Skill" }));
-    expect(onFinish).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it("extracts skill draft from manage_skills tool result and supports Test Run + Repair + Publish", async () => {
+  it("supports one-click confirm & save on SkillDraftCard and reveals optional Try it after saving", async () => {
     const draft = extractSkillDraftFromToolResult(
       JSON.stringify({
         ok: true,
@@ -122,28 +97,25 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     expect(draft?.parameters).toEqual(["project", "hours"]);
 
     const onTestRun = vi.fn();
-    const onRepair = vi.fn();
     const onPublish = vi.fn(async () => true);
 
     render(
       <I18nProvider preference="zh-CN">
-        <SkillDraftCard
-          skill={draft!}
-          onTestRun={onTestRun}
-          onRepair={onRepair}
-          onPublish={onPublish}
-        />
+        <SkillDraftCard skill={draft!} onTestRun={onTestRun} onPublish={onPublish} />
       </I18nProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "试跑验证" }));
-    expect(onTestRun).toHaveBeenCalledWith(draft);
+    expect(screen.getByText("待确认")).toBeTruthy();
+    expect(screen.getByText("如需微调请直接在下方输入；确认无误点击保存即生效。")).toBeTruthy();
+    // Before confirming, only the single primary "确认保存" CTA is shown
+    expect(screen.queryByRole("button", { name: "试跑一下" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "修正技能" }));
-    expect(onRepair).toHaveBeenCalledWith(draft);
-
-    fireEvent.click(screen.getByRole("button", { name: "发布启用" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认保存" }));
     await waitFor(() => expect(onPublish).toHaveBeenCalledWith(draft));
-    expect(screen.getAllByText("已发布").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("已保存生效").length).toBeGreaterThan(0);
+
+    // Optional Try it button appears only after saved
+    fireEvent.click(screen.getByRole("button", { name: "试跑一下" }));
+    expect(onTestRun).toHaveBeenCalledWith(draft);
   });
 });
