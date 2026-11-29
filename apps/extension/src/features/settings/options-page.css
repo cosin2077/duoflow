@@ -1303,16 +1303,19 @@
 .wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear) > input {
   padding-inline-end: 92px;
 }
-.wa-settings-options .wa-secret-input > button:not(.wa-site-toggle) {
+.wa-settings-options .wa-secret-input > button:not(.wa-site-toggle),
+.wa-settings-options .wa-secret-input > button:not(.wa-site-toggle):active {
   position: absolute;
-  top: 50%;
+  top: 0;
+  bottom: 0;
   right: 4px;
   z-index: 1;
   display: grid;
   width: 28px;
   height: 28px;
+  margin-block: auto;
   place-items: center;
-  transform: translateY(-50%);
+  transform: none;
   border: 0;
   border-radius: var(--wa-radius-sm);
   padding: 0;

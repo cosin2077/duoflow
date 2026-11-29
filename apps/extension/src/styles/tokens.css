@@ -608,10 +608,10 @@
   outline-offset: 2px;
 }
 .wa-root button:not(:disabled):not([data-tip-viewport-positioned]):active {
-  transform: translateY(1px);
+  translate: 0 1px;
 }
 .wa-root button:not(:disabled)[data-tip-viewport-positioned]:active > svg {
-  transform: translateY(1px);
+  translate: 0 1px;
 }
 /*
  * The scroll-to-bottom action is a sibling of the scroller, not a child: an absolutely
@@ -6024,6 +6024,9 @@ mark.wa-research-text.is-pending {
   border-radius: var(--wa-radius-xs);
   background: #fff;
 }
+.wa-root .wa-capture-resize-handle:active {
+  translate: none;
+}
 .wa-capture-resize-handle[data-resize-handle="nw"] {
   top: -0.3125rem;
   left: -0.3125rem;
@@ -8024,6 +8027,7 @@ button.is-copied {
 }
 .wa-root .wa-starter-grip:active {
   cursor: grabbing;
+  translate: none;
   transform: translateY(-50%);
 }
 .wa-starter-grip svg {
