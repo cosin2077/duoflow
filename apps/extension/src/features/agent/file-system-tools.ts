@@ -511,10 +511,13 @@ async function executeBudgetedFileRead(
   if (available < MODEL_READ_MIN_TOKENS)
     return fileReadBudgetError(available, MODEL_READ_MIN_TOKENS);
   const requested = Number(input.maxOutputTokens);
+  const requestedChars = Math.max(Number(input.maxChars) || 0, Number(input.range?.limit) || 0);
   const requestedTokens =
     Number.isFinite(requested) && requested > 0
       ? Math.min(MODEL_READ_MAX_TOKENS, Math.floor(requested))
-      : MODEL_READ_DEFAULT_TOKENS;
+      : requestedChars > MODEL_READ_DEFAULT_TOKENS
+        ? Math.min(MODEL_READ_MAX_TOKENS, Math.ceil(requestedChars))
+        : MODEL_READ_DEFAULT_TOKENS;
   const allocation = Math.min(available, requestedTokens);
   budget.remaining = Math.max(0, available - allocation);
   let maxOutputTokens = Math.max(1, allocation - 128);

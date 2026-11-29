@@ -3193,15 +3193,9 @@ export class AgentWorkflow {
       ),
       outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens),
     });
-    const isTerminalRun =
-      latestRun !== undefined &&
-      (latestRun.status === "completed" ||
-        latestRun.status === "failed" ||
-        latestRun.status === "aborted");
-    const status =
-      latestRun && !isTerminalRun
-        ? buildAgentStatusSnapshot(await this.projectAgentStatus(latestRun, aggregate, 0, 0))
-        : undefined;
+    const status = latestRun
+      ? buildAgentStatusSnapshot(await this.projectAgentStatus(latestRun, aggregate, 0, 0))
+      : undefined;
     const canonical = projectToolMessages([
       ...projected,
       ...(status && Object.keys(status).length > 0

@@ -460,6 +460,21 @@ describe("settings guide collection", () => {
 
     expect(created).toMatchObject({ ok: true, status: "draft", stepCount: 3 });
 
+    // Draft skills are rejected by default, but can be trial-run with allowDraft: true without publishing.
+    await expect(
+      state.useSkillGuide(
+        { name: "ai-pose-character-composite", scope: "site", parameters: {} },
+        siteUrl,
+      ),
+    ).rejects.toThrow("草稿指南尚未发布");
+
+    const draftTrial = await state.useSkillGuide(
+      { name: "ai-pose-character-composite", scope: "site", parameters: {}, allowDraft: true },
+      siteUrl,
+    );
+    expect(draftTrial).toContain("草稿试跑模式");
+    expect(draftTrial).toContain("ai-pose-character-composite");
+
     const published = await state.publishSkillGuide({
       name: "ai-pose-character-composite",
       scope: "site",
