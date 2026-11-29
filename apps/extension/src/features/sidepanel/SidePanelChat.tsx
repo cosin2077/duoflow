@@ -2776,13 +2776,30 @@ export function SidePanelChat({
             : undefined
         }
         onModel={
-          session && activeSource
+          (session ? (activeSource ?? source) : attachCurrentPage && tabReadable ? source : (historySource ?? source))
             ? async (command) => {
-                const runId = session.run.id;
+                const targetSource = sessionRef.current
+                  ? (activeSource ?? source)
+                  : attachCurrentPage && tabReadable
+                    ? source
+                    : (historySource ?? source);
+                if (!targetSource) throw new Error(t("chat.error.cannotSetModel"));
+                const target = permissionContext.current;
+                const isCurrent = () =>
+                  permissionContext.current.tabId === target.tabId &&
+                  permissionContext.current.conversationId === target.conversationId;
+                let current = sessionRef.current;
+                if (!current) {
+                  current = await targetSource.create(target.conversationId);
+                  if (!isCurrent()) return true;
+                  sessionRef.current = current;
+                  setSession(current);
+                }
+                const runId = current.run.id;
                 if (command.kind === "get") {
-                  if (!activeSource.getConversationModel)
+                  if (!targetSource.getConversationModel)
                     throw new Error(t("chat.error.modelUnavailable"));
-                  const model = await activeSource.getConversationModel(runId);
+                  const model = await targetSource.getConversationModel(runId);
                   if (sessionRef.current?.run.id !== runId) return true;
                   toastPush.current?.({
                     kind: "info",
@@ -2797,9 +2814,9 @@ export function SidePanelChat({
                   });
                   return true;
                 }
-                if (!activeSource.setConversationModel)
+                if (!targetSource.setConversationModel)
                   throw new Error(t("chat.error.cannotSetModel"));
-                const updated = await activeSource.setConversationModel(
+                const updated = await targetSource.setConversationModel(
                   runId,
                   command.kind === "clear" ? undefined : command.model,
                 );
@@ -2817,23 +2834,40 @@ export function SidePanelChat({
             : undefined
         }
         onAutoSteerPrompt={
-          session && activeSource
+          (session ? (activeSource ?? source) : attachCurrentPage && tabReadable ? source : (historySource ?? source))
             ? async (command) => {
-                const runId = session.run.id;
+                const targetSource = sessionRef.current
+                  ? (activeSource ?? source)
+                  : attachCurrentPage && tabReadable
+                    ? source
+                    : (historySource ?? source);
+                if (!targetSource) return false;
+                const target = permissionContext.current;
+                const isCurrent = () =>
+                  permissionContext.current.tabId === target.tabId &&
+                  permissionContext.current.conversationId === target.conversationId;
+                let current = sessionRef.current;
+                if (!current) {
+                  current = await targetSource.create(target.conversationId);
+                  if (!isCurrent()) return true;
+                  sessionRef.current = current;
+                  setSession(current);
+                }
+                const runId = current.run.id;
                 if (command.kind === "get") {
-                  const current = await activeSource.getAutoSteeringPrompt(runId);
+                  const promptState = await targetSource.getAutoSteeringPrompt(runId);
                   if (sessionRef.current?.run.id !== runId) return true;
                   toastPush.current?.({
                     kind: "info",
                     persistent: true,
                     title: t("chat.toast.autoSteerCurrent", {
-                      source: current.source,
-                      text: current.text || t("chat.toast.autoSteerUnset"),
+                      source: promptState.source,
+                      text: promptState.text || t("chat.toast.autoSteerUnset"),
                     }),
                   });
                   return true;
                 }
-                const updated = await activeSource.setAutoSteeringPrompt(
+                const updated = await targetSource.setAutoSteeringPrompt(
                   runId,
                   command.kind === "clear" ? undefined : command.prompt,
                 );

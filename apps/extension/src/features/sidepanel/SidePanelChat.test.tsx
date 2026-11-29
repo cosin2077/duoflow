@@ -455,6 +455,31 @@ describe("SidePanelChat", () => {
     await waitFor(() => expect(input).toHaveValue(""));
   });
 
+  it("auto-creates a draft session when running /model before sending the first message", async () => {
+    const draftSession = snapshot(1, "created", []);
+    const create = vi.fn(async () => draftSession);
+    const setConversationModel = vi.fn(async () => ({
+      ...draftSession,
+      conversation: { ...draftSession.conversation, modelOverride: "dsv4" },
+    }));
+    const agent = source({
+      current: async () => undefined,
+      create,
+      setConversationModel,
+    });
+    const user = userEvent.setup();
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+
+    await user.type(input, "/model dsv4");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(setConversationModel).toHaveBeenCalledWith(draftSession.run.id, "dsv4"),
+    );
+    expect(screen.queryByText("请先打开一个 Agent 会话，再设置模型")).not.toBeInTheDocument();
+  });
+
   it.each(["failed", "aborted"] as const)(
     "dispatches the queue head after %s only when Send next is clicked",
     async (status) => {
