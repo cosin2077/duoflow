@@ -1045,6 +1045,17 @@ export function SettingsView({
         disabled={!settingsLoaded}
         onChange={(extensionEnabled) => saveChatPreference({ extensionEnabled })}
       />
+      <SettingsSwitchRow
+        label={t("settings.general.fab")}
+        description={
+          settings.agent.extensionEnabled
+            ? t("settings.general.fabDesc")
+            : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
+        }
+        checked={settings.agent.extensionEnabled && settings.agent.fabEnabled}
+        disabled={!settingsLoaded || !settings.agent.extensionEnabled}
+        onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
+      />
     </>
   );
   const fullSettingsFocus: OptionsFocus =
@@ -1432,6 +1443,17 @@ export function SettingsView({
               checked={settings.agent.autoTabGroup}
               disabled={!settingsLoaded}
               onChange={(autoTabGroup) => saveChatPreference({ autoTabGroup })}
+            />
+            <SettingsSwitchRow
+              label={t("settings.general.fab")}
+              description={
+                settings.agent.extensionEnabled
+                  ? t("settings.general.fabDesc")
+                  : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
+              }
+              checked={settings.agent.extensionEnabled && settings.agent.fabEnabled}
+              disabled={!settingsLoaded || !settings.agent.extensionEnabled}
+              onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
             />
             <SettingsSwitchRow
               label={t("settings.general.attachPage")}
