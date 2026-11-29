@@ -509,4 +509,35 @@ describe("registerFileSystemTool", () => {
       ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
+
+  it("scales read token allocation up to MODEL_READ_MAX_TOKENS when maxChars exceeds default tokens", async () => {
+    const database = new DuoFlowDatabase(`file-system-tools-max-chars-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
+    if (!tool) throw new Error("file_system tool missing");
+
+    const workspaceId = "origin:https://files.example:conversation:conversation-large-read";
+    const payload = "双童吸管微创新案例分析。".repeat(750); // 9,000 CJK chars (> 6,000 default tokens, within 16,000 max)
+    await service.execute(
+      { action: "write", path: "paper.txt", content: payload, mode: "create" },
+      { workspaceId, operationId: "seed-large-paper" },
+    );
+
+    const budget = { limit: 32_000, remaining: 32_000, consumed: 0 };
+    const result = await tool.execute(
+      {
+        id: "tool_read_large_with_max_chars",
+        arguments: { action: "read", path: "paper.txt", maxChars: 20_000 },
+      } as unknown as ToolCall,
+      {
+        site: "https://files.example/article",
+        conversationId: "conversation-large-read",
+        fileReadBudgetState: budget,
+      },
+    );
+    const parsed = JSON.parse(result.observation) as { content: string; complete: boolean };
+    expect(parsed.complete).toBe(true);
+    expect(parsed.content.length).toBe(payload.length);
+  });
 });

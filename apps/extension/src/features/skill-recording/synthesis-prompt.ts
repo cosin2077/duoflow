@@ -93,7 +93,7 @@ export function buildSkillSynthesisPromptV2(
       "   - 若演示中出现多轮重复模式（如列表逐项点开 → 浏览判断 → 执行动作 → 返回），必须抽象为**带停止上限的循环流程**；",
       "   - 若存在「列表候选对比」，请结合选中项与跳过项归纳出清晰可执行的**筛选判断标准**（并做成可覆写参数 `criteria`）；",
       "   - 若包含画布/拖拽操作，请结合相对坐标/拐点与视觉关键帧说明目标区域，映射到 `drag_element` / `drag_path` / `click_at`。",
-      `3. **保存混合型技能草稿**：调用 \`manage_skills\`（若未直接暴露，先用 \`search_tools\` 发现再用 \`call_tool\` 调用；\`action: "create"\`，顶层传入 ${scopeInstruction}），在 \`skill.content\` 中编写结构清晰的 Markdown Playbook（明确区分【确定性操作】与【Agent 语义判断】步骤、循环条件、异常处理与确认红线），同时填好 \`name, description, steps, preconditions, successCriteria, parameters\`。`,
+      `3. **保存混合型技能草稿**：直接调用 \`manage_skills\`（\`action: "create"\`，顶层传入 ${scopeInstruction}），在 \`skill.content\` 中编写结构清晰的 Markdown Playbook（明确区分【确定性操作】与【Agent 语义判断】步骤、循环条件、异常处理与确认红线），同时填好 \`name, description, steps, preconditions, successCriteria, parameters\`。`,
       "4. **人类可读对齐回复**：保存后用简洁中文总结：① 你理解的目标；② 抽象出的核心流程/循环与筛选规则；③ 可变参数；若存在 1 个关键歧义（如批量上限或筛选阈值），用 1 句话友好询问用户确认，方便直接试跑或发布。",
     );
   }

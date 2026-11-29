@@ -1432,7 +1432,12 @@ export class ToolStateService {
   }
 
   async useSkillGuide(
-    input: { name: string; scope: "global" | "site"; parameters: Record<string, unknown> },
+    input: {
+      name: string;
+      scope: "global" | "site";
+      parameters: Record<string, unknown>;
+      allowDraft?: boolean | undefined;
+    },
     pageUrl: string,
     invocation?: { call: Pick<ToolCall, "id" | "runId">; context: ToolExecutionContext },
   ): Promise<string> {
@@ -1442,7 +1447,12 @@ export class ToolStateService {
     if (!row) throw domainError("NOT_FOUND", `Skill guide ${input.name} not found`);
     const guide = SkillGuideSchema.parse(row.value);
     if (!guide.enabled) throw domainError("PERMISSION_DENIED", "指南已停用");
-    if (guide.status !== "published") throw domainError("PERMISSION_DENIED", "草稿指南尚未发布");
+    if (guide.status !== "published" && !input.allowDraft) {
+      throw domainError(
+        "PERMISSION_DENIED",
+        "草稿指南尚未发布（如需试跑草稿，请传入 allowDraft: true，勿自动发布）",
+      );
+    }
     const parameters = sanitizeSkillParameterSchema(guide.parameters);
     const validation = validateSkillGuide({ ...guide, parameters });
     if (!validation.ok) {
@@ -1470,7 +1480,11 @@ export class ToolStateService {
     if (parameterErrors.length) {
       throw domainError("INVALID_MESSAGE", parameterErrors.join("；"));
     }
-    const rendered = renderSkillGuide({ ...guide, parameters }, input.parameters);
+    const renderedBody = renderSkillGuide({ ...guide, parameters }, input.parameters);
+    const rendered =
+      guide.status !== "published"
+        ? `> ⚠️ 草稿试跑模式（status: ${guide.status}，尚未发布）。请按步骤试跑并在关键提交前向用户确认；试跑不会也不应自动发布该技能。\n\n${renderedBody}`
+        : renderedBody;
     if (invocation?.context.conversationId && invocation.context.taskCycleId) {
       invocation.context.signal?.throwIfAborted();
       const hash = await crypto.subtle.digest(
@@ -1687,12 +1701,16 @@ export function registerStateTools(
     .register(
       defineTool(
         "run_skill_guide",
-        "调用已发布的结构化技能指南并返回脱敏步骤。此工具只提供指导，不代替逐步网页操作或其审批。",
+        "调用结构化技能指南并返回脱敏步骤（默认仅限已发布技能；用户明确要求试跑草稿时可传 allowDraft: true）。此工具只提供指导，不代替逐步网页操作或其审批。",
         objectParameters(
           {
             name: { type: "string" },
             scope: { type: "string", enum: ["global", "site"], default: "site" },
             parameters: { type: "object" },
+            allowDraft: {
+              type: "boolean",
+              description: "仅在用户明确要求试跑未发布草稿技能时设为 true；不会发布技能",
+            },
           },
           ["name"],
         ),
@@ -1704,6 +1722,7 @@ export function registerStateTools(
             name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
             scope: z.enum(["global", "site"]).default("site"),
             parameters: z.record(z.string(), z.unknown()).default({}),
+            allowDraft: z.boolean().optional(),
           })
           .strict()
           .parse(call.arguments);

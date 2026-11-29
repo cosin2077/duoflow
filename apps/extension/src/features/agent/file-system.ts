@@ -20,11 +20,16 @@ const MAX_TOOL_OUTPUT_TOKENS = 16_000;
 const DEFAULT_READ_BYTES = 64 * 1024;
 const MAX_READ_BYTES = 8 * 1024 * 1024;
 
-function toolOutputTokenBudget(value: unknown): number {
+function toolOutputTokenBudget(value: unknown, requestedChars?: unknown): number {
   const requested = Number(value);
-  return Number.isFinite(requested) && requested > 0
-    ? Math.min(MAX_TOOL_OUTPUT_TOKENS, Math.max(1, Math.floor(requested)))
-    : DEFAULT_TOOL_OUTPUT_TOKENS;
+  if (Number.isFinite(requested) && requested > 0) {
+    return Math.min(MAX_TOOL_OUTPUT_TOKENS, Math.max(1, Math.floor(requested)));
+  }
+  const chars = Number(requestedChars);
+  if (Number.isFinite(chars) && chars > DEFAULT_TOOL_OUTPUT_TOKENS) {
+    return Math.min(MAX_TOOL_OUTPUT_TOKENS, Math.ceil(chars));
+  }
+  return DEFAULT_TOOL_OUTPUT_TOKENS;
 }
 
 function boundedReadPrefixLength(
@@ -1184,7 +1189,10 @@ export class FileSystemService {
         } else {
           let range = raw.range ?? {};
           const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 24_000));
-          const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
+          const maxOutputTokens = toolOutputTokenBudget(
+            raw.maxOutputTokens,
+            raw.maxChars ?? range.limit,
+          );
           const requestedBytes = Number(raw.maxBytes);
           const maxBytes =
             Number.isFinite(requestedBytes) && requestedBytes > 0
