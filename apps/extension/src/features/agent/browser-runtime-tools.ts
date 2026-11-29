@@ -361,7 +361,7 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "download_file",
-        "浏览器直抓不允许重定向且不超过 20 MiB 的公网 IP HTTP(S) 文件；域名请使用 Companion 或 Server",
+        "通过扩展后台下载不超过 20 MiB 的公开 HTTP(S) 文件（支持公网域名与重定向，不发送浏览器 Cookie）；如需自定义 headers 会触发审批",
         objectParameters(
           {
             url: { type: "string" },

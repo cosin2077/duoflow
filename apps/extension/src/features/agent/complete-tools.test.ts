@@ -1605,7 +1605,7 @@ describe("complete browser Agent tools", () => {
     });
     expect(controlledFetch).toHaveBeenCalledWith(
       new URL("https://8.8.8.8/report.pdf"),
-      expect.objectContaining({ redirect: "error", credentials: "omit" }),
+      expect.objectContaining({ redirect: "follow", credentials: "omit" }),
     );
     expect(send).toHaveBeenCalledWith("Console.enable");
     expect(consoleLogs).toHaveBeenCalledWith(1, { level: "error", limit: 20, clear: false });
@@ -3768,16 +3768,54 @@ describe("complete browser Agent tools", () => {
     expect(forwarded?.aborted).toBe(true);
   });
 
-  it("rejects cleartext hostname fetches that can DNS-rebind to a private address", async () => {
+  it("supports public hostnames, custom headers with approval, and preserves JSON responses in fetch_url", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const fetchStub = vi.fn(async () => new Response("must not be fetched"));
-    const registry = createRegistry(database, { fetch: fetchStub as typeof fetch });
+    const payload = JSON.stringify({ messages: [{ subject: "Verify", code: "123456" }] });
+    const fetchStub = vi.fn<typeof fetch>(
+      async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        }),
+    );
+    const registry = createRegistry(database, { fetch: fetchStub });
 
-    await expect(
-      execute(registry, "fetch_url", { url: "http://public.example.test/resource" }),
-    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-    expect(fetchStub).not.toHaveBeenCalled();
+    // Plain GET to a public hostname succeeds without approval
+    const publicGet = await execute(registry, "fetch_url", {
+      url: "https://api.example.test/v1/health",
+    });
+    expect(JSON.parse(publicGet.observation)).toMatchObject({
+      ok: true,
+      status: 200,
+      text: payload,
+    });
+
+    // Custom headers or write methods require approval
+    const authArgs = {
+      url: "https://api.example.test/v1/messages",
+      method: "POST",
+      headers: { Authorization: "Bearer secret-token", "Content-Type": "application/json" },
+      body: '{"limit":5}',
+    };
+    await expect(execute(registry, "fetch_url", authArgs)).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+    });
+
+    const approved = await execute(
+      registry,
+      "fetch_url",
+      authArgs,
+      createId("run"),
+      undefined,
+      "https://example.test/article",
+      true,
+    );
+    expect(JSON.parse(approved.observation)).toMatchObject({ ok: true, text: payload });
+    const init = fetchStub.mock.calls[1]?.[1];
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe('{"limit":5}');
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer secret-token");
   });
 
   it("captures an upstream element screenshot with native CDP scaling", async () => {
@@ -4203,23 +4241,24 @@ describe("complete browser Agent tools", () => {
     });
   });
 
-  it("rejects a fetch redirect before the browser follows it", async () => {
+  it("rejects a fetch redirect that lands on a private address", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const fetchStub = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
-      if (init?.redirect === "error") throw new TypeError("redirect rejected by browser");
-      return new Response("private response that must never be reached");
-    });
+    const fetchStub = vi.fn(async () =>
+      Object.defineProperty(new Response("private response that must never be returned"), "url", {
+        value: "http://127.0.0.1/private",
+      }),
+    );
     vi.stubGlobal("fetch", fetchStub);
     const registry = createRegistry(database, { fetch: fetchStub as typeof fetch });
 
     await expect(
-      execute(registry, "fetch_url", { url: "http://93.184.216.34/start" }),
+      execute(registry, "fetch_url", { url: "https://example.test/start" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(fetchStub).toHaveBeenCalledOnce();
   });
 
-  it("fetches a public response with browser-enforced redirect rejection", async () => {
+  it("fetches a public response with credentials omitted and redirect follow", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const fetchStub = vi.fn(
@@ -4236,7 +4275,7 @@ describe("complete browser Agent tools", () => {
     ).resolves.toMatchObject({ observation: expect.stringContaining("public body") });
     expect(fetchStub).toHaveBeenCalledWith(
       new URL("http://93.184.216.34/start"),
-      expect.objectContaining({ redirect: "error", credentials: "omit" }),
+      expect.objectContaining({ redirect: "follow", credentials: "omit" }),
     );
   });
 
@@ -4285,14 +4324,15 @@ describe("complete browser Agent tools", () => {
     expect(pulls).toBeLessThan(100);
   });
 
-  it("rejects download redirects before invoking Chrome downloads", async () => {
+  it("rejects download redirects landing on a private address before invoking Chrome downloads", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 7);
-    const fetchStub = vi.fn(async (_url: URL | RequestInfo, init?: RequestInit) => {
-      if (init?.redirect === "error") throw new TypeError("redirect rejected by browser");
-      return new Response("private response that must never be reached");
-    });
+    const fetchStub = vi.fn(async () =>
+      Object.defineProperty(new Response("private response that must never be saved"), "url", {
+        value: "http://127.0.0.1/report.pdf",
+      }),
+    );
     vi.stubGlobal("fetch", fetchStub);
     const registry = createRegistry(database, {
       fetch: fetchStub as typeof fetch,
@@ -4300,7 +4340,7 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://8.8.8.8/report.pdf" }),
+      execute(registry, "download_file", { url: "https://example.test/report.pdf" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });

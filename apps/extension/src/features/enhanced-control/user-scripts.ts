@@ -4,6 +4,7 @@ import {
   type PermissionDomain,
   type RunId,
 } from "@duoflow/contracts";
+import { parse as parseScript } from "acorn";
 
 import {
   EnhancedControlPolicy,
@@ -36,6 +37,7 @@ export interface UserScriptRequest {
   messaging?: boolean;
   worldId?: string;
   rawOutput?: boolean;
+  captureRejection?: boolean;
 }
 
 export interface UserScriptObservation {
@@ -47,6 +49,7 @@ function runPrefix(runId: RunId): string {
 }
 
 const RUN_SCRIPT_PREFIX = "web-assist-run_";
+const SCRIPT_RESULT_SENTINEL = "__duoflowScriptResult__";
 const MAX_SCRIPT_RESULT_CHARS = 200_000;
 const MAX_SCRIPT_FILE_OUTPUT_CHARS = 8_000_000;
 const ABORT_CONFIRMATION_TIMEOUT_MS = 2_000;
@@ -54,6 +57,38 @@ const ABORT_CONFIRMATION_TIMEOUT_MS = 2_000;
 const EVAL_SEMANTICS_HINT =
   "（code 按浏览器 console 语义执行：不支持顶层 return/await，用最后一个表达式作为返回值，或用 IIFE 包装，如 (async()=>{...})()）";
 const EVAL_SEMANTICS_PATTERN = /illegal return statement|await is only valid/iu;
+
+function wrapFinalExpressionForRejectionCapture(code: string): string {
+  try {
+    const ast = parseScript(code, { ecmaVersion: "latest", sourceType: "script" });
+    const last = ast.body.at(-1);
+    if (!last || last.type !== "ExpressionStatement") return code;
+    const expr = last.expression;
+    return `${code.slice(0, expr.start)}Promise.resolve((${code.slice(expr.start, expr.end)})).then((__v)=>({${SCRIPT_RESULT_SENTINEL}:"ok",value:__v}),(__e)=>({${SCRIPT_RESULT_SENTINEL}:"error",error:__e instanceof Error?(__e.stack||__e.message||String(__e)):String(__e)}))${code.slice(expr.end)}`;
+  } catch {
+    return code;
+  }
+}
+
+function unwrapScriptResultEnvelope(
+  value: unknown,
+): { matched: true; ok: true; value: unknown } | { matched: true; ok: false; error: string } | { matched: false } {
+  if (typeof value !== "object" || value === null || !(SCRIPT_RESULT_SENTINEL in value)) {
+    return { matched: false };
+  }
+  const record = value as Record<string, unknown>;
+  if (record[SCRIPT_RESULT_SENTINEL] === "ok") {
+    return { matched: true, ok: true, value: record.value };
+  }
+  if (record[SCRIPT_RESULT_SENTINEL] === "error") {
+    return {
+      matched: true,
+      ok: false,
+      error: typeof record.error === "string" ? record.error : String(record.error),
+    };
+  }
+  return { matched: false };
+}
 
 function evalSemanticsHint(message: string): string {
   return EVAL_SEMANTICS_PATTERN.test(message) ? EVAL_SEMANTICS_HINT : "";
@@ -184,9 +219,13 @@ export class UserScriptExecutor {
         context.target.chromeDocumentId === undefined
           ? { tabId: context.target.tabId, frameIds: [context.target.frameId] }
           : { tabId: context.target.tabId, documentIds: [context.target.chromeDocumentId] };
+      const injectedCode =
+        request.captureRejection === true && brokerResult === undefined
+          ? wrapFinalExpressionForRejectionCapture(request.code)
+          : request.code;
       const execution = this.api.execute({
         injectImmediately: true,
-        js: [{ code: request.code }],
+        js: [{ code: injectedCode }],
         target,
         world: request.world,
         ...(request.worldId === undefined ? {} : { worldId: request.worldId }),
@@ -271,8 +310,25 @@ export class UserScriptExecutor {
         const result = await brokerResult;
         return { ...result, observation: assertBoundedResult(result.observation) };
       }
-      const value =
+      let value =
         results.length === 1 ? results[0]?.result : results.map((result) => result.result);
+      if (results.length === 1) {
+        const unwrapped = unwrapScriptResultEnvelope(value);
+        if (unwrapped.matched) {
+          if (!unwrapped.ok) {
+            throw domainError(
+              "INTERNAL",
+              `User script execution failed: ${unwrapped.error}`,
+              false,
+              {
+                error: unwrapped.error,
+                frameId: results[0]?.frameId,
+              },
+            );
+          }
+          value = unwrapped.value;
+        }
+      }
       return { observation: serializeResult(value, request.rawOutput === true) };
     } finally {
       if (request.messaging === true && worldId !== undefined) {

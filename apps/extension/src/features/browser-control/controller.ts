@@ -18,6 +18,7 @@ interface BrowserTabLike {
   discarded: boolean;
   groupId: number;
   url?: string;
+  pendingUrl?: string;
   title?: string;
   favIconUrl?: string;
 }
@@ -106,8 +107,9 @@ function publicFavicon(value: string | undefined): string | undefined {
   return publicUrl(value);
 }
 
-function normalizeTab(tab: BrowserTabLike): BrowserTabSummary {
+function normalizeTab(tab: BrowserTabLike, fallbackUrl?: string): BrowserTabSummary {
   if (tab.id === undefined) throw new Error("Chrome Tab has no identifier");
+  const effectiveUrl = tab.url || tab.pendingUrl || fallbackUrl;
   return BrowserTabSummarySchema.parse({
     id: tab.id,
     windowId: tab.windowId,
@@ -117,12 +119,12 @@ function normalizeTab(tab: BrowserTabLike): BrowserTabSummary {
     muted: tab.mutedInfo?.muted ?? false,
     discarded: tab.discarded,
     groupId: tab.groupId,
-    url: publicUrl(tab.url),
+    url: publicUrl(effectiveUrl),
     title: (tab.title ?? "").slice(0, 512),
     ...(publicFavicon(tab.favIconUrl) === undefined
       ? {}
       : { favIconUrl: publicFavicon(tab.favIconUrl) }),
-    targetClass: classifyChromeTarget(tab.url),
+    targetClass: classifyChromeTarget(effectiveUrl),
   });
 }
 
@@ -137,7 +139,7 @@ export class BrowserController {
     return (await this.api.query(query))
       .filter((tab): tab is BrowserTabLike & { id: number } => tab.id !== undefined)
       .filter((tab) => query.windowId === undefined || tab.windowId === query.windowId)
-      .map(normalizeTab);
+      .map((tab) => normalizeTab(tab));
   }
 
   async get(tabId: number): Promise<BrowserTabSummary> {
@@ -150,7 +152,7 @@ export class BrowserController {
     windowId?: number;
   }): Promise<BrowserTabSummary> {
     if (input.url !== undefined) assertOpenableUrl(input.url);
-    return normalizeTab(await this.api.create(input));
+    return normalizeTab(await this.api.create(input), input.url);
   }
 
   async activate(tabId: number): Promise<BrowserTabSummary> {
@@ -182,7 +184,7 @@ export class BrowserController {
     input: { windowId?: number; index: number },
   ): Promise<BrowserTabSummary[]> {
     const moved = await this.api.move(tabIds, input);
-    return (Array.isArray(moved) ? moved : [moved]).map(normalizeTab);
+    return (Array.isArray(moved) ? moved : [moved]).map((tab) => normalizeTab(tab));
   }
 
   async group(tabIds: number[], input: { title?: string; color?: string } = {}): Promise<number> {
