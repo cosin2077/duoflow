@@ -648,6 +648,10 @@ export const zhCN = {
   "chat.unnamedPage": "未命名页面",
   "chat.readingCurrentPage": "正在读取当前页面",
   "chat.taskPage": "任务页面",
+  "chat.switchToCurrentPage": "切到当前页",
+  "chat.boundTabClosed": "原页面已关闭",
+  "chat.boundTabClosedNotice":
+    "原绑定标签页已关闭。请点击「切到当前页」绑定新页面，或关闭「附带当前页」以纯对话继续。",
   "chat.returnToPage": "回到该页",
   "chat.liveBrowsedPage": "当前浏览页面",
   "chat.pureChatFallback": "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。",

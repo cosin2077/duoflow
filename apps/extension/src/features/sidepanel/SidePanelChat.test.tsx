@@ -671,19 +671,74 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     current = second;
     act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
-    // Browsing is not an instruction to replace an open conversation.
+    // Browsing is not an instruction to replace an open conversation or silently rebind its tab.
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     expect(screen.queryByText("另一段回复")).toBeNull();
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-      /当前页面：Tab 2/u,
+      /任务页面：Example 页面/u,
+    );
+    expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
+      "切到当前页 · Tab 2",
     );
     expect(agent.current).toHaveBeenCalledTimes(1);
-    // Returning to the first tab restores nothing new, and the notice goes away.
+    // Returning to the first tab hides the switch chip cleanly.
     act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /当前页面：Example 页面/u,
     );
+    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
     expect(screen.getByText("这是摘要")).toBeInTheDocument();
+  });
+
+  it("warns instead of silently hijacking the browsed tab when the original bound tab was closed", async () => {
+    const user = userEvent.setup();
+    const previous = snapshot(1, "completed", ["后台任务", "第一轮已完成"]);
+    const start = vi.fn<AgentSource["start"]>(async () =>
+      snapshot(2, "running", ["后台任务", "第一轮已完成", "继续执行"], previous.conversation.id),
+    );
+    const tabSource = tabs();
+    const tabsGet = vi.fn(async () => {
+      throw new Error("No tab with id: 1");
+    });
+    vi.stubGlobal("chrome", {
+      tabs: { get: tabsGet, onRemoved: { addListener: vi.fn(), removeListener: vi.fn() } },
+    });
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ current: async () => previous, start })}
+          tabSource={tabSource}
+        />,
+      );
+      expect(await screen.findByText("第一轮已完成")).toBeVisible();
+      act(() => tabSource.emit({ id: 2, title: "新浏览页", url: "https://second.test/" }));
+      await waitFor(() => expect(tabsGet).toHaveBeenCalledWith(1));
+
+      const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+      await user.type(input, "继续执行{Enter}");
+      expect(await screen.findByText(/原绑定标签页已关闭/u)).toBeVisible();
+      expect(start).not.toHaveBeenCalled();
+      expect(input).toHaveValue("继续执行");
+
+      // After explicitly clicking "切到当前页", sending rebinds to Tab 2 cleanly.
+      await user.click(await screen.findByTestId("switch-to-browsed-tab-chip"));
+      await user.click(input);
+      await user.keyboard("{Enter}");
+      await waitFor(() =>
+        expect(start).toHaveBeenCalledWith(
+          "继续执行",
+          previous.run.id,
+          [],
+          undefined,
+          previous.conversation.id,
+          { url: "https://second.test/", previousTabId: 1 },
+        ),
+      );
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("patches only the streaming run's history entry instead of re-listing the library", async () => {
@@ -828,8 +883,13 @@ describe("SidePanelChat", () => {
       expect(focusWindow).toHaveBeenCalledWith(7, { focused: true });
       act(() => update(completed.run));
       expect(await screen.findByText("已完成")).toBeVisible();
+      // Sticky tab binding keeps the conversation anchored to Tab 1 even after completion,
+      // while offering an explicit one-click button to switch to Tab 2.
       expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-        /当前页面：第二页/u,
+        /任务页面：原页面/u,
+      );
+      expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
+        "切到当前页 · 第二页",
       );
       expect(screen.queryByRole("heading", { name: "第二个任务" })).toBeNull();
     } finally {
@@ -873,11 +933,16 @@ describe("SidePanelChat", () => {
     ).toBeVisible();
   });
 
-  it("uses the page active at send and keeps the conversation and latest draft", async () => {
+  it("stays bound to the original tab by default when browsing away, and rebinds only after clicking switch", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["旧会话", "原有回复"]);
-    const start = vi.fn<AgentSource["start"]>(async () =>
-      snapshot(3, "running", ["旧会话", "原有回复", "最新草稿"], previous.conversation.id),
+    const start = vi.fn<AgentSource["start"]>(async (_text, _runId, _a, _e, convId, binding) =>
+      snapshot(
+        binding?.url === "https://third.test/" ? 3 : 1,
+        "running",
+        ["旧会话", "原有回复", "最新草稿"],
+        convId ?? previous.conversation.id,
+      ),
     );
     const tabSource = tabs();
     render(
@@ -894,6 +959,8 @@ describe("SidePanelChat", () => {
     expect(input).toHaveValue("最新草稿");
     expect(start).not.toHaveBeenCalled();
     act(() => tabSource.emit({ id: 3, title: "第三页", url: "https://third.test/" }));
+
+    // Sending directly while browsing Tab 3 keeps the original Tab 1 context!
     await user.click(input);
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -903,11 +970,14 @@ describe("SidePanelChat", () => {
         [],
         undefined,
         previous.conversation.id,
-        { url: "https://third.test/", previousTabId: 1 },
+        { url: "https://example.test/" },
       ),
     );
     expect(
-      await screen.findByRole("button", { name: "回到该页", description: /任务页面：第三页/u }),
+      await screen.findByRole("button", {
+        name: "回到该页",
+        description: /任务页面：Example 页面/u,
+      }),
     ).toBeVisible();
     expect(screen.getByText("原有回复")).toBeVisible();
   });
@@ -1049,7 +1119,7 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText(/页面连接已失效/u)).toBeVisible();
     expect(input).toHaveValue("保留草稿");
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-      /当前页面：百科/u,
+      /任务页面：Example 页面/u,
     );
     expect(screen.getByText("之前的回复")).toBeVisible();
   });
@@ -1083,7 +1153,7 @@ describe("SidePanelChat", () => {
     );
   });
 
-  it("sends an explicitly opened conversation from the currently browsed page", async () => {
+  it("rebinds an explicitly opened conversation to the currently browsed page only when user clicks switch", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["旧会话", "结果"]);
     const start = vi.fn(async () => snapshot(2, "running", ["新指令"], previous.conversation.id));
@@ -1103,6 +1173,8 @@ describe("SidePanelChat", () => {
       />,
     );
     expect(await screen.findByText("结果")).toBeVisible();
+    const switchBtn = await screen.findByTestId("switch-to-browsed-tab-chip");
+    await user.click(switchBtn);
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("region", { name: "任务上下文" })).toBeNull();
     await user.type(input, "继续之前的任务{Enter}");
@@ -2189,10 +2261,13 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull());
     const idleChip = await screen.findByRole("button", {
       name: "回到该页",
-      description: /当前页面：最新浏览页/u,
+      description: /任务页面：任务原页/u,
     });
     expect(idleChip).not.toHaveClass("is-task-pill");
     expect(idleChip.querySelector(".wa-target-run-indicator")).toBeNull();
+    expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
+      "切到当前页 · 最新浏览页",
+    );
   });
 
   it("appends compose_context reference chips without overwriting draft text, focuses input, and sends structured references", async () => {
