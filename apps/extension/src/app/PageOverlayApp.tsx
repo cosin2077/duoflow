@@ -403,7 +403,18 @@ export function PageOverlayApp({
 
   useEffect(() => {
     void loadSettings();
-    const onChanged = () => void loadSettings();
+    const onChanged = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail && typeof event.detail === "object") {
+        const detail = event.detail as { extensionEnabled?: unknown; fabEnabled?: unknown };
+        if (typeof detail.extensionEnabled === "boolean") {
+          setExtensionEnabled(detail.extensionEnabled);
+        }
+        if (typeof detail.fabEnabled === "boolean") {
+          setFabEnabled(detail.fabEnabled);
+        }
+      }
+      void loadSettings();
+    };
     window.addEventListener("duoflow:settings-changed", onChanged);
     return () => window.removeEventListener("duoflow:settings-changed", onChanged);
   }, [loadSettings]);

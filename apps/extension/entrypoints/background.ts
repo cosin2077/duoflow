@@ -1579,6 +1579,7 @@ export default defineBackground(() => {
         desktopNotifications: snapshot.agent.desktopNotifications,
         notificationSound: snapshot.agent.notificationSound,
         uiLocale: snapshot.agent.uiLocale,
+        extensionEnabled: snapshot.agent.extensionEnabled,
       };
     },
     playSound: async (kind) => {
@@ -3788,8 +3789,11 @@ export default defineBackground(() => {
       .catch(() => undefined);
     void settings
       .getSnapshot()
-      .then((snapshot) =>
-        chrome.tabs.query({}).then((tabs) =>
+      .then((snapshot) => {
+        void runNotifications
+          .setExtensionEnabled(snapshot.agent.extensionEnabled)
+          .catch(() => undefined);
+        return chrome.tabs.query({}).then((tabs) =>
           Promise.all(
             tabs.flatMap((tab) =>
               tab.id === undefined
@@ -3798,6 +3802,8 @@ export default defineBackground(() => {
                     chrome.tabs
                       .sendMessage(tab.id, {
                         type: "duoflow.settings.changed",
+                        extensionEnabled: snapshot.agent.extensionEnabled,
+                        fabEnabled: snapshot.agent.fabEnabled,
                         agentOperationPointerEnabled:
                           snapshot.capabilities.agentOperationPointerEnabled,
                         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
@@ -3806,8 +3812,8 @@ export default defineBackground(() => {
                   ],
             ),
           ),
-        ),
-      )
+        );
+      })
       .catch(() => undefined);
   });
   chrome.alarms.onAlarm.addListener((alarm) => {

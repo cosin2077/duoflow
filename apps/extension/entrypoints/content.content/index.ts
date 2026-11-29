@@ -86,7 +86,14 @@ export default defineContentScript({
         ) {
           installedExecutor.executor.setOperationPointerPace(message.agentOperationPointerPace);
         }
-        window.dispatchEvent(new Event("duoflow:settings-changed"));
+        const detail: { extensionEnabled?: boolean; fabEnabled?: boolean } = {};
+        if ("extensionEnabled" in message && typeof message.extensionEnabled === "boolean") {
+          detail.extensionEnabled = message.extensionEnabled;
+        }
+        if ("fabEnabled" in message && typeof message.fabEnabled === "boolean") {
+          detail.fabEnabled = message.fabEnabled;
+        }
+        window.dispatchEvent(new CustomEvent("duoflow:settings-changed", { detail }));
         return;
       }
       if (

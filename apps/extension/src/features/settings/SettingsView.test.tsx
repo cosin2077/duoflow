@@ -78,6 +78,9 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   );
   expect(await screen.findByText(`${PRODUCT_NAME} 已暂停`)).toBeVisible();
   expect(await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).not.toBeChecked();
+  const fabSwitch = screen.getByRole("switch", { name: "显示页内状态浮标" });
+  expect(fabSwitch).toBeDisabled();
+  expect(fabSwitch).not.toBeChecked();
 });
 
 it("places the global enable switch in general settings", async () => {

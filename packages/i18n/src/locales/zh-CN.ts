@@ -77,10 +77,11 @@ export const zhCN = {
   "settings.general.autoTabGroupDesc":
     "Agent 运行时将控制的标签页自动归入紫色 {product} 分组；单页任务结束后自动解散，多页任务保留分组便于统一清理",
   "settings.general.enableProduct": "启用 {product}",
-  "settings.general.enableProductOn": "关闭后不注入页面、不响应快捷键",
-  "settings.general.enableProductOff": "已暂停：不注入页面、不响应快捷键",
+  "settings.general.enableProductOn": "控制页内浮标、划词标注与快捷键，关闭后暂停注入",
+  "settings.general.enableProductOff": "已暂停：已隐藏浮标，不注入页面、不响应快捷键",
   "settings.general.fab": "显示页内状态浮标",
   "settings.general.fabDesc": "在网页右下角显示轻量状态徽标，点击一键打开侧栏",
+  "settings.general.fabDescPaused": "已随「启用 {product}」总开关暂停",
   "settings.general.attachPage": "默认附带当前页上下文",
   "settings.general.attachPageDesc": "侧栏发送消息时默认读取当前普通网页，也可随时在侧栏临时关闭",
   "settings.general.panelShortcut": "打开侧栏快捷键",

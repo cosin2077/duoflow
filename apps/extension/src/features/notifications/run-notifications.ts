@@ -36,6 +36,7 @@ interface RunNotificationSettings {
   desktopNotifications: boolean;
   notificationSound?: NotificationSoundMode;
   uiLocale?: UiLocalePreference;
+  extensionEnabled?: boolean;
 }
 
 export interface RunNotificationDependencies {
@@ -142,6 +143,7 @@ export class RunNotificationService {
   private readonly runs = new Map<RunId, AgentRun>();
   /** Per-run dedupe keys; pruned to the live run set so a long-lived worker cannot grow forever. */
   private readonly notified = new Map<RunId, Set<string>>();
+  private extensionEnabled = true;
 
   constructor(private readonly dependencies: RunNotificationDependencies) {}
 
@@ -160,6 +162,16 @@ export class RunNotificationService {
     for (const runId of this.notified.keys()) {
       if (!this.runs.has(runId)) this.notified.delete(runId);
     }
+    const settings = await this.dependencies.settings().catch(() => undefined);
+    if (typeof settings?.extensionEnabled === "boolean") {
+      this.extensionEnabled = settings.extensionEnabled;
+    }
+    await this.refreshBadge();
+  }
+
+  async setExtensionEnabled(enabled: boolean): Promise<void> {
+    if (this.extensionEnabled === enabled) return;
+    this.extensionEnabled = enabled;
     await this.refreshBadge();
   }
 
@@ -304,19 +316,26 @@ export class RunNotificationService {
           activePhasePriority.indexOf(left as (typeof activePhasePriority)[number]) -
           activePhasePriority.indexOf(right as (typeof activePhasePriority)[number]),
       )[0];
-    const text = needsAttention ? "!" : active > 0 ? String(Math.min(active, 99)) : "";
-    const title = uncertain
+    const paused = !this.extensionEnabled;
+    const text = needsAttention
+      ? "!"
+      : active > 0
+        ? String(Math.min(active, 99))
+        : paused
+          ? "OFF"
+          : "";
+    const color = needsAttention ? "#dc2626" : active > 0 ? "#5b4cf0" : paused ? "#64748b" : "#5b4cf0";
+    const baseTitle = uncertain
       ? `${PRODUCT_NAME}：有任务需要确认`
       : failed
         ? `${PRODUCT_NAME}：有任务失败`
         : active > 0
           ? `${PRODUCT_NAME}：${active} 个任务运行中 · ${conversationActivityLabels[activePhase ?? "idle"]}`
           : `${PRODUCT_NAME}`;
+    const title = paused ? `${baseTitle}（已暂停）` : baseTitle;
     await Promise.all([
       this.dependencies.action.setBadgeText({ text }),
-      this.dependencies.action.setBadgeBackgroundColor({
-        color: needsAttention ? "#dc2626" : "#5b4cf0",
-      }),
+      this.dependencies.action.setBadgeBackgroundColor({ color }),
       this.dependencies.action.setTitle({ title }),
     ]);
   }

@@ -1047,9 +1047,13 @@ export function SettingsView({
       />
       <SettingsSwitchRow
         label={t("settings.general.fab")}
-        description={t("settings.general.fabDesc")}
-        checked={settings.agent.fabEnabled}
-        disabled={!settingsLoaded}
+        description={
+          settings.agent.extensionEnabled
+            ? t("settings.general.fabDesc")
+            : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
+        }
+        checked={settings.agent.extensionEnabled && settings.agent.fabEnabled}
+        disabled={!settingsLoaded || !settings.agent.extensionEnabled}
         onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
       />
     </>
@@ -1442,9 +1446,13 @@ export function SettingsView({
             />
             <SettingsSwitchRow
               label={t("settings.general.fab")}
-              description={t("settings.general.fabDesc")}
-              checked={settings.agent.fabEnabled}
-              disabled={!settingsLoaded}
+              description={
+                settings.agent.extensionEnabled
+                  ? t("settings.general.fabDesc")
+                  : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
+              }
+              checked={settings.agent.extensionEnabled && settings.agent.fabEnabled}
+              disabled={!settingsLoaded || !settings.agent.extensionEnabled}
               onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
             />
             <SettingsSwitchRow
