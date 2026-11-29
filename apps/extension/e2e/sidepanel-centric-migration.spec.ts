@@ -31,7 +31,7 @@ test.describe("Side Panel-centric architecture migration", () => {
 
     // Verify new settings toggles replace legacy Mini HUD switch.
     await options.getByRole("button", { name: "通用与数据管理" }).click();
-    await expect(options.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
+    await expect(options.getByRole("switch", { name: "启用 DuoFlow" })).toBeVisible();
     await expect(options.getByRole("switch", { name: "使用 Mini HUD" })).toHaveCount(0);
 
     // Open Side Panel while an extension page is active to enter unbound pure-chat mode.

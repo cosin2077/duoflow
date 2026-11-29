@@ -18,7 +18,22 @@ interface ActionApi {
   setBadgeText(details: { text: string }): Promise<void>;
   setBadgeBackgroundColor(details: { color: string }): Promise<void>;
   setTitle(details: { title: string }): Promise<void>;
+  setIcon?(details: { path: Record<number, string> }): Promise<void>;
 }
+
+const ACTIVE_ACTION_ICON_PATH: Record<number, string> = {
+  16: "icons/icon-16.png",
+  32: "icons/icon-32.png",
+  48: "icons/icon-48.png",
+  128: "icons/icon-128.png",
+};
+
+const PAUSED_ACTION_ICON_PATH: Record<number, string> = {
+  16: "icons/icon-16-off.png",
+  32: "icons/icon-32-off.png",
+  48: "icons/icon-48-off.png",
+  128: "icons/icon-128-off.png",
+};
 
 interface NotificationOptions {
   type: "basic";
@@ -170,7 +185,6 @@ export class RunNotificationService {
   }
 
   async setExtensionEnabled(enabled: boolean): Promise<void> {
-    if (this.extensionEnabled === enabled) return;
     this.extensionEnabled = enabled;
     await this.refreshBadge();
   }
@@ -317,14 +331,20 @@ export class RunNotificationService {
           activePhasePriority.indexOf(right as (typeof activePhasePriority)[number]),
       )[0];
     const paused = !this.extensionEnabled;
-    const text = needsAttention
-      ? "!"
-      : active > 0
-        ? String(Math.min(active, 99))
-        : paused
-          ? "OFF"
-          : "";
-    const color = needsAttention ? "#dc2626" : active > 0 ? "#5b4cf0" : paused ? "#64748b" : "#5b4cf0";
+    const text =
+      paused && active === 0
+        ? "OFF"
+        : needsAttention
+          ? "!"
+          : active > 0
+            ? String(Math.min(active, 99))
+            : "";
+    const color =
+      paused && active === 0
+        ? "#64748b"
+        : needsAttention
+          ? "#dc2626"
+          : "#5b4cf0";
     const baseTitle = uncertain
       ? `${PRODUCT_NAME}：有任务需要确认`
       : failed
@@ -332,8 +352,11 @@ export class RunNotificationService {
         : active > 0
           ? `${PRODUCT_NAME}：${active} 个任务运行中 · ${conversationActivityLabels[activePhase ?? "idle"]}`
           : `${PRODUCT_NAME}`;
-    const title = paused ? `${baseTitle}（已暂停）` : baseTitle;
+    const title = paused ? `${PRODUCT_NAME}（已暂停）` : baseTitle;
     await Promise.all([
+      this.dependencies.action.setIcon?.({
+        path: paused ? PAUSED_ACTION_ICON_PATH : ACTIVE_ACTION_ICON_PATH,
+      }),
       this.dependencies.action.setBadgeText({ text }),
       this.dependencies.action.setBadgeBackgroundColor({ color }),
       this.dependencies.action.setTitle({ title }),

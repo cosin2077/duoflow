@@ -274,7 +274,6 @@ export function PageOverlayApp({
   const rootRef = useRef<HTMLDivElement>(null);
   const pageUiState = useMemo(() => pageUiStateFor(document), []);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
-  const [fabEnabled, setFabEnabled] = useState(true);
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(DEFAULT_SHORTCUTS);
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
@@ -385,7 +384,6 @@ export function PageOverlayApp({
     try {
       const loaded = await settings.load();
       setExtensionEnabled(loaded.agent.extensionEnabled);
-      setFabEnabled(loaded.agent.fabEnabled);
       setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
       if (loaded.pageLayout.launcher) {
         setLauncher(clampLauncher(loaded.pageLayout.launcher, viewport()));
@@ -405,12 +403,9 @@ export function PageOverlayApp({
     void loadSettings();
     const onChanged = (event: Event) => {
       if (event instanceof CustomEvent && event.detail && typeof event.detail === "object") {
-        const detail = event.detail as { extensionEnabled?: unknown; fabEnabled?: unknown };
+        const detail = event.detail as { extensionEnabled?: unknown };
         if (typeof detail.extensionEnabled === "boolean") {
           setExtensionEnabled(detail.extensionEnabled);
-        }
-        if (typeof detail.fabEnabled === "boolean") {
-          setFabEnabled(detail.fabEnabled);
         }
       }
       void loadSettings();
@@ -1725,25 +1720,23 @@ export function PageOverlayApp({
         onClear={() => setToasts([])}
       />
 
-      {fabEnabled ? (
-        <PageAgentFab
-          position={launcher}
-          status={launcherStatus}
-          expanded={false}
-          hiddenTab={false}
-          holdReady={holdArmed}
-          onToggle={() => {
-            const intent: SidePanelIntent | undefined = statusSummary?.attentionRunId
-              ? { view: "chat", action: "focus_run", runId: statusSummary.attentionRunId }
-              : undefined;
-            void triggerOpenSidePanel(intent);
-          }}
-          onTools={() => {
-            void extSource?.openSettings({ focus: "custom-tools" }).catch(() => undefined);
-          }}
-          onPositionChange={saveLauncherPosition}
-        />
-      ) : null}
+      <PageAgentFab
+        position={launcher}
+        status={launcherStatus}
+        expanded={false}
+        hiddenTab={false}
+        holdReady={holdArmed}
+        onToggle={() => {
+          const intent: SidePanelIntent | undefined = statusSummary?.attentionRunId
+            ? { view: "chat", action: "focus_run", runId: statusSummary.attentionRunId }
+            : undefined;
+          void triggerOpenSidePanel(intent);
+        }}
+        onTools={() => {
+          void extSource?.openSettings({ focus: "custom-tools" }).catch(() => undefined);
+        }}
+        onPositionChange={saveLauncherPosition}
+      />
     </div>
   );
 }

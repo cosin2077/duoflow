@@ -1699,6 +1699,10 @@ export default defineBackground(() => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     void agentTabGroups.handleTabRemoved(tabId).catch(() => undefined);
   });
+  void settings
+    .getSnapshot()
+    .then((snapshot) => runNotifications.setExtensionEnabled(snapshot.agent.extensionEnabled))
+    .catch(() => undefined);
   void supervisor
     .then(async (ready) => {
       await connectRunNotifications(runNotifications, {
