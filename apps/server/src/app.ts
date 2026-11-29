@@ -10,6 +10,7 @@ import { FileWorkspace } from "./files/file-workspace.js";
 import { registerOpenApiGenerator, registerOpenApiRoutes } from "./http/openapi.js";
 import type { RouteContext, TenantModules } from "./http/route-context.js";
 import { registerArchiveRoutes } from "./http/routes/archive-routes.js";
+import { registerConfigSyncRoutes } from "./http/routes/config-sync-routes.js";
 import { registerDriveAuthRoutes } from "./http/routes/drive-auth-routes.js";
 import { registerFetchFileRoutes } from "./http/routes/fetch-file-routes.js";
 import { registerHealthRoutes } from "./http/routes/health-routes.js";
@@ -442,6 +443,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerRemoteControlRoutes(app, routeContext);
   await registerFetchFileRoutes(app, routeContext);
   await registerArchiveRoutes(app, routeContext);
+  await registerConfigSyncRoutes(app, routeContext);
   if (driveAuthBroker) await registerDriveAuthRoutes(app, routeContext);
   await registerTtsRoutes(app, routeContext);
   await registerVpsRoutes(app, routeContext);
