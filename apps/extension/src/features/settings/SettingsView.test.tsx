@@ -53,11 +53,12 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   );
 }, 15_000);
 
-it("removes the retired panel opacity and mode controls from the full settings page", async () => {
+it("removes the retired panel opacity, mode, and separate FAB controls from the full settings page", async () => {
   const initial = snapshot();
   const source = sourceFor(initial);
   render(<SettingsView settingsSource={source} />);
-  await screen.findByRole("switch", { name: "显示页内状态浮标" });
+  await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` });
+  expect(screen.queryByRole("switch", { name: "显示页内状态浮标" })).toBeNull();
   expect(screen.queryByRole("radio", { name: "完整面板" })).toBeNull();
   expect(screen.queryByRole("slider", { name: "面板不透明度" })).toBeNull();
   expect(source.saveAgent).not.toHaveBeenCalled();
@@ -78,9 +79,6 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   );
   expect(await screen.findByText(`${PRODUCT_NAME} 已暂停`)).toBeVisible();
   expect(await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` })).not.toBeChecked();
-  const fabSwitch = screen.getByRole("switch", { name: "显示页内状态浮标" });
-  expect(fabSwitch).toBeDisabled();
-  expect(fabSwitch).not.toBeChecked();
 });
 
 it("places the global enable switch in general settings", async () => {
@@ -333,7 +331,7 @@ describe("SettingsView", () => {
     expect(status.querySelector(".wa-save-copy-full")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    await user.click(await screen.findByRole("switch", { name: "显示页内状态浮标" }));
+    await user.click(await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` }));
     await waitFor(() => expect(status).toHaveTextContent(/^正在保存$/u));
     await act(async () =>
       pending.reject(
@@ -382,7 +380,7 @@ describe("SettingsView", () => {
     render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
 
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    await user.click(await screen.findByRole("switch", { name: "显示页内状态浮标" }));
+    await user.click(await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` }));
     await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "返回工作台" }));
     expect(onClose).not.toHaveBeenCalled();
@@ -766,20 +764,20 @@ describe("SettingsView", () => {
     const { container } = render(<SettingsView settingsSource={source} surface="sidepanel" />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "自动化通用" }));
-    const fabToggle = await screen.findByRole("switch", { name: "显示页内状态浮标" });
+    const enableToggle = await screen.findByRole("switch", { name: `启用 ${PRODUCT_NAME}` });
     const status = container.querySelector<HTMLElement>(".wa-set-heading-actions .wa-save-footer");
     if (!status) throw new Error("Sidepanel save status is missing");
     expect(status).not.toHaveAttribute("hidden");
-    expect(fabToggle).toBeChecked();
-    await user.click(fabToggle);
+    expect(enableToggle).toBeChecked();
+    await user.click(enableToggle);
     expect(status).toHaveTextContent("正在保存");
     await act(async () => pending.reject(new Error("storage unavailable")));
     await waitFor(() => expect(status).toHaveTextContent("保存失败"));
-    expect(fabToggle).toBeChecked();
+    expect(enableToggle).toBeChecked();
     expect(screen.getByText("storage unavailable")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(status).toHaveTextContent(/^已保存$/u));
-    expect(fabToggle).not.toBeChecked();
+    expect(enableToggle).not.toBeChecked();
     expect(source.saveAgent).toHaveBeenCalledTimes(2);
   });
 

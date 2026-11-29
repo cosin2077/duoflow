@@ -55,7 +55,7 @@ test("keeps narrow header actions and shortcut controls reachable", async ({ ext
   }
   await page.setViewportSize({ width: 320, height: 650 });
   await general(page).click();
-  await expect(page.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "启用 DuoFlow" })).toBeVisible();
   await expect(page.getByRole("switch", { name: "默认附带当前页上下文" })).toBeEnabled();
   await page.getByText("编辑快捷键与标注", { exact: true }).click();
   const shortcuts = page.locator('[data-settings-section="shortcuts"] .wa-shortcut-main input');

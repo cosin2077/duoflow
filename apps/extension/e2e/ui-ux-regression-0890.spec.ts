@@ -170,7 +170,7 @@ test.describe("Side Panel and webpage overlay UI/UX regression", () => {
     await side.getByRole("button", { name: "更多对话操作" }).click();
     await side.getByRole("menuitem", { name: "设置" }).click();
     await side.getByRole("button", { name: "自动化通用" }).click();
-    await expect(side.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
+    await expect(side.getByRole("switch", { name: "启用 DuoFlow" })).toBeVisible();
     await expect(side.getByRole("switch", { name: "默认附带当前页上下文" })).toBeVisible();
     await shot(side, testInfo, "11-sidepanel-settings-320-dark");
 
@@ -194,7 +194,7 @@ test.describe("Side Panel and webpage overlay UI/UX regression", () => {
     await options.setViewportSize({ width: 1280, height: 800 });
     await expect(options.getByText(`Options v${DUOFLOW_VERSION}`, { exact: true })).toBeVisible();
     await options.getByRole("button", { name: "通用与数据管理" }).click();
-    await expect(options.getByRole("switch", { name: "显示页内状态浮标" })).toBeVisible();
+    await expect(options.getByRole("switch", { name: "启用 DuoFlow" })).toBeVisible();
     await expect(options.getByRole("switch", { name: "默认附带当前页上下文" })).toBeVisible();
     await shot(options, testInfo, "14-options-general-1280-light");
     await options.emulateMedia({ colorScheme: "dark" });

@@ -162,12 +162,12 @@ describe("PageOverlayApp", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides the minimal status FAB when fabEnabled is false", async () => {
+  it("hides the minimal status FAB when extensionEnabled is false", async () => {
     render(
       <PageOverlayApp
         agentSource={createAgentSource()}
         researchSource={createResearchSource()}
-        publicSettingsSource={createPublicSettingsSource({ fabEnabled: false })}
+        publicSettingsSource={createPublicSettingsSource({ extensionEnabled: false })}
         openSidePanel={vi.fn(async () => ({ ok: true }))}
       />,
     );
@@ -179,8 +179,8 @@ describe("PageOverlayApp", () => {
     );
   });
 
-  it("immediately toggles FAB visibility from duoflow:settings-changed detail even if RPC reload fails", async () => {
-    const publicSettings = createPublicSettingsSource({ extensionEnabled: true, fabEnabled: true });
+  it("immediately toggles FAB visibility from duoflow:settings-changed extensionEnabled detail even if RPC reload fails", async () => {
+    const publicSettings = createPublicSettingsSource({ extensionEnabled: true });
     render(
       <PageOverlayApp
         agentSource={createAgentSource()}
@@ -200,7 +200,7 @@ describe("PageOverlayApp", () => {
     });
 
     window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: false } }),
+      new CustomEvent("duoflow:settings-changed", { detail: { extensionEnabled: false } }),
     );
     await waitFor(() =>
       expect(
@@ -209,23 +209,11 @@ describe("PageOverlayApp", () => {
     );
 
     window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: true } }),
+      new CustomEvent("duoflow:settings-changed", { detail: { extensionEnabled: true } }),
     );
     expect(
       await screen.findByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
     ).toBeInTheDocument();
-
-    // Disabling the master switch also hides the FAB immediately.
-    window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", {
-        detail: { extensionEnabled: false, fabEnabled: true },
-      }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
-      ).not.toBeInTheDocument(),
-    );
   });
 
   it("sends selected text to Side Panel draft when clicking Ask Agent on SelectionToolbar", async () => {

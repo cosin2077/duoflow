@@ -49,7 +49,7 @@ test("return to the workbench waits for storage and requires explicit confirmati
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await settingsPanel(extension);
-  await panel.getByRole("switch", { name: "显示页内状态浮标" }).click();
+  await panel.getByRole("switch", { name: "启用 DuoFlow" }).click();
   await expect(panel.getByRole("status")).toHaveText("正在保存");
   await panel.getByRole("button", { name: "返回工作台" }).click();
   const dialog = panel.getByRole("alertdialog", { name: "确认关闭设置" });
@@ -63,9 +63,10 @@ test("return to the workbench waits for storage and requires explicit confirmati
   await confirm.click();
   await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeHidden();
   await openSettings(panel);
-  await expect(panel.getByRole("switch", { name: "显示页内状态浮标" })).not.toBeChecked();
+  await expect(panel.getByRole("switch", { name: "启用 DuoFlow" })).not.toBeChecked();
   expect(
-    (await extension.rpc<{ agent: { fabEnabled: boolean } }>("settings.get", {})).agent.fabEnabled,
+    (await extension.rpc<{ agent: { extensionEnabled: boolean } }>("settings.get", {})).agent
+      .extensionEnabled,
   ).toBe(false);
 });
 
@@ -76,9 +77,9 @@ test("a failed save cannot enable the return confirmation while another save is 
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await settingsPanel(extension);
   await panel.emulateMedia({ colorScheme: "dark" });
-  const fabToggle = panel.getByRole("switch", { name: "显示页内状态浮标" });
-  await fabToggle.click();
-  await fabToggle.click();
+  const enableToggle = panel.getByRole("switch", { name: "启用 DuoFlow" });
+  await enableToggle.click();
+  await enableToggle.click();
   await panel.getByRole("button", { name: "返回工作台" }).click();
   const dialog = panel.getByRole("alertdialog", { name: "确认关闭设置" });
   const confirm = dialog.getByRole("button", { name: "确认关闭", exact: true });

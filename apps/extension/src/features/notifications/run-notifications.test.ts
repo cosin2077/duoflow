@@ -48,9 +48,10 @@ function harness(
   const setBadgeText = vi.fn(async (_details: { text: string }) => undefined);
   const setBadgeBackgroundColor = vi.fn(async (_details: { color: string }) => undefined);
   const setTitle = vi.fn(async (_details: { title: string }) => undefined);
+  const setIcon = vi.fn(async (_details: { path: Record<number, string> }) => undefined);
   const create = vi.fn(async (_notificationId: string, _options: unknown) => "created");
   const service = new RunNotificationService({
-    action: { setBadgeText, setBadgeBackgroundColor, setTitle },
+    action: { setBadgeText, setBadgeBackgroundColor, setTitle, setIcon },
     notifications: { create },
     runtime: { getURL: (path) => `chrome-extension://test/${path}` },
     ...(input.storedTitle ? {} : { conversationTitle: async () => input.title ?? "资料整理" }),
@@ -58,7 +59,7 @@ function harness(
     isTargetConversationVisible: async (run) =>
       input.viewedConversations?.includes(run.conversationId) ?? false,
   });
-  return { service, setBadgeText, setBadgeBackgroundColor, setTitle, create };
+  return { service, setBadgeText, setBadgeBackgroundColor, setTitle, setIcon, create };
 }
 
 describe("RunNotificationService", () => {
@@ -519,17 +520,24 @@ describe("RunNotificationService", () => {
     expect(offAway.playSound).not.toHaveBeenCalled();
   });
 
-  it("shows an OFF badge and paused title on the Chrome action icon when DuoFlow is disabled", async () => {
-    const { service, setBadgeText, setBadgeBackgroundColor, setTitle } = harness();
-    await service.hydrate([]);
+  it("switches to grayscale icon, OFF badge, and paused title when DuoFlow is disabled even with historical failed runs", async () => {
+    const { service, setBadgeText, setBadgeBackgroundColor, setTitle, setIcon } = harness();
+    await service.hydrate([run("failed", { revision: 2 })]);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
 
     await service.setExtensionEnabled(false);
+    expect(setIcon).toHaveBeenLastCalledWith({
+      path: expect.objectContaining({ 16: "icons/icon-16-off.png", 128: "icons/icon-128-off.png" }),
+    });
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "OFF" });
     expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#64748b" });
     expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}（已暂停）` });
 
     await service.setExtensionEnabled(true);
-    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}` });
+    expect(setIcon).toHaveBeenLastCalledWith({
+      path: expect.objectContaining({ 16: "icons/icon-16.png", 128: "icons/icon-128.png" }),
+    });
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务失败` });
   });
 });
