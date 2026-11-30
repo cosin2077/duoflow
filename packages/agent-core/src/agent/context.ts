@@ -281,7 +281,7 @@ export function projectModelContext(
   } else if (summaryHasBoundary && summaryBoundaryIndex < 0) {
     selectedMessages = [...conversation];
   } else if (summaryBoundaryIndex >= 0) {
-    const stableBudget = Math.min(budget, Math.max(requiredTokens, prefixBudget));
+    const stableBudget = Math.min(budget, requiredTokens + prefixBudget);
     const stablePrefix = selectHistoryGroups(
       conversation.slice(0, summaryBoundaryIndex + 1),
       requiredTokens,

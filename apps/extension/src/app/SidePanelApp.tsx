@@ -15,6 +15,7 @@ import { useConversationApprovalView } from "../features/chat/use-conversation-a
 import {
   dismissToast,
   SidePanelToastContext,
+  SidePanelToastDismissContext,
   type Toast,
   ToastViewport,
   upsertToast,
@@ -976,98 +977,102 @@ function SidePanelAppInner({
   return (
     <ChromeI18nProvider syncDocumentLang>
       <SidePanelToastContext.Provider value={pushToast}>
-        <ExtensionShell
-          defaultView="chat"
-          notificationSlot={
-            <ToastViewport
-              toasts={toasts}
-              onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
-              onClear={() => setToasts([])}
-              placement="sidepanel"
-            />
-          }
-          {...((requestedView ?? intent?.view) === undefined
-            ? {}
-            : { requestedView: (requestedView ?? intent?.view) as ExtensionView })}
-          onViewChange={(view) => {
-            setRequestedView(undefined);
-            if (view === "chat") setReadinessRevision((current) => current + 1);
-          }}
-          extensionPaused={!extensionEnabled}
-          onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
-          renderSettings={(close) => (
-            <OptionsApp surface="sidepanel" settingsSource={settingsSource} onClose={close} />
-          )}
-          chat={
-            typeof chrome === "undefined" && !chatProps ? undefined : (
-              <div className="wa-sidepanel-chat-container">
-                <SidePanelChat
-                  {...chatProps}
-                  {...(chatRequest ? { request: chatRequest } : {})}
-                  readinessRevision={readinessRevision}
-                  onActivateChat={() => setRequestedView("chat")}
-                  onOpenSettings={() => setRequestedView("settings")}
-                  onOpenTasks={() => setRequestedView("runs")}
-                  onOpenClips={() => setRequestedView("clips")}
-                  onOpenPageSource={() => setRequestedView("source")}
-                  extensionPaused={!extensionEnabled}
-                  onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
-                />
-              </div>
-            )
-          }
-          runs={
-            <RunsView
-              {...(intent && intent.view !== "chat" && intent.runId !== undefined
-                ? { requestedRunId: intent.runId }
-                : {})}
-              onNewTask={() => {
-                setChatRequest({ kind: "new", requestId: ++nextChatRequest.current });
-                setRequestedView("chat");
-              }}
-              onOpenConversation={(run) => {
-                setChatRequest({ kind: "open", requestId: ++nextChatRequest.current, run });
-                setRequestedView("chat");
-              }}
-              onFocusTarget={(run) => browserActions.focusRunTarget(run)}
-              onStop={(run) => createChromeAgentSource().stop(run.id)}
-            />
-          }
-          clips={
-            <SidePanelClipsView
-              tabSource={chatProps?.tabSource}
-              onAskInChat={(entry) => {
-                setChatRequest({
-                  kind: "compose_context",
-                  requestId: ++nextChatRequest.current,
-                  intent: {
-                    view: "chat",
-                    action: "compose_context",
-                    intentId: `clip-${entry.id}-${Date.now()}`,
-                    createdAt: Date.now(),
-                    sourceUrl: entry.pageKey,
-                    context: { kind: "selection", text: entry.text },
-                  },
-                });
-                setRequestedView("chat");
-              }}
-            />
-          }
-          source={
-            <PageSourceView
-              onOpenSettings={() => {
-                const operation = extensionSource?.openSettings({
-                  focus: "page-source",
-                  siteScope: true,
-                });
-                const reportError = () =>
-                  pushToast({ kind: "error", title: "无法打开页面源码设置，请重试" });
-                if (operation) void operation.catch(reportError);
-                else reportError();
-              }}
-            />
-          }
-        />
+        <SidePanelToastDismissContext.Provider
+          value={(idOrKey) => setToasts((current) => dismissToast(current, idOrKey))}
+        >
+          <ExtensionShell
+            defaultView="chat"
+            notificationSlot={
+              <ToastViewport
+                toasts={toasts}
+                onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
+                onClear={() => setToasts([])}
+                placement="sidepanel"
+              />
+            }
+            {...((requestedView ?? intent?.view) === undefined
+              ? {}
+              : { requestedView: (requestedView ?? intent?.view) as ExtensionView })}
+            onViewChange={(view) => {
+              setRequestedView(undefined);
+              if (view === "chat") setReadinessRevision((current) => current + 1);
+            }}
+            extensionPaused={!extensionEnabled}
+            onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
+            renderSettings={(close) => (
+              <OptionsApp surface="sidepanel" settingsSource={settingsSource} onClose={close} />
+            )}
+            chat={
+              typeof chrome === "undefined" && !chatProps ? undefined : (
+                <div className="wa-sidepanel-chat-container">
+                  <SidePanelChat
+                    {...chatProps}
+                    {...(chatRequest ? { request: chatRequest } : {})}
+                    readinessRevision={readinessRevision}
+                    onActivateChat={() => setRequestedView("chat")}
+                    onOpenSettings={() => setRequestedView("settings")}
+                    onOpenTasks={() => setRequestedView("runs")}
+                    onOpenClips={() => setRequestedView("clips")}
+                    onOpenPageSource={() => setRequestedView("source")}
+                    extensionPaused={!extensionEnabled}
+                    onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
+                  />
+                </div>
+              )
+            }
+            runs={
+              <RunsView
+                {...(intent && intent.view !== "chat" && intent.runId !== undefined
+                  ? { requestedRunId: intent.runId }
+                  : {})}
+                onNewTask={() => {
+                  setChatRequest({ kind: "new", requestId: ++nextChatRequest.current });
+                  setRequestedView("chat");
+                }}
+                onOpenConversation={(run) => {
+                  setChatRequest({ kind: "open", requestId: ++nextChatRequest.current, run });
+                  setRequestedView("chat");
+                }}
+                onFocusTarget={(run) => browserActions.focusRunTarget(run)}
+                onStop={(run) => createChromeAgentSource().stop(run.id)}
+              />
+            }
+            clips={
+              <SidePanelClipsView
+                tabSource={chatProps?.tabSource}
+                onAskInChat={(entry) => {
+                  setChatRequest({
+                    kind: "compose_context",
+                    requestId: ++nextChatRequest.current,
+                    intent: {
+                      view: "chat",
+                      action: "compose_context",
+                      intentId: `clip-${entry.id}-${Date.now()}`,
+                      createdAt: Date.now(),
+                      sourceUrl: entry.pageKey,
+                      context: { kind: "selection", text: entry.text },
+                    },
+                  });
+                  setRequestedView("chat");
+                }}
+              />
+            }
+            source={
+              <PageSourceView
+                onOpenSettings={() => {
+                  const operation = extensionSource?.openSettings({
+                    focus: "page-source",
+                    siteScope: true,
+                  });
+                  const reportError = () =>
+                    pushToast({ kind: "error", title: "无法打开页面源码设置，请重试" });
+                  if (operation) void operation.catch(reportError);
+                  else reportError();
+                }}
+              />
+            }
+          />
+        </SidePanelToastDismissContext.Provider>
       </SidePanelToastContext.Provider>
     </ChromeI18nProvider>
   );

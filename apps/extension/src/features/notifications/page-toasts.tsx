@@ -33,6 +33,9 @@ export type Toast = PageToast;
 export const SidePanelToastContext = createContext<
   ((toast: Omit<Toast, "id">) => void) | undefined
 >(undefined);
+export const SidePanelToastDismissContext = createContext<((idOrKey: string) => void) | undefined>(
+  undefined,
+);
 export type ToastInput = Omit<PageToast, "id"> & { id?: string };
 export type ToastPlacement =
   | "sidepanel"

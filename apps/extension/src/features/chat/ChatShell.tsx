@@ -44,6 +44,7 @@ import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import {
   dismissToast,
   SidePanelToastContext,
+  SidePanelToastDismissContext,
   type Toast,
   ToastViewport,
   upsertToast,
@@ -623,6 +624,7 @@ export function ChatShell({
   const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
   const sidePanelToast = useContext(SidePanelToastContext);
+  const sidePanelDismissToast = useContext(SidePanelToastDismissContext);
   const pushChatToast = useCallback(
     (toast: Omit<Toast, "id">) => {
       const push = onNotification ?? sidePanelToast;
@@ -631,9 +633,13 @@ export function ChatShell({
     },
     [onNotification, sidePanelToast],
   );
-  const dismissChatToast = useCallback((key: string) => {
-    setChatToasts((current) => dismissToast(current, key));
-  }, []);
+  const dismissChatToast = useCallback(
+    (key: string) => {
+      sidePanelDismissToast?.(key);
+      setChatToasts((current) => dismissToast(current, key));
+    },
+    [sidePanelDismissToast],
+  );
   const exportConversationPayload = async () => {
     if (!activeRunId || !onExportLatestRequest) {
       pushChatToast({ kind: "error", title: t("chat.exportNoRequest") });

@@ -37,12 +37,14 @@ export function useCompactionFeedback({
   onCompact,
   onToast,
   onDismissToast,
+  timeoutMs = 300_000,
 }: {
   conversationId: string;
   count: number;
   onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onToast(toast: Omit<Toast, "id">): void;
   onDismissToast?(key: string): void;
+  timeoutMs?: number;
 }) {
   const { t } = useI18n();
   const [feedback, setFeedback] = useState<CompactionFeedbackState & { conversationId: string }>();
@@ -83,10 +85,11 @@ export function useCompactionFeedback({
         await Promise.race([
           Promise.resolve().then(() => onCompact(mode)),
           new Promise<never>((_, reject) => {
-            timeout = setTimeout(() => reject(new Error(t("compaction.timeout"))), 300_000);
+            timeout = setTimeout(() => reject(new Error(t("compaction.timeout"))), timeoutMs);
           }),
         ]);
         if (relevant()) {
+          onDismissToast?.("compaction");
           setFeedback(undefined);
         }
       } catch (cause) {
@@ -104,7 +107,7 @@ export function useCompactionFeedback({
         pending.current = false;
       }
     },
-    [conversationId, count, onCompact, onToast, onDismissToast, t],
+    [conversationId, count, onCompact, onToast, onDismissToast, t, timeoutMs],
   );
   return { feedback: feedback?.conversationId === conversationId ? feedback : undefined, compact };
 }

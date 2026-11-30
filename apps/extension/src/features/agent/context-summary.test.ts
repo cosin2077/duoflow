@@ -193,4 +193,22 @@ describe("context summary protocol", () => {
     expect(composed).toBeDefined();
     expect(composed).toContain("第 40 轮");
   });
+
+  it("recognizes section 6 heading '用户要求的演变与关键纠正' without duplicating section 6", () => {
+    const promptAligned = summary.replace(
+      "6. 所有用户消息：用户要求完成该功能。",
+      "6. 用户要求的演变与关键纠正：用户最初要求橙色，后改为青色并确定编号 K-204。",
+    );
+    const validation = validateContextSummary(promptAligned);
+    expect(validation.ok).toBe(true);
+    expect(validation.missing).toEqual([]);
+    const history = prepareContextSummaryUserHistory(
+      [{ id: "u1", text: "请把配色改为青色，编号 K-204。" }],
+      (value) => value.length,
+    );
+    const composed = composeContextSummary(promptAligned, history, (value) => value.length);
+    expect(composed).toBeDefined();
+    expect(composed?.match(/^6\.\s/gm)).toHaveLength(1);
+    expect(composed).toContain("K-204");
+  });
 });
