@@ -2262,7 +2262,7 @@ summary:focus-visible,
 }
 .wa-provider-actions button,
 .wa-service-actions button,
-.wa-data-actions button,
+.wa-data-actions > button,
 .wa-companion-state button {
   display: inline-flex;
   min-height: 2.05rem;
@@ -2275,6 +2275,46 @@ summary:focus-visible,
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   margin-top: 0;
+}
+.wa-data-actions > .wa-set-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-inline-size: 0;
+  border: 0;
+  border-radius: var(--wa-radius-md);
+  margin: 0;
+  padding: 2px;
+  background: var(--wa-fill);
+}
+.wa-data-actions > .wa-set-seg > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  border: 0;
+  border-radius: calc(var(--wa-radius-md) - 2px);
+  margin: 0;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.wa-data-actions > .wa-set-seg > button:hover {
+  color: var(--wa-ink);
+}
+.wa-data-actions > .wa-set-seg > button[aria-pressed="true"] {
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+  font-weight: 600;
+  box-shadow: var(--wa-shadow-segment);
 }
 .wa-provider-actions button {
   display: block;
