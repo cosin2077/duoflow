@@ -58,6 +58,9 @@ function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): stri
     return "同步模型配置（含 API Key）、记忆、技能指南与规则，由 Server Token 端到端加密（Archive v5 负责会话与工作区归档）。";
   }
   if (!status.found) {
+    if (status.history.length > 0) {
+      return `云端当前无最新主备份，但仍有 ${status.history.length} 份历史备份（可点「管理备份」还原或清理）。`;
+    }
     return `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可端到端加密保存。`;
   }
   const time = new Date(status.updatedAt).toLocaleString(undefined, {
@@ -458,8 +461,21 @@ export function ServerView({
       );
     });
   };
+  const supportsVersionedDelete =
+    cloudStatus !== undefined &&
+    ((cloudStatus.found && typeof cloudStatus.id === "string") ||
+      cloudStatus.history.some((item) => typeof item.id === "string"));
+  const pruneTargets = cloudStatus
+    ? cloudStatus.found
+      ? cloudStatus.history
+      : cloudStatus.history.slice(1)
+    : [];
   const handleCloudConfigDelete = (version: string | number, isLatest: boolean) => {
     if (!source.configSyncDelete) return;
+    if (!supportsVersionedDelete) {
+      setError("当前 Server 版本不支持按版本删除备份，请先更新并重启 duoflow-server");
+      return;
+    }
     const confirmText = isLatest
       ? "确认删除这份最新云端备份？若存在历史版本，将自动回退到上一份历史快照。"
       : "确认删除这份云端历史备份？删除后不可恢复。";
@@ -467,11 +483,15 @@ export function ServerView({
     run("config-sync-delete", async (isCurrent) => {
       await flushBeforeAction();
       if (!isCurrent()) return;
-      await source.configSyncDelete?.({ version });
+      const result = await source.configSyncDelete?.({ version });
       if (!isCurrent()) return;
       if (source.configSyncStatus !== undefined) {
         const refreshed = await source.configSyncStatus();
         if (isCurrent()) setCloudStatus(refreshed);
+      }
+      if (result && !result.deleted) {
+        setError("未找到要删除的云端快照（请确认 Server 已更新到最新版本）");
+        return;
       }
       setMessage("已删除所选云端配置快照");
     });
@@ -490,22 +510,32 @@ export function ServerView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [cloudSnapshotsOpen, cloudSnapshots.length]);
   const handleCloudConfigPruneHistory = () => {
-    if (!source.configSyncDelete || !cloudStatus?.history.length) return;
-    const count = cloudStatus.history.length;
+    if (!source.configSyncDelete || pruneTargets.length === 0) return;
+    if (!supportsVersionedDelete) {
+      setError("当前 Server 版本不支持按版本清理旧备份，请先更新并重启 duoflow-server");
+      return;
+    }
+    const count = pruneTargets.length;
     if (!window.confirm(`确认删除除最新外的 ${count} 份历史备份？删除后不可恢复。`)) return;
-    const targets = cloudStatus.history.map((item) => item.id ?? item.updatedAt);
+    const targets = pruneTargets.map((item) => item.id ?? item.updatedAt);
     run("config-sync-delete", async (isCurrent) => {
       await flushBeforeAction();
       if (!isCurrent()) return;
+      let deletedCount = 0;
       for (const version of targets) {
-        await source.configSyncDelete?.({ version });
+        const result = await source.configSyncDelete?.({ version });
+        if (result?.deleted) deletedCount += 1;
       }
       if (!isCurrent()) return;
       if (source.configSyncStatus !== undefined) {
         const refreshed = await source.configSyncStatus();
         if (isCurrent()) setCloudStatus(refreshed);
       }
-      setMessage(`已清理 ${count} 份历史备份，仅保留最新一份`);
+      if (deletedCount === 0) {
+        setError("未能清理旧备份（请确认 Server 已更新到最新版本）");
+        return;
+      }
+      setMessage(`已清理 ${deletedCount} 份历史备份，仅保留最新一份`);
     });
   };
   const renderCloudSnapshotsModal = () =>
@@ -540,7 +570,7 @@ export function ServerView({
             <span>
               共 {cloudSnapshots.length} 份备份 · 总计 {formatSnapshotSize(totalCloudBytes)}
             </span>
-            {cloudStatus && cloudStatus.history.length > 0 && source.configSyncDelete ? (
+            {pruneTargets.length > 0 && source.configSyncDelete ? (
               <button
                 type="button"
                 className="wa-cloud-sync-ghost-btn is-danger"
