@@ -504,10 +504,14 @@ export function ServerView({
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setCloudSnapshotsOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setCloudSnapshotsOpen(false);
+      }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [cloudSnapshotsOpen, cloudSnapshots.length]);
   const handleCloudConfigPruneHistory = () => {
     if (!source.configSyncDelete || pruneTargets.length === 0) return;

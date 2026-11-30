@@ -110,6 +110,7 @@ function CapabilityRow({
   disabled?: boolean;
   onChange(value: boolean): void;
 }) {
+  const { locale } = useI18n();
   const sidepanel = useSettingsDesign();
   if (sidepanel)
     return (
@@ -123,6 +124,7 @@ function CapabilityRow({
         onChange={onChange}
       />
     );
+  const codeSeparator = locale.toLowerCase().startsWith("zh") ? "：" : ": ";
   return (
     <div
       className={`wa-capability-row${risk ? " wa-risk" : ""}${riskLite ? " wa-risk-lite" : ""}`}
@@ -134,7 +136,8 @@ function CapabilityRow({
           {description}
           {code ? (
             <>
-              ：<code>{code}</code>
+              {codeSeparator}
+              <code>{code}</code>
             </>
           ) : null}
         </span>

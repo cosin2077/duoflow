@@ -3445,7 +3445,7 @@ summary:focus-visible,
 .wa-cloud-sync-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--wa-z-modal);
+  z-index: var(--wa-z-max);
   display: flex;
   align-items: center;
   justify-content: center;

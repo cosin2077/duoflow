@@ -342,6 +342,12 @@ export function SettingsView({
     else setCloseConfirmation(true);
   };
   const closeDialogRef = useSettingsEscape((event) => {
+    if (
+      closeDialogRef.current?.querySelector(
+        '[role="dialog"]:not([hidden]):not([aria-hidden="true"])',
+      )
+    )
+      return;
     const editor = event
       .composedPath()
       .find(
@@ -1018,6 +1024,7 @@ export function SettingsView({
           <button
             type="button"
             className="wa-btn wa-btn-secondary wa-btn-sm"
+            style={{ whiteSpace: "nowrap", flexShrink: 0 }}
             disabled={!settingsLoaded || settings.agent.notificationSound === "off"}
             onClick={() => void playNotificationChime("completed")}
           >
@@ -1429,6 +1436,7 @@ export function SettingsView({
                 <button
                   type="button"
                   className="wa-btn wa-btn-secondary wa-btn-sm"
+                  style={{ whiteSpace: "nowrap", flexShrink: 0 }}
                   disabled={!settingsLoaded || settings.agent.notificationSound === "off"}
                   onClick={() => void playNotificationChime("completed")}
                 >
@@ -1480,28 +1488,38 @@ export function SettingsView({
         className="wa-settings-section"
         aria-labelledby="runtime-title"
         data-settings-section="runtime"
-        title="定时任务"
+        title={isZh ? "定时任务" : "Scheduled tasks"}
         heading={
           <header className="wa-section-heading">
             <DuoFlowIcon name="clock" aria-hidden="true" />
-            <h2 id="runtime-title">定时任务</h2>
+            <h2 id="runtime-title">{isZh ? "定时任务" : "Scheduled tasks"}</h2>
             <span className="wa-status-pill">{runtimeTaskSummaryLabel(runtimeTaskSummary)}</span>
           </header>
         }
       >
         {surface === "sidepanel" && runtimeTaskSummary.count === 0 ? (
-          <p className="wa-set-empty-row">暂无定时任务</p>
+          <p className="wa-set-empty-row">{isZh ? "暂无定时任务" : "No scheduled tasks"}</p>
         ) : null}
         <RuntimeTasksView source={runtimeTaskSource} onSummaryChange={setRuntimeTaskSummary} />
         <div className="wa-info-band wa-runtime-help">
           <DuoFlowIcon name="messageSquare" aria-hidden="true" />
           <span>
             {surface === "sidepanel" ? (
-              "任务随网页运行，浏览器重开后按策略补偿。"
-            ) : (
+              isZh ? (
+                "任务随网页运行，浏览器重开后按策略补偿。"
+              ) : (
+                "Tasks run with matching pages and catch up per policy after browser restart."
+              )
+            ) : isZh ? (
               <>
                 任务由 Runtime 插件或页面 API
                 创建；浏览器关闭且没有匹配页面时不会后台执行，重新打开后按任务策略补偿。
+              </>
+            ) : (
+              <>
+                Tasks are created by runtime plugins or page APIs; they do not run in the background
+                when the browser is closed with no matching page, and catch up per policy when
+                reopened.
               </>
             )}
           </span>
@@ -1523,8 +1541,12 @@ export function SettingsView({
         onChange={(enabled) => savePermission("pageExtensions", enabled)}
       />
       <header className="wa-settings-group" data-settings-group="advanced">
-        <h2>高级</h2>
-        <small>自定义扩展、服务与诊断选项；默认设置已经够用。</small>
+        <h2>{isZh ? "高级" : "Advanced"}</h2>
+        <small>
+          {isZh
+            ? "自定义扩展、服务与诊断选项；默认设置已经够用。"
+            : "Custom extensions, services, and diagnostics; defaults work for most users."}
+        </small>
       </header>
       <TrajectoryView
         settings={settings}
@@ -1558,16 +1580,20 @@ export function SettingsView({
         className="wa-settings-section"
         aria-labelledby="services-title"
         data-settings-section="services"
-        title="服务与备份"
+        title={isZh ? "服务与备份" : "Services & Backup"}
         groupedChildren
         heading={
           <>
             <header className="wa-section-heading">
               <DuoFlowIcon name="server" aria-hidden="true" />
-              <h2 id="services-title">服务与备份</h2>
+              <h2 id="services-title">{isZh ? "服务与备份" : "Services & Backup"}</h2>
             </header>
             {desktopOptionsLayout ? (
-              <p className="wa-section-description">管理 Server、Drive 与本地备份。</p>
+              <p className="wa-section-description">
+                {isZh
+                  ? "管理 Server、Drive 与本地备份。"
+                  : "Manage Server, Google Drive, and local backups."}
+              </p>
             ) : null}
           </>
         }
@@ -1696,10 +1722,14 @@ export function SettingsView({
       </SettingsSection>
       {referenceLayout && (
         <section className="wa-ref-backup" data-settings-section="local-backup">
-          <h2>配置备份与恢复</h2>
-          <p>使用加密备份导入或导出本机配置与会话。</p>
+          <h2>{isZh ? "配置备份与恢复" : "Backup & Restore"}</h2>
+          <p>
+            {isZh
+              ? "使用加密备份导入或导出本机配置与会话。"
+              : "Import or export local settings and conversations with encrypted backups."}
+          </p>
           <details>
-            <summary>管理备份与诊断</summary>
+            <summary>{isZh ? "管理备份与诊断" : "Manage backups & diagnostics"}</summary>
             <DataSettingsView />
           </details>
         </section>

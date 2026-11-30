@@ -47,10 +47,10 @@ import { copyText } from "./conversation-download";
 import { DuoFlowIcon } from "./DuoFlowIcon";
 import { presentError } from "./error-presentation";
 import {
-  PROVIDER_ONBOARDING_ACTION,
-  PROVIDER_ONBOARDING_HINT,
-  PROVIDER_ONBOARDING_TITLE,
+  providerOnboardingAction,
+  providerOnboardingHint,
   providerOnboardingPermissions,
+  providerOnboardingTitle,
 } from "./provider-onboarding";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
@@ -988,19 +988,24 @@ export const MessageList = memo(function MessageList({
         {messages.length === 0 && !showConversationProgress ? (
           <div className="wa-conversation-empty-state">
             {providerNotConfigured ? (
-              <div className="wa-provider-connect" role="status">
-                <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
-                <span>{PROVIDER_ONBOARDING_HINT}</span>
-                {onConnectModel ? (
-                  <button type="button" onClick={onConnectModel}>
-                    {PROVIDER_ONBOARDING_ACTION}
-                  </button>
-                ) : null}
-                <details className="wa-onboarding-permissions">
-                  <summary>{t("chat.empty.permissionsSummary")}</summary>
-                  <p>{providerOnboardingPermissions()}</p>
-                </details>
-              </div>
+              (() => {
+                const onboardingLang = locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+                return (
+                  <div className="wa-provider-connect" role="status">
+                    <strong>{providerOnboardingTitle(onboardingLang)}</strong>
+                    <span>{providerOnboardingHint(onboardingLang)}</span>
+                    {onConnectModel ? (
+                      <button type="button" onClick={onConnectModel}>
+                        {providerOnboardingAction(onboardingLang)}
+                      </button>
+                    ) : null}
+                    <details className="wa-onboarding-permissions">
+                      <summary>{t("chat.empty.permissionsSummary")}</summary>
+                      <p>{providerOnboardingPermissions(onboardingLang)}</p>
+                    </details>
+                  </div>
+                );
+              })()
             ) : (
               <>
                 <strong className="wa-welcome-title">
