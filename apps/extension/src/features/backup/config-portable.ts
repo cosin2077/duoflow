@@ -8,7 +8,10 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
-import { withoutProviderSecrets } from "../../platform/storage/provider-secrets";
+import {
+  sameProviderOrigin,
+  withoutProviderSecrets,
+} from "../../platform/storage/provider-secrets";
 import type { SettingsStore } from "../../platform/storage/settings";
 
 export const ConfigPortableSchema = z
@@ -39,11 +42,14 @@ function desensitizedSettings(settings: SettingsSnapshot): SettingsSnapshot {
     services: {
       ...settings.services,
       search: {
-        ...settings.services.search,
+        provider: settings.services.search.provider,
         apiKey: "",
+        endpoint: settings.services.search.endpoint,
+        apiKeys: {},
       },
       server: {
-        ...settings.services.server,
+        url: settings.services.server.url,
+        authMode: settings.services.server.authMode,
         username: "",
         password: "",
         token: "",
@@ -94,14 +100,33 @@ function mergeProviderProfiles(
   incoming: SettingsSnapshot["providers"],
   mode: ConfigImportMode,
 ): SettingsSnapshot["providers"] {
-  const existingSecrets = new Map(
-    existing.profiles.filter((p) => Boolean(p.apiKey)).map((p) => [p.id, p.apiKey as string]),
-  );
+  const existingById = new Map(existing.profiles.map((p) => [p.id, p]));
   const incomingWithPreservedSecrets = incoming.profiles.map((profile) => {
-    const { apiKey: incomingKey, ...rest } = profile;
-    const preservedKey = existingSecrets.get(profile.id) ?? incomingKey;
-    return preservedKey ? { ...rest, apiKey: preservedKey } : rest;
+    const { apiKey: incomingKey, customHeaders: incomingHeaders, ...rest } = profile;
+    const local = existingById.get(profile.id);
+    const allowLocalSecrets = sameProviderOrigin(profile.baseUrl, local?.baseUrl);
+    const preservedKey = (allowLocalSecrets ? local?.apiKey : undefined) ?? incomingKey;
+    const preservedHeaders =
+      (allowLocalSecrets ? local?.customHeaders : undefined) ?? incomingHeaders;
+    return {
+      ...rest,
+      ...(preservedKey ? { apiKey: preservedKey } : {}),
+      ...(preservedHeaders ? { customHeaders: preservedHeaders } : {}),
+    };
   });
+
+  const preserveSiteSecrets = (
+    site: string,
+    override: SettingsSnapshot["providers"]["siteOverrides"][string],
+  ) => {
+    const local = existing.siteOverrides[site];
+    const allowLocalSecrets =
+      override.baseUrl === undefined || sameProviderOrigin(override.baseUrl, local?.baseUrl);
+    return {
+      ...(allowLocalSecrets && local?.apiKey ? { apiKey: local.apiKey } : {}),
+      ...(allowLocalSecrets && local?.customHeaders ? { customHeaders: local.customHeaders } : {}),
+    };
+  };
 
   if (mode === "replace") {
     return {
@@ -112,9 +137,7 @@ function mergeProviderProfiles(
           site,
           {
             ...override,
-            ...(existing.siteOverrides[site]?.apiKey
-              ? { apiKey: existing.siteOverrides[site].apiKey }
-              : {}),
+            ...preserveSiteSecrets(site, override),
           },
         ]),
       ),
@@ -130,9 +153,7 @@ function mergeProviderProfiles(
     mergedSiteOverrides[site] = {
       ...mergedSiteOverrides[site],
       ...override,
-      ...(existing.siteOverrides[site]?.apiKey
-        ? { apiKey: existing.siteOverrides[site].apiKey }
-        : {}),
+      ...preserveSiteSecrets(site, override),
     };
   }
   return {
@@ -165,7 +186,12 @@ export async function importConfigSnapshot(
             ...incoming.settings.services,
             search: {
               ...incoming.settings.services.search,
-              apiKey: current.services.search.apiKey,
+              apiKey:
+                current.services.search.apiKeys?.[incoming.settings.services.search.provider] ??
+                (incoming.settings.services.search.provider === current.services.search.provider
+                  ? current.services.search.apiKey
+                  : ""),
+              apiKeys: current.services.search.apiKeys ?? {},
             },
             server: {
               ...incoming.settings.services.server,

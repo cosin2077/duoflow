@@ -338,17 +338,30 @@ export function restorePortableBackupAndSettings(
 ): Promise<void> {
   return withRestoreLock(database, async () => {
     const backup = PortableBackupSchema.parse(input);
+    const activeRuns = await blockingRunCount(database);
+    if (activeRuns > 0) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `还有 ${activeRuns} 个任务正在运行，请先停止后再导入备份`,
+      );
+    }
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
     await claimRestoreSnapshot(database, { settings: previousSettings, backup: previousDatabase });
+    let appliedData = false;
     try {
       await database.restoreSnapshots.update("pending", { phase: "applying" });
       await restorePortableBackupUnlocked(database, backup);
+      appliedData = true;
       await settings.replaceSnapshot(backup.settings, options);
       await database.restoreSnapshots.delete("pending");
     } catch (error) {
+      if (!appliedData) {
+        await database.restoreSnapshots.delete("pending").catch(() => undefined);
+        throw error;
+      }
       try {
-        await restorePortableBackupUnlocked(database, previousDatabase);
+        await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
         await settings.replaceSnapshot(previousSettings, {
           includeIncomingSiteApiKeys: true,
         });

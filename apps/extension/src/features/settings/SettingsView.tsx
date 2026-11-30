@@ -290,6 +290,7 @@ export function SettingsView({
   const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
   const openAdvancedOnEntry =
     Boolean(initialTrajectoryManagerOpen) ||
+    Boolean(initialExtensionSection) ||
     (initialSection !== undefined && referenceAdvancedSections.has(initialSection));
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);

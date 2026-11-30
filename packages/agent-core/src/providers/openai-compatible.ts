@@ -5,7 +5,7 @@ import {
   commonHeaders,
   endpoint,
   fetchProviderStream,
-  requireApiKey,
+  resolveOptionalLoopbackApiKey,
   sanitizeToolSchema,
 } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
@@ -271,7 +271,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     onResponseStarted?: () => void,
     observeHttp?: ModelHttpObserver,
   ): AsyncIterable<ModelEvent> {
-    const apiKey = requireApiKey(this.profile);
+    const apiKey = resolveOptionalLoopbackApiKey(this.profile);
+    const secrets = [
+      ...(apiKey ? [apiKey] : []),
+      ...Object.values(this.profile.customHeaders ?? {}),
+    ];
     const sessionId = request.sessionId?.trim() || createId("session");
     const fetchStream = (outputTokenParameter: "max_completion_tokens" | "max_tokens") =>
       fetchProviderStream(
@@ -282,11 +286,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           signal,
           headers: {
             ...commonHeaders(this.profile, sessionId),
-            authorization: `Bearer ${apiKey}`,
+            ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
           },
           body: JSON.stringify(buildOpenAiRequestBody(this.profile, request, outputTokenParameter)),
         },
-        [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+        secrets,
         observeHttp,
       );
 
@@ -332,19 +336,13 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         const rawChunk = parseProviderJson(event.data);
         const streamError = providerErrorPayload(rawChunk);
         if (streamError.found) {
-          throw providerStreamError(streamError.payload, [
-            apiKey,
-            ...Object.values(this.profile.customHeaders ?? {}),
-          ]);
+          throw providerStreamError(streamError.payload, secrets);
         }
         const parsed = OpenAiChunkSchema.safeParse(rawChunk);
         if (!parsed.success) {
           const issue = parsed.error.issues[0];
           const where = issue ? `${issue.path.join(".") || "(root)"}: ${issue.message}` : "";
-          const preview = redactProviderErrorText(event.data.slice(0, 240), [
-            apiKey,
-            ...Object.values(this.profile.customHeaders ?? {}),
-          ]);
+          const preview = redactProviderErrorText(event.data.slice(0, 240), secrets);
           throw new ProviderStreamError(
             "PROVIDER_ERROR",
             `The OpenAI-compatible stream is invalid (${where}) ${preview}`.trim(),
@@ -465,28 +463,19 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     } catch (error) {
       const trailingError = providerErrorFromRawText(diagnostics.rawTail);
       if (trailingError.found) {
-        throw providerStreamError(trailingError.payload, [
-          apiKey,
-          ...Object.values(this.profile.customHeaders ?? {}),
-        ]);
+        throw providerStreamError(trailingError.payload, secrets);
       }
       throw error;
     }
     const trailingError = providerErrorFromRawText(diagnostics.rawTail);
     if (trailingError.found) {
-      throw providerStreamError(trailingError.payload, [
-        apiKey,
-        ...Object.values(this.profile.customHeaders ?? {}),
-      ]);
+      throw providerStreamError(trailingError.payload, secrets);
     }
     if (!sawChoiceEvent) {
       const contentType = response.headers.get("content-type")?.trim() ?? "";
       const statusText = response.statusText.trim();
       const preview =
-        redactProviderErrorText(diagnostics.rawPreview, [
-          apiKey,
-          ...Object.values(this.profile.customHeaders ?? {}),
-        ])
+        redactProviderErrorText(diagnostics.rawPreview, secrets)
           .replace(/\s+/gu, " ")
           .trim()
           .slice(0, 240) || "<empty>";
@@ -544,11 +533,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       };
       const provider = redactProviderErrorText(
         readHeader("x-aigate-provider-name") || readHeader("x-provider-name"),
-        [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+        secrets,
       );
       const requestId = redactProviderErrorText(
         readHeader("x-request-id") || readHeader("x-aigate-request-id") || readHeader("request-id"),
-        [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+        secrets,
       );
       const contentType = readHeader("content-type");
       const diagnostics = [

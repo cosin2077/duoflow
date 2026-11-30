@@ -136,4 +136,75 @@ describe("config-portable (two-layer config export/import)", () => {
     expect(await targetDb.memories.get(mem.id)).toMatchObject({ title: "写作偏好" });
     expect(await targetDb.skills.get(skill.id)).toMatchObject({ name: "demo_skill" });
   });
+
+  it("strips search.apiKeys from portable export and drops local secrets on origin change", async () => {
+    const sourceDb = new DuoFlowDatabase(`config-sec-src-${crypto.randomUUID()}`);
+    const targetDb = new DuoFlowDatabase(`config-sec-dst-${crypto.randomUUID()}`);
+    databases.push(sourceDb, targetDb);
+
+    const exportedSettings = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "p1",
+        profiles: [
+          ProviderProfileSchema.parse({
+            id: "p1",
+            name: "Changed Endpoint",
+            kind: "openai-compatible",
+            baseUrl: "https://other-origin.example/v1",
+            model: "gpt-4o",
+            apiKey: "sk-exported-should-strip",
+          }),
+        ],
+      },
+      services: {
+        search: {
+          provider: "tavily",
+          apiKey: "tvly-active-secret",
+          apiKeys: {
+            tavily: "tvly-active-secret",
+            brave: "brave-previous-secret",
+          },
+        },
+      },
+    });
+
+    const exported = await createConfigExport(sourceDb, exportedSettings, 2_000);
+    const serialized = JSON.stringify(exported, null, 2);
+    expect(serialized).not.toContain("tvly-active-secret");
+    expect(serialized).not.toContain("brave-previous-secret");
+    expect(serialized).not.toContain("sk-exported-should-strip");
+    expect(exported.settings.services.search.apiKeys).toEqual({});
+
+    const storeData = new Map<string, unknown>();
+    const targetStore = new SettingsStore({
+      async get(key: string) {
+        return { [key]: storeData.get(key) };
+      },
+      async set(items) {
+        for (const [k, v] of Object.entries(items)) storeData.set(k, v);
+      },
+      async remove(key: string) {
+        storeData.delete(key);
+      },
+      async setAccessLevel() {},
+    });
+    await targetStore.saveProviderProfile(
+      ProviderProfileSchema.parse({
+        id: "p1",
+        name: "Original",
+        kind: "openai-compatible",
+        baseUrl: "https://original.example/v1",
+        model: "gpt-4o",
+        apiKey: "sk-original-secret",
+        customHeaders: { "x-auth": "secret-hdr" },
+      }),
+    );
+
+    await importConfigSnapshot(targetDb, targetStore, serialized, "merge");
+    const merged = await targetStore.getSnapshot();
+    const p1 = merged.providers.profiles.find((p) => p.id === "p1");
+    expect(p1?.baseUrl).toBe("https://other-origin.example/v1");
+    expect(p1?.apiKey).toBeUndefined();
+    expect(p1?.customHeaders).toBeUndefined();
+  });
 });

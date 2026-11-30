@@ -150,12 +150,20 @@ export async function createPortableBackup(
       ...run,
       status: run.status === "running" ? ("interrupted" as const) : run.status,
     }));
+  const visibleDrafts = conversationDrafts.filter(
+    ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+  );
+  const visibleQueuedInstructions = queuedInstructions.filter(
+    ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+  );
   const visibleArtifactIds = new Set([
     ...visibleMessages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
     ...visibleSubAgentRuns.flatMap((run) =>
       run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
     ),
     ...visibleToolCalls.flatMap((call) => call.artifactIds),
+    ...visibleDrafts.flatMap((draft) => draft.artifactIds),
+    ...visibleQueuedInstructions.flatMap((item) => item.artifactIds),
   ]);
   const visibleArtifacts = artifacts.filter((artifact) => visibleArtifactIds.has(artifact.id));
   const visibleArtifactHashes = new Set(visibleArtifacts.map(({ sha256 }) => sha256));
@@ -171,11 +179,15 @@ export async function createPortableBackup(
   // artifact store instead of with the largest single blob.
   const artifactBlobs: PortableBackup["records"]["artifactBlobs"] = [];
   for (const record of visibleBlobs) {
+    const bytes =
+      typeof record.blob.arrayBuffer === "function"
+        ? new Uint8Array(await record.blob.arrayBuffer())
+        : new Uint8Array(await new Response(record.blob).arrayBuffer());
     artifactBlobs.push({
       sha256: record.sha256,
       size: record.size,
       mimeType: mimeTypes.get(record.sha256) ?? "application/octet-stream",
-      data: bytesToBase64(new Uint8Array(await record.blob.arrayBuffer())),
+      data: bytesToBase64(bytes),
     });
   }
   return PortableBackupSchema.parse({
@@ -189,9 +201,7 @@ export async function createPortableBackup(
       conversationAutomationStates: conversationAutomationStates.filter(
         ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
       ),
-      conversationDrafts: conversationDrafts.filter(
-        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
-      ),
+      conversationDrafts: visibleDrafts,
       messages: visibleMessages,
       toolCalls: visibleToolCalls,
       subAgentRuns: visibleSubAgentRuns,
@@ -217,9 +227,7 @@ export async function createPortableBackup(
       crossPageMailbox: crossPageMailbox.filter(
         ({ sourceRunId }) => !ephemeralRunIds.has(sourceRunId),
       ),
-      queuedInstructions: queuedInstructions.filter(
-        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
-      ),
+      queuedInstructions: visibleQueuedInstructions,
       runtimeTasks: runtimeTasks.filter(
         ({ conversationId }) =>
           conversationId === undefined || !ephemeralConversationIds.has(conversationId),

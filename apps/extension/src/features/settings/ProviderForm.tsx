@@ -950,9 +950,24 @@ export function ProviderForm({
     },
   ] as const;
   const applyProviderPreset = (preset: (typeof providerPresets)[number]) => {
+    const originChanged =
+      currentBaseUrl.trim().length > 0 &&
+      (() => {
+        try {
+          return (
+            new URL(preset.baseUrl).origin.toLowerCase() !==
+            new URL(currentBaseUrl.trim()).origin.toLowerCase()
+          );
+        } catch {
+          return true;
+        }
+      })();
     setValue("kind", preset.kind, { shouldDirty: true, shouldValidate: true });
     setValue("baseUrl", preset.baseUrl, { shouldDirty: true, shouldValidate: true });
     setValue("model", preset.model, { shouldDirty: true, shouldValidate: true });
+    if (originChanged) {
+      setValue("apiKey", "", { shouldDirty: true });
+    }
     scheduleAutoSave();
   };
   const referenceProtocols = (
