@@ -1860,6 +1860,38 @@ export function SettingsView({
                 ).length
               }
               onAdvanced={updateAdvanced}
+              resolveSectionCategoryLabel={(sectionId) => {
+                const categoryKey = referenceCategoryBySection[sectionId] ?? "services";
+                return (
+                  localizedCategories.find((cat) => cat.key === categoryKey)?.label ??
+                  t("settings.cat.services")
+                );
+              }}
+              onSelectSearchElement={(sectionId, element) => {
+                const categoryKey = referenceCategoryBySection[sectionId] ?? "services";
+                if (sectionId === "native-services") setCompanionOpen(true);
+                userNavigatedRef.current = true;
+                setActiveCategory(
+                  referenceLayout ? referenceCategory(categoryKey, surface) : categoryKey,
+                );
+                const needsAdvanced =
+                  referenceAdvancedSections.has(sectionId) ||
+                  element.closest('[data-settings-level="advanced"]') !== null;
+                if (referenceLayout && needsAdvanced && !showAdvanced) {
+                  showAdvancedDirty.current = true;
+                  setShowAdvanced(true);
+                }
+                let ancestor: HTMLElement | null = element;
+                while (ancestor) {
+                  if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+                    ancestor.open = true;
+                  }
+                  ancestor = ancestor.parentElement;
+                }
+                window.setTimeout(() => {
+                  element.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                }, 60);
+              }}
               searchItems={[
                 {
                   id: "model",

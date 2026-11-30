@@ -16,9 +16,47 @@ export type OptionsSearchItem = {
   id: string;
   label: string;
   categoryLabel: string;
+  description?: string;
   keywords: readonly string[];
   onSelect: () => void;
 };
+
+type ResolvedDomMatch = {
+  id: string;
+  label: string;
+  categoryLabel: string;
+  description?: string;
+  onSelect: () => void;
+};
+
+const DOM_SEARCH_ITEM_SELECTOR = [
+  ".wa-set-row",
+  ".wa-capability-row",
+  ".wa-switch-line",
+  ".wa-field",
+  ".wa-service-disclosure",
+  ".wa-service-box",
+  ".wa-ref-backup",
+].join(",");
+
+function extractItemTitle(element: HTMLElement): string {
+  const titleNode = element.querySelector<HTMLElement>(
+    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-set-row-copy > strong, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
+  );
+  const raw = titleNode?.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+  return raw.slice(0, 80);
+}
+
+function extractDescriptionSnippet(fullText: string, title: string, firstToken: string): string {
+  const cleaned = fullText.replace(/\s+/gu, " ").replace(title, "").trim();
+  if (!cleaned) return "";
+  const lower = cleaned.toLowerCase();
+  const idx = lower.indexOf(firstToken);
+  if (idx < 0 || cleaned.length <= 72) return cleaned.slice(0, 72);
+  const start = Math.max(0, idx - 18);
+  const slice = cleaned.slice(start, start + 72).trim();
+  return `${start > 0 ? "…" : ""}${slice}${start + 72 < cleaned.length ? "…" : ""}`;
+}
 
 export type OptionsSummaryRow = {
   label: string;
@@ -43,6 +81,8 @@ export function OptionsSettingsLayout(props: {
   description?: string;
   summary?: readonly OptionsSummaryRow[];
   searchItems?: readonly OptionsSearchItem[];
+  resolveSectionCategoryLabel?: (sectionId: string) => string | undefined;
+  onSelectSearchElement?: (sectionId: string, element: HTMLElement) => void;
   showAdvanced?: boolean;
   onAdvanced?(value: boolean): void;
   showAdvancedControl?: boolean;
@@ -58,6 +98,8 @@ export function OptionsSettingsLayout(props: {
     description,
     summary,
     searchItems,
+    resolveSectionCategoryLabel,
+    onSelectSearchElement,
     showAdvanced = false,
     onAdvanced,
     showAdvancedControl = false,
@@ -71,16 +113,66 @@ export function OptionsSettingsLayout(props: {
   const resolvedFlow = flowRef ?? scroll;
   const [searchQuery, setSearchQuery] = useState("");
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const matchedSearchItems = useMemo(() => {
-    if (!normalizedQuery || !searchItems) return [];
+  const matchedSearchItems = useMemo<readonly ResolvedDomMatch[]>(() => {
+    if (!normalizedQuery) return [];
     const tokens = normalizedQuery.split(/\s+/u).filter(Boolean);
-    return searchItems
-      .filter((item) => {
-        const haystack = [item.label, item.categoryLabel, ...item.keywords].join(" ").toLowerCase();
-        return tokens.every((token) => haystack.includes(token));
-      })
-      .slice(0, 10);
-  }, [normalizedQuery, searchItems]);
+    const results: ResolvedDomMatch[] = [];
+    const seen = new Set<string>();
+
+    if (searchItems) {
+      for (const item of searchItems) {
+        const haystack = [item.label, item.categoryLabel, item.description ?? "", ...item.keywords]
+          .join(" ")
+          .toLowerCase();
+        if (!tokens.every((token) => haystack.includes(token))) continue;
+        const key = `${item.categoryLabel}::${item.label.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push(item);
+      }
+    }
+
+    const container = resolvedFlow.current?.querySelector<HTMLElement>(".wa-opt-content");
+    if (container && onSelectSearchElement) {
+      const candidates = container.querySelectorAll<HTMLElement>(DOM_SEARCH_ITEM_SELECTOR);
+      for (const element of candidates) {
+        if (results.length >= 12) break;
+        const fullText = element.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+        if (!fullText) continue;
+        const lowerText = fullText.toLowerCase();
+        if (!tokens.every((token) => lowerText.includes(token))) continue;
+        const sectionEl = element.closest<HTMLElement>("[data-settings-section]");
+        const sectionId = sectionEl?.dataset.settingsSection;
+        if (!sectionId) continue;
+        const title = extractItemTitle(element);
+        if (!title) continue;
+        const categoryLabel = resolveSectionCategoryLabel?.(sectionId) ?? sectionId;
+        const key = `${categoryLabel}::${title.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const titleLower = title.toLowerCase();
+        const matchedInTitle = tokens.every((token) => titleLower.includes(token));
+        const snippet = matchedInTitle
+          ? undefined
+          : extractDescriptionSnippet(fullText, title, tokens[0] ?? normalizedQuery);
+        results.push({
+          id: `dom-${sectionId}-${results.length}-${title}`,
+          label: title,
+          categoryLabel,
+          ...(snippet ? { description: snippet } : {}),
+          onSelect: () => onSelectSearchElement(sectionId, element),
+        });
+      }
+    }
+
+    return results.slice(0, 12);
+  }, [
+    normalizedQuery,
+    searchItems,
+    resolvedFlow,
+    onSelectSearchElement,
+    resolveSectionCategoryLabel,
+  ]);
 
   const choose = (key: string) => {
     onCategory(key);
@@ -159,6 +251,7 @@ export function OptionsSettingsLayout(props: {
                             }}
                           >
                             <span>{item.label}</span>
+                            {item.description ? <small>{item.description}</small> : null}
                             <small>{item.categoryLabel}</small>
                           </button>
                         ))
