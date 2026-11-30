@@ -2058,6 +2058,18 @@
   gap: var(--wa-space-10);
   margin-top: var(--wa-space-10);
 }
+.wa-settings-options .wa-service-stack .wa-server-config-sync-control {
+  display: grid;
+  gap: var(--wa-space-8);
+  min-width: 0;
+  margin-top: 10px;
+}
+.wa-settings-options .wa-service-stack .wa-server-config-sync-control > .wa-drive-actions {
+  margin: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-config-sync-control > .wa-hint {
+  margin: 0;
+}
 .wa-settings-options .wa-service-stack .wa-service-archive-control {
   display: grid;
   justify-items: start;
@@ -2143,6 +2155,7 @@
     .wa-field
     > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
   .wa-settings-options .wa-service-stack .wa-server-client-control,
+  .wa-settings-options .wa-service-stack .wa-server-config-sync-control,
   .wa-settings-options .wa-service-stack .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
   .wa-settings-options
@@ -2214,6 +2227,15 @@
   .wa-settings-options .wa-service-stack .wa-server-client-control {
     grid-column: 2;
     grid-row: 1;
+    margin-inline-start: 0;
+  }
+  .wa-settings-options .wa-service-stack .wa-server-config-sync-control {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+    max-width: 480px;
+  }
+  .wa-settings-options .wa-service-stack .wa-server-config-sync-control > .wa-drive-actions {
     margin-inline-start: 0;
   }
   .wa-settings-options .wa-service-stack .wa-service-archive-control {

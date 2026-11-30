@@ -1086,44 +1086,46 @@ export function ServerView({
       {showCloudConfigSync ? (
         <div className="wa-field wa-server-config-sync" data-server-config-sync>
           <span className="wa-field-label">云端加密配置同步</span>
-          <div className="wa-drive-actions wa-server-actions">
-            <button
-              className={
-                preferRestorePrimary
-                  ? "wa-settings-button"
-                  : "wa-settings-button wa-primary-command"
-              }
-              type="button"
-              disabled={!hasServerCredentials || busy !== undefined}
-              onClick={handleCloudConfigPush}
-            >
-              {busy === "config-sync-push" ? "上传中..." : "一键上传配置"}
-            </button>
-            <button
-              className={
-                preferRestorePrimary
-                  ? "wa-settings-button wa-primary-command"
-                  : "wa-settings-button"
-              }
-              type="button"
-              disabled={!hasServerCredentials || busy !== undefined}
-              onClick={() => handleCloudConfigPull("replace")}
-            >
-              {busy === "config-sync-pull" ? "还原中..." : "一键还原"}
-            </button>
-            {cloudSnapshots.length > 0 ? (
+          <div className="wa-server-config-sync-control">
+            <div className="wa-drive-actions wa-server-actions">
               <button
-                className="wa-settings-button"
+                className={
+                  preferRestorePrimary
+                    ? "wa-settings-button"
+                    : "wa-settings-button wa-primary-command"
+                }
                 type="button"
                 disabled={!hasServerCredentials || busy !== undefined}
-                onClick={() => setCloudSnapshotsOpen(true)}
+                onClick={handleCloudConfigPush}
               >
-                管理备份 ({cloudSnapshots.length})
+                {busy === "config-sync-push" ? "上传中..." : "一键上传配置"}
               </button>
-            ) : null}
-          </div>
-          <div className="wa-hint" aria-live="polite">
-            {formatCloudSyncStatus(cloudStatus)}
+              <button
+                className={
+                  preferRestorePrimary
+                    ? "wa-settings-button wa-primary-command"
+                    : "wa-settings-button"
+                }
+                type="button"
+                disabled={!hasServerCredentials || busy !== undefined}
+                onClick={() => handleCloudConfigPull("replace")}
+              >
+                {busy === "config-sync-pull" ? "还原中..." : "一键还原"}
+              </button>
+              {cloudSnapshots.length > 0 ? (
+                <button
+                  className="wa-settings-button"
+                  type="button"
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={() => setCloudSnapshotsOpen(true)}
+                >
+                  管理备份 ({cloudSnapshots.length})
+                </button>
+              ) : null}
+            </div>
+            <div className="wa-hint" aria-live="polite">
+              {formatCloudSyncStatus(cloudStatus)}
+            </div>
           </div>
           {renderCloudSnapshotsModal()}
         </div>
