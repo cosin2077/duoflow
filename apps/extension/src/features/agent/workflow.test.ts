@@ -5512,6 +5512,70 @@ describe("AgentWorkflow", () => {
     expect(dispatched.some((d) => d.runId === runD.run.id && d.name === "page_click")).toBe(true);
   });
 
+  it("injects factual page context transition message when continuing on a different tab", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenMessages: string[][] = [];
+    let prevTabOpen = true;
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      getTabInfo: async (tabId) =>
+        tabId === 10 && prevTabOpen ? { title: "X 原帖", url: "https://x.com/post/1" } : undefined,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          seenMessages.push(
+            request.messages.map((m) =>
+              typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+            ),
+          );
+          yield { type: "text" as const, delta: "收到" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const tab10 = { ...target(), tabId: 10, url: "https://x.com/post/1" };
+    const tab20 = { ...target(), tabId: 20, url: "https://linux.do/topic/2" };
+    const tab30 = { ...target(), tabId: 30, url: "https://github.com/org/repo" };
+
+    // Turn 1 on tab 10
+    const turn1 = await workflow.start({ prompt: "分析原帖", target: tab10 });
+    await workflow.waitForIdle(turn1.run.id);
+
+    // Turn 2 on tab 20 while tab 10 is still open -> injects open-tab transition fact
+    const turn2 = await workflow.continueDraft(turn1.run.id, "总结当前页", tab20);
+    await workflow.waitForIdle(turn2.run.id);
+    expect(
+      seenMessages[1]?.some(
+        (m) =>
+          m.includes("[页面上下文变更]") &&
+          m.includes("标签页 10") &&
+          m.includes("目前仍打开") &&
+          m.includes("标签页 20"),
+      ),
+    ).toBe(true);
+
+    // Turn 3 on tab 30 after tab 20 was closed -> injects closed-tab transition fact
+    prevTabOpen = false;
+    const turn3 = await workflow.continueDraft(turn2.run.id, "继续", tab30);
+    await workflow.waitForIdle(turn3.run.id);
+    expect(
+      seenMessages[2]?.some(
+        (m) =>
+          m.includes("[页面上下文变更]") &&
+          m.includes("标签页 20") &&
+          m.includes("已关闭") &&
+          m.includes("标签页 30"),
+      ),
+    ).toBe(true);
+  });
+
   it("disables tab auto-discard while a run is active and restores it on completion", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

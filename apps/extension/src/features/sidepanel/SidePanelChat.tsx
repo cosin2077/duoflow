@@ -221,12 +221,6 @@ export function SidePanelChat({
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
-  const [explicitRebind, setExplicitRebind] = useState<
-    { conversationId: string; tab: FollowedTab } | undefined
-  >(undefined);
-  const [stickyBoundLiveTab, setStickyBoundLiveTab] = useState<
-    { tabId: number; tab: FollowedTab | null } | undefined
-  >(undefined);
   const [attachCurrentPage, setAttachCurrentPage] = useState(true);
   const attachCurrentPageManualRef = useRef(false);
   const [contextReferences, setContextReferences] = useState<ComposerContextReference[]>([]);
@@ -1500,100 +1494,6 @@ export function SidePanelChat({
     ],
   );
 
-  const savedBoundTarget =
-    session &&
-    session.messages.length > 0 &&
-    session.run.contextScope !== "unbound" &&
-    session.run.target
-      ? session.run.target
-      : undefined;
-  const hasExplicitRebind = Boolean(
-    explicitRebind && explicitRebind.conversationId === conversationId,
-  );
-  const stickyTabId = savedBoundTarget && !hasExplicitRebind ? savedBoundTarget.tabId : undefined;
-
-  useEffect(() => {
-    if (stickyTabId === undefined) {
-      setStickyBoundLiveTab(undefined);
-      return;
-    }
-    if (browsedTab?.id === stickyTabId) {
-      setStickyBoundLiveTab({ tabId: stickyTabId, tab: browsedTab });
-      return;
-    }
-    if (typeof chrome === "undefined" || !chrome.tabs?.get) {
-      setStickyBoundLiveTab(undefined);
-      return;
-    }
-    let cancelled = false;
-    void chrome.tabs
-      .get(stickyTabId)
-      .then((live) => {
-        if (cancelled) return;
-        const nextUrl = live.url ?? savedBoundTarget?.url ?? "";
-        setStickyBoundLiveTab({
-          tabId: stickyTabId,
-          tab: {
-            id: stickyTabId,
-            windowId: live.windowId,
-            url: nextUrl,
-            title: live.title || nextUrl,
-            ...(live.favIconUrl ? { favIconUrl: live.favIconUrl } : {}),
-          },
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setStickyBoundLiveTab({ tabId: stickyTabId, tab: null });
-      });
-
-    const onRemoved = (removedTabId: number) => {
-      if (removedTabId === stickyTabId) {
-        setStickyBoundLiveTab({ tabId: stickyTabId, tab: null });
-      }
-    };
-    chrome.tabs.onRemoved?.addListener(onRemoved);
-    return () => {
-      cancelled = true;
-      if (typeof chrome !== "undefined") {
-        chrome.tabs?.onRemoved?.removeListener(onRemoved);
-      }
-    };
-  }, [browsedTab, savedBoundTarget?.url, stickyTabId]);
-
-  const stickyTabClosed = Boolean(
-    savedBoundTarget &&
-      !hasExplicitRebind &&
-      stickyBoundLiveTab &&
-      stickyBoundLiveTab.tabId === savedBoundTarget.tabId &&
-      stickyBoundLiveTab.tab === null,
-  );
-  const stickyBoundTab: FollowedTab | undefined = (() => {
-    if (!savedBoundTarget || hasExplicitRebind || stickyTabClosed) return undefined;
-    if (browsedTab?.id === savedBoundTarget.tabId) return browsedTab;
-    if (
-      stickyBoundLiveTab &&
-      stickyBoundLiveTab.tabId === savedBoundTarget.tabId &&
-      stickyBoundLiveTab.tab
-    ) {
-      return stickyBoundLiveTab.tab;
-    }
-    if (targetRef.current?.id === savedBoundTarget.tabId) return targetRef.current;
-    return {
-      id: savedBoundTarget.tabId,
-      windowId: savedBoundTarget.windowId,
-      url: savedBoundTarget.url,
-      title: savedBoundTarget.url,
-    };
-  })();
-
-  const handleExplicitRebindToBrowsedTab = useCallback(() => {
-    const next = browsedTabRef.current;
-    if (!next) return;
-    setExplicitRebind({ conversationId, tab: next });
-    setPageNotice();
-  }, [conversationId, setPageNotice]);
-
   const onSend = useCallback(
     async (
       draft: ConversationDraft,
@@ -1607,34 +1507,8 @@ export function SidePanelChat({
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
-      const browsedOccupiedByOtherRun =
-        browsedTab?.id !== undefined &&
-        sessionRef.current?.run.target?.tabId !== undefined &&
-        browsedTab.id !== sessionRef.current.run.target.tabId &&
-        history.some(
-          (entry) =>
-            entry.conversation.id !== sessionRef.current?.conversation.id &&
-            entry.run.target?.tabId === browsedTab.id &&
-            ["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
-              entry.run.status,
-            ),
-        );
-      if (stickyTabClosed && attachCurrentPage) {
-        setPageNotice(t("chat.boundTabClosedNotice"));
-        return false;
-      }
-      const stayingOnStickyTab = Boolean(stickyBoundTab && stickyBoundTab.id !== browsedTab?.id);
-      const destination =
-        browsedOccupiedByOtherRun && targetRef.current?.id === sessionRef.current?.run.target?.tabId
-          ? targetRef.current
-          : stickyBoundTab
-            ? stickyBoundTab
-            : browsedTab;
-      if (
-        !browsedOccupiedByOtherRun &&
-        !stayingOnStickyTab &&
-        !sameTab(destination, browsedTabRef.current)
-      ) {
+      const destination = browsedTab;
+      if (!sameTab(destination, browsedTabRef.current)) {
         setPageNotice("当前页面已切换，请重新发送。输入已保留。");
         return false;
       }
@@ -1655,15 +1529,11 @@ export function SidePanelChat({
       attachCurrentPage,
       browsedTab,
       contextReferences,
-      history,
       historySource,
       providerConfigured,
       setPageNotice,
       source,
       startDraft,
-      stickyBoundTab,
-      stickyTabClosed,
-      t,
     ],
   );
 
@@ -2018,18 +1888,6 @@ export function SidePanelChat({
   const taskPage = lockedUnboundTask
     ? undefined
     : (startingTarget ?? (isTargetLocked(session) ? tab : undefined));
-  const completedTaskHost = (() => {
-    if (lockedUnboundTask || taskPage || !session || session.messages.length === 0)
-      return undefined;
-    if (!session.run.target?.url || !browsedTab?.url) return undefined;
-    try {
-      const sessionHost = new URL(session.run.target.url).hostname;
-      const browsedHost = new URL(browsedTab.url).hostname;
-      return sessionHost && sessionHost !== browsedHost ? sessionHost : undefined;
-    } catch {
-      return undefined;
-    }
-  })();
   const hasLockedTask = Boolean(taskPage || lockedUnboundTask);
   const isTaskSpinning =
     hasLockedTask &&
@@ -2037,15 +1895,7 @@ export function SidePanelChat({
       Boolean(startingTarget) ||
       startingUnbound ||
       (session?.run.status !== "paused" && isTargetLocked(session)));
-  const stickyAwayFromBrowsed = Boolean(
-    !hasLockedTask &&
-      savedBoundTarget &&
-      !hasExplicitRebind &&
-      browsedTab &&
-      browsedTab.id !== savedBoundTarget.tabId,
-  );
-  const displayedPage =
-    taskPage ?? (stickyAwayFromBrowsed ? stickyBoundTab : undefined) ?? browsedTab;
+  const displayedPage = taskPage ?? browsedTab;
   const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId, t);
   const displayedPageUnavailable = displayedExtensionPage
     ? t("chat.extensionPageUnsupported", {
@@ -2055,7 +1905,6 @@ export function SidePanelChat({
     : unavailablePageHint(displayedPage?.url, t);
   const pureChatIdle =
     !taskPage &&
-    !stickyAwayFromBrowsed &&
     !lockedUnboundTask &&
     (!attachCurrentPage || displayedPageUnavailable !== undefined);
   const displayedPageLabel = lockedUnboundTask
@@ -2066,37 +1915,11 @@ export function SidePanelChat({
         (displayedPage ? pageLabel(displayedPage, t) : t("chat.readingCurrentPage")));
   const pageLabelPrefix = lockedUnboundTask
     ? t("chat.pureChat")
-    : taskPage || (stickyAwayFromBrowsed && !stickyTabClosed)
+    : taskPage
       ? t("chat.taskPage")
-      : stickyTabClosed
-        ? t("chat.boundTabClosed")
-        : pureChatIdle
-          ? t("chat.pureChat")
-          : t("chat.currentPage");
-  const showSeparateLiveTab = Boolean(
-    hasLockedTask && browsedTab && (!taskPage || browsedTab.id !== taskPage.id),
-  );
-  const showSwitchToBrowsedChip = Boolean(
-    stickyAwayFromBrowsed && browsedTab?.url && !unavailablePageHint(browsedTab.url),
-  );
-  const liveBrowsedExtensionPage = extensionPageLabel(browsedTab?.url, ownExtensionId, t);
-  const liveBrowsedUnavailable = liveBrowsedExtensionPage
-    ? t("chat.extensionPageUnsupportedShort", { label: liveBrowsedExtensionPage })
-    : unavailablePageHint(browsedTab?.url, t);
-  const liveBrowsedLabel =
-    liveBrowsedExtensionPage ?? (browsedTab ? pageLabel(browsedTab, t) : t("chat.currentPage"));
-
-  const crossSiteNewChatVisible = (() => {
-    if (hasLockedTask || !browsedTab?.url || !session?.run.target?.url) return false;
-    if (session.messages.length === 0) return false;
-    try {
-      const browsedHost = new URL(browsedTab.url).hostname;
-      const sessionHost = new URL(session.run.target.url).hostname;
-      return Boolean(browsedHost && sessionHost && browsedHost !== sessionHost);
-    } catch {
-      return false;
-    }
-  })();
+      : pureChatIdle
+        ? t("chat.pureChat")
+        : t("chat.currentPage");
 
   const startNewConversation = () => {
     if (editorStatus.current.busy) return;
@@ -2338,19 +2161,6 @@ export function SidePanelChat({
         targetChip={
           <>
             <div className="wa-target-chips-row">
-              {completedTaskHost ? (
-                <button
-                  type="button"
-                  className="wa-target-chip is-task-pill"
-                  title={session?.run.target?.url}
-                  data-testid="completed-task-origin-chip"
-                  disabled={editorStatus.current.busy}
-                  onClick={() => focusOrOpenTarget(session?.run.target)}
-                >
-                  <span className="wa-target-chip-prefix">{t("chat.taskPage")}</span>
-                  <span className="wa-target-chip-label">{completedTaskHost}</span>
-                </button>
-              ) : null}
               <button
                 type="button"
                 className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}
@@ -2391,67 +2201,6 @@ export function SidePanelChat({
                   </span>
                 ) : null}
               </button>
-              {showSeparateLiveTab && browsedTab ? (
-                <button
-                  type="button"
-                  className="wa-target-chip is-live-pill"
-                  aria-label={t("chat.liveBrowsedPage")}
-                  title={browsedTab.url}
-                  disabled={editorStatus.current.busy}
-                  onClick={() => focusPage(browsedTab)}
-                >
-                  {browsedTab.url ? (
-                    <TargetFavicon
-                      key={`live:${browsedTab.id}:${browsedTab.url}:${browsedTab.favIconUrl ?? ""}`}
-                      tab={browsedTab}
-                    />
-                  ) : null}
-                  <span className="wa-target-label">
-                    <span className="wa-target-context">{t("chat.currentPage")} · </span>
-                    {liveBrowsedLabel}
-                  </span>
-                  {liveBrowsedUnavailable ? (
-                    <span
-                      role="img"
-                      aria-label={liveBrowsedUnavailable}
-                      title={liveBrowsedUnavailable}
-                    >
-                      <CircleAlert aria-hidden="true" size={12} />
-                    </span>
-                  ) : null}
-                </button>
-              ) : null}
-              {showSwitchToBrowsedChip && browsedTab ? (
-                <button
-                  type="button"
-                  className="wa-target-chip is-live-pill"
-                  data-testid="switch-to-browsed-tab-chip"
-                  title={browsedTab.url}
-                  disabled={editorStatus.current.busy}
-                  onClick={handleExplicitRebindToBrowsedTab}
-                >
-                  {browsedTab.url ? (
-                    <TargetFavicon
-                      key={`switch:${browsedTab.id}:${browsedTab.url}:${browsedTab.favIconUrl ?? ""}`}
-                      tab={browsedTab}
-                    />
-                  ) : null}
-                  <span className="wa-target-label">
-                    <span className="wa-target-context">{t("chat.switchToCurrentPage")} · </span>
-                    {liveBrowsedLabel}
-                  </span>
-                </button>
-              ) : null}
-              {crossSiteNewChatVisible ? (
-                <button
-                  type="button"
-                  className="wa-target-chip"
-                  disabled={editorStatus.current.busy}
-                  onClick={startNewConversation}
-                >
-                  <span className="wa-target-label">+ {t("chat.newConversation")}</span>
-                </button>
-              ) : null}
             </div>
             {pageNotice ? (
               <InlineNotice notice={pageNotice} onDismiss={dismissPageNotice} role="alert" />

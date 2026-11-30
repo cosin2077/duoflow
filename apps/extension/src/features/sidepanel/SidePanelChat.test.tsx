@@ -661,7 +661,7 @@ describe("SidePanelChat", () => {
     expect(start.mock.calls[0]?.[4]).not.toBe(old.conversation.id);
   });
 
-  it("keeps the open session while browsing and labels the active page", async () => {
+  it("keeps the open session while browsing and shows only the single active page chip", async () => {
     const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
     const second = snapshot(2, "completed", ["第二个标签页", "另一段回复"]);
     const tabSource = tabs();
@@ -671,74 +671,51 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     current = second;
     act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
-    // Browsing is not an instruction to replace an open conversation or silently rebind its tab.
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     expect(screen.queryByText("另一段回复")).toBeNull();
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-      /任务页面：Example 页面/u,
+      /当前页面：Tab 2/u,
     );
-    expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
-      "切到当前页 · Tab 2",
-    );
+    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
+    expect(screen.queryByTestId("completed-task-origin-chip")).toBeNull();
     expect(agent.current).toHaveBeenCalledTimes(1);
-    // Returning to the first tab hides the switch chip cleanly.
     act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /当前页面：Example 页面/u,
     );
-    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
     expect(screen.getByText("这是摘要")).toBeInTheDocument();
   });
 
-  it("warns instead of silently hijacking the browsed tab when the original bound tab was closed", async () => {
+  it("sends directly on the current page without blocking when the previous tab was closed", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["后台任务", "第一轮已完成"]);
     const start = vi.fn<AgentSource["start"]>(async () =>
       snapshot(2, "running", ["后台任务", "第一轮已完成", "继续执行"], previous.conversation.id),
     );
     const tabSource = tabs();
-    const tabsGet = vi.fn(async () => {
-      throw new Error("No tab with id: 1");
-    });
-    vi.stubGlobal("chrome", {
-      tabs: { get: tabsGet, onRemoved: { addListener: vi.fn(), removeListener: vi.fn() } },
-    });
-    try {
-      render(
-        <SidePanelChat
-          {...props()}
-          agentSource={source({ current: async () => previous, start })}
-          tabSource={tabSource}
-        />,
-      );
-      expect(await screen.findByText("第一轮已完成")).toBeVisible();
-      act(() => tabSource.emit({ id: 2, title: "新浏览页", url: "https://second.test/" }));
-      await waitFor(() => expect(tabsGet).toHaveBeenCalledWith(1));
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => previous, start })}
+        tabSource={tabSource}
+      />,
+    );
+    expect(await screen.findByText("第一轮已完成")).toBeVisible();
+    act(() => tabSource.emit({ id: 2, title: "新浏览页", url: "https://second.test/" }));
 
-      const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
-      await user.type(input, "继续执行{Enter}");
-      expect(await screen.findByText(/原绑定标签页已关闭/u)).toBeVisible();
-      expect(start).not.toHaveBeenCalled();
-      expect(input).toHaveValue("继续执行");
-
-      // After explicitly clicking "切到当前页", sending rebinds to Tab 2 cleanly.
-      await user.click(await screen.findByTestId("switch-to-browsed-tab-chip"));
-      await user.click(input);
-      await user.keyboard("{Enter}");
-      await waitFor(() =>
-        expect(start).toHaveBeenCalledWith(
-          "继续执行",
-          previous.run.id,
-          [],
-          undefined,
-          previous.conversation.id,
-          { url: "https://second.test/", previousTabId: 1 },
-        ),
-      );
-    } finally {
-      cleanup();
-      vi.unstubAllGlobals();
-    }
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "继续执行{Enter}");
+    expect(screen.queryByText(/原绑定标签页已关闭/u)).toBeNull();
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(
+        "继续执行",
+        previous.run.id,
+        [],
+        undefined,
+        previous.conversation.id,
+        { url: "https://second.test/", previousTabId: 1 },
+      ),
+    );
   });
 
   it("patches only the streaming run's history entry instead of re-listing the library", async () => {
@@ -883,14 +860,10 @@ describe("SidePanelChat", () => {
       expect(focusWindow).toHaveBeenCalledWith(7, { focused: true });
       act(() => update(completed.run));
       expect(await screen.findByText("已完成")).toBeVisible();
-      // Sticky tab binding keeps the conversation anchored to Tab 1 even after completion,
-      // while offering an explicit one-click button to switch to Tab 2.
       expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-        /任务页面：原页面/u,
+        /当前页面：第二页/u,
       );
-      expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
-        "切到当前页 · 第二页",
-      );
+      expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
       expect(screen.queryByRole("heading", { name: "第二个任务" })).toBeNull();
     } finally {
       cleanup();
@@ -933,7 +906,7 @@ describe("SidePanelChat", () => {
     ).toBeVisible();
   });
 
-  it("stays bound to the original tab by default when browsing away, and rebinds only after clicking switch", async () => {
+  it("continues directly on the currently browsed page without requiring a manual switch click", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["旧会话", "原有回复"]);
     const start = vi.fn<AgentSource["start"]>(async (_text, _runId, _a, _e, convId, binding) =>
@@ -960,7 +933,6 @@ describe("SidePanelChat", () => {
     expect(start).not.toHaveBeenCalled();
     act(() => tabSource.emit({ id: 3, title: "第三页", url: "https://third.test/" }));
 
-    // Sending directly while browsing Tab 3 keeps the original Tab 1 context!
     await user.click(input);
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -970,15 +942,9 @@ describe("SidePanelChat", () => {
         [],
         undefined,
         previous.conversation.id,
-        { url: "https://example.test/" },
+        { url: "https://third.test/", previousTabId: 1 },
       ),
     );
-    expect(
-      await screen.findByRole("button", {
-        name: "回到该页",
-        description: /任务页面：Example 页面/u,
-      }),
-    ).toBeVisible();
     expect(screen.getByText("原有回复")).toBeVisible();
   });
 
@@ -1119,7 +1085,7 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText(/页面连接已失效/u)).toBeVisible();
     expect(input).toHaveValue("保留草稿");
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
-      /任务页面：Example 页面/u,
+      /当前页面：百科/u,
     );
     expect(screen.getByText("之前的回复")).toBeVisible();
   });
@@ -1153,7 +1119,7 @@ describe("SidePanelChat", () => {
     );
   });
 
-  it("rebinds an explicitly opened conversation to the currently browsed page only when user clicks switch", async () => {
+  it("continues an explicitly opened conversation directly on the currently browsed page", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["旧会话", "结果"]);
     const start = vi.fn(async () => snapshot(2, "running", ["新指令"], previous.conversation.id));
@@ -1173,8 +1139,7 @@ describe("SidePanelChat", () => {
       />,
     );
     expect(await screen.findByText("结果")).toBeVisible();
-    const switchBtn = await screen.findByTestId("switch-to-browsed-tab-chip");
-    await user.click(switchBtn);
+    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("region", { name: "任务上下文" })).toBeNull();
     await user.type(input, "继续之前的任务{Enter}");
@@ -2251,23 +2216,19 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(screen.queryByRole("button", { name: "重新附带当前页" })).toBeNull();
 
     act(() => tabSource.emit({ id: 2, title: "最新浏览页", url: "https://live.example.test/" }));
-    const liveChip = await screen.findByRole("button", { name: "当前浏览页面" });
-    expect(liveChip).toHaveTextContent("当前页面 · 最新浏览页");
+    expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "回到该页", description: /任务页面：任务原页/u }),
     ).toBeVisible();
 
     act(() => update(completed.run));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "当前浏览页面" })).toBeNull());
     const idleChip = await screen.findByRole("button", {
       name: "回到该页",
-      description: /任务页面：任务原页/u,
+      description: /当前页面：最新浏览页/u,
     });
     expect(idleChip).not.toHaveClass("is-task-pill");
     expect(idleChip.querySelector(".wa-target-run-indicator")).toBeNull();
-    expect(await screen.findByTestId("switch-to-browsed-tab-chip")).toHaveTextContent(
-      "切到当前页 · 最新浏览页",
-    );
+    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
   });
 
   it("appends compose_context reference chips without overwriting draft text, focuses input, and sends structured references", async () => {
@@ -2535,8 +2496,7 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(within(drawer).queryByRole("img", { name: "已完成（未读）" })).not.toBeInTheDocument();
   });
 
-  it("focuses the original tab when clicking the completed task origin chip if the tab is still open on the same origin", async () => {
-    const user = userEvent.setup();
+  it("renders only a single quiet target chip even when browsing away from a completed task", async () => {
     const completed = {
       ...snapshot(10, "completed", ["帮我查一下", "已查好"]),
       run: {
@@ -2549,195 +2509,31 @@ describe("SidePanelChat P1 agent-centric flows", () => {
         },
       },
     };
-    const tabsGet = vi.fn(async () => ({
+    const tabSource = tabs({
       id: 10,
-      windowId: 7,
+      title: "Google",
       url: "https://www.google.com/search?q=duoflow",
-    }));
-    const tabsUpdate = vi.fn(async () => ({ id: 10 }));
-    const tabsCreate = vi.fn(async () => ({ id: 99 }));
-    const windowsUpdate = vi.fn(async () => ({ id: 7 }));
-    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
-    (globalThis as { chrome?: unknown }).chrome = {
-      tabs: { get: tabsGet, update: tabsUpdate, create: tabsCreate },
-      windows: { update: windowsUpdate },
-    };
-
-    try {
-      const tabSource = tabs({
-        id: 10,
-        title: "Google",
-        url: "https://www.google.com/search?q=duoflow",
-      });
-      render(
-        <SidePanelChat
-          {...props()}
-          agentSource={source({
-            current: async () => completed,
-            get: async () => completed,
-          })}
-          tabSource={tabSource}
-        />,
-      );
-
-      await screen.findByText("已查好");
-      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
-
-      const originChip = await screen.findByTestId("completed-task-origin-chip");
-      expect(originChip.tagName).toBe("BUTTON");
-      expect(originChip).toHaveTextContent("任务页面");
-      expect(originChip).toHaveTextContent("www.google.com");
-
-      await user.click(originChip);
-
-      await waitFor(() => {
-        expect(tabsGet).toHaveBeenCalledWith(10);
-        expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true });
-        expect(tabsUpdate).toHaveBeenCalledWith(10, { active: true });
-      });
-      expect(tabsCreate).not.toHaveBeenCalled();
-    } finally {
-      (globalThis as { chrome?: unknown }).chrome = prevChrome;
-    }
-  });
-
-  it("reopens the original task URL in a new active tab when clicking the completed task origin chip after the original tab was closed or navigated away", async () => {
-    const user = userEvent.setup();
-    const targetUrl = "https://www.google.com/search?q=duoflow";
-    const completed = {
-      ...snapshot(10, "completed", ["帮我查一下", "已查好"]),
-      run: {
-        ...snapshot(10, "completed", ["帮我查一下", "已查好"]).run,
-        target: { tabId: 10, windowId: 7, frameId: 0, url: targetUrl },
-      },
-    };
-    const tabsGet = vi
-      .fn<() => Promise<{ id: number; windowId: number; url: string }>>()
-      .mockRejectedValueOnce(new Error("No tab with id: 10"))
-      .mockResolvedValueOnce({ id: 10, windowId: 7, url: "https://github.com/openai" });
-    const tabsUpdate = vi.fn(async () => ({ id: 10 }));
-    const tabsCreate = vi.fn(async () => ({ id: 99 }));
-    const windowsUpdate = vi.fn(async () => ({ id: 7 }));
-    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
-    (globalThis as { chrome?: unknown }).chrome = {
-      tabs: { get: tabsGet, update: tabsUpdate, create: tabsCreate },
-      windows: { update: windowsUpdate },
-    };
-
-    try {
-      const tabSource = tabs({ id: 10, title: "Google", url: targetUrl });
-      render(
-        <SidePanelChat
-          {...props()}
-          agentSource={source({
-            current: async () => completed,
-            get: async () => completed,
-          })}
-          tabSource={tabSource}
-        />,
-      );
-
-      await screen.findByText("已查好");
-      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
-
-      const originChip = await screen.findByTestId("completed-task-origin-chip");
-
-      // Case 1: Original tab was closed -> reopen in a new active tab.
-      await user.click(originChip);
-      await waitFor(() => {
-        expect(tabsCreate).toHaveBeenCalledTimes(1);
-        expect(tabsCreate).toHaveBeenLastCalledWith({ url: targetUrl, active: true });
-      });
-      expect(tabsUpdate).not.toHaveBeenCalled();
-
-      // Case 2: Original tab navigated to another origin -> reopen in a new active tab without hijacking it.
-      await user.click(originChip);
-      await waitFor(() => {
-        expect(tabsCreate).toHaveBeenCalledTimes(2);
-        expect(tabsCreate).toHaveBeenLastCalledWith({ url: targetUrl, active: true });
-      });
-      expect(tabsUpdate).not.toHaveBeenCalled();
-    } finally {
-      (globalThis as { chrome?: unknown }).chrome = prevChrome;
-    }
-  });
-
-  it("reuses an already-open matching tab (including Google search URLs with changed sei) or a previously reopened tab instead of opening duplicates", async () => {
-    const user = userEvent.setup();
-    const targetUrl =
-      "https://www.google.com/search?q=Governing+the+Commons%3A+The+Evolution+of+Institutions+for+Collective+Action&sei=u60Ha8KwMqqkkPIP8I6j-QU";
-    const completed = {
-      ...snapshot(10, "completed", ["查一下这本书", "已查好"]),
-      run: {
-        ...snapshot(10, "completed", ["查一下这本书", "已查好"]).run,
-        target: { tabId: 10, windowId: 7, frameId: 0, url: targetUrl },
-      },
-    };
-    const openTabs: Array<{ id: number; windowId: number; url: string }> = [
-      {
-        id: 42,
-        windowId: 8,
-        url: "https://www.google.com/search?q=Governing+the+Commons%3A+The+Evolution+of+Institutions+for+Collective+Action&sei=DIFFERENT_SEI",
-      },
-    ];
-    const tabsGet = vi.fn(async (tabId: number) => {
-      const found = openTabs.find((entry) => entry.id === tabId);
-      if (!found) throw new Error(`No tab with id: ${tabId}`);
-      return found;
     });
-    const tabsQuery = vi.fn(async () => openTabs);
-    const tabsUpdate = vi.fn(async () => ({ id: 42 }));
-    const tabsCreate = vi.fn(async ({ url }: { url: string }) => {
-      const created = { id: 99, windowId: 8, url };
-      openTabs.push(created);
-      return created;
-    });
-    const windowsUpdate = vi.fn(async () => ({ id: 8 }));
-    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
-    (globalThis as { chrome?: unknown }).chrome = {
-      tabs: { get: tabsGet, query: tabsQuery, update: tabsUpdate, create: tabsCreate },
-      windows: { update: windowsUpdate },
-    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => completed,
+          get: async () => completed,
+        })}
+        tabSource={tabSource}
+      />,
+    );
 
-    try {
-      const tabSource = tabs({ id: 10, title: "Google", url: targetUrl });
-      render(
-        <SidePanelChat
-          {...props()}
-          agentSource={source({
-            current: async () => completed,
-            get: async () => completed,
-          })}
-          tabSource={tabSource}
-        />,
-      );
+    await screen.findByText("已查好");
+    act(() => tabSource.emit({ id: 20, title: "Linux.do", url: "https://linux.do/" }));
 
-      await screen.findByText("已查好");
-      act(() => tabSource.emit({ id: 20, title: "新标签页", url: "chrome://newtab/" }));
-      const originChip = await screen.findByTestId("completed-task-origin-chip");
-
-      // Click 1: original tab 10 is closed, but tab 42 already has the same Google search query (different sei) -> focuses tab 42!
-      await user.click(originChip);
-      await waitFor(() => {
-        expect(windowsUpdate).toHaveBeenCalledWith(8, { focused: true });
-        expect(tabsUpdate).toHaveBeenCalledWith(42, { active: true });
-      });
-      expect(tabsCreate).not.toHaveBeenCalled();
-
-      // Close tab 42 -> Click 2 creates tab 99, Click 3 reuses remembered tab 99 without creating another tab!
-      openTabs.length = 0;
-      await user.click(originChip);
-      await waitFor(() => {
-        expect(tabsCreate).toHaveBeenCalledTimes(1);
-      });
-
-      await user.click(originChip);
-      await waitFor(() => {
-        expect(tabsUpdate).toHaveBeenLastCalledWith(99, { active: true });
-      });
-      expect(tabsCreate).toHaveBeenCalledTimes(1);
-    } finally {
-      (globalThis as { chrome?: unknown }).chrome = prevChrome;
-    }
+    const row = document.querySelector(".wa-target-chips-row");
+    expect(row?.querySelectorAll(".wa-target-chip")).toHaveLength(1);
+    expect(screen.queryByTestId("completed-task-origin-chip")).toBeNull();
+    expect(screen.queryByTestId("switch-to-browsed-tab-chip")).toBeNull();
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      /当前页面：Linux\.do/u,
+    );
   });
 });
