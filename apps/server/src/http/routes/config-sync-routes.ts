@@ -162,14 +162,28 @@ async function resolveHistoryFilePath(
     await fs.promises.access(exactPath);
     return exactPath;
   } catch {
-    // Fall back to matching legacy numeric timestamp prefix (`<ts>-<hash>.json`).
+    // Fall back to matching numeric timestamp prefix (`<ts>-<hash>.json`) or legacy `<ts>.json`.
   }
   const files = await listHistoryFiles(tenantBase);
-  const matched = files.find((name) => {
+  const directMatch = files.find((name) => {
     const stem = name.slice(0, -5);
     return stem === version || stem.startsWith(`${version}-`);
   });
-  return matched ? path.join(configSyncHistoryDir(tenantBase), matched) : undefined;
+  if (directMatch) {
+    return path.join(configSyncHistoryDir(tenantBase), directMatch);
+  }
+  const dashIdx = version.indexOf("-");
+  if (dashIdx > 0) {
+    const legacyFilename = `${version.slice(0, dashIdx)}.json`;
+    if (files.includes(legacyFilename)) {
+      const legacyPath = path.join(configSyncHistoryDir(tenantBase), legacyFilename);
+      const entry = await readEnvelopeFile(legacyPath).catch(() => undefined);
+      if (entry && configSyncSnapshotId(entry.envelope) === version) {
+        return legacyPath;
+      }
+    }
+  }
+  return undefined;
 }
 
 async function atomicWriteUtf8(targetPath: string, content: string): Promise<void> {
