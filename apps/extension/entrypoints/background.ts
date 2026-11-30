@@ -221,10 +221,8 @@ import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/sc
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { DynamicWebSearch } from "../src/features/search/web-search";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
-import { createMagnetIndexFetcher } from "../src/features/server/magnet-fetch";
 import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
-import { DUOFLOW_VERSION } from "../src/version";
 import { serverSettingsIdentity } from "../src/features/server/types";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
@@ -294,6 +292,7 @@ import {
   SETTINGS_STORAGE_KEY,
   SettingsStore,
 } from "../src/platform/storage/settings";
+import { DUOFLOW_VERSION } from "../src/version";
 
 const REMOTE_CONTROL_ALARM = "duoflow-remote-control";
 type LifecycleHookToolCallRequest = {
@@ -2192,10 +2191,6 @@ export default defineBackground(() => {
         },
         search: researchSearch,
         fetch,
-        safeFetchText: createMagnetIndexFetcher(
-          async () => (await settings.getSnapshot()).services.server,
-          server,
-        ),
         cdp,
         downloads: chrome.downloads,
         clearConsoleLogs: (tabId) => executePageConsoleCommand(tabId, "clear", pageConsoleCommands),
@@ -5037,6 +5032,10 @@ export default defineBackground(() => {
       // A port bypasses the per-route sender checks in the onMessage handler, so
       // only extension pages get the raw router bridge.
       if (registerTrustedPort(port, router, chrome.runtime.id) === undefined) port.disconnect();
+      return;
+    }
+    if (port.sender?.id !== chrome.runtime.id || (port.sender.frameId ?? 0) !== 0) {
+      port.disconnect();
       return;
     }
     const source: RunSnapshotSource = {

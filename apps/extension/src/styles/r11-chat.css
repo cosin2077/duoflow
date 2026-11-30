@@ -305,7 +305,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt {
   flex: none;
-  padding: 2px 8px;
+  padding: var(--wa-space-2) var(--wa-sm);
   border-radius: var(--wa-radius-pill);
   border: 1px solid color-mix(in srgb, var(--wa-accent) 32%, transparent);
   background: var(--wa-surface);
@@ -983,7 +983,7 @@
   max-height: var(--wa-2xl);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 @media (max-width: 460px) {
   .wa-chat-shell.is-sidepanel .wa-composer-page-context {
@@ -1021,7 +1021,7 @@
   flex-direction: column;
   background: var(--wa-paper, #ffffff) !important;
   opacity: 1 !important;
-  z-index: 40 !important;
+  z-index: var(--wa-z-overlay) !important;
   isolation: isolate;
 }
 .wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-message-scroll-wrap,
@@ -1279,7 +1279,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wa-sm);
   min-width: 0;
 }
 .wa-starter-title-row > b {
@@ -1294,7 +1294,7 @@
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1;
-  padding: 3px 6px;
+  padding: var(--wa-space-2) var(--wa-space-6);
   border-radius: var(--wa-radius-pill);
   border: 1px solid var(--wa-line);
   background: var(--wa-fill);
@@ -1615,7 +1615,7 @@
   height: 40px;
   margin: 0;
   padding: 11px;
-  border-radius: 11px;
+  border-radius: var(--wa-radius-lg);
   color: var(--wa-accent);
   background: var(--wa-accent-soft);
 }
@@ -1761,7 +1761,7 @@
 /* One quiet composer surface across page and side panel. */
 .wa-chat-shell .wa-composer .wa-composer-card {
   border-color: #dbe3ef;
-  border-radius: 16px;
+  border-radius: var(--wa-radius-lg);
   box-shadow: 0 5px 14px rgb(31 45 80 / 0.07);
 }
 .wa-chat-shell .wa-composer .wa-composer-card:focus-within {
@@ -1771,7 +1771,7 @@
     0 0 0 2px rgb(81 119 204 / 0.08);
 }
 .wa-chat-shell .wa-composer .wa-composer-toolbar {
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 /* One unified surface for all secondary composer controls, in idle and while a run is active. */
 .wa-chat-shell .wa-composer-card .wa-attach-button,
@@ -1781,7 +1781,7 @@
   height: 34px;
   min-height: 34px;
   border: 1px solid #dce4ef;
-  border-radius: 9px;
+  border-radius: var(--wa-radius-md);
   background: #f8fafd;
   color: #42536e;
 }

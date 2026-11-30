@@ -185,7 +185,17 @@ function mergeSkillParameters(
     generated.properties && typeof generated.properties === "object"
       ? (generated.properties as Record<string, unknown>)
       : {};
-  Object.assign(properties, generatedProperties);
+  for (const [name, generatedSchema] of Object.entries(generatedProperties)) {
+    const existing = properties[name];
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      properties[name] = {
+        ...(generatedSchema as Record<string, unknown>),
+        ...(existing as Record<string, unknown>),
+      };
+    } else {
+      properties[name] = generatedSchema;
+    }
+  }
   const requestedRequired = Array.isArray(sanitized.required)
     ? sanitized.required.filter(
         (key): key is string => typeof key === "string" && Object.hasOwn(properties, key),
@@ -230,7 +240,17 @@ function mergeSkillStepParameters(input: {
     !Array.isArray(input.normalizedSteps.parameters.properties)
       ? (input.normalizedSteps.parameters.properties as Record<string, unknown>)
       : {};
-  Object.assign(properties, generatedProperties);
+  for (const [name, generatedSchema] of Object.entries(generatedProperties)) {
+    const existing = properties[name];
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      properties[name] = {
+        ...(generatedSchema as Record<string, unknown>),
+        ...(existing as Record<string, unknown>),
+      };
+    } else {
+      properties[name] = generatedSchema;
+    }
+  }
   const required = new Set(
     (Array.isArray(base.required) ? base.required : []).filter(
       (parameter): parameter is string =>

@@ -1,9 +1,9 @@
 import { expect, test } from "./fixtures/extension";
 
-test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试跑验证（不越权发布）", async (
-  { extension, providerServer },
-  testInfo,
-) => {
+test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试跑验证（不越权发布）", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
 
   // Set up an interactive page with an input and submit button.

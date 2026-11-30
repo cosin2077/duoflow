@@ -10,8 +10,7 @@ import {
   type MemorySummarizer,
 } from "./memory";
 
-const SUMMARY_SYSTEM_PROMPT =
-  `提炼可复用事实、偏好和操作结论，去重并省略背景过程。最多 12 条、共 ${MEMORY_SUMMARY_MAX_CHARS} 字。只输出短条目，不解释，不补充原文没有的信息。`;
+const SUMMARY_SYSTEM_PROMPT = `提炼可复用事实、偏好和操作结论，去重并省略背景过程。最多 12 条、共 ${MEMORY_SUMMARY_MAX_CHARS} 字。只输出短条目，不解释，不补充原文没有的信息。`;
 
 interface MemorySummaryDependencies {
   loadProfile(pageUrl: string): Promise<ProviderProfile>;

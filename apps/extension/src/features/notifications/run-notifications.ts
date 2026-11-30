@@ -339,12 +339,7 @@ export class RunNotificationService {
           : active > 0
             ? String(Math.min(active, 99))
             : "";
-    const color =
-      paused && active === 0
-        ? "#64748b"
-        : needsAttention
-          ? "#dc2626"
-          : "#5b4cf0";
+    const color = paused && active === 0 ? "#64748b" : needsAttention ? "#dc2626" : "#5b4cf0";
     const baseTitle = uncertain
       ? `${PRODUCT_NAME}：有任务需要确认`
       : failed

@@ -97,7 +97,6 @@ const TOOL_LABELS: Record<string, string> = {
   record_reflection: "记录反思",
   resolve_text: "定位页面文本",
   run_skill_guide: "运行 skill 指南",
-  search_magnet: "搜索磁力链接",
   storage: "读写页面存储",
   take_screenshot: "截图",
   tts: "朗读文本",

@@ -125,10 +125,15 @@ export function createAuthenticator(config: AuthConfig): Authenticator {
         const credentials = parseBasic(header);
         if (!credentials) return null;
         if (config.multiUser) {
-          const user = config.users.find(
-            (candidate) => candidate.username === credentials.username,
-          );
-          return user?.password && secureEqual(credentials.password, user.password) ? user : null;
+          let matched: AuthUser | null = null;
+          for (const candidate of config.users) {
+            const nameMatch = secureEqual(credentials.username, candidate.username);
+            const passMatch = candidate.password
+              ? secureEqual(credentials.password, candidate.password)
+              : false;
+            if (nameMatch && passMatch) matched = candidate;
+          }
+          return matched;
         }
         const user = config.users[0];
         if (!user?.password) return null;

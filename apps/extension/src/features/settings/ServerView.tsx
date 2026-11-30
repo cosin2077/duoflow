@@ -55,13 +55,13 @@ function formatSummaryCounts(summary: ConfigSyncSummary): string {
 
 function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): string {
   if (status === undefined) {
-    return "同步模型配置（含 API Key）、记忆、技能指南与规则，由 Server Token 端到端加密（Archive v5 负责会话与工作区归档）。";
+    return "同步模型配置（含 API Key）、记忆、技能指南与规则，使用 Server 凭据派生的 AES-256-GCM 密钥静态加密保存（Archive v5 负责会话与工作区归档）。";
   }
   if (!status.found) {
     if (status.history.length > 0) {
       return `云端当前无最新主备份，但仍有 ${status.history.length} 份历史备份（可点「管理备份」还原或清理）。`;
     }
-    return `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可端到端加密保存。`;
+    return `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可加密保存。`;
   }
   const time = new Date(status.updatedAt).toLocaleString(undefined, {
     month: "2-digit",

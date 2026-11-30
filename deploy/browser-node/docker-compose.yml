@@ -19,9 +19,9 @@ services:
       WA_HOST: "0.0.0.0"
       WA_PORT: "8787"
       WA_BASE_PATH: "${WA_BASE_PATH:-/duoflow}"
-      WA_WORKSPACE_ROOT: "/data/workspace"
+      WA_ROOT: "/data/workspace"
       WA_AUTH_USERS: "${WA_AUTH_USERS:?WA_AUTH_USERS is required in .env}"
-      WA_CORS_ORIGIN: "${WA_CORS_ORIGIN:-}"
+      WA_CORS_ORIGINS: "${WA_CORS_ORIGINS:-}"
     ports:
       - "${DUOFLOW_SERVER_BIND:-127.0.0.1}:${DUOFLOW_SERVER_PORT:-8787}:8787"
     volumes:

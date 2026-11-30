@@ -48,7 +48,7 @@ OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授�
 
 当前支持存储、状态、通知、精确 origin 网络、allowlist 工具调用和有界分块文件。工具调用另经逐次审批与执行前权限复核；网络不携带 Cookie，不任意跟随重定向；取消、超时、导航或撤权终止相关 grant。存储 watch 通过扩展消息端口传播，断连后恢复。
 
-实现入口：[Dispatcher](../apps/extension/src/features/tools/dispatcher.ts)、[Grant](../apps/extension/src/features/tools/grants.ts)、[Hook runtime](../apps/extension/src/features/agent/lifecycle-hook-runtime.ts)、[Apps journal](../apps/extension/src/features/apps/journal.ts)、[Server auth](../apps/server/src/auth/auth-tenant.ts)、[Companion router](../apps/companion/src/protocol/router.ts)。
+实现入口：[Dispatcher](../apps/extension/src/features/tools/dispatcher.ts)、[Grant](../apps/extension/src/features/tools/grants.ts)、[Hook runtime](../apps/extension/src/features/agent/lifecycle-hook-runtime.ts)、[Server auth](../apps/server/src/auth/auth-tenant.ts)、[Companion router](../apps/companion/src/protocol/router.ts)。
 
 ## WP4-A：API Key 存放与备份剔除（WA-041，2026-10-28）
 

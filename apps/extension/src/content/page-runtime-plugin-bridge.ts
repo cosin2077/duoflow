@@ -20,7 +20,7 @@ export function installPageRuntimePluginBridge(
   target: Window = window,
 ): { dispose(): void } {
   const onMessage = (event: MessageEvent<unknown>) => {
-    if (event.source !== null && event.source !== target) return;
+    if (event.source !== target) return;
     const parsed = RequestSchema.safeParse(event.data);
     if (!parsed.success || parsed.data.channel !== channel) return;
     if (parsed.data.method === "page.runtime.plugin.register") {

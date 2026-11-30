@@ -72,7 +72,10 @@ function wrapFinalExpressionForRejectionCapture(code: string): string {
 
 function unwrapScriptResultEnvelope(
   value: unknown,
-): { matched: true; ok: true; value: unknown } | { matched: true; ok: false; error: string } | { matched: false } {
+):
+  | { matched: true; ok: true; value: unknown }
+  | { matched: true; ok: false; error: string }
+  | { matched: false } {
   if (typeof value !== "object" || value === null || !(SCRIPT_RESULT_SENTINEL in value)) {
     return { matched: false };
   }

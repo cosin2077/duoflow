@@ -2666,8 +2666,7 @@ describe("ContentPageExecutor", () => {
 
       // Simulate React unmounting and remounting an identical button in-place
       const composer = document.querySelector("#composer")!;
-      composer.innerHTML =
-        '<button type="button" data-testid="tweetButtonInline">回复</button>';
+      composer.innerHTML = '<button type="button" data-testid="tweetButtonInline">回复</button>';
 
       const res = (await executor.execute({
         type: "getElementText",
@@ -2681,14 +2680,12 @@ describe("ContentPageExecutor", () => {
   });
 
   it("refuses to rebind when multiple matching buttons exist (ambiguous)", async () => {
-    document.body.innerHTML =
-      '<div id="list"><button type="button">添加</button></div>';
+    document.body.innerHTML = '<div id="list"><button type="button">添加</button></div>';
     const executor = new ContentPageExecutor(document, "rebind-ambiguous-doc");
     try {
       const snap = executor.snapshot();
       const list = document.querySelector("#list")!;
-      list.innerHTML =
-        '<button type="button">添加</button><button type="button">添加</button>';
+      list.innerHTML = '<button type="button">添加</button><button type="button">添加</button>';
 
       await expect(
         executor.execute({ type: "getElementText", index: 1, revision: snap.revision }),

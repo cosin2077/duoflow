@@ -180,6 +180,25 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     if (request.method === "extension.url.open") {
       const params = OpenUrlSchema.safeParse(request.params);
       if (!params.success) return failure(request, "INVALID_MESSAGE", "Invalid URL request");
+      if (!dependencies.isTrusted(sender, dependencies.extensionId)) {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(params.data.url);
+        } catch {
+          return failure(request, "INVALID_MESSAGE", "Invalid URL request");
+        }
+        const previewUrl = `chrome-extension://${dependencies.extensionId}/attachment-preview.html`;
+        const allowedHttp = parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:";
+        const allowedPreview =
+          `${parsedUrl.origin}${parsedUrl.pathname}` === previewUrl && Boolean(parsedUrl.hash);
+        if (!allowedHttp && !allowedPreview) {
+          return failure(
+            request,
+            "PERMISSION_DENIED",
+            "Only http(s) URLs and extension preview links may be opened from page contexts",
+          );
+        }
+      }
       return dependencies.openUrl(params.data.url).then((tab) =>
         success(request, {
           opened: true,

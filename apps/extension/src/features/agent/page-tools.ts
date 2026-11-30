@@ -1810,7 +1810,8 @@ export function registerPageTools(
           value: { type: "string", maxLength: 5_000_000 },
           reveal: {
             type: "boolean",
-            description: "为 true 时返回 localStorage/sessionStorage 的原始明文值（需要审批或自主模式）",
+            description:
+              "为 true 时返回 localStorage/sessionStorage 的原始明文值（需要审批或自主模式）",
           },
         }),
         sensitivePageWrite,

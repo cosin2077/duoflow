@@ -198,8 +198,14 @@ if managed:
 
 out_dir = pathlib.Path("/etc/opt/chrome/policies/managed")
 out_dir.mkdir(parents=True, exist_ok=True)
-(out_dir / "duoflow.json").write_text(json.dumps(policy, indent=2), encoding="utf-8")
-os.chmod(out_dir / "duoflow.json", 0o644)
+policy_path = out_dir / "duoflow.json"
+policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+os.chmod(policy_path, 0o640)
+try:
+    import grp
+    os.chown(policy_path, 0, grp.getgrnam("browser").gr_gid)
+except KeyError:
+    pass
 PYEOF
 
 # 5. Launch supervisord (Xvfb + crx-server + openbox + x11vnc + noVNC + Google Chrome Stable)

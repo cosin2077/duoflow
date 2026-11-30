@@ -70,7 +70,10 @@ function isSpecialIpv6(parts: number[]): boolean {
 export function assertHttpUrl(input: string): URL {
   const url = new URL(input);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-    throw domainError("PERMISSION_DENIED", "Only HTTP(S) URLs without embedded credentials are allowed");
+    throw domainError(
+      "PERMISSION_DENIED",
+      "Only HTTP(S) URLs without embedded credentials are allowed",
+    );
   }
   return url;
 }

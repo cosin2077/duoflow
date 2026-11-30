@@ -314,7 +314,7 @@
   margin: 0;
   padding: var(--wa-lg);
   border: 1px solid var(--wa-line);
-  border-radius: 16px;
+  border-radius: var(--wa-radius-lg);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--wa-ink) 5%, transparent);
@@ -400,7 +400,7 @@
   min-height: 40px;
   padding: 0 14px;
   border: 1px solid var(--wa-line);
-  border-radius: 9px;
+  border-radius: var(--wa-radius-md);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   font: inherit;
@@ -440,7 +440,7 @@
   border: 1px solid color-mix(in oklab, var(--wa-warning) 34%, var(--wa-line));
   border-radius: var(--wa-radius-md);
   background: color-mix(in oklab, var(--wa-warning) 7%, var(--wa-paper-raised));
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  box-shadow: var(--wa-shadow-sm);
 }
 .wa-recovery-prompt > div:first-child {
   display: grid;
@@ -2393,7 +2393,7 @@
   white-space: pre-wrap;
   overflow-wrap: break-word;
   pointer-events: none;
-  z-index: 0;
+  z-index: var(--wa-z-base);
 }
 .wa-composer-ghost .spacer {
   visibility: hidden;
@@ -2728,7 +2728,7 @@
 .wa-queue-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wa-space-6);
 }
 .wa-queue-status-dot {
   width: 6px;
@@ -2777,7 +2777,7 @@
 .wa-message-queue ol {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--wa-xs);
   max-height: 112px;
   overflow-y: auto;
   margin: 0;
@@ -2944,7 +2944,7 @@
 }
 .wa-queue-grip-tip {
   position: fixed;
-  z-index: 2147483000;
+  z-index: var(--wa-z-page-mask);
   pointer-events: none;
   padding: 4px 8px;
   border-radius: var(--wa-radius-sm, 6px);
@@ -2961,7 +2961,7 @@
 }
 .wa-queue-drag-ghost {
   position: fixed;
-  z-index: 2147483001;
+  z-index: var(--wa-z-max);
   pointer-events: none;
   box-sizing: border-box;
   display: flex;
@@ -6639,7 +6639,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   max-width: calc(100vw - 1rem);
   gap: 3px;
   padding: 7px;
-  border-radius: 15px;
+  border-radius: var(--wa-radius-lg);
 }
 .wa-root .wa-action-popover .wa-permission-item {
   display: grid;
@@ -7095,7 +7095,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--wa-radius-sm);
   color: var(--wa-ink-soft);
   background: transparent;
   cursor: pointer;
@@ -7310,7 +7310,7 @@ button.is-copied {
   height: min(620px, calc(100dvh - 96px));
   max-height: min(620px, calc(100dvh - 96px));
   border-color: var(--wa-workbench-line);
-  border-radius: 16px;
+  border-radius: var(--wa-radius-lg);
   background: var(--wa-paper-raised);
   box-shadow:
     0 20px 44px -14px rgb(15 23 42 / 0.16),
@@ -7346,7 +7346,7 @@ button.is-copied {
 }
 .wa-conversation-popover.is-workbench .wa-library-tabs > button {
   min-height: 34px;
-  border-radius: 9px;
+  border-radius: var(--wa-radius-md);
   padding: 0 var(--wa-space-6);
   color: var(--wa-workbench-ink-soft);
   font-size: var(--wa-font-sm);
@@ -7359,7 +7359,7 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .wa-library-tabs > button.is-active {
   color: var(--wa-accent-strong);
   background: var(--wa-paper-raised);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.08);
+  box-shadow: var(--wa-shadow-sm);
   font-weight: 650;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-tools {
@@ -7523,11 +7523,11 @@ button.is-copied {
   justify-content: center;
   gap: 7px;
   border: 1px solid var(--wa-workbench-line);
-  border-radius: 11px;
+  border-radius: var(--wa-radius-lg);
   padding: 0 7px;
   color: var(--wa-workbench-ink-soft);
   background: var(--wa-paper-raised);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  box-shadow: var(--wa-shadow-sm);
   font-size: var(--wa-font-xs);
   font-weight: 600;
 }

@@ -16,7 +16,7 @@ apps/extension/output/
 .playwright-mcp/
 
 # local secrets
-local-LLM-key.md
+*-LLM-key.md
 deploy/browser-node/data/
 
 # 走查/截图临时产物（保留在磁盘，不入库）

@@ -399,7 +399,10 @@ export function registerBrowserRuntimeTools(
         const input = DownloadSchema.parse(call.arguments);
         const normalizedHeaders = normalizeDownloadHeaders(input.headers, context.site);
         const isLocalTarget = isPrivateOrLocalUrl(input.url);
-        if ((normalizedHeaders !== undefined || isLocalTarget) && context.approvalGranted !== true) {
+        if (
+          (normalizedHeaders !== undefined || isLocalTarget) &&
+          context.approvalGranted !== true
+        ) {
           throw domainError(
             "APPROVAL_REQUIRED",
             isLocalTarget

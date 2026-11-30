@@ -18,12 +18,15 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_MEMBER = 64 * 1024 * 1024
 MAX_ARCHIVE = 512 * 1024 * 1024
 TEXT = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".html", ".svg", ".css", ".md", ".json", ".py", ".txt", ".map"}
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".cache", ".ssh"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".cache", ".ssh", ".playwright-cli", "artifacts"}
+SKIP_PREFIXES = (("deploy", "browser-node", "data"),)
 PRIVATE = {"auth-users", "auth-users.json", "credentials", "credentials.json", "secrets", "secrets.json", ".npmrc"}
 
 
 def private(name):
     parts = Path(name).parts
+    if any(parts[: len(prefix)] == prefix for prefix in SKIP_PREFIXES):
+        return True
     return any(part in SKIP_DIRS or part in PRIVATE or part.startswith(".env") or part.endswith((".key", ".pem")) for part in parts)
 
 

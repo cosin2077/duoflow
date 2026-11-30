@@ -124,5 +124,5 @@ pnpm website:dev  # Run local website preview
 
 ## Contributing & License
 
-- Contributions are welcome via [GitHub Issues](../../issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Contributions are welcome via [GitHub Issues](https://github.com/cosin2077/duoflow/issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Licensed under the [MIT License](LICENSE).

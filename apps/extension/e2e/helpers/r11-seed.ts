@@ -85,7 +85,7 @@ export function visualSeeds(tabId: number) {
           tabId,
           frameId: 0,
           documentId: "r11-document",
-          url: "https://github.com/cosin2077/web-assist/pull/42",
+          url: "https://github.com/cosin2077/duoflow/pull/42",
         },
         revision: 1,
         eventSequence: 1,
@@ -127,7 +127,7 @@ export function visualSeeds(tabId: number) {
       kind: "page_commit",
       action: "点击「Comment」",
       target: "button#comment-submit",
-      formAction: "https://github.com/cosin2077/web-assist/pull/42",
+      formAction: "https://github.com/cosin2077/duoflow/pull/42",
       method: "POST",
       fields: [],
     },
@@ -193,7 +193,7 @@ export function visualSeeds(tabId: number) {
     }),
   ];
   const taskSnapshots = [
-    ["总结当前页面要点", "running", "https://github.com/cosin2077/web-assist/pull/42", 72_000],
+    ["总结当前页面要点", "running", "https://github.com/cosin2077/duoflow/pull/42", 72_000],
     ["填写注册表单", "uncertain", "https://example.com/register", 120_000],
     ["对比三款显示器价格", "completed", "https://shop.example.com/monitors", 120_000],
     ["导出表格为 CSV", "completed", "https://sheet.app/table", 86_400_000],
