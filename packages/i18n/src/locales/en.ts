@@ -1205,7 +1205,17 @@ export const en = {
   "settings.reflection.countLabel": "Entry count",
   "settings.reflection.countValue": "{count} entries",
   "settings.companion.connectError":
-    "Unable to connect to Native Companion; ensure the local service is installed and running",
+    "Unable to connect to Native Companion; ensure the Native Messaging Host manifest is installed via install-companion.mjs",
+  "settings.companion.enableLabel": "Enable Native Companion access",
+  "settings.companion.enableDesc":
+    "Optional: Chrome launches the local host process on demand for whitelisted directory access and local encrypted backups.",
+  "settings.companion.authRequiredHint": "Enable access above before testing the connection",
+  "settings.companion.permissionDeniedError":
+    "Chrome Native Messaging permission was denied; allow it and retry",
+  "settings.companion.hostNotFoundError":
+    "Native Messaging Host ({host}) was not found on this machine; run install-companion.mjs and verify the extension ID",
+  "settings.companion.setupHint":
+    "Setup: build @duoflow/companion and run scripts/install-companion.mjs to register {host} (launched on demand by Chrome).",
   "settings.companion.backupDone": "Encrypted backup saved ({bytes} bytes)",
   "settings.companion.restoreDone": "Restored Companion backup",
   "settings.companion.backupFailed": "Companion backup failed",

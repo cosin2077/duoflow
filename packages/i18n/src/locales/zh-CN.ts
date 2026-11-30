@@ -1141,7 +1141,18 @@ export const zhCN = {
     "记录是 Agent 对受阻目标、尝试与结果的自述，原因仍需核实，不自动进入长期记忆。仅在本地保留最近 200 条，最多 1 MiB；超限移除最早记录，且不包含在全量备份中。",
   "settings.reflection.countLabel": "记录数量",
   "settings.reflection.countValue": "{count} 条记录",
-  "settings.companion.connectError": "无法连接 Native Companion，请确认本机服务已安装并运行",
+  "settings.companion.connectError":
+    "无法连接 Native Companion，请确认已在本机安装并注册 Native Messaging Host 清单（install-companion.mjs）",
+  "settings.companion.enableLabel": "启用 Native Companion 连接",
+  "settings.companion.enableDesc":
+    "可选能力：由 Chrome 按需拉起本机宿主进程，用于读写授权目录与本地加密备份。",
+  "settings.companion.authRequiredHint": "请先开启上方授权开关后再测试连接",
+  "settings.companion.permissionDeniedError":
+    "未授予 Chrome Native Messaging 权限，请在弹窗中允许后重试",
+  "settings.companion.hostNotFoundError":
+    "本机未找到 Native Messaging Host（{host}），请先运行 install-companion.mjs 注册清单并确认扩展 ID 一致",
+  "settings.companion.setupHint":
+    "安装方式：构建 @duoflow/companion 后运行 scripts/install-companion.mjs 注册 {host}（由 Chrome 按需拉起，无需常驻后台）。",
   "settings.companion.backupDone": "已加密备份 {bytes} 字节",
   "settings.companion.restoreDone": "已恢复 Companion 备份",
   "settings.companion.backupFailed": "Companion 备份失败",
