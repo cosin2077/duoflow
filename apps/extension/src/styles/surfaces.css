@@ -3402,39 +3402,85 @@ summary:focus-visible,
 .wa-drive-auto-row {
   min-height: 0;
 }
-.wa-cloud-sync-snapshots {
-  margin-top: var(--wa-sm);
-}
-.wa-cloud-sync-snapshots > summary {
-  cursor: pointer;
-  color: var(--wa-settings-accent);
-  font-size: var(--wa-font-xs);
-  font-weight: 500;
-  user-select: none;
-}
-.wa-cloud-sync-snapshot-list {
-  display: grid;
-  gap: var(--wa-xs);
-  margin: var(--wa-sm) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.wa-cloud-sync-snapshot-item {
+.wa-cloud-sync-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--wa-z-modal);
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  padding: var(--wa-lg);
+}
+.wa-cloud-sync-modal-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--wa-ink) 36%, transparent);
+  cursor: default;
+}
+.wa-cloud-sync-modal {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 520px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-settings-surface);
+  box-shadow: var(--wa-shadow-md);
+  overflow: hidden;
+}
+.wa-cloud-sync-modal-header {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wa-sm);
-  padding: var(--wa-sm) var(--wa-md);
-  border: 1px solid var(--wa-settings-line);
-  border-radius: var(--wa-radius-sm);
-  background: var(--wa-settings-surface);
+  padding: var(--wa-md) var(--wa-lg);
+  border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-cloud-sync-modal-title {
+  margin: 0;
+  font-size: var(--wa-font-md);
+  font-weight: 600;
+  color: var(--wa-settings-text);
+}
+.wa-cloud-sync-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: var(--wa-sm) var(--wa-lg);
+  background: var(--wa-settings-panel);
+  border-bottom: 1px solid var(--wa-settings-line);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-settings-muted);
+}
+.wa-cloud-sync-snapshot-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 400px;
+  overflow-y: auto;
+}
+.wa-cloud-sync-snapshot-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: var(--wa-sm) var(--wa-lg);
+  border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-cloud-sync-snapshot-item:last-child {
+  border-bottom: 0;
 }
 .wa-cloud-sync-snapshot-info {
   display: grid;
   gap: 2px;
   min-width: 0;
-  flex: 1 1 200px;
+  flex: 1;
 }
 .wa-cloud-sync-snapshot-head {
   display: flex;
@@ -3469,13 +3515,53 @@ summary:focus-visible,
   color: var(--wa-settings-muted);
 }
 .wa-cloud-sync-snapshot-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
-  gap: var(--wa-xs);
+  gap: 2px;
+  flex: none;
 }
-.wa-cloud-sync-delete-btn {
+.wa-cloud-sync-ghost-btn,
+.wa-cloud-sync-ghost-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.wa-cloud-sync-ghost-btn {
+  height: 26px;
+  padding: 0 var(--wa-sm);
+}
+.wa-cloud-sync-ghost-icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--wa-settings-muted);
+}
+.wa-cloud-sync-ghost-btn:hover:not(:disabled),
+.wa-cloud-sync-ghost-icon:hover:not(:disabled) {
+  background: var(--wa-settings-panel);
+}
+.wa-cloud-sync-ghost-btn.is-danger,
+.wa-cloud-sync-ghost-icon.is-danger {
   color: var(--wa-settings-danger);
+}
+.wa-cloud-sync-ghost-btn.is-danger:hover:not(:disabled),
+.wa-cloud-sync-ghost-icon.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wa-settings-danger) 10%, transparent);
+}
+.wa-cloud-sync-ghost-btn:disabled,
+.wa-cloud-sync-ghost-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .wa-hint {
   margin-top: 2px;
