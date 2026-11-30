@@ -1593,7 +1593,9 @@ export class ContentPageExecutor {
           const key = command.key ?? "";
           const value = storage.getItem(key);
           const exposed =
-            value === null ? { value: null } : redactStorageValue(key, value, command.reveal === true);
+            value === null
+              ? { value: null }
+              : redactStorageValue(key, value, command.reveal === true);
           return {
             area: command.area,
             key: command.key,
@@ -2189,7 +2191,8 @@ export class ContentPageExecutor {
   private resolve(index: number, revision?: number): Element {
     const requestedRevision = revision ?? this.revision;
     const snapshotRecord = this.snapshotHistory.get(requestedRevision);
-    const sameUrl = snapshotRecord !== undefined && this.document.location.href === snapshotRecord.url;
+    const sameUrl =
+      snapshotRecord !== undefined && this.document.location.href === snapshotRecord.url;
 
     if (revision !== undefined && revision !== this.revision) {
       // Safe element-level rebase across recent revisions when URL and element identity are unchanged.

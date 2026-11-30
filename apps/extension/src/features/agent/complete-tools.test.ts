@@ -153,7 +153,6 @@ function createRegistry(
       PageSourceWorkspaceApi,
       "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
     >;
-    safeFetchText?: BrowserToolDependencies["safeFetchText"];
     legacyAnnotationTools?: boolean;
     modelProcessing?: BrowserToolDependencies["modelProcessing"];
     artifacts?: BrowserToolDependencies["artifacts"];
@@ -204,7 +203,6 @@ function createRegistry(
         })),
       },
       fetch: overrides.fetch ?? vi.fn(),
-      ...(overrides.safeFetchText === undefined ? {} : { safeFetchText: overrides.safeFetchText }),
       ...(overrides.captureVisibleViewport === undefined
         ? {}
         : { captureVisibleViewport: overrides.captureVisibleViewport }),
@@ -1401,120 +1399,6 @@ describe("complete browser Agent tools", () => {
     );
   });
 
-  it("searches a selected magnet index and returns bounded magnet candidates", async () => {
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const safeFetchText = vi.fn(
-      async () =>
-        '<table class="torrent-table"><tr><td class="col-name"><a>SAMPLE-049 -UC</a></td><td class="col-size">1.5 GiB</td><td class="col-date">2026-08-23</td><td><a href="magnet:?xt=urn:btih:ABC123">Magnet</a></td></tr></table>',
-    );
-    const browserFetch = vi.fn();
-    const registry = createRegistry(database, { fetch: browserFetch, safeFetchText });
-
-    const result = await execute(registry, "search_magnet", {
-      keyword: "SAMPLE-049",
-      sites: ["sukebei"],
-      limit: 5,
-    });
-
-    expect(JSON.parse(result.observation)).toEqual({
-      ok: true,
-      keyword: "SAMPLE-049",
-      found: [
-        {
-          site: "sukebei",
-          label: "example.test",
-          ok: true,
-          count: 1,
-          items: [
-            {
-              title: "SAMPLE-049 -UC",
-              sizeMB: 1536,
-              date: "2026-08-23",
-              magnet: "magnet:?xt=urn:btih:ABC123",
-            },
-          ],
-        },
-      ],
-    });
-    expect(safeFetchText).toHaveBeenCalledWith(
-      "https://example.test/?f=0&c=0_0&q=SAMPLE-049",
-      expect.any(AbortSignal),
-    );
-    expect(browserFetch).not.toHaveBeenCalled();
-  });
-
-  it("parses u3c3 fixed columns and excludes recommendation rows by title", async () => {
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const safeFetchText = vi.fn(async (url: string) => {
-      if (url === "https://example.test/") return '<script>var nmefafej = "current-token";</script>';
-      return [
-        '<table><tr><td>1</td><td>SAMPLE-050 release</td><td>12</td><td>1.5 GiB</td><td>2026-09-24</td><td><a href="magnet:?xt=urn:btih:DEF456">磁力</a></td></tr>',
-        '<tr><td>2</td><td>unrelated recommendation</td><td>9</td><td>700 MiB</td><td>2026-09-23</td><td><a href="magnet:?xt=urn:btih:BAD000">磁力</a></td></tr></table>',
-      ].join("");
-    });
-    const registry = createRegistry(database, { safeFetchText });
-
-    const result = await execute(registry, "search_magnet", {
-      keyword: "SAMPLE-050",
-      sites: ["u3c3"],
-    });
-
-    expect(JSON.parse(result.observation)).toMatchObject({
-      found: [
-        {
-          site: "u3c3",
-          ok: true,
-          count: 1,
-          items: [
-            {
-              title: "SAMPLE-050 release",
-              sizeMB: 1536,
-              date: "2026-09-24",
-              magnet: "magnet:?xt=urn:btih:DEF456",
-            },
-          ],
-        },
-      ],
-    });
-  });
-
-  it("preserves wuji candidates when an individual detail page fails", async () => {
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const safeFetchText = vi.fn(async (url: string) => {
-      if (url === "https://example.test/search?q=SAMPLE-051") {
-        return [
-          '<table class="file-list"><tr><td class="result-title"><a href="/file/failed">SAMPLE-051 failed detail</a></td><td class="result-meta"><div>1 GiB</div><span class="result-date">2026-09-24</span></td></tr>',
-          '<tr><td class="result-title"><a href="/file/ok">SAMPLE-051 available</a></td><td class="result-meta"><div>2 GiB</div><span class="result-date">2026-09-23</span></td></tr></table>',
-        ].join("");
-      }
-      if (url.endsWith("/file/failed")) throw new Error("HTTP 502");
-      return '<a href="magnet:?xt=urn:btih:GOOD123">Magnet</a>';
-    });
-    const registry = createRegistry(database, { safeFetchText });
-
-    const result = await execute(registry, "search_magnet", {
-      keyword: "SAMPLE-051",
-      sites: ["wuji"],
-    });
-
-    expect(JSON.parse(result.observation)).toMatchObject({
-      found: [
-        {
-          site: "wuji",
-          ok: true,
-          count: 2,
-          items: [
-            { title: "SAMPLE-051 failed detail", error: "HTTP 502" },
-            { title: "SAMPLE-051 available", magnet: "magnet:?xt=urn:btih:GOOD123" },
-          ],
-        },
-      ],
-    });
-  });
-
   it("registers compact_history as a deferred workflow request", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
@@ -2103,7 +1987,7 @@ describe("complete browser Agent tools", () => {
     expect(savePreview).toMatchObject({
       need_confirmation: true,
       preview: {
-        parameters: { properties: expect.objectContaining({ param1: expect.any(Object) }) },
+        parameters: { properties: expect.objectContaining({ report_id: expect.any(Object) }) },
         preconditions: ["已登录"],
         successCriteria: ["页面显示导出完成"],
       },
@@ -2135,8 +2019,8 @@ describe("complete browser Agent tools", () => {
     }>;
     const guide = listed.find((item) => item.name === "export_report");
     expect(guide).toMatchObject({ status: "draft", validation: { level: "none" } });
-    expect(guide?.parameters.properties).toHaveProperty("param1");
-    expect(guide?.parameters.required ?? []).toContain("param1");
+    expect(guide?.parameters.properties).toHaveProperty("report_id");
+    expect(guide?.parameters.required ?? []).toContain("report_id");
     expect(guide?.parameters.properties).toMatchObject({
       report_id: {
         type: "string",
@@ -2309,7 +2193,7 @@ describe("complete browser Agent tools", () => {
 
     const guideRun = await execute(registry, "run_skill_guide", {
       name: "export_report",
-      parameters: { param1: "ops@example.test", report_id: "csv" },
+      parameters: { report_id: "csv" },
     });
     expect(JSON.parse(guideRun.observation)).toEqual(
       expect.objectContaining({
@@ -2317,8 +2201,8 @@ describe("complete browser Agent tools", () => {
         steps: expect.arrayContaining([
           expect.objectContaining({
             index: 1,
-            parameter: "param1",
-            runtimeValue: "ops@example.test",
+            parameter: "report_id",
+            runtimeValue: "csv",
           }),
         ]),
       }),

@@ -411,7 +411,11 @@ function selectedWorkspaceId(value: unknown, _context: ToolExecutionContext): st
   if (candidate === "shared" || candidate === SHARED_WORKSPACE_ID) {
     return SHARED_WORKSPACE_ID;
   }
-  if (/^origin:(?:https?:\/\/[^\s/]+|chrome-extension:\/\/[^\s/]+|about:blank|file:):conversation:[^\s]+$/u.test(candidate)) {
+  if (
+    /^origin:(?:https?:\/\/[^\s/]+|chrome-extension:\/\/[^\s/]+|about:blank|file:):conversation:[^\s]+$/u.test(
+      candidate,
+    )
+  ) {
     return candidate;
   }
   throw domainError("PERMISSION_DENIED", "workspaceId 格式无效（请使用已有工作区 ID 或 shared）");
@@ -716,7 +720,10 @@ export function registerFileSystemTool(
           : selectedWorkspaceId(rawInput.workspaceId, context);
       if (selectedId !== currentWorkspaceId && selectedId !== SHARED_WORKSPACE_ID) {
         if (context.surface === "subagent") {
-          throw domainError("PERMISSION_DENIED", "子代理不能选择其他会话工作区（可使用当前工作区或 shared）");
+          throw domainError(
+            "PERMISSION_DENIED",
+            "子代理不能选择其他会话工作区（可使用当前工作区或 shared）",
+          );
         }
         if (
           !(
@@ -724,7 +731,10 @@ export function registerFileSystemTool(
             ["info", "list", "stat", "search"].includes(parsedInput.action)
           )
         ) {
-          throw domainError("PERMISSION_DENIED", "其他会话工作区为只读（跨站点写入请使用 workspaceId: 'shared'）");
+          throw domainError(
+            "PERMISSION_DENIED",
+            "其他会话工作区为只读（跨站点写入请使用 workspaceId: 'shared'）",
+          );
         }
       }
       const input = fileAction(parsedInput);

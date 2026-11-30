@@ -668,6 +668,7 @@ describe("UserScriptExecutor", () => {
     const userScripts = api();
     userScripts.execute = vi.fn(async (injection) => {
       const code = injection.js?.[0] && "code" in injection.js[0] ? injection.js[0].code : "";
+      // biome-ignore lint/security/noGlobalEval: unit test harness simulating chrome.userScripts.execute
       const evaluated = await (0, eval)(code);
       return [{ documentId: "doc-1", frameId: 0, result: evaluated }];
     });
@@ -691,10 +692,11 @@ describe("UserScriptExecutor", () => {
       });
 
     await expect(
-      registered?.execute(
-        makeCall("(async () => { throw new TypeError('Failed to fetch'); })()"),
-        { approvalGranted: true, site: context.site, target: context.target },
-      ),
+      registered?.execute(makeCall("(async () => { throw new TypeError('Failed to fetch'); })()"), {
+        approvalGranted: true,
+        site: context.site,
+        target: context.target,
+      }),
     ).rejects.toMatchObject({
       code: "INTERNAL",
       message: expect.stringContaining("Failed to fetch"),

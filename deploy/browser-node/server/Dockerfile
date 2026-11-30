@@ -27,7 +27,7 @@ COPY --from=builder /repo/apps/server/dist /repo/apps/server/dist
 COPY --from=builder /repo/apps/server/assets /repo/apps/server/assets
 COPY --from=builder /repo/apps/server/package.json /repo/apps/server/package.json
 
-RUN mkdir -p /data/workspace && chown -R node:node /data/workspace /repo/apps/server
+RUN mkdir -p /data/workspace && chown -R node:node /data/workspace
 USER node
 
 EXPOSE 8787

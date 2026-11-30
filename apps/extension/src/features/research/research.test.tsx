@@ -1496,7 +1496,10 @@ describe("translation and reading aid card", () => {
     const editableText = document.querySelector("div")?.firstChild;
     if (!(editableText instanceof Text)) throw new Error("fixture");
     await expect(
-      service.translate(selectText(editableText), { targetLanguage: "zh-CN", pageUrl: location.href }),
+      service.translate(selectText(editableText), {
+        targetLanguage: "zh-CN",
+        pageUrl: location.href,
+      }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 

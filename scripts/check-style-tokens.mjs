@@ -161,7 +161,8 @@ export function analyzeStyleTokens(options = {}) {
         val.includes("--wa-sm") ||
         val.includes("--wa-md") ||
         val.includes("--wa-lg") ||
-        val.includes("--wa-xl")
+        val.includes("--wa-xl") ||
+        val.includes("--wa-space-")
       ) {
         spacingWithToken++;
       }

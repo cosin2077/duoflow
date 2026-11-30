@@ -134,7 +134,6 @@ export interface BrowserToolDependencies {
   memories?: MemoryService;
   search: SearchProvider;
   fetch: typeof fetch;
-  safeFetchText?: ResearchToolDependencies["safeFetchText"];
   cdp: ResearchToolDependencies["cdp"] & BrowserRuntimeToolDependencies["cdp"];
   downloads: BrowserRuntimeToolDependencies["downloads"];
   clearConsoleLogs: BrowserRuntimeToolDependencies["clearConsoleLogs"];
@@ -485,11 +484,6 @@ export function createBrowserToolRegistry(
     annotations,
     pageAnnotations,
     fetch: dependencies.fetch,
-    safeFetchText:
-      dependencies.safeFetchText ??
-      (async () => {
-        throw new Error("配置 HTTP Server 后才能安全访问域名索引");
-      }),
     cdp: dependencies.cdp,
     artifacts: dependencies.artifacts,
     runSubAgent: dependencies.runSubAgent,

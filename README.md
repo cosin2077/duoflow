@@ -127,5 +127,5 @@ pnpm website:dev  # 启动官网本地开发预览
 ## 文档与贡献
 
 - [文档索引](docs/README.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [UI/UX 规范](docs/design/README.md)
-- 欢迎通过 [GitHub Issues](../../issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - License: [MIT](LICENSE)

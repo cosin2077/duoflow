@@ -19,7 +19,7 @@
 | 用同一条短草稿比较空闲、运行、停止时的输入区和按钮位置。运行状态变化不单独撑高输入区。 | 同一段对话在侧栏和宽屏只读视图拥有一致的正文及回复层级。侧栏可以调整留白。 |
 | 一轮回复末尾只出现一组整轮的操作。任务结束后，等待任务结束类提示撤掉，原操作可重试。 | 阅读时先看到答案，被展开的执行步骤和底部操作仍能找到。 |
 
-[侧栏运行态历史参考](../reviews/r11-sidepanel-polish/round-12/responsive/B-chat-running-light-360.png)展示了如何同时保留运行反馈、对话正文和输入区。看层级和位置，尺寸以本规范为准。自动检查从[聊天控件](../../apps/extension/e2e/chat-chrome-polish.spec.ts)和[侧栏尺寸](../../apps/extension/e2e/surface-metrics.spec.ts)用例开始。
+侧栏运行态应同时保留运行反馈、对话正文和输入区，层级和位置与尺寸以本规范为准。自动检查从[聊天控件](../../apps/extension/e2e/chat-chrome-polish.spec.ts)和[侧栏尺寸](../../apps/extension/e2e/surface-metrics.spec.ts)用例开始。
 
 ## 选区工具与阅读卡片
 
@@ -29,7 +29,7 @@
 | 翻译、注释和问 Agent 共用标题区与关闭控件。加载、失败、取消、重试及关闭能从正常交互入口完成。 | 优先看译文、注释或答复。原文、工具与状态处于次要层级，主要动作可快速找到。 |
 | 检查明暗、窄屏、长文本和被宿主覆盖的场景。收起或关闭后不留下阻碍下次操作的浮层。 | 同一段文字的前后对照中，卡片与选区有清楚的对应关系。 |
 
-[选区避让历史参考](../reviews/fix-polish-a/selection-toolbar-above.png)展示了优先放在选区上方的布局。空间不足时允许翻到下方。自动检查从[选区工具](../../apps/extension/e2e/selection-toolbar.spec.ts)和[阅读卡片](../../apps/extension/e2e/research.spec.ts)用例开始。
+选区工具栏默认优先放在选区上方，空间不足时允许翻到下方。自动检查从[选区工具](../../apps/extension/e2e/selection-toolbar.spec.ts)和[阅读卡片](../../apps/extension/e2e/research.spec.ts)用例开始。
 
 ## Options 与侧栏快捷配置
 

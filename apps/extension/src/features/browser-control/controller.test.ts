@@ -203,9 +203,7 @@ describe("BrowserController", () => {
     api.create.mockResolvedValueOnce({
       ...tab(5, "", "https://nanomail.teleapp.top/"),
     });
-    await expect(
-      controller.open({ url: "https://nanomail.teleapp.top/" }),
-    ).resolves.toMatchObject({
+    await expect(controller.open({ url: "https://nanomail.teleapp.top/" })).resolves.toMatchObject({
       id: 5,
       url: "https://nanomail.teleapp.top/",
       targetClass: "injectable",
@@ -214,9 +212,7 @@ describe("BrowserController", () => {
     api.create.mockResolvedValueOnce({
       ...tab(6, ""),
     });
-    await expect(
-      controller.open({ url: "https://example.com/inbox" }),
-    ).resolves.toMatchObject({
+    await expect(controller.open({ url: "https://example.com/inbox" })).resolves.toMatchObject({
       id: 6,
       url: "https://example.com/inbox",
       targetClass: "injectable",

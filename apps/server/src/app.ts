@@ -262,10 +262,37 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (requestPath !== apiMount && !requestPath.startsWith(`${apiMount}/`)) {
       throw new AppError(404, "NOT_FOUND", "请求路径不存在");
     }
+    const consumeIpBucket = (
+      buckets: Map<string, { startedAt: number; count: number }>,
+      key: string,
+      windowMs: number,
+      max: number,
+    ) => {
+      const now = Date.now();
+      const bucket = buckets.get(key);
+      if (!bucket || now - bucket.startedAt >= windowMs) {
+        if (buckets.size > 10_000) {
+          for (const [k, b] of buckets) {
+            if (now - b.startedAt >= windowMs) buckets.delete(k);
+          }
+        }
+        buckets.set(key, { startedAt: now, count: 1 });
+        return;
+      }
+      bucket.count += 1;
+      if (bucket.count > max) {
+        throw new AppError(429, "RATE_LIMITED", "请求过于频繁，请稍后重试");
+      }
+    };
     if (requestPath === `${apiMount}/metrics`) {
       if (!config.metricsToken) throw new AppError(404, "NOT_FOUND", "请求路径不存在");
-      // 先鉴权再限流：未鉴权者既能看到限流状态，也不应消耗别的调用方的桶额度。
       if (!isMetricsAuthorization(request.headers.authorization, config.metricsToken)) {
+        consumeIpBucket(
+          metricsRateBuckets,
+          `metrics-fail:${request.ip}`,
+          METRICS_RATE_LIMIT_WINDOW_MS,
+          METRICS_RATE_LIMIT_MAX,
+        );
         reply.header("www-authenticate", 'Bearer realm="duoflow-metrics"');
         throw new AppError(401, "AUTH_FAILED", "Metrics 鉴权失败");
       }
@@ -276,24 +303,35 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         }
         lastMetricsRatePruneAt = now;
       }
-      const bucket = metricsRateBuckets.get(request.ip);
-      if (!bucket || now - bucket.startedAt >= METRICS_RATE_LIMIT_WINDOW_MS) {
-        metricsRateBuckets.set(request.ip, { startedAt: now, count: 1 });
-      } else {
-        bucket.count += 1;
-        if (bucket.count > METRICS_RATE_LIMIT_MAX)
-          throw new AppError(429, "RATE_LIMITED", "请求过于频繁，请稍后重试");
-      }
+      consumeIpBucket(
+        metricsRateBuckets,
+        request.ip,
+        METRICS_RATE_LIMIT_WINDOW_MS,
+        METRICS_RATE_LIMIT_MAX,
+      );
       return;
     }
+    if (requestPath === `${apiMount}/health/live`) return;
     if (
-      requestPath === `${apiMount}/health/live` ||
       requestPath === `${apiMount}/health/ready` ||
       requestPath === `${apiMount}/drive/oauth/callback`
-    )
+    ) {
+      consumeIpBucket(
+        rateBuckets,
+        `public:${requestPath}:${request.ip}`,
+        config.rateLimitWindowMs,
+        config.rateLimitMax,
+      );
       return;
+    }
     const user = authenticator.authenticate(request.headers.authorization);
     if (!user) {
+      consumeIpBucket(
+        rateBuckets,
+        `auth-fail:${request.ip}`,
+        config.rateLimitWindowMs,
+        config.rateLimitMax,
+      );
       reply.header(
         "www-authenticate",
         'Bearer realm="duoflow", Basic realm="duoflow", charset="UTF-8"',

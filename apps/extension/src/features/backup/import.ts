@@ -111,8 +111,17 @@ export async function importEncryptedBackup(
       `无法读取备份文件：这不是 ${PRODUCT_NAME} 备份，或文件已损坏。`,
     );
   }
-  const salt = base64ToBytes(envelope.crypto.salt);
-  const iv = base64ToBytes(envelope.crypto.iv);
+  let salt: Uint8Array<ArrayBuffer>;
+  let iv: Uint8Array<ArrayBuffer>;
+  try {
+    salt = base64ToBytes(envelope.crypto.salt);
+    iv = base64ToBytes(envelope.crypto.iv);
+  } catch {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      `无法读取备份文件：这不是 ${PRODUCT_NAME} 备份，或文件已损坏。`,
+    );
+  }
   if (salt.byteLength !== 16 || iv.byteLength !== 12) {
     throw domainError(
       "INVALID_CONFIGURATION",

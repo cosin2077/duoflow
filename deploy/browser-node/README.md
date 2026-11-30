@@ -59,7 +59,7 @@ pnpm --filter @duoflow/server build
   "mcpServers": {
     "duoflow": {
       "command": "node",
-      "args": ["/abs/path/to/web-assist/apps/server/dist/mcp.js"],
+      "args": ["/abs/path/to/duoflow/apps/server/dist/mcp.js"],
       "env": {
         "DUOFLOW_BASE_URL": "http://127.0.0.1:8787/duoflow/api",
         "DUOFLOW_TOKEN": "<你的 DUOFLOW_TOKEN>",
@@ -84,3 +84,10 @@ pnpm --filter @duoflow/server build
 
 - **更新 LLM / Token**：修改 `.env` 并递增 `DUOFLOW_BOOTSTRAP_REVISION`（例如 `v1` → `v2`），然后 `docker compose up -d` 即可自动重新注入，不丢登录态。
 - **升级 DuoFlow 扩展**：在宿主机重新运行 `pnpm --filter @duoflow/extension build`，然后 `docker compose restart duoflow-browser`。
+
+---
+
+## 五、安全边界说明
+
+- `duoflow-browser` 默认通过 `cap_add: [SYS_ADMIN]` 启用 Google Chrome 原生沙箱（`chrome-sandbox`），建议仅部署在受信任的个人主机或隔离虚拟机中；如需更严格隔离，可将 `cap_add: [SYS_ADMIN]` 替换为自定义 Chrome seccomp profile。
+- `duoflow-server`（8787）与 noVNC（6080）默认仅绑定 `127.0.0.1`，远程访问请通过 Tailscale 或带认证的 HTTPS 反向代理。

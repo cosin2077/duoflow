@@ -590,7 +590,6 @@ describe("page tool registry", () => {
         "run_js",
         "run_skill_guide",
         "scroll",
-        "search_magnet",
         "search_tools",
         "select_option",
         "set_style",
