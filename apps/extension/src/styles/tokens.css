@@ -1470,6 +1470,31 @@
   margin-right: var(--wa-sm);
   margin-left: auto;
 }
+.wa-root .wa-message-actions .wa-message-origin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 140px;
+  padding: 2px 6px;
+  margin-left: 2px;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
+}
+.wa-root .wa-message-actions .wa-message-origin-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-root .wa-message-actions .wa-message-origin-link:hover {
+  color: var(--wa-accent);
+  background: var(--wa-accent-soft);
+}
 .wa-execution-trace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

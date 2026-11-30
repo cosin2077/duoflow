@@ -2535,5 +2535,87 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /当前页面：Linux\.do/u,
     );
+    expect(screen.getByTestId("message-task-origin-link")).toHaveTextContent("www.google.com");
+  });
+
+  it("shows a completion toast with jump-back action and message footer link when a background task finishes while browsing another tab", async () => {
+    const user = userEvent.setup();
+    const running = snapshot(10, "running", ["帮我整理页面"]);
+    running.run.target = {
+      tabId: 10,
+      windowId: 7,
+      frameId: 0,
+      url: "https://linux.do/t/topic/123",
+    };
+    const completed = {
+      ...snapshot(10, "completed", ["帮我整理页面", "已整理完成！"], running.conversation.id),
+      run: {
+        ...running.run,
+        status: "completed" as const,
+        revision: running.run.revision + 1,
+      },
+    };
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const tabsGet = vi.fn(async () => ({
+      id: 10,
+      windowId: 7,
+      url: "https://linux.do/t/topic/123",
+    }));
+    const tabsUpdate = vi.fn(async () => ({ id: 10 }));
+    const windowsUpdate = vi.fn(async () => ({ id: 7 }));
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: { get: tabsGet, update: tabsUpdate },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      const tabSource = tabs({ id: 10, title: "Linux.do", url: "https://linux.do/t/topic/123" });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: async () => running,
+            get: async () => completed,
+            subscribe(listener) {
+              update = listener;
+              return () => undefined;
+            },
+          })}
+          tabSource={tabSource}
+        />,
+      );
+      await screen.findAllByText("帮我整理页面");
+
+      // User browses away to another tab while task is running
+      act(() => tabSource.emit({ id: 20, title: "GitHub", url: "https://github.com/trending" }));
+      expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+        /任务页面：Linux\.do/u,
+      );
+
+      // Background task finishes while user is on GitHub
+      act(() => update(completed.run));
+
+      // 1. Composer switches cleanly to single current-page chip
+      expect(await screen.findByText("已整理完成！")).toBeVisible();
+      expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+        /当前页面：GitHub/u,
+      );
+      expect(document.querySelectorAll(".wa-target-chips-row .wa-target-chip")).toHaveLength(1);
+
+      // 2. Friendly completion toast with "去查看" appears
+      expect(await screen.findByText("后台任务已完成")).toBeVisible();
+      const jumpBtn = screen.getByRole("button", { name: "去查看" });
+      await user.click(jumpBtn);
+      await waitFor(() => expect(tabsUpdate).toHaveBeenCalledWith(10, { active: true }));
+
+      // 3. Subtle origin link in assistant message footer also focuses Tab 10
+      const footerLink = screen.getByTestId("message-task-origin-link");
+      expect(footerLink).toHaveTextContent("linux.do");
+      await user.click(footerLink);
+      await waitFor(() => expect(tabsUpdate).toHaveBeenCalledTimes(2));
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
   });
 });

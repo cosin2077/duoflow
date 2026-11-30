@@ -7,6 +7,7 @@ import {
 } from "@duoflow/contracts";
 import {
   ArrowDown,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -510,6 +511,13 @@ export interface MessageListProps {
     | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
+  completedTaskOrigin?:
+    | {
+        label: string;
+        url: string;
+        onOpen(): void;
+      }
+    | undefined;
   speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
@@ -569,6 +577,7 @@ export const MessageList = memo(function MessageList({
   onRepairSkill,
   compactionFeedback,
   onRetryCompact,
+  completedTaskOrigin,
 }: MessageListProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const keyedStarterTemplates = useMemo(() => {
@@ -1436,6 +1445,22 @@ export const MessageList = memo(function MessageList({
                             onClick={() => onFork?.(message)}
                           >
                             <DuoFlowIcon name="fork" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {completedTaskOrigin &&
+                        message.role === "assistant" &&
+                        renderedMessages.findLast((entry) => entry.message.role === "assistant")
+                          ?.message.id === message.id ? (
+                          <button
+                            type="button"
+                            className="wa-message-origin-link"
+                            data-testid="message-task-origin-link"
+                            title={completedTaskOrigin.url}
+                            aria-label={`查看任务来源页面：${completedTaskOrigin.label}`}
+                            onClick={completedTaskOrigin.onOpen}
+                          >
+                            <ArrowUpRight aria-hidden="true" size={12} />
+                            <span>{completedTaskOrigin.label}</span>
                           </button>
                         ) : null}
                         <time

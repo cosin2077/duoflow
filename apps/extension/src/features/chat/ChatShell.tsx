@@ -226,6 +226,13 @@ export interface ChatShellProps {
     | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
+  completedTaskOrigin?:
+    | {
+        label: string;
+        url: string;
+        onOpen(): void;
+      }
+    | undefined;
   speechPlayback?: Pick<SpeechPlaybackController, "state" | "toggle" | "stop"> | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
@@ -591,6 +598,7 @@ export function ChatShell({
   onToggleMessageCollapsed,
   onEdit,
   onFork,
+  completedTaskOrigin,
   speechPlayback,
   onPreviewArtifact,
   onLoadArtifact,
@@ -1407,6 +1415,7 @@ export function ChatShell({
         onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
         onFork={onFork}
+        completedTaskOrigin={completedTaskOrigin}
         speechPlayback={speechPlayback}
         onPreviewArtifact={onPreviewArtifact}
         onLoadArtifact={onLoadArtifact}
