@@ -3,6 +3,7 @@ import { MemoryEntrySchema, SettingsSnapshotSchema, StoredSkillSchema } from "@d
 import { describe, expect, it } from "vitest";
 
 import { DuoFlowDatabase } from "../../platform/storage/database";
+import { SettingsStore, type TrustedStorageArea } from "../../platform/storage/settings";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
 import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
@@ -326,6 +327,236 @@ describe("ServerConfigSyncService", () => {
     expect(await dbB.globalState.get("skill-guide:global::submit_timesheet")).toBeDefined();
     expect(await dbB.globalState.get(SHARED_STORE_DATABASE_KEY)).toBeDefined();
     expect(await dbB.globalState.get("unrelated-ephemeral-key")).toBeDefined();
+
+    dbA.close();
+    dbB.close();
+  });
+
+  it("restores all settings domains, secrets, and permissions through a real SettingsStore", async () => {
+    let latest: ConfigSyncEnvelope | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      if (url.pathname.endsWith("/api/config-sync") && init?.method === "PUT") {
+        latest = JSON.parse(String(init.body)) as ConfigSyncEnvelope;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            updatedAt: latest.updatedAt,
+            sizeBytes: String(init.body).length,
+            summary: latest.summary,
+            historyCount: 0,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.pathname.endsWith("/api/config-sync") && (init?.method ?? "GET") === "GET") {
+        if (!latest) {
+          return new Response(JSON.stringify({ ok: true, found: false, history: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            found: true,
+            updatedAt: latest.updatedAt,
+            sizeBytes: JSON.stringify(latest).length,
+            summary: latest.summary,
+            history: [],
+            envelope: latest,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const createTrustedStorage = (): TrustedStorageArea => {
+      const mem = createMemoryStorageArea();
+      return {
+        get: (key) => mem.get(key),
+        set: (items) => mem.set(items),
+        remove: (key) => mem.remove(key),
+        setAccessLevel: async () => undefined,
+      };
+    };
+
+    const storeA = new SettingsStore(createTrustedStorage());
+    const storeB = new SettingsStore(createTrustedStorage());
+    const dbA = new DuoFlowDatabase(`config-sync-full-a-${Date.now()}`);
+    const dbB = new DuoFlowDatabase(`config-sync-full-b-${Date.now()}`);
+
+    await storeA.replaceSnapshot(
+      SettingsSnapshotSchema.parse({
+        providers: {
+          activeProfileId: "openai-prod",
+          profiles: [
+            {
+              id: "openai-prod",
+              name: "OpenAI Prod",
+              kind: "openai-compatible",
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: "sk-live-openai-secret",
+              model: "gpt-4.1",
+              customHeaders: { "X-Org": "org-secret-1" },
+            },
+          ],
+          siteOverrides: {
+            "docs.example.com": {
+              model: "gpt-4.1-mini",
+              apiKey: "sk-site-override-secret",
+              customHeaders: { "X-Site": "site-secret" },
+            },
+          },
+        },
+        permissions: {
+          remoteControl: { enabled: true, acknowledgedAt: 1000, clientName: "Work Mac" },
+          browserControl: { enabled: true, acknowledgedAt: 1000 },
+          pageSource: { enabled: true, acknowledgedAt: 1000 },
+          enhancedControl: { enabled: true, acknowledgedAt: 1000 },
+          pageExtensions: { enabled: true, acknowledgedAt: 1000 },
+          companion: { enabled: true, acknowledgedAt: 1000 },
+        },
+        capabilities: {
+          domToolsEnabled: false,
+          showUsageStats: true,
+          agentOperationPointerEnabled: false,
+          agentOperationPointerPace: "demo",
+        },
+        shortcuts: {
+          panel: "alt+k",
+          translate: "alt+r",
+          screenshotMode: "screen",
+          hostSelectionBySite: { "github.com": false },
+          highlightEngine: "highlight",
+          highlightColor: "green",
+          noteColor: "pink",
+        },
+        extensions: {
+          systemPrompt: "Always be concise",
+          sitePrompts: { "github.com": "Focus on diffs" },
+          siteAgentOverrides: { "github.com": { holdToExplainEnabled: false } },
+        },
+        services: {
+          search: {
+            provider: "tavily",
+            apiKey: "tvly-active-key",
+            apiKeys: { tavily: "tvly-active-key", brave: "bsa-backup-key" },
+            endpoint: "https://search.example.com",
+          },
+          server: {
+            url: "https://sync.example.com",
+            authMode: "token",
+            username: "",
+            password: "",
+            token: "shared-server-token",
+            defaultStorageProvider: "server",
+          },
+          companion: { hostName: "com.custom.companion" },
+          drive: { clientId: "google-client-123", autoBackup: true },
+          archive: { backupProvider: "server", autoBackup: true },
+        },
+        pageLayout: {
+          pageAgentPanelMode: "window",
+          launcher: { x: 42, y: 84 },
+        },
+        agent: {
+          uiLocale: "en",
+          executionMode: "autonomous",
+          settingsDensity: "compact",
+          desktopNotifications: false,
+        },
+      }),
+      { includeIncomingSecretsAndPermissions: true },
+    );
+
+    await storeB.replaceSnapshot(
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        permissions: {
+          remoteControl: { enabled: false, clientName: "Home Laptop" },
+        },
+        services: {
+          server: {
+            url: "https://sync.example.com",
+            authMode: "token",
+            username: "",
+            password: "",
+            token: "shared-server-token",
+          },
+        },
+      }),
+      { includeIncomingSecretsAndPermissions: true },
+    );
+
+    const serviceA = new ServerConfigSyncService({
+      client: new ServerClient({ fetch: fetcher }),
+      settings: storeA,
+      database: dbA,
+      storageArea: createMemoryStorageArea(),
+      iterations: 100_000,
+    });
+    const serviceB = new ServerConfigSyncService({
+      client: new ServerClient({ fetch: fetcher }),
+      settings: storeB,
+      database: dbB,
+      storageArea: createMemoryStorageArea(),
+      iterations: 100_000,
+    });
+
+    await serviceA.push();
+
+    // Verify merge mode through real SettingsStore
+    await serviceB.pull({ mode: "merge" });
+    const afterMerge = await storeB.getSnapshot();
+    expect(afterMerge.providers.profiles[0]?.apiKey).toBe("sk-live-openai-secret");
+    expect(afterMerge.providers.profiles[0]?.customHeaders).toEqual({ "X-Org": "org-secret-1" });
+    expect(afterMerge.providers.siteOverrides["docs.example.com"]?.apiKey).toBe(
+      "sk-site-override-secret",
+    );
+    expect(afterMerge.providers.siteOverrides["docs.example.com"]?.customHeaders).toEqual({
+      "X-Site": "site-secret",
+    });
+    expect(afterMerge.services.search).toEqual({
+      provider: "tavily",
+      apiKey: "tvly-active-key",
+      apiKeys: { tavily: "tvly-active-key", brave: "bsa-backup-key" },
+      endpoint: "https://search.example.com",
+    });
+    expect(afterMerge.services.companion.hostName).toBe("com.custom.companion");
+    expect(afterMerge.services.drive).toEqual({ clientId: "google-client-123", autoBackup: true });
+    expect(afterMerge.services.archive).toEqual({ backupProvider: "server", autoBackup: true });
+    expect(afterMerge.services.server.defaultStorageProvider).toBe("server");
+    expect(afterMerge.services.server.token).toBe("shared-server-token");
+    expect(afterMerge.permissions.browserControl.enabled).toBe(true);
+    expect(afterMerge.permissions.pageSource.enabled).toBe(true);
+    expect(afterMerge.permissions.enhancedControl.enabled).toBe(true);
+    expect(afterMerge.permissions.pageExtensions.enabled).toBe(true);
+    expect(afterMerge.permissions.companion.enabled).toBe(true);
+    expect(afterMerge.permissions.remoteControl.enabled).toBe(true);
+    expect(afterMerge.permissions.remoteControl.clientName).toBe("Home Laptop");
+    expect(afterMerge.permissions.remoteControl.connectionFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(afterMerge.capabilities.showUsageStats).toBe(true);
+    expect(afterMerge.capabilities.agentOperationPointerPace).toBe("demo");
+    expect(afterMerge.shortcuts.panel).toBe("alt+k");
+    expect(afterMerge.shortcuts.hostSelectionBySite).toEqual({ "github.com": false });
+    expect(afterMerge.pageLayout.pageAgentPanelMode).toBe("window");
+    expect(afterMerge.extensions.siteAgentOverrides).toEqual({
+      "github.com": { holdToExplainEnabled: false },
+    });
+    expect(afterMerge.agent.uiLocale).toBe("en");
+    expect(afterMerge.agent.executionMode).toBe("autonomous");
+
+    // Verify replace mode through real SettingsStore as well
+    await serviceB.pull({ mode: "replace" });
+    const afterReplace = await storeB.getSnapshot();
+    expect(afterReplace.providers.profiles[0]?.apiKey).toBe("sk-live-openai-secret");
+    expect(afterReplace.services.search.apiKey).toBe("tvly-active-key");
+    expect(afterReplace.permissions.browserControl.enabled).toBe(true);
+    expect(afterReplace.permissions.remoteControl.clientName).toBe("Home Laptop");
+    expect(afterReplace.services.server.url).toBe("https://sync.example.com");
+    expect(afterReplace.services.server.defaultStorageProvider).toBe("server");
 
     dbA.close();
     dbB.close();
