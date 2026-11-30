@@ -1249,6 +1249,10 @@
   margin-top: 10px;
   align-self: start;
 }
+.wa-settings-options .wa-provider-form .wa-field > :is(.wa-field-control, .wa-secret-input),
+.wa-settings-options .wa-settings-section .wa-set-field > .wa-secret-input {
+  min-height: 0;
+}
 .wa-settings-options .wa-provider-form .wa-field > input:not([type="checkbox"]):not([type="radio"]),
 .wa-settings-options
   .wa-provider-form
@@ -1275,6 +1279,10 @@
   width: 100%;
   max-width: 480px;
   min-width: 0;
+  min-height: 0;
+}
+.wa-settings-options .wa-field-control {
+  min-height: 0;
 }
 .wa-settings-options .wa-secret-input:has(.wa-site-toggle) {
   display: grid;
@@ -1306,16 +1314,16 @@
 .wa-settings-options .wa-secret-input > button:not(.wa-site-toggle),
 .wa-settings-options .wa-secret-input > button:not(.wa-site-toggle):active {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 50%;
+  bottom: auto;
   right: 4px;
   z-index: 1;
   display: grid;
   width: 28px;
   height: 28px;
-  margin-block: auto;
+  margin-block: 0;
   place-items: center;
-  transform: none;
+  transform: translateY(-50%);
   border: 0;
   border-radius: var(--wa-radius-sm);
   padding: 0;
@@ -1834,23 +1842,30 @@
 .wa-settings-options
   .wa-service-stack
   .wa-field
-  > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
+  > :is(input, .wa-custom-select, .wa-set-file-picker),
 .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
-.wa-settings-options
-  .wa-service-stack
-  .wa-field
-  > label
-  > :is(input, .wa-secret-input, .wa-custom-select),
+.wa-settings-options .wa-service-stack .wa-field > label > :is(input, .wa-custom-select),
 .wa-settings-options
   .wa-data-service
   .wa-set-field
-  > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker) {
+  > :is(input, .wa-custom-select, .wa-set-file-picker) {
   grid-column: 1;
   grid-row: 2;
   width: 100%;
   max-width: 480px;
   min-width: 0;
   min-height: var(--wa-settings-control-height);
+  margin-top: 10px;
+}
+.wa-settings-options .wa-service-stack .wa-field > .wa-secret-input,
+.wa-settings-options .wa-service-stack .wa-field > label > .wa-secret-input,
+.wa-settings-options .wa-data-service .wa-set-field > .wa-secret-input {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+  min-height: 0;
   margin-top: 10px;
 }
 .wa-settings-options .wa-service-stack .wa-field input,
@@ -3319,7 +3334,9 @@
 }
 .wa-opt-search-icon {
   position: absolute;
+  top: 50%;
   left: 10px;
+  transform: translateY(-50%);
   color: var(--wa-settings-muted);
   pointer-events: none;
 }
@@ -3341,7 +3358,9 @@
 }
 .wa-opt-search-clear {
   position: absolute;
+  top: 50%;
   right: 6px;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
