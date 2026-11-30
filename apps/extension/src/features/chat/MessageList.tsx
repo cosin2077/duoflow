@@ -1269,28 +1269,36 @@ export const MessageList = memo(function MessageList({
                             />
                           ) : null}
                           {onTestRunSkill && onPublishSkill && toolResults?.length
-                            ? toolResults.map((result) => {
-                                const matchedCall = message.toolCalls?.find(
-                                  (call) =>
-                                    call.id === result.toolResult?.toolCallId &&
-                                    call.name === "manage_skills",
-                                );
-                                if (!matchedCall) return null;
-                                const draft = extractSkillDraftFromToolResult(
-                                  result.content,
-                                  matchedCall.arguments,
-                                );
-                                if (!draft) return null;
-                                return (
+                            ? (() => {
+                                const latestBySkill = new Map<
+                                  string,
+                                  { id: string; draft: SkillDraftCardData }
+                                >();
+                                for (const result of toolResults) {
+                                  const matchedCall = message.toolCalls?.find(
+                                    (call) =>
+                                      call.id === result.toolResult?.toolCallId &&
+                                      call.name === "manage_skills",
+                                  );
+                                  if (!matchedCall) continue;
+                                  const draft = extractSkillDraftFromToolResult(
+                                    result.content,
+                                    matchedCall.arguments,
+                                  );
+                                  if (!draft) continue;
+                                  const key = `${draft.scope}:${draft.site ?? ""}:${draft.name}`;
+                                  latestBySkill.set(key, { id: result.id, draft });
+                                }
+                                return [...latestBySkill.values()].map(({ id, draft }) => (
                                   <SkillDraftCard
-                                    key={result.id}
+                                    key={id}
                                     skill={draft}
                                     onTestRun={onTestRunSkill}
                                     onPublish={onPublishSkill}
                                     onRepair={onRepairSkill}
                                   />
-                                );
-                              })
+                                ));
+                              })()
                             : null}
                           {message.content ? (
                             message.contextSummary ? (

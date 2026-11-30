@@ -4,6 +4,7 @@ export type ApprovalScope = "once" | "conversation";
 export interface ApprovalSelection {
   callId: ToolCall["id"];
   conversationViewId?: string;
+  feedback?: string;
 }
 export interface ApprovalViewReport {
   viewId: string;

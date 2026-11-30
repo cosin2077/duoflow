@@ -1300,6 +1300,12 @@ export const zhCN = {
   "teach.reviewHint": "如需微调请直接在下方输入；确认无误点击保存即生效。",
   "teach.stepSummary": "{count} 个步骤",
   "teach.paramsLabel": "参数",
+  "teach.unnamedSkill": "未命名技能",
+  "teach.viewSteps": "查看 {count} 个步骤",
+  "teach.feedbackLabel": "技能微调意见",
+  "teach.feedbackPlaceholder": "如需微调，输入意见让 AI 重新生成（如：把参数改名为 keyword）",
+  "teach.regenerateWithFeedback": "按意见重新生成",
+  "teach.cancelSave": "取消",
 
   // History drawer & Trace
   "history.workspace": "工作台",

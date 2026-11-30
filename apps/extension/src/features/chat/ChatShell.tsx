@@ -90,7 +90,9 @@ export interface ChatShellProps {
   activity?: ConversationActivityState | undefined;
   onResolveRecovery?: ((decision: "resume" | "discard") => void) | undefined;
   allowConversationApproval?: boolean;
-  onResolveApproval?: ((decision: "approve" | "reject", scope?: ApprovalScope) => void) | undefined;
+  onResolveApproval?:
+    | ((decision: "approve" | "reject", scope?: ApprovalScope, feedback?: string) => void)
+    | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onOpenConversationHistory?: (() => void) | undefined;
   onSearchConversationHistory?:

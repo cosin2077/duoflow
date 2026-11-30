@@ -1709,24 +1709,68 @@ export function SidePanelChat({
         }, "无法更新待运行队列")
       : undefined;
 
-  const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
+  const resolveApproval = (
+    decision: "approve" | "reject",
+    scope?: ApprovalScope,
+    feedback?: string,
+  ) => {
     if (!session || !activeSource?.resolveApproval) return;
-    const callId = pendingApproval?.id;
+    const currentPending = pendingApproval;
+    const callId = currentPending?.id;
+    const trimmedFeedback = feedback?.trim();
     setApprovalError(undefined);
     void activeSource
       .resolveApproval(
         session.run.id,
         decision,
-        pendingApproval
+        currentPending
           ? {
-              callId: pendingApproval.id,
+              callId: currentPending.id,
               ...(scope === "conversation" && approvalView !== undefined
                 ? { conversationViewId: approvalView }
                 : {}),
+              ...(decision === "reject" && trimmedFeedback ? { feedback: trimmedFeedback } : {}),
             }
           : undefined,
       )
-      .then(() => setPendingApproval((current) => (current?.id === callId ? undefined : current)))
+      .then(() => {
+        setPendingApproval((current) => (current?.id === callId ? undefined : current));
+        // 用户在阻塞确认卡片点击「确认保存」批准 manage_skills create/update 后，自动发布生效，无需二次确认。
+        if (
+          decision === "approve" &&
+          currentPending?.name === "manage_skills" &&
+          (currentPending.arguments.action === "create" ||
+            currentPending.arguments.action === "update")
+        ) {
+          const skillArg =
+            currentPending.arguments.skill &&
+            typeof currentPending.arguments.skill === "object" &&
+            !Array.isArray(currentPending.arguments.skill)
+              ? (currentPending.arguments.skill as Record<string, unknown>)
+              : undefined;
+          const changesArg =
+            currentPending.arguments.changes &&
+            typeof currentPending.arguments.changes === "object" &&
+            !Array.isArray(currentPending.arguments.changes)
+              ? (currentPending.arguments.changes as Record<string, unknown>)
+              : undefined;
+          const rawName = skillArg?.name ?? changesArg?.name ?? currentPending.arguments.name;
+          const skillName = typeof rawName === "string" ? rawName.trim() : "";
+          const skillScope = currentPending.arguments.scope === "global" ? "global" : "site";
+          const rawSite = currentPending.arguments.site;
+          const skillSite =
+            typeof rawSite === "string" && rawSite.trim() ? rawSite.trim() : undefined;
+          if (skillName) {
+            void skillRpc
+              .call("settings.skills.publish", {
+                name: skillName,
+                scope: skillScope,
+                ...(skillSite ? { site: skillSite } : {}),
+              })
+              .catch(() => undefined);
+          }
+        }
+      })
       .catch((cause: unknown) => {
         const raw = cause instanceof Error ? cause.message : "";
         const stale = /no pending approval exists|待审批调用已变化|任务正在停止/i.test(raw);

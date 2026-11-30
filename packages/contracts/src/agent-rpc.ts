@@ -139,6 +139,7 @@ export const AgentRpcResolveApprovalParamsSchema = z
       .object({
         callId: ToolCallIdSchema,
         conversationViewId: z.string().uuid().optional(),
+        feedback: z.string().trim().min(1).max(2_000).optional(),
       })
       .strict()
       .optional(),
