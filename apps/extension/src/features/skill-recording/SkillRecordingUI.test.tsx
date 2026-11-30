@@ -111,8 +111,8 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
 
     expect(screen.getByText("待确认")).toBeTruthy();
     expect(screen.getByText("如需微调请直接在下方输入；确认无误点击保存即生效。")).toBeTruthy();
-    // Before confirming, only the single primary "确认保存" CTA is shown
-    expect(screen.queryByRole("button", { name: "试跑一下" })).toBeNull();
+    // Draft card shows both the primary "确认保存" CTA and "试跑一下"
+    expect(screen.getByRole("button", { name: "试跑一下" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "确认保存" }));
     await waitFor(() => expect(onPublish).toHaveBeenCalledWith(draft));

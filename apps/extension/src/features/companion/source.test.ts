@@ -36,7 +36,7 @@ describe("Chrome Companion source", () => {
       { contains: vi.fn(async () => false), request: vi.fn(async () => false) },
     );
 
-    await expect(source.connect()).rejects.toThrow("未授予 Native Messaging 权限");
+    await expect(source.connect()).rejects.toThrow("Native Messaging permission denied");
     expect(health).not.toHaveBeenCalled();
   });
 });

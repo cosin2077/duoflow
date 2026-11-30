@@ -1414,7 +1414,7 @@ describe("SettingsStore", () => {
             id: "primary",
             name: "Restored",
             kind: "anthropic",
-            baseUrl: "https://api.anthropic.com",
+            baseUrl: "https://before.example/v2",
             model: "restored-model",
           },
         ],
