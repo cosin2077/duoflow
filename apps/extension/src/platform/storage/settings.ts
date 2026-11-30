@@ -29,7 +29,7 @@ import {
   type PublicSettingsSnapshot,
   projectPublicSettings,
 } from "../../features/settings/public";
-import { preserveLocalProviderSecrets } from "./provider-secrets";
+import { preserveLocalProviderSecrets, sameProviderOrigin } from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
 
@@ -85,8 +85,13 @@ function preserveProviderCredentials(
   stored?: ProviderProfile,
   options: { clearApiKey?: boolean } = {},
 ): ProviderProfile {
-  const apiKey = options.clearApiKey ? undefined : (incoming.apiKey ?? stored?.apiKey);
-  const customHeaders = incoming.customHeaders ?? stored?.customHeaders;
+  const inheritStored =
+    stored !== undefined && sameProviderOrigin(incoming.baseUrl, stored.baseUrl);
+  const apiKey = options.clearApiKey
+    ? undefined
+    : (incoming.apiKey ?? (inheritStored ? stored.apiKey : undefined));
+  const customHeaders =
+    incoming.customHeaders ?? (inheritStored ? stored.customHeaders : undefined);
   const profile: Record<string, unknown> = { ...incoming };
   if (options.clearApiKey) delete profile.apiKey;
   else if (apiKey === undefined) delete profile.apiKey;

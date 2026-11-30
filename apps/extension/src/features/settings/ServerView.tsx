@@ -804,7 +804,10 @@ export function ServerView({
         {showCloudConfigSync ? (
           <SettingsGroup title="云端加密配置同步" note={formatCloudSyncStatus(cloudStatus)}>
             <div data-server-config-sync>
-              <SettingsRow title="上传当前配置" description="端到端加密上传全部配置与 API Key">
+              <SettingsRow
+                title="上传当前配置"
+                description="静态加密上传全部配置与 API Key（密钥由 Server 凭据派生）"
+              >
                 <button
                   className="wa-set-btn"
                   type="button"

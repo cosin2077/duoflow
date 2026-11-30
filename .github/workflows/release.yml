@@ -86,20 +86,24 @@ jobs:
             "release-artifacts/release.json"
             "release-artifacts/SHA256SUMS.txt"
           )
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "${ASSETS[@]}" --clobber
-          else
-            EXTRA_FLAGS=()
-            if [ "${IS_PRERELEASE}" = "true" ]; then
-              EXTRA_FLAGS+=(--prerelease)
+          if [ -n "$(git rev-parse -q --verify "refs/tags/${RELEASE_TAG}")" ]; then
+            TAG_COMMIT=$(git rev-list -n 1 "refs/tags/${RELEASE_TAG}")
+            HEAD_COMMIT=$(git rev-parse HEAD)
+            if [ "${TAG_COMMIT}" != "${HEAD_COMMIT}" ]; then
+              echo "Tag ${RELEASE_TAG} points to ${TAG_COMMIT}, which does not match HEAD ${HEAD_COMMIT}." >&2
+              exit 1
             fi
-            gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
-              --title "DuoFlow ${RELEASE_TAG}" \
-              --generate-notes \
-              --verify-tag \
-              "${EXTRA_FLAGS[@]}" || \
-            gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
-              --title "DuoFlow ${RELEASE_TAG}" \
-              --generate-notes \
-              "${EXTRA_FLAGS[@]}"
           fi
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "Release ${RELEASE_TAG} already exists; refusing to overwrite published assets." >&2
+            exit 1
+          fi
+          EXTRA_FLAGS=()
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+          gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
+            --title "DuoFlow ${RELEASE_TAG}" \
+            --generate-notes \
+            --verify-tag \
+            "${EXTRA_FLAGS[@]}"

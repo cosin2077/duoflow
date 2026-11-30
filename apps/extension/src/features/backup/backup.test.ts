@@ -1086,4 +1086,122 @@ describe("encrypted backup", () => {
     release();
     await firstRestore;
   });
+
+  it("includes unsent draft attachment records and blobs in portable backups", async () => {
+    const source = new DuoFlowDatabase(`backup-draft-src-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-draft-dst-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const conversationId = createId("conversation");
+    const artifactId = createId("artifact");
+    const content = new Uint8Array([1, 2, 3, 4, 5]);
+    const sha256 = "a".repeat(64);
+    await source.conversations.add(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "Draft conversation",
+        messageIds: [],
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await source.artifacts.add({
+      id: artifactId,
+      sha256,
+      name: "draft-note.txt",
+      mimeType: "text/plain",
+      size: content.byteLength,
+      kind: "file",
+      createdAt: 1,
+    });
+    await source.artifactBlobs.add({
+      sha256,
+      size: content.byteLength,
+      blob: new Blob([content], { type: "text/plain" }),
+    });
+    await source.conversationDrafts.add({
+      conversationId,
+      text: "Unsent draft",
+      artifactIds: [artifactId],
+      revision: 1,
+      updatedAt: 2,
+    });
+
+    const payload = await createPortableBackup(source, settings, 100);
+    expect(payload.records.artifacts.map((a) => a.id)).toContain(artifactId);
+    expect(payload.records.artifactBlobs.map((b) => b.sha256)).toContain(sha256);
+
+    await restorePortableBackup(destination, payload);
+    await expect(destination.artifacts.get(artifactId)).resolves.toMatchObject({
+      id: artifactId,
+      sha256,
+    });
+    const restoredBlob = await destination.artifactBlobs.get(sha256);
+    expect(restoredBlob).toMatchObject({ sha256, size: content.byteLength });
+  });
+
+  it("does not leave rollback_pending or erase later data when import is rejected by an active run", async () => {
+    const source = new DuoFlowDatabase(`backup-reject-src-${crypto.randomUUID()}`);
+    const target = new DuoFlowDatabase(`backup-reject-dst-${crypto.randomUUID()}`);
+    databases.push(source, target);
+    const backup = await createPortableBackup(source, settings, 100);
+
+    const activeConversationId = createId("conversation");
+    const activeRunId = createId("run");
+    await target.conversations.add(
+      ConversationSchema.parse({
+        id: activeConversationId,
+        title: "Active run conversation",
+        messageIds: [],
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await target.runs.add(
+      AgentRunSchema.parse({
+        id: activeRunId,
+        sessionId: createId("session"),
+        conversationId: activeConversationId,
+        status: "running",
+        mode: "guarded",
+        source: "user",
+        contextScope: "unbound",
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    let current = settings;
+    const settingsStore = {
+      getSnapshot: async () => current,
+      replaceSnapshot: async (value: typeof settings) => {
+        current = value;
+        return value;
+      },
+    };
+
+    await expect(
+      restorePortableBackupAndSettings(target, settingsStore, backup),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    await expect(target.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+
+    // User creates a new conversation after the rejected import; startup recovery must not roll it back.
+    const laterConversationId = createId("conversation");
+    await target.conversations.add(
+      ConversationSchema.parse({
+        id: laterConversationId,
+        title: "Created after rejected import",
+        messageIds: [],
+        revision: 1,
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+    );
+    await expect(recoverPendingRestore(target, settingsStore)).resolves.toBe(false);
+    await expect(target.conversations.get(laterConversationId)).resolves.toMatchObject({
+      title: "Created after rejected import",
+    });
+  });
 });

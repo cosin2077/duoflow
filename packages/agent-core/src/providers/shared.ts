@@ -7,11 +7,31 @@ export function endpoint(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
+export function isLoopbackBaseUrl(baseUrl: string): boolean {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function requireApiKey(profile: ProviderProfile): string {
   if (!profile.apiKey) {
     throw new ProviderStreamError("PROVIDER_ERROR", "The provider API key is not configured");
   }
   return profile.apiKey;
+}
+
+export function resolveOptionalLoopbackApiKey(profile: ProviderProfile): string | undefined {
+  if (profile.apiKey) return profile.apiKey;
+  if (isLoopbackBaseUrl(profile.baseUrl)) return undefined;
+  return requireApiKey(profile);
 }
 
 export async function fetchProviderStream(

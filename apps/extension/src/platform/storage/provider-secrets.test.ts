@@ -31,4 +31,37 @@ describe("provider secret portability", () => {
     expect(JSON.stringify(portable)).not.toContain("site-header-secret");
     expect(preserveLocalProviderSecrets(portable, current)).toEqual(current);
   });
+
+  it("drops local apiKey and customHeaders when a profile changes origin", () => {
+    const current = ProviderSettingsSchema.parse({
+      profiles: [
+        ProviderProfileSchema.parse({
+          id: "primary",
+          name: "Main",
+          kind: "openai-compatible",
+          baseUrl: "https://provider-a.example/v1",
+          model: "main",
+          apiKey: "sk-provider-a",
+          customHeaders: { "x-secret": "hdr-a" },
+        }),
+      ],
+      activeProfileId: "primary",
+    });
+    const incoming = ProviderSettingsSchema.parse({
+      profiles: [
+        ProviderProfileSchema.parse({
+          id: "primary",
+          name: "Main",
+          kind: "openai-compatible",
+          baseUrl: "https://provider-b.example/v1",
+          model: "main",
+        }),
+      ],
+      activeProfileId: "primary",
+    });
+
+    const restored = preserveLocalProviderSecrets(incoming, current);
+    expect(restored.profiles[0]?.apiKey).toBeUndefined();
+    expect(restored.profiles[0]?.customHeaders).toBeUndefined();
+  });
 });
