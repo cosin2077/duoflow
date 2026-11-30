@@ -357,6 +357,7 @@ export async function decryptConfigSyncEnvelope(
 }
 
 function scrubServerConnection(settings: SettingsSnapshot): SettingsSnapshot {
+  const defaultStorageProvider = settings.services.server.defaultStorageProvider;
   return SettingsSnapshotSchema.parse({
     ...settings,
     services: {
@@ -367,6 +368,7 @@ function scrubServerConnection(settings: SettingsSnapshot): SettingsSnapshot {
         username: "",
         password: "",
         token: "",
+        ...(defaultStorageProvider === undefined ? {} : { defaultStorageProvider }),
       },
     },
   });
@@ -389,31 +391,57 @@ function mergeById(existing: unknown[], incoming: unknown[]): unknown[] {
   return [...byId.values(), ...anonymous];
 }
 
+function mergeMemoryRecords(existing: MemoryEntry[], incoming: MemoryEntry[]): MemoryEntry[] {
+  const byId = new Map<string, MemoryEntry>();
+  for (const entry of existing) byId.set(entry.id, entry);
+  for (const entry of incoming) byId.set(entry.id, entry);
+  return [...byId.values()];
+}
+
+function mergeSiteMemoryRecords(
+  existing: Record<string, MemoryEntry[]>,
+  incoming: Record<string, MemoryEntry[]>,
+): Record<string, MemoryEntry[]> {
+  const sites = new Set([...Object.keys(existing), ...Object.keys(incoming)]);
+  return Object.fromEntries(
+    [...sites].map((site) => [
+      site,
+      mergeMemoryRecords(existing[site] ?? [], incoming[site] ?? []),
+    ]),
+  );
+}
+
+function mergePermissionDomain<T extends { enabled: boolean }>(current: T, incoming: T): T {
+  return current.enabled ? current : incoming.enabled ? incoming : current;
+}
+
 function buildRestoredSettings(
   current: SettingsSnapshot,
   incoming: SettingsSnapshot,
   mode: ConfigSyncPullMode,
 ): SettingsSnapshot {
   const preservedClientName = current.permissions.remoteControl.clientName?.trim();
-  const basePermissions =
-    mode === "merge"
-      ? current.permissions
-      : {
-          ...incoming.permissions,
-          remoteControl: {
-            ...incoming.permissions.remoteControl,
-            ...(preservedClientName ? { clientName: preservedClientName } : {}),
-          },
-        };
+  const mergedServer: ServerSettings = {
+    ...current.services.server,
+    ...(incoming.services.server.defaultStorageProvider === undefined
+      ? {}
+      : { defaultStorageProvider: incoming.services.server.defaultStorageProvider }),
+  };
 
   if (mode === "replace") {
     return SettingsSnapshotSchema.parse({
       ...incoming,
-      permissions: basePermissions,
+      permissions: {
+        ...incoming.permissions,
+        remoteControl: {
+          ...incoming.permissions.remoteControl,
+          ...(preservedClientName ? { clientName: preservedClientName } : {}),
+        },
+      },
       services: {
         ...incoming.services,
         // Always keep the active device's Server URL & credentials intact.
-        server: current.services.server,
+        server: mergedServer,
       },
     });
   }
@@ -422,17 +450,48 @@ function buildRestoredSettings(
   for (const profile of incoming.providers.profiles) {
     mergedProfiles.set(profile.id, profile);
   }
+  const mergedSiteOverrides = { ...current.providers.siteOverrides };
+  for (const [site, override] of Object.entries(incoming.providers.siteOverrides)) {
+    mergedSiteOverrides[site] = {
+      ...mergedSiteOverrides[site],
+      ...override,
+    };
+  }
+  const mergedSearchApiKeys =
+    current.services.search.apiKeys || incoming.services.search.apiKeys
+      ? {
+          ...current.services.search.apiKeys,
+          ...Object.fromEntries(
+            Object.entries(incoming.services.search.apiKeys ?? {}).filter(([, value]) =>
+              Boolean(value),
+            ),
+          ),
+        }
+      : undefined;
+
+  const mergedRemoteControl = mergePermissionDomain(
+    current.permissions.remoteControl,
+    incoming.permissions.remoteControl,
+  );
+
   return SettingsSnapshotSchema.parse({
     ...current,
     agent: { ...current.agent, ...incoming.agent },
+    capabilities: { ...current.capabilities, ...incoming.capabilities },
+    shortcuts: {
+      ...current.shortcuts,
+      ...incoming.shortcuts,
+      hostSelectionBySite: {
+        ...current.shortcuts.hostSelectionBySite,
+        ...incoming.shortcuts.hostSelectionBySite,
+      },
+    },
+    pageLayout: { ...current.pageLayout, ...incoming.pageLayout },
     providers: {
       ...current.providers,
       activeProfileId: current.providers.activeProfileId || incoming.providers.activeProfileId,
       profiles: [...mergedProfiles.values()],
-      siteOverrides: {
-        ...current.providers.siteOverrides,
-        ...incoming.providers.siteOverrides,
-      },
+      siteOverrides: mergedSiteOverrides,
     },
     services: {
       ...current.services,
@@ -440,8 +499,25 @@ function buildRestoredSettings(
         ...current.services.search,
         ...incoming.services.search,
         apiKey: incoming.services.search.apiKey || current.services.search.apiKey,
+        endpoint: incoming.services.search.endpoint || current.services.search.endpoint,
+        ...(mergedSearchApiKeys === undefined ? {} : { apiKeys: mergedSearchApiKeys }),
       },
-      server: current.services.server,
+      companion: {
+        ...current.services.companion,
+        ...incoming.services.companion,
+      },
+      drive: {
+        ...current.services.drive,
+        ...incoming.services.drive,
+        clientId: incoming.services.drive.clientId || current.services.drive.clientId,
+      },
+      archive: {
+        ...current.services.archive,
+        ...incoming.services.archive,
+        backupProvider:
+          incoming.services.archive.backupProvider || current.services.archive.backupProvider,
+      },
+      server: mergedServer,
     },
     extensions: {
       ...current.extensions,
@@ -464,8 +540,45 @@ function buildRestoredSettings(
         ...current.extensions.siteMemory,
         ...incoming.extensions.siteMemory,
       },
+      globalMemoryRecords: mergeMemoryRecords(
+        current.extensions.globalMemoryRecords,
+        incoming.extensions.globalMemoryRecords,
+      ),
+      siteMemoryRecords: mergeSiteMemoryRecords(
+        current.extensions.siteMemoryRecords,
+        incoming.extensions.siteMemoryRecords,
+      ),
+      siteAgentOverrides: {
+        ...current.extensions.siteAgentOverrides,
+        ...incoming.extensions.siteAgentOverrides,
+      },
     },
-    permissions: basePermissions,
+    permissions: {
+      remoteControl: {
+        ...mergedRemoteControl,
+        ...(preservedClientName ? { clientName: preservedClientName } : {}),
+      },
+      browserControl: mergePermissionDomain(
+        current.permissions.browserControl,
+        incoming.permissions.browserControl,
+      ),
+      pageSource: mergePermissionDomain(
+        current.permissions.pageSource,
+        incoming.permissions.pageSource,
+      ),
+      enhancedControl: mergePermissionDomain(
+        current.permissions.enhancedControl,
+        incoming.permissions.enhancedControl,
+      ),
+      pageExtensions: mergePermissionDomain(
+        current.permissions.pageExtensions,
+        incoming.permissions.pageExtensions,
+      ),
+      companion: mergePermissionDomain(
+        current.permissions.companion,
+        incoming.permissions.companion,
+      ),
+    },
   });
 }
 
@@ -624,8 +737,11 @@ export class ServerConfigSyncService {
         ? mergeById(arrayOrEmpty(prevRuntime[PAGE_AUTOMATION_STORAGE_KEY]), payload.pageAutomations)
         : payload.pageAutomations;
 
+    let persistedSettings: SettingsSnapshot;
     try {
-      await this.settings.replaceSnapshot(nextSettings);
+      persistedSettings = await this.settings.replaceSnapshot(nextSettings, {
+        includeIncomingSecretsAndPermissions: true,
+      });
       await this.database.transaction(
         "rw",
         this.database.memories,
@@ -667,7 +783,7 @@ export class ServerConfigSyncService {
       sizeBytes: parsed.sizeBytes,
       summary: parsed.summary,
       history: parsed.history,
-      settings: nextSettings,
+      settings: persistedSettings,
     };
   }
 
@@ -703,7 +819,9 @@ export class ServerConfigSyncService {
     prevGlobalState: GlobalStateRecord[],
     prevRuntime: Record<string, unknown>,
   ): Promise<void> {
-    await this.settings.replaceSnapshot(prevSettings);
+    await this.settings.replaceSnapshot(prevSettings, {
+      includeIncomingSecretsAndPermissions: true,
+    });
     await this.database.transaction(
       "rw",
       this.database.memories,

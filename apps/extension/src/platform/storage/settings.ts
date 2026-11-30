@@ -327,10 +327,30 @@ export class SettingsStore {
 
   async replaceSnapshot(
     input: unknown,
-    options: { includeIncomingSiteApiKeys?: boolean } = {},
+    options: {
+      includeIncomingSiteApiKeys?: boolean;
+      includeIncomingSecretsAndPermissions?: boolean;
+    } = {},
   ): Promise<SettingsSnapshot> {
     const incoming = SettingsSnapshotSchema.parse(input);
     return this.updateSnapshot(async (current) => {
+      if (options.includeIncomingSecretsAndPermissions) {
+        const permissions: PermissionSettings = incoming.permissions.remoteControl.enabled
+          ? {
+              ...incoming.permissions,
+              remoteControl: {
+                ...incoming.permissions.remoteControl,
+                connectionFingerprint: await remoteControlConnectionFingerprint(
+                  incoming.services.server,
+                ),
+              },
+            }
+          : incoming.permissions;
+        return SettingsSnapshotSchema.parse({
+          ...incoming,
+          permissions,
+        });
+      }
       return SettingsSnapshotSchema.parse({
         ...incoming,
         permissions: current.permissions,

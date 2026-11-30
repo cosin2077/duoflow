@@ -18,7 +18,13 @@ import { ServerHealthSchema, ServerHttpError } from "./types";
 
 export interface ServerRouteSettings {
   getSnapshot(): Promise<SettingsSnapshot>;
-  replaceSnapshot(input: unknown): Promise<SettingsSnapshot>;
+  replaceSnapshot(
+    input: unknown,
+    options?: {
+      includeIncomingSiteApiKeys?: boolean;
+      includeIncomingSecretsAndPermissions?: boolean;
+    },
+  ): Promise<SettingsSnapshot>;
 }
 
 const AgentStorageIfMatchSchema = z.string().regex(/^[a-f0-9]{64}$/u);
