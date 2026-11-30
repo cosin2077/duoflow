@@ -5326,7 +5326,15 @@ describe("AgentWorkflow", () => {
             yield { type: "finish" as const, reason: "stop" };
             return;
           }
-          if (callNum <= 2) {
+          const isParallelChat = request.messages.some(
+            (m) => typeof m.content === "string" && m.content.includes("并行聊天"),
+          );
+          if (isParallelChat) {
+            yield { type: "text" as const, delta: "并行聊天完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          if (callNum <= 3) {
             yield {
               type: "tool-call" as const,
               id: "close-a",
@@ -5356,12 +5364,13 @@ describe("AgentWorkflow", () => {
     const runA = await workflow.start({ prompt: "在 x.com 执行任务 A", target: tabATarget });
     await taskAStarted;
 
-    // 1. Starting a second task on occupied tab 10 must be rejected with CONVERSATION_BUSY
-    await expect(
-      workflow.start({ prompt: "误绑到 x.com 的任务 B", target: tabATarget }),
-    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+    // 1. Starting a second read-only/chat conversation on tab 10 succeeds concurrently
+    const runA2 = await workflow.start({ prompt: "在同一标签页并行聊天", target: tabATarget });
+    await workflow.waitForIdle(runA2.run.id);
+    const snapA2 = await workflow.getSnapshot(runA2.run.id);
+    expect(snapA2?.run.status).toBe("completed");
 
-    // 2. Starting Task B on tab 20 succeeds, but trying to close occupied tab 10 is blocked before dispatch
+    // 2. Starting Task B on tab 20 succeeds, and trying to close occupied tab 10 is still blocked before dispatch
     const runB = await workflow.start({ prompt: "在 b.com 执行任务 B", target: tabBTarget });
     await workflow.waitForIdle(runB.run.id);
     expect(dispatchedTools).toEqual([]);
@@ -5374,6 +5383,133 @@ describe("AgentWorkflow", () => {
 
     allowTaskAFinish();
     await workflow.waitForIdle(runA.run.id);
+  });
+
+  it("allows concurrent reads on the same tab while keeping page writes mutually exclusive per tab", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseWriterHold!: () => void;
+    const writerHold = new Promise<void>((resolve) => {
+      releaseWriterHold = resolve;
+    });
+    let markWriterClaimed!: () => void;
+    const writerClaimed = new Promise<void>((resolve) => {
+      markWriterClaimed = resolve;
+    });
+
+    const pageClick = ToolDefinitionSchema.parse({
+      ...pageSnapshot,
+      name: "page_click",
+      capability: {
+        ...pageSnapshot.capability,
+        effect: "reversible-write",
+      },
+    });
+    const dispatched: Array<{ name: string; runId: string }> = [];
+    let writerStep = 0;
+    let challengerStep = 0;
+    let readerStep = 0;
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          const promptText = request.messages
+            .map((m) => (typeof m.content === "string" ? m.content : ""))
+            .join("\n");
+          if (promptText.includes("写入任务 A")) {
+            writerStep += 1;
+            if (writerStep === 1) {
+              yield {
+                type: "tool-call" as const,
+                id: "write-a-1",
+                name: "page_click",
+                arguments: {},
+              };
+              yield { type: "finish" as const, reason: "tool_calls" };
+              return;
+            }
+            markWriterClaimed();
+            await writerHold;
+            yield { type: "text" as const, delta: "写入任务 A 完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          if (promptText.includes("只读任务 B")) {
+            readerStep += 1;
+            if (readerStep === 1) {
+              yield {
+                type: "tool-call" as const,
+                id: "read-b-1",
+                name: "page_snapshot",
+                arguments: {},
+              };
+              yield { type: "finish" as const, reason: "tool_calls" };
+              return;
+            }
+            yield { type: "text" as const, delta: "只读任务 B 完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          challengerStep += 1;
+          if (challengerStep === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "write-c-1",
+              name: "page_click",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "写冲突已处理" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [pageSnapshot, pageClick],
+      dispatchTool: vi.fn(async (call) => {
+        dispatched.push({ name: call.name, runId: call.runId });
+        return {
+          ok: true as const,
+          observation: '{"ok":true}',
+          outputTrust: "trusted-status" as const,
+        };
+      }),
+    });
+
+    const sameTab = { ...target(), tabId: 42, url: "https://example.com/form" };
+    // Run A acquires write ownership on tab 42
+    const runA = await workflow.start({ prompt: "写入任务 A", target: sameTab });
+    await writerClaimed;
+
+    // Run B performs a read-only tool on tab 42 concurrently: MUST succeed
+    const runB = await workflow.start({ prompt: "只读任务 B", target: sameTab });
+    await workflow.waitForIdle(runB.run.id);
+    expect(dispatched.some((d) => d.runId === runB.run.id && d.name === "page_snapshot")).toBe(
+      true,
+    );
+
+    // Run C attempts a concurrent write on tab 42 while Run A still owns write lock: MUST be blocked
+    const runC = await workflow.start({ prompt: "竞争写入任务 C", target: sameTab });
+    await workflow.waitForIdle(runC.run.id);
+    expect(dispatched.some((d) => d.runId === runC.run.id && d.name === "page_click")).toBe(false);
+    const snapC = await workflow.getSnapshot(runC.run.id);
+    expect(
+      snapC?.messages.some(
+        (m) => m.role === "tool" && m.content.includes("正被另一个运行中的任务执行页面操作"),
+      ),
+    ).toBe(true);
+
+    // Release Run A -> write lock is released, subsequent write on tab 42 succeeds
+    releaseWriterHold();
+    await workflow.waitForIdle(runA.run.id);
+    challengerStep = 0;
+    const runD = await workflow.start({ prompt: "后续写入任务 D", target: sameTab });
+    await workflow.waitForIdle(runD.run.id);
+    expect(dispatched.some((d) => d.runId === runD.run.id && d.name === "page_click")).toBe(true);
   });
 
   it("disables tab auto-discard while a run is active and restores it on completion", async () => {

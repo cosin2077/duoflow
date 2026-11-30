@@ -1054,6 +1054,10 @@ export class AgentWorkflow {
   private readonly toolCalls: ToolCallRepository;
   private readonly queue: RunQueueRepository;
   private readonly active = new Map<AgentRun["id"], ActiveRun>();
+  private readonly tabWriteOwners = new Map<
+    number,
+    { runId: AgentRun["id"]; conversationId: Conversation["id"] }
+  >();
   private readonly recovering = new Set<AgentRun["id"]>();
   private readonly settling = new Map<AgentRun["id"], Promise<void>>();
   private readonly compactingConversations = new Set<Conversation["id"]>();
@@ -1099,15 +1103,6 @@ export class AgentWorkflow {
     const now = this.now();
     const conversationId =
       parsed.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
-    if (parsed.target?.tabId !== undefined) {
-      const occupyingRun = await this.findActiveRunOnTab(parsed.target.tabId, conversationId);
-      if (occupyingRun) {
-        throw domainError(
-          "CONVERSATION_BUSY",
-          `标签页 ${parsed.target.tabId} 正被另一个运行中的任务占用，请等待其完成或切换其他标签页`,
-        );
-      }
-    }
     const prompt = stripDeepResearchCommand(parsed.prompt);
     const firstMessage = userMessage(
       conversationId,
@@ -1462,15 +1457,6 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The conversation already has an active run");
     }
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
-    if (target?.tabId !== undefined) {
-      const occupyingRun = await this.findActiveRunOnTab(target.tabId, snapshot.conversation.id);
-      if (occupyingRun) {
-        throw domainError(
-          "CONVERSATION_BUSY",
-          `标签页 ${target.tabId} 正被另一个运行中的任务占用，请等待其完成或切换其他标签页`,
-        );
-      }
-    }
     const savedTarget = snapshot.run.target;
     const changedPage =
       target?.tabId !== savedTarget?.tabId ||
@@ -2891,36 +2877,74 @@ export class AgentWorkflow {
     return undefined;
   }
 
+  private releaseTabWriteOwnership(runId: AgentRun["id"]): void {
+    for (const [tabId, owner] of this.tabWriteOwners) {
+      if (owner.runId === runId) this.tabWriteOwners.delete(tabId);
+    }
+  }
+
   private async checkTabOccupancyForTool(
     call: ToolCall,
     run: AgentRun,
     context: DispatchContext,
   ): Promise<DispatchResult | undefined> {
-    const affectedTabIds = new Set<number>();
-    if (call.name === "browser_tab_update" || call.name === "browser_tab_close") {
+    if (call.name === "browser_tab_close") {
+      const closeTabIds = new Set<number>();
       const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
       if (typeof args.tab_id === "number" && Number.isSafeInteger(args.tab_id)) {
-        affectedTabIds.add(args.tab_id);
+        closeTabIds.add(args.tab_id);
       }
       if (Array.isArray(args.tab_ids)) {
         for (const id of args.tab_ids) {
-          if (typeof id === "number" && Number.isSafeInteger(id)) affectedTabIds.add(id);
+          if (typeof id === "number" && Number.isSafeInteger(id)) closeTabIds.add(id);
+        }
+      }
+      for (const tabId of closeTabIds) {
+        const occupying = await this.findActiveRunOnTab(tabId, run.conversationId);
+        if (occupying) {
+          return {
+            ok: false,
+            error: domainError(
+              "CONVERSATION_BUSY",
+              `标签页 ${tabId} 正被另一个运行中的任务占用，禁止关闭；请等待其完成。`,
+            ),
+          };
+        }
+      }
+      return undefined;
+    }
+
+    const writeTabIds = new Set<number>();
+    if (call.name === "browser_tab_update") {
+      const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
+      if (typeof args.tab_id === "number" && Number.isSafeInteger(args.tab_id)) {
+        writeTabIds.add(args.tab_id);
+      }
+      if (Array.isArray(args.tab_ids)) {
+        for (const id of args.tab_ids) {
+          if (typeof id === "number" && Number.isSafeInteger(id)) writeTabIds.add(id);
         }
       }
     } else if (call.capability.effect !== "read" && context.target?.tabId !== undefined) {
-      affectedTabIds.add(context.target.tabId);
+      writeTabIds.add(context.target.tabId);
     }
-    for (const tabId of affectedTabIds) {
-      const occupying = await this.findActiveRunOnTab(tabId, run.conversationId);
-      if (occupying) {
+
+    for (const tabId of writeTabIds) {
+      const owner = this.tabWriteOwners.get(tabId);
+      if (owner && !this.active.has(owner.runId)) {
+        this.tabWriteOwners.delete(tabId);
+      } else if (owner && owner.conversationId !== run.conversationId) {
         return {
           ok: false,
           error: domainError(
             "CONVERSATION_BUSY",
-            `标签页 ${tabId} 正被另一个运行中的任务占用，禁止修改或导航；如需访问其他网页，请改用 browser_tab_open({ active: false }) 新开后台标签页。`,
+            `标签页 ${tabId} 正被另一个运行中的任务执行页面操作，禁止同时修改或导航；如需访问其他网页，请改用 browser_tab_open({ active: false }) 新开后台标签页。`,
           ),
         };
       }
+    }
+    for (const tabId of writeTabIds) {
+      this.tabWriteOwners.set(tabId, { runId: run.id, conversationId: run.conversationId });
     }
     return undefined;
   }
@@ -4779,6 +4803,7 @@ export class AgentWorkflow {
       .finally(async () => {
         try {
           if (this.active.get(snapshot.run.id) === active) this.active.delete(snapshot.run.id);
+          this.releaseTabWriteOwnership(snapshot.run.id);
           const terminal = await this.options.supervisor.getRun(snapshot.run.id);
           const releaseTabId = terminal?.target?.tabId ?? boundTabId;
           if (
