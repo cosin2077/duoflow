@@ -18,7 +18,9 @@
 本仓库每次改完代码，在同一轮收尾时更新对应版本号、提交、并入 `main`、推到 `origin/main`。不要等用户提醒。
 
 - **版本同步**：每次有代码改动时，必须同步递增对应包的版本号（例如改动扩展代码时，同步更新 `apps/extension/package.json` 的 `version` 与 `apps/extension/src/version.ts` 的 `DUOFLOW_VERSION`），避免新构建与旧版本混淆。
-- **Server 同步部署**：凡涉及 `apps/server` 或 `deploy/browser-node/server` 的改动，在同一轮收尾时必须重新构建 `duoflow-server` 镜像并重启部署本机所有运行中的 `duoflow-server` 实例（如 `duoflow-server` 与 `duoflow-server-chrisigmoid`），并确认健康检查与 `/data/workspace` 可写。
+- **Server 同步部署**：凡涉及 `apps/server` 或 `deploy/browser-node/server` 的改动，在同一轮收尾时必须同步更新并重启部署所有运行中的 `duoflow-server` 实例：
+  - **本机 Docker 实例**：重新构建 `duoflow-server` 镜像并重启 `duoflow-server` 与 `duoflow-server-chrisigmoid`，确认健康检查与 `/data/workspace` 可写。
+  - **远端 `germany` VPS**：`ssh germany` 到 `/opt/duoflow-server/source` 拉取最新 `origin/main`、构建 `@duoflow/server` 并执行 `systemctl restart web-assist-server.service`，确认服务 `active` 且版本已更新。
 - 已在 `main`：先提交，再 `git pull` 并入远端 `main`，然后 `git push origin HEAD`。
 - 在功能分支：提交后合并进 `main`，再推 `origin/main`。
 - 只提交本轮改动。别人留在工作区、与本轮无关的未提交文件不要带上。
