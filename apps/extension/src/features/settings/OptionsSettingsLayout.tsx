@@ -73,14 +73,13 @@ export function OptionsSettingsLayout(props: {
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const matchedSearchItems = useMemo(() => {
     if (!normalizedQuery || !searchItems) return [];
+    const tokens = normalizedQuery.split(/\s+/u).filter(Boolean);
     return searchItems
-      .filter(
-        (item) =>
-          item.label.toLowerCase().includes(normalizedQuery) ||
-          item.categoryLabel.toLowerCase().includes(normalizedQuery) ||
-          item.keywords.some((kw) => kw.toLowerCase().includes(normalizedQuery)),
-      )
-      .slice(0, 8);
+      .filter((item) => {
+        const haystack = [item.label, item.categoryLabel, ...item.keywords].join(" ").toLowerCase();
+        return tokens.every((token) => haystack.includes(token));
+      })
+      .slice(0, 10);
   }, [normalizedQuery, searchItems]);
 
   const choose = (key: string) => {
@@ -124,6 +123,10 @@ export function OptionsSettingsLayout(props: {
                         if (event.key === "Escape" && searchQuery) {
                           event.preventDefault();
                           event.stopPropagation();
+                          setSearchQuery("");
+                        } else if (event.key === "Enter" && matchedSearchItems.length > 0) {
+                          event.preventDefault();
+                          matchedSearchItems[0]?.onSelect();
                           setSearchQuery("");
                         }
                       }}
