@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sanitizeSkillGuideDraft,
   sanitizeSkillGuideText,
   sanitizeSkillParameterSchema,
   validateSkillGuide,
@@ -110,5 +111,23 @@ describe("skill guide sanitization", () => {
     let schema: Record<string, unknown> = { type: "string" };
     for (let depth = 0; depth < 10; depth += 1) schema = { items: schema };
     expect(() => sanitizeSkillParameterSchema(schema)).toThrow("不能超过 8 层");
+  });
+
+  it("reuses explicit semantic parameter names instead of generating param1", () => {
+    const sanitized = sanitizeSkillGuideDraft({
+      name: "amazon-search",
+      description: "Search products on Amazon",
+      parameters: {
+        type: "object",
+        properties: {
+          keyword: { type: "string", description: "Search keyword" },
+        },
+      },
+      steps: [{ action: "input", instruction: "Enter keyword", target: { role: "textbox" } }],
+    });
+    expect(sanitized.steps[0]?.parameter).toBe("keyword");
+    expect(Object.keys((sanitized.parameters.properties as Record<string, unknown>) ?? {})).toEqual(
+      ["keyword"],
+    );
   });
 });

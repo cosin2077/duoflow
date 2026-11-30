@@ -1226,6 +1226,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 : {
                     conversationViewId: `${rawSender.documentId}:${selection.conversationViewId}`,
                   }),
+              ...(selection.feedback === undefined ? {} : { feedback: selection.feedback }),
             });
           return success(request, { resolved: true });
         }

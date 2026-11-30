@@ -28,6 +28,14 @@ export function extractSkillDraftFromToolResult(
   callArgs?: Record<string, unknown>,
 ): SkillDraftCardData | null {
   if (!raw) return null;
+  if (
+    callArgs?.action !== undefined &&
+    callArgs.action !== "create" &&
+    callArgs.action !== "update" &&
+    callArgs.action !== "publish"
+  ) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed.ok === false || parsed.error) return null;
@@ -64,25 +72,33 @@ export function extractSkillDraftFromToolResult(
       callArgs?.skill && typeof callArgs.skill === "object" && !Array.isArray(callArgs.skill)
         ? (callArgs.skill as Record<string, unknown>)
         : undefined;
+    const callChanges =
+      callArgs?.changes && typeof callArgs.changes === "object" && !Array.isArray(callArgs.changes)
+        ? (callArgs.changes as Record<string, unknown>)
+        : undefined;
     const description =
       typeof candidate.description === "string"
         ? candidate.description
         : typeof callSkill?.description === "string"
           ? callSkill.description
-          : typeof callArgs?.newDescription === "string"
-            ? callArgs.newDescription
-            : typeof callArgs?.description === "string"
-              ? callArgs.description
-              : "";
+          : typeof callChanges?.description === "string"
+            ? callChanges.description
+            : typeof callArgs?.newDescription === "string"
+              ? callArgs.newDescription
+              : typeof callArgs?.description === "string"
+                ? callArgs.description
+                : "";
     const steps = Array.isArray(candidate.steps)
       ? candidate.steps
       : Array.isArray(callSkill?.steps)
         ? callSkill.steps
-        : Array.isArray(callArgs?.newSteps)
-          ? callArgs.newSteps
-          : Array.isArray(callArgs?.steps)
-            ? callArgs.steps
-            : [];
+        : Array.isArray(callChanges?.steps)
+          ? callChanges.steps
+          : Array.isArray(callArgs?.newSteps)
+            ? callArgs.newSteps
+            : Array.isArray(callArgs?.steps)
+              ? callArgs.steps
+              : [];
     const stepCount =
       typeof candidate.stepCount === "number" && Number.isFinite(candidate.stepCount)
         ? candidate.stepCount
@@ -90,6 +106,7 @@ export function extractSkillDraftFromToolResult(
     const paramsCandidate =
       candidate.parameters ??
       callSkill?.parameters ??
+      callChanges?.parameters ??
       callArgs?.newParameters ??
       callArgs?.parameters;
     const paramsObj =

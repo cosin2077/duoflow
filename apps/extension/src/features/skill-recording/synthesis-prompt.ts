@@ -88,9 +88,9 @@ export function buildSkillSynthesisPromptV2(
       "",
       "### 合成指令（固定流程沉淀模式）",
       "以上上下文已包含完整演示信息，无需再去 `file_system` 重复读取。请按以下 3 步把演示提炼成可复用技能并给用户清晰确认：",
-      "1. **自动去噪与抽象**：剔除明显误点击、无效回退或冗余微调，提炼出干净的固定操作步骤与可变参数（敏感输入标注为运行时询问）；若出现重复操作模式，抽象为带上限的循环步骤。",
-      `2. **保存待确认技能方案**：直接调用 \`manage_skills\`（\`action: "create"\`，顶层传入 ${scopeInstruction}），在 \`skill.content\` 中编写简洁、可稳定复用的 Markdown Playbook，并填好 \`name, description, steps, preconditions, successCriteria, parameters\`。`,
-      "3. **向用户汇报录制大意**：用简洁人话直接讲清楚：① 录到了哪些核心动作（按顺序列出要点）；② 哪些内容会作为每次运行的可变参数；③ 提示用户：若需要微调（修改步骤、固定某个值或补充确认规则），直接回复即可调整；确认无误后点击下方「确认保存」即可直接生效。",
+      "1. **自动去噪与抽象**：剔除明显误点击、无效回退或冗余微调，提炼出干净的固定操作步骤与语义化可变参数（如 `keyword`、`item_index`，敏感输入标注为运行时询问）；若出现重复操作模式，抽象为带上限的循环步骤。",
+      `2. **提交待确认技能方案**：直接调用 \`manage_skills\`（\`action: "create"\`，顶层传入 ${scopeInstruction}），在 \`skill.content\` 中编写简洁、可稳定复用的 Markdown Playbook，并填好 \`name, description, steps, preconditions, successCriteria, parameters\`（\`input/select\` 步骤请在 \`parameter\` 字段写明与 \`skill.parameters\` 一致的语义化参数名）。该工具会弹出阻塞确认卡片等待用户确认、微调或取消；若用户提交了微调意见，请按意见修改后重新调用 \`manage_skills\` 提交确认。`,
+      "3. **确认后汇报**：待用户确认保存成功后，用简洁人话向用户汇总已生效的核心动作与可变参数；若用户取消，则简短确认已取消并结束本轮。",
     );
   }
 

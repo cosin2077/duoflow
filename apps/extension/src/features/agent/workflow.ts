@@ -4189,11 +4189,14 @@ export class AgentWorkflow {
         result = preflightFailure;
       } else if (decision === "reject") {
         await this.options.onToolApprovalRejected?.(pending);
+        const feedback = selection?.feedback?.trim();
         result = {
           ok: false,
           error: domainError(
             "APPROVAL_REQUIRED",
-            "用户拒绝了此工具调用。原因：用户拒绝执行该操作。不要重试，也不要用其他工具或方式绕过；向用户说明该操作未执行并结束本轮。",
+            feedback
+              ? `用户希望先微调再确认，未执行本次保存。用户微调意见：${feedback}。请严格按用户意见修改方案后重新调用 ${pending.name} 提交确认，不要直接放弃。`
+              : "用户拒绝了此工具调用。原因：用户拒绝执行该操作。不要重试，也不要用其他工具或方式绕过；向用户说明该操作未执行并结束本轮。",
           ),
         };
       } else {
@@ -5862,7 +5865,8 @@ export class AgentWorkflow {
                   compactionRequestedThroughMessageId: through.id,
                   compactionRequestedMode: mode,
                   compactionRequestedReason: "context-overflow",
-                  compactionRequestedHistoryBudget: mode === "super" ? 0 : targetRecentHistoryBudget,
+                  compactionRequestedHistoryBudget:
+                    mode === "super" ? 0 : targetRecentHistoryBudget,
                 }),
             );
             const compacted = await this.runRequestedCompaction(

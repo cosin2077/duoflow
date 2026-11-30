@@ -1,6 +1,6 @@
 import type { CanonicalMessage, ToolCall } from "@duoflow/contracts";
 import type { Translator } from "@duoflow/i18n";
-import { Shield } from "lucide-react";
+import { Check, RotateCcw, Shield, Sparkles, X } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { chromeArtifactSource } from "../artifacts/source";
@@ -52,6 +52,73 @@ function preventAccidentalApprovalKey(event: ReactKeyboardEvent<HTMLButtonElemen
   }
 }
 
+interface PendingSkillProposal {
+  action: "create" | "update";
+  name: string;
+  scope: "global" | "site";
+  site?: string;
+  description: string;
+  steps: string[];
+  parameters: string[];
+}
+
+function extractPendingSkillProposal(call: ToolCall): PendingSkillProposal | null {
+  if (call.name !== "manage_skills") return null;
+  const action = call.arguments.action;
+  if (action !== "create" && action !== "update") return null;
+  const skillObj =
+    call.arguments.skill &&
+    typeof call.arguments.skill === "object" &&
+    !Array.isArray(call.arguments.skill)
+      ? (call.arguments.skill as Record<string, unknown>)
+      : undefined;
+  const changesObj =
+    call.arguments.changes &&
+    typeof call.arguments.changes === "object" &&
+    !Array.isArray(call.arguments.changes)
+      ? (call.arguments.changes as Record<string, unknown>)
+      : undefined;
+  const source = action === "create" ? skillObj : changesObj;
+  const rawName = source?.name ?? call.arguments.name;
+  const name = typeof rawName === "string" && rawName.trim() ? rawName.trim() : "";
+  const scope = call.arguments.scope === "global" ? "global" : "site";
+  const site =
+    typeof call.arguments.site === "string" && call.arguments.site.trim()
+      ? call.arguments.site.trim()
+      : undefined;
+  const description = typeof source?.description === "string" ? source.description.trim() : "";
+  const rawSteps = Array.isArray(source?.steps) ? source.steps : [];
+  const steps = rawSteps
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        const text = record.instruction ?? record.description ?? record.text ?? record.action;
+        return typeof text === "string" ? text.trim() : "";
+      }
+      return "";
+    })
+    .filter(Boolean);
+  const rawParams = source?.parameters;
+  const paramsObj =
+    rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+      ? (rawParams as { properties?: unknown }).properties &&
+        typeof (rawParams as { properties?: unknown }).properties === "object" &&
+        !Array.isArray((rawParams as { properties?: unknown }).properties)
+        ? (rawParams as { properties: Record<string, unknown> }).properties
+        : (rawParams as Record<string, unknown>)
+      : {};
+  return {
+    action,
+    name,
+    scope,
+    ...(site ? { site } : {}),
+    description,
+    steps,
+    parameters: Object.keys(paramsObj),
+  };
+}
+
 export function ApprovalPrompt({
   call,
   messages = [],
@@ -64,10 +131,16 @@ export function ApprovalPrompt({
   messages?: readonly CanonicalMessage[] | undefined;
   error?: string | undefined;
   allowConversation?: boolean | undefined;
-  onResolve(decision: "approve" | "reject", scope?: ApprovalScope): void;
+  onResolve(decision: "approve" | "reject", scope?: ApprovalScope, feedback?: string): void;
   compact?: boolean;
 }) {
   const { t } = useI18n();
+  const [feedbackDraft, setFeedbackDraft] = useState<{ callId: string; text: string }>({
+    callId: call.id,
+    text: "",
+  });
+  const skillFeedback = feedbackDraft.callId === call.id ? feedbackDraft.text : "";
+  const setSkillFeedback = (text: string) => setFeedbackDraft({ callId: call.id, text });
   const [attachmentMetadata, setAttachmentMetadata] = useState<
     ReadonlyMap<string, ApprovalAttachmentMetadata>
   >(() => new Map());
@@ -110,6 +183,116 @@ export function ApprovalPrompt({
     !siteNamedInAction(commitContext.action, commitContext.formAction)
       ? commitHost
       : undefined;
+
+  const skillProposal = extractPendingSkillProposal(call);
+  if (skillProposal) {
+    const trimmedFeedback = skillFeedback.trim();
+    return (
+      <section
+        className="wa-skill-draft-card wa-skill-approval-card"
+        data-status="draft"
+        data-testid="skill-approval-card"
+        aria-labelledby={`approval-title-${call.id}`}
+      >
+        <div className="wa-skill-draft-header">
+          <div className="wa-skill-draft-title">
+            <Sparkles size={14} className="wa-skill-draft-icon" aria-hidden="true" />
+            <strong id={`approval-title-${call.id}`}>
+              {skillProposal.name || t("teach.unnamedSkill")}
+            </strong>
+            <span className="wa-skill-draft-status">{t("teach.draftBadge")}</span>
+          </div>
+          <span className="wa-skill-draft-meta">
+            {skillProposal.site ?? skillProposal.scope}
+            {skillProposal.steps.length > 0
+              ? ` · ${t("teach.stepSummary", { count: skillProposal.steps.length })}`
+              : ""}
+          </span>
+        </div>
+        {skillProposal.description ? (
+          <p className="wa-skill-draft-desc">{skillProposal.description}</p>
+        ) : null}
+        {skillProposal.parameters.length > 0 ? (
+          <div className="wa-skill-draft-params">
+            <span className="wa-skill-draft-params-label">{t("teach.paramsLabel")}:</span>
+            {skillProposal.parameters.map((param) => (
+              <code key={param} className="wa-skill-draft-param-chip">
+                {param}
+              </code>
+            ))}
+          </div>
+        ) : null}
+        {skillProposal.steps.length > 0 ? (
+          <details className="wa-skill-approval-steps">
+            <summary>{t("teach.viewSteps", { count: skillProposal.steps.length })}</summary>
+            <ol className="wa-skill-approval-step-list">
+              {(() => {
+                const seen = new Map<string, number>();
+                return skillProposal.steps.map((step) => {
+                  const count = (seen.get(step) ?? 0) + 1;
+                  seen.set(step, count);
+                  return <li key={`${step}#${count}`}>{step}</li>;
+                });
+              })()}
+            </ol>
+          </details>
+        ) : null}
+        <div className="wa-skill-approval-feedback">
+          <input
+            type="text"
+            className="wa-skill-approval-input"
+            aria-label={t("teach.feedbackLabel")}
+            placeholder={t("teach.feedbackPlaceholder")}
+            value={skillFeedback}
+            onChange={(event) => setSkillFeedback(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && trimmedFeedback) {
+                event.preventDefault();
+                onResolve("reject", undefined, trimmedFeedback);
+              }
+            }}
+          />
+        </div>
+        {error ? (
+          <p className="wa-inline-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="wa-skill-draft-actions">
+          <button
+            type="button"
+            className="wa-teach-btn is-primary"
+            onKeyDown={preventAccidentalApprovalKey}
+            onClick={() => onResolve("approve")}
+          >
+            <Check size={12} aria-hidden="true" />
+            <span>{t("teach.publish")}</span>
+          </button>
+          <button
+            type="button"
+            className="wa-teach-btn"
+            disabled={!trimmedFeedback}
+            onKeyDown={preventAccidentalApprovalKey}
+            onClick={() => {
+              if (trimmedFeedback) onResolve("reject", undefined, trimmedFeedback);
+            }}
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            <span>{t("teach.regenerateWithFeedback")}</span>
+          </button>
+          <button
+            type="button"
+            className="wa-teach-btn"
+            onKeyDown={preventAccidentalApprovalKey}
+            onClick={() => onResolve("reject")}
+          >
+            <X size={12} aria-hidden="true" />
+            <span>{t("teach.cancelSave")}</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

@@ -469,6 +469,7 @@ export class ToolStateService {
         description,
         ...(input.content === undefined ? {} : { content: input.content }),
         steps: input.steps,
+        ...(input.parameters === undefined ? {} : { parameters: input.parameters }),
         preconditions: input.preconditions,
         successCriteria: input.successCriteria,
       });
@@ -1103,12 +1104,16 @@ export class ToolStateService {
         ...(result as Record<string, unknown>),
         ok: true,
         name: nextName,
+        description: next.description,
         scope,
+        ...(site ? { site } : {}),
         type: "guide",
         version: next.version,
         revision: await revisionFor(next),
         enabled: next.enabled,
         status: next.status,
+        stepCount: next.steps.length,
+        parameters: next.parameters,
       };
     };
     if (read) return perform();
@@ -1446,7 +1451,9 @@ export class ToolStateService {
       const trimmed = input.site?.trim();
       if (!trimmed) return undefined;
       try {
-        return new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`).hostname.toLowerCase();
+        return new URL(
+          trimmed.includes("://") ? trimmed : `https://${trimmed}`,
+        ).hostname.toLowerCase();
       } catch {
         return undefined;
       }
@@ -1774,7 +1781,7 @@ export function registerStateTools(
                 steps: {
                   type: "array",
                   description:
-                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'right_click'|'dblclick'|'hover'|'drag'|'scroll'|'input'|'select'|'check'|'upload'|'navigate'|'keypress'|'wait'|'verify', instruction, target? }",
+                    "可选结构化操作步骤数组；每项可为字符串或 { action: 'note'|'click'|'right_click'|'dblclick'|'hover'|'drag'|'scroll'|'input'|'select'|'check'|'upload'|'navigate'|'keypress'|'wait'|'verify', instruction, target?, parameter? }；input/select/upload 步骤建议在 parameter 指定与 skill.parameters 一致的语义化参数名（如 keyword）",
                   items: { type: "object" },
                 },
                 preconditions: { type: "array", items: { type: "string" } },
@@ -1816,10 +1823,6 @@ export function registerStateTools(
         };
       },
       skillToolCapability,
-      undefined,
-      undefined,
-      (call, context) =>
-        call.arguments.action === "create" &&
-        state.hasAuthorizedSkillSynthesis(context.conversationId),
+      (call) => call.arguments.action === "create" || call.arguments.action === "update",
     );
 }

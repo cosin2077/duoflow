@@ -1367,6 +1367,13 @@ export const en = {
   "teach.reviewHint": "Reply below to adjust anything, or confirm to save and activate.",
   "teach.stepSummary": "{count} steps",
   "teach.paramsLabel": "Params",
+  "teach.unnamedSkill": "Untitled skill",
+  "teach.viewSteps": "View {count} steps",
+  "teach.feedbackLabel": "Skill revision feedback",
+  "teach.feedbackPlaceholder":
+    "Want changes? Describe adjustments to regenerate (e.g. rename param to keyword)",
+  "teach.regenerateWithFeedback": "Regenerate with feedback",
+  "teach.cancelSave": "Cancel",
 
   // History drawer & Trace
   "history.workspace": "Workspace",

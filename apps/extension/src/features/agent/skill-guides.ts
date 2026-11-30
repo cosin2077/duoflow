@@ -424,6 +424,7 @@ export function sanitizeSkillGuideDraft(input: {
   description: string;
   content?: string | undefined;
   steps: unknown[];
+  parameters?: unknown;
   preconditions?: unknown;
   successCriteria?: unknown;
 }): {
@@ -440,6 +441,17 @@ export function sanitizeSkillGuideDraft(input: {
   const warnings: string[] = [];
   const steps: SkillGuideStep[] = [];
   const properties: Record<string, unknown> = {};
+  const explicitParamKeys = (() => {
+    const rawParams = input.parameters;
+    if (!rawParams || typeof rawParams !== "object" || Array.isArray(rawParams)) return [];
+    const obj = rawParams as Record<string, unknown>;
+    const props =
+      obj.properties && typeof obj.properties === "object" && !Array.isArray(obj.properties)
+        ? (obj.properties as Record<string, unknown>)
+        : obj;
+    return Object.keys(props).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(key));
+  })();
+  const usedExplicitParamKeys = new Set<string>();
   let parameterIndex = 0;
   let uploadParameterIndex = 0;
 
@@ -500,13 +512,14 @@ export function sanitizeSkillGuideDraft(input: {
     };
     if (parsedAction.data === "input" || parsedAction.data === "select") {
       parameterIndex += 1;
-      const candidate = String(source.parameter ?? `param${parameterIndex}`).replace(
-        /[^A-Za-z0-9_]/gu,
-        "_",
-      );
+      const fallbackParam =
+        explicitParamKeys.find((key) => !usedExplicitParamKeys.has(key)) ??
+        `param${parameterIndex}`;
+      const candidate = String(source.parameter ?? fallbackParam).replace(/[^A-Za-z0-9_]/gu, "_");
       const parameter = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(candidate)
         ? candidate
         : `param${parameterIndex}`;
+      usedExplicitParamKeys.add(parameter);
       const fieldName = sanitizeSkillGuideText(
         target.label ?? target.name ?? target.placeholder ?? "文本输入",
         100,
