@@ -9,7 +9,11 @@ import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
 import { SERVER_TTS_TIMEOUT_MS, type ServerClient } from "./client";
-import { ConfigSyncPullModeSchema, type ServerConfigSyncService } from "./config-sync";
+import {
+  ConfigSyncPullModeSchema,
+  ConfigSyncVersionIdSchema,
+  type ServerConfigSyncService,
+} from "./config-sync";
 import { ServerHealthSchema, ServerHttpError } from "./types";
 
 export interface ServerRouteSettings {
@@ -190,10 +194,19 @@ export function registerServerRoutes<T extends RpcRouter>(
         z
           .object({
             mode: ConfigSyncPullModeSchema.optional(),
-            version: z.number().int().positive().optional(),
+            version: ConfigSyncVersionIdSchema.optional(),
           })
           .strict(),
         (input) => withServerRequest(() => configSync.pull(input)),
+      )
+      .register(
+        "server.config-sync.delete",
+        z
+          .object({
+            version: ConfigSyncVersionIdSchema.optional(),
+          })
+          .strict(),
+        (input) => withServerRequest(() => configSync.delete(input)),
       );
   }
   return registered;

@@ -55,8 +55,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.90.11–0.90.21 adds the floating skill recording bar actions and recent UI controls (+3); 369 now.
     // 0.91–0.95 adds Welcome showcase, Quick Start presets, settings search, and teaching controls (+33); 402 now.
     // 0.95.x adds queue/steer interrupt actions, completed-task origin chip button, and recent sidepanel controls (+9); 411 now.
-    411,
-    "Expected exactly 411 buttons across src and entrypoints",
+    // 0.95.94 adds per-snapshot cloud backup restore/merge/delete actions in ServerView (+3); 414 now.
+    414,
+    "Expected exactly 414 buttons across src and entrypoints",
   );
 });
 
