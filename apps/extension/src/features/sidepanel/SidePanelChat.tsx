@@ -158,6 +158,7 @@ const chromePanelReadiness = {
       showUsageStats: readiness.showUsageStats,
       maxTurns: readiness.maxTurns,
       contextWindow: readiness.contextWindow,
+      compactTimeoutSec: readiness.compactTimeoutSec,
     };
   },
 };
@@ -192,6 +193,7 @@ export interface SidePanelChatProps {
       showUsageStats?: boolean;
       maxTurns?: number;
       contextWindow?: number;
+      compactTimeoutSec?: number;
     }>;
   };
   readinessRevision?: number;
@@ -299,6 +301,7 @@ export function SidePanelChat({
   const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
+  const [compactTimeoutSec, setCompactTimeoutSec] = useState<number>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [starterTemplates, setStarterTemplates] =
     useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
@@ -327,6 +330,7 @@ export function SidePanelChat({
           setProviderConfigured(settings.status.providerConfigured);
           setInheritedExecutionMode(settings.executionMode);
           setRunningSendMode(settings.runningSendMode ?? "queue");
+          setCompactTimeoutSec(settings.compactTimeoutSec);
           setHistoryDisplayMode(settings.historyDisplayMode ?? "context");
           if (
             typeof settings.attachActivePageByDefault === "boolean" &&
@@ -2245,6 +2249,7 @@ export function SidePanelChat({
         onPublishSkill={handlePublishSkill}
         onRepairSkill={handleRepairSkill}
         runningSendMode={runningSendMode}
+        compactTimeoutSec={compactTimeoutSec}
         runStartedAt={
           session?.messages.findLast((message) => message.role === "user")?.createdAt ??
           session?.run.activity?.startedAt

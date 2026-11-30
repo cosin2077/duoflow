@@ -3394,6 +3394,7 @@ export default defineBackground(() => {
                 showUsageStats: snapshot.capabilities.showUsageStats,
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
                 contextWindow: activeProfile?.contextWindow ?? 1_000_000,
+                compactTimeoutSec: snapshot.agent.compactTimeoutSec,
                 shortcuts: snapshot.shortcuts,
                 pageLayout: snapshot.pageLayout,
               };
@@ -4265,6 +4266,7 @@ export default defineBackground(() => {
         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
         maxTurns: activeProfile?.maxTurns ?? 2_000,
         contextWindow: activeProfile?.contextWindow ?? 1_000_000,
+        compactTimeoutSec: snapshot.agent.compactTimeoutSec,
         shortcuts: snapshot.shortcuts,
         pageLayout: snapshot.pageLayout,
         llmRequestMode: siteOverride?.llmRequestMode ?? snapshot.agent.llmRequestMode,

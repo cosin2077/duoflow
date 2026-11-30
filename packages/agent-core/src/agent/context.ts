@@ -181,6 +181,7 @@ function selectHistoryGroups(
   messages: readonly CanonicalMessage[],
   initialTokens: number,
   budget: number,
+  requireAtLeastOne = true,
 ): { messages: CanonicalMessage[]; tokens: number } {
   const groups = messageGroups(messages);
   const selected: CanonicalMessage[][] = [];
@@ -188,7 +189,7 @@ function selectHistoryGroups(
   for (let index = groups.length - 1; index >= 0; index -= 1) {
     const group = groups[index] ?? [];
     const groupTokens = group.reduce((total, message) => total + estimateMessageTokens(message), 0);
-    if (selected.length === 0 || tokens + groupTokens <= budget) {
+    if ((requireAtLeastOne && selected.length === 0) || tokens + groupTokens <= budget) {
       selected.unshift(group);
       tokens += groupTokens;
     }
@@ -281,18 +282,48 @@ export function projectModelContext(
   } else if (summaryHasBoundary && summaryBoundaryIndex < 0) {
     selectedMessages = [...conversation];
   } else if (summaryBoundaryIndex >= 0) {
-    const stableBudget = Math.min(budget, requiredTokens + prefixBudget);
-    const stablePrefix = selectHistoryGroups(
-      conversation.slice(0, summaryBoundaryIndex + 1),
-      requiredTokens,
-      stableBudget,
-    );
-    const appendedTail = selectHistoryGroups(
-      conversation.slice(summaryBoundaryIndex + 1),
-      stablePrefix.tokens,
-      budget,
-    );
-    selectedMessages = [...stablePrefix.messages, ...appendedTail.messages];
+    const prefixCandidates = conversation.slice(0, summaryBoundaryIndex + 1);
+    const tailCandidates = conversation.slice(summaryBoundaryIndex + 1);
+    if (tailCandidates.length > 0) {
+      // Reserve only the latest active group first so prompt-cache prefix stays stable
+      // across multi-turn tails while preventing a huge current prompt or tight window
+      // from overflowing the hard budget.
+      const tailGroups = messageGroups(tailCandidates);
+      const latestTailGroup = tailGroups.at(-1) ?? [];
+      const latestTailTokens = latestTailGroup.reduce(
+        (total, message) => total + estimateMessageTokens(message),
+        0,
+      );
+      const hardBudget = resolveContextProjectionBudget({
+        ...options,
+        budgetRatio: 1,
+      });
+      const latestFitsHardBudget = requiredTokens + latestTailTokens < hardBudget;
+      const maxPrefixBudget = latestFitsHardBudget
+        ? Math.min(
+            budget,
+            Math.max(requiredTokens, hardBudget - latestTailTokens),
+            requiredTokens + prefixBudget,
+          )
+        : Math.min(budget, requiredTokens + prefixBudget);
+      const stablePrefix = selectHistoryGroups(
+        prefixCandidates,
+        requiredTokens,
+        maxPrefixBudget,
+        !latestFitsHardBudget,
+      );
+      const appendedTail = selectHistoryGroups(tailCandidates, stablePrefix.tokens, budget, true);
+      selectedMessages = [...stablePrefix.messages, ...appendedTail.messages];
+    } else {
+      const stableBudget = Math.min(budget, requiredTokens + prefixBudget);
+      const stablePrefix = selectHistoryGroups(
+        prefixCandidates,
+        requiredTokens,
+        stableBudget,
+        true,
+      );
+      selectedMessages = [...stablePrefix.messages];
+    }
   } else {
     selectedMessages = selectHistoryGroups(conversation, requiredTokens, budget).messages;
   }

@@ -211,4 +211,31 @@ describe("context summary protocol", () => {
     expect(composed?.match(/^6\.\s/gm)).toHaveLength(1);
     expect(composed).toContain("K-204");
   });
+
+  it("preserves unrecognized numbered sections after section 6 during normalization", () => {
+    const withUnrecognizedHeadings = [
+      "1. 用户的最终目标与偏好：完成发布验收。",
+      "2. 关键技术概念与使用的工具：Vitest。",
+      "3. 涉及的页面与操作：Options 页面。",
+      "4. 错误与修复：无。",
+      "5. 已解决的问题与进行中的排查：已修复 P1。",
+      "6. 用户要求的演变与关键纠正：仅保留核心回归。",
+      "7. 当前工作进度：保留标记 MARKER-WORK-7。",
+      "8. 下一步具体行动：保留标记 MARKER-NEXT-8。",
+      "9. 补充备忘录：保留标记 MARKER-EXTRA-9。",
+    ].join("\n");
+    const history = prepareContextSummaryUserHistory(
+      [{ id: "u1", text: "请保留后续章节正文" }],
+      (value) => value.length,
+    );
+    const composed = composeContextSummary(
+      withUnrecognizedHeadings,
+      history,
+      (value) => value.length,
+    );
+    expect(composed).toBeDefined();
+    expect(composed).toContain("MARKER-WORK-7");
+    expect(composed).toContain("MARKER-NEXT-8");
+    expect(composed).toContain("MARKER-EXTRA-9");
+  });
 });

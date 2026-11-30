@@ -118,6 +118,7 @@ export interface ChatShellProps {
   onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onStopConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onRunQueuedConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  compactTimeoutSec?: number | undefined;
   onRetryConversationTask?:
     | ((runId: AgentRun["id"], messageId: CanonicalMessage["id"]) => void)
     | undefined;
@@ -521,6 +522,7 @@ export function ChatShell({
   onDeleteConversation,
   onStopConversation,
   onRunQueuedConversation,
+  compactTimeoutSec,
   onRetryConversationTask,
   onRetryConversationSave,
   onDismissTaskError,
@@ -667,12 +669,20 @@ export function ChatShell({
       title: composerCommandHelp(active.includes(status), t),
     });
   }, [pushChatToast, status, t]);
+  const latestSummaryId = useMemo(
+    () => messages.findLast((message) => message.contextSummary !== undefined)?.id,
+    [messages],
+  );
   const { feedback: compactionFeedback, compact: handleCompact } = useCompactionFeedback({
     conversationId,
     count: messages.length,
+    latestSummaryId,
     onCompact,
     onToast: pushChatToast,
     onDismissToast: dismissChatToast,
+    ...(typeof compactTimeoutSec === "number" && compactTimeoutSec > 0
+      ? { timeoutMs: (compactTimeoutSec + 15) * 1_000 }
+      : {}),
   });
   const compacting = compactionFeedback?.status === "pending";
   const [followRequest, setFollowRequest] = useState(0);

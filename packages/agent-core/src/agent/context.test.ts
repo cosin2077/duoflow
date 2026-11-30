@@ -548,6 +548,30 @@ describe("projectModelContext", () => {
       projectModelContext(messages, { contextWindow: 1_000 }).map(({ content }) => content),
     ).toEqual(["system", "retry with another provider"]);
   });
+
+  it("reserves the latest user turn on tight windows instead of overflowing the budget with prefix history", () => {
+    const through = message("assistant", "old answer");
+    const prefix = [
+      message("user", `prefix ask ${"p".repeat(1_200)}`),
+      message("assistant", `prefix reply ${"q".repeat(1_200)}`),
+    ];
+    const summary = message("system", `summary ${"s".repeat(600)}`, {
+      contextSummary: {
+        throughMessageId: through.id,
+        sourceLastMessageId: prefix.at(-1)?.id,
+        historyProjectionBudget: 2_000,
+        originalMessageCount: 2,
+        estimatedTokens: 200,
+      },
+    });
+    const latest = message("user", `latest turn ${"u".repeat(1_200)}`);
+    const projected = projectModelContext([through, ...prefix, summary, latest], {
+      contextWindow: 1_200,
+      outputReserveTokens: 200,
+    });
+
+    expect(projected.map(({ id }) => id)).toEqual([summary.id, latest.id]);
+  });
 });
 
 it("reserves fixed provider input outside the calibrated history budget", () => {
