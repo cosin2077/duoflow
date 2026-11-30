@@ -1674,7 +1674,10 @@ export function SettingsView({
                 resetSignal={formResetRevision}
                 onSave={(companion) => saveServices({ companion })}
               />
-              <CompanionView hostName={settings.services.companion.hostName} />
+              <CompanionView
+                hostName={settings.services.companion.hostName}
+                enabled={settings.permissions.companion.enabled}
+              />
             </SettingsGroup>
             <DriveView
               settings={settings.services.drive}
@@ -1696,13 +1699,19 @@ export function SettingsView({
                   <small>{t("settings.permissions.companionDesc")}</small>
                 </span>
                 <span className="wa-status-pill">
-                  {settings.permissions.companion.enabled ? "已授权" : "未授权"}
+                  {settings.permissions.companion.enabled
+                    ? isZh
+                      ? "已授权"
+                      : "Authorized"
+                    : isZh
+                      ? "未授权"
+                      : "Not authorized"}
                 </span>
               </summary>
               <div className="wa-service-body">
                 <PermissionSwitch
-                  label="Native Companion"
-                  description={t("settings.permissions.companionDesc")}
+                  label={t("settings.companion.enableLabel")}
+                  description={t("settings.companion.enableDesc")}
                   permission={settings.permissions.companion}
                   availability={permissionAvailability.companion}
                   onChange={(enabled) => savePermission("companion", enabled)}
@@ -1713,7 +1722,10 @@ export function SettingsView({
                     resetSignal={formResetRevision}
                     onSave={(companion) => saveServices({ companion })}
                   />
-                  <CompanionView hostName={settings.services.companion.hostName} />
+                  <CompanionView
+                    hostName={settings.services.companion.hostName}
+                    enabled={settings.permissions.companion.enabled}
+                  />
                 </div>
               </div>
             </details>

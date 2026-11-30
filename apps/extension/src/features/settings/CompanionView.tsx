@@ -9,9 +9,11 @@ import { SecretInput } from "./SecretInput";
 export function CompanionView({
   source = chromeCompanionSource,
   hostName,
+  enabled = true,
 }: {
   source?: CompanionSource;
   hostName?: string;
+  enabled?: boolean;
 }) {
   const { t } = useI18n();
   const [health, setHealth] = useState<CompanionHealth>();
@@ -20,15 +22,36 @@ export function CompanionView({
   const [passphrase, setPassphrase] = useState("");
   const [backupAction, setBackupAction] = useState<"backup" | "restore">();
   const [result, setResult] = useState<string>();
+  const effectiveHost = hostName?.trim() || "com.duoflow.companion";
   const connect = () => {
+    if (!enabled) {
+      setHealth(undefined);
+      setError(t("settings.companion.authRequiredHint"));
+      return;
+    }
     setConnecting(true);
     setError(undefined);
     void source
       .connect(hostName)
       .then(setHealth)
-      .catch(() => {
+      .catch((cause: unknown) => {
         setHealth(undefined);
-        setError(t("settings.companion.connectError"));
+        const detail = cause instanceof Error ? cause.message : String(cause ?? "");
+        const lower = detail.toLowerCase();
+        if (
+          lower.includes("permission") ||
+          (lower.includes("native messaging") && !lower.includes("not found"))
+        ) {
+          setError(t("settings.companion.permissionDeniedError"));
+        } else if (
+          lower.includes("not found") ||
+          lower.includes("enoent") ||
+          lower.includes("specified native messaging host")
+        ) {
+          setError(t("settings.companion.hostNotFoundError", { host: effectiveHost }));
+        } else {
+          setError(t("settings.companion.connectError"));
+        }
       })
       .finally(() => setConnecting(false));
   };
@@ -63,31 +86,37 @@ export function CompanionView({
         <Laptop aria-hidden="true" size={21} />
         <div>
           <strong>
-            {health
+            {enabled && health
               ? t("settings.companion.connected", { version: health.hostVersion })
               : t("settings.companion.disconnected")}
           </strong>
           <span>
-            {health ? formatCompanionCapabilities(health) : t("settings.companion.standaloneHint")}
+            {!enabled
+              ? t("settings.companion.authRequiredHint")
+              : health
+                ? formatCompanionCapabilities(health)
+                : t("settings.companion.standaloneHint")}
           </span>
         </div>
         <button
           type="button"
           aria-label={
-            health ? t("settings.companion.recheckAria") : t("settings.companion.connectAria")
+            enabled && health
+              ? t("settings.companion.recheckAria")
+              : t("settings.companion.connectAria")
           }
-          disabled={connecting}
+          disabled={connecting || !enabled}
           onClick={connect}
         >
           <RefreshCw aria-hidden="true" size={16} />
           {connecting
             ? t("settings.companion.connecting")
-            : health
+            : enabled && health
               ? t("settings.companion.recheck")
               : t("settings.companion.connect")}
         </button>
       </div>
-      {health?.capabilities.backup === 1 ? (
+      {enabled && health?.capabilities.backup === 1 ? (
         <div className="wa-companion-backup">
           <label htmlFor="wa-companion-backup-password">
             <span>{t("settings.companion.passwordLabel")}</span>
@@ -124,9 +153,14 @@ export function CompanionView({
           {result ? <p role="status">{result}</p> : null}
         </div>
       ) : null}
-      {error ? (
+      {error && enabled ? (
         <p className="wa-agent-error" role="alert">
           {error}
+        </p>
+      ) : null}
+      {!(enabled && health) ? (
+        <p className="wa-companion-setup-hint">
+          {t("settings.companion.setupHint", { host: effectiveHost })}
         </p>
       ) : null}
     </div>

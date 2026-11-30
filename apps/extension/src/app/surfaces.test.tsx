@@ -615,9 +615,31 @@ describe("CompanionView", () => {
     await user.click(screen.getByRole("button", { name: "连接 Companion" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "无法连接 Native Companion，请确认本机服务已安装并运行",
+      "无法连接 Native Companion，请确认已在本机安装并注册 Native Messaging Host 清单（install-companion.mjs）",
     );
     expect(screen.getByText("浏览器功能独立可用")).toBeInTheDocument();
+  });
+
+  it("disables connect when authorization is off and surfaces host-not-found guidance", async () => {
+    const user = userEvent.setup();
+    const source = {
+      connect: vi.fn(async () => {
+        throw new Error("Specified native messaging host not found.");
+      }),
+      backup: vi.fn(),
+      restore: vi.fn(),
+    };
+    const { rerender } = render(
+      <CompanionView source={source} hostName="com.duoflow.companion" enabled={false} />,
+    );
+    expect(screen.getByRole("button", { name: "连接 Companion" })).toBeDisabled();
+    expect(screen.getByText("请先开启上方授权开关后再测试连接")).toBeInTheDocument();
+
+    rerender(<CompanionView source={source} hostName="com.duoflow.companion" enabled={true} />);
+    await user.click(screen.getByRole("button", { name: "连接 Companion" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "本机未找到 Native Messaging Host（com.duoflow.companion），请先运行 install-companion.mjs 注册清单并确认扩展 ID 一致",
+    );
   });
 });
 

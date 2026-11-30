@@ -3695,7 +3695,23 @@ summary:focus-visible,
   align-items: end;
 }
 .wa-service-companion-grid {
-  grid-template-columns: minmax(9rem, 0.65fr) minmax(12rem, 1fr) minmax(14rem, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wa-md);
+  align-items: stretch;
+  margin-top: var(--wa-md);
+}
+.wa-companion-connect {
+  display: grid;
+  gap: var(--wa-sm);
+}
+.wa-companion-connect .wa-agent-error {
+  margin: 0;
+}
+.wa-companion-setup-hint {
+  margin: 0;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.5;
 }
 .wa-service-check {
   min-height: 2.5rem;

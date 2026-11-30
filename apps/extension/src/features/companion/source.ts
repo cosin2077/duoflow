@@ -34,7 +34,7 @@ export function createChromeCompanionSource(
       const available =
         (await permissionRequester.contains(permissions)) ||
         (await permissionRequester.request(permissions));
-      if (!available) throw new Error("未授予 Native Messaging 权限");
+      if (!available) throw new Error("Native Messaging permission denied");
       return client.health();
     },
     backup: async (passphrase) =>
