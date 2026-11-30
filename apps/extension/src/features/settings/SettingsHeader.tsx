@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
+import type { UiThemePreference } from "@duoflow/contracts";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -14,6 +15,14 @@ type OptionsThemePreference = "light" | "dark" | null;
 const OPTIONS_THEME_STORAGE_KEY = "wa:options-theme";
 const OPTIONS_THEME_ATTRIBUTE = "data-wa-opt-theme";
 
+function toOptionsTheme(value: UiThemePreference): OptionsThemePreference {
+  return value === "light" || value === "dark" ? value : null;
+}
+
+function toUiTheme(value: OptionsThemePreference): UiThemePreference {
+  return value ?? "system";
+}
+
 function readStoredTheme(): OptionsThemePreference {
   try {
     const stored = globalThis.localStorage?.getItem(OPTIONS_THEME_STORAGE_KEY);
@@ -23,13 +32,34 @@ function readStoredTheme(): OptionsThemePreference {
   }
 }
 
+function writeStoredTheme(next: OptionsThemePreference): void {
+  try {
+    if (next === null) globalThis.localStorage?.removeItem(OPTIONS_THEME_STORAGE_KEY);
+    else globalThis.localStorage?.setItem(OPTIONS_THEME_STORAGE_KEY, next);
+  } catch {
+    /* 存储不可用时仅本页生效 */
+  }
+}
+
 function systemPrefersDark(): boolean {
   return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
 }
 
-function useOptionsTheme() {
-  const [preference, setPreference] = useState<OptionsThemePreference>(readStoredTheme);
+function useOptionsTheme(
+  controlledTheme?: UiThemePreference,
+  onThemeChange?: (theme: UiThemePreference) => void,
+) {
+  const [preference, setPreference] = useState<OptionsThemePreference>(() =>
+    controlledTheme !== undefined ? toOptionsTheme(controlledTheme) : readStoredTheme(),
+  );
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
+
+  useEffect(() => {
+    if (controlledTheme === undefined) return;
+    const next = toOptionsTheme(controlledTheme);
+    setPreference(next);
+    writeStoredTheme(next);
+  }, [controlledTheme]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -50,13 +80,9 @@ function useOptionsTheme() {
     const next: OptionsThemePreference =
       preference === null ? "light" : preference === "light" ? "dark" : null;
     setPreference(next);
-    try {
-      if (next === null) globalThis.localStorage?.removeItem(OPTIONS_THEME_STORAGE_KEY);
-      else globalThis.localStorage?.setItem(OPTIONS_THEME_STORAGE_KEY, next);
-    } catch {
-      /* 存储不可用时仅本页生效 */
-    }
-  }, [preference]);
+    writeStoredTheme(next);
+    onThemeChange?.(toUiTheme(next));
+  }, [preference, onThemeChange]);
 
   return { preference, resolved: preference ?? (systemDark ? "dark" : "light"), cycle };
 }
@@ -67,6 +93,8 @@ export function SettingsHeader({
   surface = "options",
   saveStatus,
   reference = false,
+  theme,
+  onThemeChange,
 }: {
   version: string;
   onClose?: (() => void) | undefined;
@@ -74,13 +102,21 @@ export function SettingsHeader({
   saveStatus?: ReactNode;
   /** Options 参考稿顶栏：品牌标题 + 版本胶囊 + 状态胶囊 + 明暗切换。 */
   reference?: boolean | undefined;
+  theme?: UiThemePreference | undefined;
+  onThemeChange?: ((theme: UiThemePreference) => void) | undefined;
 }) {
   const { t } = useI18n();
   if (surface === "sidepanel") return null;
   if (reference) {
     return (
       <header className="wa-settings-header wa-opt-header">
-        <ReferenceHeaderContent version={version} saveStatus={saveStatus} onClose={onClose} />
+        <ReferenceHeaderContent
+          version={version}
+          saveStatus={saveStatus}
+          onClose={onClose}
+          theme={theme}
+          onThemeChange={onThemeChange}
+        />
       </header>
     );
   }
@@ -113,13 +149,17 @@ function ReferenceHeaderContent({
   version,
   saveStatus,
   onClose,
+  theme: controlledTheme,
+  onThemeChange,
 }: {
   version: string;
   saveStatus?: ReactNode;
   onClose?: (() => void) | undefined;
+  theme?: UiThemePreference | undefined;
+  onThemeChange?: ((theme: UiThemePreference) => void) | undefined;
 }) {
   const { t } = useI18n();
-  const theme = useOptionsTheme();
+  const theme = useOptionsTheme(controlledTheme, onThemeChange);
   const ThemeIcon = theme.preference === null ? Monitor : theme.preference === "dark" ? Moon : Sun;
   const themeAriaLabel =
     theme.preference === null
