@@ -135,6 +135,7 @@ import {
   invalidateForkFileCursors,
   remapForkFileReferences,
 } from "./fork-file-references";
+import { attachmentNote } from "./providers";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
   isDeepResearchRequest,
@@ -3424,12 +3425,6 @@ export class AgentWorkflow {
     maxHistoryTokens?: number,
     requireReduction = false,
   ): Promise<AgentSessionSnapshot> {
-    if (this.isCompactedThrough(snapshot, throughMessageId, mode)) {
-      throw domainError(
-        "INVALID_CONFIGURATION",
-        "The conversation is already compacted through its latest complete message",
-      );
-    }
     let throughIndex = snapshot.messages.findIndex(({ id }) => id === throughMessageId);
     let through = snapshot.messages[throughIndex];
     if (
@@ -3444,6 +3439,39 @@ export class AgentWorkflow {
       );
     }
 
+    const baseProfile = requireReduction
+      ? await this.options.loadProviderProfile(undefined, snapshot.run.target?.url)
+      : await this.loadRunProviderProfile(snapshot.run);
+    const profile = snapshot.conversation.modelOverride
+      ? ProviderProfileSchema.parse({
+          ...baseProfile,
+          model: snapshot.conversation.modelOverride,
+        })
+      : baseProfile;
+    const contextWindow = resolveProviderContextWindow(profile);
+    const contextCalibrationFactor = resolveConversationContextCalibrationFactor(
+      snapshot.conversation,
+      profile,
+    );
+    const contextProjectionBudget = resolveContextProjectionBudget({
+      contextWindow,
+      calibrationFactor: contextCalibrationFactor,
+      outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens),
+    });
+    const maxAcceptableSummaryTokens =
+      maxHistoryTokens !== undefined
+        ? Math.max(
+            512,
+            Math.min(contextProjectionBudget, Math.floor(contextProjectionBudget * 0.7)),
+          )
+        : Math.max(512, Math.floor(contextProjectionBudget * 0.7));
+    if (this.isCompactedThrough(snapshot, throughMessageId, mode, maxAcceptableSummaryTokens)) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "The conversation is already compacted through its latest complete message",
+      );
+    }
+
     await this.options.supervisor.setActivity(
       snapshot.run.id,
       "compacting",
@@ -3451,21 +3479,8 @@ export class AgentWorkflow {
     );
     let compacted: AgentSessionSnapshot;
     try {
-      const profile = requireReduction
-        ? await this.options.loadProviderProfile(undefined, snapshot.run.target?.url)
-        : await this.loadRunProviderProfile(snapshot.run);
       const provider = this.options.createProvider(profile);
-      const contextWindow = resolveProviderContextWindow(profile);
-      const contextCalibrationFactor = resolveConversationContextCalibrationFactor(
-        snapshot.conversation,
-        profile,
-      );
-      const contextProjectionBudget = resolveContextProjectionBudget({
-        contextWindow,
-        calibrationFactor: contextCalibrationFactor,
-        outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens),
-      });
-      const historyProjectionBudget =
+      let historyProjectionBudget =
         mode === "super"
           ? 0
           : Math.min(
@@ -3496,11 +3511,19 @@ export class AgentWorkflow {
           split -= 1;
         }
         const boundary = split > 0 ? history[split - 1] : undefined;
-        if (boundary) {
+        const keptTail = boundary ? history.slice(split) : [];
+        const keptTailTokens = keptTail.length
+          ? estimateModelRequestTokens({ messages: keptTail, tools: [] })
+          : 0;
+        if (boundary && keptTailTokens <= historyProjectionBudget) {
           through = boundary;
           throughIndex = snapshot.messages.findIndex((message) => message.id === boundary.id);
+        } else if (boundary && keptTailTokens > historyProjectionBudget) {
+          // Do not leave an oversized unsummarized tail outside the summary when the
+          // triggering turn's budget cannot fit it; cover through the full history instead.
+          historyProjectionBudget = 0;
         }
-        if (this.isCompactedThrough(snapshot, through.id, mode)) {
+        if (this.isCompactedThrough(snapshot, through.id, mode, maxAcceptableSummaryTokens)) {
           throw domainError(
             "INVALID_CONFIGURATION",
             "The conversation is already compacted through its latest complete message",
@@ -3515,7 +3538,7 @@ export class AgentWorkflow {
           message.kind !== "notice" &&
           message.contextSummary === undefined,
       );
-      const artifactIds = [...new Set(userMessages.flatMap((message) => message.artifactIds))];
+      const artifactIds = [...new Set(boundedMessages.flatMap((message) => message.artifactIds))];
       const storedArtifacts = artifactIds.length
         ? await this.options.database.artifacts.bulkGet(artifactIds)
         : [];
@@ -3643,28 +3666,52 @@ export class AgentWorkflow {
       } catch {
         workspaceFilesAnchor = [];
       }
+      let remainingAttachmentCharacters = 24_000;
+      const serializedSummaryMessages = [];
+      for (const message of summarySourceMessages) {
+        let messageContent = message.content;
+        if (message.artifactIds.length > 0) {
+          const notes: string[] = [];
+          for (const id of message.artifactIds) {
+            const artifact = artifactsById.get(id);
+            if (!artifact) continue;
+            const blobRecord = await this.options.database.artifactBlobs.get(artifact.sha256);
+            if (!blobRecord) continue;
+            const { note, used } = await attachmentNote(
+              id,
+              { ...artifact, blob: blobRecord.blob },
+              Math.min(8_000, remainingAttachmentCharacters),
+              signal,
+            );
+            remainingAttachmentCharacters = Math.max(0, remainingAttachmentCharacters - used);
+            if (note !== undefined) notes.push(note);
+          }
+          if (notes.length > 0) {
+            messageContent = `${messageContent}\n\n${notes.join("\n\n")}`;
+          }
+        }
+        const compactToolResult =
+          message.toolResult === undefined
+            ? undefined
+            : message.toolResult.result === message.content
+              ? (() => {
+                  const { result: _duplicateResult, ...meta } = message.toolResult;
+                  return meta;
+                })()
+              : message.toolResult;
+        serializedSummaryMessages.push({
+          role: message.role,
+          content: messageContent,
+          ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+          ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
+          ...(compactToolResult === undefined ? {} : { toolResult: compactToolResult }),
+          ...(message.promptEnvelope === undefined
+            ? {}
+            : { promptEnvelope: message.promptEnvelope }),
+        });
+      }
       const summarySource = JSON.stringify({
-        messages: summarySourceMessages.map((message) => {
-          const compactToolResult =
-            message.toolResult === undefined
-              ? undefined
-              : message.toolResult.result === message.content
-                ? (() => {
-                    const { result: _duplicateResult, ...meta } = message.toolResult;
-                    return meta;
-                  })()
-                : message.toolResult;
-          return {
-            role: message.role,
-            content: message.content,
-            ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
-            ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-            ...(compactToolResult === undefined ? {} : { toolResult: compactToolResult }),
-            ...(message.promptEnvelope === undefined
-              ? {}
-              : { promptEnvelope: message.promptEnvelope }),
-          };
-        }),
+        messages: serializedSummaryMessages,
         ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
         ...(agentStatusAnchor ? { agentStatusAnchor } : {}),
         ...(workspaceFilesAnchor.length ? { workspaceFilesAnchor } : {}),
@@ -3885,8 +3932,6 @@ export class AgentWorkflow {
       ) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
-      const sourceText = summarySourceMessages.map((message) => message.content).join("\n");
-      const sourceTokens = estimateSummaryTextTokens(sourceText);
       const composedSummary = composeContextSummary(
         summary,
         userHistory,
@@ -3896,8 +3941,57 @@ export class AgentWorkflow {
       if (composedSummary === undefined) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
-      if (requireReduction && estimateSummaryTextTokens(summary) >= sourceTokens) {
-        throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
+      if (requireReduction) {
+        const netProjectionOptions = {
+          contextWindow: 1_000_000_000,
+          calibrationFactor: 1,
+          budgetRatio: 1,
+          outputReserveTokens: 0,
+          completeHistory: true,
+        };
+        const beforeProjected = projectModelContext(snapshot.messages, netProjectionOptions);
+        const previewNow = this.now();
+        const previewSummaryMessage = CanonicalMessageSchema.parse({
+          id: MessageIdSchema.parse(createId("message")),
+          conversationId: snapshot.conversation.id,
+          role: "system",
+          content: composedSummary,
+          contextSummary: {
+            throughMessageId: through.id,
+            mode,
+            anchorUserId:
+              mode === "normal" && snapshot.messages[throughIndex + 1]?.role === "assistant"
+                ? (snapshot.messages
+                    .slice(0, throughIndex + 1)
+                    .findLast((message) => message.role === "user")?.id ?? null)
+                : (snapshot.messages
+                    .slice(throughIndex + 1)
+                    .find((message) => message.role === "user" && message.status === "complete")
+                    ?.id ?? null),
+            sourceLastMessageId: snapshot.messages.findLast(isCompactionContent)?.id ?? through.id,
+            historyProjectionBudget,
+            originalMessageCount: boundedMessages.filter(isCompactionContent).length,
+            estimatedTokens: totalEstimatedPromptTokens,
+            userHistoryVersion: 1,
+          },
+          createdAt: previewNow,
+          updatedAt: previewNow,
+        });
+        const afterProjected = projectModelContext(
+          [...snapshot.messages, previewSummaryMessage],
+          netProjectionOptions,
+        );
+        const beforeProjectedTokens = estimateModelRequestTokens({
+          messages: beforeProjected,
+          tools: [],
+        });
+        const afterProjectedTokens = estimateModelRequestTokens({
+          messages: afterProjected,
+          tools: [],
+        });
+        if (afterProjectedTokens >= beforeProjectedTokens) {
+          throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
+        }
       }
       summary = composedSummary;
       finalEstimatedPromptTokens = totalEstimatedPromptTokens;
@@ -4004,6 +4098,7 @@ export class AgentWorkflow {
     snapshot: AgentSessionSnapshot,
     throughMessageId: MessageId,
     mode: "normal" | "super" = "normal",
+    maxSummaryTokens?: number,
   ): boolean {
     const requestedIndex = snapshot.messages.findIndex(({ id }) => id === throughMessageId);
     if (requestedIndex < 0) return false;
@@ -4015,6 +4110,13 @@ export class AgentWorkflow {
           ({ id }) => id === latestSummary.contextSummary?.throughMessageId,
         )
       : -1;
+    if (
+      maxSummaryTokens !== undefined &&
+      latestSummary?.contextSummary?.summaryTokens !== undefined &&
+      latestSummary.contextSummary.summaryTokens > maxSummaryTokens
+    ) {
+      return false;
+    }
     return (
       summaryIndex >= requestedIndex &&
       (mode !== "super" || latestSummary?.contextSummary?.mode === "super")
@@ -6404,14 +6506,42 @@ export class AgentWorkflow {
       (runningSignal && activeToolCallIds(snapshot.run).length > 0)
     )
       return undefined;
+    const runProfile = await this.loadRunProviderProfile(snapshot.run);
+    const effectiveProfile = snapshot.conversation.modelOverride
+      ? ProviderProfileSchema.parse({
+          ...runProfile,
+          model: snapshot.conversation.modelOverride,
+        })
+      : runProfile;
+    const runContextWindow = resolveProviderContextWindow(effectiveProfile);
+    const runProjectionBudget = resolveContextProjectionBudget({
+      contextWindow: runContextWindow,
+      calibrationFactor: resolveConversationContextCalibrationFactor(
+        snapshot.conversation,
+        effectiveProfile,
+      ),
+      outputReserveTokens: resolveProviderMaxOutputTokens(
+        runContextWindow,
+        effectiveProfile.maxOutputTokens,
+      ),
+    });
+    const maxAcceptableSummaryTokens = Math.max(512, Math.floor(runProjectionBudget * 0.7));
+    const latestSummaryTokens = snapshot.messages.findLast(
+      (message) => message.contextSummary !== undefined,
+    )?.contextSummary?.summaryTokens;
+    const latestSummaryFitsBudget =
+      latestSummaryTokens === undefined || latestSummaryTokens <= maxAcceptableSummaryTokens;
     // A Worker can stop after the durable summary save but before clearing its request.
-    // The saved source boundary makes that request idempotent across recovery.
+    // The saved source boundary makes that request idempotent across recovery, unless the
+    // conversation switched to a smaller-window model whose budget the old summary exceeds.
     if (
       runningSignal &&
+      latestSummaryFitsBudget &&
       (this.isCompactedThrough(
         snapshot,
         requested,
         snapshot.run.compactionRequestedMode ?? "normal",
+        maxAcceptableSummaryTokens,
       ) ||
         (snapshot.run.compactionRequestedReason === "context-overflow" &&
           snapshot.messages.findLast((message) => message.contextSummary !== undefined)
@@ -6431,6 +6561,7 @@ export class AgentWorkflow {
         snapshot,
         throughMessageId,
         snapshot.run.compactionRequestedMode ?? "normal",
+        maxAcceptableSummaryTokens,
       )
     )
       return undefined;

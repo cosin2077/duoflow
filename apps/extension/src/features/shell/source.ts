@@ -32,6 +32,7 @@ const ReadinessSchema = z
     agentOperationPointerPace: z.enum(["normal", "demo"]).optional(),
     maxTurns: z.number().int().positive(),
     contextWindow: z.number().int().nonnegative(),
+    compactTimeoutSec: z.number().int().positive().optional(),
     shortcuts: ShortcutSettingsSchema,
     pageLayout: PageLayoutSettingsSchema.optional(),
   })

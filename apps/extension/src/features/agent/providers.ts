@@ -208,7 +208,7 @@ function textPrefixWithoutSplitSurrogate(text: string, maxCharacters: number): s
   return text.slice(0, end);
 }
 
-async function attachmentNote(
+export async function attachmentNote(
   id: string,
   artifact: ModelArtifact,
   maxCharacters: number,

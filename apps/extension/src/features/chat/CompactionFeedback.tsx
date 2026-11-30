@@ -34,6 +34,7 @@ export function CompactionActivity({ startedAt }: { startedAt: number }) {
 export function useCompactionFeedback({
   conversationId,
   count,
+  latestSummaryId,
   onCompact,
   onToast,
   onDismissToast,
@@ -41,16 +42,21 @@ export function useCompactionFeedback({
 }: {
   conversationId: string;
   count: number;
+  latestSummaryId?: string | undefined;
   onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onToast(toast: Omit<Toast, "id">): void;
   onDismissToast?(key: string): void;
   timeoutMs?: number;
 }) {
   const { t } = useI18n();
-  const [feedback, setFeedback] = useState<CompactionFeedbackState & { conversationId: string }>();
+  const [feedback, setFeedback] = useState<
+    CompactionFeedbackState & { conversationId: string; baselineSummaryId?: string | undefined }
+  >();
   const pending = useRef(false);
   const currentConversation = useRef(conversationId);
   currentConversation.current = conversationId;
+  const latestSummaryIdRef = useRef(latestSummaryId);
+  latestSummaryIdRef.current = latestSummaryId;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -58,6 +64,17 @@ export function useCompactionFeedback({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (
+      feedback &&
+      feedback.conversationId === conversationId &&
+      latestSummaryId !== undefined &&
+      latestSummaryId !== feedback.baselineSummaryId
+    ) {
+      onDismissToast?.("compaction");
+      setFeedback(undefined);
+    }
+  }, [conversationId, feedback, latestSummaryId, onDismissToast]);
   const compact = useCallback(
     async (mode: "normal" | "super" = "normal") => {
       if (pending.current) return;
@@ -73,6 +90,7 @@ export function useCompactionFeedback({
       pending.current = true;
       const state = {
         conversationId,
+        baselineSummaryId: latestSummaryIdRef.current,
         status: "pending" as const,
         count,
         mode,

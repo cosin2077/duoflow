@@ -5726,7 +5726,10 @@ describe("AgentWorkflow", () => {
           const lastContent = request.messages.at(-1)?.content;
           const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
           if (!isCompaction) {
-            yield { type: "text" as const, delta: "页面读取完成" };
+            yield {
+              type: "text" as const,
+              delta: `页面读取完成 ${"详细页面核验记录与结构分析。".repeat(120)}`,
+            };
             yield { type: "finish" as const, reason: "stop" };
             return;
           }
@@ -5777,7 +5780,9 @@ describe("AgentWorkflow", () => {
           if (isCompaction) summaryRequests.push(request);
           yield {
             type: "text" as const,
-            delta: isCompaction ? summary : "页面读取完成",
+            delta: isCompaction
+              ? summary
+              : `页面读取完成 ${"详细页面核验记录与结构分析。".repeat(120)}`,
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -5834,7 +5839,7 @@ describe("AgentWorkflow", () => {
               ? summaryCall++ === 0
                 ? missingCritical
                 : complete
-              : "页面读取完成",
+              : `页面读取完成 ${"详细页面核验记录与结构分析。".repeat(120)}`,
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -5878,7 +5883,10 @@ describe("AgentWorkflow", () => {
           const lastContent = request.messages.at(-1)?.content;
           const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
           if (!isCompaction) {
-            yield { type: "text" as const, delta: "阶段完成" };
+            yield {
+              type: "text" as const,
+              delta: `阶段完成 ${"a".repeat(1_200)}`,
+            };
             yield { type: "finish" as const, reason: "stop" };
             return;
           }

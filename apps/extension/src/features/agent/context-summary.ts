@@ -47,8 +47,11 @@ const SECTION_ALIASES: ReadonlyArray<{
       /^(?:(?:所有)?用户(?:消息|要求)(?:汇总|记录|列表|内容)?|用户要求的演变(?:与|和)?(?:关键)?纠正)$/u,
   },
   { name: "待办任务", pattern: /^(?:待办|任务)(?:任务|事项|列表)?$/u },
-  { name: "当前工作", pattern: /^当前工作(?:情况|内容|状态)?$/u },
-  { name: "可选的下一步", pattern: /^(?:可选的)?(?:下一步|后续步骤)(?:建议|计划)?$/u },
+  { name: "当前工作", pattern: /^当前工作(?:情况|内容|状态|进度)?$/u },
+  {
+    name: "可选的下一步",
+    pattern: /^(?:可选的)?(?:下一步|后续步骤)(?:建议|计划|具体行动|行动)?$/u,
+  },
 ];
 
 export function contextSummaryOutputLimit(_mode: ContextSummaryMode): number {
@@ -357,17 +360,34 @@ export function composeContextSummary(
     return undefined;
   }
 
+  const isSectionHeadingLine = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    return /^(?:#{1,6}\s+|\d+[.、)）]\s+)/u.test(trimmed);
+  };
+  const sectionEndLine = (section: (typeof validation.sections)[number]): number => {
+    const index = validation.sections!.indexOf(section);
+    const nextRecognized = validation.sections![index + 1]?.startLine ?? lines.length;
+    for (let line = section.startLine + 1; line < nextRecognized; line += 1) {
+      if (isSectionHeadingLine(lines[line] ?? "")) {
+        return line;
+      }
+    }
+    return nextRecognized;
+  };
   const removeLines = new Set<number>();
   for (const section of userSections) {
-    const index = validation.sections.indexOf(section);
-    const next = validation.sections[index + 1];
-    for (let line = section.startLine; line < (next?.startLine ?? lines.length); line += 1) {
+    const stopLine = sectionEndLine(section);
+    for (let line = section.startLine; line < stopLine; line += 1) {
       removeLines.add(line);
     }
   }
   const insertAt =
     validation.sections.find(({ name }) => ["待办任务", "当前工作", "可选的下一步"].includes(name))
-      ?.startLine ?? lines.length;
+      ?.startLine ??
+    (userSections.length > 0
+      ? sectionEndLine(userSections[userSections.length - 1]!)
+      : lines.length);
   const result: string[] = [];
   for (let line = 0; line <= lines.length; line += 1) {
     if (line === insertAt) result.push("", "6. 所有用户消息", userText, "");
