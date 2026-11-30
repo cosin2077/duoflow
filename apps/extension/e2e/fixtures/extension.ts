@@ -226,7 +226,9 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     await mkdir(downloadsPath);
     const processEnvironment = Object.fromEntries(
       Object.entries(process.env).flatMap(([name, value]) =>
-        value === undefined || name === "DUOFLOW_EVAL_API_KEY" ? [] : [[name, value]],
+        value === undefined || name === "DUOFLOW_EVAL_API_KEY" || name === "ANYSEARCH_API_KEY"
+          ? []
+          : [[name, value]],
       ),
     );
     let extensionPath = EXTENSION_PATH;

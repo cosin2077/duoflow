@@ -31,13 +31,16 @@
 
 试点使用 Side Panel 的扩展页测试入口发起一个只读长页任务，在本地页面的固定位置生成每次不同的识别码。等待 Agent 自行选工具，最终回答含唯一且正确的识别码即验证成功。「只回复识别码」的格式遵守情况单独记录。每次启用独立临时扩展 profile，使用只读执行模式，将 Provider 上限设为八轮，按实际扩展权限运行。此试点覆盖一个读场景，写入、接管和拒绝审批的能力评估需要另外设计。
 
-通过环境变量注入专用 OpenAI-compatible Provider。Base URL 带上 Provider 所需的 API 路径，例如 `https://provider.example/v1`。凭据通过环境注入和扩展内的测试配置使用，运行配置关闭 trace、录像和截图。
+通过 shell 环境变量或仓库根目录的本机 `.env` 注入专用 OpenAI-compatible Provider，shell 同名变量优先。Base URL 带上 Provider 所需的 API 路径，例如 `https://provider.example/v1`。将本地 `.env` 设为 0600，仓库已将该文件加入 Git 忽略列表。运行配置关闭 trace、录像和截图。
 
 ```text
 DUOFLOW_EVAL_BASE_URL
 DUOFLOW_EVAL_MODEL
 DUOFLOW_EVAL_API_KEY
+ANYSEARCH_API_KEY
 ```
+
+配置 `ANYSEARCH_API_KEY` 后，`pnpm eval:agent:live` 会给本次临时扩展 profile 启用 AnySearch，即使当前只读长页用例无需搜索。手动通过 Chrome 加载扩展时，在「设置 → 模型与 API → 联网搜索」选择 AnySearch，并从本机 `.env` 取值填入。Chrome 扩展通过其设置存储读取 Key，Playwright 启动代码负责把 `.env` 的值写入临时 profile。
 
 ```sh
 pnpm eval:agent:runtime

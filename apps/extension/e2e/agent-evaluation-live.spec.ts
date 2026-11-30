@@ -1,4 +1,4 @@
-import type { AgentRun, AgentSessionSnapshot } from "@duoflow/contracts";
+import type { AgentRun, AgentSessionSnapshot, SettingsSnapshot } from "@duoflow/contracts";
 import { startAgentEvaluationServer } from "../../../scripts/agent-evaluation-server.mjs";
 import { type ExtensionHarness, expect, test, trustedRpc } from "./fixtures/extension";
 
@@ -42,9 +42,27 @@ async function configure(extension: ExtensionHarness, provider: ReturnType<typeo
         ...provider,
       },
     });
-    const settings = (await trustedRpc(options, "settings.get", {})) as {
-      agent: Record<string, unknown>;
-    };
+    const settings = (await trustedRpc(options, "settings.get", {})) as SettingsSnapshot;
+    const anySearchKey = process.env.ANYSEARCH_API_KEY?.trim();
+    if (anySearchKey) {
+      const updated = (await trustedRpc(options, "settings.services.save", {
+        settings: {
+          ...settings.services,
+          search: {
+            ...settings.services.search,
+            provider: "anysearch",
+            apiKey: anySearchKey,
+            apiKeys: { ...settings.services.search.apiKeys, anysearch: anySearchKey },
+          },
+        },
+      })) as SettingsSnapshot;
+      if (
+        updated.services.search.provider !== "anysearch" ||
+        updated.services.search.apiKey !== anySearchKey
+      ) {
+        throw new Error("AnySearch was not configured in the live eval profile");
+      }
+    }
     await trustedRpc(options, "settings.agent.save", {
       settings: {
         ...settings.agent,
