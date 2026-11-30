@@ -3402,6 +3402,81 @@ summary:focus-visible,
 .wa-drive-auto-row {
   min-height: 0;
 }
+.wa-cloud-sync-snapshots {
+  margin-top: var(--wa-sm);
+}
+.wa-cloud-sync-snapshots > summary {
+  cursor: pointer;
+  color: var(--wa-settings-accent);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  user-select: none;
+}
+.wa-cloud-sync-snapshot-list {
+  display: grid;
+  gap: var(--wa-xs);
+  margin: var(--wa-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wa-cloud-sync-snapshot-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-settings-surface);
+}
+.wa-cloud-sync-snapshot-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.wa-cloud-sync-snapshot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-xs);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-settings-text);
+}
+.wa-cloud-sync-snapshot-time {
+  font-weight: 600;
+}
+.wa-cloud-sync-snapshot-hash {
+  font-family: var(--wa-font-mono);
+  font-size: var(--wa-font-2xs);
+  color: var(--wa-settings-muted);
+  background: var(--wa-settings-panel);
+  padding: 1px 5px;
+  border-radius: var(--wa-radius-sm);
+}
+.wa-cloud-sync-snapshot-badge {
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  color: var(--wa-settings-accent);
+  background: var(--wa-settings-accent-soft);
+  padding: 1px 6px;
+  border-radius: var(--wa-radius-pill);
+}
+.wa-cloud-sync-snapshot-size,
+.wa-cloud-sync-snapshot-meta {
+  font-size: var(--wa-font-2xs);
+  color: var(--wa-settings-muted);
+}
+.wa-cloud-sync-snapshot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+.wa-cloud-sync-delete-btn {
+  color: var(--wa-settings-danger);
+}
 .wa-hint {
   margin-top: 2px;
   color: var(--wa-settings-muted);

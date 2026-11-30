@@ -42,8 +42,14 @@ export const ConfigSyncSummarySchema = z
 
 export type ConfigSyncSummary = z.infer<typeof ConfigSyncSummarySchema>;
 
+export const ConfigSyncVersionIdSchema = z.union([
+  z.string().regex(/^\d{1,16}(?:-[a-f0-9]{8})?$/),
+  z.number().int().positive(),
+]);
+
 export const ConfigSyncHistoryItemSchema = z
   .object({
+    id: z.string().min(1).max(64).optional(),
     updatedAt: z.number().int().positive(),
     sizeBytes: z.number().int().nonnegative(),
     summary: ConfigSyncSummarySchema,
@@ -95,6 +101,7 @@ export const ConfigSyncStatusResultSchema = z.discriminatedUnion("found", [
   z
     .object({
       found: z.literal(true),
+      id: z.string().min(1).max(64).optional(),
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
@@ -109,6 +116,7 @@ export type ConfigSyncStatusResult = z.infer<typeof ConfigSyncStatusResultSchema
 export const ConfigSyncPushResultSchema = z
   .object({
     ok: z.literal(true),
+    id: z.string().min(1).max(64).optional(),
     updatedAt: z.number().int().positive(),
     sizeBytes: z.number().int().nonnegative(),
     summary: ConfigSyncSummarySchema,
@@ -118,6 +126,15 @@ export const ConfigSyncPushResultSchema = z
 
 export type ConfigSyncPushResult = z.infer<typeof ConfigSyncPushResultSchema>;
 
+export const ConfigSyncDeleteResultSchema = z
+  .object({
+    ok: z.literal(true),
+    deleted: z.boolean(),
+  })
+  .strict();
+
+export type ConfigSyncDeleteResult = z.infer<typeof ConfigSyncDeleteResultSchema>;
+
 export const ConfigSyncPullModeSchema = z.enum(["replace", "merge"]);
 export type ConfigSyncPullMode = z.infer<typeof ConfigSyncPullModeSchema>;
 
@@ -126,6 +143,7 @@ export const ConfigSyncPullResultSchema = z.discriminatedUnion("found", [
   z
     .object({
       found: z.literal(true),
+      id: z.string().min(1).max(64).optional(),
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
@@ -149,6 +167,7 @@ const ServerConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
     .object({
       ok: z.literal(true),
       found: z.literal(true),
+      id: z.string().min(1).max(64).optional(),
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
@@ -179,7 +198,11 @@ export interface ConfigSyncPushOptions {
 
 export interface ConfigSyncPullOptions {
   readonly mode?: ConfigSyncPullMode | undefined;
-  readonly version?: number | undefined;
+  readonly version?: string | number | undefined;
+}
+
+export interface ConfigSyncDeleteOptions {
+  readonly version?: string | number | undefined;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -512,6 +535,7 @@ export class ServerConfigSyncService {
     }
     return {
       found: true,
+      ...(parsed.id === undefined ? {} : { id: parsed.id }),
       updatedAt: parsed.updatedAt,
       sizeBytes: parsed.sizeBytes,
       summary: parsed.summary,
@@ -638,12 +662,30 @@ export class ServerConfigSyncService {
 
     return {
       found: true,
+      ...(parsed.id === undefined ? {} : { id: parsed.id }),
       updatedAt: parsed.updatedAt,
       sizeBytes: parsed.sizeBytes,
       summary: parsed.summary,
       history: parsed.history,
       settings: nextSettings,
     };
+  }
+
+  async delete(options: ConfigSyncDeleteOptions = {}): Promise<ConfigSyncDeleteResult> {
+    const current = await this.settings.getSnapshot();
+    const endpoint =
+      options.version !== undefined
+        ? `/config-sync?version=${encodeURIComponent(String(options.version))}`
+        : "/config-sync";
+    const raw = await this.client.requestJson(
+      current.services.server,
+      endpoint,
+      "DELETE",
+      undefined,
+      undefined,
+      { timeoutMs: 20_000 },
+    );
+    return ConfigSyncDeleteResultSchema.parse(raw);
   }
 
   private async restoreStorageList(key: string, items: unknown[]): Promise<void> {

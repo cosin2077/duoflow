@@ -122,10 +122,12 @@ test("config-sync routes support encrypted blob put, history snapshots, conflict
     assert.equal(metaBody.found, true);
     assert.equal(metaBody.envelope, undefined);
     assert.equal(metaBody.updatedAt, v2.updatedAt);
+    assert.match(metaBody.id, new RegExp(`^${v2.updatedAt}-[a-f0-9]{8}$`));
     assert.equal(metaBody.history.length, 1);
     assert.equal(metaBody.history[0].updatedAt, v1.updatedAt);
+    assert.match(metaBody.history[0].id, new RegExp(`^${v1.updatedAt}-[a-f0-9]{8}$`));
 
-    // Fetch historical v1 via ?version=
+    // Fetch historical v1 via both legacy timestamp and full timestamp-hash id
     const histRes = await app.inject({
       method: "GET",
       url: `/duoflow/api/config-sync?version=${v1.updatedAt}`,
@@ -133,6 +135,65 @@ test("config-sync routes support encrypted blob put, history snapshots, conflict
     });
     assert.equal(histRes.statusCode, 200);
     assert.deepEqual(histRes.json().envelope, v1);
+
+    const histByIdRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/config-sync?version=${encodeURIComponent(metaBody.history[0].id)}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(histByIdRes.statusCode, 200);
+    assert.deepEqual(histByIdRes.json().envelope, v1);
+
+    // Put v3 so history has [v2, v1], then delete v1 from history, then delete latest v3 (promoting v2)
+    const v3 = sampleEnvelope({
+      updatedAt: 1_764_000_000_003,
+      ciphertext: "djMtY2lwaGVydGV4dC1wYXlsb2Fk",
+    });
+    const put3Res = await app.inject({
+      method: "PUT",
+      url: `/duoflow/api/config-sync?expectedUpdatedAt=${v2.updatedAt}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: v3,
+    });
+    assert.equal(put3Res.statusCode, 200);
+    const v3Id = put3Res.json().id as string;
+
+    const delHistRes = await app.inject({
+      method: "DELETE",
+      url: `/duoflow/api/config-sync?version=${encodeURIComponent(metaBody.history[0].id)}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(delHistRes.statusCode, 200);
+    assert.deepEqual(delHistRes.json(), { ok: true, deleted: true });
+
+    const afterDelHistMeta = (
+      await app.inject({
+        method: "GET",
+        url: "/duoflow/api/config-sync?metaOnly=1",
+        headers: { authorization: "Bearer token-alice-1234567890" },
+      })
+    ).json();
+    assert.equal(afterDelHistMeta.history.length, 1);
+    assert.equal(afterDelHistMeta.history[0].updatedAt, v2.updatedAt);
+
+    const delLatestRes = await app.inject({
+      method: "DELETE",
+      url: `/duoflow/api/config-sync?version=${encodeURIComponent(v3Id)}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(delLatestRes.statusCode, 200);
+    assert.deepEqual(delLatestRes.json(), { ok: true, deleted: true });
+
+    const promotedMeta = (
+      await app.inject({
+        method: "GET",
+        url: "/duoflow/api/config-sync?metaOnly=1",
+        headers: { authorization: "Bearer token-alice-1234567890" },
+      })
+    ).json();
+    assert.equal(promotedMeta.found, true);
+    assert.equal(promotedMeta.updatedAt, v2.updatedAt);
+    assert.equal(promotedMeta.history.length, 0);
 
     // Tenant isolation: bob does not see alice's config
     const bobRes = await app.inject({

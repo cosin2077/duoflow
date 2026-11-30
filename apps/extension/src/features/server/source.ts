@@ -6,6 +6,9 @@ import {
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
+  type ConfigSyncDeleteOptions,
+  type ConfigSyncDeleteResult,
+  ConfigSyncDeleteResultSchema,
   type ConfigSyncPullOptions,
   type ConfigSyncPullResult,
   ConfigSyncPullResultSchema,
@@ -28,6 +31,7 @@ export interface ServerSource {
   configSyncStatus?(): Promise<ConfigSyncStatusResult>;
   configSyncPush?(options?: ConfigSyncPushOptions): Promise<ConfigSyncPushResult>;
   configSyncPull?(options?: ConfigSyncPullOptions): Promise<ConfigSyncPullResult>;
+  configSyncDelete?(options?: ConfigSyncDeleteOptions): Promise<ConfigSyncDeleteResult>;
   /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
   dump?(): Promise<unknown>;
   /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
@@ -74,6 +78,8 @@ export const chromeServerSource: ServerSource = {
     ConfigSyncPushResultSchema.parse(await background.call("server.config-sync.push", options)),
   configSyncPull: async (options = {}) =>
     ConfigSyncPullResultSchema.parse(await background.call("server.config-sync.pull", options)),
+  configSyncDelete: async (options = {}) =>
+    ConfigSyncDeleteResultSchema.parse(await background.call("server.config-sync.delete", options)),
   tts: async (input) => {
     return parseServerTtsResult(await background.call("server.tts", input));
   },

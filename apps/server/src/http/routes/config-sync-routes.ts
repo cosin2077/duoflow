@@ -8,10 +8,11 @@ import { AppError, isNodeError } from "../../shared/errors.js";
 import type { RouteContext } from "../route-context.js";
 
 export const MAX_CONFIG_SYNC_BODY_BYTES = 2 * 1024 * 1024;
-export const MAX_CONFIG_SYNC_HISTORY = 5;
+export const MAX_CONFIG_SYNC_HISTORY = 20;
 const CONFIG_SYNC_DIRNAME = "config-sync";
 const CONFIG_SYNC_HISTORY_DIRNAME = "history";
 const CONFIG_SYNC_FILENAME = "config-sync.v1.json";
+const CONFIG_SYNC_VERSION_ID_REGEX = /^\d{1,16}(?:-[a-f0-9]{8})?$/;
 
 export const ConfigSyncSummarySchema = z
   .object({
@@ -44,6 +45,7 @@ export type ConfigSyncEnvelope = z.infer<typeof ConfigSyncEnvelopeSchema>;
 
 const ConfigSyncHistoryItemSchema = z
   .object({
+    id: z.string().regex(CONFIG_SYNC_VERSION_ID_REGEX),
     updatedAt: z.number().int().positive(),
     sizeBytes: z.number().int().nonnegative(),
     summary: ConfigSyncSummarySchema,
@@ -54,10 +56,11 @@ type ConfigSyncHistoryItem = z.infer<typeof ConfigSyncHistoryItemSchema>;
 
 const ConfigSyncGetQuerySchema = z.object({
   metaOnly: z.enum(["0", "1", "true", "false"]).optional(),
-  version: z
-    .string()
-    .regex(/^\d{1,16}$/)
-    .optional(),
+  version: z.string().regex(CONFIG_SYNC_VERSION_ID_REGEX).optional(),
+});
+
+const ConfigSyncDeleteQuerySchema = z.object({
+  version: z.string().regex(CONFIG_SYNC_VERSION_ID_REGEX).optional(),
 });
 
 const ConfigSyncPutQuerySchema = z.object({
@@ -79,6 +82,7 @@ const ConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
     .object({
       ok: z.literal(true),
       found: z.literal(true),
+      id: z.string().regex(CONFIG_SYNC_VERSION_ID_REGEX),
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
@@ -91,6 +95,7 @@ const ConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
 const ConfigSyncPutResponseSchema = z
   .object({
     ok: z.literal(true),
+    id: z.string().regex(CONFIG_SYNC_VERSION_ID_REGEX),
     updatedAt: z.number().int().positive(),
     sizeBytes: z.number().int().nonnegative(),
     summary: ConfigSyncSummarySchema,
@@ -113,8 +118,58 @@ function configSyncHistoryDir(tenantBase: string): string {
   return path.join(tenantBase, CONFIG_SYNC_DIRNAME, CONFIG_SYNC_HISTORY_DIRNAME);
 }
 
-function configSyncHistoryFilePath(tenantBase: string, updatedAt: number): string {
-  return path.join(configSyncHistoryDir(tenantBase), `${updatedAt}.json`);
+function configSyncSnapshotId(envelope: ConfigSyncEnvelope): string {
+  const hash = crypto.createHash("sha256").update(envelope.ciphertext).digest("hex").slice(0, 8);
+  return `${envelope.updatedAt}-${hash}`;
+}
+
+function configSyncHistoryFilePath(tenantBase: string, id: string): string {
+  return path.join(configSyncHistoryDir(tenantBase), `${id}.json`);
+}
+
+function parseHistoryFilenameTimestamp(filename: string): number {
+  const stem = filename.slice(0, -5);
+  const dashIdx = stem.indexOf("-");
+  const tsPart = dashIdx === -1 ? stem : stem.slice(0, dashIdx);
+  return Number(tsPart);
+}
+
+async function listHistoryFiles(tenantBase: string): Promise<string[]> {
+  const dir = configSyncHistoryDir(tenantBase);
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir(dir);
+  } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") return [];
+    throw error;
+  }
+  return entries
+    .filter(
+      (name) => name.endsWith(".json") && CONFIG_SYNC_VERSION_ID_REGEX.test(name.slice(0, -5)),
+    )
+    .sort((a, b) => {
+      const diff = parseHistoryFilenameTimestamp(b) - parseHistoryFilenameTimestamp(a);
+      return diff !== 0 ? diff : b.localeCompare(a);
+    });
+}
+
+async function resolveHistoryFilePath(
+  tenantBase: string,
+  version: string,
+): Promise<string | undefined> {
+  const exactPath = configSyncHistoryFilePath(tenantBase, version);
+  try {
+    await fs.promises.access(exactPath);
+    return exactPath;
+  } catch {
+    // Fall back to matching legacy numeric timestamp prefix (`<ts>-<hash>.json`).
+  }
+  const files = await listHistoryFiles(tenantBase);
+  const matched = files.find((name) => {
+    const stem = name.slice(0, -5);
+    return stem === version || stem.startsWith(`${version}-`);
+  });
+  return matched ? path.join(configSyncHistoryDir(tenantBase), matched) : undefined;
 }
 
 async function atomicWriteUtf8(targetPath: string, content: string): Promise<void> {
@@ -158,25 +213,15 @@ async function readEnvelopeFile(
 }
 
 async function listHistoryMeta(tenantBase: string): Promise<ConfigSyncHistoryItem[]> {
+  const files = await listHistoryFiles(tenantBase);
   const dir = configSyncHistoryDir(tenantBase);
-  let entries: string[];
-  try {
-    entries = await fs.promises.readdir(dir);
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return [];
-    throw error;
-  }
-  const versions = entries
-    .filter((name) => /^\d+\.json$/.test(name))
-    .map((name) => Number(name.slice(0, -5)))
-    .filter((n) => Number.isSafeInteger(n) && n > 0)
-    .sort((a, b) => b - a);
   const items: ConfigSyncHistoryItem[] = [];
-  for (const version of versions.slice(0, MAX_CONFIG_SYNC_HISTORY)) {
+  for (const filename of files.slice(0, MAX_CONFIG_SYNC_HISTORY)) {
     try {
-      const entry = await readEnvelopeFile(configSyncHistoryFilePath(tenantBase, version));
+      const entry = await readEnvelopeFile(path.join(dir, filename));
       if (entry) {
         items.push({
+          id: configSyncSnapshotId(entry.envelope),
           updatedAt: entry.envelope.updatedAt,
           sizeBytes: entry.sizeBytes,
           summary: entry.envelope.summary,
@@ -190,17 +235,8 @@ async function listHistoryMeta(tenantBase: string): Promise<ConfigSyncHistoryIte
 }
 
 async function pruneHistoryDir(tenantBase: string): Promise<number> {
+  const files = await listHistoryFiles(tenantBase);
   const dir = configSyncHistoryDir(tenantBase);
-  let entries: string[];
-  try {
-    entries = await fs.promises.readdir(dir);
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return 0;
-    throw error;
-  }
-  const files = entries
-    .filter((name) => /^\d+\.json$/.test(name))
-    .sort((a, b) => Number(b.slice(0, -5)) - Number(a.slice(0, -5)));
   const stale = files.slice(MAX_CONFIG_SYNC_HISTORY);
   await Promise.all(
     stale.map((name) => fs.promises.unlink(path.join(dir, name)).catch(() => undefined)),
@@ -226,11 +262,22 @@ export async function registerConfigSyncRoutes(
     async (request) => {
       const tenant = context.getTenant(request);
       const history = await listHistoryMeta(tenant.paths.base);
-      const targetPath =
-        request.query.version !== undefined
-          ? configSyncHistoryFilePath(tenant.paths.base, Number(request.query.version))
-          : configSyncFilePath(tenant.paths.base);
-      const loaded = await readEnvelopeFile(targetPath);
+      let loaded: Awaited<ReturnType<typeof readEnvelopeFile>>;
+      if (request.query.version !== undefined) {
+        const currentLoaded = await readEnvelopeFile(configSyncFilePath(tenant.paths.base));
+        if (
+          currentLoaded &&
+          (configSyncSnapshotId(currentLoaded.envelope) === request.query.version ||
+            String(currentLoaded.envelope.updatedAt) === request.query.version)
+        ) {
+          loaded = currentLoaded;
+        } else {
+          const histPath = await resolveHistoryFilePath(tenant.paths.base, request.query.version);
+          loaded = histPath ? await readEnvelopeFile(histPath) : undefined;
+        }
+      } else {
+        loaded = await readEnvelopeFile(configSyncFilePath(tenant.paths.base));
+      }
       if (!loaded) {
         return { ok: true as const, found: false as const, history };
       }
@@ -239,6 +286,7 @@ export async function registerConfigSyncRoutes(
       return {
         ok: true as const,
         found: true as const,
+        id: configSyncSnapshotId(loaded.envelope),
         updatedAt: loaded.envelope.updatedAt,
         sizeBytes: loaded.sizeBytes,
         summary: loaded.envelope.summary,
@@ -269,14 +317,18 @@ export async function registerConfigSyncRoutes(
           ? Number(request.query.expectedUpdatedAt)
           : undefined;
 
+      const nextId = configSyncSnapshotId(envelope);
       let historyCount = 0;
       const writeTargets: Array<{ target: string; nextBytes: number }> = [
         { target: targetPath, nextBytes: sizeBytes },
       ];
       const existingBefore = await readEnvelopeFile(targetPath).catch(() => undefined);
-      if (existingBefore && existingBefore.envelope.updatedAt !== envelope.updatedAt) {
+      if (existingBefore && configSyncSnapshotId(existingBefore.envelope) !== nextId) {
         writeTargets.push({
-          target: configSyncHistoryFilePath(tenant.paths.base, existingBefore.envelope.updatedAt),
+          target: configSyncHistoryFilePath(
+            tenant.paths.base,
+            configSyncSnapshotId(existingBefore.envelope),
+          ),
           nextBytes: existingBefore.sizeBytes,
         });
       }
@@ -294,9 +346,9 @@ export async function registerConfigSyncRoutes(
             "云端配置已被其他设备更新，请先刷新或还原后再上传",
           );
         }
-        if (current && current.envelope.updatedAt !== envelope.updatedAt) {
+        if (current && configSyncSnapshotId(current.envelope) !== nextId) {
           await atomicWriteUtf8(
-            configSyncHistoryFilePath(tenant.paths.base, current.envelope.updatedAt),
+            configSyncHistoryFilePath(tenant.paths.base, configSyncSnapshotId(current.envelope)),
             current.raw,
           );
         }
@@ -306,6 +358,7 @@ export async function registerConfigSyncRoutes(
 
       return {
         ok: true as const,
+        id: nextId,
         updatedAt: envelope.updatedAt,
         sizeBytes,
         summary: envelope.summary,
@@ -318,21 +371,71 @@ export async function registerConfigSyncRoutes(
     `${apiMount}/config-sync`,
     {
       schema: {
+        querystring: ConfigSyncDeleteQuerySchema,
         response: { 200: ConfigSyncDeleteResponseSchema },
       },
     },
     async (request) => {
       const tenant = context.getTenant(request);
       const targetPath = configSyncFilePath(tenant.paths.base);
+      const version = request.query.version;
       let deleted = false;
-      await tenant.storagePolicy.withWrites([{ target: targetPath, nextBytes: 0 }], async () => {
-        try {
-          await fs.promises.unlink(targetPath);
-          deleted = true;
-        } catch (error) {
-          if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
-        }
-      });
+
+      if (version === undefined) {
+        await tenant.storagePolicy.withWrites([{ target: targetPath, nextBytes: 0 }], async () => {
+          try {
+            await fs.promises.unlink(targetPath);
+            deleted = true;
+          } catch (error) {
+            if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
+          }
+        });
+        return { ok: true as const, deleted };
+      }
+
+      const current = await readEnvelopeFile(targetPath).catch(() => undefined);
+      const matchesCurrent =
+        current !== undefined &&
+        (configSyncSnapshotId(current.envelope) === version ||
+          String(current.envelope.updatedAt) === version);
+
+      if (matchesCurrent) {
+        const historyFiles = await listHistoryFiles(tenant.paths.base);
+        const promoteFilename = historyFiles[0];
+        const promotePath = promoteFilename
+          ? path.join(configSyncHistoryDir(tenant.paths.base), promoteFilename)
+          : undefined;
+        await tenant.storagePolicy.withWrites([{ target: targetPath, nextBytes: 0 }], async () => {
+          if (promotePath) {
+            const promoted = await readEnvelopeFile(promotePath).catch(() => undefined);
+            if (promoted) {
+              await atomicWriteUtf8(targetPath, promoted.raw);
+              await fs.promises.unlink(promotePath).catch(() => undefined);
+              deleted = true;
+              return;
+            }
+          }
+          try {
+            await fs.promises.unlink(targetPath);
+            deleted = true;
+          } catch (error) {
+            if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
+          }
+        });
+        return { ok: true as const, deleted };
+      }
+
+      const histPath = await resolveHistoryFilePath(tenant.paths.base, version);
+      if (histPath) {
+        await tenant.storagePolicy.withWrites([{ target: histPath, nextBytes: 0 }], async () => {
+          try {
+            await fs.promises.unlink(histPath);
+            deleted = true;
+          } catch (error) {
+            if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
+          }
+        });
+      }
       return { ok: true as const, deleted };
     },
   );

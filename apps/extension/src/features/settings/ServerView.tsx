@@ -264,6 +264,57 @@ export function ServerView({
   const preferRestorePrimary =
     cloudStatus?.found === true && cloudStatus.localSummary.providerCount === 0;
   const previousCloudVersion = cloudStatus?.history[0];
+  const cloudSnapshots = (() => {
+    if (!cloudStatus) return [];
+    const list: Array<{
+      key: string;
+      version: string | number;
+      shortHash?: string | undefined;
+      updatedAt: number;
+      sizeBytes: number;
+      summary: ConfigSyncSummary;
+      isLatest: boolean;
+    }> = [];
+    const extractHash = (id?: string) => {
+      if (!id) return undefined;
+      const idx = id.indexOf("-");
+      return idx >= 0 ? id.slice(idx + 1) : undefined;
+    };
+    if (cloudStatus.found) {
+      const version = cloudStatus.id ?? cloudStatus.updatedAt;
+      list.push({
+        key: `latest:${String(version)}`,
+        version,
+        shortHash: extractHash(cloudStatus.id),
+        updatedAt: cloudStatus.updatedAt,
+        sizeBytes: cloudStatus.sizeBytes,
+        summary: cloudStatus.summary,
+        isLatest: true,
+      });
+    }
+    for (const item of cloudStatus.history) {
+      const version = item.id ?? item.updatedAt;
+      list.push({
+        key: `hist:${String(version)}`,
+        version,
+        shortHash: extractHash(item.id),
+        updatedAt: item.updatedAt,
+        sizeBytes: item.sizeBytes,
+        summary: item.summary,
+        isLatest: false,
+      });
+    }
+    return list;
+  })();
+  const formatSnapshotTime = (ts: number) =>
+    new Date(ts).toLocaleString(undefined, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const formatSnapshotSize = (bytes: number) =>
+    bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
   useEffect(() => {
     if (!hasServerCredentials || source.configSyncStatus === undefined) return;
     let cancelled = false;
@@ -339,10 +390,15 @@ export function ServerView({
       }
       setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能指南与规则）");
     });
-  const handleCloudConfigPull = (mode: ConfigSyncPullMode = "replace", version?: number) => {
+  const handleCloudConfigPull = (
+    mode: ConfigSyncPullMode = "replace",
+    version?: string | number,
+  ) => {
     const confirmText =
       version !== undefined
-        ? "确认恢复上一版云端配置？将覆盖本机的模型配置、记忆、技能与规则，保留当前 Server 连接与设备名称。"
+        ? mode === "merge"
+          ? "确认将该云端快照合并到本机？本机已有配置会被保留，同 ID 项以该快照为准。"
+          : "确认从该云端快照还原配置？将覆盖本机的模型配置、记忆、技能与规则，保留当前 Server 连接与设备名称。"
         : mode === "merge"
           ? "确认将云端配置合并到本机？本机已有配置会被保留，同 ID 项以云端为准。"
           : "确认从云端一键还原配置？将覆盖本机的模型配置（含 API Key）、记忆、技能与规则，保留当前 Server 连接与设备名称。";
@@ -371,24 +427,120 @@ export function ServerView({
         setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
         return;
       }
-      setCloudStatus({
-        found: true,
-        updatedAt: result.updatedAt,
-        sizeBytes: result.sizeBytes,
-        summary: result.summary,
-        history: result.history,
-        localSummary: result.summary,
-      });
+      if (source.configSyncStatus !== undefined) {
+        void source
+          .configSyncStatus()
+          .then((refreshed) => {
+            if (isCurrent()) setCloudStatus(refreshed);
+          })
+          .catch(() => undefined);
+      } else {
+        setCloudStatus({
+          found: true,
+          ...(result.id === undefined ? {} : { id: result.id }),
+          updatedAt: result.updatedAt,
+          sizeBytes: result.sizeBytes,
+          summary: result.summary,
+          history: result.history,
+          localSummary: result.summary,
+        });
+      }
       onRestore?.(result.settings);
       setMessage(
         version !== undefined
-          ? "已从上一版云端快照还原配置（当前 Server 连接与设备名称已保留）"
+          ? mode === "merge"
+            ? "已将所选云端快照合并到本机（当前 Server 连接与设备名称已保留）"
+            : "已从所选云端快照还原配置（当前 Server 连接与设备名称已保留）"
           : mode === "merge"
             ? "已将云端配置合并到本机（当前 Server 连接与设备名称已保留）"
             : "已从云端解密还原全部配置（当前 Server 连接与设备名称已保留）",
       );
     });
   };
+  const handleCloudConfigDelete = (version: string | number, isLatest: boolean) => {
+    if (!source.configSyncDelete) return;
+    const confirmText = isLatest
+      ? "确认删除这份最新云端备份？若存在历史版本，将自动回退到上一份历史快照。"
+      : "确认删除这份云端历史备份？删除后不可恢复。";
+    if (!window.confirm(confirmText)) return;
+    run("config-sync-delete", async (isCurrent) => {
+      await flushBeforeAction();
+      if (!isCurrent()) return;
+      await source.configSyncDelete?.({ version });
+      if (!isCurrent()) return;
+      if (source.configSyncStatus !== undefined) {
+        const refreshed = await source.configSyncStatus();
+        if (isCurrent()) setCloudStatus(refreshed);
+      }
+      setMessage("已删除所选云端配置快照");
+    });
+  };
+  const renderCloudSnapshotsList = () =>
+    cloudSnapshots.length > 0 ? (
+      <details className="wa-cloud-sync-snapshots" data-cloud-sync-snapshots>
+        <summary>管理云端备份（{cloudSnapshots.length} 份）</summary>
+        <ul className="wa-cloud-sync-snapshot-list">
+          {cloudSnapshots.map((item) => (
+            <li key={item.key} className="wa-cloud-sync-snapshot-item">
+              <div className="wa-cloud-sync-snapshot-info">
+                <div className="wa-cloud-sync-snapshot-head">
+                  <span className="wa-cloud-sync-snapshot-time">
+                    {formatSnapshotTime(item.updatedAt)}
+                  </span>
+                  {item.shortHash ? (
+                    <code className="wa-cloud-sync-snapshot-hash">#{item.shortHash}</code>
+                  ) : null}
+                  {item.isLatest ? (
+                    <span className="wa-cloud-sync-snapshot-badge">最新</span>
+                  ) : null}
+                  <span className="wa-cloud-sync-snapshot-size">
+                    {formatSnapshotSize(item.sizeBytes)}
+                  </span>
+                </div>
+                <div className="wa-cloud-sync-snapshot-meta">
+                  {formatSummaryCounts(item.summary)}
+                  {item.summary.deviceName ? ` · ${item.summary.deviceName}` : ""}
+                </div>
+              </div>
+              <div className="wa-cloud-sync-snapshot-actions">
+                <button
+                  type="button"
+                  className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={() => handleCloudConfigPull("replace", item.version)}
+                >
+                  还原
+                </button>
+                {cloudStatus?.found && cloudStatus.localSummary.providerCount > 0 ? (
+                  <button
+                    type="button"
+                    className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                    disabled={!hasServerCredentials || busy !== undefined}
+                    onClick={() => handleCloudConfigPull("merge", item.version)}
+                  >
+                    合并
+                  </button>
+                ) : null}
+                {source.configSyncDelete ? (
+                  <button
+                    type="button"
+                    className={
+                      sidepanel
+                        ? "wa-set-btn is-danger"
+                        : "wa-settings-button wa-cloud-sync-delete-btn"
+                    }
+                    disabled={!hasServerCredentials || busy !== undefined}
+                    onClick={() => handleCloudConfigDelete(item.version, item.isLatest)}
+                  >
+                    删除
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </details>
+    ) : null;
   const flushBeforeAction = async () => {
     flush();
     await pendingSave.current;
@@ -567,12 +719,18 @@ export function ServerView({
                     className="wa-set-btn"
                     type="button"
                     disabled={!hasServerCredentials || busy !== undefined}
-                    onClick={() => handleCloudConfigPull("replace", previousCloudVersion.updatedAt)}
+                    onClick={() =>
+                      handleCloudConfigPull(
+                        "replace",
+                        previousCloudVersion.id ?? previousCloudVersion.updatedAt,
+                      )
+                    }
                   >
                     恢复上一版
                   </button>
                 </SettingsRow>
               ) : null}
+              {renderCloudSnapshotsList()}
             </div>
           </SettingsGroup>
         ) : null}
@@ -896,7 +1054,12 @@ export function ServerView({
                 className="wa-settings-button"
                 type="button"
                 disabled={!hasServerCredentials || busy !== undefined}
-                onClick={() => handleCloudConfigPull("replace", previousCloudVersion.updatedAt)}
+                onClick={() =>
+                  handleCloudConfigPull(
+                    "replace",
+                    previousCloudVersion.id ?? previousCloudVersion.updatedAt,
+                  )
+                }
               >
                 恢复上一版
               </button>
@@ -905,6 +1068,7 @@ export function ServerView({
           <div className="wa-hint" aria-live="polite">
             {formatCloudSyncStatus(cloudStatus)}
           </div>
+          {renderCloudSnapshotsList()}
         </div>
       ) : null}
       {archive !== undefined ? (
