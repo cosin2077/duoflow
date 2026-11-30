@@ -131,6 +131,8 @@ describe("Agent runtime customization", () => {
     expect(runtime.systemPrompt).toContain("## 系统级提醒（`<system-reminder>`）");
     expect(runtime.systemPrompt).toContain('trust="user"');
     expect(runtime.systemPrompt).toContain("`manage_tools` 管理可执行 JS 工具");
+    expect(runtime.systemPrompt).toContain("服务端与本机 Companion 区分");
+    expect(runtime.systemPrompt).toContain("不得用 `server_info` 替代回答");
     expect(runtime.systemPrompt).toContain("`memorize`（默认 `site`");
     expect(runtime.systemPrompt).toContain("仅明确跨站点可复用时才用 `global`");
     expect(runtime.systemPrompt).toContain("刷新、跨源导航或 Service Worker 重启后均保留完整历史");

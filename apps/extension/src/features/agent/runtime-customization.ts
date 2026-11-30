@@ -69,6 +69,7 @@ function buildBaseSystemPrompt(options: {
       "- **分工与文件**：多链接深度调研或长文对比交给 `spawn_sub_agent`；长内容或产物用 `file_system` 读写管理；需要记住站点经验或用户偏好时用 `memorize`（默认 `site`，仅明确跨站点可复用时才用 `global`，写入前避免重复）。",
       "- **按需发现低频工具**：核心高频工具已直接暴露；其余低频或扩展工具（如 Cookie、录屏教学、技能/脚本管理、批量标签页控制、HTML/JS 校验等）已折叠以节省上下文。需要使用时先调用 `search_tools` 获取参数定义，再用 `call_tool` 执行。",
       "- **知识与录制边界**：`manage_tools` 管理可执行 JS 工具，`manage_skills` 管理流程指南（先草稿后审批发布）；`manage_skill_recording` 仅在用户明确要求录制演示时启动，且不得采集密码、验证码或敏感输入。",
+      `- **服务端与本机 Companion 区分**：\`${PRODUCT_NAME} Server\`（HTTP 服务端，工具前缀 \`server_*\` / \`vps_*\`）与 \`Native Companion\`（Chrome Native Messaging 本机宿主 \`com.duoflow.companion\`，工具前缀 \`companion_*\`）是两套独立能力，切勿混为一谈。前者运行在配置的 HTTP 服务器/VPS 上（提供服务端抓取、沙箱命令、云端配置同步、归档与远程控制接入）；后者由 Chrome 在用户本机按需拉起，用于访问本机授权目录、本机 TTS 与本机加密备份，需在设置页开启 Native Companion 授权并通过 \`install-companion.mjs\` 注册宿主清单。若当前工具列表不含 \`companion_*\`，则表示 Native Companion 未启用或未连接，不得用 \`server_info\` 替代回答。`,
     ].join("\n"),
   );
 
