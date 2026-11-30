@@ -1632,8 +1632,20 @@ export function SidePanelChat({
         throw new Error("任务状态已变化，请重新发送");
       }
       if (kind === "queue") {
-        await activeSource.enqueue(runId, message, undefined, artifactIds as ArtifactId[]);
-        reloadQueue();
+        try {
+          await activeSource.enqueue(runId, message, undefined, artifactIds as ArtifactId[]);
+          reloadQueue();
+        } catch (cause) {
+          const raw = cause instanceof Error ? cause.message : "";
+          if (/Instructions can only queue for an active run/i.test(raw)) {
+            const { draft } = await draftController.prepareSubmission(
+              conversationRef.current,
+              message,
+            );
+            return await onSend(draft);
+          }
+          throw cause;
+        }
       } else {
         const accepted = await activeSource.steer(runId, message, artifactIds as ArtifactId[]);
         if (accepted === false) {

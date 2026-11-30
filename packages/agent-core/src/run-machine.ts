@@ -85,8 +85,8 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "failed",
   ]),
   completed: new Set(["activity_changed"]),
-  failed: new Set(),
-  aborted: new Set(),
+  failed: new Set(["activity_changed"]),
+  aborted: new Set(["activity_changed"]),
 };
 
 export class RunTransitionError extends Error {

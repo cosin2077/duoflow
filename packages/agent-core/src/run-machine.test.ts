@@ -208,6 +208,34 @@ describe("transitionRun", () => {
     expect(() => transitionRun(idle, createEvent(idle, "resumed", 4))).toThrow(RunTransitionError);
   });
 
+  it("allows failed and aborted runs to expose and clear compaction activity without reopening them", () => {
+    for (const terminal of ["failed", "aborted"] as const) {
+      const running = createRun("running");
+      const settled = transitionRun(running, createEvent(running, terminal));
+      const compacting = transitionRun(
+        settled,
+        createEvent(settled, "activity_changed", 2, {
+          phase: "compacting",
+          detail: "正在压缩上下文…",
+        }),
+      );
+      const idle = transitionRun(
+        compacting,
+        createEvent(compacting, "activity_changed", 3, { phase: "idle", detail: "" }),
+      );
+
+      expect(compacting).toMatchObject({
+        status: terminal,
+        activity: { phase: "compacting", detail: "正在压缩上下文…" },
+      });
+      expect(idle).toMatchObject({ status: terminal });
+      expect(idle).not.toHaveProperty("activity");
+      expect(() => transitionRun(idle, createEvent(idle, "resumed", 4))).toThrow(
+        RunTransitionError,
+      );
+    }
+  });
+
   it("records and clears a task error on a terminal run without reopening it", () => {
     const running = createRun("running");
     const failed = transitionRun(running, createEvent(running, "failed"));

@@ -177,4 +177,20 @@ describe("context summary protocol", () => {
     expect(source.slice(firstEnd, secondEnd)).toBe("456");
     expect(findContextSummaryChunkEnd(source, 0, 0, (fragment) => fragment.length)).toBe(0);
   });
+
+  it("caps extracted user history and composed summary to a tighter window budget", () => {
+    const manyUsers = Array.from({ length: 40 }, (_, index) => ({
+      id: `u${index + 1}`,
+      text: `第 ${index + 1} 轮：请核对运营看板中第 ${index + 1} 批订单的异常状态并记录结论。`,
+    }));
+    const history = prepareContextSummaryUserHistory(manyUsers, (value) => value.length, 600);
+    expect(history.overflow).toBe(true);
+    expect(history.text).toContain("第 40 轮");
+    expect(history.text).not.toContain("第 1 轮");
+    expect(`6. 所有用户消息\n${history.text}`.length).toBeLessThanOrEqual(600);
+
+    const composed = composeContextSummary(summary, history, (value) => value.length, 600);
+    expect(composed).toBeDefined();
+    expect(composed).toContain("第 40 轮");
+  });
 });

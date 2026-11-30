@@ -167,7 +167,9 @@ export function truncateTextToTokenBudget(
 export function prepareContextSummaryUserHistory(
   messages: readonly ContextSummaryUserMessage[],
   estimateTokens: (fragment: string) => number,
+  maxTokens: number = CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS,
 ): ContextSummaryUserHistory {
+  const effectiveMax = Math.max(256, Math.floor(maxTokens));
   const entries = messages.map((message) =>
     JSON.stringify({
       id: message.id,
@@ -177,13 +179,12 @@ export function prepareContextSummaryUserHistory(
   );
   const full = entries.join("\n");
   const prefix = "以下为程序从会话提取的用户原文（JSON 文本，附件仅保留元数据）：\n";
-  if (
-    estimateTokens(`6. 所有用户消息\n${prefix}${full}`) <= CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS
-  ) {
+  if (estimateTokens(`6. 所有用户消息\n${prefix}${full}`) <= effectiveMax) {
     return { overflow: false, text: full ? `${prefix}${full}` : "无", entries };
   }
 
-  const rawBudget = CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS - 2_400;
+  const briefReserve = Math.min(2_400, Math.floor(effectiveMax * 0.25));
+  const rawBudget = Math.max(128, effectiveMax - briefReserve);
   const recent: string[] = [];
   let used = 0;
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -326,7 +327,9 @@ export function composeContextSummary(
   summary: string,
   userHistory: ContextSummaryUserHistory,
   estimateTokens: (fragment: string) => number,
+  maxTokens: number = CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS,
 ): string | undefined {
+  const effectiveMax = Math.max(256, Math.floor(maxTokens));
   const validation = validateContextSummary(summary, {
     estimateTokens,
   });
@@ -337,12 +340,19 @@ export function composeContextSummary(
     .flatMap(({ body }) => body)
     .join("\n")
     .trim();
+  const maxBriefTokens = Math.min(
+    CONTEXT_SUMMARY_USER_BRIEF_MAX_TOKENS,
+    Math.floor(effectiveMax * 0.25),
+  );
   const boundedBrief =
-    userHistory.overflow && brief && estimateTokens(brief) <= CONTEXT_SUMMARY_USER_BRIEF_MAX_TOKENS
+    userHistory.overflow && brief && estimateTokens(brief) <= maxBriefTokens
       ? `用户要求简述（模型生成）：\n${brief}\n\n`
       : "";
-  const userText = userHistory.overflow ? `${boundedBrief}${userHistory.text}` : userHistory.text;
-  if (estimateTokens(`6. 所有用户消息\n${userText}`) > CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS) {
+  let userText = userHistory.overflow ? `${boundedBrief}${userHistory.text}` : userHistory.text;
+  if (boundedBrief && estimateTokens(`6. 所有用户消息\n${userText}`) > effectiveMax) {
+    userText = userHistory.text;
+  }
+  if (estimateTokens(`6. 所有用户消息\n${userText}`) > effectiveMax) {
     return undefined;
   }
 
