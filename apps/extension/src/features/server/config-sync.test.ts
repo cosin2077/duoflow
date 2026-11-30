@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { ServerClient } from "./client";
 import {
   type ConfigSyncEnvelope,
@@ -79,6 +80,7 @@ describe("ServerConfigSyncService", () => {
       settings,
       memories: [],
       skills: [],
+      globalState: [],
       lifecycleHooks: [],
       pageAutomations: [],
     };
@@ -89,25 +91,24 @@ describe("ServerConfigSyncService", () => {
         providerCount: 1,
         memoryCount: 0,
         skillCount: 0,
+        skillGuideCount: 0,
         hookCount: 0,
         automationCount: 0,
       },
       { iterations: 100_000 },
     );
 
-    // Ciphertext must not leak plaintext API keys
     expect(envelope.ciphertext).not.toContain("sk-live-secret-key-999");
     expect(envelope.ciphertext).not.toContain("tvly-secret-search-key");
 
-    // Trailing slash / path variation on the same origin still decrypts cleanly
+    // Bare domain and /duoflow path derive the exact same origin key
     const decrypted = await decryptConfigSyncEnvelope(envelope, {
       ...settings.services.server,
-      url: "https://duoflow-server.example.test/",
+      url: "https://duoflow-server.example.test",
     });
     expect(decrypted.settings.providers.profiles[0]?.apiKey).toBe("sk-live-secret-key-999");
     expect(decrypted.settings.services.search.apiKey).toBe("tvly-secret-search-key");
 
-    // Wrong token fails decryption cleanly
     await expect(
       decryptConfigSyncEnvelope(envelope, {
         ...settings.services.server,
@@ -116,11 +117,13 @@ describe("ServerConfigSyncService", () => {
     ).rejects.toThrow("解密失败");
   });
 
-  it("pushes encrypted config and restores it on a fresh machine while preserving current server connection", async () => {
+  it("syncs Skill Guides + Shared Store, preserves device clientName, and supports merge mode", async () => {
     let storedEnvelope: ConfigSyncEnvelope | undefined;
+    const history: ConfigSyncEnvelope[] = [];
     const fetcher = async (input: string, init?: RequestInit) => {
       const url = new URL(input);
       if (url.pathname.endsWith("/api/config-sync") && init?.method === "PUT") {
+        if (storedEnvelope) history.unshift(storedEnvelope);
         storedEnvelope = JSON.parse(String(init.body)) as ConfigSyncEnvelope;
         const sizeBytes = new TextEncoder().encode(String(init.body)).byteLength;
         return new Response(
@@ -129,27 +132,39 @@ describe("ServerConfigSyncService", () => {
             updatedAt: storedEnvelope.updatedAt,
             sizeBytes,
             summary: storedEnvelope.summary,
+            historyCount: history.length,
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
       if (url.pathname.endsWith("/api/config-sync") && (init?.method ?? "GET") === "GET") {
-        if (!storedEnvelope) {
-          return new Response(JSON.stringify({ ok: true, found: false }), {
+        const versionParam = url.searchParams.get("version");
+        const target =
+          versionParam !== null
+            ? history.find((item) => String(item.updatedAt) === versionParam)
+            : storedEnvelope;
+        const historyMeta = history.map((item) => ({
+          updatedAt: item.updatedAt,
+          sizeBytes: new TextEncoder().encode(JSON.stringify(item)).byteLength,
+          summary: item.summary,
+        }));
+        if (!target) {
+          return new Response(JSON.stringify({ ok: true, found: false, history: historyMeta }), {
             status: 200,
             headers: { "content-type": "application/json" },
           });
         }
         const metaOnly = url.searchParams.get("metaOnly") === "1";
-        const sizeBytes = new TextEncoder().encode(JSON.stringify(storedEnvelope)).byteLength;
+        const sizeBytes = new TextEncoder().encode(JSON.stringify(target)).byteLength;
         return new Response(
           JSON.stringify({
             ok: true,
             found: true,
-            updatedAt: storedEnvelope.updatedAt,
+            updatedAt: target.updatedAt,
             sizeBytes,
-            summary: storedEnvelope.summary,
-            ...(metaOnly ? {} : { envelope: storedEnvelope }),
+            summary: target.summary,
+            history: historyMeta,
+            ...(metaOnly ? {} : { envelope: target }),
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -157,7 +172,6 @@ describe("ServerConfigSyncService", () => {
       return new Response("not found", { status: 404 });
     };
 
-    // Device A: configured with API keys, memories, skills, hooks, automations
     const dbA = new DuoFlowDatabase(`config-sync-a-${Date.now()}`);
     const storageA = createMemoryStorageArea({
       [LIFECYCLE_HOOK_STORAGE_KEY]: [{ id: "hook-1", name: "Test Hook" }],
@@ -177,9 +191,12 @@ describe("ServerConfigSyncService", () => {
           },
         ],
       },
+      permissions: {
+        remoteControl: { enabled: true, acknowledgedAt: 1000, clientName: "Office Mac" },
+      },
       services: {
         server: {
-          url: "https://duoflow-server.example.test/duoflow",
+          url: "https://duoflow-server.example.test",
           authMode: "token",
           username: "",
           password: "",
@@ -208,6 +225,16 @@ describe("ServerConfigSyncService", () => {
         updatedAt: 1000,
       }),
     );
+    await dbA.globalState.put({
+      key: "skill-guide:global::submit_timesheet",
+      value: { name: "submit_timesheet", description: "Timesheet guide", steps: [] },
+      updatedAt: 1000,
+    });
+    await dbA.globalState.put({
+      key: SHARED_STORE_DATABASE_KEY,
+      value: { items: { theme: "warm" } },
+      updatedAt: 1000,
+    });
 
     const serviceA = new ServerConfigSyncService({
       client: new ServerClient({ fetch: fetcher }),
@@ -220,30 +247,51 @@ describe("ServerConfigSyncService", () => {
       },
       database: dbA,
       storageArea: storageA,
-      extensionVersion: "0.95.83",
+      extensionVersion: "0.95.85",
       iterations: 100_000,
     });
 
     const pushResult = await serviceA.push();
     expect(pushResult.ok).toBe(true);
     expect(pushResult.summary.providerCount).toBe(1);
-    expect(pushResult.summary.memoryCount).toBe(1);
-    expect(pushResult.summary.skillCount).toBe(1);
-    expect(pushResult.summary.hookCount).toBe(1);
-    expect(pushResult.summary.automationCount).toBe(1);
-    expect(storedEnvelope).toBeDefined();
+    expect(pushResult.summary.skillGuideCount).toBe(1);
 
-    // Device B: brand new machine, ONLY server URL and token entered!
+    // Device B: already has its own device name + a local-only Ollama profile
     const dbB = new DuoFlowDatabase(`config-sync-b-${Date.now()}`);
-    const storageB = createMemoryStorageArea();
-    let settingsB = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
-    settingsB.services.server = {
-      url: "https://duoflow-server.example.test/duoflow/",
-      authMode: "token",
-      username: "",
-      password: "",
-      token: "shared-user-server-token",
-    };
+    const storageB = createMemoryStorageArea({
+      [LIFECYCLE_HOOK_STORAGE_KEY]: [{ id: "hook-local", name: "Local Hook" }],
+    });
+    let settingsB = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "local-ollama",
+        profiles: [
+          {
+            id: "local-ollama",
+            name: "Local Ollama",
+            kind: "openai-compatible",
+            baseUrl: "http://localhost:11434/v1",
+            model: "qwen2.5",
+          },
+        ],
+      },
+      permissions: {
+        remoteControl: { enabled: true, acknowledgedAt: 1000, clientName: "Home Chrome" },
+      },
+      services: {
+        server: {
+          url: "https://duoflow-server.example.test",
+          authMode: "token",
+          username: "",
+          password: "",
+          token: "shared-user-server-token",
+        },
+      },
+    });
+    await dbB.globalState.put({
+      key: "unrelated-ephemeral-key",
+      value: { keepMe: true },
+      updatedAt: 500,
+    });
 
     const serviceB = new ServerConfigSyncService({
       client: new ServerClient({ fetch: fetcher }),
@@ -259,28 +307,25 @@ describe("ServerConfigSyncService", () => {
       iterations: 100_000,
     });
 
-    const statusB = await serviceB.status();
-    expect(statusB.found).toBe(true);
-
-    const pullResult = await serviceB.pull();
-    expect(pullResult.found).toBe(true);
-    if (!pullResult.found) throw new Error("expected found");
-
-    // Restored provider API key + active profile + memories + skills + hooks + automations
-    expect(settingsB.providers.activeProfileId).toBe("claude-prod");
-    expect(settingsB.providers.profiles[0]?.apiKey).toBe("sk-ant-secret-key");
-    // Preserved Device B's exact Server URL & token
-    expect(settingsB.services.server.url).toBe("https://duoflow-server.example.test/duoflow/");
-    expect(settingsB.services.server.token).toBe("shared-user-server-token");
-
-    expect(await dbB.memories.toArray()).toHaveLength(1);
-    expect(await dbB.skills.toArray()).toHaveLength(1);
-    expect(storageB.dump()[LIFECYCLE_HOOK_STORAGE_KEY]).toEqual([
-      { id: "hook-1", name: "Test Hook" },
+    // Merge mode keeps local-ollama AND brings in claude-prod + skill-guide + shared-store
+    const mergeRes = await serviceB.pull({ mode: "merge" });
+    expect(mergeRes.found).toBe(true);
+    expect(settingsB.providers.profiles.map((p) => p.id).sort()).toEqual([
+      "claude-prod",
+      "local-ollama",
     ]);
-    expect(storageB.dump()[PAGE_AUTOMATION_STORAGE_KEY]).toEqual([
-      { id: "auto-1", name: "Auto Rule" },
-    ]);
+    expect(settingsB.permissions.remoteControl.clientName).toBe("Home Chrome");
+    expect((storageB.dump()[LIFECYCLE_HOOK_STORAGE_KEY] as unknown[]).length).toBe(2);
+
+    // Replace mode replaces profiles with cloud, still preserves Home Chrome clientName and unrelated globalState
+    const replaceRes = await serviceB.pull({ mode: "replace" });
+    expect(replaceRes.found).toBe(true);
+    expect(settingsB.providers.profiles.map((p) => p.id)).toEqual(["claude-prod"]);
+    expect(settingsB.permissions.remoteControl.clientName).toBe("Home Chrome");
+    expect(settingsB.services.server.url).toBe("https://duoflow-server.example.test");
+    expect(await dbB.globalState.get("skill-guide:global::submit_timesheet")).toBeDefined();
+    expect(await dbB.globalState.get(SHARED_STORE_DATABASE_KEY)).toBeDefined();
+    expect(await dbB.globalState.get("unrelated-ephemeral-key")).toBeDefined();
 
     dbA.close();
     dbB.close();

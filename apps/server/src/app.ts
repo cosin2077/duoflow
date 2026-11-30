@@ -135,6 +135,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     trustProxy: config.trustProxy,
     bodyLimit: DEFAULT_BODY_LIMIT,
     requestIdHeader: "x-request-id",
+    rewriteUrl: (request) => {
+      const url = request.url ?? "/";
+      if (
+        config.rootApiAlias &&
+        (url === "/api" || url.startsWith("/api/") || url.startsWith("/api?"))
+      ) {
+        return `${config.basePath}${url}`;
+      }
+      return url;
+    },
     genReqId: (request) => {
       const supplied = request.headers["x-request-id"];
       return typeof supplied === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(supplied)
@@ -451,6 +461,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerOpenApiRoutes(app, apiMount);
 
   app.server.on("upgrade", (request, socket, head) => {
+    if (
+      config.rootApiAlias &&
+      request.url &&
+      (request.url === "/api" || request.url.startsWith("/api/") || request.url.startsWith("/api?"))
+    ) {
+      request.url = `${config.basePath}${request.url}`;
+    }
     wsGateway.handleUpgrade(request, socket, head);
   });
 

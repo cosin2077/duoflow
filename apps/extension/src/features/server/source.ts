@@ -6,8 +6,10 @@ import {
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
+  type ConfigSyncPullOptions,
   type ConfigSyncPullResult,
   ConfigSyncPullResultSchema,
+  type ConfigSyncPushOptions,
   type ConfigSyncPushResult,
   ConfigSyncPushResultSchema,
   type ConfigSyncStatusResult,
@@ -24,8 +26,8 @@ export interface ServerSource {
   health(): Promise<ServerHealth>;
   status?(): Promise<ServerConnectionStatus>;
   configSyncStatus?(): Promise<ConfigSyncStatusResult>;
-  configSyncPush?(): Promise<ConfigSyncPushResult>;
-  configSyncPull?(): Promise<ConfigSyncPullResult>;
+  configSyncPush?(options?: ConfigSyncPushOptions): Promise<ConfigSyncPushResult>;
+  configSyncPull?(options?: ConfigSyncPullOptions): Promise<ConfigSyncPullResult>;
   /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
   dump?(): Promise<unknown>;
   /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
@@ -68,10 +70,10 @@ export const chromeServerSource: ServerSource = {
   status: async () => parseServerStatusResult(await background.call("server.status", {})),
   configSyncStatus: async () =>
     ConfigSyncStatusResultSchema.parse(await background.call("server.config-sync.status", {})),
-  configSyncPush: async () =>
-    ConfigSyncPushResultSchema.parse(await background.call("server.config-sync.push", {})),
-  configSyncPull: async () =>
-    ConfigSyncPullResultSchema.parse(await background.call("server.config-sync.pull", {})),
+  configSyncPush: async (options = {}) =>
+    ConfigSyncPushResultSchema.parse(await background.call("server.config-sync.push", options)),
+  configSyncPull: async (options = {}) =>
+    ConfigSyncPullResultSchema.parse(await background.call("server.config-sync.pull", options)),
   tts: async (input) => {
     return parseServerTtsResult(await background.call("server.tts", input));
   },

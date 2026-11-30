@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
-import type { ConfigSyncStatusResult } from "../server/config-sync";
+import type {
+  ConfigSyncPullMode,
+  ConfigSyncStatusResult,
+  ConfigSyncSummary,
+} from "../server/config-sync";
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
@@ -38,21 +42,31 @@ function connectionErrorMessage(cause: unknown, allowDetailMessage = false): str
   return "Server 连接失败";
 }
 
+function formatSummaryCounts(summary: ConfigSyncSummary): string {
+  const parts = [`${summary.providerCount} 个模型`];
+  if (summary.memoryCount > 0) parts.push(`${summary.memoryCount} 条记忆`);
+  const totalSkills = summary.skillCount + summary.skillGuideCount;
+  if (totalSkills > 0) parts.push(`${totalSkills} 个技能`);
+  const rulesCount = summary.hookCount + summary.automationCount;
+  if (rulesCount > 0) parts.push(`${rulesCount} 条规则`);
+  return parts.join(" · ");
+}
+
 function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): string {
-  if (status === undefined) return "使用当前 Server Token 自动端到端加密，服务端不保存明文密钥。";
-  if (!status.found) return "云端尚无配置备份；点击「一键上传」即可加密保存当前全部配置。";
+  if (status === undefined) {
+    return "同步模型配置（含 API Key）、记忆、技能指南与规则，由 Server Token 端到端加密（Archive v5 负责会话与工作区归档）。";
+  }
+  if (!status.found) {
+    return `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可端到端加密保存。`;
+  }
   const time = new Date(status.updatedAt).toLocaleString(undefined, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
   });
-  const parts = [`${status.summary.providerCount} 个模型`];
-  if (status.summary.memoryCount > 0) parts.push(`${status.summary.memoryCount} 条记忆`);
-  if (status.summary.skillCount > 0) parts.push(`${status.summary.skillCount} 个技能`);
-  const rulesCount = status.summary.hookCount + status.summary.automationCount;
-  if (rulesCount > 0) parts.push(`${rulesCount} 条规则`);
-  return `云端已有备份（${time}）· ${parts.join(" · ")}`;
+  const historyNote = status.history.length > 0 ? ` · 含 ${status.history.length} 份历史版本` : "";
+  return `云端已有备份（${time}）· ${formatSummaryCounts(status.summary)}${historyNote}`;
 }
 
 function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
@@ -247,35 +261,113 @@ export function ServerView({
       : Boolean(server.username.trim() || server.password || passwordDraft));
   const showCloudConfigSync =
     source.configSyncPush !== undefined && source.configSyncPull !== undefined;
+  const preferRestorePrimary =
+    cloudStatus?.found === true && cloudStatus.localSummary.providerCount === 0;
+  const previousCloudVersion = cloudStatus?.history[0];
+  useEffect(() => {
+    if (!hasServerCredentials || source.configSyncStatus === undefined) return;
+    let cancelled = false;
+    void source
+      .configSyncStatus()
+      .then((syncStatus) => {
+        if (!cancelled) setCloudStatus(syncStatus);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [hasServerCredentials, source]);
   const handleCloudConfigPush = () =>
     run("config-sync-push", async (isCurrent) => {
       await flushBeforeAction();
       if (!isCurrent()) return;
-      const result = await source.configSyncPush?.();
+      let latestStatus = cloudStatus;
+      if (source.configSyncStatus !== undefined) {
+        try {
+          latestStatus = await source.configSyncStatus();
+          if (isCurrent()) setCloudStatus(latestStatus);
+        } catch {
+          // Proceed with cached status if meta check fails transiently.
+        }
+      }
+      if (!isCurrent()) return;
+      if (latestStatus?.found) {
+        const local = latestStatus.localSummary;
+        const remote = latestStatus.summary;
+        const localTotal =
+          local.providerCount + local.memoryCount + local.skillCount + local.skillGuideCount;
+        const remoteTotal =
+          remote.providerCount + remote.memoryCount + remote.skillCount + remote.skillGuideCount;
+        if (local.providerCount === 0 && remote.providerCount > 0) {
+          if (
+            !window.confirm(
+              `警告：本机尚未配置任何模型，而云端已有 ${remote.providerCount} 个模型配置（${formatSummaryCounts(remote)}）。\n确认用本机空配置覆盖云端吗？（服务端会自动保留历史版本可回退）`,
+            )
+          ) {
+            return;
+          }
+        } else if (localTotal < remoteTotal) {
+          if (
+            !window.confirm(
+              `本机配置（${formatSummaryCounts(local)}）少于云端（${formatSummaryCounts(remote)}）。\n确认覆盖云端配置吗？（服务端会自动保留历史版本可回退）`,
+            )
+          ) {
+            return;
+          }
+        }
+      }
+      const result = await source.configSyncPush?.(
+        latestStatus?.found ? { expectedUpdatedAt: latestStatus.updatedAt } : {},
+      );
       if (!isCurrent() || result === undefined) return;
-      setCloudStatus({
-        found: true,
-        updatedAt: result.updatedAt,
-        sizeBytes: result.sizeBytes,
-        summary: result.summary,
-      });
-      setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能与规则）");
+      if (source.configSyncStatus !== undefined) {
+        void source
+          .configSyncStatus()
+          .then((refreshed) => {
+            if (isCurrent()) setCloudStatus(refreshed);
+          })
+          .catch(() => undefined);
+      } else {
+        setCloudStatus({
+          found: true,
+          updatedAt: result.updatedAt,
+          sizeBytes: result.sizeBytes,
+          summary: result.summary,
+          history: latestStatus?.history ?? [],
+          localSummary: result.summary,
+        });
+      }
+      setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能指南与规则）");
     });
-  const handleCloudConfigPull = () => {
-    if (
-      !window.confirm(
-        "确认从云端一键还原配置？将覆盖本机的模型配置（含 API Key）、记忆、技能与规则，但保留当前 Server 连接。",
-      )
-    ) {
-      return;
-    }
+  const handleCloudConfigPull = (mode: ConfigSyncPullMode = "replace", version?: number) => {
+    const confirmText =
+      version !== undefined
+        ? "确认恢复上一版云端配置？将覆盖本机的模型配置、记忆、技能与规则，保留当前 Server 连接与设备名称。"
+        : mode === "merge"
+          ? "确认将云端配置合并到本机？本机已有配置会被保留，同 ID 项以云端为准。"
+          : "确认从云端一键还原配置？将覆盖本机的模型配置（含 API Key）、记忆、技能与规则，保留当前 Server 连接与设备名称。";
+    if (!window.confirm(confirmText)) return;
     run("config-sync-pull", async (isCurrent) => {
       await flushBeforeAction();
       if (!isCurrent()) return;
-      const result = await source.configSyncPull?.();
+      const result = await source.configSyncPull?.({
+        mode,
+        ...(version === undefined ? {} : { version }),
+      });
       if (!isCurrent() || result === undefined) return;
       if (!result.found) {
-        setCloudStatus({ found: false });
+        setCloudStatus((prev) => ({
+          found: false,
+          history: prev?.history ?? [],
+          localSummary: prev?.localSummary ?? {
+            providerCount: 0,
+            memoryCount: 0,
+            skillCount: 0,
+            skillGuideCount: 0,
+            hookCount: 0,
+            automationCount: 0,
+          },
+        }));
         setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
         return;
       }
@@ -284,9 +376,17 @@ export function ServerView({
         updatedAt: result.updatedAt,
         sizeBytes: result.sizeBytes,
         summary: result.summary,
+        history: result.history,
+        localSummary: result.summary,
       });
       onRestore?.(result.settings);
-      setMessage("已从云端解密还原全部配置（当前 Server 连接已保留）");
+      setMessage(
+        version !== undefined
+          ? "已从上一版云端快照还原配置（当前 Server 连接与设备名称已保留）"
+          : mode === "merge"
+            ? "已将云端配置合并到本机（当前 Server 连接与设备名称已保留）"
+            : "已从云端解密还原全部配置（当前 Server 连接与设备名称已保留）",
+      );
     });
   };
   const flushBeforeAction = async () => {
@@ -456,11 +556,23 @@ export function ServerView({
                   className="wa-set-btn"
                   type="button"
                   disabled={!hasServerCredentials || busy !== undefined}
-                  onClick={handleCloudConfigPull}
+                  onClick={() => handleCloudConfigPull("replace")}
                 >
                   {busy === "config-sync-pull" ? "还原中" : "一键还原配置"}
                 </button>
               </SettingsRow>
+              {previousCloudVersion ? (
+                <SettingsRow title="回退上一版" description="误覆盖云端配置时可恢复上一份快照">
+                  <button
+                    className="wa-set-btn"
+                    type="button"
+                    disabled={!hasServerCredentials || busy !== undefined}
+                    onClick={() => handleCloudConfigPull("replace", previousCloudVersion.updatedAt)}
+                  >
+                    恢复上一版
+                  </button>
+                </SettingsRow>
+              ) : null}
             </div>
           </SettingsGroup>
         ) : null}
@@ -746,7 +858,11 @@ export function ServerView({
           <span className="wa-field-label">云端加密配置同步</span>
           <div className="wa-drive-actions wa-server-actions">
             <button
-              className="wa-settings-button wa-primary-command"
+              className={
+                preferRestorePrimary
+                  ? "wa-settings-button"
+                  : "wa-settings-button wa-primary-command"
+              }
               type="button"
               disabled={!hasServerCredentials || busy !== undefined}
               onClick={handleCloudConfigPush}
@@ -754,13 +870,37 @@ export function ServerView({
               {busy === "config-sync-push" ? "上传中..." : "一键上传配置"}
             </button>
             <button
-              className="wa-settings-button"
+              className={
+                preferRestorePrimary
+                  ? "wa-settings-button wa-primary-command"
+                  : "wa-settings-button"
+              }
               type="button"
               disabled={!hasServerCredentials || busy !== undefined}
-              onClick={handleCloudConfigPull}
+              onClick={() => handleCloudConfigPull("replace")}
             >
               {busy === "config-sync-pull" ? "还原中..." : "一键还原配置"}
             </button>
+            {cloudStatus?.found && cloudStatus.localSummary.providerCount > 0 ? (
+              <button
+                className="wa-settings-button"
+                type="button"
+                disabled={!hasServerCredentials || busy !== undefined}
+                onClick={() => handleCloudConfigPull("merge")}
+              >
+                合并还原
+              </button>
+            ) : null}
+            {previousCloudVersion ? (
+              <button
+                className="wa-settings-button"
+                type="button"
+                disabled={!hasServerCredentials || busy !== undefined}
+                onClick={() => handleCloudConfigPull("replace", previousCloudVersion.updatedAt)}
+              >
+                恢复上一版
+              </button>
+            ) : null}
           </div>
           <div className="wa-hint" aria-live="polite">
             {formatCloudSyncStatus(cloudStatus)}

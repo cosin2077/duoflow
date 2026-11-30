@@ -15,6 +15,7 @@ export type Environment = Readonly<Record<string, string | undefined>>;
 export interface ServerConfig {
   readonly port: number;
   readonly basePath: string;
+  readonly rootApiAlias: boolean;
   readonly host: string;
   readonly root: string;
   readonly envFile: string;
@@ -261,6 +262,7 @@ export function loadConfig(
   return {
     port: parseInteger(portSchema, portRaw, "WA_PORT"),
     basePath,
+    rootApiAlias: parseBoolean(env.WA_ROOT_API_ALIAS, false),
     host: env.WA_HOST?.trim() || "127.0.0.1",
     root,
     envFile,

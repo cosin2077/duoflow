@@ -20,16 +20,17 @@ function sampleEnvelope(overrides: Partial<Record<string, unknown>> = {}) {
       providerCount: 3,
       memoryCount: 12,
       skillCount: 4,
+      skillGuideCount: 2,
       hookCount: 2,
       automationCount: 1,
       deviceName: "Workstation",
-      extensionVersion: "0.95.83",
+      extensionVersion: "0.95.85",
     },
     ...overrides,
   };
 }
 
-test("config-sync routes support encrypted blob put, metaOnly, get, tenant isolation and delete", async () => {
+test("config-sync routes support encrypted blob put, history snapshots, conflict 409, version restore, tenant isolation and delete", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-config-sync-"));
   const authFile = path.join(root, "users.env");
   fs.writeFileSync(
@@ -37,14 +38,16 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
     "alice|pass-a|token-alice-1234567890\nbob|pass-b|token-bob-1234567890\n",
     "utf8",
   );
-  const config = loadConfig(["--root", root, "--auth-file", authFile], {});
+  const config = loadConfig(["--root", root, "--auth-file", authFile], {
+    WA_ROOT_API_ALIAS: "true",
+  });
   const app = await buildApp({ config, logger: false });
 
   try {
-    // Health exposes config_sync capability
+    // Health exposes config_sync capability on both /duoflow/api/health and bare /api/health
     const healthRes = await app.inject({
       method: "GET",
-      url: "/duoflow/api/health",
+      url: "/api/health",
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
     assert.equal(healthRes.statusCode, 200);
@@ -65,24 +68,50 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
     assert.equal(emptyRes.statusCode, 200);
-    assert.deepEqual(emptyRes.json(), { ok: true, found: false });
+    assert.deepEqual(emptyRes.json(), { ok: true, found: false, history: [] });
 
-    // Put encrypted envelope for alice
-    const envelope = sampleEnvelope();
-    const putRes = await app.inject({
+    // Put v1 encrypted envelope for alice
+    const v1 = sampleEnvelope({
+      updatedAt: 1_764_000_000_001,
+      ciphertext: "djEtY2lwaGVydGV4dC1wYXlsb2Fk",
+    });
+    const put1Res = await app.inject({
       method: "PUT",
       url: "/duoflow/api/config-sync",
       headers: { authorization: "Bearer token-alice-1234567890" },
-      payload: envelope,
+      payload: v1,
     });
-    assert.equal(putRes.statusCode, 200);
-    const putBody = putRes.json();
-    assert.equal(putBody.ok, true);
-    assert.equal(putBody.updatedAt, envelope.updatedAt);
-    assert.equal(putBody.summary.providerCount, 3);
-    assert.ok(putBody.sizeBytes > 0);
+    assert.equal(put1Res.statusCode, 200);
+    const put1Body = put1Res.json();
+    assert.equal(put1Body.ok, true);
+    assert.equal(put1Body.updatedAt, v1.updatedAt);
+    assert.equal(put1Body.historyCount, 0);
 
-    // Meta-only get omits ciphertext envelope
+    // Stale expectedUpdatedAt returns 409 CONFIG_SYNC_CONFLICT
+    const conflictRes = await app.inject({
+      method: "PUT",
+      url: "/duoflow/api/config-sync?expectedUpdatedAt=999",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: sampleEnvelope({ updatedAt: 1_764_000_000_002 }),
+    });
+    assert.equal(conflictRes.statusCode, 409);
+    assert.equal(conflictRes.json().code, "CONFIG_SYNC_CONFLICT");
+
+    // Put v2 with matching expectedUpdatedAt archives v1 into history
+    const v2 = sampleEnvelope({
+      updatedAt: 1_764_000_000_002,
+      ciphertext: "djItY2lwaGVydGV4dC1wYXlsb2Fk",
+    });
+    const put2Res = await app.inject({
+      method: "PUT",
+      url: `/api/config-sync?expectedUpdatedAt=${v1.updatedAt}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: v2,
+    });
+    assert.equal(put2Res.statusCode, 200);
+    assert.equal(put2Res.json().historyCount, 1);
+
+    // Meta-only get omits ciphertext envelope and lists history
     const metaRes = await app.inject({
       method: "GET",
       url: "/duoflow/api/config-sync?metaOnly=1",
@@ -92,18 +121,18 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
     const metaBody = metaRes.json();
     assert.equal(metaBody.found, true);
     assert.equal(metaBody.envelope, undefined);
-    assert.equal(metaBody.summary.skillCount, 4);
+    assert.equal(metaBody.updatedAt, v2.updatedAt);
+    assert.equal(metaBody.history.length, 1);
+    assert.equal(metaBody.history[0].updatedAt, v1.updatedAt);
 
-    // Full get returns envelope
-    const fullRes = await app.inject({
+    // Fetch historical v1 via ?version=
+    const histRes = await app.inject({
       method: "GET",
-      url: "/duoflow/api/config-sync",
+      url: `/duoflow/api/config-sync?version=${v1.updatedAt}`,
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
-    assert.equal(fullRes.statusCode, 200);
-    const fullBody = fullRes.json();
-    assert.equal(fullBody.found, true);
-    assert.deepEqual(fullBody.envelope, envelope);
+    assert.equal(histRes.statusCode, 200);
+    assert.deepEqual(histRes.json().envelope, v1);
 
     // Tenant isolation: bob does not see alice's config
     const bobRes = await app.inject({
@@ -112,7 +141,7 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
       headers: { authorization: "Bearer token-bob-1234567890" },
     });
     assert.equal(bobRes.statusCode, 200);
-    assert.deepEqual(bobRes.json(), { ok: true, found: false });
+    assert.deepEqual(bobRes.json(), { ok: true, found: false, history: [] });
 
     // Invalid payload rejected
     const badRes = await app.inject({
@@ -123,7 +152,7 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
     });
     assert.equal(badRes.statusCode, 400);
 
-    // Delete removes envelope
+    // Delete removes active envelope
     const delRes = await app.inject({
       method: "DELETE",
       url: "/duoflow/api/config-sync",
@@ -137,7 +166,7 @@ test("config-sync routes support encrypted blob put, metaOnly, get, tenant isola
       url: "/duoflow/api/config-sync",
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
-    assert.deepEqual(afterDelRes.json(), { ok: true, found: false });
+    assert.equal(afterDelRes.json().found, false);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

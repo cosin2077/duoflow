@@ -9,14 +9,21 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { DuoFlowDatabase } from "../../platform/storage/database";
+import {
+  type DuoFlowDatabase,
+  type GlobalStateRecord,
+  GlobalStateRecordSchema,
+} from "../../platform/storage/database";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import type { ServerClient } from "./client";
 import type { ServerRouteSettings } from "./routes";
+import { ServerHttpError } from "./types";
 
 export const CONFIG_SYNC_KDF_ITERATIONS = 310_000;
 const CONFIG_SYNC_DOMAIN_TAG = "duoflow-cloud-config-v1";
+const SKILL_GUIDE_KEY_PREFIX = "skill-guide:";
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -25,6 +32,7 @@ export const ConfigSyncSummarySchema = z
     providerCount: z.number().int().nonnegative(),
     memoryCount: z.number().int().nonnegative(),
     skillCount: z.number().int().nonnegative(),
+    skillGuideCount: z.number().int().nonnegative().default(0),
     hookCount: z.number().int().nonnegative().default(0),
     automationCount: z.number().int().nonnegative().default(0),
     deviceName: z.string().max(120).optional(),
@@ -33,6 +41,16 @@ export const ConfigSyncSummarySchema = z
   .strict();
 
 export type ConfigSyncSummary = z.infer<typeof ConfigSyncSummarySchema>;
+
+export const ConfigSyncHistoryItemSchema = z
+  .object({
+    updatedAt: z.number().int().positive(),
+    sizeBytes: z.number().int().nonnegative(),
+    summary: ConfigSyncSummarySchema,
+  })
+  .strict();
+
+export type ConfigSyncHistoryItem = z.infer<typeof ConfigSyncHistoryItemSchema>;
 
 export const ConfigSyncEnvelopeSchema = z
   .object({
@@ -58,6 +76,7 @@ export const ConfigSyncPayloadSchema = z
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
     skills: z.array(StoredSkillSchema).default([]),
+    globalState: z.array(GlobalStateRecordSchema).default([]),
     lifecycleHooks: z.array(z.unknown()).default([]),
     pageAutomations: z.array(z.unknown()).default([]),
   })
@@ -66,13 +85,21 @@ export const ConfigSyncPayloadSchema = z
 export type ConfigSyncPayload = z.infer<typeof ConfigSyncPayloadSchema>;
 
 export const ConfigSyncStatusResultSchema = z.discriminatedUnion("found", [
-  z.object({ found: z.literal(false) }).strict(),
+  z
+    .object({
+      found: z.literal(false),
+      history: z.array(ConfigSyncHistoryItemSchema).default([]),
+      localSummary: ConfigSyncSummarySchema,
+    })
+    .strict(),
   z
     .object({
       found: z.literal(true),
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
+      history: z.array(ConfigSyncHistoryItemSchema).default([]),
+      localSummary: ConfigSyncSummarySchema,
     })
     .strict(),
 ]);
@@ -85,10 +112,14 @@ export const ConfigSyncPushResultSchema = z
     updatedAt: z.number().int().positive(),
     sizeBytes: z.number().int().nonnegative(),
     summary: ConfigSyncSummarySchema,
+    historyCount: z.number().int().nonnegative().default(0),
   })
   .strict();
 
 export type ConfigSyncPushResult = z.infer<typeof ConfigSyncPushResultSchema>;
+
+export const ConfigSyncPullModeSchema = z.enum(["replace", "merge"]);
+export type ConfigSyncPullMode = z.infer<typeof ConfigSyncPullModeSchema>;
 
 export const ConfigSyncPullResultSchema = z.discriminatedUnion("found", [
   z.object({ found: z.literal(false) }).strict(),
@@ -98,6 +129,7 @@ export const ConfigSyncPullResultSchema = z.discriminatedUnion("found", [
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
+      history: z.array(ConfigSyncHistoryItemSchema).default([]),
       settings: SettingsSnapshotSchema,
     })
     .strict(),
@@ -106,7 +138,13 @@ export const ConfigSyncPullResultSchema = z.discriminatedUnion("found", [
 export type ConfigSyncPullResult = z.infer<typeof ConfigSyncPullResultSchema>;
 
 const ServerConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
-  z.object({ ok: z.literal(true), found: z.literal(false) }).strict(),
+  z
+    .object({
+      ok: z.literal(true),
+      found: z.literal(false),
+      history: z.array(ConfigSyncHistoryItemSchema).default([]),
+    })
+    .strict(),
   z
     .object({
       ok: z.literal(true),
@@ -114,6 +152,7 @@ const ServerConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
       updatedAt: z.number().int().positive(),
       sizeBytes: z.number().int().nonnegative(),
       summary: ConfigSyncSummarySchema,
+      history: z.array(ConfigSyncHistoryItemSchema).default([]),
       envelope: ConfigSyncEnvelopeSchema.optional(),
     })
     .strict(),
@@ -128,10 +167,19 @@ export interface ConfigSyncStorageArea {
 export interface ServerConfigSyncDeps {
   readonly client: ServerClient;
   readonly settings: ServerRouteSettings;
-  readonly database: Pick<DuoFlowDatabase, "memories" | "skills" | "transaction">;
+  readonly database: Pick<DuoFlowDatabase, "memories" | "skills" | "globalState" | "transaction">;
   readonly storageArea: ConfigSyncStorageArea;
   readonly extensionVersion?: string;
   readonly iterations?: number;
+}
+
+export interface ConfigSyncPushOptions {
+  readonly expectedUpdatedAt?: number | undefined;
+}
+
+export interface ConfigSyncPullOptions {
+  readonly mode?: ConfigSyncPullMode | undefined;
+  readonly version?: number | undefined;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -157,6 +205,10 @@ function randomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function isSyncedGlobalStateKey(key: string): boolean {
+  return key.startsWith(SKILL_GUIDE_KEY_PREFIX) || key === SHARED_STORE_DATABASE_KEY;
 }
 
 export function canonicalServerOrigin(rawUrl: string): string {
@@ -301,10 +353,106 @@ function arrayOrEmpty(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+function mergeById(existing: unknown[], incoming: unknown[]): unknown[] {
+  const byId = new Map<string, unknown>();
+  const anonymous: unknown[] = [];
+  for (const item of [...existing, ...incoming]) {
+    if (item && typeof item === "object" && "id" in item && typeof item.id === "string") {
+      byId.set(item.id, item);
+    } else {
+      anonymous.push(item);
+    }
+  }
+  return [...byId.values(), ...anonymous];
+}
+
+function buildRestoredSettings(
+  current: SettingsSnapshot,
+  incoming: SettingsSnapshot,
+  mode: ConfigSyncPullMode,
+): SettingsSnapshot {
+  const preservedClientName = current.permissions.remoteControl.clientName?.trim();
+  const basePermissions =
+    mode === "merge"
+      ? current.permissions
+      : {
+          ...incoming.permissions,
+          remoteControl: {
+            ...incoming.permissions.remoteControl,
+            ...(preservedClientName ? { clientName: preservedClientName } : {}),
+          },
+        };
+
+  if (mode === "replace") {
+    return SettingsSnapshotSchema.parse({
+      ...incoming,
+      permissions: basePermissions,
+      services: {
+        ...incoming.services,
+        // Always keep the active device's Server URL & credentials intact.
+        server: current.services.server,
+      },
+    });
+  }
+
+  const mergedProfiles = new Map(current.providers.profiles.map((p) => [p.id, p]));
+  for (const profile of incoming.providers.profiles) {
+    mergedProfiles.set(profile.id, profile);
+  }
+  return SettingsSnapshotSchema.parse({
+    ...current,
+    agent: { ...current.agent, ...incoming.agent },
+    providers: {
+      ...current.providers,
+      activeProfileId: current.providers.activeProfileId || incoming.providers.activeProfileId,
+      profiles: [...mergedProfiles.values()],
+      siteOverrides: {
+        ...current.providers.siteOverrides,
+        ...incoming.providers.siteOverrides,
+      },
+    },
+    services: {
+      ...current.services,
+      search: {
+        ...current.services.search,
+        ...incoming.services.search,
+        apiKey: incoming.services.search.apiKey || current.services.search.apiKey,
+      },
+      server: current.services.server,
+    },
+    extensions: {
+      ...current.extensions,
+      systemPrompt: incoming.extensions.systemPrompt || current.extensions.systemPrompt,
+      globalMemory: incoming.extensions.globalMemory || current.extensions.globalMemory,
+      globalToolsRaw: incoming.extensions.globalToolsRaw || current.extensions.globalToolsRaw,
+      systemPromptOverrides: {
+        ...current.extensions.systemPromptOverrides,
+        ...incoming.extensions.systemPromptOverrides,
+      },
+      sitePrompts: {
+        ...current.extensions.sitePrompts,
+        ...incoming.extensions.sitePrompts,
+      },
+      siteToolsRaw: {
+        ...current.extensions.siteToolsRaw,
+        ...incoming.extensions.siteToolsRaw,
+      },
+      siteMemory: {
+        ...current.extensions.siteMemory,
+        ...incoming.extensions.siteMemory,
+      },
+    },
+    permissions: basePermissions,
+  });
+}
+
 export class ServerConfigSyncService {
   private readonly client: ServerClient;
   private readonly settings: ServerRouteSettings;
-  private readonly database: Pick<DuoFlowDatabase, "memories" | "skills" | "transaction">;
+  private readonly database: Pick<
+    DuoFlowDatabase,
+    "memories" | "skills" | "globalState" | "transaction"
+  >;
   private readonly storageArea: ConfigSyncStorageArea;
   private readonly extensionVersion: string | undefined;
   private readonly iterations: number;
@@ -318,67 +466,114 @@ export class ServerConfigSyncService {
     this.iterations = deps.iterations ?? CONFIG_SYNC_KDF_ITERATIONS;
   }
 
+  private async collectLocalState(snapshot: SettingsSnapshot): Promise<{
+    memories: MemoryEntry[];
+    skills: StoredSkill[];
+    globalState: GlobalStateRecord[];
+    lifecycleHooks: unknown[];
+    pageAutomations: unknown[];
+    summary: ConfigSyncSummary;
+  }> {
+    const [memories, skills, allGlobalState, storedRuntime] = await Promise.all([
+      this.database.memories.toArray(),
+      this.database.skills.toArray(),
+      this.database.globalState.toArray(),
+      this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
+    ]);
+    const globalState = allGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
+    const skillGuideCount = globalState.filter((row) =>
+      row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
+    ).length;
+    const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]);
+    const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]);
+    const deviceName = snapshot.permissions.remoteControl.clientName?.trim();
+    const summary = ConfigSyncSummarySchema.parse({
+      providerCount: snapshot.providers.profiles.length,
+      memoryCount: memories.length,
+      skillCount: skills.length,
+      skillGuideCount,
+      hookCount: lifecycleHooks.length,
+      automationCount: pageAutomations.length,
+      ...(deviceName ? { deviceName } : {}),
+      ...(this.extensionVersion ? { extensionVersion: this.extensionVersion } : {}),
+    });
+    return { memories, skills, globalState, lifecycleHooks, pageAutomations, summary };
+  }
+
   async status(): Promise<ConfigSyncStatusResult> {
     const snapshot = await this.settings.getSnapshot();
-    const raw = await this.client.getJson(snapshot.services.server, "/config-sync?metaOnly=1");
+    const [raw, local] = await Promise.all([
+      this.client.getJson(snapshot.services.server, "/config-sync?metaOnly=1"),
+      this.collectLocalState(snapshot),
+    ]);
     const parsed = ServerConfigSyncGetResponseSchema.parse(raw);
-    if (!parsed.found) return { found: false };
+    if (!parsed.found) {
+      return { found: false, history: parsed.history, localSummary: local.summary };
+    }
     return {
       found: true,
       updatedAt: parsed.updatedAt,
       sizeBytes: parsed.sizeBytes,
       summary: parsed.summary,
+      history: parsed.history,
+      localSummary: local.summary,
     };
   }
 
-  async push(): Promise<ConfigSyncPushResult> {
+  async push(options: ConfigSyncPushOptions = {}): Promise<ConfigSyncPushResult> {
     const snapshot = await this.settings.getSnapshot();
-    const [memories, skills, storedRuntime] = await Promise.all([
-      this.database.memories.toArray(),
-      this.database.skills.toArray(),
-      this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
-    ]);
-    const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]);
-    const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]);
+    const local = await this.collectLocalState(snapshot);
     const now = Date.now();
     const payload = ConfigSyncPayloadSchema.parse({
       schemaVersion: 1,
       kind: "duoflow-cloud-config",
       createdAt: now,
       settings: scrubServerConnection(snapshot),
-      memories,
-      skills,
-      lifecycleHooks,
-      pageAutomations,
+      memories: local.memories,
+      skills: local.skills,
+      globalState: local.globalState,
+      lifecycleHooks: local.lifecycleHooks,
+      pageAutomations: local.pageAutomations,
     });
-    const deviceName = snapshot.permissions.remoteControl.clientName?.trim();
-    const summary = ConfigSyncSummarySchema.parse({
-      providerCount: snapshot.providers.profiles.length,
-      memoryCount: memories.length,
-      skillCount: skills.length,
-      hookCount: lifecycleHooks.length,
-      automationCount: pageAutomations.length,
-      ...(deviceName ? { deviceName } : {}),
-      ...(this.extensionVersion ? { extensionVersion: this.extensionVersion } : {}),
-    });
-    const envelope = await encryptConfigSyncPayload(payload, snapshot.services.server, summary, {
-      iterations: this.iterations,
-      updatedAt: now,
-    });
-    const raw = await this.client.requestJson(
+    const envelope = await encryptConfigSyncPayload(
+      payload,
       snapshot.services.server,
-      "/config-sync",
-      "PUT",
-      envelope,
-      undefined,
-      { timeoutMs: 20_000 },
+      local.summary,
+      {
+        iterations: this.iterations,
+        updatedAt: now,
+      },
     );
-    return ConfigSyncPushResultSchema.parse(raw);
+    const endpoint =
+      options.expectedUpdatedAt !== undefined
+        ? `/config-sync?expectedUpdatedAt=${encodeURIComponent(String(options.expectedUpdatedAt))}`
+        : "/config-sync";
+    try {
+      const raw = await this.client.requestJson(
+        snapshot.services.server,
+        endpoint,
+        "PUT",
+        envelope,
+        undefined,
+        { timeoutMs: 20_000 },
+      );
+      return ConfigSyncPushResultSchema.parse(raw);
+    } catch (error) {
+      if (error instanceof ServerHttpError && error.status === 409) {
+        throw new Error("云端配置已被其他设备更新，请先刷新状态或还原后再上传");
+      }
+      throw error;
+    }
   }
 
-  async pull(): Promise<ConfigSyncPullResult> {
+  async pull(options: ConfigSyncPullOptions = {}): Promise<ConfigSyncPullResult> {
+    const mode: ConfigSyncPullMode = options.mode ?? "replace";
     const current = await this.settings.getSnapshot();
-    const raw = await this.client.getJson(current.services.server, "/config-sync", undefined, {
+    const endpoint =
+      options.version !== undefined
+        ? `/config-sync?version=${encodeURIComponent(String(options.version))}`
+        : "/config-sync";
+    const raw = await this.client.getJson(current.services.server, endpoint, undefined, {
       timeoutMs: 20_000,
     });
     const parsed = ServerConfigSyncGetResponseSchema.parse(raw);
@@ -386,20 +581,24 @@ export class ServerConfigSyncService {
     if (!parsed.envelope) throw new Error("云端配置响应缺少加密载荷");
 
     const payload = await decryptConfigSyncEnvelope(parsed.envelope, current.services.server);
-    const nextSettings = SettingsSnapshotSchema.parse({
-      ...payload.settings,
-      services: {
-        ...payload.settings.services,
-        // Always keep the active device's Server URL & credentials intact.
-        server: current.services.server,
-      },
-    });
+    const nextSettings = buildRestoredSettings(current, payload.settings, mode);
 
-    const [prevMemories, prevSkills, prevRuntime] = await Promise.all([
+    const [prevMemories, prevSkills, allPrevGlobalState, prevRuntime] = await Promise.all([
       this.database.memories.toArray(),
       this.database.skills.toArray(),
+      this.database.globalState.toArray(),
       this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
     ]);
+    const prevGlobalState = allPrevGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
+
+    const nextHooks =
+      mode === "merge"
+        ? mergeById(arrayOrEmpty(prevRuntime[LIFECYCLE_HOOK_STORAGE_KEY]), payload.lifecycleHooks)
+        : payload.lifecycleHooks;
+    const nextAutomations =
+      mode === "merge"
+        ? mergeById(arrayOrEmpty(prevRuntime[PAGE_AUTOMATION_STORAGE_KEY]), payload.pageAutomations)
+        : payload.pageAutomations;
 
     try {
       await this.settings.replaceSnapshot(nextSettings);
@@ -407,21 +606,33 @@ export class ServerConfigSyncService {
         "rw",
         this.database.memories,
         this.database.skills,
+        this.database.globalState,
         async () => {
-          await this.database.memories.clear();
-          await this.database.skills.clear();
+          if (mode === "replace") {
+            await this.database.memories.clear();
+            await this.database.skills.clear();
+            if (prevGlobalState.length > 0) {
+              await this.database.globalState.bulkDelete(prevGlobalState.map((row) => row.key));
+            }
+          }
           if (payload.memories.length > 0) {
             await this.database.memories.bulkPut(payload.memories as MemoryEntry[]);
           }
           if (payload.skills.length > 0) {
             await this.database.skills.bulkPut(payload.skills as StoredSkill[]);
           }
+          const syncedRows = payload.globalState.filter((row) => isSyncedGlobalStateKey(row.key));
+          if (syncedRows.length > 0) {
+            await this.database.globalState.bulkPut(syncedRows as GlobalStateRecord[]);
+          }
         },
       );
-      await this.restoreStorageList(LIFECYCLE_HOOK_STORAGE_KEY, payload.lifecycleHooks);
-      await this.restoreStorageList(PAGE_AUTOMATION_STORAGE_KEY, payload.pageAutomations);
+      await this.restoreStorageList(LIFECYCLE_HOOK_STORAGE_KEY, nextHooks);
+      await this.restoreStorageList(PAGE_AUTOMATION_STORAGE_KEY, nextAutomations);
     } catch (error) {
-      await this.rollback(current, prevMemories, prevSkills, prevRuntime).catch(() => undefined);
+      await this.rollback(current, prevMemories, prevSkills, prevGlobalState, prevRuntime).catch(
+        () => undefined,
+      );
       throw error;
     }
 
@@ -430,6 +641,7 @@ export class ServerConfigSyncService {
       updatedAt: parsed.updatedAt,
       sizeBytes: parsed.sizeBytes,
       summary: parsed.summary,
+      history: parsed.history,
       settings: nextSettings,
     };
   }
@@ -446,6 +658,7 @@ export class ServerConfigSyncService {
     prevSettings: SettingsSnapshot,
     prevMemories: MemoryEntry[],
     prevSkills: StoredSkill[],
+    prevGlobalState: GlobalStateRecord[],
     prevRuntime: Record<string, unknown>,
   ): Promise<void> {
     await this.settings.replaceSnapshot(prevSettings);
@@ -453,11 +666,19 @@ export class ServerConfigSyncService {
       "rw",
       this.database.memories,
       this.database.skills,
+      this.database.globalState,
       async () => {
         await this.database.memories.clear();
         await this.database.skills.clear();
+        const currentSyncedKeys = (await this.database.globalState.toArray())
+          .filter((row) => isSyncedGlobalStateKey(row.key))
+          .map((row) => row.key);
+        if (currentSyncedKeys.length > 0) {
+          await this.database.globalState.bulkDelete(currentSyncedKeys);
+        }
         if (prevMemories.length > 0) await this.database.memories.bulkPut(prevMemories);
         if (prevSkills.length > 0) await this.database.skills.bulkPut(prevSkills);
+        if (prevGlobalState.length > 0) await this.database.globalState.bulkPut(prevGlobalState);
       },
     );
     for (const key of [LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]) {
