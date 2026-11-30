@@ -121,6 +121,7 @@ import {
 } from "./canonical-run";
 import {
   CONTEXT_SUMMARY_CRITICAL_SECTIONS,
+  CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS,
   composeContextSummary,
   contextSummaryInstruction,
   contextSummaryOutputLimit,
@@ -3457,21 +3458,26 @@ export class AgentWorkflow {
         snapshot.conversation,
         profile,
       );
+      const contextProjectionBudget = resolveContextProjectionBudget({
+        contextWindow,
+        calibrationFactor: contextCalibrationFactor,
+        outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens),
+      });
       const historyProjectionBudget =
         mode === "super"
           ? 0
           : Math.min(
               resolveRecentHistoryProjectionBudget(contextWindow),
               maxHistoryTokens ?? Number.POSITIVE_INFINITY,
-              resolveContextProjectionBudget({
-                contextWindow,
-                calibrationFactor: contextCalibrationFactor,
-                outputReserveTokens: resolveProviderMaxOutputTokens(
-                  contextWindow,
-                  profile.maxOutputTokens,
-                ),
-              }),
+              contextProjectionBudget,
             );
+      const userHistoryMaxTokens =
+        maxHistoryTokens !== undefined
+          ? Math.min(
+              CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS,
+              Math.max(512, Math.floor(maxHistoryTokens * 0.5)),
+            )
+          : CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS;
       if (mode === "normal") {
         const history = snapshot.messages
           .slice(0, throughIndex + 1)
@@ -3527,6 +3533,7 @@ export class AgentWorkflow {
             : {}),
         })),
         estimateSummaryTextTokens,
+        userHistoryMaxTokens,
       );
       const summarySourceMessages = projectModelContext(boundedMessages, {
         contextWindow: 1_000_000_000,
@@ -3853,6 +3860,7 @@ export class AgentWorkflow {
         summary,
         userHistory,
         estimateSummaryTextTokens,
+        userHistoryMaxTokens,
       );
       if (composedSummary === undefined) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
@@ -5824,9 +5832,7 @@ export class AgentWorkflow {
             const preflight =
               error instanceof ProviderStreamError &&
               error.providerCode === "context_window_preflight_overflow";
-            const mode =
-              preflight || parseContextWindowUsage(error)?.promptTokens ? "normal" : "super";
-            const historyBudget = Math.max(
+            const availableHistoryBudget = Math.max(
               0,
               Math.floor(
                 resolveProviderContextCompactionThreshold(
@@ -5835,6 +5841,17 @@ export class AgentWorkflow {
                 ) / getContextCalibrationFactor(),
               ) - recoveryContext.fixedInputTokens,
             );
+            // Use a low-watermark target (~30% of available history budget) so each
+            // auto-compaction frees substantial headroom and avoids compacting every turn.
+            const targetRecentHistoryBudget = Math.min(
+              resolveRecentHistoryProjectionBudget(resolveProviderContextWindow(provider.profile)),
+              Math.floor(availableHistoryBudget * 0.3),
+            );
+            const mode =
+              (preflight || parseContextWindowUsage(error)?.promptTokens) &&
+              targetRecentHistoryBudget >= 600
+                ? "normal"
+                : "super";
             await supervisor.transitionWith(
               initial.run.id,
               "compaction_requested",
@@ -5845,12 +5862,7 @@ export class AgentWorkflow {
                   compactionRequestedThroughMessageId: through.id,
                   compactionRequestedMode: mode,
                   compactionRequestedReason: "context-overflow",
-                  compactionRequestedHistoryBudget: Math.min(
-                    resolveRecentHistoryProjectionBudget(
-                      resolveProviderContextWindow(provider.profile),
-                    ),
-                    historyBudget,
-                  ),
+                  compactionRequestedHistoryBudget: mode === "super" ? 0 : targetRecentHistoryBudget,
                 }),
             );
             const compacted = await this.runRequestedCompaction(
