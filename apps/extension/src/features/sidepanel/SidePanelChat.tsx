@@ -232,6 +232,14 @@ export function SidePanelChat({
   const panelRef = useRef<HTMLElement>(null);
   const targetDescriptionId = useId();
   const toastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
+  const notifiedCrossTabCompletionRef = useRef(new Set<string>());
+  const focusOrOpenTargetRef = useRef<
+    (
+      target:
+        | { tabId?: number | undefined; windowId?: number | undefined; url?: string | undefined }
+        | undefined,
+    ) => void
+  >(() => undefined);
   const openOptions = (focus: "model" | "starter-templates") => {
     void chromeExtensionSource.openSettings({ focus }).catch(() => {
       toastPush.current?.({ kind: "error", title: t("chat.error.openSettings") });
@@ -871,6 +879,33 @@ export function SidePanelChat({
         })
         .catch(() => undefined);
     };
+    const notifyCrossTabCompleted = (run: AgentRun) => {
+      if (run.status !== "completed" || !run.target?.tabId) return;
+      const currentBrowsed = browsedTabRef.current;
+      if (!currentBrowsed || currentBrowsed.id === run.target.tabId) return;
+      if (notifiedCrossTabCompletionRef.current.has(run.id)) return;
+      notifiedCrossTabCompletionRef.current.add(run.id);
+      let hostLabel = `标签页 ${run.target.tabId}`;
+      if (run.target.url) {
+        try {
+          hostLabel = new URL(run.target.url).hostname || hostLabel;
+        } catch {
+          // Keep fallback label when URL cannot be parsed.
+        }
+      }
+      const targetSnapshot = run.target;
+      toastPush.current?.({
+        kind: "success",
+        key: `bg-completed:${run.id}`,
+        title: "后台任务已完成",
+        description: hostLabel,
+        durationMs: 6_000,
+        action: {
+          label: "去查看",
+          onClick: () => focusOrOpenTargetRef.current(targetSnapshot),
+        },
+      });
+    };
     const unsubscribe = streamSource.subscribe(
       (run) => {
         const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
@@ -890,6 +925,7 @@ export function SidePanelChat({
                 (existing !== undefined && isActiveBackgroundStatus(existing.run.status));
               if (wasActive) {
                 markConversationUnreadCompleted(run.conversationId, run.id);
+                notifyCrossTabCompleted(run);
               }
               if (index < 0 || !existing) return current;
               if (existing.run.id === run.id && existing.run.status === run.status) return current;
@@ -927,17 +963,16 @@ export function SidePanelChat({
           });
           return;
         }
-        if (
-          run.status === "completed" &&
-          typeof document !== "undefined" &&
-          document.visibilityState === "hidden"
-        ) {
+        if (run.status === "completed") {
           const wasActive =
             knownActiveConversationsRef.current.delete(run.conversationId) ||
             (sessionRef.current?.run.status !== undefined &&
               isActiveBackgroundStatus(sessionRef.current.run.status));
           if (wasActive) {
-            markConversationUnreadCompleted(run.conversationId, run.id);
+            notifyCrossTabCompleted(run);
+            if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+              markConversationUnreadCompleted(run.conversationId, run.id);
+            }
           }
         } else if (isActiveBackgroundStatus(run.status)) {
           knownActiveConversationsRef.current.add(run.conversationId);
@@ -1881,6 +1916,7 @@ export function SidePanelChat({
       target ? { tabId: target.id, windowId: target.windowId, url: target.url } : undefined,
     );
   };
+  focusOrOpenTargetRef.current = focusOrOpenTarget;
   const lockedUnboundTask =
     startingUnbound ||
     (isTargetLocked(session) &&
@@ -1920,6 +1956,22 @@ export function SidePanelChat({
       : pureChatIdle
         ? t("chat.pureChat")
         : t("chat.currentPage");
+  const completedTaskOrigin = (() => {
+    if (hasLockedTask || !session || session.messages.length === 0) return undefined;
+    const target = session.run.target;
+    if (!target?.url || !browsedTab || browsedTab.id === target.tabId) return undefined;
+    try {
+      const host = new URL(target.url).hostname;
+      if (!host) return undefined;
+      return {
+        label: host,
+        url: target.url,
+        onOpen: () => focusOrOpenTarget(target),
+      };
+    } catch {
+      return undefined;
+    }
+  })();
 
   const startNewConversation = () => {
     if (editorStatus.current.busy) return;
@@ -2158,6 +2210,7 @@ export function SidePanelChat({
         }}
         variant="sidepanel"
         onToastReady={captureToastPush}
+        completedTaskOrigin={completedTaskOrigin}
         targetChip={
           <>
             <div className="wa-target-chips-row">
