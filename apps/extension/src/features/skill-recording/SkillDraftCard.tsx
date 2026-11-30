@@ -176,16 +176,10 @@ export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardPr
       {status === "draft" ? <p className="wa-skill-draft-hint">{t("teach.reviewHint")}</p> : null}
       <div className="wa-skill-draft-actions">
         {status === "published" ? (
-          <>
-            <span className="wa-skill-draft-done">
-              <CheckCircle2 size={13} aria-hidden="true" />
-              {t("teach.publishedBadge")}
-            </span>
-            <button type="button" className="wa-teach-btn" onClick={() => onTestRun(skill)}>
-              <Play size={12} aria-hidden="true" />
-              <span>{t("teach.testRun")}</span>
-            </button>
-          </>
+          <span className="wa-skill-draft-done">
+            <CheckCircle2 size={13} aria-hidden="true" />
+            {t("teach.publishedBadge")}
+          </span>
         ) : (
           <button
             type="button"
@@ -197,6 +191,10 @@ export function SkillDraftCard({ skill, onTestRun, onPublish }: SkillDraftCardPr
             <span>{saving ? t("teach.publishing") : t("teach.publish")}</span>
           </button>
         )}
+        <button type="button" className="wa-teach-btn" onClick={() => onTestRun(skill)}>
+          <Play size={12} aria-hidden="true" />
+          <span>{t("teach.testRun")}</span>
+        </button>
       </div>
     </div>
   );

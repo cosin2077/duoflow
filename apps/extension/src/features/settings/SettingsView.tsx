@@ -505,7 +505,12 @@ export function SettingsView({
   }, [activeCategory, formResetRevision, referenceLayout, settingsLoaded, showAdvanced, surface]);
   useEffect(() => {
     const flow = settingsFlow.current;
-    if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
+    if (
+      !flow ||
+      !settingsLoaded ||
+      (!initialCategory && !initialSection && !initialExtensionSection)
+    )
+      return;
     const target = initialExtensionSection
       ? flow.querySelector<HTMLElement>("#wa-extension-tools")
       : flow.querySelector<HTMLElement>(
@@ -514,7 +519,7 @@ export function SettingsView({
     if (surface !== "sidepanel" && typeof target?.scrollIntoView === "function") {
       target.scrollIntoView({ block: "start", behavior: "instant" });
     }
-  }, [initialCategory, initialExtensionSection, initialSection, surface]);
+  }, [initialCategory, initialExtensionSection, initialSection, settingsLoaded, surface]);
 
   const save = (
     optimistic: SettingsSnapshot,

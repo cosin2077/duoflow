@@ -11,6 +11,7 @@ import {
 import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { sameProviderOrigin } from "../../platform/storage/provider-secrets";
 import { NumberInput } from "../../platform/ui/NumberInput";
 import {
   AnySearchProvider,
@@ -214,7 +215,7 @@ export function ProviderForm({
   ): void;
   onPendingSiteDraftChange?(pending: boolean): void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
@@ -267,7 +268,7 @@ export function ProviderForm({
     setValue,
     clearErrors,
     setError,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<ProviderFormValues>({
     defaultValues: providerFormValues(profile),
   });
@@ -417,11 +418,17 @@ export function ProviderForm({
       }
       return undefined;
     }
+    const originMatchesProfile =
+      profile !== undefined && sameProviderOrigin(values.baseUrl, profile.baseUrl);
+    const effectiveCustomHeaders =
+      !originMatchesProfile && !dirtyFields.customHeaders ? {} : customHeaders;
     const parsed = ProviderProfileSchema.safeParse({
       id: profile?.id ?? "primary",
       ...values,
-      customHeaders,
-      apiKey: clearApiKeyRef.current ? undefined : values.apiKey || profile?.apiKey,
+      customHeaders: effectiveCustomHeaders,
+      apiKey: clearApiKeyRef.current
+        ? undefined
+        : values.apiKey || (originMatchesProfile ? profile?.apiKey : undefined),
     });
     if (!parsed.success) {
       if (silent) return undefined;
@@ -594,7 +601,7 @@ export function ProviderForm({
         setTestStatus({ kind: "success", summary: "连接成功，但配置保存失败，请重试" });
       }
     } catch (error) {
-      const { summary, detail } = presentProviderConnectionError(error, parsed);
+      const { summary, detail } = presentProviderConnectionError(error, parsed, locale);
       setTestStatus({ kind: "error", summary, detail });
     } finally {
       testPending.current = false;
@@ -951,22 +958,13 @@ export function ProviderForm({
   ] as const;
   const applyProviderPreset = (preset: (typeof providerPresets)[number]) => {
     const originChanged =
-      currentBaseUrl.trim().length > 0 &&
-      (() => {
-        try {
-          return (
-            new URL(preset.baseUrl).origin.toLowerCase() !==
-            new URL(currentBaseUrl.trim()).origin.toLowerCase()
-          );
-        } catch {
-          return true;
-        }
-      })();
+      currentBaseUrl.trim().length > 0 && !sameProviderOrigin(preset.baseUrl, currentBaseUrl);
     setValue("kind", preset.kind, { shouldDirty: true, shouldValidate: true });
     setValue("baseUrl", preset.baseUrl, { shouldDirty: true, shouldValidate: true });
     setValue("model", preset.model, { shouldDirty: true, shouldValidate: true });
     if (originChanged) {
       setValue("apiKey", "", { shouldDirty: true });
+      setValue("customHeaders", "", { shouldDirty: false });
     }
     scheduleAutoSave();
   };
@@ -1772,7 +1770,7 @@ export function NativeProviderSettings({
   profile?: ProviderProfile;
   onSave(profile: ProviderProfile): void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const sidepanel = useSettingsDesign();
   const {
     draft: profileName,
