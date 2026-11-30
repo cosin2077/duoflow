@@ -160,14 +160,18 @@ export function ArtifactPreviewDialog({
       active = false;
     };
   }, [artifactId, pdf, textTooLarge]);
-  const name = artifact.name ?? "未命名产物";
+  const isZh =
+    typeof document === "undefined" ||
+    !document.documentElement.lang ||
+    document.documentElement.lang.toLowerCase().startsWith("zh");
+  const name = artifact.name ?? (isZh ? "未命名产物" : "Untitled artifact");
   return createPortal(
     <section
       ref={dialogRef}
       className="wa-artifact-dialog"
       role="dialog"
       aria-modal="true"
-      aria-label={`预览 ${name}`}
+      aria-label={isZh ? `预览 ${name}` : `Preview ${name}`}
     >
       <header>
         <strong>{name}</strong>
@@ -177,9 +181,9 @@ export function ArtifactPreviewDialog({
               <button
                 type="button"
                 className={htmlMode === "safe" ? "is-active" : undefined}
-                aria-label="安全 HTML 预览"
+                aria-label={isZh ? "安全 HTML 预览" : "Safe HTML preview"}
                 aria-pressed={htmlMode === "safe"}
-                data-tip="安全预览"
+                data-tip={isZh ? "安全预览" : "Safe preview"}
                 onClick={() => setHtmlMode("safe")}
               >
                 <ShieldCheck aria-hidden="true" size={15} />
@@ -187,9 +191,9 @@ export function ArtifactPreviewDialog({
               <button
                 type="button"
                 className={htmlMode === "run" ? "is-active is-risk" : "is-risk"}
-                aria-label="运行 HTML 预览"
+                aria-label={isZh ? "运行 HTML 预览" : "Run HTML preview"}
                 aria-pressed={htmlMode === "run"}
-                data-tip="在隔离沙箱中运行"
+                data-tip={isZh ? "在隔离沙箱中运行" : "Run in isolated sandbox"}
                 onClick={() => setHtmlMode("run")}
               >
                 <Play aria-hidden="true" size={15} />

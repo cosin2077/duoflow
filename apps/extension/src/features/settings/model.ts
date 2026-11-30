@@ -5,6 +5,7 @@ import {
   ProviderSiteOverrideSchema,
   type SettingsSnapshot,
 } from "@duoflow/contracts";
+import { sameProviderOrigin } from "../../platform/storage/provider-secrets";
 import { DUOFLOW_VERSION } from "../../version";
 
 export function findActiveProvider(settings: SettingsSnapshot): ProviderProfile | undefined {
@@ -31,8 +32,15 @@ export function findProviderForSite(
   const siteKey = settingsSiteKey(site);
   const override = siteKey === undefined ? undefined : settings.providers.siteOverrides[siteKey];
   if (profile === undefined || override === undefined) return profile;
-  const candidate: Record<string, unknown> = { ...profile, ...override };
-  if (override.apiKey === "") delete candidate.apiKey;
+  const originChanged =
+    override.baseUrl !== undefined && !sameProviderOrigin(override.baseUrl, profile.baseUrl);
+  const candidate: Record<string, unknown> = {
+    ...profile,
+    ...(originChanged ? { apiKey: undefined, customHeaders: undefined } : {}),
+    ...override,
+  };
+  if (candidate.apiKey === undefined || override.apiKey === "") delete candidate.apiKey;
+  if (candidate.customHeaders === undefined) delete candidate.customHeaders;
   return ProviderProfileSchema.parse(candidate);
 }
 

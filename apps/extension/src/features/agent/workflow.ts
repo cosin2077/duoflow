@@ -3451,7 +3451,9 @@ export class AgentWorkflow {
     );
     let compacted: AgentSessionSnapshot;
     try {
-      const profile = await this.loadRunProviderProfile(snapshot.run);
+      const profile = requireReduction
+        ? await this.options.loadProviderProfile(undefined, snapshot.run.target?.url)
+        : await this.loadRunProviderProfile(snapshot.run);
       const provider = this.options.createProvider(profile);
       const contextWindow = resolveProviderContextWindow(profile);
       const contextCalibrationFactor = resolveConversationContextCalibrationFactor(
@@ -3485,11 +3487,24 @@ export class AgentWorkflow {
             (message) =>
               isCompactionContent(message) && ["user", "assistant", "tool"].includes(message.role),
           );
-        const split = findRecentHistorySplit(history, historyProjectionBudget);
+        let split = findRecentHistorySplit(history, historyProjectionBudget);
+        while (
+          split > 0 &&
+          history[split - 1]?.role === "assistant" &&
+          (history[split - 1]?.toolCalls?.length ?? 0) > 0
+        ) {
+          split -= 1;
+        }
         const boundary = split > 0 ? history[split - 1] : undefined;
         if (boundary) {
           through = boundary;
           throughIndex = snapshot.messages.findIndex((message) => message.id === boundary.id);
+        }
+        if (this.isCompactedThrough(snapshot, through.id, mode)) {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "The conversation is already compacted through its latest complete message",
+          );
         }
       }
       const boundedMessages = snapshot.messages.slice(0, throughIndex + 1);
@@ -3850,12 +3865,6 @@ export class AgentWorkflow {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
       const sourceText = summarySourceMessages.map((message) => message.content).join("\n");
-      if (
-        requireReduction &&
-        estimateSummaryTextTokens(summary) >= estimateSummaryTextTokens(sourceText)
-      ) {
-        throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
-      }
       const composedSummary = composeContextSummary(
         summary,
         userHistory,
@@ -3864,6 +3873,12 @@ export class AgentWorkflow {
       );
       if (composedSummary === undefined) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
+      }
+      if (
+        requireReduction &&
+        estimateSummaryTextTokens(composedSummary) >= estimateSummaryTextTokens(sourceText)
+      ) {
+        throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
       }
       summary = composedSummary;
       finalEstimatedPromptTokens = totalEstimatedPromptTokens;
@@ -5814,11 +5829,27 @@ export class AgentWorkflow {
                 message.kind !== "background-tab-outcome" &&
                 isCompactionContent(message),
             );
-            const through =
-              snapshot.messages.slice(0, latestUserIndex).findLast(isCompactionContent) ??
-              (latestUserIndex >= 0
-                ? snapshot.messages.slice(latestUserIndex + 1, -1).findLast(isCompactionContent)
-                : undefined);
+            const isSafeCompactionBoundary = (message: CanonicalMessage) =>
+              isCompactionContent(message) &&
+              !(message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0);
+            let through =
+              latestUserIndex > 0
+                ? snapshot.messages.slice(0, latestUserIndex).findLast(isSafeCompactionBoundary)
+                : undefined;
+            if (!through && latestUserIndex >= 0) {
+              // First turn (no prior user turns): never split the latest assistant(toolCalls)
+              // from its paired tool receipts, and never swallow the only user instruction +
+              // active tool batch when there is no earlier settled tool round.
+              const tailAfterUser = snapshot.messages.slice(latestUserIndex + 1);
+              const lastAssistantToolCallOffset = tailAfterUser.findLastIndex(
+                (message) => message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
+              );
+              if (lastAssistantToolCallOffset > 0) {
+                through = tailAfterUser
+                  .slice(0, lastAssistantToolCallOffset)
+                  .findLast(isSafeCompactionBoundary);
+              }
+            }
             if (!through)
               return {
                 calibrationFactor: getContextCalibrationFactor(),

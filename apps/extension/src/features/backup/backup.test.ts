@@ -1204,4 +1204,43 @@ describe("encrypted backup", () => {
       title: "Created after rejected import",
     });
   });
+
+  it("clears a preparing restore snapshot on startup without rolling back later conversations", async () => {
+    const source = new DuoFlowDatabase(`backup-prep-src-${crypto.randomUUID()}`);
+    const target = new DuoFlowDatabase(`backup-prep-dst-${crypto.randomUUID()}`);
+    databases.push(source, target);
+    const previousBackup = await createPortableBackup(target, settings, 100);
+    await target.restoreSnapshots.add({
+      id: "pending",
+      createdAt: 100,
+      owner: "restore_interrupted",
+      phase: "preparing",
+      payload: { settings, backup: previousBackup },
+    });
+    const laterConversationId = createId("conversation");
+    await target.conversations.add(
+      ConversationSchema.parse({
+        id: laterConversationId,
+        title: "Created after preparing crash",
+        messageIds: [],
+        revision: 1,
+        createdAt: 200,
+        updatedAt: 200,
+      }),
+    );
+    let current = settings;
+    const settingsStore = {
+      getSnapshot: async () => current,
+      replaceSnapshot: async (value: typeof settings) => {
+        current = value;
+        return value;
+      },
+    };
+
+    await expect(recoverPendingRestore(target, settingsStore)).resolves.toBe(false);
+    await expect(target.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+    await expect(target.conversations.get(laterConversationId)).resolves.toMatchObject({
+      title: "Created after preparing crash",
+    });
+  });
 });

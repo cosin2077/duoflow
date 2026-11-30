@@ -1,6 +1,10 @@
-import { ProviderProfileSchema, ProviderSettingsSchema } from "@duoflow/contracts";
+import {
+  ProviderProfileSchema,
+  ProviderSettingsSchema,
+  SettingsSnapshotSchema,
+} from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
-
+import { findProviderForSite } from "../../features/settings/model";
 import { preserveLocalProviderSecrets, withoutProviderSecrets } from "./provider-secrets";
 
 describe("provider secret portability", () => {
@@ -63,5 +67,34 @@ describe("provider secret portability", () => {
     const restored = preserveLocalProviderSecrets(incoming, current);
     expect(restored.profiles[0]?.apiKey).toBeUndefined();
     expect(restored.profiles[0]?.customHeaders).toBeUndefined();
+  });
+
+  it("drops global apiKey and customHeaders when a site override changes baseUrl origin", () => {
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "primary",
+        profiles: [
+          ProviderProfileSchema.parse({
+            id: "primary",
+            name: "Main",
+            kind: "openai-compatible",
+            baseUrl: "https://provider-a.example/v1",
+            model: "main",
+            apiKey: "sk-global-secret",
+            customHeaders: { "x-global": "hdr-global" },
+          }),
+        ],
+        siteOverrides: {
+          "docs.example.test": {
+            baseUrl: "https://provider-b.example/v1",
+          },
+        },
+      },
+    });
+
+    const resolved = findProviderForSite(snapshot, "https://docs.example.test/page");
+    expect(resolved?.baseUrl).toBe("https://provider-b.example/v1");
+    expect(resolved?.apiKey).toBeUndefined();
+    expect(resolved?.customHeaders).toBeUndefined();
   });
 });

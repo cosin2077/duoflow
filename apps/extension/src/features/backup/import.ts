@@ -390,6 +390,11 @@ export function recoverPendingRestore(
   return withRestoreLock(database, async () => {
     const pending = await database.restoreSnapshots.get("pending");
     if (pending === undefined) return false;
+    if (pending.phase === "preparing") {
+      // Worker stopped before applying any backup data; clear the marker without rolling back.
+      await database.restoreSnapshots.delete("pending");
+      return false;
+    }
     const payload = pending.payload;
     if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
       throw domainError("UNCERTAIN_SIDE_EFFECT", "Pending backup restore cannot be recovered");
