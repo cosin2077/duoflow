@@ -244,12 +244,20 @@ describe("SettingsView", () => {
     expect(screen.getByRole("button", { name: "测试搜索" })).toBeVisible();
     expect(screen.getByLabelText("单轮输出上限")).toBeVisible();
     expect(screen.getByLabelText("LLM 自定义 Headers")).toBeVisible();
-    expect(source.saveAgent).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(source.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ showAdvancedSettings: true }),
+      ),
+    );
 
     await user.click(advanced);
     expect(advanced).not.toBeChecked();
     expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
-    expect(source.saveAgent).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(source.saveAgent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ showAdvancedSettings: false }),
+      ),
+    );
   });
 
   it("preserves advanced provider values when saving visible basic fields", async () => {

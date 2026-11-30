@@ -1810,7 +1810,7 @@ export function SettingsView({
                     (referenceCategoryBySection[section] ?? "services") === activeCategory,
                 ).length
               }
-              onAdvanced={setShowAdvanced}
+              onAdvanced={updateAdvanced}
               searchItems={[
                 {
                   id: "language",
