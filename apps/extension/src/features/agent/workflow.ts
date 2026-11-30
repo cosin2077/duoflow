@@ -3550,15 +3550,25 @@ export class AgentWorkflow {
         estimateSummaryTextTokens,
         userHistoryMaxTokens,
       );
-      const summarySourceMessages = projectModelContext(boundedMessages, {
+      const inheritablePreviousSummary = snapshot.messages.findLast((message) => {
+        if (message.contextSummary === undefined) return false;
+        const prevThroughIdx = snapshot.messages.findIndex(
+          (candidate) => candidate.id === message.contextSummary?.throughMessageId,
+        );
+        return prevThroughIdx >= 0 && prevThroughIdx <= throughIndex;
+      });
+      const projectionInputMessages =
+        inheritablePreviousSummary &&
+        !boundedMessages.some((message) => message.id === inheritablePreviousSummary.id)
+          ? [...boundedMessages, inheritablePreviousSummary]
+          : boundedMessages;
+      const summarySourceMessages = projectModelContext(projectionInputMessages, {
         contextWindow: 1_000_000_000,
         calibrationFactor: 1,
         budgetRatio: 1,
         outputReserveTokens: 0,
       });
-      const previousSummary = boundedMessages.findLast(
-        (message) => message.contextSummary !== undefined,
-      );
+      const previousSummary = inheritablePreviousSummary;
       const previousThroughIndex = previousSummary?.contextSummary
         ? boundedMessages.findIndex(
             (message) => message.id === previousSummary.contextSummary?.throughMessageId,
@@ -3634,16 +3644,27 @@ export class AgentWorkflow {
         workspaceFilesAnchor = [];
       }
       const summarySource = JSON.stringify({
-        messages: summarySourceMessages.map((message) => ({
-          role: message.role,
-          content: message.content,
-          ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
-          ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-          ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
-          ...(message.promptEnvelope === undefined
-            ? {}
-            : { promptEnvelope: message.promptEnvelope }),
-        })),
+        messages: summarySourceMessages.map((message) => {
+          const compactToolResult =
+            message.toolResult === undefined
+              ? undefined
+              : message.toolResult.result === message.content
+                ? (() => {
+                    const { result: _duplicateResult, ...meta } = message.toolResult;
+                    return meta;
+                  })()
+                : message.toolResult;
+          return {
+            role: message.role,
+            content: message.content,
+            ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+            ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
+            ...(compactToolResult === undefined ? {} : { toolResult: compactToolResult }),
+            ...(message.promptEnvelope === undefined
+              ? {}
+              : { promptEnvelope: message.promptEnvelope }),
+          };
+        }),
         ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
         ...(agentStatusAnchor ? { agentStatusAnchor } : {}),
         ...(workspaceFilesAnchor.length ? { workspaceFilesAnchor } : {}),
