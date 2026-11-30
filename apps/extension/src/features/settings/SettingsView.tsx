@@ -1593,8 +1593,10 @@ export function SettingsView({
             onRestore={(restored) => {
               saveSequence.current += 1;
               latestSuccessFailureEpoch.current = saveFailureEpoch.current;
+              showAdvancedDirty.current = false;
               settingsRef.current = restored;
               setSettings(restored);
+              setShowAdvanced(restored.agent.showAdvancedSettings);
               setFormResetRevision((revision) => revision + 1);
               setSaveState(pendingSaves.current.size > 0 ? "saving" : "saved");
               setError(undefined);
@@ -1609,8 +1611,10 @@ export function SettingsView({
               const restored = await settingsSource.load();
               saveSequence.current += 1;
               latestSuccessFailureEpoch.current = saveFailureEpoch.current;
+              showAdvancedDirty.current = false;
               settingsRef.current = restored;
               setSettings(restored);
+              setShowAdvanced(restored.agent.showAdvancedSettings);
               setFormResetRevision((revision) => revision + 1);
               setSaveState(pendingSaves.current.size > 0 ? "saving" : "saved");
               setError(undefined);
@@ -1763,6 +1767,8 @@ export function SettingsView({
         <div className="wa-settings-card">
           <SettingsHeader
             reference={desktopOptionsLayout}
+            theme={settingsLoaded ? settings.agent.uiTheme : undefined}
+            onThemeChange={(uiTheme) => saveChatPreference({ uiTheme })}
             version={extensionVersion()}
             surface={surface}
             {...(desktopOptionsLayout

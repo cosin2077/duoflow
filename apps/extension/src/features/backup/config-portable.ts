@@ -179,7 +179,37 @@ export async function importConfigSnapshot(
       : {
           ...current,
           agent: { ...current.agent, ...incoming.settings.agent },
+          capabilities: { ...current.capabilities, ...incoming.settings.capabilities },
+          shortcuts: {
+            ...current.shortcuts,
+            ...incoming.settings.shortcuts,
+            hostSelectionBySite: {
+              ...current.shortcuts.hostSelectionBySite,
+              ...incoming.settings.shortcuts.hostSelectionBySite,
+            },
+          },
+          pageLayout: { ...current.pageLayout, ...incoming.settings.pageLayout },
           providers: mergeProviderProfiles(current.providers, incoming.settings.providers, "merge"),
+          services: {
+            ...current.services,
+            companion: {
+              ...current.services.companion,
+              ...incoming.settings.services.companion,
+            },
+            drive: {
+              ...current.services.drive,
+              ...incoming.settings.services.drive,
+              clientId:
+                incoming.settings.services.drive.clientId || current.services.drive.clientId,
+            },
+            archive: {
+              ...current.services.archive,
+              ...incoming.settings.services.archive,
+              backupProvider:
+                incoming.settings.services.archive.backupProvider ||
+                current.services.archive.backupProvider,
+            },
+          },
           extensions: {
             ...current.extensions,
             systemPrompt:
@@ -203,6 +233,10 @@ export async function importConfigSnapshot(
             siteMemory: {
               ...current.extensions.siteMemory,
               ...incoming.settings.extensions.siteMemory,
+            },
+            siteAgentOverrides: {
+              ...current.extensions.siteAgentOverrides,
+              ...incoming.settings.extensions.siteAgentOverrides,
             },
           },
         },

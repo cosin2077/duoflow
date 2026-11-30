@@ -829,6 +829,7 @@ describe("shared contracts", () => {
     expect(settings.pageLayout).toEqual({});
     expect(settings.agent).toEqual({
       uiLocale: "system",
+      uiTheme: "system",
       executionMode: "guarded",
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,

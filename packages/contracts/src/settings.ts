@@ -84,12 +84,16 @@ export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 export const UiLocalePreferenceSchema = z.enum(["system", "zh-CN", "en"]);
 export type UiLocalePreference = z.infer<typeof UiLocalePreferenceSchema>;
 
+export const UiThemePreferenceSchema = z.enum(["system", "light", "dark"]);
+export type UiThemePreference = z.infer<typeof UiThemePreferenceSchema>;
+
 export const NotificationSoundModeSchema = z.enum(["off", "background_only", "always"]);
 export type NotificationSoundMode = z.infer<typeof NotificationSoundModeSchema>;
 
 export const AgentBehaviorSettingsSchema = z
   .object({
     uiLocale: UiLocalePreferenceSchema.default("system"),
+    uiTheme: UiThemePreferenceSchema.default("system"),
     executionMode: RunModeSchema.default("guarded"),
     defaultConversationExecutionMode: z
       .enum(["inherit", "read_only", "guarded", "autonomous"])
@@ -420,6 +424,7 @@ export const SettingsSnapshotSchema = z
     pageLayout: PageLayoutSettingsSchema.default({}),
     agent: StoredAgentBehaviorSettingsSchema.default({
       uiLocale: "system",
+      uiTheme: "system",
       executionMode: "guarded",
       defaultConversationExecutionMode: "inherit",
       fullAccessEnabled: false,
