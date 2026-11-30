@@ -1644,13 +1644,25 @@ export class AgentWorkflow {
     );
     const started = { run, conversation, messages };
     if (interaction) await this.durableConversationLease.release(conversation.id);
-    this.launch(
-      started,
-      provider,
-      "start",
-      undefined,
-      environmentMessages(conversation.id, environment, now),
-    );
+    const pageTransitionMessages: CanonicalMessage[] = [];
+    if (changedPage && savedTarget !== undefined) {
+      const prevTabInfo = await this.lookupTabInfo(savedTarget.tabId).catch(() => undefined);
+      const prevDesc = `标签页 ${savedTarget.tabId}（${prevTabInfo?.title ? `${prevTabInfo.title} · ` : ""}${savedTarget.url}）`;
+      if (target !== undefined) {
+        const currDesc = `标签页 ${target.tabId}（${target.url}）`;
+        const transitionNote = prevTabInfo
+          ? `[页面上下文变更] 本会话上一轮在${prevDesc}（目前仍打开）；用户当前停留在${currDesc}。请结合用户本轮意图自行判断：若在讨论或操作当前页，直接作用于当前标签页；若在延续上一轮页面的任务，可通过 browser_tab_* 工具切回或操作原标签页；若为纯问答，直接回答即可。`
+          : `[页面上下文变更] 本会话上一轮的${prevDesc}已关闭；用户当前停留在${currDesc}。请结合用户本轮意图自行判断是在当前页继续，还是纯对话回答。`;
+        pageTransitionMessages.push(runtimeSystemMessage(conversation.id, transitionNote, now));
+      } else {
+        const transitionNote = `[页面上下文变更] 本会话上一轮关联了${prevDesc}（${prevTabInfo ? "目前仍打开" : "已关闭"}）；本轮未附带网页，请按纯对话直接回答。`;
+        pageTransitionMessages.push(runtimeSystemMessage(conversation.id, transitionNote, now));
+      }
+    }
+    this.launch(started, provider, "start", undefined, [
+      ...environmentMessages(conversation.id, environment, now),
+      ...pageTransitionMessages,
+    ]);
     return started;
   }
 
