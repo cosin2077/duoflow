@@ -3886,6 +3886,7 @@ export class AgentWorkflow {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
       const sourceText = summarySourceMessages.map((message) => message.content).join("\n");
+      const sourceTokens = estimateSummaryTextTokens(sourceText);
       const composedSummary = composeContextSummary(
         summary,
         userHistory,
@@ -3895,10 +3896,7 @@ export class AgentWorkflow {
       if (composedSummary === undefined) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
-      if (
-        requireReduction &&
-        estimateSummaryTextTokens(composedSummary) >= estimateSummaryTextTokens(sourceText)
-      ) {
+      if (requireReduction && estimateSummaryTextTokens(summary) >= sourceTokens) {
         throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
       }
       summary = composedSummary;

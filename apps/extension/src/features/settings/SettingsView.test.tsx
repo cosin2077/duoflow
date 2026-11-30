@@ -1005,7 +1005,7 @@ describe("SettingsView", () => {
       "页面源码",
       "启用 run_js 工具",
       "页面扩展",
-      "Native Companion",
+      "启用 Native Companion 连接",
     ]) {
       expect(await screen.findByRole("switch", { name })).not.toBeChecked();
     }

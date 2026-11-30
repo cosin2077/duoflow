@@ -394,6 +394,8 @@ export function applyServerConfigPayloadReport(
           profiles: current.providers.profiles.map((local) => ({
             ...(importedProviders.profiles.find(({ id }) => id === local.id) ?? local),
             baseUrl: local.baseUrl,
+            ...(local.apiKey === undefined ? {} : { apiKey: local.apiKey }),
+            ...(local.customHeaders === undefined ? {} : { customHeaders: local.customHeaders }),
           })),
           siteOverrides: Object.fromEntries(
             [

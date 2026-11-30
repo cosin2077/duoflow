@@ -2,9 +2,6 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -65,6 +62,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @duoflow/extension exec playwright install --with-deps chromium
 
       - name: Extension unit tests
         run: pnpm --filter @duoflow/extension run test
