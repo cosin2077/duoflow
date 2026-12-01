@@ -74,7 +74,9 @@
   --wa-font-xl: 1.3125rem;
   /* Chat header title. Shared so both chat surfaces use one size (see docs/design/ui-scale.md). */
   --wa-font-title: 15px;
+  --wa-space-2: 2px;
   --wa-space-6: 6px;
+  --wa-space-8: 8px;
   --wa-space-10: 10px;
   --wa-space-20: 20px;
   --wa-2xl: 32px;
