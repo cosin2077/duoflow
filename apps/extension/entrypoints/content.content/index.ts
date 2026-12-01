@@ -38,7 +38,7 @@ export default defineContentScript({
     window.addEventListener("error", (event) => {
       if (isInvalidated(event.error ?? event.message)) event.preventDefault();
     });
-    let pageNetworkHookEnabled = false;
+    let pageNetworkHookEnabled = true;
     try {
       const stored = await chrome.storage.local.get("settings.v1");
       const agent = (stored["settings.v1"] as { agent?: Record<string, unknown> } | undefined)
@@ -49,7 +49,7 @@ export default defineContentScript({
       if (matchesExcludedSitePattern(window.location.href, excluded)) {
         return;
       }
-      pageNetworkHookEnabled = agent?.pageNetworkHookEnabled === true;
+      pageNetworkHookEnabled = agent?.pageNetworkHookEnabled !== false;
     } catch {
       if (matchesExcludedSitePattern(window.location.href, DEFAULT_EXCLUDED_SITE_PATTERNS)) {
         return;
