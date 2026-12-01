@@ -305,7 +305,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt {
   flex: none;
-  padding: var(--wa-space-2) var(--wa-sm);
+  padding: 3px var(--wa-space-10);
   border-radius: var(--wa-radius-pill);
   border: 1px solid color-mix(in srgb, var(--wa-accent) 32%, transparent);
   background: var(--wa-surface);
@@ -313,6 +313,7 @@
   font-size: var(--wa-font-2xs);
   font-weight: 500;
   line-height: 16px;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--wa-dur-fast) var(--wa-ease-out),
