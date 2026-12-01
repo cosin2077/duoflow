@@ -48,16 +48,22 @@ function makeSession(overrides: Partial<SkillRecordingSession> = {}): SkillRecor
 }
 
 describe("SkillRecordingPanel & SkillDraftCard", () => {
-  it("renders a minimal single-row recording strip without mid-recording forms", () => {
+  it("renders the dual-track recording panel and isolated visual sub-agent analysis card", () => {
     const onPause = vi.fn();
     const onResume = vi.fn();
     const onFinish = vi.fn();
     const onCancel = vi.fn();
+    const onCancelAnalysis = vi.fn();
 
-    render(
+    const { rerender } = render(
       <I18nProvider preference="zh-CN">
         <SkillRecordingPanel
-          session={makeSession()}
+          session={makeSession({
+            schemaVersion: 4,
+            videoActive: true,
+            videoMode: "tab_capture",
+            telemetryStats: { pointerEvents: 42, domSnapshots: 5 },
+          })}
           onPause={onPause}
           onResume={onResume}
           onFinish={onFinish}
@@ -67,19 +73,55 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     );
 
     expect(screen.getByText("演示教学中")).toBeTruthy();
+    expect(screen.getByText("视频+DOM")).toBeTruthy();
     expect(screen.getByText("2 步")).toBeTruthy();
-    // No mid-recording goal input or step-level form clutter
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "变量参数" })).toBeNull();
+    expect(screen.getByText("42 轨迹 · 5 快照")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "暂停" }));
     expect(onPause).toHaveBeenCalledOnce();
 
-    fireEvent.click(screen.getByRole("button", { name: "完成" }));
-    expect(onFinish).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "生成技能" }));
+    expect(onFinish).toHaveBeenCalledWith({ mode: "skill" });
+
+    fireEvent.click(screen.getByRole("button", { name: "照这样接着做完" }));
+    expect(onFinish).toHaveBeenCalledWith({ mode: "continue" });
 
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(onCancel).toHaveBeenCalledOnce();
+
+    // Switch to isolated Visual Sub-Agent analysis progress state
+    rerender(
+      <I18nProvider preference="zh-CN">
+        <SkillRecordingPanel
+          session={null}
+          analysis={{
+            recordingId: "skill_demo_ui",
+            conversationId: "conv-1",
+            mode: "skill",
+            phase: "zooming_in",
+            detail: "正在按 100ms 精度放大核对 2.00s~2.60s…",
+            frameCount: 14,
+            zoomRounds: 1,
+            hasVideo: true,
+            startedAt: Date.now() - 3_000,
+            updatedAt: Date.now(),
+          }}
+          onPause={onPause}
+          onResume={onResume}
+          onFinish={onFinish}
+          onCancel={onCancel}
+          onCancelAnalysis={onCancelAnalysis}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("视觉子代理分析中")).toBeTruthy();
+    expect(screen.getByText("独立上下文 · 主对话零膨胀")).toBeTruthy();
+    expect(screen.getByText("14 张 SoM 帧")).toBeTruthy();
+    expect(screen.getByText("1 轮 100ms 精查")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "取消分析" }));
+    expect(onCancelAnalysis).toHaveBeenCalledOnce();
   });
 
   it("supports one-click confirm & save on SkillDraftCard and reveals optional Try it after saving", async () => {

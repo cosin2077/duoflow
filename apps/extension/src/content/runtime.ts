@@ -52,6 +52,7 @@ import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
 import { createSkillRecordingBar } from "./skill-recording-bar";
 import { createSkillRecordingCapture } from "./skill-recording-capture";
+import { createSkillRecordingTelemetry } from "./skill-recording-telemetry";
 import { PageTrajectoryObserver } from "./trajectory-observer";
 
 const PageExecuteParamsSchema = z
@@ -878,12 +879,30 @@ export function installContentExecutor(): InstalledContentExecutor {
     },
   });
 
+  const skillRecordingTelemetry = topDocument
+    ? createSkillRecordingTelemetry({
+        document,
+        window,
+        onFlush: (batch) => {
+          void background
+            .call("skill-recording.manage", {
+              action: "append_telemetry",
+              ...(batch.pointerEvents ? { pointerEvents: batch.pointerEvents } : {}),
+              ...(batch.domSnapshot ? { domSnapshot: batch.domSnapshot } : {}),
+            })
+            .catch(() => undefined);
+        },
+      })
+    : undefined;
+
   const applySkillRecordingSession = (state: SkillRecordingSession | null | undefined) => {
     skillRecordingBar?.update(state ?? null);
     if (state?.status === "recording") {
       skillRecordingCapture.start();
+      skillRecordingTelemetry?.start(state.startedAt);
     } else {
       skillRecordingCapture.stop();
+      skillRecordingTelemetry?.stop();
     }
   };
 
@@ -1224,6 +1243,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
       chrome.runtime.onMessage.removeListener(onSkillRecordingBroadcast);
       skillRecordingCapture.dispose();
+      skillRecordingTelemetry?.dispose();
       skillRecordingBar?.dispose();
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();

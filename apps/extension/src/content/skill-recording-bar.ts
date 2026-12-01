@@ -227,9 +227,21 @@ export function createSkillRecordingBar<
     else options.onPause();
   });
 
+  const canFinishState = (state: SkillRecordingBarState | null): boolean => {
+    if (!state) return false;
+    if (state.steps.length > 0) return true;
+    if ("videoActive" in state && (state.videoActive || state.videoMode === "tab_capture")) {
+      return true;
+    }
+    if ("telemetryStats" in state && (state.telemetryStats?.pointerEvents ?? 0) > 0) {
+      return true;
+    }
+    return false;
+  };
+
   finishButton.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (!current || current.steps.length === 0) return;
+    if (!current || !canFinishState(current)) return;
     options.onFinish(current as T);
   });
 
@@ -263,7 +275,7 @@ export function createSkillRecordingBar<
     root.hidden = false;
     bar.dataset.status = current.status;
     const stepCount = current.steps.length;
-    finishButton.disabled = stepCount === 0;
+    finishButton.disabled = !canFinishState(current);
     if (lastStepCount >= 0 && stepCount > lastStepCount) {
       bar.classList.add("pulse");
       if (pulseTimer) clearTimeout(pulseTimer);
@@ -272,8 +284,14 @@ export function createSkillRecordingBar<
     lastStepCount = stepCount;
 
     const prefix = current.status === "paused" ? copy.paused : copy.recording;
+    const videoTag =
+      "videoMode" in current && current.videoMode === "tab_capture"
+        ? locale === "en"
+          ? " · Video+DOM"
+          : " · 视频+DOM"
+        : "";
     const goalSuffix = current.goal.trim() ? ` · ${current.goal.trim().slice(0, 24)}` : "";
-    label.textContent = `${prefix} · ${copy.steps(stepCount)}${goalSuffix}`;
+    label.textContent = `${prefix}${videoTag} · ${copy.steps(stepCount)}${goalSuffix}`;
     toggleButton.textContent = current.status === "paused" ? copy.resume : copy.pause;
     toggleButton.setAttribute(
       "aria-label",
