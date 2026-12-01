@@ -1,3 +1,4 @@
+import { DEFAULT_EXCLUDED_SITE_PATTERNS, matchesExcludedSitePattern } from "@duoflow/contracts";
 import { mountPageShell } from "../../src/content/mount-page-shell";
 import {
   isolatePageShellHost,
@@ -37,8 +38,27 @@ export default defineContentScript({
     window.addEventListener("error", (event) => {
       if (isInvalidated(event.error ?? event.message)) event.preventDefault();
     });
+    let pageNetworkHookEnabled = false;
+    try {
+      const stored = await chrome.storage.local.get("settings.v1");
+      const agent = (stored["settings.v1"] as { agent?: Record<string, unknown> } | undefined)
+        ?.agent;
+      const excluded = Array.isArray(agent?.excludedSitePatterns)
+        ? agent.excludedSitePatterns.filter((item): item is string => typeof item === "string")
+        : DEFAULT_EXCLUDED_SITE_PATTERNS;
+      if (matchesExcludedSitePattern(window.location.href, excluded)) {
+        return;
+      }
+      pageNetworkHookEnabled = agent?.pageNetworkHookEnabled === true;
+    } catch {
+      if (matchesExcludedSitePattern(window.location.href, DEFAULT_EXCLUDED_SITE_PATTERNS)) {
+        return;
+      }
+    }
     installChromeLifecycleHookToolApprovalSource();
-    const installedExecutor = installContentExecutor();
+    const installedExecutor = installContentExecutor({
+      isPageNetworkHookEnabled: () => pageNetworkHookEnabled,
+    });
     const handlePageMessage = (
       message: unknown,
       sender: chrome.runtime.MessageSender,
@@ -93,7 +113,7 @@ export default defineContentScript({
         if ("fabEnabled" in message && typeof message.fabEnabled === "boolean") {
           detail.fabEnabled = message.fabEnabled;
         }
-        window.dispatchEvent(new CustomEvent("duoflow:settings-changed", { detail }));
+        window.dispatchEvent(new CustomEvent("__wa_sc", { detail }));
         return;
       }
       if (

@@ -29,12 +29,7 @@ describe("extension manifest", () => {
     expect(manifest.host_permissions).toContain("<all_urls>");
     expect(manifest.key).toEqual(expect.any(String));
     expect((manifest.key as string).length).toBeGreaterThan(200);
-    expect(manifest.web_accessible_resources).toEqual([
-      {
-        resources: ["icons/duoflow-logo.png"],
-        matches: ["http://*/*", "https://*/*"],
-      },
-    ]);
+    expect(manifest.web_accessible_resources).toBeUndefined();
     expect(manifest.content_security_policy).toEqual({
       extension_pages: "script-src 'self'; object-src 'self'",
     });

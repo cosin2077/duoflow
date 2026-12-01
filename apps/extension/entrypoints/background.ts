@@ -9,6 +9,7 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
+  excludedPatternsToMatchPatterns,
   MemoryEntrySchema,
   MemoryIdSchema,
   MonitorObservationSchema,
@@ -1877,7 +1878,49 @@ export default defineBackground(() => {
     const snapshot = await settings.getSnapshot();
     await enhancedPageScript.reconcile(snapshot.permissions.enhancedControl.enabled);
   };
+  const RUNTIME_NETWORK_SCRIPT_ID = "duoflow-network-capture";
+  const RUNTIME_CONSOLE_SCRIPT_ID = "duoflow-console-capture";
+  const reconcileRuntimePageScripts = async () => {
+    if (!chrome.scripting?.registerContentScripts || !chrome.scripting?.unregisterContentScripts) {
+      return;
+    }
+    const snapshot = await settings.getSnapshot();
+    const excludeMatches = excludedPatternsToMatchPatterns(snapshot.agent.excludedSitePatterns);
+    const shouldRegisterNetwork =
+      snapshot.agent.extensionEnabled && snapshot.agent.pageNetworkHookEnabled;
+    const shouldRegisterConsole = snapshot.agent.extensionEnabled;
+    const syncScript = async (id: string, js: string, enabled: boolean) => {
+      try {
+        await chrome.scripting.unregisterContentScripts({ ids: [id] });
+      } catch {
+        /* Ignore when not yet registered. */
+      }
+      if (!enabled) return;
+      await chrome.scripting.registerContentScripts([
+        {
+          id,
+          js: [js],
+          matches: ["http://*/*", "https://*/*"],
+          ...(excludeMatches.length > 0 ? { excludeMatches } : {}),
+          runAt: "document_start",
+          world: "MAIN",
+          persistAcrossSessions: true,
+        },
+      ]);
+    };
+    await syncScript(
+      RUNTIME_NETWORK_SCRIPT_ID,
+      "content-scripts/network-capture.js",
+      shouldRegisterNetwork,
+    );
+    await syncScript(
+      RUNTIME_CONSOLE_SCRIPT_ID,
+      "content-scripts/console-capture.js",
+      shouldRegisterConsole,
+    );
+  };
   void reconcileEnhancedPageScript().catch(() => undefined);
+  void reconcileRuntimePageScripts().catch(() => undefined);
   let resolveUiToolDefinition: NonNullable<
     BrowserToolDependencies["resolveUiToolDefinition"]
   > = async (name) => pageTools?.get(name)?.definition;
@@ -3793,6 +3836,7 @@ export default defineBackground(() => {
     }
     void remoteControlCoordinator.reconcile().catch(() => undefined);
     void reconcileEnhancedPageScript().catch(() => undefined);
+    void reconcileRuntimePageScripts().catch(() => undefined);
     void settings
       .getSnapshot()
       .then((snapshot) => driveAutoBackup.reconcile(snapshot.services.drive.autoBackup))

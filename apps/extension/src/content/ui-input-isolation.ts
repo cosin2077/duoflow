@@ -1,4 +1,4 @@
-export const ISOLATED_PASTE_EVENT = "duoflow:isolated-paste";
+export const ISOLATED_PASTE_EVENT = "__wa_ip";
 
 export interface IsolatedPasteDetail {
   clipboardData: DataTransfer | null;

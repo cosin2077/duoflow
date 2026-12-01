@@ -852,6 +852,19 @@ describe("shared contracts", () => {
       miniHudOpen: true,
       fabEnabled: true,
       attachActivePageByDefault: true,
+      pageNetworkHookEnabled: false,
+      excludedSitePatterns: [
+        "*.alipay.com",
+        "*.paypal.com",
+        "*.stripe.com",
+        "*.cmbchina.com",
+        "*.icbc.com.cn",
+        "*.ccb.com",
+        "*.bankofchina.com",
+        "*.abchina.com",
+        "*.chase.com",
+        "*.bankofamerica.com",
+      ],
       starterTemplates: [
         {
           label: "通俗讲解这篇内容",

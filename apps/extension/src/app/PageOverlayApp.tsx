@@ -415,8 +415,8 @@ export function PageOverlayApp({
       }
       void loadSettings();
     };
-    window.addEventListener("duoflow:settings-changed", onChanged);
-    return () => window.removeEventListener("duoflow:settings-changed", onChanged);
+    window.addEventListener("__wa_sc", onChanged);
+    return () => window.removeEventListener("__wa_sc", onChanged);
   }, [loadSettings]);
 
   // Lightweight status summary for minimal FAB & operation pointer (no full transcripts fetched).
@@ -432,7 +432,7 @@ export function PageOverlayApp({
     if (!settings?.patch) return false;
     try {
       await settings.patch({ capabilities: { agentOperationPointerEnabled: false } });
-      window.dispatchEvent(new CustomEvent("duoflow:settings-changed"));
+      window.dispatchEvent(new CustomEvent("__wa_sc"));
       return true;
     } catch {
       return false;
@@ -1149,13 +1149,13 @@ export function PageOverlayApp({
     document.addEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
     document.addEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
     document.addEventListener("click", onResearchMarkClick);
-    window.addEventListener("duoflow:research-anchor-reveal", onResearchAnchorReveal);
+    window.addEventListener("__wa_rar", onResearchAnchorReveal);
     return () => {
       document.removeEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
       document.removeEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
       document.removeEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
       document.removeEventListener("click", onResearchMarkClick);
-      window.removeEventListener("duoflow:research-anchor-reveal", onResearchAnchorReveal);
+      window.removeEventListener("__wa_rar", onResearchAnchorReveal);
     };
   }, [
     collectResearchOverlapCandidates,

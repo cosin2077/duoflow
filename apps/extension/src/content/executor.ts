@@ -219,7 +219,7 @@ function notifyReadingAidChange(
     | { action: "upsert"; record: Extract<PageCommand, { type: "renderReadingAid" }>["record"] }
     | { action: "remove"; ids: string[] },
 ): void {
-  document.defaultView?.dispatchEvent(new CustomEvent("duoflow:reading-aid-changed", { detail }));
+  document.defaultView?.dispatchEvent(new CustomEvent("__wa_ra", { detail }));
 }
 
 function hitDescription(element: Element): string {
@@ -614,6 +614,7 @@ export class ContentPageExecutor {
     private readonly lifecycleHooks?: LifecycleHookManager,
     options: {
       nativeHttp?: NativeHttpSource;
+      isPageNetworkHookEnabled?: () => boolean;
       retryPageAnnotation?: PageAnnotationRetryHandler;
       mutatePageAnnotations?: PageAnnotationMutationHandler;
       refreshPageAnnotation?: PageAnnotationRefreshHandler;
@@ -642,6 +643,7 @@ export class ContentPageExecutor {
       document.defaultView ?? window,
       document,
       options.nativeHttp,
+      options.isPageNetworkHookEnabled,
     );
     this.pageContent = new PageContentService(document, documentId, (index) => this.resolve(index));
     this.releasePageUi = pageUiStateFor(document).subscribe(() => {
@@ -1500,9 +1502,7 @@ export class ContentPageExecutor {
       }
       case "revealResearchAnchor": {
         const detail: { id: string; revealed: boolean } = { id: command.id, revealed: false };
-        this.document.defaultView?.dispatchEvent(
-          new CustomEvent("duoflow:research-anchor-reveal", { detail }),
-        );
+        this.document.defaultView?.dispatchEvent(new CustomEvent("__wa_rar", { detail }));
         return { revealed: detail.revealed };
       }
       case "wait":

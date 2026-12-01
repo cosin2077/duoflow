@@ -52,16 +52,6 @@ export default defineConfig({
     ],
     optional_permissions: ["bookmarks", "history", "nativeMessaging"],
     host_permissions: ["<all_urls>"],
-    // The logo is only rendered by the in-page panel (ChatShell inside the
-    // content-script shadow root), which runs on ordinary web pages. Keeping the
-    // match list this narrow still allows any http(s) page to probe for the
-    // extension, so it must stay the only exposed resource.
-    web_accessible_resources: [
-      {
-        resources: ["icons/duoflow-logo.png"],
-        matches: ["http://*/*", "https://*/*"],
-      },
-    ],
     // Written out explicitly (identical to the MV3 default) so the script
     // policy is auditable in review instead of implied by the platform.
     content_security_policy: {

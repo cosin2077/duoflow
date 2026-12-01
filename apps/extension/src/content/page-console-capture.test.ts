@@ -4,6 +4,7 @@ import {
   PAGE_CONSOLE_ACK_TIMEOUT_MS,
 } from "../features/page-control/cdp/console-capture";
 import { installPageConsoleCapture } from "./page-console-capture";
+import { PAGE_CONSOLE_CLEAR_CHANNEL } from "./page-console-channel";
 
 function createPageWindow(
   options: {
@@ -53,7 +54,7 @@ function createPageWindow(
           typeof message === "object" &&
           message !== null &&
           "channel" in message &&
-          message.channel === "duoflow-page-console-clear.v1" &&
+          message.channel === PAGE_CONSOLE_CLEAR_CHANNEL &&
           "direction" in message &&
           message.direction === "clear"
         ) {

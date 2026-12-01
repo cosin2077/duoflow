@@ -90,6 +90,73 @@ export type UiThemePreference = z.infer<typeof UiThemePreferenceSchema>;
 export const NotificationSoundModeSchema = z.enum(["off", "background_only", "always"]);
 export type NotificationSoundMode = z.infer<typeof NotificationSoundModeSchema>;
 
+export const DEFAULT_EXCLUDED_SITE_PATTERNS = [
+  "*.alipay.com",
+  "*.paypal.com",
+  "*.stripe.com",
+  "*.cmbchina.com",
+  "*.icbc.com.cn",
+  "*.ccb.com",
+  "*.bankofchina.com",
+  "*.abchina.com",
+  "*.chase.com",
+  "*.bankofamerica.com",
+] as const;
+
+export function normalizeExcludedSitePattern(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  const withoutScheme = trimmed.replace(/^https?:\/\//u, "");
+  const withoutPath = withoutScheme.replace(/\/.*$/u, "");
+  return withoutPath.replace(/^\.+/u, "");
+}
+
+export function matchesExcludedSitePattern(
+  urlOrHost: string,
+  patterns: readonly string[],
+): boolean {
+  if (!urlOrHost || patterns.length === 0) return false;
+  let host = "";
+  try {
+    host = new URL(urlOrHost).hostname.toLowerCase();
+  } catch {
+    host = urlOrHost
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//u, "")
+      .replace(/\/.*$/u, "");
+  }
+  if (!host) return false;
+  for (const raw of patterns) {
+    const pattern = normalizeExcludedSitePattern(raw);
+    if (!pattern) continue;
+    if (pattern.startsWith("*.")) {
+      const base = pattern.slice(2);
+      if (base && (host === base || host.endsWith(`.${base}`))) return true;
+    } else if (host === pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function excludedPatternsToMatchPatterns(patterns: readonly string[]): string[] {
+  const result = new Set<string>();
+  for (const raw of patterns) {
+    const pattern = normalizeExcludedSitePattern(raw);
+    if (!pattern || /[^a-z0-9.*-]/u.test(pattern)) continue;
+    if (pattern.startsWith("*.")) {
+      const base = pattern.slice(2);
+      if (!base || base.includes("*")) continue;
+      result.add(`*://*.${base}/*`);
+      result.add(`*://${base}/*`);
+    } else if (!pattern.includes("*")) {
+      result.add(`*://${pattern}/*`);
+    }
+  }
+  return [...result];
+}
+
 export const AgentBehaviorSettingsSchema = z
   .object({
     uiLocale: UiLocalePreferenceSchema.default("system"),
@@ -148,6 +215,13 @@ export const AgentBehaviorSettingsSchema = z
     extensionEnabled: z.boolean().default(true),
     fabEnabled: z.boolean().default(true),
     attachActivePageByDefault: z.boolean().default(true),
+    // Off by default to avoid wrapping host-page fetch/XHR; background chrome.webRequest still observes HTTP metadata.
+    pageNetworkHookEnabled: z.boolean().default(false),
+    // Domains excluded from page content-script / MAIN-world injection.
+    excludedSitePatterns: z
+      .array(z.string().trim().min(1).max(200))
+      .max(200)
+      .default(() => [...DEFAULT_EXCLUDED_SITE_PATTERNS]),
   })
   .strict();
 
@@ -464,6 +538,8 @@ export const SettingsSnapshotSchema = z
       extensionEnabled: true,
       fabEnabled: true,
       attachActivePageByDefault: true,
+      pageNetworkHookEnabled: false,
+      excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
     }),
   })
   .strict();
