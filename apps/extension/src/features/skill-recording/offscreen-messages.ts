@@ -8,6 +8,8 @@ export interface OffscreenRecordingStartMessage {
   streamId: string;
   startedAtMs: number;
   fps?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface OffscreenRecordingPauseMessage {

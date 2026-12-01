@@ -32,19 +32,27 @@ async function sendToOffscreen<T = unknown>(message: OffscreenRecordingMessage):
   }
 }
 
-async function getTabCaptureStreamId(targetTabId: number): Promise<string | null> {
-  if (typeof chrome === "undefined" || !chrome.tabCapture?.getMediaStreamId) return null;
-  return await new Promise<string | null>((resolve) => {
+async function getTabCaptureStreamId(
+  targetTabId: number,
+): Promise<{ streamId: string | null; error?: string }> {
+  if (typeof chrome === "undefined" || !chrome.tabCapture?.getMediaStreamId) {
+    return { streamId: null, error: "chrome.tabCapture API unavailable" };
+  }
+  return await new Promise<{ streamId: string | null; error?: string }>((resolve) => {
     try {
       chrome.tabCapture.getMediaStreamId({ targetTabId }, (streamId) => {
-        if (chrome.runtime?.lastError || !streamId) {
-          resolve(null);
+        const lastErr = chrome.runtime?.lastError?.message;
+        if (lastErr || !streamId) {
+          resolve({ streamId: null, error: lastErr ?? "Empty streamId returned" });
           return;
         }
-        resolve(streamId);
+        resolve({ streamId });
       });
-    } catch {
-      resolve(null);
+    } catch (error) {
+      resolve({
+        streamId: null,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   });
 }
@@ -69,19 +77,29 @@ export function createTabVideoController(
 
   return {
     async startSegment(input) {
-      const streamId = await getTabCaptureStreamId(input.tabId);
-      if (!streamId) {
-        return { ok: false, error: "tabCapture stream unavailable for this tab" };
+      const captured = await getTabCaptureStreamId(input.tabId);
+      if (!captured.streamId) {
+        return {
+          ok: false,
+          error: captured.error ?? "tabCapture stream unavailable for this tab",
+        };
       }
+      const tabInfo =
+        typeof chrome !== "undefined" && chrome.tabs?.get
+          ? await chrome.tabs.get(input.tabId).catch(() => undefined)
+          : undefined;
       await ensurePersistentLease();
       const response = await sendToOffscreen<{ ok?: boolean; error?: string }>({
         type: "duoflow.offscreen.recording.start",
         recordingId: input.recordingId,
         segmentIndex: input.segmentIndex,
         tabId: input.tabId,
-        streamId,
+        streamId: captured.streamId,
         startedAtMs: input.startedAtMs,
         fps: input.fps ?? 10,
+        ...(tabInfo?.width && tabInfo?.height
+          ? { width: tabInfo.width, height: tabInfo.height }
+          : {}),
       });
       if (!response?.ok) {
         await releasePersistentLease();

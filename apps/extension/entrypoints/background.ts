@@ -3945,8 +3945,50 @@ export default defineBackground(() => {
   const recordingVideoController = createTabVideoController(offscreenCoordinator);
   let activeRecordingSegmentIndex = 0;
   let lastFallbackCaptureAt = 0;
+  let fallbackCaptureTimer: ReturnType<typeof setInterval> | undefined;
   let activeRecordingAnalysis: RecordingAnalysisState | null = null;
   let activeAnalysisAbort: AbortController | null = null;
+
+  const stopFallbackCaptureTimer = () => {
+    if (fallbackCaptureTimer !== undefined) {
+      clearInterval(fallbackCaptureTimer);
+      fallbackCaptureTimer = undefined;
+    }
+  };
+
+  const captureFallbackFrameForActiveTab = async () => {
+    const activeRec = await skillRecordingService.getActiveSession();
+    if (
+      !activeRec ||
+      activeRec.status !== "recording" ||
+      activeRec.videoMode !== "fallback_frames"
+    ) {
+      if (!activeRec || activeRec.status !== "recording") stopFallbackCaptureTimer();
+      return;
+    }
+    if (Date.now() - lastFallbackCaptureAt < 580) return;
+    const targetTabId = activeRec.tabId;
+    if (targetTabId === undefined) return;
+    const tab = await chrome.tabs.get(targetTabId).catch(() => undefined);
+    if (!tab?.active || tab.windowId === undefined) return;
+    lastFallbackCaptureAt = Date.now();
+    const dataUrl = await chrome.tabs
+      .captureVisibleTab(tab.windowId, { format: "jpeg", quality: 68 })
+      .catch(() => "");
+    if (dataUrl) {
+      await skillRecordingService.saveFallbackFrame({
+        dataUrl,
+        timestampMs: Math.max(0, Date.now() - activeRec.startedAt),
+      });
+    }
+  };
+
+  const startFallbackCaptureTimer = () => {
+    stopFallbackCaptureTimer();
+    fallbackCaptureTimer = setInterval(() => {
+      void captureFallbackFrameForActiveTab().catch(() => undefined);
+    }, 650);
+  };
 
   const broadcastRecordingAnalysis = (analysis: RecordingAnalysisState | null) => {
     activeRecordingAnalysis = analysis;
@@ -4170,6 +4212,7 @@ export default defineBackground(() => {
             fps: 10,
           });
           if (videoStarted.ok) {
+            stopFallbackCaptureTimer();
             await skillRecordingService.setVideoStatus({
               videoActive: true,
               videoMode: "tab_capture",
@@ -4178,26 +4221,19 @@ export default defineBackground(() => {
             await skillRecordingService.setVideoStatus({
               videoActive: false,
               videoMode: "fallback_frames",
+              ...(videoStarted.error
+                ? { warning: `tabCapture fallback: ${videoStarted.error}` }
+                : {}),
             });
-            // Capture initial fallback frame immediately when tabCapture is unavailable.
-            const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-            if (tab?.windowId !== undefined) {
-              const firstFrame = await chrome.tabs
-                .captureVisibleTab(tab.windowId, { format: "jpeg", quality: 65 })
-                .catch(() => "");
-              if (firstFrame) {
-                lastFallbackCaptureAt = Date.now();
-                await skillRecordingService.saveFallbackFrame({
-                  dataUrl: firstFrame,
-                  timestampMs: 0,
-                });
-              }
-            }
+            // Capture initial fallback frame + start periodic 650ms ticker when tabCapture is unavailable.
+            await captureFallbackFrameForActiveTab();
+            startFallbackCaptureTimer();
           }
           started.state = (await skillRecordingService.getActiveSession()) ?? started.state;
         }
         value = started;
       } else if (params.action === "pause") {
+        stopFallbackCaptureTimer();
         const activeBefore = await skillRecordingService.getActiveSession();
         if (activeBefore) {
           await recordingVideoController.pause(activeBefore.id);
@@ -4207,9 +4243,13 @@ export default defineBackground(() => {
         const activeBefore = await skillRecordingService.getActiveSession();
         if (activeBefore) {
           await recordingVideoController.resume(activeBefore.id);
+          if (activeBefore.videoMode === "fallback_frames") {
+            startFallbackCaptureTimer();
+          }
         }
         value = await skillRecordingService.resume(params.conversationId);
       } else if (params.action === "cancel") {
+        stopFallbackCaptureTimer();
         const activeBefore = await skillRecordingService.getActiveSession();
         if (activeBefore) {
           await recordingVideoController.cancel(activeBefore.id);
@@ -4227,6 +4267,7 @@ export default defineBackground(() => {
         }
         value = { ok: true, analysis: null };
       } else if (params.action === "stop") {
+        stopFallbackCaptureTimer();
         const activeBefore = await skillRecordingService.getActiveSession();
         if (activeBefore?.videoActive) {
           const endedAtMs = Math.max(0, Date.now() - activeBefore.startedAt);

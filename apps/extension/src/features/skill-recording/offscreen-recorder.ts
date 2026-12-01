@@ -269,17 +269,37 @@ export function createOffscreenRecordingHandler(store: OpfsRecordingStore) {
           const relSec = Math.max(0, (req.timestampMs - entry.startedAtMs) / 1000);
           await seekVideo(entry.video, relSec);
 
-          const srcW = entry.video.videoWidth || 1280;
-          const srcH = entry.video.videoHeight || 720;
-          const scale = srcW > maxWidth ? maxWidth / srcW : 1;
-          const outW = Math.max(1, Math.round(srcW * scale));
-          const outH = Math.max(1, Math.round(srcH * scale));
+          const rawW = entry.video.videoWidth || 1280;
+          const rawH = entry.video.videoHeight || 720;
+
+          // Un-letterbox / un-pillarbox Chrome tabCapture frames when the video stream aspect ratio
+          // differs from the captured CSS viewport (e.g. window resized or default 4:3 constraint).
+          let sx = 0;
+          let sy = 0;
+          let sw = rawW;
+          let sh = rawH;
+          const vp = req.overlay.viewport;
+          if (vp && vp.width > 0 && vp.height > 0) {
+            const videoAspect = rawW / rawH;
+            const vpAspect = vp.width / vp.height;
+            if (Math.abs(videoAspect - vpAspect) > 0.02) {
+              const fitScale = Math.min(rawW / vp.width, rawH / vp.height);
+              sw = Math.max(1, Math.round(vp.width * fitScale));
+              sh = Math.max(1, Math.round(vp.height * fitScale));
+              sx = Math.max(0, Math.round((rawW - sw) / 2));
+              sy = Math.max(0, Math.round((rawH - sh) / 2));
+            }
+          }
+
+          const scale = sw > maxWidth ? maxWidth / sw : 1;
+          const outW = Math.max(1, Math.round(sw * scale));
+          const outH = Math.max(1, Math.round(sh * scale));
 
           const canvas = createDrawCanvas(outW, outH);
           const ctx = canvas.getContext("2d");
           if (!ctx) continue;
 
-          ctx.drawImage(entry.video, 0, 0, outW, outH);
+          ctx.drawImage(entry.video, sx, sy, sw, sh, 0, 0, outW, outH);
           renderSomAndPointerOverlay(ctx, outW, outH, req.overlay);
           renderedCanvases.push({ req, canvas });
         }
@@ -368,6 +388,13 @@ export function createOffscreenRecordingHandler(store: OpfsRecordingStore) {
       }
 
       const fps = Math.max(2, Math.min(15, message.fps ?? 10));
+      let capW = message.width && message.width > 0 ? message.width : 1280;
+      let capH = message.height && message.height > 0 ? message.height : 720;
+      if (capW > 1600) {
+        const s = 1600 / capW;
+        capW = 1600;
+        capH = Math.max(1, Math.round(capH * s));
+      }
       const constraints = {
         audio: false,
         video: {
@@ -375,8 +402,10 @@ export function createOffscreenRecordingHandler(store: OpfsRecordingStore) {
             chromeMediaSource: "tab",
             chromeMediaSourceId: message.streamId,
             maxFrameRate: fps,
-            maxWidth: 1600,
-            maxHeight: 1200,
+            minWidth: capW,
+            maxWidth: capW,
+            minHeight: capH,
+            maxHeight: capH,
           },
         },
       } as unknown as MediaStreamConstraints;

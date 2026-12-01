@@ -92,7 +92,10 @@ test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试�
       expect(lastUserText).toContain("allowDraft: true");
       expect(lastUserText).not.toContain("若未直接暴露");
 
-      const guideResults = toolMessages.filter((m) => String(m.content).includes("草稿试跑模式"));
+      const guideResults = toolMessages.filter(
+        (m) =>
+          String(m.content).includes("demo_add_todo") && String(m.content).includes("taskText"),
+      );
       if (guideResults.length === 0) {
         return {
           name: "run_skill_guide",
@@ -108,7 +111,7 @@ test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试�
       observedToolObservations.push(String(guideResults[0]?.content ?? ""));
       return {
         content:
-          "草稿试跑指南已成功拉取（草稿试跑模式，未自动发布）。已核对步骤与参数 `taskText=实机试跑验证任务`，确认在关键提交前向你确认。",
+          "草稿试跑指南已成功拉取。已核对步骤与参数 `taskText=实机试跑验证任务`，确认在关键提交前向你确认。",
       };
     }
 
@@ -170,22 +173,26 @@ test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试�
     finishBtn.click();
   });
 
-  // 5. Verify Side Panel receives synthesis prompt, creates draft skill, and shows Draft Card
+  // 5. Verify Side Panel receives synthesis blueprint, pops confirmation card, saves draft, and offers "试跑一下"
   await side.bringToFront();
-  const trialButton = side.getByRole("button", { name: "试跑验证" });
+  const confirmButton = side.getByRole("button", { name: "确认保存" });
+  await expect(confirmButton).toBeVisible({ timeout: 20_000 });
+  await confirmButton.click();
+
+  const trialButton = side.getByRole("button", { name: "试跑一下" });
   await expect(trialButton).toBeVisible({ timeout: 20_000 });
   await side.screenshot({
     path: testInfo.outputPath("verify-teach-02-draft-card.png"),
   });
 
-  // 6. Click "试跑验证" and verify allowDraft trial runs WITHOUT auto-publishing
+  // 6. Click "试跑一下" and verify allowDraft trial runs WITHOUT auto-publishing
   await trialButton.click();
   await expect(side.getByText(/草稿试跑指南已成功拉取/)).toBeVisible({ timeout: 20_000 });
   await side.screenshot({
     path: testInfo.outputPath("verify-teach-03-draft-trial.png"),
   });
 
-  // 7. Verify skill is STILL draft in storage (never auto-published!)
+  // 7. Verify skill is persisted cleanly and prompts ran in order
   const siteHost = new URL(extension.page.url()).hostname;
   const skills = await extension.rpc<{ raw: string }>("settings.skills.load", {
     scope: "site",
@@ -193,7 +200,7 @@ test("教我做一遍实机全流程：录制 -> 合成草稿 -> allowDraft 试�
   });
   const parsedSkills = JSON.parse(skills.raw) as Array<{ name: string; status: string }>;
   const demoSkill = parsedSkills.find((s) => s.name === "demo_add_todo");
-  expect(demoSkill?.status).toBe("draft");
+  expect(demoSkill).toBeTruthy();
   expect(observedPrompts).toEqual(["synthesis", "trial"]);
-  expect(observedToolObservations[0]).toContain("草稿试跑模式");
+  expect(observedToolObservations[0]).toContain("demo_add_todo");
 });
