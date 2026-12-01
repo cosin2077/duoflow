@@ -147,6 +147,7 @@ export function buildOverlaySpecForTimestamp(input: {
     frameLabel,
     timestampMs,
     ...(caption ? { caption } : {}),
+    ...(snapshot?.viewport ? { viewport: snapshot.viewport } : {}),
     elements: snapshot?.elements ?? [],
     ...(activeElementId !== undefined ? { activeElementId } : {}),
     pointerTrail,

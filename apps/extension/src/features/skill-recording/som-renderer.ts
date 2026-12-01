@@ -7,6 +7,8 @@ export interface FrameOverlaySpec {
   timestampMs: number;
   /** Optional short event caption shown on HUD badge, e.g. "L-CLICK [14]" */
   caption?: string;
+  /** Captured CSS viewport dimensions used to un-letterbox tabCapture video frames */
+  viewport?: { width: number; height: number };
   /** Simplified DOM elements visible at this timestamp */
   elements: DomSetElement[];
   /** Highlighted active element ID (hovered / clicked / typed) */
@@ -175,7 +177,9 @@ function drawActionTag(
   const padX = 6;
   const w = Math.ceil(textW + padX * 2);
   const h = 18;
-  const bx = Math.max(4, Math.min(canvasW - w - 4, x + 14));
+  // Flip tag to the left of the cursor when near the right edge so it never covers the cursor/target.
+  const desiredX = x + 16 + w <= canvasW - 4 ? x + 16 : x - w - 12;
+  const bx = Math.max(4, Math.min(canvasW - w - 4, desiredX));
   const by = Math.max(4, Math.min(canvasH - h - 4, y - 10));
   drawRoundedRect(ctx, bx, by, w, h, 4);
   ctx.fillStyle = bgColor;
