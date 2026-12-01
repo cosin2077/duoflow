@@ -1489,8 +1489,8 @@ export function SettingsView({
               }
               description={
                 isZh
-                  ? "默认关闭，浏览网页时不劫持原生 fetch/XHR（后台仍零痕迹记录 URL 与状态码）。开启后，network_log 可读取接口请求与响应正文（刷新页面后生效）。"
-                  : "Off by default so host-page fetch/XHR stays untouched (background webRequest still observes HTTP metadata invisibly). Turn on to capture request/response bodies for network_log (reload page to apply)."
+                  ? "默认开启（已自动跳过下方排除名单），供 network_log 读取接口请求与响应正文。关闭后浏览网页时不劫持原生 fetch/XHR（后台仍零痕迹记录 URL 与状态码），刷新页面后生效。"
+                  : "On by default (excluded sites are skipped automatically) so network_log can read request/response bodies. Turn off to keep host-page fetch/XHR untouched (background webRequest still observes HTTP metadata invisibly; reload page to apply)."
               }
               checked={settings.agent.pageNetworkHookEnabled}
               disabled={!settingsLoaded}

@@ -852,7 +852,7 @@ describe("shared contracts", () => {
       miniHudOpen: true,
       fabEnabled: true,
       attachActivePageByDefault: true,
-      pageNetworkHookEnabled: false,
+      pageNetworkHookEnabled: true,
       excludedSitePatterns: [
         "*.alipay.com",
         "*.paypal.com",

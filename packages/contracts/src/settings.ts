@@ -215,8 +215,9 @@ export const AgentBehaviorSettingsSchema = z
     extensionEnabled: z.boolean().default(true),
     fabEnabled: z.boolean().default(true),
     attachActivePageByDefault: z.boolean().default(true),
-    // Off by default to avoid wrapping host-page fetch/XHR; background chrome.webRequest still observes HTTP metadata.
-    pageNetworkHookEnabled: z.boolean().default(false),
+    // Enabled by default (excluded sites are skipped) so network_log can inspect fetch/XHR bodies;
+    // users can turn it off to rely solely on zero-trace background chrome.webRequest metadata.
+    pageNetworkHookEnabled: z.boolean().default(true),
     // Domains excluded from page content-script / MAIN-world injection.
     excludedSitePatterns: z
       .array(z.string().trim().min(1).max(200))
@@ -538,7 +539,7 @@ export const SettingsSnapshotSchema = z
       extensionEnabled: true,
       fabEnabled: true,
       attachActivePageByDefault: true,
-      pageNetworkHookEnabled: false,
+      pageNetworkHookEnabled: true,
       excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
     }),
   })
