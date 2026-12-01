@@ -265,7 +265,9 @@ function benignStartupFailure(value: unknown): boolean {
   );
 }
 
-export function installContentExecutor(): InstalledContentExecutor {
+export function installContentExecutor(
+  options: { isPageNetworkHookEnabled?: () => boolean } = {},
+): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
   let documentRegistrationReady: () => Promise<void> = () => Promise.resolve();
@@ -519,6 +521,9 @@ export function installContentExecutor(): InstalledContentExecutor {
             },
           }
         : {}),
+      ...(options.isPageNetworkHookEnabled === undefined
+        ? {}
+        : { isPageNetworkHookEnabled: options.isPageNetworkHookEnabled }),
       retryPageAnnotation: (record) =>
         background.call("research.annotation.v3.retry", {
           pageUrl: record.pageKey,

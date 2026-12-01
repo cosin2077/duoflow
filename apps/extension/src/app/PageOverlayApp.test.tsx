@@ -199,25 +199,21 @@ describe("PageOverlayApp", () => {
       throw new Error("PERMISSION_DENIED");
     });
 
-    window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: false } }),
-    );
+    window.dispatchEvent(new CustomEvent("__wa_sc", { detail: { fabEnabled: false } }));
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
       ).not.toBeInTheDocument(),
     );
 
-    window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", { detail: { fabEnabled: true } }),
-    );
+    window.dispatchEvent(new CustomEvent("__wa_sc", { detail: { fabEnabled: true } }));
     expect(
       await screen.findByRole("button", { name: new RegExp(PRODUCT_NAME, "u") }),
     ).toBeInTheDocument();
 
     // Disabling the master switch also hides the FAB immediately.
     window.dispatchEvent(
-      new CustomEvent("duoflow:settings-changed", {
+      new CustomEvent("__wa_sc", {
         detail: { extensionEnabled: false, fabEnabled: true },
       }),
     );

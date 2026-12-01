@@ -283,12 +283,6 @@ function openSidePanelHistory(source: Element): void {
   root.querySelector<HTMLButtonElement>(".wa-chat-header .wa-conversation-menu > button")?.click();
 }
 
-function webAssistLogoUrl(): string {
-  return typeof chrome !== "undefined" && chrome.runtime?.getURL
-    ? chrome.runtime.getURL("icons/duoflow-logo.png")
-    : "/icons/duoflow-logo.png";
-}
-
 /**
  * Run-level failure strip: one Chinese summary, an actionable hint, and the raw provider text
  * only behind "详情". Configuration failures also offer the settings shortcut so a wrong API
@@ -1318,7 +1312,7 @@ export function ChatShell({
               in-panel mark would only repeat it. The in-page panel has no such chrome. */}
           {sidepanel ? null : (
             <span className="wa-chat-mark" aria-hidden="true">
-              <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
+              <DuoFlowIcon name="sparkles" width={18} height={18} />
             </span>
           )}
           <h1 title={displayTitle}>

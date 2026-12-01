@@ -1,7 +1,7 @@
 import type { SkillRecordingSession } from "../features/skill-recording/types";
 import type { SkillRecordingState } from "./skill-recording";
 
-export const SKILL_RECORDING_FINISH_EVENT = "duoflow:skill-recording-finish";
+export const SKILL_RECORDING_FINISH_EVENT = "__wa_srf";
 
 export interface SkillRecordingFinishDetail {
   conversationId: string;

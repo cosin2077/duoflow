@@ -1,10 +1,11 @@
 import { installPageConsoleCapture } from "../src/content/page-console-capture";
-// Injected unconditionally on purpose. It starts with { enabled: false }, so it
-// wraps no console method and captures nothing; what it does install is the
-// clear/flush bridge that ConsoleCapture awaits (5s timeout) before reading the
-// on-demand CDP capture. Dynamic registration would break that barrier.
+
+// Registered dynamically by background.ts with `excludeMatches` from
+// `agent.excludedSitePatterns`, starting with { enabled: false } so it wraps
+// no console method and never executes on excluded sites.
 export default defineContentScript({
-  matches: ["<all_urls>"],
+  registration: "runtime",
+  matches: ["http://*/*", "https://*/*"],
   runAt: "document_start",
   world: "MAIN",
   main() {

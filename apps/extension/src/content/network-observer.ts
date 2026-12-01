@@ -17,7 +17,7 @@ const SAMPLE_TIMEOUT_MS = 1_000;
 const MAX_ACTIVE_SAMPLES = 2;
 const NETWORK_BARRIER_TIMEOUT_MS = 1_000;
 
-export const PAGE_OBSERVER_CHANNEL = "duoflow-page-observer.v1";
+export const PAGE_OBSERVER_CHANNEL = "__wa_net_v1";
 
 export type NetworkObservationType = "resource" | "fetch" | "xhr" | "ws" | "sse" | "click" | "dom";
 
@@ -453,6 +453,7 @@ export class NetworkObserver {
     private readonly target: Window = window,
     private readonly document: Document = target.document,
     private readonly nativeHttp?: NativeHttpSource,
+    private readonly isPageHookEnabled?: () => boolean,
   ) {
     this.target.addEventListener("message", this.onMessage);
     this.document.addEventListener("click", this.onClick, true);
@@ -464,7 +465,9 @@ export class NetworkObserver {
         characterData: true,
       });
     }
-    this.announceReady();
+    if (!this.isPageHookEnabled || this.isPageHookEnabled()) {
+      this.announceReady();
+    }
   }
 
   private announceReady(): void {
@@ -480,6 +483,11 @@ export class NetworkObserver {
     // The passive MAIN hook follows the upstream top-document scope.
     if (this.target.top && this.target.top !== this.target)
       return Promise.resolve({ sequence: this.clearedPageSequence, discarded: 0 });
+    // When the optional MAIN-world fetch/XHR hook is disabled, skip waiting for its barrier
+    // and serve native chrome.webRequest HTTP metadata directly with zero page footprint.
+    if (this.isPageHookEnabled && !this.isPageHookEnabled()) {
+      return Promise.resolve({ sequence: this.clearedPageSequence, discarded: 0 });
+    }
     const requestId = crypto.randomUUID();
     return new Promise<NetworkBarrierResult>((resolve, reject) => {
       const timer = setTimeout(() => {

@@ -596,7 +596,7 @@ describe("ContentPageExecutor", () => {
     const onChange = (event: Event) => {
       if (event instanceof CustomEvent) changes.push(event);
     };
-    window.addEventListener("duoflow:reading-aid-changed", onChange);
+    window.addEventListener("__wa_ra", onChange);
 
     await expect(executor.execute({ type: "renderReadingAid", record })).resolves.toEqual({
       rendered: true,
@@ -609,7 +609,7 @@ describe("ContentPageExecutor", () => {
       removed: 1,
     });
     expect(changes.at(-1)?.detail).toEqual({ action: "remove", ids: [record.id] });
-    window.removeEventListener("duoflow:reading-aid-changed", onChange);
+    window.removeEventListener("__wa_ra", onChange);
 
     executor.dispose();
     expect(document.querySelector("mark[data-duoflow-research]")).toBeNull();
