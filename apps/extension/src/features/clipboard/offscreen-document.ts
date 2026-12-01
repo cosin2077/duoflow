@@ -1,6 +1,7 @@
 export const OFFSCREEN_CLIPBOARD_REASON = "CLIPBOARD";
 export const OFFSCREEN_BLOBS_REASON = "BLOBS";
 export const OFFSCREEN_AUDIO_REASON = "AUDIO_PLAYBACK";
+export const OFFSCREEN_USER_MEDIA_REASON = "USER_MEDIA";
 
 export const OFFSCREEN_LEASES_KEY = "duoflow.offscreen.persistentLeases.v1";
 
@@ -92,9 +93,14 @@ export class OffscreenDocumentCoordinator {
     if (await this.offscreen.hasDocument()) return;
     await this.offscreen.createDocument({
       url: "offscreen.html",
-      reasons: [OFFSCREEN_CLIPBOARD_REASON, OFFSCREEN_BLOBS_REASON, OFFSCREEN_AUDIO_REASON],
+      reasons: [
+        OFFSCREEN_CLIPBOARD_REASON,
+        OFFSCREEN_BLOBS_REASON,
+        OFFSCREEN_AUDIO_REASON,
+        OFFSCREEN_USER_MEDIA_REASON,
+      ],
       justification:
-        "Write clipboard text, download binary exports, and play notification chimes outside the page context",
+        "Write clipboard text, download binary exports, play notification chimes, and record tab video for Teach Agent outside the page context",
     });
   }
 

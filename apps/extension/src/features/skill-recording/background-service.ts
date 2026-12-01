@@ -1,7 +1,11 @@
 import { sanitizeSkillRecordingUrl } from "../../content/skill-recording";
 import { compactRecordingEpisode, type DemonstrationEpisode } from "./compactor";
+import type { OpfsRecordingStore, RecordingBundleManifest } from "./opfs-store";
 import { buildSkillSynthesisPromptV2 } from "./synthesis-prompt";
 import {
+  type DomSetSnapshot,
+  type PointerTraceEvent,
+  type RecordingVideoSegment,
   SKILL_RECORDING_STORAGE_SESSION_KEY,
   type SkillRecordingArtifact,
   type SkillRecordingFinishMode,
@@ -38,6 +42,7 @@ export interface SkillRecordingArtifactWriter {
 
 export interface SkillRecordingBackgroundDependencies {
   storage?: SkillRecordingSessionStorage;
+  opfsStore?: OpfsRecordingStore;
   artifactWriter?: SkillRecordingArtifactWriter;
   onBroadcast?: (state: SkillRecordingSession | null) => void;
   onFinished?: (
@@ -132,6 +137,7 @@ export function createChromeSessionStorageAdapter(): SkillRecordingSessionStorag
 
 export class SkillRecordingBackgroundService {
   private readonly storage: SkillRecordingSessionStorage;
+  private readonly opfsStore: OpfsRecordingStore | undefined;
   private readonly artifactWriter: SkillRecordingArtifactWriter | undefined;
   private readonly onBroadcast: ((state: SkillRecordingSession | null) => void) | undefined;
   private readonly onFinished:
@@ -147,9 +153,12 @@ export class SkillRecordingBackgroundService {
   private loaded = false;
   private current: SkillRecordingSession | null = null;
   private lastCoalesceKey = "";
+  private fallbackFrames: Array<{ t: number; fileName: string; width?: number; height?: number }> =
+    [];
 
   constructor(dependencies: SkillRecordingBackgroundDependencies = {}) {
     this.storage = dependencies.storage ?? createChromeSessionStorageAdapter();
+    this.opfsStore = dependencies.opfsStore;
     this.artifactWriter = dependencies.artifactWriter;
     this.onBroadcast = dependencies.onBroadcast;
     this.onFinished = dependencies.onFinished;
@@ -236,10 +245,12 @@ export class SkillRecordingBackgroundService {
 
     const sanitizedUrl = sanitizeSkillRecordingUrl(input.pageUrl ?? "");
     const startedAt = this.now();
+    const recordingId = this.makeId("skill_demo");
     this.lastCoalesceKey = "";
+    this.fallbackFrames = [];
     this.current = {
-      schemaVersion: 3,
-      id: this.makeId("skill_demo"),
+      schemaVersion: 4,
+      id: recordingId,
       goal: sanitizeGoal(input.goal),
       conversationId,
       origin: normalizedOrigin(sanitizedUrl),
@@ -255,7 +266,13 @@ export class SkillRecordingBackgroundService {
       steps: [],
       contextSnapshots: [],
       keyframes: [],
+      videoActive: false,
+      videoMode: "dom_only",
+      videoSegments: [],
+      telemetryStats: { pointerEvents: 0, domSnapshots: 0 },
+      ...(this.opfsStore ? { opfsBundlePath: this.opfsStore.bundlePath(recordingId) } : {}),
     };
+    await this.writeBundleManifest(this.current);
     await this.persistAndBroadcast();
     return { ok: true, state: structuredClone(this.current) };
   }
@@ -294,10 +311,121 @@ export class SkillRecordingBackgroundService {
     if (conversationId && state.conversationId !== conversationId) {
       return { ok: false, code: "recording_session_mismatch", error: "录制属于另一个会话" };
     }
+    const cancelledId = state.id;
     this.current = null;
     this.lastCoalesceKey = "";
+    this.fallbackFrames = [];
     await this.persistAndBroadcast();
+    if (this.opfsStore) {
+      void this.opfsStore.deleteRecording(cancelledId).catch(() => undefined);
+    }
     return { ok: true, state: null };
+  }
+
+  private async writeBundleManifest(session: SkillRecordingSession): Promise<void> {
+    if (!this.opfsStore) return;
+    const manifest: RecordingBundleManifest = {
+      schemaVersion: 4,
+      recordingId: session.id,
+      conversationId: session.conversationId,
+      origin: session.origin,
+      pageUrl: session.pageUrl,
+      goal: session.goal,
+      startedAt: session.startedAt,
+      ...(session.stoppedAt !== undefined ? { stoppedAt: session.stoppedAt } : {}),
+      durationMs: Math.max(0, (session.stoppedAt ?? this.now()) - session.startedAt),
+      videoMode: session.videoMode ?? "dom_only",
+      segments: session.videoSegments ?? [],
+      fallbackFrames: [...this.fallbackFrames],
+      pointerEventCount: session.telemetryStats?.pointerEvents ?? 0,
+      domSnapshotCount: session.telemetryStats?.domSnapshots ?? 0,
+    };
+    await this.opfsStore.writeManifest(session.id, manifest).catch(() => undefined);
+  }
+
+  async setVideoStatus(input: {
+    videoActive: boolean;
+    videoMode: "tab_capture" | "fallback_frames" | "dom_only";
+    warning?: string | undefined;
+  }): Promise<void> {
+    const state = await this.ensureLoaded();
+    if (!state) return;
+    state.videoActive = input.videoActive;
+    state.videoMode = input.videoMode;
+    if (input.warning) {
+      state.warnings = [...new Set([...state.warnings, input.warning])].slice(0, 20);
+    }
+    state.updatedAt = this.now();
+    await this.writeBundleManifest(state);
+    await this.persistAndBroadcast();
+  }
+
+  async recordVideoSegment(segment: RecordingVideoSegment): Promise<void> {
+    const state = await this.ensureLoaded();
+    if (!state) return;
+    if (!state.videoSegments) state.videoSegments = [];
+    state.videoSegments.push(segment);
+    if (state.videoMode !== "tab_capture") state.videoMode = "tab_capture";
+    state.updatedAt = this.now();
+    await this.writeBundleManifest(state);
+  }
+
+  async saveFallbackFrame(input: {
+    dataUrl: string;
+    timestampMs?: number | undefined;
+    width?: number | undefined;
+    height?: number | undefined;
+  }): Promise<void> {
+    const state = await this.ensureLoaded();
+    if (!state || !this.opfsStore || !input.dataUrl) return;
+    const t = Math.max(0, Math.round(input.timestampMs ?? this.now() - state.startedAt));
+    const fileName = `fb-${String(this.fallbackFrames.length + 1).padStart(3, "0")}.jpg`;
+    await this.opfsStore.writeFallbackFrame(state.id, fileName, input.dataUrl);
+    this.fallbackFrames.push({
+      t,
+      fileName,
+      ...(input.width ? { width: input.width } : {}),
+      ...(input.height ? { height: input.height } : {}),
+    });
+    if (state.videoMode === "dom_only") {
+      state.videoMode = "fallback_frames";
+    }
+    await this.writeBundleManifest(state);
+  }
+
+  async appendTelemetry(input: {
+    tabId?: number | undefined;
+    pointerEvents?: readonly PointerTraceEvent[] | undefined;
+    domSnapshot?: DomSetSnapshot | undefined;
+  }): Promise<SkillRecordingRpcResult> {
+    const state = await this.ensureLoaded();
+    if (!state || state.status !== "recording") {
+      return { ok: false, code: "not_recording", error: "当前未在录制中" };
+    }
+    if (
+      input.tabId !== undefined &&
+      state.trackedTabIds.length > 0 &&
+      !state.trackedTabIds.includes(input.tabId)
+    ) {
+      return { ok: false, code: "untracked_tab", error: "该标签页未加入当前录制" };
+    }
+    if (!state.telemetryStats) {
+      state.telemetryStats = { pointerEvents: 0, domSnapshots: 0 };
+    }
+    const events = input.pointerEvents ?? [];
+    if (events.length > 0) {
+      state.telemetryStats.pointerEvents += events.length;
+      if (this.opfsStore) {
+        await this.opfsStore.appendPointerTrace(state.id, events).catch(() => undefined);
+      }
+    }
+    if (input.domSnapshot) {
+      state.telemetryStats.domSnapshots += 1;
+      if (this.opfsStore) {
+        await this.opfsStore.appendDomSnapshot(state.id, input.domSnapshot).catch(() => undefined);
+      }
+    }
+    return { ok: true, state: structuredClone(state) };
   }
 
   async appendStep(input: {
@@ -744,8 +872,14 @@ export class SkillRecordingBackgroundService {
     const mode: SkillRecordingFinishMode = input?.mode ?? "skill";
     const finished = structuredClone(state);
     finished.status = "stopped";
+    finished.videoActive = false;
     finished.stoppedAt = this.now();
     finished.updatedAt = finished.stoppedAt;
+
+    await this.writeBundleManifest(finished);
+    if (this.opfsStore) {
+      void this.opfsStore.pruneOldRecordings().catch(() => undefined);
+    }
 
     const episode = compactRecordingEpisode(finished);
 

@@ -74,6 +74,86 @@
   white-space: nowrap;
 }
 
+.wa-teach-timer {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--wa-ink-soft, #64748b);
+  white-space: nowrap;
+}
+
+.wa-teach-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wa-fill, #f1f5f9);
+  color: var(--wa-ink-soft, #475569);
+  white-space: nowrap;
+}
+
+.wa-teach-mode-badge.is-video {
+  background: color-mix(in srgb, #10b981 16%, transparent);
+  color: #059669;
+}
+
+.wa-teach-analyzing {
+  border-color: color-mix(in srgb, var(--wa-accent, #6366f1) 42%, var(--wa-line, #e2e8f0));
+}
+
+.wa-teach-spin {
+  color: var(--wa-accent, #6366f1);
+  animation: wa-teach-rotate 1s linear infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes wa-teach-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wa-teach-analysis-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--wa-ink, #0f172a);
+}
+
+.wa-teach-insight-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wa-teach-insight-chip.is-isolated {
+  background: color-mix(in srgb, var(--wa-accent, #6366f1) 14%, transparent);
+  color: var(--wa-accent, #4f46e5);
+}
+
+.wa-teach-telemetry-meta {
+  font-size: 11px;
+  color: var(--wa-ink-soft, #64748b);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.wa-teach-finish-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
 .wa-teach-header-actions {
   display: inline-flex;
   align-items: center;

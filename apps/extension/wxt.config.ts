@@ -41,6 +41,7 @@ export default defineConfig({
       "scripting",
       "sidePanel",
       "storage",
+      "tabCapture", // dual-track video capture for Teach Agent recordings
       "tabGroups",
       "tabs",
       "unlimitedStorage", // Dexie keeps agent traces/conversations past the 10MB local quota

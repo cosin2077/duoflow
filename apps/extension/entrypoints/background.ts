@@ -235,12 +235,17 @@ import { testProviderConnection } from "../src/features/settings/provider-connec
 import { createPublicSettingsMessageRoute } from "../src/features/settings/public-routes";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
+import { runDemonstrationAnalyzerSubAgent } from "../src/features/skill-recording/analyzer-subagent";
 import { SkillRecordingBackgroundService } from "../src/features/skill-recording/background-service";
+import { createOpfsRecordingStore } from "../src/features/skill-recording/opfs-store";
 import {
+  type RecordingAnalysisState,
+  SKILL_RECORDING_ANALYSIS_BROADCAST_TYPE,
   SKILL_RECORDING_BROADCAST_TYPE,
   SKILL_RECORDING_FINISH_BROADCAST_TYPE,
   SkillRecordingRpcParamsSchema,
 } from "../src/features/skill-recording/types";
+import { createTabVideoController } from "../src/features/skill-recording/video-controller";
 import {
   type DocumentBinding,
   DocumentRegistry,
@@ -3936,7 +3941,25 @@ export default defineBackground(() => {
         .catch(() => undefined);
     }
   };
+  const recordingOpfsStore = createOpfsRecordingStore();
+  const recordingVideoController = createTabVideoController(offscreenCoordinator);
+  let activeRecordingSegmentIndex = 0;
+  let lastFallbackCaptureAt = 0;
+  let activeRecordingAnalysis: RecordingAnalysisState | null = null;
+  let activeAnalysisAbort: AbortController | null = null;
+
+  const broadcastRecordingAnalysis = (analysis: RecordingAnalysisState | null) => {
+    activeRecordingAnalysis = analysis;
+    void chrome.runtime
+      .sendMessage({
+        type: SKILL_RECORDING_ANALYSIS_BROADCAST_TYPE,
+        analysis,
+      })
+      .catch(() => undefined);
+  };
+
   const skillRecordingService = new SkillRecordingBackgroundService({
+    opfsStore: recordingOpfsStore,
     onBroadcast: broadcastSkillRecordingState,
     onFinished: (session, synthesisPrompt, mode) => {
       void chrome.runtime
@@ -4110,6 +4133,12 @@ export default defineBackground(() => {
       }
       let value: unknown;
       if (params.action === "start") {
+        // Abort any leftover analysis from a prior run in this conversation.
+        if (activeAnalysisAbort) {
+          activeAnalysisAbort.abort();
+          activeAnalysisAbort = null;
+          broadcastRecordingAnalysis(null);
+        }
         let tabId = params.tabId ?? senderTabId;
         let pageUrl = params.pageUrl ?? sender.tab?.url;
         const isRecordableUrl = (u?: string) =>
@@ -4124,31 +4153,225 @@ export default defineBackground(() => {
             pageUrl = chosen.url;
           }
         }
-        value = await skillRecordingService.start({
+        const started = await skillRecordingService.start({
           conversationId: params.conversationId,
           ...(params.goal === undefined ? {} : { goal: params.goal }),
           ...(tabId === undefined ? {} : { tabId }),
           ...(pageUrl === undefined ? {} : { pageUrl }),
         });
+        if (started.ok && started.state && tabId !== undefined) {
+          activeRecordingSegmentIndex = 0;
+          lastFallbackCaptureAt = 0;
+          const videoStarted = await recordingVideoController.startSegment({
+            recordingId: started.state.id,
+            tabId,
+            segmentIndex: 0,
+            startedAtMs: 0,
+            fps: 10,
+          });
+          if (videoStarted.ok) {
+            await skillRecordingService.setVideoStatus({
+              videoActive: true,
+              videoMode: "tab_capture",
+            });
+          } else {
+            await skillRecordingService.setVideoStatus({
+              videoActive: false,
+              videoMode: "fallback_frames",
+            });
+            // Capture initial fallback frame immediately when tabCapture is unavailable.
+            const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+            if (tab?.windowId !== undefined) {
+              const firstFrame = await chrome.tabs
+                .captureVisibleTab(tab.windowId, { format: "jpeg", quality: 65 })
+                .catch(() => "");
+              if (firstFrame) {
+                lastFallbackCaptureAt = Date.now();
+                await skillRecordingService.saveFallbackFrame({
+                  dataUrl: firstFrame,
+                  timestampMs: 0,
+                });
+              }
+            }
+          }
+          started.state = (await skillRecordingService.getActiveSession()) ?? started.state;
+        }
+        value = started;
       } else if (params.action === "pause") {
+        const activeBefore = await skillRecordingService.getActiveSession();
+        if (activeBefore) {
+          await recordingVideoController.pause(activeBefore.id);
+        }
         value = await skillRecordingService.pause(params.conversationId);
       } else if (params.action === "resume") {
+        const activeBefore = await skillRecordingService.getActiveSession();
+        if (activeBefore) {
+          await recordingVideoController.resume(activeBefore.id);
+        }
         value = await skillRecordingService.resume(params.conversationId);
       } else if (params.action === "cancel") {
+        const activeBefore = await skillRecordingService.getActiveSession();
+        if (activeBefore) {
+          await recordingVideoController.cancel(activeBefore.id);
+        }
         value = await skillRecordingService.cancel(params.conversationId);
+      } else if (params.action === "cancel_analysis") {
+        if (
+          activeAnalysisAbort &&
+          (!params.conversationId ||
+            activeRecordingAnalysis?.conversationId === params.conversationId)
+        ) {
+          activeAnalysisAbort.abort();
+          activeAnalysisAbort = null;
+          broadcastRecordingAnalysis(null);
+        }
+        value = { ok: true, analysis: null };
       } else if (params.action === "stop") {
+        const activeBefore = await skillRecordingService.getActiveSession();
+        if (activeBefore?.videoActive) {
+          const endedAtMs = Math.max(0, Date.now() - activeBefore.startedAt);
+          const segment = await recordingVideoController.stopSegment(
+            activeBefore.id,
+            endedAtMs,
+            true,
+          );
+          if (segment) {
+            await skillRecordingService.recordVideoSegment(segment);
+          }
+        } else if (activeBefore) {
+          await recordingVideoController.cancel(activeBefore.id);
+        }
+        // Stop session immediately (hides floating REC bar), then hand off to isolated Analyzer Sub-Agent.
         const stopped = await skillRecordingService.stop({
           ...(params.conversationId === undefined ? {} : { conversationId: params.conversationId }),
-          ...(params.triggerSynthesis === undefined
-            ? {}
-            : { triggerSynthesis: params.triggerSynthesis }),
+          triggerSynthesis: false,
           ...(params.mode === undefined ? {} : { mode: params.mode }),
           ...(params.refinement === undefined ? {} : { refinement: params.refinement }),
         });
         if (stopped.ok && stopped.state) {
-          runtimeState.authorizeSkillSynthesis(stopped.state.conversationId, stopped.state.origin);
+          const finishedSession = stopped.state;
+          const finishMode = params.mode ?? stopped.mode ?? "skill";
+          const fallbackPrompt = stopped.synthesisPrompt ?? "";
+          runtimeState.authorizeSkillSynthesis(
+            finishedSession.conversationId,
+            finishedSession.origin,
+          );
+
+          if (activeAnalysisAbort) {
+            activeAnalysisAbort.abort();
+          }
+          const abortController = new AbortController();
+          activeAnalysisAbort = abortController;
+
+          const initialAnalysis: RecordingAnalysisState = {
+            recordingId: finishedSession.id,
+            conversationId: finishedSession.conversationId,
+            mode: finishMode,
+            phase: "extracting_frames",
+            detail: "正在抽取智能关键帧并准备独立视觉子代理…",
+            frameCount: 0,
+            zoomRounds: 0,
+            hasVideo:
+              finishedSession.videoMode === "tab_capture" ||
+              finishedSession.videoMode === "fallback_frames",
+            startedAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          broadcastRecordingAnalysis(initialAnalysis);
+
+          void runDemonstrationAnalyzerSubAgent(
+            {
+              store: recordingOpfsStore,
+              frameExtractor: recordingVideoController,
+              loadProvider: (site) => loadProviderProfile(undefined, site),
+              createProvider: createTrajectoryAwareModelProvider,
+              onProgress: (nextState) => {
+                if (activeAnalysisAbort === abortController) {
+                  broadcastRecordingAnalysis(nextState);
+                }
+              },
+            },
+            {
+              session: finishedSession,
+              mode: finishMode,
+              ...(params.refinement ? { refinement: params.refinement } : {}),
+              signal: abortController.signal,
+            },
+          )
+            .then((result) => {
+              if (activeAnalysisAbort !== abortController) return;
+              activeAnalysisAbort = null;
+              broadcastRecordingAnalysis(null);
+              void chrome.runtime
+                .sendMessage({
+                  type: SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+                  conversationId: finishedSession.conversationId,
+                  state: finishedSession,
+                  synthesisPrompt: result.synthesisPrompt,
+                  mode: finishMode,
+                })
+                .catch(() => undefined);
+            })
+            .catch(() => {
+              if (activeAnalysisAbort !== abortController) return;
+              activeAnalysisAbort = null;
+              broadcastRecordingAnalysis(null);
+              if (abortController.signal.aborted) return;
+              // Graceful fallback to semantic DOM episode prompt when Analyzer Sub-Agent fails.
+              if (fallbackPrompt) {
+                void chrome.runtime
+                  .sendMessage({
+                    type: SKILL_RECORDING_FINISH_BROADCAST_TYPE,
+                    conversationId: finishedSession.conversationId,
+                    state: finishedSession,
+                    synthesisPrompt: fallbackPrompt,
+                    mode: finishMode,
+                  })
+                  .catch(() => undefined);
+              }
+            });
+
+          value = {
+            ...stopped,
+            // Clear synchronous synthesisPrompt so UI waits for the Sub-Agent blueprint broadcast.
+            synthesisPrompt: undefined,
+            analysis: initialAnalysis,
+          };
+        } else {
+          value = stopped;
         }
-        value = stopped;
+      } else if (params.action === "append_telemetry") {
+        value = await skillRecordingService.appendTelemetry({
+          ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
+          ...(params.pointerEvents ? { pointerEvents: params.pointerEvents } : {}),
+          ...(params.domSnapshot ? { domSnapshot: params.domSnapshot } : {}),
+        });
+        // In fallback_frames mode (when tabCapture is unavailable), capture a throttled JPEG on key actions.
+        const currentRec = await skillRecordingService.getActiveSession();
+        const hasKeyAction = Boolean(
+          params.pointerEvents?.some((ev) =>
+            ["click", "dblclick", "right_click", "hover", "drag_end"].includes(ev.kind),
+          ),
+        );
+        if (
+          currentRec &&
+          currentRec.status === "recording" &&
+          currentRec.videoMode === "fallback_frames" &&
+          hasKeyAction &&
+          Date.now() - lastFallbackCaptureAt >= 650 &&
+          sender.tab?.windowId !== undefined
+        ) {
+          lastFallbackCaptureAt = Date.now();
+          const dataUrl = await chrome.tabs
+            .captureVisibleTab(sender.tab.windowId, { format: "jpeg", quality: 65 })
+            .catch(() => "");
+          if (dataUrl) {
+            await skillRecordingService.saveFallbackFrame({
+              dataUrl,
+              timestampMs: Math.max(0, Date.now() - currentRec.startedAt),
+            });
+          }
+        }
       } else if (params.action === "record_page_context") {
         value = await skillRecordingService.recordPageContext({
           ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
@@ -4191,7 +4414,13 @@ export default defineBackground(() => {
               ? { tabId: senderTabId }
               : {}),
         });
-        value = { ok: true, state };
+        const analysis =
+          activeRecordingAnalysis &&
+          (!params.conversationId ||
+            activeRecordingAnalysis.conversationId === params.conversationId)
+            ? activeRecordingAnalysis
+            : null;
+        value = { ok: true, state, analysis };
       } else if (params.action === "append_step") {
         value = await skillRecordingService.appendStep({
           ...(senderTabId === undefined ? {} : { tabId: senderTabId }),
@@ -4944,6 +5173,31 @@ export default defineBackground(() => {
           });
           const latest = await skillRecordingService.getActiveSession();
           if (latest && (latest.status === "recording" || latest.status === "paused")) {
+            if (recorded && latest.status === "recording" && latest.videoActive) {
+              const nowMs = Math.max(0, Date.now() - latest.startedAt);
+              const prevSegment = await recordingVideoController.stopSegment(
+                latest.id,
+                nowMs,
+                false,
+              );
+              if (prevSegment) {
+                await skillRecordingService.recordVideoSegment(prevSegment);
+              }
+              activeRecordingSegmentIndex += 1;
+              const nextSeg = await recordingVideoController.startSegment({
+                recordingId: latest.id,
+                tabId,
+                segmentIndex: activeRecordingSegmentIndex,
+                startedAtMs: nowMs,
+                fps: 10,
+              });
+              if (!nextSeg.ok) {
+                await skillRecordingService.setVideoStatus({
+                  videoActive: false,
+                  videoMode: "fallback_frames",
+                });
+              }
+            }
             void chrome.tabs
               .sendMessage(tabId, { type: SKILL_RECORDING_BROADCAST_TYPE, state: latest })
               .catch(() => undefined);

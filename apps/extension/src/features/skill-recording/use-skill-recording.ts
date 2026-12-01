@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
+  type RecordingAnalysisState,
+  SKILL_RECORDING_ANALYSIS_BROADCAST_TYPE,
   SKILL_RECORDING_BROADCAST_TYPE,
   SKILL_RECORDING_FINISH_BROADCAST_TYPE,
   type SkillRecordingFinishMode,
@@ -31,6 +33,7 @@ export function useSkillRecording({
   onError,
 }: UseSkillRecordingOptions) {
   const [session, setSession] = useState<SkillRecordingSession | null>(null);
+  const [analysis, setAnalysis] = useState<RecordingAnalysisState | null>(null);
   const [busy, setBusy] = useState(false);
 
   const syncStatus = useCallback(async () => {
@@ -41,6 +44,10 @@ export function useSkillRecording({
       })) as SkillRecordingRpcResult;
       const next = result?.state ?? null;
       setSession(next && (next.status === "recording" || next.status === "paused") ? next : null);
+      const nextAnalysis = result?.analysis ?? null;
+      setAnalysis(
+        nextAnalysis && nextAnalysis.conversationId === conversationId ? nextAnalysis : null,
+      );
     } catch {
       // Ignore in test environments without Chrome runtime.
     }
@@ -57,6 +64,7 @@ export function useSkillRecording({
       const typed = message as {
         type?: unknown;
         state?: SkillRecordingSession | null;
+        analysis?: RecordingAnalysisState | null;
         conversationId?: string;
         synthesisPrompt?: string;
         mode?: SkillRecordingFinishMode;
@@ -72,6 +80,13 @@ export function useSkillRecording({
         } else {
           setSession(null);
         }
+      } else if (typed.type === SKILL_RECORDING_ANALYSIS_BROADCAST_TYPE) {
+        const nextAnalysis = typed.analysis ?? null;
+        if (nextAnalysis && nextAnalysis.conversationId === conversationId) {
+          setAnalysis(nextAnalysis);
+        } else if (!nextAnalysis) {
+          setAnalysis(null);
+        }
       } else if (
         typed.type === SKILL_RECORDING_FINISH_BROADCAST_TYPE &&
         typed.conversationId === conversationId &&
@@ -79,6 +94,7 @@ export function useSkillRecording({
         typed.synthesisPrompt
       ) {
         setSession(null);
+        setAnalysis(null);
         onSynthesisReady?.(typed.synthesisPrompt, typed.state, typed.mode);
       }
     };
@@ -101,6 +117,7 @@ export function useSkillRecording({
           onError?.(result.error ?? "无法启动演示录制");
           return false;
         }
+        setAnalysis(null);
         setSession(result.state ?? null);
         return true;
       } catch (error) {
@@ -149,6 +166,16 @@ export function useSkillRecording({
     }
   }, [conversationId]);
 
+  const cancelAnalysis = useCallback(async () => {
+    setBusy(true);
+    try {
+      await rpc.call("skill-recording.manage", { action: "cancel_analysis", conversationId });
+      setAnalysis(null);
+    } finally {
+      setBusy(false);
+    }
+  }, [conversationId]);
+
   const finish = useCallback(
     async (options?: {
       mode?: SkillRecordingFinishMode | undefined;
@@ -160,12 +187,14 @@ export function useSkillRecording({
         const result = (await rpc.call("skill-recording.manage", {
           action: "stop",
           conversationId,
-          triggerSynthesis: false,
+          triggerSynthesis: true,
           mode,
           ...(options?.refinement ? { refinement: options.refinement } : {}),
         })) as SkillRecordingRpcResult;
         setSession(null);
-        if (result.ok && result.state && result.synthesisPrompt) {
+        if (result.ok && result.analysis) {
+          setAnalysis(result.analysis);
+        } else if (result.ok && result.state && result.synthesisPrompt) {
           onSynthesisReady?.(result.synthesisPrompt, result.state, result.mode ?? mode);
         } else if (!result.ok && result.error) {
           onError?.(result.error);
@@ -216,12 +245,14 @@ export function useSkillRecording({
 
   return {
     session,
+    analysis,
     busy,
     start,
     pause,
     resume,
     finish,
     cancel,
+    cancelAnalysis,
     updateGoal,
     updateStep,
     deleteStep,

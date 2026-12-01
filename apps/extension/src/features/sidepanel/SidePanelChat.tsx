@@ -2229,14 +2229,16 @@ export function SidePanelChat({
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       <ChatShell
         beforeComposer={
-          skillRecording.session ? (
+          skillRecording.session || skillRecording.analysis ? (
             <SkillRecordingPanel
               session={skillRecording.session}
+              analysis={skillRecording.analysis}
               busy={skillRecording.busy}
               onPause={() => void skillRecording.pause()}
               onResume={() => void skillRecording.resume()}
               onFinish={(options) => void skillRecording.finish(options)}
               onCancel={() => void skillRecording.cancel()}
+              onCancelAnalysis={() => void skillRecording.cancelAnalysis()}
               onUpdateGoal={(goal) => void skillRecording.updateGoal(goal)}
               onUpdateStep={(stepId, patch) => void skillRecording.updateStep(stepId, patch)}
               onDeleteStep={(stepId) => void skillRecording.deleteStep(stepId)}
@@ -2244,7 +2246,7 @@ export function SidePanelChat({
           ) : null
         }
         onStartTeaching={handleStartTeaching}
-        teachingActive={Boolean(skillRecording.session)}
+        teachingActive={Boolean(skillRecording.session || skillRecording.analysis)}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}
         onRepairSkill={handleRepairSkill}
