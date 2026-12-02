@@ -996,9 +996,11 @@ test("runs 16-case real-Chromium browser-control benchmark and writes JSON score
       };
     });
 
-    // 16. virtual-scroll-read (P2)
+    // 16. virtual-scroll-read (P2) — verify read-only get_page_text does not move scroll,
+    // then explicit scroll + get_page_text captures virtualized Row 68
     await runCase("virtual-scroll-read", "P2", "read", async () => {
       let pageText = "";
+      let scrollMovedDuringRead = false;
       const r = await runScriptedCase({
         extension,
         controlPage,
@@ -1009,13 +1011,24 @@ test("runs 16-case real-Chromium browser-control benchmark and writes JSON score
         responder: (step, obs) => {
           if (step === 0) return tool("get_page_text", { scope: "page", maxChars: 16_000 });
           if (step === 1) {
-            pageText = obs[0]?.raw ?? "";
+            // Read-only get_page_text must not auto-scroll to Row 68
+            if ((obs[0]?.raw ?? "").includes("VSCROLL-TOKEN-6842")) {
+              scrollMovedDuringRead = true;
+            }
+            return tool("scroll", { direction: "bottom" });
+          }
+          // Row 68/80 sits just above the very bottom viewport (rows 72..80), so scroll up one page
+          if (step === 2) return tool("scroll", { direction: "up" });
+          if (step === 3) return tool("get_page_text", { scope: "page", maxChars: 16_000 });
+          if (step === 4) {
+            pageText = obs[3]?.raw ?? "";
             return { content: "done" };
           }
           return { content: "done" };
         },
       });
-      const passed = server.fixture.verify("virtual-scroll-read", { pageText });
+      const passed =
+        !scrollMovedDuringRead && server.fixture.verify("virtual-scroll-read", { pageText });
       return {
         passed,
         elapsedMs: r.elapsedMs,
@@ -1025,7 +1038,9 @@ test("runs 16-case real-Chromium browser-control benchmark and writes JSON score
         llmTurns: r.llmTurns,
         error: passed
           ? null
-          : "Virtual-scrolled item #68 (VSCROLL-TOKEN-6842) not captured by get_page_text",
+          : scrollMovedDuringRead
+            ? "Read-only get_page_text unexpectedly scrolled virtual container"
+            : "Virtual-scrolled item #68 (VSCROLL-TOKEN-6842) not captured after explicit scroll + get_page_text",
       };
     });
   } finally {

@@ -892,14 +892,15 @@ export class ContentPageExecutor {
           }
         }
         const quietMs = 60;
-        const maxWaitMs = settleMs ?? (sawPageMutation ? 280 : 120);
+        const maxWaitMs = settleMs ?? 360;
         await new Promise<void>((resolve) => {
           let settled = false;
           let quietTimer: ReturnType<typeof setTimeout> | undefined;
+          let maxTimer: ReturnType<typeof setTimeout> | undefined;
           const finish = () => {
             if (settled) return;
             settled = true;
-            clearTimeout(maxTimer);
+            if (maxTimer !== undefined) clearTimeout(maxTimer);
             if (quietTimer !== undefined) clearTimeout(quietTimer);
             dispose();
             resolve();
@@ -917,7 +918,7 @@ export class ContentPageExecutor {
             }
             quietTimer = setTimeout(finish, quietMs - elapsed);
           }
-          const maxTimer = setTimeout(finish, maxWaitMs);
+          maxTimer = setTimeout(finish, maxWaitMs);
         });
         if (this.pendingClickDiff?.dispose === dispose) {
           this.pendingClickDiff = undefined;
@@ -1775,10 +1776,13 @@ export class ContentPageExecutor {
               return true;
             }
           }
-          if (element.parentElement?.contains(focused)) return true;
+          const parent = element.parentElement;
           if (
-            focused.closest("[role='dialog'], [role='listbox'], [role='combobox'], [aria-modal='true']") !==
-            null
+            parent &&
+            parent !== this.document.body &&
+            parent !== this.document.documentElement &&
+            parent.tagName !== "MAIN" &&
+            parent.contains(focused)
           ) {
             return true;
           }
