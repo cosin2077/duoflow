@@ -1,8 +1,13 @@
 import {
   type AgentBehaviorSettings,
+  DEFAULT_COMPACT_THRESHOLD_RATIO,
+  DEFAULT_COMPACT_THRESHOLD_TOKENS,
+  DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
+  MAX_COMPACT_THRESHOLD_RATIO,
   MAX_CONTEXT_WINDOW,
   MAX_OUTPUT_TOKENS,
+  MIN_COMPACT_THRESHOLD_RATIO,
   type ProviderProfile,
   ProviderProfileSchema,
   type ProviderSiteOverride,
@@ -42,6 +47,8 @@ interface ProviderFormValues {
   translationModel: string;
   visionModel: string;
   contextWindow: number;
+  compactThresholdTokens: number;
+  compactThresholdRatio: number;
   maxOutputTokens: number;
   maxTurns: number;
   apiKey: string;
@@ -56,7 +63,9 @@ function providerFormValues(profile?: ProviderProfile): ProviderFormValues {
     model: profile?.model ?? "",
     translationModel: profile?.translationModel ?? "",
     visionModel: profile?.visionModel ?? "",
-    contextWindow: profile?.contextWindow ?? 1_000_000,
+    contextWindow: profile?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    compactThresholdTokens: profile?.compactThresholdTokens ?? DEFAULT_COMPACT_THRESHOLD_TOKENS,
+    compactThresholdRatio: profile?.compactThresholdRatio ?? DEFAULT_COMPACT_THRESHOLD_RATIO,
     maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
     maxTurns: profile?.maxTurns ?? 2_000,
     apiKey: "",
@@ -118,6 +127,8 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
     "translationModel",
     "visionModel",
     "contextWindow",
+    "compactThresholdTokens",
+    "compactThresholdRatio",
     "maxOutputTokens",
     "maxTurns",
     "customHeaders",
@@ -128,7 +139,13 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
       : key === "maxOutputTokens"
         ? (left.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS) ===
           (right.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
-        : Object.is(left[key], right[key]),
+        : key === "compactThresholdTokens"
+          ? (left.compactThresholdTokens ?? DEFAULT_COMPACT_THRESHOLD_TOKENS) ===
+            (right.compactThresholdTokens ?? DEFAULT_COMPACT_THRESHOLD_TOKENS)
+          : key === "compactThresholdRatio"
+            ? (left.compactThresholdRatio ?? DEFAULT_COMPACT_THRESHOLD_RATIO) ===
+              (right.compactThresholdRatio ?? DEFAULT_COMPACT_THRESHOLD_RATIO)
+            : Object.is(left[key], right[key]),
   );
 }
 
@@ -437,6 +454,8 @@ export function ProviderForm({
         "customHeaders",
         "model",
         "contextWindow",
+        "compactThresholdTokens",
+        "compactThresholdRatio",
         "maxOutputTokens",
         "maxTurns",
       ] as const) {
@@ -688,6 +707,96 @@ export function ProviderForm({
           {...register("contextWindow", { valueAsNumber: true })}
         />
       </SettingsField>
+      {(() => {
+        const rawWindow = Number(watch("contextWindow"));
+        const effectiveWindow =
+          Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : DEFAULT_CONTEXT_WINDOW;
+        const rawRatio = Number(watch("compactThresholdRatio"));
+        const effectiveRatio =
+          Number.isFinite(rawRatio) &&
+          rawRatio >= MIN_COMPACT_THRESHOLD_RATIO &&
+          rawRatio <= MAX_COMPACT_THRESHOLD_RATIO
+            ? rawRatio
+            : DEFAULT_COMPACT_THRESHOLD_RATIO;
+        const rawTokenCap = Number(watch("compactThresholdTokens"));
+        const ratioOnly = Number.isFinite(rawTokenCap) && rawTokenCap === 0;
+        const tokenCap = ratioOnly
+          ? Number.POSITIVE_INFINITY
+          : Number.isFinite(rawTokenCap) && rawTokenCap > 0
+            ? Math.floor(rawTokenCap)
+            : DEFAULT_COMPACT_THRESHOLD_TOKENS;
+        const effectiveTokens = Math.max(
+          1,
+          Math.min(Math.floor(effectiveWindow * effectiveRatio), tokenCap),
+        );
+        const percent = Math.round(effectiveRatio * 100);
+        return (
+          <div className="wa-compact-threshold-block" data-settings-level="advanced">
+            <div className="wa-compact-threshold-grid">
+              <SettingsField
+                label={t("settings.provider.compactThresholdTokens")}
+                id="wa-compact-threshold-tokens"
+                optionsTag="label"
+                optionsClassName="wa-field"
+                advanced
+                help={
+                  sidepanel
+                    ? t("settings.provider.compactThresholdTokensHelpShort")
+                    : t("settings.provider.compactThresholdTokensHelp")
+                }
+              >
+                <NumberInput
+                  id="wa-compact-threshold-tokens"
+                  aria-label={t("settings.provider.compactThresholdTokens")}
+                  aria-invalid={Boolean(errors.compactThresholdTokens)}
+                  data-provider-field="true"
+                  type="number"
+                  min={0}
+                  max={MAX_CONTEXT_WINDOW}
+                  step={10_000}
+                  {...register("compactThresholdTokens", { valueAsNumber: true })}
+                />
+              </SettingsField>
+              <SettingsField
+                label={t("settings.provider.compactThresholdRatio")}
+                id="wa-compact-threshold-ratio"
+                optionsTag="label"
+                optionsClassName="wa-field"
+                advanced
+                help={
+                  sidepanel
+                    ? t("settings.provider.compactThresholdRatioHelpShort")
+                    : t("settings.provider.compactThresholdRatioHelp")
+                }
+              >
+                <NumberInput
+                  id="wa-compact-threshold-ratio"
+                  aria-label={t("settings.provider.compactThresholdRatio")}
+                  aria-invalid={Boolean(errors.compactThresholdRatio)}
+                  data-provider-field="true"
+                  type="number"
+                  min={MIN_COMPACT_THRESHOLD_RATIO}
+                  max={MAX_COMPACT_THRESHOLD_RATIO}
+                  step={0.05}
+                  {...register("compactThresholdRatio", { valueAsNumber: true })}
+                />
+              </SettingsField>
+            </div>
+            <p className="wa-compact-threshold-preview" aria-live="polite">
+              {ratioOnly
+                ? t("settings.provider.compactThresholdEffectiveRatioOnly", {
+                    tokens: effectiveTokens.toLocaleString(),
+                    percent,
+                  })
+                : t("settings.provider.compactThresholdEffective", {
+                    tokens: effectiveTokens.toLocaleString(),
+                    cap: tokenCap.toLocaleString(),
+                    percent,
+                  })}
+            </p>
+          </div>
+        );
+      })()}
       {!referenceLayout && (
         <SettingsField
           label={t("settings.provider.maxOutputLabel")}

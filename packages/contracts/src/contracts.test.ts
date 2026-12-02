@@ -17,6 +17,8 @@ import {
   ConversationAutomationStateSchema,
   ConversationSchema,
   CustomToolSchema,
+  DEFAULT_COMPACT_THRESHOLD_RATIO,
+  DEFAULT_COMPACT_THRESHOLD_TOKENS,
   contextCalibrationModelKey,
   createId,
   DomainErrorCodeSchema,
@@ -40,6 +42,7 @@ import {
   RuntimeTaskSchema,
   recordContextCalibration,
   resolveContextCalibrationFactor,
+  resolveProviderContextCompactionThreshold,
   resolveProviderContextWindow,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
@@ -769,6 +772,57 @@ describe("shared contracts", () => {
     );
     expect(resolveProviderContextWindow(profile)).toBe(MAX_CONTEXT_WINDOW);
     expect(profile.contextWindowByModel).not.toHaveProperty("https://provider.example/v1\nmodel-0");
+  });
+
+  it("computes auto-compaction thresholds from the stricter of ratio and token cap", () => {
+    expect(DEFAULT_COMPACT_THRESHOLD_TOKENS).toBe(500_000);
+    expect(DEFAULT_COMPACT_THRESHOLD_RATIO).toBe(0.8);
+
+    // 1M window with defaults: min(1_000_000 * 0.8, 500_000) - 8_192 = 491_808
+    expect(resolveProviderContextCompactionThreshold(1_000_000)).toBe(491_808);
+    // 200k window with defaults: min(200_000 * 0.8, 500_000) - 8_192 = 151_808
+    expect(resolveProviderContextCompactionThreshold(200_000)).toBe(151_808);
+    // compactThresholdTokens: 0 disables the fixed token cap and uses ratio only
+    expect(
+      resolveProviderContextCompactionThreshold(1_000_000, undefined, {
+        compactThresholdTokens: 0,
+        compactThresholdRatio: 0.8,
+      }),
+    ).toBe(791_808);
+    // Custom token cap and ratio
+    expect(
+      resolveProviderContextCompactionThreshold(500_000, 4_096, {
+        compactThresholdTokens: 300_000,
+        compactThresholdRatio: 0.5,
+      }),
+    ).toBe(245_904);
+
+    // Schema validation for optional compaction threshold fields
+    const valid = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "model-1",
+      apiKey: "secret",
+      compactThresholdTokens: 500_000,
+      compactThresholdRatio: 0.8,
+    });
+    expect(valid.compactThresholdTokens).toBe(500_000);
+    expect(valid.compactThresholdRatio).toBe(0.8);
+
+    expect(
+      ProviderProfileSchema.safeParse({
+        ...valid,
+        compactThresholdRatio: 0.99,
+      }).success,
+    ).toBe(false);
+    expect(
+      ProviderProfileSchema.safeParse({
+        ...valid,
+        compactThresholdTokens: -1,
+      }).success,
+    ).toBe(false);
   });
 
   it("validates and merges optional LLM request headers without reserved fields", () => {

@@ -2008,6 +2008,45 @@ summary:focus-visible,
   line-height: 1.45;
   box-shadow: var(--wa-popover-shadow, 0 8px 20px rgba(15, 23, 42, 0.18));
 }
+.wa-root .wa-compact-threshold-block {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-xs);
+  width: 100%;
+}
+.wa-root .wa-compact-threshold-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--wa-sm);
+  width: 100%;
+}
+.wa-root .wa-compact-threshold-grid > .wa-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.wa-root .wa-compact-threshold-grid > .wa-field > input {
+  width: 100%;
+  min-width: 0;
+}
+.wa-root[data-surface="sidepanel"] .wa-compact-threshold-grid,
+.wa-root[data-surface="page-panel"] .wa-compact-threshold-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-root .wa-compact-threshold-preview {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--wa-radius-sm, 8px);
+  background: var(--wa-surface-subtle, rgba(148, 163, 184, 0.08));
+  color: var(--wa-ink-muted);
+  font-size: var(--wa-font-2xs);
+  line-height: 1.45;
+}
 .wa-switch {
   position: relative;
   display: inline-flex;

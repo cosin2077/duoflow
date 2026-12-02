@@ -887,6 +887,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     const compactionThreshold = resolveProviderContextCompactionThreshold(
       contextWindow,
       outputReserve,
+      {
+        compactThresholdTokens: options.provider.profile.compactThresholdTokens,
+        compactThresholdRatio: options.provider.profile.compactThresholdRatio,
+      },
     );
     const factor = readCalibrationFactor;
     const recoverContext = async (error: unknown) => {

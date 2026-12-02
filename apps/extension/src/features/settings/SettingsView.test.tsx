@@ -2664,4 +2664,72 @@ describe("Options overview shortcuts", () => {
       "true",
     );
   });
+
+  it("renders default compaction thresholds (500,000 / 0.8), live preview, and persists custom overrides", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      agent: { ...base.agent, showAdvancedSettings: true },
+      providers: {
+        ...base.providers,
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "agent-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2000,
+            apiKey: "secret",
+          },
+        ],
+        activeProfileId: "primary",
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("button", { name: "模型" }));
+
+    const tokensInput = await screen.findByRole("spinbutton", { name: "自动压缩阈值（Tokens）" });
+    const ratioInput = screen.getByRole("spinbutton", { name: "自动压缩比例" });
+    expect(tokensInput).toHaveValue(500000);
+    expect(ratioInput).toHaveValue(0.8);
+
+    const preview = document.querySelector<HTMLElement>(".wa-compact-threshold-preview");
+    expect(preview).not.toBeNull();
+    expect(preview?.textContent).toContain("500,000");
+
+    await user.clear(tokensInput);
+    await user.type(tokensInput, "300000");
+    await user.clear(ratioInput);
+    await user.type(ratioInput, "0.75");
+    fireEvent.blur(ratioInput);
+
+    await waitFor(() => {
+      expect(source.saveProvider).toHaveBeenCalled();
+      const lastProfile = vi.mocked(source.saveProvider).mock.calls.at(-1)?.[0];
+      expect(lastProfile).toMatchObject({
+        compactThresholdTokens: 300000,
+        compactThresholdRatio: 0.75,
+      });
+    });
+
+    expect(preview?.textContent).toContain("300,000");
+
+    await user.clear(tokensInput);
+    await user.type(tokensInput, "0");
+    fireEvent.blur(tokensInput);
+    await waitFor(() => {
+      const lastProfile = vi.mocked(source.saveProvider).mock.calls.at(-1)?.[0];
+      expect(lastProfile).toMatchObject({
+        compactThresholdTokens: 0,
+        compactThresholdRatio: 0.75,
+      });
+    });
+    expect(preview?.textContent).toContain("750,000");
+  });
 });

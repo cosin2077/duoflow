@@ -933,9 +933,21 @@ export const zhCN = {
   "settings.provider.maxOutputHelp":
     "默认 60,000 tokens；小窗口自动限制为窗口的 20%。请按模型服务支持的输出上限设置；下一次运行生效。",
   "settings.provider.contextWindow": "Context 窗口",
-  "settings.provider.contextWindowHelpShort": "token；留空为默认 100 万，超过 80% 自动压缩",
+  "settings.provider.contextWindowHelpShort": "token；留空为默认 100 万，配合下方压缩阈值触发自动压缩",
   "settings.provider.contextWindowHelp":
-    "token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。",
+    "token，0 或留空为默认 100 万；配合下方压缩阈值（默认 50 万或 0.8 比例取较小值）自动压缩历史。",
+  "settings.provider.compactThresholdTokens": "自动压缩阈值（Tokens）",
+  "settings.provider.compactThresholdTokensHelpShort": "默认 500,000（50 万）；填 0 表示仅按比例触发。",
+  "settings.provider.compactThresholdTokensHelp":
+    "达到该 Token 上限即触发自动压缩（默认 500,000）；与「自动压缩比例」同时生效、取较小值，填 0 表示不设绝对上限、仅按比例。",
+  "settings.provider.compactThresholdRatio": "自动压缩比例",
+  "settings.provider.compactThresholdRatioHelpShort": "范围 0.1–0.95，默认 0.8（80%）。",
+  "settings.provider.compactThresholdRatioHelp":
+    "范围 0.1–0.95，默认 0.8（Context 窗口的 80%）；与上方 Token 上限同时生效、取先达到者触发压缩。",
+  "settings.provider.compactThresholdEffective":
+    "当前生效阈值：约 {tokens} tokens（上限 {cap} 与 {percent}% 窗口取较小值）",
+  "settings.provider.compactThresholdEffectiveRatioOnly":
+    "当前生效阈值：约 {tokens} tokens（按 {percent}% 窗口触发）",
   "settings.provider.compactTimeout": "压缩超时",
   "settings.provider.compactTimeoutAria": "压缩超时（秒）",
   "settings.provider.compactTimeoutHelpShort": "秒；范围 10–3600，默认 300。",
