@@ -1170,25 +1170,31 @@ export const MessageList = memo(function MessageList({
         ) : (
           <>
             {visibleStart > 0 ? (
-              <button
-                type="button"
-                className="wa-history-load"
-                onClick={() => {
-                  const boundary = scrollBoundaryRef.current;
-                  if (boundary) {
-                    pendingScrollAnchor.current = {
-                      height: boundary.scrollHeight,
-                      top: boundary.scrollTop,
-                    };
-                  }
-                  setRenderWindow({
-                    key: transcriptKey,
-                    count: visibleCount + MESSAGE_RENDER_BATCH,
-                  });
-                }}
-              >
-                加载更早消息（{visibleStart}）
-              </button>
+              <div className="wa-history-load-row">
+                <button
+                  type="button"
+                  className="wa-history-load"
+                  aria-label={`加载更早消息（${visibleStart}）`}
+                  onClick={() => {
+                    const boundary = scrollBoundaryRef.current;
+                    if (boundary) {
+                      pendingScrollAnchor.current = {
+                        height: boundary.scrollHeight,
+                        top: boundary.scrollTop,
+                      };
+                    }
+                    setRenderWindow({
+                      key: transcriptKey,
+                      count: visibleCount + MESSAGE_RENDER_BATCH,
+                    });
+                  }}
+                >
+                  <ChevronUp aria-hidden="true" size={12} strokeWidth={2.25} />
+                  <span>
+                    加载更早消息<span className="wa-history-load-count">（{visibleStart}）</span>
+                  </span>
+                </button>
+              </div>
             ) : null}
             <ol className="wa-message-list">
               {renderedMessages.map(({ message, toolResults }) => {
