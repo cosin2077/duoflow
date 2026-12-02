@@ -332,6 +332,7 @@ export function ProviderForm({
   };
   const examples = {
     "openai-compatible": { baseUrl: "https://api.example.com/v1", model: "your-model-id" },
+    "openai-responses": { baseUrl: "https://api.openai.com/v1", model: "gpt-5" },
     anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-6" },
     gemini: {
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -1105,6 +1106,7 @@ export function ProviderForm({
           [
             ["anthropic", "Anthropic", "Messages API"],
             ["openai-compatible", t("settings.protocol.openaiCompatible"), "Chat Completions API"],
+            ["openai-responses", t("settings.protocol.openaiResponses"), "Responses API"],
             ["gemini", "Gemini", "Generate Content API"],
           ] as const
         ).map(([value, label, description]) => (
@@ -1243,6 +1245,7 @@ export function ProviderForm({
                   value={kind}
                   options={[
                     { value: "openai-compatible", label: t("settings.protocol.openaiCompatible") },
+                    { value: "openai-responses", label: t("settings.protocol.openaiResponses") },
                     { value: "anthropic", label: "Anthropic" },
                     { value: "gemini", label: "Gemini" },
                   ]}
@@ -1556,6 +1559,7 @@ export function ProviderForm({
                 {(
                   [
                     ["openai-compatible", t("settings.protocol.openaiCompatible")],
+                    ["openai-responses", t("settings.protocol.openaiResponses")],
                     ["anthropic", "Anthropic"],
                     ["gemini", "Gemini"],
                   ] as const

@@ -115,6 +115,7 @@ export const en = {
   "settings.commands.usage": "Usage: ",
   "settings.commands.runningOnly": " (while running)",
   "settings.protocol.openaiCompatible": "OpenAI-compatible",
+  "settings.protocol.openaiResponses": "OpenAI Responses",
   "settings.protocol.unconfigured": "Not configured",
   "settings.save.invalid": "Fix invalid fields before saving",
   "settings.save.errorFull": "Some changes were not saved",
@@ -980,7 +981,8 @@ export const en = {
   "settings.provider.maxOutputHelp":
     "Default 60,000 tokens; automatically capped at 20% of small context windows. Set according to your provider's limit; applies on next run.",
   "settings.provider.contextWindow": "Context window",
-  "settings.provider.contextWindowHelpShort": "tokens; blank = 1M default, auto-compacts per threshold below",
+  "settings.provider.contextWindowHelpShort":
+    "tokens; blank = 1M default, auto-compacts per threshold below",
   "settings.provider.contextWindowHelp":
     "tokens; 0 or blank defaults to 1M; auto-compacts using the threshold below (default: min of 500k tokens or 0.8 ratio).",
   "settings.provider.compactThresholdTokens": "Auto-compact threshold (tokens)",

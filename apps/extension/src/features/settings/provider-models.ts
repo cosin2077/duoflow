@@ -48,8 +48,8 @@ export function buildModelsEndpoint(profile: ProviderProfile): {
     return { url: `${root}/models`, headers };
   }
 
-  // openai-compatible
-  const root = base.replace(/\/chat\/completions$/u, "");
+  // openai-compatible / openai-responses
+  const root = base.replace(/\/(?:chat\/completions|responses)$/u, "");
   if (profile.apiKey && !headers.Authorization && !headers.authorization) {
     headers.Authorization = `Bearer ${profile.apiKey}`;
   }

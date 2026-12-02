@@ -2536,9 +2536,11 @@ export function SettingsView({
                     ? "Anthropic"
                     : profile?.kind === "gemini"
                       ? "Gemini"
-                      : profile?.kind === "openai-compatible"
-                        ? t("settings.protocol.openaiCompatible")
-                        : undefined;
+                      : profile?.kind === "openai-responses"
+                        ? t("settings.protocol.openaiResponses")
+                        : profile?.kind === "openai-compatible"
+                          ? t("settings.protocol.openaiCompatible")
+                          : undefined;
                 const search = settings.services.search;
                 const searchSummary = (() => {
                   if (search.provider === "anysearch") {

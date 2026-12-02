@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-export const ProviderKindSchema = z.enum(["openai-compatible", "anthropic", "gemini"]);
+export const ProviderKindSchema = z.enum([
+  "openai-compatible",
+  "openai-responses",
+  "anthropic",
+  "gemini",
+]);
 export const ModelVisionSupportSchema = z.enum(["unknown", "supported", "unsupported"]);
 export const ContextCalibrationSchema = z
   .object({
@@ -312,8 +317,7 @@ export function resolveProviderContextCompactionThreshold(
   const effectiveSoftWindow = Math.min(ratioCap, tokenCap);
   return Math.max(
     1,
-    effectiveSoftWindow -
-      resolveProviderMaxOutputTokens(contextWindow, requestedOutputTokens),
+    effectiveSoftWindow - resolveProviderMaxOutputTokens(contextWindow, requestedOutputTokens),
   );
 }
 
