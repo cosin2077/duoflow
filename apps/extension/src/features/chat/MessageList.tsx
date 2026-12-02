@@ -21,6 +21,7 @@ import {
   Fragment,
   memo,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -60,7 +61,59 @@ import { UserInputCard, type UserInputChange } from "./UserInputCard";
 
 const MESSAGE_RENDER_BATCH = 100;
 /** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
-const MAX_CONVERSATION_SCROLL_STATES = 24;
+const MAX_CONVERSATION_SCROLL_STATES = 64;
+const CONVERSATION_SCROLL_STORAGE_KEY = "duoflow:conversation-scroll-positions:v1";
+
+interface ConversationScrollState {
+  scrollTop: number;
+  following: boolean;
+}
+
+function loadPersistedScrollStates(): Map<string, ConversationScrollState> {
+  const states = new Map<string, ConversationScrollState>();
+  if (typeof window === "undefined") return states;
+  try {
+    const raw = window.sessionStorage?.getItem(CONVERSATION_SCROLL_STORAGE_KEY);
+    if (!raw) return states;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return states;
+    for (const entry of parsed) {
+      if (
+        Array.isArray(entry) &&
+        typeof entry[0] === "string" &&
+        entry[0] &&
+        entry[0] !== "default" &&
+        entry[1] &&
+        typeof entry[1] === "object"
+      ) {
+        const record = entry[1] as { scrollTop?: unknown; following?: unknown };
+        if (
+          typeof record.scrollTop === "number" &&
+          Number.isFinite(record.scrollTop) &&
+          record.scrollTop >= 0 &&
+          typeof record.following === "boolean"
+        ) {
+          states.set(entry[0], { scrollTop: record.scrollTop, following: record.following });
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read failures in restricted environments.
+  }
+  return states;
+}
+
+function persistScrollStates(states: Map<string, ConversationScrollState>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const entries = [...states.entries()]
+      .filter(([key]) => key !== "default")
+      .slice(-MAX_CONVERSATION_SCROLL_STATES);
+    window.sessionStorage?.setItem(CONVERSATION_SCROLL_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage quota or access errors.
+  }
+}
 const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
@@ -629,9 +682,29 @@ export const MessageList = memo(function MessageList({
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
   const scrollButtonExitTimer = useRef<number | undefined>(undefined);
   /** Bounded LRU: one entry per visited conversation, oldest evicted first. */
-  const conversationScrollStates = useRef(
-    new Map<string, { scrollTop: number; following: boolean }>(),
+  const conversationScrollStates = useRef<Map<string, ConversationScrollState> | null>(null);
+  if (conversationScrollStates.current === null) {
+    conversationScrollStates.current = loadPersistedScrollStates();
+  }
+  const scrollStatesMap = conversationScrollStates.current;
+  const scrollPersistTimer = useRef<number | undefined>(undefined);
+  const schedulePersistScrollStates = useCallback(() => {
+    window.clearTimeout(scrollPersistTimer.current);
+    scrollPersistTimer.current = window.setTimeout(() => {
+      scrollPersistTimer.current = undefined;
+      persistScrollStates(scrollStatesMap);
+    }, 150);
+  }, [scrollStatesMap]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(scrollPersistTimer.current);
+      persistScrollStates(scrollStatesMap);
+    },
+    [scrollStatesMap],
   );
+  const pendingRestoreConversation = useRef<string | undefined>(conversationKey);
+  const messageCountRef = useRef(messages.length);
+  messageCountRef.current = messages.length;
   const pendingScrollAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const arrivalTracker = useRef({
     conversationKey,
@@ -666,7 +739,7 @@ export const MessageList = memo(function MessageList({
       .filter((message, index) => !tracker.ids.has(message.id) && index > lastKnownIndex)
       .map(({ id }) => id);
     tracker.ids = nextIds;
-    const scrollState = conversationScrollStates.current.get(conversationKey);
+    const scrollState = scrollStatesMap.get(conversationKey);
     const detached = scrollState !== undefined && !scrollState.following;
     if (detached && arrivedIds.length > 0) {
       const countableArrivals = arrivedIds.filter((id) => id !== streamingAssistantId).length;
@@ -742,19 +815,19 @@ export const MessageList = memo(function MessageList({
     return undefined;
   }, [leadingSummary, renderedMessages, visibleMessages]);
 
-  let activeScrollState = conversationScrollStates.current.get(conversationKey);
+  let activeScrollState = scrollStatesMap.get(conversationKey);
   if (!activeScrollState) {
     activeScrollState = { scrollTop: 0, following: true };
-    conversationScrollStates.current.set(conversationKey, activeScrollState);
+    scrollStatesMap.set(conversationKey, activeScrollState);
   } else {
     // Re-insert on access so Map insertion order doubles as LRU order.
-    conversationScrollStates.current.delete(conversationKey);
-    conversationScrollStates.current.set(conversationKey, activeScrollState);
+    scrollStatesMap.delete(conversationKey);
+    scrollStatesMap.set(conversationKey, activeScrollState);
   }
-  while (conversationScrollStates.current.size > MAX_CONVERSATION_SCROLL_STATES) {
-    const oldest = conversationScrollStates.current.keys().next().value;
+  while (scrollStatesMap.size > MAX_CONVERSATION_SCROLL_STATES) {
+    const oldest = scrollStatesMap.keys().next().value;
     if (oldest === undefined) break;
-    conversationScrollStates.current.delete(oldest);
+    scrollStatesMap.delete(oldest);
   }
   const isFollowing = activeScrollState.following;
   useLayoutEffect(() => {
@@ -840,20 +913,42 @@ export const MessageList = memo(function MessageList({
   }, [scrollButtonRendered, scrollButtonVisible]);
 
   useLayoutEffect(() => {
-    const boundary = scrollBoundaryRef.current;
-    const state = conversationScrollStates.current.get(conversationKey);
-    if (!boundary || !state) return;
-    boundary.scrollTop = state.following ? boundary.scrollHeight : state.scrollTop;
+    pendingRestoreConversation.current = conversationKey;
+    const state = scrollStatesMap.get(conversationKey);
     return () => {
-      state.scrollTop = boundary.scrollTop;
+      const boundary = scrollBoundaryRef.current;
+      if (
+        boundary &&
+        state &&
+        messageCountRef.current > 0 &&
+        pendingRestoreConversation.current !== conversationKey
+      ) {
+        state.scrollTop = boundary.scrollTop;
+        const distanceFromBottom =
+          boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight;
+        state.following = distanceFromBottom <= 40;
+      }
+      persistScrollStates(scrollStatesMap);
     };
-  }, [conversationKey]);
+  }, [conversationKey, scrollStatesMap]);
+
+  useLayoutEffect(() => {
+    if (pendingRestoreConversation.current !== conversationKey) return;
+    if (messages.length === 0) return;
+    const boundary = scrollBoundaryRef.current;
+    const state = scrollStatesMap.get(conversationKey);
+    if (!boundary || !state) return;
+    const targetTop = state.following ? boundary.scrollHeight : state.scrollTop;
+    boundary.scrollTop = targetTop;
+    pendingRestoreConversation.current = undefined;
+    setScrollButtonVisible(boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight > 120);
+  }, [conversationKey, messages.length, scrollStatesMap, transcriptKey]);
 
   useEffect(() => {
     if (!editingId) return;
     const editor = editorRef.current;
     if (!editor) return;
-    const state = conversationScrollStates.current.get(conversationKey);
+    const state = scrollStatesMap.get(conversationKey);
     if (state) state.following = false;
     if (typeof editor.scrollIntoView === "function") {
       editor.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -918,23 +1013,20 @@ export const MessageList = memo(function MessageList({
     }
   }, [activeScrollState, progressKey]);
 
-  const lastAppliedFollowRequest = useRef<{
-    state: typeof activeScrollState;
-    request: number;
-  } | null>(null);
+  const lastHandledFollowRequest = useRef<number | undefined>(followRequest);
   useEffect(() => {
     if (followRequest === undefined) return;
-    const lastApplied = lastAppliedFollowRequest.current;
-    if (lastApplied?.state === activeScrollState && lastApplied.request === followRequest) return;
-    lastAppliedFollowRequest.current = { state: activeScrollState, request: followRequest };
+    if (followRequest === lastHandledFollowRequest.current) return;
+    lastHandledFollowRequest.current = followRequest;
     activeScrollState.following = true;
     const boundary = scrollBoundaryRef.current;
     if (boundary) {
       scrollMessageListToBottom(boundary, !streaming);
       activeScrollState.scrollTop = boundary.scrollTop;
     }
+    schedulePersistScrollStates();
     setScrollRevision((current) => current + 1);
-  }, [activeScrollState, followRequest, streaming]);
+  }, [activeScrollState, followRequest, schedulePersistScrollStates, streaming]);
 
   useLayoutEffect(() => {
     const anchor = pendingScrollAnchor.current;
@@ -971,6 +1063,9 @@ export const MessageList = memo(function MessageList({
         className="wa-message-scroll"
         data-testid="message-scroll-boundary"
         onScroll={(event) => {
+          if (messages.length === 0 || pendingRestoreConversation.current === conversationKey) {
+            return;
+          }
           const boundary = event.currentTarget;
           const distanceFromBottom =
             boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight;
@@ -983,6 +1078,7 @@ export const MessageList = memo(function MessageList({
             activeScrollState.following = following;
             setScrollRevision((current) => current + 1);
           }
+          schedulePersistScrollStates();
         }}
       >
         {messages.length === 0 && !showConversationProgress ? (

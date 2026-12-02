@@ -628,4 +628,52 @@ describe("reply-level actions", () => {
 
     expect(boundary.scrollTop).toBe(648);
   });
+
+  it("remembers each conversation's reading position across conversation switches even with followRequest=0", async () => {
+    window.sessionStorage.clear();
+    const convA = [message("user", "问题 A"), message("assistant", "回复 A")];
+    const convB = [message("user", "问题 B"), message("assistant", "回复 B")];
+
+    const view = renderList(convA, { conversationKey: "conv-a", followRequest: 0 });
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_500 },
+      clientHeight: { configurable: true, value: 400 },
+    });
+
+    // User scrolls up to read earlier part of conv-a.
+    boundary.scrollTop = 260;
+    fireEvent.scroll(boundary);
+    expect(boundary.scrollTop).toBe(260);
+
+    // Switch to conv-b: conv-b starts at bottom by default.
+    view.rerender(<MessageList messages={convB} conversationKey="conv-b" followRequest={0} />);
+    expect(boundary.scrollTop).toBe(1_500);
+
+    // Scroll conv-b to a different reading position.
+    boundary.scrollTop = 620;
+    fireEvent.scroll(boundary);
+
+    // Switch back to conv-a via a transient empty loading frame, then populated messages.
+    view.rerender(<MessageList messages={[]} conversationKey="conv-a" followRequest={0} />);
+    view.rerender(<MessageList messages={convA} conversationKey="conv-a" followRequest={0} />);
+    expect(boundary.scrollTop).toBe(260);
+
+    // Switch back to conv-b: restores 620.
+    view.rerender(<MessageList messages={convB} conversationKey="conv-b" followRequest={0} />);
+    expect(boundary.scrollTop).toBe(620);
+
+    // Unmount and remount (e.g. closing/reopening sidepanel): restores from sessionStorage.
+    view.unmount();
+    const remounted = renderList(convA, { conversationKey: "conv-a", followRequest: 0 });
+    const boundaryAfterRemount = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundaryAfterRemount, {
+      scrollHeight: { configurable: true, value: 1_500 },
+      clientHeight: { configurable: true, value: 400 },
+    });
+    remounted.rerender(
+      <MessageList messages={[...convA]} conversationKey="conv-a" followRequest={0} />,
+    );
+    expect(boundaryAfterRemount.scrollTop).toBe(260);
+  });
 });
