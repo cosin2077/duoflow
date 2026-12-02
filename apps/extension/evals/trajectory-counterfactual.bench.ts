@@ -1,10 +1,10 @@
-import { execSync } from "node:child_process";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { estimateTextTokens, projectModelContext } from "@duoflow/agent-core";
 import { type CanonicalMessage, CanonicalMessageSchema, createId } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { summarizeEvalCases } from "../../../scripts/agent-eval-compare.mjs";
+import { readExtensionBuildMeta } from "../../../scripts/eval-env.mjs";
 import {
   discoverTrajectories,
   loadTrajectory,
@@ -12,14 +12,6 @@ import {
 } from "../../../scripts/trajectory-eval-adapter.mjs";
 import { createModelMessagePreparer } from "../src/features/agent/providers";
 import { DUOFLOW_VERSION } from "../src/version";
-
-function currentGitSha(): string {
-  try {
-    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
-  } catch {
-    return "unknown";
-  }
-}
 
 function makeMessage(
   conversationId: CanonicalMessage["conversationId"],
@@ -46,9 +38,14 @@ function sharedPrefixLength(prev: readonly string[], next: readonly string[]): n
 }
 
 /**
- * Re-projects a real production trajectory step-by-step through DuoFlow's current
- * `projectModelContext` + `createModelMessagePreparer` to measure exact counterfactual
- * Prompt Cache prefix stability and context utilization without spending any LLM tokens.
+ * Re-projects a production trajectory through DuoFlow's current `projectModelContext` +
+ * `createModelMessagePreparer` respecting recorded run/call boundaries.
+ *
+ * Important scope note:
+ * - Measures synthetic prefix stability of DuoFlow's current message preparer over the
+ *   recorded turn sequence.
+ * - Historical anomalies (`repeatedNoOpPairs`, `baselineToolErrors`, `recordingComplete`)
+ *   are recorded strictly as informational tags and do NOT force permanent FAIL.
  */
 async function evaluateTrajectoryCounterfactual(traj: NormalizedTrajectory) {
   const started = performance.now();
@@ -69,8 +66,6 @@ async function evaluateTrajectoryCounterfactual(traj: NormalizedTrajectory) {
     }),
   ];
 
-  // Reconstruct canonical multi-turn history from userTurns + toolEvents + assistantTurns
-  const toolQueue = [...traj.toolEvents];
   let prevSerialized: string[] | null = null;
   let totalTransitions = 0;
   let stablePrefixTransitions = 0;
@@ -102,78 +97,147 @@ async function evaluateTrajectoryCounterfactual(traj: NormalizedTrajectory) {
     prevSerialized = serialized;
   };
 
-  for (let uIdx = 0; uIdx < traj.userTurns.length; uIdx += 1) {
-    const userTurn = traj.userTurns[uIdx];
-    if (!userTurn) continue;
-    history.push(makeMessage(convId, { role: "user", content: userTurn.content }));
-    await measureTurn();
+  // Group events by recorded runIndex when available so recorded call boundaries are preserved
+  const toolByCallId = new Map(traj.toolEvents.map((ev) => [ev.callId, ev]));
+  const consumedToolIds = new Set<string>();
+  const runIndices = [
+    ...new Set([
+      ...traj.userTurns.map((u) => u.runIndex ?? 0),
+      ...traj.assistantTurns.map((a) => (a as { runIndex?: number }).runIndex ?? 0),
+    ]),
+  ].sort((a, b) => a - b);
 
-    // Interleave recorded tool steps evenly across user turns
-    const remainingUsers = traj.userTurns.length - uIdx;
-    const batchCount =
-      remainingUsers === 1 ? toolQueue.length : Math.ceil(toolQueue.length / remainingUsers);
-    for (let k = 0; k < batchCount; k += 1) {
-      const ev = toolQueue.shift();
-      if (!ev) break;
-      const callId = createId("tool");
-      const isShot = ev.name.includes("screenshot");
-      history.push(
-        makeMessage(convId, {
-          role: "assistant",
-          content: "",
-          toolCalls: [
-            {
-              id: callId,
-              name: ev.name,
-              arguments:
-                ev.arguments && typeof ev.arguments === "object" && !Array.isArray(ev.arguments)
-                  ? (ev.arguments as Record<string, unknown>)
-                  : {},
-            },
-          ],
-          toolCallIds: [callId],
-        }),
-      );
-      const modelArtifactIds: CanonicalMessage["modelArtifactIds"] = [];
-      if (isShot) {
-        const artId = createId("artifact");
-        artifactMap.set(artId, {
-          id: artId,
-          kind: "screenshot",
-          mimeType: "image/png",
-          size: pngBlob.size,
-          blob: pngBlob,
-        });
-        modelArtifactIds.push(artId);
-      }
-      const obsText =
-        typeof ev.result === "string" ? ev.result : JSON.stringify(ev.result ?? { ok: true });
-      history.push(
-        makeMessage(convId, {
-          role: "tool",
-          content: obsText.slice(0, 8000),
-          toolCallIds: [callId],
-          modelArtifactIds,
-          toolResult: {
-            toolCallId: callId,
-            name: ev.name,
-            result: obsText.slice(0, 8000),
-            outputTrust: "page",
-            status: ev.status === "error" || ev.status === "failed" ? "failed" : "completed",
-          },
-        }),
-      );
+  for (const rIdx of runIndices) {
+    const runUsers = traj.userTurns.filter((u) => (u.runIndex ?? 0) === rIdx);
+    const runAssistants = traj.assistantTurns.filter(
+      (a) => ((a as { runIndex?: number }).runIndex ?? 0) === rIdx,
+    );
+
+    for (const userTurn of runUsers) {
+      history.push(makeMessage(convId, { role: "user", content: userTurn.content }));
       await measureTurn();
     }
 
-    const assistantTurn = traj.assistantTurns[uIdx];
-    if (assistantTurn?.content) {
-      history.push(makeMessage(convId, { role: "assistant", content: assistantTurn.content }));
-      await measureTurn();
+    for (const aTurn of runAssistants) {
+      if (aTurn.toolCalls.length > 0) {
+        const mappedCalls = aTurn.toolCalls.map((tc) => ({
+          id: createId("tool"),
+          origId: tc.id,
+          name: tc.name,
+          arguments:
+            tc.arguments && typeof tc.arguments === "object" && !Array.isArray(tc.arguments)
+              ? (tc.arguments as Record<string, unknown>)
+              : {},
+        }));
+        history.push(
+          makeMessage(convId, {
+            role: "assistant",
+            content: aTurn.content,
+            toolCalls: mappedCalls.map(({ id, name, arguments: args }) => ({
+              id,
+              name,
+              arguments: args,
+            })),
+            toolCallIds: mappedCalls.map((c) => c.id),
+          }),
+        );
+        for (const call of mappedCalls) {
+          const ev = call.origId ? toolByCallId.get(call.origId) : undefined;
+          if (ev) consumedToolIds.add(ev.callId);
+          const isShot = call.name.includes("screenshot");
+          const modelArtifactIds: CanonicalMessage["modelArtifactIds"] = [];
+          if (isShot) {
+            const artId = createId("artifact");
+            artifactMap.set(artId, {
+              id: artId,
+              kind: "screenshot",
+              mimeType: "image/png",
+              size: pngBlob.size,
+              blob: pngBlob,
+            });
+            modelArtifactIds.push(artId);
+          }
+          const obsText =
+            typeof ev?.result === "string" ? ev.result : JSON.stringify(ev?.result ?? { ok: true });
+          history.push(
+            makeMessage(convId, {
+              role: "tool",
+              content: obsText,
+              toolCallIds: [call.id],
+              modelArtifactIds,
+              toolResult: {
+                toolCallId: call.id,
+                name: call.name,
+                result: obsText,
+                outputTrust: "page",
+                status: ev?.status === "error" || ev?.status === "failed" ? "failed" : "completed",
+              },
+            }),
+          );
+        }
+        await measureTurn();
+      } else if (aTurn.content) {
+        history.push(makeMessage(convId, { role: "assistant", content: aTurn.content }));
+        await measureTurn();
+      }
     }
   }
 
-  const prefixTokenHitRate =
+  // Include any unlinked tool events recorded outside assistant toolCall arrays
+  for (const ev of traj.toolEvents) {
+    if (consumedToolIds.has(ev.callId)) continue;
+    const callId = createId("tool");
+    const isShot = ev.name.includes("screenshot");
+    history.push(
+      makeMessage(convId, {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: callId,
+            name: ev.name,
+            arguments:
+              ev.arguments && typeof ev.arguments === "object" && !Array.isArray(ev.arguments)
+                ? (ev.arguments as Record<string, unknown>)
+                : {},
+          },
+        ],
+        toolCallIds: [callId],
+      }),
+    );
+    const modelArtifactIds: CanonicalMessage["modelArtifactIds"] = [];
+    if (isShot) {
+      const artId = createId("artifact");
+      artifactMap.set(artId, {
+        id: artId,
+        kind: "screenshot",
+        mimeType: "image/png",
+        size: pngBlob.size,
+        blob: pngBlob,
+      });
+      modelArtifactIds.push(artId);
+    }
+    const obsText =
+      typeof ev.result === "string" ? ev.result : JSON.stringify(ev.result ?? { ok: true });
+    history.push(
+      makeMessage(convId, {
+        role: "tool",
+        content: obsText,
+        toolCallIds: [callId],
+        modelArtifactIds,
+        toolResult: {
+          toolCallId: callId,
+          name: ev.name,
+          result: obsText,
+          outputTrust: "page",
+          status: ev.status === "error" || ev.status === "failed" ? "failed" : "completed",
+        },
+      }),
+    );
+    await measureTurn();
+  }
+
+  const syntheticPrefixHitRate =
     totalPrefixTokens > 0
       ? Math.round((cachedPrefixTokens / totalPrefixTokens) * 10000) / 10000
       : 1;
@@ -182,10 +246,9 @@ async function evaluateTrajectoryCounterfactual(traj: NormalizedTrajectory) {
       ? Math.round((stablePrefixTransitions / totalTransitions) * 10000) / 10000
       : 1;
 
-  const passed =
-    prefixTokenHitRate >= 0.95 &&
-    fullPrefixStabilityRate >= 0.9 &&
-    traj.telemetry.repeatedNoOpPairs === 0;
+  // Evaluate ONLY the current preparer's prefix stability — historical anomalies are recorded as tags,
+  // never permanently failing the case!
+  const passed = syntheticPrefixHitRate >= 0.95 && fullPrefixStabilityRate >= 0.9;
 
   return {
     id: `traj:${traj.id}`,
@@ -199,19 +262,22 @@ async function evaluateTrajectoryCounterfactual(traj: NormalizedTrajectory) {
     llmTurns: traj.telemetry.modelCalls,
     error: passed
       ? null
-      : `prefixHit=${(prefixTokenHitRate * 100).toFixed(1)}%, fullPrefixStability=${(fullPrefixStabilityRate * 100).toFixed(1)}%, baselineToolErrors=${traj.telemetry.toolErrors}, noOpPairs=${traj.telemetry.repeatedNoOpPairs}`,
+      : `Preparer prefix unstable: syntheticPrefixHit=${(syntheticPrefixHitRate * 100).toFixed(1)}%, fullPrefixStability=${(fullPrefixStabilityRate * 100).toFixed(1)}%`,
     metrics: {
+      reconstructedInput: true,
       sourceFormat: traj.sourceFormat,
       replayMode: traj.replayMode,
       userTurnCount: traj.userTurns.length,
-      prefixTokenHitRate,
+      syntheticPrefixHitRate,
       fullPrefixStabilityRate,
       stablePrefixTransitions,
       totalTransitions,
       maxProjectedTokens,
-      baselineToolErrorRate: traj.telemetry.toolErrorRate,
-      baselineRepeatedNoOpPairs: traj.telemetry.repeatedNoOpPairs,
-      baselinePromptCacheHitRate: traj.telemetry.promptCacheHitRate,
+      historicalAnomalies: {
+        baselineToolErrorRate: traj.telemetry.toolErrorRate,
+        baselineRepeatedNoOpPairs: traj.telemetry.repeatedNoOpPairs,
+        recordingComplete: traj.metadata?.recordingComplete ?? null,
+      },
     },
   };
 }
@@ -233,18 +299,21 @@ describe("DuoFlow Tier-4 Production Trajectory Static Counterfactual Re-projecti
       cases.push(await evaluateTrajectoryCounterfactual(traj));
     }
 
-    const avgCacheHit =
-      cases.reduce((sum, c) => sum + Number(c.metrics.prefixTokenHitRate ?? 0), 0) / cases.length;
+    const avgPrefixHit =
+      cases.reduce((sum, c) => sum + Number(c.metrics.syntheticPrefixHitRate ?? 0), 0) /
+      cases.length;
 
+    const buildMeta = readExtensionBuildMeta({ fallbackVersion: DUOFLOW_VERSION });
     const report = {
       schemaVersion: 1,
       suite: "trajectory-counterfactual",
       generatedAt: new Date().toISOString(),
-      gitSha: currentGitSha(),
-      extensionVersion: DUOFLOW_VERSION,
+      gitSha: buildMeta.gitSha,
+      buildId: buildMeta.buildId,
+      extensionVersion: buildMeta.extensionVersion,
       model: null,
       summary: summarizeEvalCases(cases, {
-        promptCacheHitRate: Math.round(avgCacheHit * 10000) / 10000,
+        syntheticPrefixHitRate: Math.round(avgPrefixHit * 10000) / 10000,
       }),
       cases,
     };
@@ -259,7 +328,7 @@ describe("DuoFlow Tier-4 Production Trajectory Static Counterfactual Re-projecti
     console.log(`Input: ${targetInput} (${trajectories.length} trajectories) -> ${outputPath}`);
     for (const c of cases) {
       console.log(
-        `  [${c.passed ? "PASS" : "FAIL"}] ${c.id} (${c.category}) — prefixHit=${(Number(c.metrics.prefixTokenHitRate) * 100).toFixed(1)}%, fullStable=${(Number(c.metrics.fullPrefixStabilityRate) * 100).toFixed(1)}%, maxTok=${c.metrics.maxProjectedTokens}`,
+        `  [${c.passed ? "PASS" : "FAIL"}] ${c.id} (${c.category}) — prefixHit=${(Number(c.metrics.syntheticPrefixHitRate) * 100).toFixed(1)}%, fullStable=${(Number(c.metrics.fullPrefixStabilityRate) * 100).toFixed(1)}%, maxTok=${c.metrics.maxProjectedTokens}`,
       );
     }
 

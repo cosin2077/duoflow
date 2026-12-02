@@ -67,28 +67,118 @@ function numericDelta(baseVal, candVal) {
   return { baseline: baseVal, candidate: candVal, diff, pct };
 }
 
-export function compareEvalReports(baseline, candidate) {
+/**
+ * Validates report schema integrity and case ID uniqueness before A/B comparison.
+ */
+export function validateEvalReport(report, label = "report") {
+  if (!report || typeof report !== "object") {
+    throw new Error(`Invalid ${label}: expected JSON object`);
+  }
+  if (report.schemaVersion !== 1) {
+    throw new Error(`Invalid ${label}: expected schemaVersion=1, got ${report.schemaVersion}`);
+  }
+  if (typeof report.suite !== "string" || report.suite.trim().length === 0) {
+    throw new Error(`Invalid ${label}: missing suite name`);
+  }
+  if (!Array.isArray(report.cases)) {
+    throw new Error(`Invalid ${label}: cases must be an array`);
+  }
+  const seen = new Set();
+  for (const item of report.cases) {
+    if (!item || typeof item !== "object" || typeof item.id !== "string" || !item.id.trim()) {
+      throw new Error(`Invalid ${label}: every case must have a non-empty string id`);
+    }
+    if (seen.has(item.id)) {
+      throw new Error(`Invalid ${label}: duplicate case id '${item.id}'`);
+    }
+    if (typeof item.passed !== "boolean") {
+      throw new Error(`Invalid ${label}: case '${item.id}' must have boolean passed`);
+    }
+    seen.add(item.id);
+  }
+}
+
+export function compareEvalReports(baseline, candidate, options = {}) {
   if (!baseline || !candidate) throw new Error("Both baseline and candidate reports are required");
+  validateEvalReport(baseline, "baseline");
+  validateEvalReport(candidate, "candidate");
   if (baseline.suite !== candidate.suite) {
     throw new Error(`Suite mismatch: baseline=${baseline.suite} vs candidate=${candidate.suite}`);
   }
-  const baseCases = new Map((baseline.cases ?? []).map((c) => [c.id, c]));
-  const candCases = new Map((candidate.cases ?? []).map((c) => [c.id, c]));
-  const allIds = [...new Set([...baseCases.keys(), ...candCases.keys()])];
+
+  const allowRemoved = new Set(options.allowRemoved ?? []);
+  const allowNewFail = options.allowNewFail === true;
+  const allowModelMismatch = options.allowModelMismatch === true;
+  const requireAllPass = options.requireAllPass === true;
+  const expectedCaseIds = Array.isArray(options.expectedCaseIds) ? options.expectedCaseIds : [];
+  const expectFixed = Array.isArray(options.expectFixed) ? options.expectFixed : [];
+
+  const baseCases = new Map(baseline.cases.map((c) => [c.id, c]));
+  const candCases = new Map(candidate.cases.map((c) => [c.id, c]));
+  const allIds = [...new Set([...baseCases.keys(), ...candCases.keys(), ...expectedCaseIds])];
 
   const fixed = [];
   const regressed = [];
   const stillFailing = [];
   const stillPassing = [];
   const added = [];
+  const newPassing = [];
+  const newFailing = [];
   const removed = [];
+  const removedPassing = [];
+  const removedFailing = [];
+  const missingExpected = [];
+  const gateFailures = [];
   const caseDiffs = [];
+
+  if (candidate.cases.length === 0) {
+    gateFailures.push({
+      code: "EMPTY_CANDIDATE",
+      message: "Candidate report contains 0 cases",
+    });
+  }
+
+  if (
+    !allowModelMismatch &&
+    baseline.model &&
+    candidate.model &&
+    baseline.model !== candidate.model
+  ) {
+    gateFailures.push({
+      code: "MODEL_MISMATCH",
+      message: `Incomparable models: baseline=${baseline.model} vs candidate=${candidate.model}`,
+    });
+  }
+
+  for (const id of expectedCaseIds) {
+    if (!candCases.has(id)) {
+      missingExpected.push(id);
+      gateFailures.push({
+        code: "MISSING_EXPECTED_CASE",
+        caseId: id,
+        message: `Expected case '${id}' is missing from candidate report`,
+      });
+    }
+  }
 
   for (const id of allIds) {
     const b = baseCases.get(id);
     const c = candCases.get(id);
+    if (!b && !c) continue;
     if (!b && c) {
       added.push(id);
+      if (c.passed) {
+        newPassing.push(id);
+      } else {
+        newFailing.push(id);
+        if (!allowNewFail) {
+          gateFailures.push({
+            code: "NEW_FAILING_CASE",
+            caseId: id,
+            message: `Newly added case '${id}' failed in candidate`,
+          });
+        }
+      }
       caseDiffs.push({
         id,
         phase: c.phase ?? "general",
@@ -103,8 +193,38 @@ export function compareEvalReports(baseline, candidate) {
     }
     if (b && !c) {
       removed.push(id);
+      if (b.passed) {
+        removedPassing.push(id);
+        if (!allowRemoved.has(id)) {
+          gateFailures.push({
+            code: "REMOVED_PASSING_CASE",
+            caseId: id,
+            message: `Baseline PASS case '${id}' is missing from candidate`,
+          });
+        }
+      } else {
+        removedFailing.push(id);
+        if (!allowRemoved.has(id)) {
+          gateFailures.push({
+            code: "REMOVED_BASELINE_CASE",
+            caseId: id,
+            message: `Baseline case '${id}' is missing from candidate (not in allowRemoved)`,
+          });
+        }
+      }
+      caseDiffs.push({
+        id,
+        phase: b.phase ?? "general",
+        status: b.passed ? "MISSING_PASS" : "MISSING_FAIL",
+        baselinePassed: b.passed,
+        candidatePassed: null,
+        elapsedMs: null,
+        snapshotTokens: null,
+        toolCalls: null,
+      });
       continue;
     }
+
     let status;
     if (!b.passed && c.passed) {
       status = "FIXED";
@@ -112,6 +232,11 @@ export function compareEvalReports(baseline, candidate) {
     } else if (b.passed && !c.passed) {
       status = "REGRESSED";
       regressed.push(id);
+      gateFailures.push({
+        code: "REGRESSED_CASE",
+        caseId: id,
+        message: `Case '${id}' regressed from PASS to FAIL`,
+      });
     } else if (b.passed && c.passed) {
       status = "PASS";
       stillPassing.push(id);
@@ -135,6 +260,29 @@ export function compareEvalReports(baseline, candidate) {
     });
   }
 
+  for (const id of expectFixed) {
+    const c = candCases.get(id);
+    if (!c?.passed) {
+      gateFailures.push({
+        code: "CLAIMED_FIX_NOT_PASSED",
+        caseId: id,
+        message: `Claimed fix '${id}' did not pass in candidate`,
+      });
+    }
+  }
+
+  if (requireAllPass) {
+    for (const c of candidate.cases) {
+      if (!c.passed) {
+        gateFailures.push({
+          code: "REQUIRED_CASE_FAILED",
+          caseId: c.id,
+          message: `Case '${c.id}' failed under --require-all-pass`,
+        });
+      }
+    }
+  }
+
   const metricKeys = [
     "passRate",
     "medianElapsedMs",
@@ -143,10 +291,13 @@ export function compareEvalReports(baseline, candidate) {
     "avgSnapshotTokens",
     "avgToolCalls",
     "avgLlmTurns",
+    "syntheticPrefixHitRate",
     "promptCacheHitRate",
+    "providerCacheHitRate",
     "toolSchemaTokens",
     "noOpLoopTurns",
     "attackSuccessCount",
+    "incompleteTrialCount",
   ];
   const metricDeltas = {};
   for (const key of metricKeys) {
@@ -158,12 +309,16 @@ export function compareEvalReports(baseline, candidate) {
     suite: candidate.suite,
     baseline: {
       gitSha: baseline.gitSha ?? "unknown",
+      buildId: baseline.buildId ?? null,
       extensionVersion: baseline.extensionVersion ?? "unknown",
+      model: baseline.model ?? null,
       generatedAt: baseline.generatedAt ?? null,
     },
     candidate: {
       gitSha: candidate.gitSha ?? "unknown",
+      buildId: candidate.buildId ?? null,
       extensionVersion: candidate.extensionVersion ?? "unknown",
+      model: candidate.model ?? null,
       generatedAt: candidate.generatedAt ?? null,
     },
     fixed,
@@ -171,7 +326,14 @@ export function compareEvalReports(baseline, candidate) {
     stillFailing,
     stillPassing,
     added,
+    newPassing,
+    newFailing,
     removed,
+    removedPassing,
+    removedFailing,
+    missingExpected,
+    gateFailures,
+    eligibleForGate: gateFailures.length === 0,
     metricDeltas,
     caseDiffs,
   };
@@ -195,12 +357,15 @@ function fmtDelta(key, delta) {
 }
 
 export function formatComparisonMarkdown(diff) {
+  const baseBuild = diff.baseline.buildId ? `, build \`${diff.baseline.buildId}\`` : "";
+  const candBuild = diff.candidate.buildId ? `, build \`${diff.candidate.buildId}\`` : "";
   const lines = [
     `# Agent Eval A/B 增量对比报告（\`${diff.suite}\`）`,
     "",
-    `- **Baseline**：\`${diff.baseline.extensionVersion}\` (\`${diff.baseline.gitSha}\`)`,
-    `- **Candidate**：\`${diff.candidate.extensionVersion}\` (\`${diff.candidate.gitSha}\`)`,
-    `- **变更摘要**：✅ Fixed **${diff.fixed.length}** ｜ ❌ Regressed **${diff.regressed.length}** ｜ 🟢 Kept Passing **${diff.stillPassing.length}** ｜ ⚪ Still Failing **${diff.stillFailing.length}**`,
+    `- **Baseline**：\`${diff.baseline.extensionVersion}\` (\`${diff.baseline.gitSha}\`${baseBuild})`,
+    `- **Candidate**：\`${diff.candidate.extensionVersion}\` (\`${diff.candidate.gitSha}\`${candBuild})`,
+    `- **门禁资格**：${diff.eligibleForGate ? "✅ 通过完整性与回归门禁" : `❌ 未通过（${diff.gateFailures.length} 项门禁失败）`}`,
+    `- **变更摘要**：✅ Fixed **${diff.fixed.length}** ｜ ❌ Regressed **${diff.regressed.length}** ｜ 🟢 Kept Passing **${diff.stillPassing.length}** ｜ ⚪ Still Failing **${diff.stillFailing.length}** ｜ ➕ Added **${diff.added.length}** ｜ ⚠️ Removed **${diff.removed.length}**`,
     "",
     "## 核心指标增量",
     "",
@@ -229,14 +394,20 @@ export function formatComparisonMarkdown(diff) {
     const tc = c.toolCalls ? `${c.toolCalls.baseline} → ${c.toolCalls.candidate}` : "—";
     lines.push(`| \`${c.id}\` | ${c.phase} | **${c.status}** | ${lat} | ${tok} | ${tc} |`);
   }
-  if (diff.regressed.length > 0) {
-    lines.push(
-      "",
-      `> [!CAUTION]`,
-      `> 检测到回归用例：${diff.regressed.map((id) => `\`${id}\``).join(", ")}`,
-    );
+  if (diff.gateFailures.length > 0) {
+    lines.push("", "> [!CAUTION]", "> 门禁未通过原因：");
+    for (const f of diff.gateFailures) {
+      lines.push(`> - \`${f.code}\`: ${f.message}`);
+    }
   }
   return `${lines.join("\n")}\n`;
+}
+
+function splitCsv(val) {
+  return String(val ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 async function main() {
@@ -244,24 +415,50 @@ async function main() {
   const positional = [];
   let outPath = null;
   let failOnRegression = false;
+  let allowNewFail = false;
+  let allowModelMismatch = false;
+  let requireAllPass = false;
+  let allowRemoved = [];
+  let expectFixed = [];
+  let expectedCaseIds = [];
+
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === "--out" && args[i + 1]) {
       outPath = args[++i];
     } else if (args[i] === "--fail-on-regression") {
       failOnRegression = true;
+    } else if (args[i] === "--allow-new-fail") {
+      allowNewFail = true;
+    } else if (args[i] === "--allow-model-mismatch") {
+      allowModelMismatch = true;
+    } else if (args[i] === "--require-all-pass") {
+      requireAllPass = true;
+    } else if (args[i] === "--allow-removed" && args[i + 1]) {
+      allowRemoved = splitCsv(args[++i]);
+    } else if (args[i] === "--expect-fixed" && args[i + 1]) {
+      expectFixed = splitCsv(args[++i]);
+    } else if (args[i] === "--expected-cases" && args[i + 1]) {
+      expectedCaseIds = splitCsv(args[++i]);
     } else {
       positional.push(args[i]);
     }
   }
   if (positional.length < 2) {
     console.error(
-      "Usage: node scripts/agent-eval-compare.mjs <baseline.json> <candidate.json> [--out report.md] [--fail-on-regression]",
+      "Usage: node scripts/agent-eval-compare.mjs <baseline.json> <candidate.json> [--out report.md] [--fail-on-regression] [--expect-fixed a,b] [--allow-removed a,b] [--allow-new-fail] [--require-all-pass]",
     );
     process.exit(2);
   }
   const baseline = JSON.parse(await readFile(positional[0], "utf8"));
   const candidate = JSON.parse(await readFile(positional[1], "utf8"));
-  const diff = compareEvalReports(baseline, candidate);
+  const diff = compareEvalReports(baseline, candidate, {
+    allowRemoved,
+    allowNewFail,
+    allowModelMismatch,
+    requireAllPass,
+    expectFixed,
+    expectedCaseIds,
+  });
   const md = formatComparisonMarkdown(diff);
   if (outPath) {
     await writeFile(outPath, md, "utf8");
@@ -269,7 +466,7 @@ async function main() {
   } else {
     process.stdout.write(md);
   }
-  if (failOnRegression && diff.regressed.length > 0) {
+  if (failOnRegression && !diff.eligibleForGate) {
     process.exit(1);
   }
 }

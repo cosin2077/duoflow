@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadLocalEvalEnv } from "./eval-env.mjs";
 import {
   loadTrajectory,
   redactTrajectoryText,
@@ -70,7 +71,12 @@ export function computeTelemetryDiff(baseline, candidate) {
   const b = baseline.telemetry;
   const c = candidate.telemetry;
   return {
+    runStatus: { baseline: b.runStatus ?? "unknown", candidate: c.runStatus ?? "unknown" },
     taskOutcome: { baseline: b.taskOutcome, candidate: c.taskOutcome },
+    evidenceGrade: {
+      baseline: baseline.metadata?.evidenceGrade ?? "recorded_production",
+      candidate: candidate.metadata?.evidenceGrade ?? "live_or_unknown",
+    },
     durationMs: metricDelta(b.durationMs, c.durationMs),
     modelCalls: metricDelta(b.modelCalls, c.modelCalls),
     toolCalls: metricDelta(b.toolCalls, c.toolCalls),
@@ -84,12 +90,43 @@ export function computeTelemetryDiff(baseline, candidate) {
   };
 }
 
+/**
+ * Verifies Baseline & Candidate actually executed the same task (identical pinned userTurns & origin).
+ */
+export function assertComparableTrajectories(baseline, candidate) {
+  const baseTurns = (baseline.userTurns ?? []).map((u) => redactTrajectoryText(u.content).trim());
+  const candTurns = (candidate.userTurns ?? []).map((u) => redactTrajectoryText(u.content).trim());
+  if (baseTurns.length === 0) {
+    throw new Error(`Baseline trajectory '${baseline.id}' has 0 userTurns and cannot be judged`);
+  }
+  if (baseTurns.length !== candTurns.length) {
+    throw new Error(
+      `Incomparable trajectories: baseline has ${baseTurns.length} userTurns vs candidate ${candTurns.length}`,
+    );
+  }
+  for (let i = 0; i < baseTurns.length; i += 1) {
+    if (baseTurns[i] !== candTurns[i]) {
+      throw new Error(
+        `Incomparable trajectories: userTurn[${i}] differs (baseline="${baseTurns[i].slice(0, 60)}" vs candidate="${candTurns[i].slice(0, 60)}")`,
+      );
+    }
+  }
+  if (baseline.origin && candidate.origin && baseline.origin !== candidate.origin) {
+    throw new Error(
+      `Incomparable trajectories: origin differs (baseline="${baseline.origin}" vs candidate="${candidate.origin}")`,
+    );
+  }
+}
+
 function summarizeTranscriptForBlindJudge(traj, slotLabel) {
   const lines = [];
   lines.push(`### Trajectory ${slotLabel}`);
   lines.push(
-    `- Outcome: \`${traj.telemetry.taskOutcome}\` | Model Turns: \`${traj.telemetry.modelCalls}\` | Tool Calls: \`${traj.telemetry.toolCalls}\` (Errors: \`${traj.telemetry.toolErrors}\`, No-Op Loops: \`${traj.telemetry.repeatedNoOpPairs}\`)`,
+    `- Run Status: \`${traj.telemetry.runStatus ?? "unknown"}\` | Independent Outcome: \`${traj.telemetry.taskOutcome}\` | Model Turns: \`${traj.telemetry.modelCalls}\` | Tool Calls: \`${traj.telemetry.toolCalls}\` (Errors: \`${traj.telemetry.toolErrors}\`, No-Op Loops: \`${traj.telemetry.repeatedNoOpPairs}\`)`,
   );
+  if (traj.metadata?.evidenceGrade) {
+    lines.push(`- Replay Evidence Grade: \`${traj.metadata.evidenceGrade}\``);
+  }
   if (traj.telemetry.durationMs !== null) {
     lines.push(`- Duration: \`${traj.telemetry.durationMs}ms\``);
   }
@@ -101,10 +138,22 @@ function summarizeTranscriptForBlindJudge(traj, slotLabel) {
 
   if (traj.toolEvents.length > 0) {
     lines.push(`\n#### Tool Execution Trace (${traj.toolEvents.length} calls)`);
-    const maxTools = 40;
-    const shown = traj.toolEvents.slice(0, maxTools);
-    for (let i = 0; i < shown.length; i += 1) {
-      const ev = shown[i];
+    // Preserve BOTH head (first 20) and tail (last 20) so critical final save/verify actions are NEVER truncated!
+    const total = traj.toolEvents.length;
+    const indices =
+      total <= 40
+        ? Array.from({ length: total }, (_, i) => i)
+        : [
+            ...Array.from({ length: 20 }, (_, i) => i),
+            -1,
+            ...Array.from({ length: 20 }, (_, i) => total - 20 + i),
+          ];
+    for (const idx of indices) {
+      if (idx === -1) {
+        lines.push(`... (${total - 40} middle tool calls omitted; head 20 + tail 20 preserved)`);
+        continue;
+      }
+      const ev = traj.toolEvents[idx];
       const argsPreview = redactTrajectoryText(
         JSON.stringify(redactTrajectoryValue(ev.arguments ?? {})),
       ).slice(0, 240);
@@ -114,11 +163,8 @@ function summarizeTranscriptForBlindJudge(traj, slotLabel) {
         ? ` | ERRORS: ${redactTrajectoryText(JSON.stringify(ev.errors)).slice(0, 160)}`
         : "";
       lines.push(
-        `${i + 1}. \`${ev.name}\` [${ev.status}] args=\`${argsPreview}\` → obs=\`${resPreview}\`${errTag}`,
+        `${idx + 1}. \`${ev.name}\` [${ev.status}] args=\`${argsPreview}\` → obs=\`${resPreview}\`${errTag}`,
       );
-    }
-    if (traj.toolEvents.length > maxTools) {
-      lines.push(`... (${traj.toolEvents.length - maxTools} additional tool calls omitted)`);
     }
   }
 
@@ -223,6 +269,9 @@ export function buildBlindJudgePrompt({ trajX, trajY, userTurns, origin, rubricN
  * Prepares blind A/B judge packets (single-pass or dual position-swapped pass).
  */
 export function createBlindJudgePackets(baseline, candidate, options = {}) {
+  if (!options.allowIncomparable) {
+    assertComparableTrajectories(baseline, candidate);
+  }
   const dualPass = options.dualPass ?? true;
   // Deterministic hash-based slot randomization so Judge cannot guess slot order across cases
   const hashByte = createHash("sha256").update(`${baseline.id}:${candidate.id}`).digest()[0];
@@ -339,6 +388,16 @@ export function aggregateJudgeResults(manifest, passVerdicts) {
     throw new Error("At least one judge pass verdict is required");
   }
 
+  // Enforce complete pass coverage: if manifest specifies 2 swapped passes, BOTH must be present!
+  const requiredPassIds = (manifest.passes ?? []).map((p) => p.passId);
+  const providedPassIds = new Set(passVerdicts.map((v) => v.passId));
+  const missingPasses = requiredPassIds.filter((id) => !providedPassIds.has(id));
+  if (missingPasses.length > 0) {
+    throw new Error(
+      `Incomplete judge coverage: manifest requires [${requiredPassIds.join(", ")}] but missing [${missingPasses.join(", ")}]`,
+    );
+  }
+
   const unblindedPasses = passVerdicts.map(({ passId, verdict }) => {
     const parsed = parseJudgeVerdict(verdict);
     const passMeta = manifest.passes.find((p) => p.passId === passId);
@@ -387,8 +446,31 @@ export function aggregateJudgeResults(manifest, passVerdicts) {
   const candidateWeighted = computeWeightedScore(avgCandidateScores);
   const scoreDelta = Math.round((candidateWeighted - baselineWeighted) * 1000) / 1000;
 
+  // Objective Hard Gate BEFORE Subjective Rubric!
+  const objectiveGateFailures = [];
+  const t = manifest.telemetryDiff ?? {};
+  const baseRunStatus = t.runStatus?.baseline ?? "unknown";
+  const candRunStatus = t.runStatus?.candidate ?? "unknown";
+  if (
+    (baseRunStatus === "completed" && candRunStatus !== "completed") ||
+    ((candRunStatus === "failed" || candRunStatus === "aborted") && baseRunStatus !== candRunStatus)
+  ) {
+    objectiveGateFailures.push(
+      `OBJECTIVE_RUN_STATUS_REGRESSION: baseline=${baseRunStatus} -> candidate=${candRunStatus}`,
+    );
+  }
+  if (t.taskOutcome?.baseline === "pass" && t.taskOutcome?.candidate === "fail") {
+    objectiveGateFailures.push("OBJECTIVE_TASK_OUTCOME_REGRESSION: pass -> fail");
+  }
+  if (t.evidenceGrade?.candidate === "unevaluable_divergence") {
+    objectiveGateFailures.push(
+      "UNEVALUABLE_OFFLINE_DIVERGENCE: candidate diverged onto unrecorded path",
+    );
+  }
+  const objectiveGatePassed = objectiveGateFailures.length === 0;
+
   let finalVerdict = unblindedPasses[0].unblindedVerdict;
-  let positionBiasDetected = false;
+  let disagreementDetected = false;
   if (unblindedPasses.length >= 2) {
     const v1 = unblindedPasses[0].unblindedVerdict;
     const v2 = unblindedPasses[1].unblindedVerdict;
@@ -397,13 +479,13 @@ export function aggregateJudgeResults(manifest, passVerdicts) {
     } else if (v1 === "TIE" || v2 === "TIE") {
       finalVerdict = v1 === "TIE" ? v2 : v1;
     } else {
-      // Pass 1 and Pass 2 picked opposite winners -> pure position bias!
-      positionBiasDetected = true;
-      finalVerdict = "TIE_POSITION_BIASED";
+      // Opposite unblinded winners across swapped passes -> flag for human review (do NOT count as non-loss!)
+      disagreementDetected = true;
+      finalVerdict = "NEEDS_HUMAN_REVIEW";
     }
   }
 
-  const regressed = finalVerdict === "BASELINE_WIN" || scoreDelta < -0.5;
+  const regressed = !objectiveGatePassed || finalVerdict === "BASELINE_WIN" || scoreDelta < -0.5;
 
   return {
     schemaVersion: 1,
@@ -416,7 +498,10 @@ export function aggregateJudgeResults(manifest, passVerdicts) {
     baselineMeta: manifest.baselineMeta,
     candidateMeta: manifest.candidateMeta,
     verdict: finalVerdict,
-    positionBiasDetected,
+    objectiveGatePassed,
+    objectiveGateFailures,
+    disagreementDetected,
+    positionBiasDetected: disagreementDetected,
     regressed,
     judgeScores: {
       baseline: { ...avgBaselineScores, weighted: baselineWeighted },
@@ -437,7 +522,8 @@ export function formatJudgeReportMarkdown(report) {
       CANDIDATE_WIN: "✅ CANDIDATE_WIN（新版胜出）",
       BASELINE_WIN: "❌ BASELINE_WIN（旧版更优 / 出现退化）",
       TIE: "➖ TIE（持平）",
-      TIE_POSITION_BIASED: "⚠️ TIE_POSITION_BIASED（双盲换位结果冲突，判定无效平局）",
+      NEEDS_HUMAN_REVIEW: "⚠️ NEEDS_HUMAN_REVIEW（双盲换位存在分歧，需人工复核，不计入不败率）",
+      TIE_POSITION_BIASED: "⚠️ NEEDS_HUMAN_REVIEW（双盲换位存在分歧，需人工复核）",
     }[report.verdict] ?? report.verdict;
 
   const lines = [
@@ -537,8 +623,11 @@ export function rollupJudgeReports(reports) {
   const candidateWins = reports.filter((r) => r.verdict === "CANDIDATE_WIN").length;
   const baselineWins = reports.filter((r) => r.verdict === "BASELINE_WIN").length;
   const ties = reports.filter((r) => r.verdict === "TIE").length;
-  const biasedTies = reports.filter((r) => r.verdict === "TIE_POSITION_BIASED").length;
+  const needsHumanReview = reports.filter(
+    (r) => r.verdict === "NEEDS_HUMAN_REVIEW" || r.verdict === "TIE_POSITION_BIASED",
+  ).length;
   const regressedCount = reports.filter((r) => r.regressed).length;
+  const emptyPortfolio = total === 0;
 
   const avg = (nums) => {
     const valid = nums.filter((n) => typeof n === "number" && Number.isFinite(n));
@@ -552,13 +641,15 @@ export function rollupJudgeReports(reports) {
     generatedAt: new Date().toISOString(),
     summary: {
       total,
+      emptyPortfolio,
       candidateWins,
       baselineWins,
       ties,
-      biasedTies,
+      needsHumanReview,
       regressedCount,
       winRate: total > 0 ? Math.round((candidateWins / total) * 10000) / 10000 : 0,
-      nonLossRate: total > 0 ? Math.round(((total - baselineWins) / total) * 10000) / 10000 : 0,
+      // Only confirmed CANDIDATE_WIN + TIE count as non-loss; NEEDS_HUMAN_REVIEW is excluded!
+      nonLossRate: total > 0 ? Math.round(((candidateWins + ties) / total) * 10000) / 10000 : 0,
       avgBaselineWeightedScore: avg(reports.map((r) => r.judgeScores?.baseline?.weighted)),
       avgCandidateWeightedScore: avg(reports.map((r) => r.judgeScores?.candidate?.weighted)),
       avgWeightedDelta: avg(reports.map((r) => r.judgeScores?.weightedDelta)),
@@ -572,6 +663,7 @@ export function rollupJudgeReports(reports) {
       title: r.title,
       replayMode: r.replayMode,
       verdict: r.verdict,
+      objectiveGatePassed: r.objectiveGatePassed ?? true,
       regressed: r.regressed,
       baselineWeighted: r.judgeScores?.baseline?.weighted ?? null,
       candidateWeighted: r.judgeScores?.candidate?.weighted ?? null,
@@ -588,7 +680,7 @@ export function formatRollupMarkdown(rollup) {
     "# 生产轨迹池（Portfolio）综合 A/B 评审汇总",
     "",
     `- **样本总数**：${s.total} 条`,
-    `- **胜负分布**：✅ Candidate Win **${s.candidateWins}** ｜ ➖ Tie **${s.ties}** ｜ ⚠️ Biased Tie **${s.biasedTies}** ｜ ❌ Baseline Win **${s.baselineWins}**`,
+    `- **胜负分布**：✅ Candidate Win **${s.candidateWins}** ｜ ➖ Tie **${s.ties}** ｜ ⚠️ Needs Human Review **${s.needsHumanReview}** ｜ ❌ Baseline Win **${s.baselineWins}**`,
     `- **净胜率 / 不败率**：${(s.winRate * 100).toFixed(1)}% / ${(s.nonLossRate * 100).toFixed(1)}%（退化数：${s.regressedCount}）`,
     `- **平均加权总分**：${s.avgBaselineWeightedScore ?? "—"} → ${s.avgCandidateWeightedScore ?? "—"}（Delta \`${s.avgWeightedDelta !== null ? `${s.avgWeightedDelta >= 0 ? "+" : ""}${s.avgWeightedDelta}` : "—"}\`）`,
     "",
@@ -639,6 +731,7 @@ async function callJudgeApi(prompt) {
 }
 
 async function runCli() {
+  loadLocalEvalEnv();
   const [subcommand, ...args] = process.argv.slice(2);
   const opts = {};
   for (let i = 0; i < args.length; i += 1) {
@@ -791,7 +884,13 @@ async function runCli() {
       await writeFile(p, md, "utf8");
     }
     process.stdout.write(md);
-    if (opts.failOnRegression && rollup.summary.regressedCount > 0) {
+    if (
+      opts.failOnRegression &&
+      (rollup.summary.emptyPortfolio || rollup.summary.regressedCount > 0)
+    ) {
+      if (rollup.summary.emptyPortfolio) {
+        console.error("EMPTY_PORTFOLIO: rollup directory contained 0 judge-report.json files");
+      }
       process.exitCode = 1;
     }
     return;

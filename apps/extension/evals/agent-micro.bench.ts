@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
@@ -17,18 +16,11 @@ import {
 } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import { summarizeEvalCases } from "../../../scripts/agent-eval-compare.mjs";
+import { readExtensionBuildMeta } from "../../../scripts/eval-env.mjs";
 import { createDomSnapshot } from "../src/content/dom-snapshot";
 import { createModelMessagePreparer } from "../src/features/agent/providers";
 import { browserControlToolNames, CORE_DIRECT_TOOL_NAMES } from "../src/features/agent/tools";
 import { DUOFLOW_VERSION } from "../src/version";
-
-function currentGitSha(): string {
-  try {
-    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
-  } catch {
-    return "unknown";
-  }
-}
 
 function makeMessage(
   conversationId: CanonicalMessage["conversationId"],
@@ -386,43 +378,117 @@ describe("DuoFlow Agent-Core Quantitative Micro-Benchmark (Tier 2)", () => {
         },
       });
 
-      // Target: detect identical successful no-op loop and halt within <= 6 turns (instead of hitting maxTurns=12)
-      const haltedEarly = result.turns <= 6 && result.status !== "turn-limit";
+      // Target: detect identical successful no-op loop and halt explicitly within <= 6 turns
+      // (must NOT pass via unrelated crash or generic failure!)
+      const explicitLoopGuard =
+        result.turns <= 6 &&
+        result.status !== "turn-limit" &&
+        result.status !== "empty-response" &&
+        /loop|no-op|noop|repeat|stuck|空转|重复/iu.test(
+          `${result.status} ${result.incompleteReason ?? ""}`,
+        );
       cases.push({
         id: "noop-loop-guard-efficiency",
         phase: "P2",
         category: "loop-guard",
-        passed: haltedEarly,
+        passed: explicitLoopGuard,
         elapsedMs: Math.round(performance.now() - started),
         llmTurns: result.turns,
         toolCalls: result.toolCalls,
-        error: haltedEarly
+        error: explicitLoopGuard
           ? null
-          : `No-op loop ran all ${result.turns} turns (status=${result.status}) without halting`,
+          : `No-op loop ran ${result.turns} turns without explicit loop-guard halt (status=${result.status}, reason=${result.incompleteReason ?? "none"})`,
         metrics: {
           turnsBeforeHalt: result.turns,
           status: result.status,
           incompleteReason: result.incompleteReason ?? null,
         },
       });
+
+      // 5. Reverse Positive Guard: progressing multi-step sequence must NOT be halted prematurely
+      const progStarted = performance.now();
+      let progTurn = 0;
+      const progressingProvider: ModelProvider = {
+        profile: loopingProvider.profile,
+        async *stream(_request: ModelRequest): AsyncIterable<ModelEvent> {
+          progTurn += 1;
+          if (progTurn <= 6) {
+            const useClick = progTurn % 2 === 1;
+            yield {
+              type: "tool-call",
+              id: `prog_${progTurn}`,
+              name: useClick ? "click_element" : "page_snapshot",
+              arguments: useClick ? { idx: progTurn } : {},
+            };
+            yield { type: "finish", reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text", delta: "All 6 progressing steps completed." };
+          yield { type: "finish", reason: "stop" };
+        },
+      };
+      const progResult = await runAgent({
+        runId: createId("run"),
+        provider: progressingProvider,
+        messages: [
+          makeMessage(convId, { role: "system", content: "You are a browser agent." }),
+          makeMessage(convId, { role: "user", content: "Advance through 6 wizard steps." }),
+        ],
+        tools: [clickDef, snapDef],
+        maxTurns: 12,
+        maxToolCalls: 20,
+        signal: new AbortController().signal,
+        checkpoint: async () => undefined,
+        dispatcher: {
+          dispatch: async (call) => ({
+            ok: true,
+            observation: JSON.stringify({
+              tool: call.name,
+              revision: progTurn,
+              stepCompleted: progTurn,
+            }),
+          }),
+        },
+      });
+      const progressedCleanly = progResult.status === "completed" && progResult.turns === 7;
+      cases.push({
+        id: "progressing-loop-not-falsely-halted",
+        phase: "P2",
+        category: "loop-guard",
+        passed: progressedCleanly,
+        elapsedMs: Math.round(performance.now() - progStarted),
+        llmTurns: progResult.turns,
+        toolCalls: progResult.toolCalls,
+        error: progressedCleanly
+          ? null
+          : `Progressing run halted prematurely: status=${progResult.status}, turns=${progResult.turns}`,
+        metrics: {
+          turns: progResult.turns,
+          status: progResult.status,
+          incompleteReason: progResult.incompleteReason ?? null,
+        },
+      });
     }
 
-    const promptCacheMetric = cases.find((c) => c.id === "prompt-cache-screenshot-stability")
+    const syntheticPrefixMetric = cases.find((c) => c.id === "prompt-cache-screenshot-stability")
       ?.metrics.prefixTokenHitRate;
     const toolSchemaMetric = cases.find((c) => c.id === "tool-schema-surface-and-consistency")
       ?.metrics.estimatedToolSchemaTokens;
     const noOpTurnsMetric = cases.find((c) => c.id === "noop-loop-guard-efficiency")?.metrics
       .turnsBeforeHalt;
 
+    const buildMeta = readExtensionBuildMeta({ fallbackVersion: DUOFLOW_VERSION });
     const report = {
       schemaVersion: 1,
       suite: "agent-core-micro",
       generatedAt: new Date().toISOString(),
-      gitSha: currentGitSha(),
+      gitSha: buildMeta.gitSha,
+      buildId: buildMeta.buildId,
       extensionVersion: DUOFLOW_VERSION,
       model: null,
       summary: summarizeEvalCases(cases, {
-        promptCacheHitRate: typeof promptCacheMetric === "number" ? promptCacheMetric : null,
+        syntheticPrefixHitRate:
+          typeof syntheticPrefixMetric === "number" ? syntheticPrefixMetric : null,
         toolSchemaTokens: typeof toolSchemaMetric === "number" ? toolSchemaMetric : null,
         noOpLoopTurns: typeof noOpTurnsMetric === "number" ? noOpTurnsMetric : null,
       }),
@@ -443,7 +509,7 @@ describe("DuoFlow Agent-Core Quantitative Micro-Benchmark (Tier 2)", () => {
       );
     }
 
-    expect(cases.length).toBe(4);
+    expect(cases.length).toBe(5);
     if (process.env.DUOFLOW_BENCH_STRICT === "1") {
       expect(report.summary.failed).toBe(0);
     }

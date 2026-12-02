@@ -189,7 +189,28 @@ export function inferReplayMode(info) {
   return hasWriteTool ? "offline" : "live";
 }
 
+function normalizeTaskOutcomeContract(value) {
+  if (value === "pass" || value === "fail" || value === "unknown" || value === "not_evaluated") {
+    return value;
+  }
+  return "not_evaluated";
+}
+
+function normalizeRunStatus(value) {
+  if (
+    value === "completed" ||
+    value === "failed" ||
+    value === "aborted" ||
+    value === "uncertain" ||
+    value === "turn-limit"
+  ) {
+    return value;
+  }
+  return "unknown";
+}
+
 function buildTelemetry({
+  runStatus,
   taskOutcome,
   durationMs,
   modelWorkMs,
@@ -219,7 +240,8 @@ function buildTelemetry({
       : null;
 
   return {
-    taskOutcome: taskOutcome ?? "unknown",
+    runStatus: normalizeRunStatus(runStatus),
+    taskOutcome: normalizeTaskOutcomeContract(taskOutcome),
     durationMs: asNumberOrNull(durationMs),
     modelWorkMs: asNumberOrNull(modelWorkMs),
     modelCalls,
@@ -239,15 +261,51 @@ function buildTelemetry({
   };
 }
 
+function extractInputUserPrompts(input) {
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    return trimmed && !isSyntheticRuntimeUserMessage(trimmed) ? [trimmed] : [];
+  }
+  if (Array.isArray(input)) {
+    const out = [];
+    for (const item of input) {
+      if (typeof item === "string") {
+        const t = item.trim();
+        if (t && !isSyntheticRuntimeUserMessage(t)) out.push(t);
+      } else if (item && typeof item === "object") {
+        const rec = /** @type {Record<string, unknown>} */ (item);
+        const role = rec.role;
+        if (role !== undefined && role !== "user") continue;
+        const text = extractMessageText(rec.content ?? rec.prompt ?? rec.text).trim();
+        if (text && !isSyntheticRuntimeUserMessage(text)) out.push(text);
+      }
+    }
+    return out;
+  }
+  if (input && typeof input === "object") {
+    const rec = /** @type {Record<string, unknown>} */ (input);
+    if (Array.isArray(rec.messages)) return extractInputUserPrompts(rec.messages);
+    const text = extractMessageText(rec.prompt ?? rec.content ?? rec.text).trim();
+    return text && !isSyntheticRuntimeUserMessage(text) ? [text] : [];
+  }
+  return [];
+}
+
+/**
+ * Extracts user turns from a message list, preserving repeated identical prompts
+ * (such as two separate "继续解释" follow-ups) by message ID or ordinal position.
+ */
 function extractUserTurnsFromMessages(messages) {
   const turns = [];
-  for (const msg of messages) {
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
     if (!msg || typeof msg !== "object") continue;
     if (msg.role !== "user") continue;
     const text = extractMessageText(msg.content).trim();
     if (!text || isSyntheticRuntimeUserMessage(text)) continue;
     turns.push({
       index: turns.length,
+      messageId: typeof msg.id === "string" ? msg.id : null,
       content: text,
       createdAt: msg.createdAt ?? null,
       isSteering: turns.length > 0,
@@ -380,48 +438,84 @@ export function normalizeTrajectoryData(raw, hints = {}) {
         : (runs.find((r) => typeof r?.origin === "string" && r.origin.length > 0)?.origin ?? null);
 
     const userTurns = [];
-    const seenUserKeys = new Set();
+    const seenMessageIds = new Set();
     const assistantTurns = [];
     const toolEvents = [];
     const rawCallSnapshots = [];
+    const originHistory = [];
+    let recordingComplete = true;
 
-    for (const run of runs) {
-      // Primary user prompt on run.input
-      const inputPrompt =
-        typeof run?.input === "string"
-          ? run.input.trim()
-          : typeof run?.input?.prompt === "string"
-            ? run.input.prompt.trim()
-            : "";
-      if (inputPrompt && !isSyntheticRuntimeUserMessage(inputPrompt)) {
-        const key = `${userTurns.length}:${inputPrompt}`;
-        if (!seenUserKeys.has(key)) {
-          seenUserKeys.add(key);
-          userTurns.push({
-            index: userTurns.length,
-            content: inputPrompt,
-            createdAt: run.startedAt ?? null,
-            isSteering: userTurns.length > 0,
-          });
-        }
+    for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
+      const run = runs[runIndex];
+      if (run?.recordingComplete === false) recordingComplete = false;
+      if (typeof run?.origin === "string" && run.origin.length > 0) {
+        if (originHistory.at(-1) !== run.origin) originHistory.push(run.origin);
       }
 
-      // Also scan request messages of the final call in each run to capture mid-run steering user messages
       const calls = Array.isArray(run?.calls) ? run.calls : [];
-      const lastCallWithMessages = [...calls]
-        .reverse()
-        .find(
-          (c) => Array.isArray(c?.request?.messages) || Array.isArray(c?.request?.body?.messages),
-        );
-      const reqMessages =
-        lastCallWithMessages?.request?.messages ??
-        lastCallWithMessages?.request?.body?.messages ??
-        [];
-      for (const extracted of extractUserTurnsFromMessages(reqMessages)) {
-        if (!userTurns.some((existing) => existing.content === extracted.content)) {
+      // Collect user turns across ALL calls in chronological order, preserving repeated identical prompts
+      // and earlier prompts even if later calls were compacted.
+      const runCallUserLists = calls
+        .map((c) => {
+          const msgs = Array.isArray(c?.request?.messages)
+            ? c.request.messages
+            : Array.isArray(c?.request?.body?.messages)
+              ? c.request.body.messages
+              : null;
+          return msgs ? extractUserTurnsFromMessages(msgs) : [];
+        })
+        .filter((list) => list.length > 0);
+
+      if (runCallUserLists.length > 0) {
+        // Merge across calls by ordinal index (or messageId when present) so identical text at different
+        // positions (e.g. turn 1 "继续解释", turn 2 "继续解释") is NEVER collapsed.
+        let prevList = [];
+        for (const list of runCallUserLists) {
+          // If this list starts with the same prefix as prevList, append only the new tail items;
+          // otherwise (e.g. post-compaction), append items whose messageId wasn't seen yet or whose
+          // tail extends beyond previously matched suffix.
+          let overlap = 0;
+          const maxOverlap = Math.min(prevList.length, list.length);
+          while (
+            overlap < maxOverlap &&
+            prevList[overlap].content === list[overlap].content &&
+            (prevList[overlap].messageId === null ||
+              list[overlap].messageId === null ||
+              prevList[overlap].messageId === list[overlap].messageId)
+          ) {
+            overlap += 1;
+          }
+          const newItems =
+            overlap > 0
+              ? list.slice(overlap)
+              : prevList.length === 0
+                ? list
+                : list.filter((item) => {
+                    if (item.messageId) return !seenMessageIds.has(item.messageId);
+                    return item.content !== prevList.at(-1)?.content;
+                  });
+          for (const item of newItems) {
+            if (item.messageId) seenMessageIds.add(item.messageId);
+            userTurns.push({
+              index: userTurns.length,
+              messageId: item.messageId,
+              runIndex,
+              content: item.content,
+              createdAt: item.createdAt ?? run.startedAt ?? null,
+              isSteering: userTurns.length > 0,
+            });
+          }
+          prevList = list;
+        }
+      } else {
+        // No request messages recorded -> fall back to `run.input` (supports string, object, or array)
+        for (const promptText of extractInputUserPrompts(run?.input)) {
           userTurns.push({
-            ...extracted,
             index: userTurns.length,
+            messageId: null,
+            runIndex,
+            content: promptText,
+            createdAt: run.startedAt ?? null,
             isSteering: userTurns.length > 0,
           });
         }
@@ -439,22 +533,27 @@ export function normalizeTrajectoryData(raw, hints = {}) {
         if (resp && (resp.text || toolCalls.length > 0)) {
           assistantTurns.push({
             index: assistantTurns.length,
+            runIndex,
             content: typeof resp.text === "string" ? resp.text : "",
             reasoning: typeof resp.reasoning === "string" ? resp.reasoning : "",
             toolCalls,
             createdAt: call.endedAt ?? call.startedAt ?? null,
           });
         }
+        const reqMsgs = Array.isArray(call?.request?.messages)
+          ? call.request.messages
+          : Array.isArray(call?.request?.body?.messages)
+            ? call.request.body.messages
+            : null;
         rawCallSnapshots.push({
+          runIndex,
           requestId: call?.requestId ?? null,
+          ordinal: typeof call?.ordinal === "number" ? call.ordinal : null,
           model: call?.model ?? null,
           durationMs: asNumberOrNull(call?.durationMs),
           usage: call?.response?.usage ?? null,
-          requestMessagesCount: Array.isArray(call?.request?.messages)
-            ? call.request.messages.length
-            : Array.isArray(call?.request?.body?.messages)
-              ? call.request.body.messages.length
-              : null,
+          requestMessagesCount: reqMsgs ? reqMsgs.length : null,
+          toolCallIds: toolCalls.map((tc) => tc.id).filter(Boolean),
         });
       }
 
@@ -462,6 +561,8 @@ export function normalizeTrajectoryData(raw, hints = {}) {
       for (const t of tools) {
         toolEvents.push({
           callId: t?.callId ?? `tool_${toolEvents.length + 1}`,
+          runIndex,
+          origin: run?.origin ?? origin,
           name: t?.name ?? "unknown",
           arguments: t?.arguments ?? {},
           result: t?.result ?? null,
@@ -539,8 +640,8 @@ export function normalizeTrajectoryData(raw, hints = {}) {
       assistantTurns,
       toolEvents,
       telemetry: buildTelemetry({
-        taskOutcome:
-          raw.taskOutcome ?? runs.at(-1)?.taskOutcome ?? runs.at(-1)?.outcome ?? "unknown",
+        runStatus: runs.at(-1)?.outcome ?? "unknown",
+        taskOutcome: raw.taskOutcome ?? runs.at(-1)?.taskOutcome ?? "not_evaluated",
         durationMs,
         modelWorkMs,
         modelCalls,
@@ -553,6 +654,10 @@ export function normalizeTrajectoryData(raw, hints = {}) {
       metadata: {
         runCount: runs.length,
         hasToolTrace: toolEvents.length > 0,
+        recordingComplete,
+        originHistory,
+        recordedCallCount: rawCallSnapshots.length,
+        recordedCalls: rawCallSnapshots,
       },
     };
   }
@@ -609,7 +714,8 @@ export function normalizeTrajectoryData(raw, hints = {}) {
     assistantTurns,
     toolEvents,
     telemetry: buildTelemetry({
-      taskOutcome: assistantTurns.length > 0 ? "completed" : "unknown",
+      runStatus: assistantTurns.length > 0 ? "completed" : "unknown",
+      taskOutcome: "not_evaluated",
       durationMs: null,
       modelWorkMs: null,
       modelCalls: assistantTurns.length,

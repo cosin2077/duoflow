@@ -82,27 +82,30 @@ flowchart TB
 | Tier 2 Vitest 配置 | [apps/extension/vitest.eval.config.ts](../../apps/extension/vitest.eval.config.ts) | 独立于日常单测的微基准配置 |
 | Tier 3 真实模型用例 | [apps/extension/e2e/agent-evaluation-live.spec.ts](../../apps/extension/e2e/agent-evaluation-live.spec.ts) | 6 个真实模型端到端场景（含随机长页 + 4 个高难操控 + 1 个 Prompt Injection） |
 | Tier 3 汇总脚本 | [scripts/agent-eval-summarize-live.mjs](../../scripts/agent-eval-summarize-live.mjs) | 把 Playwright `--reporter=json` 输出转为统一 `schemaVersion: 1` JSON，接入 `eval:compare` |
-| 基线快照档案 | [docs/evals/baselines/](./baselines/) | 存放带版本号与 Git SHA 的官方基线 JSON |
-| **Tier 4 轨迹解析与脱敏** | [scripts/trajectory-eval-adapter.mjs](../../scripts/trajectory-eval-adapter.mjs) | 自动兼容 DuoFlow 4 种 JSON/目录导出格式，固定 `userTurns` 并自动脱敏凭据 |
-| **Tier 4 静态反事实重投影** | [apps/extension/evals/trajectory-counterfactual.bench.ts](../../apps/extension/evals/trajectory-counterfactual.bench.ts) | 零 LLM 费用将生产轨迹灌入当前代码，量化 Prompt Cache 与上下文占用 |
-| **Tier 4 Offline 录制世界回放** | [scripts/trajectory-replay-offline.mjs](../../scripts/trajectory-replay-offline.mjs) | 用历史工具观测构建离线缓存世界，零外部副作用重跑新版决策 |
-| **Tier 4 Live 实机多轮回放** | [apps/extension/e2e/trajectory-replay-live.spec.ts](../../apps/extension/e2e/trajectory-replay-live.spec.ts) | 在真实 Chromium + MV3 扩展中固定用户输入重跑公开可重复轨迹 |
-| **Tier 4 双盲换位评审与汇总** | [scripts/trajectory-judge.mjs](../../scripts/trajectory-judge.mjs) | Track 1 硬指标 Diff + Track 2 独立 Subagent 双盲换位评审 + Portfolio Rollup |
+| 基线快照档案 | [docs/evals/baselines/](./baselines/) | 存放带版本号、Git SHA 与 `buildId` 的官方基线 JSON |
+| **统一环境与构建归属** | [scripts/eval-env.mjs](../../scripts/eval-env.mjs) | 统一加载 `.env` 环境变量并读取 `.output/chrome-mv3/build-info.json` 构建归属 |
+| **Compaction 专项基准（5 用例）** | [apps/extension/evals/compaction-eval.bench.ts](../../apps/extension/evals/compaction-eval.bench.ts) | 走真实 `AgentWorkflow` + Fake IndexedDB：500k/1M 多轮、normal/super 压缩、首轮工具回执原子性、400 溢出恢复、32k 重复触发稳定性 |
+| **Tier 4 轨迹解析与脱敏** | [scripts/trajectory-eval-adapter.mjs](../../scripts/trajectory-eval-adapter.mjs) | 自动兼容 DuoFlow 4 种 JSON/目录导出格式，保留重复用户回合、`recordingComplete`、数组 `input` 并分离 `runStatus` 与 `taskOutcome` |
+| **Tier 4 静态反事实重投影** | [apps/extension/evals/trajectory-counterfactual.bench.ts](../../apps/extension/evals/trajectory-counterfactual.bench.ts) | 按录制 run/call 边界零 LLM 费用评估消息准备器前缀稳定性，历史异常仅作标签 |
+| **Tier 4 Offline 真实 `runAgent` 回放** | [apps/extension/evals/trajectory-offline-runner.bench.ts](../../apps/extension/evals/trajectory-offline-runner.bench.ts) + [scripts/trajectory-replay-offline.mjs](../../scripts/trajectory-replay-offline.mjs) | 经由真实 `runAgent` + `createModelMessagePreparer` + 前置脱敏 + 严格写匹配（未录路径显式返回 `UNRECORDED_PATH`） |
+| **Tier 4 Live 实机多轮回放** | [apps/extension/e2e/trajectory-replay-live.spec.ts](../../apps/extension/e2e/trajectory-replay-live.spec.ts) | 强制校验 `replayMode === "live"` 安全护栏，逐轮记录状态并通过真实 RPC `agent.get` 导出完整候选轨迹 |
+| **Tier 4 双盲换位评审与汇总** | [scripts/trajectory-judge.mjs](../../scripts/trajectory-judge.mjs) | 强制任务一致性校验 + 客观终态硬门禁 + 完整双轮覆盖校验 + `NEEDS_HUMAN_REVIEW` 分歧隔离 + 非空 Portfolio 门禁 |
 | **Tier 4 完整操作手册** | [docs/evals/trajectory-evals.md](./trajectory-evals.md) | 真实生产轨迹回放、隐私规范、双盲 Rubric 评分与合入门禁指南 |
 
 ### 根目录命令一览（[package.json](../../package.json)）
 
 ```bash
-pnpm eval:agent:micro                                            # 运行 Tier 2 微基准（~2s）
+pnpm eval:agent:micro                                            # 运行 Tier 2 微基准（5 用例，~2s）
+pnpm eval:compaction                                             # 运行多轮与上下文压缩专项基准（5 用例，~2.6s）
 pnpm eval:browser:bench                                          # 运行 Tier 1 实机 16 场景基准（~55s）
 pnpm eval:agent:runtime                                          # 运行既有 8 场景运行时回归
-pnpm eval:agent:live --repeat-each=3 --reporter=json             # 运行 Tier 3 真实模型基准（需 .env）
-pnpm eval:live:summarize <pw.json> <out.json>                    # 汇总 Tier 3 结果为统一 Schema
+pnpm eval:agent:live --repeat-each=3 --reporter=json             # 运行 Tier 3 真实模型基准（6 场景，需 .env）
+pnpm eval:live:summarize <pw.json> <out.json>                    # 汇总 Tier 3 全部试次（含无附件失败）
 pnpm eval:trajectory:static                                      # Tier 4 生产轨迹静态反事实重投影（<2s）
-pnpm eval:trajectory:replay:offline --input ... --out ...        # Tier 4 Offline 录制世界回放
-pnpm eval:trajectory:replay:live                                 # Tier 4 Live 实机浏览器多轮回放
+pnpm eval:trajectory:replay:offline                              # Tier 4 Offline 真实 runAgent 录制世界回放
+pnpm eval:trajectory:replay:live                                 # Tier 4 Live 实机浏览器多轮回放（仅 live 轨迹）
 pnpm eval:trajectory:judge prepare|aggregate|grade|rollup ...    # Tier 4 双盲换位评审与轨迹池汇总
-pnpm eval:compare <base.json> <cand.json> --fail-on-regression   # 生成 A/B Diff 报告并启用零回归门禁
+pnpm eval:compare <base.json> <cand.json> --fail-on-regression   # 生成 A/B Diff 报告并启用完整性与零回归门禁
 ```
 
 ---

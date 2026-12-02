@@ -3,12 +3,12 @@ import test from "node:test";
 import { normalizeTrajectoryData } from "./trajectory-eval-adapter.mjs";
 import { createRecordedWorldCache, replayTrajectoryOffline } from "./trajectory-replay-offline.mjs";
 
-test("createRecordedWorldCache matches exact, semantic fallback, and synthesized calls", () => {
-  const world = createRecordedWorldCache([
+test("createRecordedWorldCache enforces strict write matching and never fabricates ok:true", () => {
+  const cache = createRecordedWorldCache([
     {
       name: "page_snapshot",
-      arguments: { viewportOnly: false },
-      result: '{"nodes":[{"index":1,"name":"Save"}]}',
+      arguments: {},
+      result: '{"nodes":[{"index":1}]}',
       status: "completed",
     },
     {
@@ -19,25 +19,46 @@ test("createRecordedWorldCache matches exact, semantic fallback, and synthesized
     },
   ]);
 
-  const m1 = world.resolve("page_snapshot", { viewportOnly: false });
-  assert.equal(m1.matchType, "exact");
-  const m2 = world.resolve("page_snapshot", { viewportOnly: true });
-  assert.equal(m2.matchType, "semantic-fallback");
-  const m3 = world.resolve("hover_element", { idx: 1 });
-  assert.equal(m3.matchType, "synthesized");
-  assert.ok(String(m3.entry.result).includes('"simulated":true'));
+  // 1. Exact match works
+  const exact = cache.match("click_element", { idx: 1 });
+  assert.equal(exact.matched, true);
+  assert.equal(exact.unevaluable, false);
+  assert.equal(exact.matchType, "exact");
+
+  // 2. Read-only tool with slightly different args can approx-match
+  const readApprox = cache.match("page_snapshot", { viewportOnly: true });
+  assert.equal(readApprox.matched, true);
+  assert.equal(readApprox.matchType, "readonly-approx");
+
+  // 3. Negative probe: write tool with UNRECORDED idx=99 MUST NOT borrow idx=1's observation!
+  const unrecordedWrite = cache.match("click_element", { idx: 99 });
+  assert.equal(unrecordedWrite.matched, false);
+  assert.equal(unrecordedWrite.unevaluable, true);
+  assert.equal(unrecordedWrite.matchType, "unrecorded");
+  assert.ok(unrecordedWrite.observation.includes("UNRECORDED_PATH"));
+  assert.ok(!unrecordedWrite.observation.includes('"ok":true'));
+
+  // 4. Negative probe: unseen tool MUST return UNRECORDED_PATH, NEVER ok:true
+  const unseen = cache.match("brand_new_tool", { x: 1 });
+  assert.equal(unseen.matched, false);
+  assert.equal(unseen.unevaluable, true);
+  assert.equal(unseen.matchType, "unrecorded");
+  assert.ok(unseen.observation.includes("UNRECORDED_PATH"));
+
+  assert.equal(cache.stats().evidenceGrade, "unevaluable_divergence");
 });
 
-test("replayTrajectoryOffline pins userTurns and re-generates assistantTurns & telemetry", async () => {
+test("replayTrajectoryOffline pre-redacts secrets before model request and marks unrecorded divergence uncertain", async () => {
   const baseline = normalizeTrajectoryData({
     format: "duoflow-trajectory-report",
     version: 1,
-    taskOutcome: "completed",
+    taskOutcome: "pass",
     runs: [
       {
-        runId: "run_offline_test",
-        origin: "https://x.com/settings/screen_name",
-        input: "把推特 handle 改成 cosin2077",
+        runId: "run_offline_1",
+        origin: "https://mail.example.com/inbox",
+        input: "查看邮件并用 sk-secretkey1234567890abcdef 登录",
+        outcome: "completed",
         calls: [],
         tools: [
           {
@@ -45,71 +66,38 @@ test("replayTrajectoryOffline pins userTurns and re-generates assistantTurns & t
             name: "page_snapshot",
             status: "completed",
             arguments: {},
-            result:
-              '{"nodes":[{"index":1,"tag":"input","name":"Username"},{"index":2,"tag":"button","name":"Save"}]}',
-          },
-          {
-            callId: "t2",
-            name: "input_text",
-            status: "completed",
-            arguments: { idx: 1, text: "cosin2077" },
-            result: '{"value":"cosin2077"}',
-          },
-          {
-            callId: "t3",
-            name: "click_element",
-            status: "completed",
-            arguments: { idx: 2 },
-            result: '{"clicked":true,"saved":true}',
+            result: '{"cookie":"sid=supersecret999","nodes":[{"index":1}]}',
           },
         ],
-        metrics: { durationMs: 6000, modelWorkMs: 2500, modelCalls: 4, toolCalls: 3 },
       },
     ],
   });
 
-  let step = 0;
+  const observedRequests = [];
   const candidate = await replayTrajectoryOffline(baseline, {
-    modelName: "mock-candidate-model",
-    extensionVersion: "0.98.0",
-    callModel: async () => {
-      step += 1;
-      if (step === 1) {
-        return {
-          content: "",
-          toolCalls: [{ id: "c1", name: "page_snapshot", arguments: {} }],
-          durationMs: 120,
-          usage: { inputTokens: 1000, outputTokens: 40, cacheReadTokens: 0 },
-        };
-      }
-      if (step === 2) {
+    model: "test-model",
+    responder: async (req) => {
+      observedRequests.push(JSON.stringify(req.messages));
+      if (req.step === 0) {
         return {
           content: "",
           toolCalls: [
-            { id: "c2", name: "input_text", arguments: { idx: 1, text: "cosin2077" } },
-            { id: "c3", name: "click_element", arguments: { idx: 2 } },
+            { id: "c1", name: "page_snapshot", arguments: {} },
+            { id: "c2", name: "unseen_write_tool", arguments: { idx: 7 } },
           ],
-          durationMs: 150,
-          usage: { inputTokens: 1400, outputTokens: 60, cacheReadTokens: 900 },
+          usage: { inputTokens: 1000, outputTokens: 50, cacheReadTokens: 500 },
         };
       }
-      return {
-        content: "已将你的 X handle 修改为 cosin2077 并保存。",
-        toolCalls: [],
-        durationMs: 110,
-        usage: { inputTokens: 1600, outputTokens: 30, cacheReadTokens: 1300 },
-      };
+      return { content: "路径未录制，无法评估。", toolCalls: [] };
     },
   });
 
-  assert.equal(candidate.replayMode, "offline");
-  assert.equal(candidate.userTurns.length, 1);
-  assert.equal(candidate.userTurns[0].content, "把推特 handle 改成 cosin2077");
-  assert.equal(candidate.telemetry.modelCalls, 3);
-  assert.equal(candidate.telemetry.toolCalls, 3);
-  assert.equal(candidate.telemetry.toolErrors, 0);
-  assert.equal(candidate.telemetry.inputTokens, 4000);
-  assert.equal(candidate.telemetry.cacheReadTokens, 2200);
-  assert.equal(candidate.telemetry.promptCacheHitRate, 0.55);
-  assert.equal(candidate.metadata.worldMatchStats.exact, 3);
+  // Secret MUST be redacted BEFORE entering HTTP model request
+  assert.ok(observedRequests.every((r) => !r.includes("sk-secretkey1234567890abcdef")));
+  assert.ok(observedRequests.every((r) => !r.includes("supersecret999")));
+  // Unseen tool divergence MUST downgrade runStatus to "uncertain" and evidenceGrade to "unevaluable_divergence"
+  assert.equal(candidate.telemetry.runStatus, "uncertain");
+  assert.equal(candidate.telemetry.taskOutcome, "not_evaluated");
+  assert.equal(candidate.metadata.evidenceGrade, "unevaluable_divergence");
+  assert.equal(candidate.metadata.preRedacted, true);
 });

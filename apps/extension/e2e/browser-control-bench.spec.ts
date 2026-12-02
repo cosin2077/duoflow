@@ -1,9 +1,9 @@
-import { execSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { summarizeEvalCases } from "../../../scripts/agent-eval-compare.mjs";
 import { BENCH_UPLOAD_CONTENT } from "../../../scripts/browser-bench-fixture.mjs";
 import { startBrowserBenchServer } from "../../../scripts/browser-bench-server.mjs";
+import { readExtensionBuildMeta } from "../../../scripts/eval-env.mjs";
 import { DUOFLOW_VERSION } from "../src/version";
 import { type ExtensionHarness, expect, test, trustedRpc } from "./fixtures/extension";
 import type { ProviderFixtureServer, ProviderMessage } from "./fixtures/provider-server";
@@ -13,21 +13,13 @@ interface BenchCaseResult {
   phase: string;
   category: string;
   passed: boolean;
-  elapsedMs: number;
+  elapsedMs: number | null;
   snapshotBytes: number | null;
   snapshotTokens: number | null;
   toolCalls: number;
   llmTurns: number;
   error: string | null;
   metrics: Record<string, unknown>;
-}
-
-function currentGitSha(): string {
-  try {
-    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
-  } catch {
-    return "unknown";
-  }
 }
 
 function estimateTokens(text: string): number {
@@ -386,13 +378,13 @@ test("runs 16-case real-Chromium browser-control benchmark and writes JSON score
         phase,
         category,
         passed: false,
-        elapsedMs: 0,
+        elapsedMs: null,
         snapshotBytes: null,
         snapshotTokens: null,
         toolCalls: 0,
         llmTurns: 0,
         error: msg,
-        metrics: {},
+        metrics: { harnessError: true },
       });
       console.log(`  [ERR ] ${id.padEnd(28)} (${phase}) | ${msg}`);
     }
@@ -1041,12 +1033,14 @@ test("runs 16-case real-Chromium browser-control benchmark and writes JSON score
     await server.close();
   }
 
+  const buildMeta = readExtensionBuildMeta({ fallbackVersion: DUOFLOW_VERSION });
   const report = {
     schemaVersion: 1,
     suite: "browser-control-bench",
     generatedAt: new Date().toISOString(),
-    gitSha: currentGitSha(),
-    extensionVersion: DUOFLOW_VERSION,
+    gitSha: buildMeta.gitSha,
+    buildId: buildMeta.buildId,
+    extensionVersion: buildMeta.extensionVersion,
     model: null,
     summary: summarizeEvalCases(results),
     cases: results,

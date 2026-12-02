@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { AgentRun, AgentSessionSnapshot, SettingsSnapshot } from "@duoflow/contracts";
+import { readExtensionBuildMeta } from "../../../scripts/eval-env.mjs";
 import {
   countRepeatedNoOpPairs,
   loadTrajectory,
@@ -38,6 +39,20 @@ async function configureLiveProfile(
       },
     });
     const settings = (await trustedRpc(options, "settings.get", {})) as SettingsSnapshot;
+    const anySearchKey = process.env.ANYSEARCH_API_KEY?.trim();
+    if (anySearchKey) {
+      await trustedRpc(options, "settings.services.save", {
+        settings: {
+          ...settings.services,
+          search: {
+            ...settings.services.search,
+            provider: "anysearch",
+            apiKey: anySearchKey,
+            apiKeys: { ...settings.services.search.apiKeys, anysearch: anySearchKey },
+          },
+        },
+      });
+    }
     await trustedRpc(options, "settings.agent.save", {
       settings: {
         ...settings.agent,
@@ -88,6 +103,16 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
 
   const provider = providerConfig();
   const baseline = await loadTrajectory(inputPath);
+  const allowUnsafeLive = process.env.DUOFLOW_TRAJECTORY_ALLOW_UNSAFE_LIVE === "1";
+
+  // Safety guard: refuse live browser replay on trajectories classified as `offline` (auth/write risk)
+  // unless explicitly overridden for an isolated local test fixture.
+  if (baseline.replayMode !== "live" && !allowUnsafeLive) {
+    throw new Error(
+      `Refusing Live Browser Replay for '${baseline.id}' because adapter inferred replayMode='${baseline.replayMode}'. Use offline replay or set DUOFLOW_TRAJECTORY_ALLOW_UNSAFE_LIVE=1 on an isolated fixture.`,
+    );
+  }
+
   const targetUrl = process.env.DUOFLOW_TRAJECTORY_ORIGIN?.trim() || baseline.origin;
   if (!targetUrl) {
     throw new Error(
@@ -105,11 +130,19 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
 
   const controlPage = await extension.openExtensionPage("sidepanel.html");
   let runId: string | undefined;
-  let finalStatus = "unknown";
+  const turnOutcomes: Array<{
+    userTurnIndex: number;
+    status: string;
+    elapsedMs: number;
+    url: string | null;
+  }> = [];
   const startedAt = performance.now();
 
   try {
-    for (const userTurn of baseline.userTurns) {
+    for (let idx = 0; idx < baseline.userTurns.length; idx += 1) {
+      const userTurn = baseline.userTurns[idx];
+      if (!userTurn) continue;
+      const turnStart = performance.now();
       const started = (await trustedRpc(controlPage, "agent.start", {
         prompt: userTurn.content,
         targetTabId,
@@ -117,6 +150,8 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
       })) as { run: { id: string } };
       runId = started.run.id;
 
+      let turnStatus = "unknown";
+      let turnUrl: string | null = null;
       await expect
         .poll(
           async () => {
@@ -132,7 +167,8 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
                 .catch(() => {});
             }
             if (finishedStatuses.has(current.status)) {
-              finalStatus = current.status;
+              turnStatus = current.status;
+              turnUrl = current.target?.url ?? null;
               return true;
             }
             return false;
@@ -140,11 +176,22 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
           { timeout: 120_000, intervals: [250, 500, 1000] },
         )
         .toBe(true);
+
+      turnOutcomes.push({
+        userTurnIndex: idx,
+        status: turnStatus,
+        elapsedMs: Math.round(performance.now() - turnStart),
+        url: turnUrl,
+      });
+
+      // Stop replaying further turns if a turn failed/aborted so failure isn't masked
+      if (turnStatus !== "completed") break;
     }
 
     const durationMs = Math.round(performance.now() - startedAt);
+    // Use registered RPC `agent.get` (NOT unregistered `agent.snapshot`)
     const snapshot = runId
-      ? await extension.rpc<AgentSessionSnapshot>("agent.snapshot", { runId })
+      ? await extension.rpc<AgentSessionSnapshot>("agent.get", { runId })
       : null;
     const storedTools = runId ? (await extension.toolCalls()).filter((t) => t.runId === runId) : [];
 
@@ -153,8 +200,8 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
       .filter((m) => m.role === "assistant")
       .map((m, index) => ({
         index,
-        content: m.content,
-        reasoning: m.reasoning ?? "",
+        content: redactTrajectoryText(m.content),
+        reasoning: redactTrajectoryText(m.reasoning ?? ""),
         toolCalls: (m.toolCalls ?? []).map((tc) => ({
           id: tc.id,
           name: tc.name,
@@ -198,6 +245,13 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
       (t) => t.status === "failed" || t.status === "error" || t.errors.length > 0,
     ).length;
 
+    const firstFailedTurn = turnOutcomes.find((t) => t.status !== "completed");
+    const overallRunStatus =
+      turnOutcomes.length === baseline.userTurns.length && !firstFailedTurn
+        ? "completed"
+        : (firstFailedTurn?.status ?? "failed");
+    const buildMeta = readExtensionBuildMeta({ fallbackVersion: DUOFLOW_VERSION });
+
     const candidate = {
       schemaVersion: 1,
       kind: "duoflow-normalized-trajectory",
@@ -206,13 +260,15 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
       title: baseline.title,
       origin: targetUrl,
       replayMode: "live",
-      extensionVersion: DUOFLOW_VERSION,
+      extensionVersion: buildMeta.extensionVersion,
+      buildId: buildMeta.buildId,
       model: provider.model,
       userTurns: baseline.userTurns,
       assistantTurns,
       toolEvents,
       telemetry: {
-        taskOutcome: finalStatus,
+        runStatus: overallRunStatus,
+        taskOutcome: "not_evaluated",
         durationMs,
         modelWorkMs: null,
         modelCalls: assistantTurns.length,
@@ -234,6 +290,9 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
         ...baseline.metadata,
         replayEngine: "live-chromium-extension",
         executionMode,
+        completedUserTurns: turnOutcomes.filter((t) => t.status === "completed").length,
+        expectedUserTurns: baseline.userTurns.length,
+        turnOutcomes,
       },
     };
 
@@ -241,7 +300,7 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
     await writeFile(outputPath, `${JSON.stringify(candidate, null, 2)}\n`, "utf8");
 
     console.log(
-      `\nLive trajectory replay complete: ${candidate.id} -> ${outputPath} (status=${finalStatus}, durationMs=${durationMs}, turns=${assistantTurns.length}, tools=${toolEvents.length})`,
+      `\nLive trajectory replay complete: ${candidate.id} -> ${outputPath} (runStatus=${overallRunStatus}, turns=${turnOutcomes.length}/${baseline.userTurns.length}, build=${buildMeta.buildId ?? "dev"}, durationMs=${durationMs}, tools=${toolEvents.length})`,
     );
   } finally {
     await controlPage.close().catch(() => {});

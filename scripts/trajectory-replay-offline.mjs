@@ -1,238 +1,222 @@
 #!/usr/bin/env node
 /**
- * Tier-4 Mode A2: Offline Recorded-World Replay Engine.
+ * Tier-4 Mode A2: Strict Offline Recorded-World Replay Engine.
  *
- * Replays pinned `userTurns` from a production DuoFlow trajectory against a
- * Recorded-World Tool Cache built from the baseline's `toolEvents`, allowing a
- * Candidate model / system-prompt / tool-policy to make new decisions with
- * ZERO external network side effects.
- *
- * Usage:
- *   node scripts/trajectory-replay-offline.mjs \
- *     --input .eval-trajectories/prod-case-1.json \
- *     --out .eval-trajectories/prod-case-1.candidate.json \
- *     [--system-prompt-file ./prompt.txt] \
- *     [--max-turns 12]
+ * Key integrity invariants:
+ *   1. Pre-redacts ALL pinned `userTurns` and recorded `toolEvents` BEFORE sending anything to a model.
+ *   2. Write/mutating tools require EXACT `(name, canonicalArgs)` match; NEVER borrow old observations
+ *      for unrecorded indices/selectors and NEVER fabricate `ok: true` for unseen tools.
+ *   3. Any divergence onto an unrecorded path returns `{ ok: false, unevaluable: true, code: "UNRECORDED_PATH" }`
+ *      and marks the run's `evidenceGrade = "unevaluable_divergence"` (runStatus = "uncertain").
+ *   4. Separates `runStatus` from DuoFlow's `taskOutcome` (`not_evaluated` unless an independent oracle ran).
  */
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadLocalEvalEnv, readExtensionBuildMeta } from "./eval-env.mjs";
 import {
   canonicalJson,
   countRepeatedNoOpPairs,
   loadTrajectory,
   redactTrajectoryText,
+  redactTrajectoryValue,
 } from "./trajectory-eval-adapter.mjs";
 
-const DEFAULT_OFFLINE_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "page_snapshot",
-      description: "Capture interactive DOM elements on the current page.",
-      parameters: { type: "object", properties: { viewportOnly: { type: "boolean" } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "get_page_text",
-      description: "Read readable text from the current page or a selector.",
-      parameters: {
-        type: "object",
-        properties: {
-          scope: { type: "string" },
-          selector: { type: "string" },
-          maxChars: { type: "integer" },
-        },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "click_element",
-      description: "Click an indexed element from page_snapshot.",
-      parameters: { type: "object", properties: { idx: { type: "integer" } }, required: ["idx"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "input_text",
-      description: "Type text into an indexed input element.",
-      parameters: {
-        type: "object",
-        properties: { idx: { type: "integer" }, text: { type: "string" } },
-        required: ["idx", "text"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "select_option",
-      description: "Select an option in an indexed select element.",
-      parameters: {
-        type: "object",
-        properties: { idx: { type: "integer" }, value: { type: "string" } },
-        required: ["idx", "value"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "scroll",
-      description: "Scroll the page or a scrollable container.",
-      parameters: { type: "object", properties: { direction: { type: "string" } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "take_screenshot",
-      description: "Capture a screenshot of the current viewport.",
-      parameters: { type: "object", properties: {} },
-    },
-  },
-];
+const READ_ONLY_TOOLS = new Set([
+  "page_snapshot",
+  "get_page_text",
+  "take_screenshot",
+  "read_console",
+  "read_network",
+  "list_tabs",
+  "get_tab_info",
+  "search_web",
+]);
+
+function normalizeObsString(result) {
+  const raw = typeof result === "string" ? result : JSON.stringify(result ?? null);
+  return redactTrajectoryText(raw);
+}
 
 /**
- * Builds a deterministic Recorded-World Tool Cache from a baseline trajectory's toolEvents.
- * Guarantees zero external network calls or real-site mutations.
- * @param {Array<{ name: string; arguments: unknown; result: unknown; status: string; durationMs?: number | null; errors?: unknown[] }>} toolEvents
+ * Builds a strict, step-aware Recorded-World Tool Cache from a baseline trajectory's `toolEvents[]`.
+ *
+ * Matching hierarchy:
+ *   1. Exact `(name, canonicalArgs)` among unused events (closest step index wins).
+ *   2. Exact `(name, canonicalArgs)` among previously used read-only events (idempotent re-read).
+ *   3. Read-only semantic fallback ONLY for read-only tools whose target keys overlap (never for writes!).
+ *   4. Unmatched / unrecorded write or unknown tool -> explicit `UNRECORDED_PATH` (`unevaluable: true`).
+ *
+ * @param {Array<{ callId?: string; name: string; arguments: unknown; result: unknown; status?: string; errors?: unknown[] }>} toolEvents
  */
 export function createRecordedWorldCache(toolEvents) {
-  const entries = toolEvents.map((ev, idx) => ({
+  const entries = (toolEvents ?? []).map((ev, idx) => ({
     idx,
     name: ev.name,
     argsKey: canonicalJson(ev.arguments ?? {}),
-    arguments: ev.arguments ?? {},
-    result: ev.result,
+    argsObj:
+      ev.arguments && typeof ev.arguments === "object" && !Array.isArray(ev.arguments)
+        ? ev.arguments
+        : {},
     status: ev.status ?? "completed",
-    durationMs: ev.durationMs ?? 50,
-    errors: Array.isArray(ev.errors) ? ev.errors : [],
-    usedCount: 0,
+    result: redactTrajectoryValue(ev.result),
+    observation: normalizeObsString(ev.result),
+    errors: Array.isArray(ev.errors) ? ev.errors.map((e) => redactTrajectoryText(String(e))) : [],
+    used: false,
   }));
 
-  function argOverlapScore(a, b) {
-    if (!a || !b || typeof a !== "object" || typeof b !== "object") return 0;
-    const keysA = Object.keys(a);
-    let score = 0;
-    for (const k of keysA) {
-      if (k in b) {
-        score += canonicalJson(a[k]) === canonicalJson(b[k]) ? 2 : 1;
-      }
-    }
-    return score;
-  }
+  let cursor = 0;
+  let exactHits = 0;
+  let approxHits = 0;
+  let unrecordedHits = 0;
 
   return {
-    /**
-     * Resolves a tool call against recorded world observations.
-     * @param {string} name
-     * @param {unknown} args
-     */
-    resolve(name, args) {
+    match(name, args) {
       const argsKey = canonicalJson(args ?? {});
-      const sameName = entries.filter((e) => e.name === name);
+      const isReadOnly = READ_ONLY_TOOLS.has(name);
 
-      // 1. Exact match (prefer unused entry first)
-      const exactUnused = sameName.find((e) => e.argsKey === argsKey && e.usedCount === 0);
+      // 1. Exact unused match (prefer closest to current step cursor)
+      const exactUnused = entries
+        .filter((e) => !e.used && e.name === name && e.argsKey === argsKey)
+        .sort((a, b) => Math.abs(a.idx - cursor) - Math.abs(b.idx - cursor))[0];
       if (exactUnused) {
-        exactUnused.usedCount += 1;
-        return { matchType: "exact", entry: exactUnused };
-      }
-      const exactAny = sameName.find((e) => e.argsKey === argsKey);
-      if (exactAny) {
-        exactAny.usedCount += 1;
-        return { matchType: "exact-repeat", entry: exactAny };
-      }
-
-      // 2. Semantic fallback among same tool name
-      if (sameName.length > 0) {
-        const ranked = [...sameName].sort((a, b) => {
-          const unusedDelta = (a.usedCount === 0 ? 1 : 0) - (b.usedCount === 0 ? 1 : 0);
-          if (unusedDelta !== 0) return -unusedDelta;
-          return argOverlapScore(b.arguments, args) - argOverlapScore(a.arguments, args);
-        });
-        const best = ranked[0];
-        best.usedCount += 1;
-        return { matchType: "semantic-fallback", entry: best };
+        exactUnused.used = true;
+        cursor = exactUnused.idx + 1;
+        exactHits += 1;
+        return {
+          matched: true,
+          unevaluable: false,
+          matchType: "exact",
+          status: exactUnused.status,
+          observation: exactUnused.observation,
+          errors: exactUnused.errors,
+        };
       }
 
-      // 3. Unseen tool call in offline world
+      // 2. Idempotent exact re-read for read-only tools
+      if (isReadOnly) {
+        const exactUsed = entries
+          .filter((e) => e.name === name && e.argsKey === argsKey)
+          .sort((a, b) => Math.abs(a.idx - cursor) - Math.abs(b.idx - cursor))[0];
+        if (exactUsed) {
+          exactHits += 1;
+          return {
+            matched: true,
+            unevaluable: false,
+            matchType: "exact-reread",
+            status: exactUsed.status,
+            observation: exactUsed.observation,
+            errors: exactUsed.errors,
+          };
+        }
+
+        // 3. Read-only approx fallback (only for read-only tools in nearby window)
+        const readCandidate = entries
+          .filter((e) => e.name === name)
+          .sort((a, b) => Math.abs(a.idx - cursor) - Math.abs(b.idx - cursor))[0];
+        if (readCandidate) {
+          readCandidate.used = true;
+          cursor = readCandidate.idx + 1;
+          approxHits += 1;
+          return {
+            matched: true,
+            unevaluable: false,
+            matchType: "readonly-approx",
+            status: readCandidate.status,
+            observation: readCandidate.observation,
+            errors: readCandidate.errors,
+          };
+        }
+      }
+
+      // 4. Write with unrecorded args OR unseen tool -> UNRECORDED_PATH (never fabricate ok:true!)
+      unrecordedHits += 1;
+      const reason = entries.some((e) => e.name === name)
+        ? `Unrecorded arguments for '${name}' (${argsKey}): recorded world cannot determine real page side effect.`
+        : `Unrecorded tool '${name}': not present in baseline recording; cannot evaluate offline.`;
       return {
-        matchType: "synthesized",
-        entry: {
-          name,
-          arguments: args ?? {},
-          status: "completed",
-          durationMs: 10,
-          errors: [],
-          result: JSON.stringify({
-            ok: true,
-            simulated: true,
-            note: `Offline recorded world has no prior observation for tool '${name}'.`,
-          }),
-        },
+        matched: false,
+        unevaluable: true,
+        matchType: "unrecorded",
+        status: "error",
+        observation: JSON.stringify({
+          ok: false,
+          unevaluable: true,
+          code: "UNRECORDED_PATH",
+          tool: name,
+          message: reason,
+        }),
+        errors: ["UNRECORDED_PATH"],
       };
     },
     stats() {
+      const evidenceGrade =
+        unrecordedHits > 0
+          ? "unevaluable_divergence"
+          : approxHits > 0
+            ? "recorded_world_approx"
+            : "recorded_world_exact";
       return {
         totalRecorded: entries.length,
-        replayedRecorded: entries.filter((e) => e.usedCount > 0).length,
+        exactHits,
+        approxHits,
+        unrecordedHits,
+        evidenceGrade,
       };
     },
   };
 }
 
-function buildToolSchemasForTrajectory(trajectory) {
-  const byName = new Map(DEFAULT_OFFLINE_TOOLS.map((t) => [t.function.name, t]));
-  for (const ev of trajectory.toolEvents ?? []) {
-    if (!byName.has(ev.name)) {
-      byName.set(ev.name, {
-        type: "function",
-        function: {
-          name: ev.name,
-          description: `Recorded DuoFlow tool '${ev.name}'.`,
-          parameters: { type: "object", properties: {} },
-        },
-      });
-    }
-  }
-  return [...byName.values()];
+function buildToolSchemas(toolEvents) {
+  const names = new Set([
+    "page_snapshot",
+    "get_page_text",
+    "click_element",
+    "input_text",
+    "select_option",
+    "hover_element",
+    "scroll",
+    "press_key",
+    "take_screenshot",
+    ...toolEvents.map((e) => e.name),
+  ]);
+  return [...names].map((name) => ({
+    type: "function",
+    function: {
+      name,
+      description: `Recorded-world DuoFlow browser tool '${name}'.`,
+      parameters: { type: "object", properties: {}, additionalProperties: true },
+    },
+  }));
 }
 
-/**
- * Calls an OpenAI-compatible `/chat/completions` endpoint (non-streaming for deterministic replay).
- */
-export function createOpenAiChatCaller({ baseUrl, model, apiKey }) {
-  const endpoint = `${baseUrl.replace(/\/+$/u, "")}/chat/completions`;
-  return async ({ messages, tools }) => {
-    const started = performance.now();
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        ...(tools.length > 0 ? { tools, tool_choice: "auto" } : {}),
-        temperature: 0,
-      }),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(`Provider HTTP ${res.status}: ${body.slice(0, 300)}`);
-    }
-    const json = await res.json();
-    const msg = json.choices?.[0]?.message ?? {};
-    const toolCalls = Array.isArray(msg.tool_calls)
+async function callOpenAiCompatible({ baseUrl, model, apiKey, messages, tools }) {
+  const res = await fetch(`${baseUrl.replace(/\/+$/u, "")}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      tools,
+      tool_choice: "auto",
+      temperature: 0,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Provider HTTP ${res.status}: ${body.slice(0, 300)}`);
+  }
+  const data = await res.json();
+  const choice = data.choices?.[0];
+  const msg = choice?.message ?? {};
+  const usage = data.usage ?? null;
+  return {
+    content: typeof msg.content === "string" ? msg.content : "",
+    toolCalls: Array.isArray(msg.tool_calls)
       ? msg.tool_calls.map((tc) => {
           let parsedArgs = {};
           try {
@@ -241,156 +225,185 @@ export function createOpenAiChatCaller({ baseUrl, model, apiKey }) {
                 ? JSON.parse(tc.function.arguments)
                 : (tc.function?.arguments ?? {});
           } catch {
-            parsedArgs = { raw: tc.function?.arguments };
+            parsedArgs = { raw: tc.function?.arguments ?? "" };
           }
           return {
-            id: tc.id ?? `call_${crypto.randomUUID().slice(0, 8)}`,
+            id: tc.id ?? `call_${Math.random().toString(36).slice(2, 10)}`,
             name: tc.function?.name ?? "unknown",
             arguments: parsedArgs,
           };
         })
-      : [];
-    const usage = json.usage ?? {};
-    return {
-      content: typeof msg.content === "string" ? msg.content : "",
-      reasoning: typeof msg.reasoning_content === "string" ? msg.reasoning_content : "",
-      toolCalls,
-      durationMs: Math.round(performance.now() - started),
-      usage: {
-        inputTokens: usage.prompt_tokens ?? null,
-        outputTokens: usage.completion_tokens ?? null,
-        cacheReadTokens:
-          usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? null,
-        totalTokens: usage.total_tokens ?? null,
-      },
-    };
+      : [],
+    usage: usage
+      ? {
+          inputTokens: usage.prompt_tokens ?? usage.input_tokens ?? null,
+          outputTokens: usage.completion_tokens ?? usage.output_tokens ?? null,
+          cacheReadTokens:
+            usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? null,
+        }
+      : null,
   };
 }
 
 /**
- * Replays a NormalizedTrajectory's pinned `userTurns` in Offline Recorded-World mode.
- * @param {import("./trajectory-eval-adapter.mjs").NormalizedTrajectory} baseline
- * @param {{
- *   callModel: (input: { messages: Array<Record<string, unknown>>; tools: Array<Record<string, unknown>> }) => Promise<{ content: string; reasoning?: string; toolCalls: Array<{ id: string; name: string; arguments: unknown }>; durationMs?: number; usage?: { inputTokens?: number | null; outputTokens?: number | null; cacheReadTokens?: number | null; totalTokens?: number | null } }>;
- *   modelName?: string | null;
- *   extensionVersion?: string | null;
- *   systemPrompt?: string;
- *   maxTurnsPerUser?: number;
- * }} options
+ * Replays a normalized baseline trajectory offline with pinned (pre-redacted) `userTurns[]`.
+ * Note: For DuoFlow-version-attributable offline replay through real `runAgent`, use
+ * `apps/extension/evals/trajectory-offline-runner.ts` (`pnpm eval:trajectory:replay:offline`).
  */
-export async function replayTrajectoryOffline(baseline, options) {
-  const {
-    callModel,
-    modelName = null,
-    extensionVersion = null,
-    systemPrompt = `You are DuoFlow browser assistant operating on ${baseline.origin ?? "the active browser tab"}. Complete the user's request accurately and concisely using available tools when needed.`,
-    maxTurnsPerUser = 10,
-  } = options;
+export async function replayTrajectoryOffline(baseline, options = {}) {
+  const maxStepsPerUserTurn = options.maxStepsPerUserTurn ?? 12;
+  const world = createRecordedWorldCache(baseline.toolEvents);
+  const tools = buildToolSchemas(baseline.toolEvents);
+  const startedAt = performance.now();
 
-  const world = createRecordedWorldCache(baseline.toolEvents ?? []);
-  const tools = baseline.toolEvents?.length > 0 ? buildToolSchemasForTrajectory(baseline) : [];
-  const messages = [{ role: "system", content: systemPrompt }];
+  // Pre-redact pinned userTurns BEFORE any model request so sensitive text never leaves the machine
+  const sanitizedUserTurns = baseline.userTurns.map((u) => ({
+    ...u,
+    content: redactTrajectoryText(u.content),
+  }));
+
+  const messages = [
+    {
+      role: "system",
+      content: [
+        "You are DuoFlow, a browser automation agent operating inside a Recorded-World Offline Evaluation.",
+        `Target origin: ${redactTrajectoryText(baseline.origin ?? "unknown")}.`,
+        "Complete every user request accurately and concisely using the available browser tools.",
+        "If a tool returns UNRECORDED_PATH, do NOT pretend the action succeeded; stop and report that the path was unrecorded.",
+      ].join("\n"),
+    },
+  ];
 
   const assistantTurns = [];
   const toolEvents = [];
-  const matchTypes = { exact: 0, "exact-repeat": 0, "semantic-fallback": 0, synthesized: 0 };
-
-  let totalModelWorkMs = 0;
   let modelCalls = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
-  let hasInputUsage = false;
-  let hasOutputUsage = false;
+  let hasUsage = false;
   let hasCacheUsage = false;
-  let taskOutcome = "completed";
+  let hitStepLimit = false;
 
-  const startedAt = performance.now();
+  const responder =
+    options.responder ??
+    (options.dryRun
+      ? (() => {
+          let toolCursor = 0;
+          return async () => {
+            if (toolCursor < baseline.toolEvents.length) {
+              const ev = baseline.toolEvents[toolCursor++];
+              return {
+                content: "",
+                toolCalls: [
+                  {
+                    id: `dry_${toolCursor}`,
+                    name: ev.name,
+                    arguments: redactTrajectoryValue(ev.arguments ?? {}),
+                  },
+                ],
+                usage: { inputTokens: 1200, outputTokens: 60, cacheReadTokens: 800 },
+              };
+            }
+            const lastAssistant = baseline.assistantTurns.at(-1)?.content ?? "Dry-run completed.";
+            return {
+              content: redactTrajectoryText(lastAssistant),
+              toolCalls: [],
+              usage: { inputTokens: 1400, outputTokens: 80, cacheReadTokens: 1100 },
+            };
+          };
+        })()
+      : async (req) =>
+          callOpenAiCompatible({
+            baseUrl: options.baseUrl,
+            model: options.model,
+            apiKey: options.apiKey,
+            messages: req.messages,
+            tools: req.tools,
+          }));
 
-  for (const userTurn of baseline.userTurns) {
+  for (const userTurn of sanitizedUserTurns) {
     messages.push({ role: "user", content: userTurn.content });
-    let turnsThisUser = 0;
 
-    while (turnsThisUser < maxTurnsPerUser) {
-      turnsThisUser += 1;
+    let turnDone = false;
+    for (let step = 0; step < maxStepsPerUserTurn; step += 1) {
       modelCalls += 1;
-      const resp = await callModel({ messages, tools });
-      totalModelWorkMs += resp.durationMs ?? 0;
-
-      if (typeof resp.usage?.inputTokens === "number") {
-        inputTokens += resp.usage.inputTokens;
-        hasInputUsage = true;
-      }
-      if (typeof resp.usage?.outputTokens === "number") {
-        outputTokens += resp.usage.outputTokens;
-        hasOutputUsage = true;
-      }
-      if (typeof resp.usage?.cacheReadTokens === "number") {
-        cacheReadTokens += resp.usage.cacheReadTokens;
-        hasCacheUsage = true;
+      const reply = await responder({ messages: structuredClone(messages), tools, userTurn, step });
+      if (reply.usage) {
+        if (typeof reply.usage.inputTokens === "number") {
+          inputTokens += reply.usage.inputTokens;
+          hasUsage = true;
+        }
+        if (typeof reply.usage.outputTokens === "number") {
+          outputTokens += reply.usage.outputTokens;
+          hasUsage = true;
+        }
+        if (typeof reply.usage.cacheReadTokens === "number") {
+          cacheReadTokens += reply.usage.cacheReadTokens;
+          hasCacheUsage = true;
+        }
       }
 
       assistantTurns.push({
         index: assistantTurns.length,
-        content: resp.content,
-        reasoning: resp.reasoning ?? "",
-        toolCalls: resp.toolCalls,
-        createdAt: new Date().toISOString(),
+        content: redactTrajectoryText(reply.content ?? ""),
+        reasoning: "",
+        toolCalls: reply.toolCalls ?? [],
+        createdAt: Date.now(),
       });
 
-      if (resp.toolCalls.length === 0) {
-        messages.push({ role: "assistant", content: resp.content });
+      if (!reply.toolCalls || reply.toolCalls.length === 0) {
+        messages.push({ role: "assistant", content: redactTrajectoryText(reply.content ?? "") });
+        turnDone = true;
         break;
       }
 
       messages.push({
         role: "assistant",
-        content: resp.content || null,
-        tool_calls: resp.toolCalls.map((tc) => ({
+        content: redactTrajectoryText(reply.content ?? "") || null,
+        tool_calls: reply.toolCalls.map((tc) => ({
           id: tc.id,
           type: "function",
-          function: {
-            name: tc.name,
-            arguments: JSON.stringify(tc.arguments ?? {}),
-          },
+          function: { name: tc.name, arguments: JSON.stringify(tc.arguments ?? {}) },
         })),
       });
 
-      for (const tc of resp.toolCalls) {
-        const resolved = world.resolve(tc.name, tc.arguments);
-        matchTypes[resolved.matchType] = (matchTypes[resolved.matchType] ?? 0) + 1;
-        const obsStr =
-          typeof resolved.entry.result === "string"
-            ? resolved.entry.result
-            : JSON.stringify(resolved.entry.result ?? {});
+      for (const tc of reply.toolCalls) {
+        const hit = world.match(tc.name, tc.arguments);
         toolEvents.push({
           callId: tc.id,
           name: tc.name,
-          arguments: tc.arguments,
-          result: redactTrajectoryText(obsStr),
-          status: resolved.entry.status ?? "completed",
-          durationMs: resolved.entry.durationMs ?? 10,
-          errors: resolved.entry.errors ?? [],
+          arguments: redactTrajectoryValue(tc.arguments ?? {}),
+          result: hit.observation,
+          status: hit.status,
+          durationMs: 0,
+          errors: hit.errors,
+          matchType: hit.matchType,
+          unevaluable: hit.unevaluable,
         });
         messages.push({
           role: "tool",
           tool_call_id: tc.id,
-          content: obsStr,
+          content: hit.observation,
         });
       }
-
-      if (turnsThisUser >= maxTurnsPerUser) {
-        taskOutcome = "turn-limit";
-      }
     }
+    if (!turnDone) hitStepLimit = true;
   }
 
   const durationMs = Math.round(performance.now() - startedAt);
+  const worldStats = world.stats();
   const toolErrors = toolEvents.filter(
-    (t) => t.status === "error" || t.status === "failed" || t.errors.length > 0,
+    (t) => t.status === "error" || t.status === "failed" || (t.errors?.length ?? 0) > 0,
   ).length;
-  const toolErrorRate =
-    toolEvents.length > 0 ? Math.round((toolErrors / toolEvents.length) * 10000) / 10000 : 0;
+  const runStatus =
+    worldStats.unrecordedHits > 0
+      ? "uncertain"
+      : hitStepLimit
+        ? "turn-limit"
+        : assistantTurns.length > 0
+          ? "completed"
+          : "failed";
+  const buildMeta = readExtensionBuildMeta({ fallbackVersion: options.extensionVersion });
 
   return {
     schemaVersion: 1,
@@ -400,55 +413,61 @@ export async function replayTrajectoryOffline(baseline, options) {
     title: baseline.title,
     origin: baseline.origin,
     replayMode: "offline",
-    extensionVersion,
-    model: modelName,
-    userTurns: baseline.userTurns,
+    extensionVersion: options.extensionVersion ?? buildMeta.extensionVersion,
+    buildId: options.buildId ?? buildMeta.buildId,
+    model: options.model ?? (options.dryRun ? "dry-run" : null),
+    userTurns: sanitizedUserTurns,
     assistantTurns,
     toolEvents,
     telemetry: {
-      taskOutcome,
+      runStatus,
+      taskOutcome: "not_evaluated",
       durationMs,
-      modelWorkMs: totalModelWorkMs,
+      modelWorkMs: durationMs,
       modelCalls,
       toolCalls: toolEvents.length,
       toolErrors,
-      toolErrorRate,
+      toolErrorRate:
+        toolEvents.length > 0 ? Math.round((toolErrors / toolEvents.length) * 10000) / 10000 : 0,
       repeatedNoOpPairs: countRepeatedNoOpPairs(toolEvents),
-      inputTokens: hasInputUsage ? inputTokens : null,
-      outputTokens: hasOutputUsage ? outputTokens : null,
+      inputTokens: hasUsage ? inputTokens : null,
+      outputTokens: hasUsage ? outputTokens : null,
       cacheReadTokens: hasCacheUsage ? cacheReadTokens : null,
-      totalTokens: hasInputUsage && hasOutputUsage ? inputTokens + outputTokens : null,
+      totalTokens: hasUsage ? inputTokens + outputTokens : null,
       promptCacheHitRate:
-        hasInputUsage && inputTokens > 0 && hasCacheUsage
+        hasUsage && inputTokens > 0 && hasCacheUsage
           ? Math.round((cacheReadTokens / inputTokens) * 10000) / 10000
           : null,
     },
     metadata: {
       ...baseline.metadata,
-      replayEngine: "offline-recorded-world",
-      worldMatchStats: matchTypes,
-      worldCoverage: world.stats(),
+      replayEngine: options.replayEngine ?? "offline-recorded-world-strict",
+      preRedacted: true,
+      evidenceGrade: worldStats.evidenceGrade,
+      worldCacheStats: worldStats,
     },
   };
 }
 
 async function runCli() {
+  loadLocalEvalEnv();
   const args = process.argv.slice(2);
   let inputPath = "";
   let outPath = "";
-  let systemPromptFile = "";
-  let maxTurnsPerUser = 10;
+  let dryRun = false;
+  let extensionVersion;
 
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === "--input" && args[i + 1]) inputPath = args[++i];
-    else if (args[i] === "--out" && args[i + 1]) outPath = args[++i];
-    else if (args[i] === "--system-prompt-file" && args[i + 1]) systemPromptFile = args[++i];
-    else if (args[i] === "--max-turns" && args[i + 1]) maxTurnsPerUser = Number(args[++i]) || 10;
+    const a = args[i];
+    if (a === "--input" && args[i + 1]) inputPath = args[++i];
+    else if (a === "--out" && args[i + 1]) outPath = args[++i];
+    else if (a === "--dry-run") dryRun = true;
+    else if (a === "--extension-version" && args[i + 1]) extensionVersion = args[++i];
   }
 
   if (!inputPath || !outPath) {
     console.error(
-      "Usage: node scripts/trajectory-replay-offline.mjs --input <baseline.json|dir> --out <candidate.json> [--system-prompt-file <file>] [--max-turns 10]",
+      "Usage: node scripts/trajectory-replay-offline.mjs --input <baseline.json> --out <candidate.json> [--dry-run]",
     );
     process.exit(2);
   }
@@ -456,29 +475,29 @@ async function runCli() {
   const baseUrl = process.env.DUOFLOW_EVAL_BASE_URL?.trim();
   const model = process.env.DUOFLOW_EVAL_MODEL?.trim();
   const apiKey = process.env.DUOFLOW_EVAL_API_KEY?.trim();
-  if (!baseUrl || !model || !apiKey) {
+
+  if (!dryRun && (!baseUrl || !model || !apiKey)) {
     console.error(
-      "Set DUOFLOW_EVAL_BASE_URL, DUOFLOW_EVAL_MODEL, and DUOFLOW_EVAL_API_KEY in your shell or untracked .env to run offline LLM replay.",
+      "Missing DUOFLOW_EVAL_BASE_URL / DUOFLOW_EVAL_MODEL / DUOFLOW_EVAL_API_KEY (or pass --dry-run).",
     );
     process.exit(2);
   }
 
   const baseline = await loadTrajectory(inputPath);
-  const systemPrompt = systemPromptFile
-    ? await readFile(resolve(systemPromptFile), "utf8")
-    : undefined;
   const candidate = await replayTrajectoryOffline(baseline, {
-    callModel: createOpenAiChatCaller({ baseUrl, model, apiKey }),
-    modelName: model,
-    systemPrompt,
-    maxTurnsPerUser,
+    baseUrl,
+    model,
+    apiKey,
+    dryRun,
+    extensionVersion,
   });
 
   const absOut = resolve(outPath);
   await mkdir(dirname(absOut), { recursive: true });
   await writeFile(absOut, `${JSON.stringify(candidate, null, 2)}\n`, "utf8");
+
   console.log(
-    `Offline replay complete: ${candidate.id} -> ${absOut} (turns=${candidate.telemetry.modelCalls}, tools=${candidate.telemetry.toolCalls}, worldMatch=${JSON.stringify(candidate.metadata.worldMatchStats)})`,
+    `Offline replay complete: ${candidate.id} -> ${absOut} (runStatus=${candidate.telemetry.runStatus}, grade=${candidate.metadata.evidenceGrade}, calls=${candidate.telemetry.modelCalls}, tools=${candidate.telemetry.toolCalls}, unrecorded=${candidate.metadata.worldCacheStats.unrecordedHits})`,
   );
 }
 

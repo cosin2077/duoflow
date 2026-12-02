@@ -171,3 +171,67 @@ test("countRepeatedNoOpPairs detects consecutive identical tool loops", () => {
     "live",
   );
 });
+
+test("negative probes: preserves array input, repeated identical user turns, recordingComplete, and separate runStatus/taskOutcome", () => {
+  // 1. Array-shaped run.input with no calls must NOT produce 0 userTurns
+  const arrayInputReport = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "pass",
+    runs: [
+      {
+        runId: "arr_in",
+        origin: "https://docs.example.com/a",
+        input: [
+          { role: "user", content: "第一轮指令" },
+          { role: "user", content: "第二轮追问" },
+        ],
+        outcome: "completed",
+        recordingComplete: false,
+        calls: [],
+        tools: [],
+      },
+    ],
+  });
+  assert.equal(arrayInputReport.userTurns.length, 2);
+  assert.equal(arrayInputReport.metadata.recordingComplete, false);
+  assert.equal(arrayInputReport.telemetry.runStatus, "completed");
+  assert.equal(arrayInputReport.telemetry.taskOutcome, "pass");
+
+  // 2. Repeated identical user messages ("继续解释" twice) must NOT be collapsed!
+  const repeatedUserReport = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "not_evaluated",
+    runs: [
+      {
+        runId: "dup_user",
+        origin: "https://docs.example.com/b",
+        outcome: "completed",
+        recordingComplete: true,
+        calls: [
+          {
+            ordinal: 1,
+            request: {
+              messages: [
+                { role: "user", content: "解释架构" },
+                { role: "assistant", content: "第一段" },
+                { role: "user", content: "继续解释" },
+                { role: "assistant", content: "第二段" },
+                { role: "user", content: "继续解释" },
+              ],
+            },
+            response: { text: "第三段", reasoning: "", toolCalls: [], finishReason: "stop" },
+          },
+        ],
+        tools: [],
+      },
+    ],
+  });
+  assert.equal(repeatedUserReport.userTurns.length, 3);
+  assert.equal(repeatedUserReport.userTurns[1].content, "继续解释");
+  assert.equal(repeatedUserReport.userTurns[2].content, "继续解释");
+  // runStatus is "completed" while independent taskOutcome stays "not_evaluated"
+  assert.equal(repeatedUserReport.telemetry.runStatus, "completed");
+  assert.equal(repeatedUserReport.telemetry.taskOutcome, "not_evaluated");
+});
