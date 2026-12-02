@@ -634,6 +634,232 @@ describe("agent provider selection", () => {
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  it("defers synthetic screenshot user messages until after a contiguous parallel tool batch", async () => {
+    const conversationId = createId("conversation");
+    const screenshotArtifactId = createId("artifact");
+    const secondScreenshotArtifactId = createId("artifact");
+    const artifacts = new Map([
+      [
+        screenshotArtifactId,
+        {
+          id: screenshotArtifactId,
+          kind: "screenshot" as const,
+          name: "viewport.png",
+          mimeType: "image/png",
+          size: 8,
+          blob: new Blob(["SHOT_ONE"], { type: "image/png" }),
+        },
+      ],
+      [
+        secondScreenshotArtifactId,
+        {
+          id: secondScreenshotArtifactId,
+          kind: "screenshot" as const,
+          name: "viewport-2.png",
+          mimeType: "image/png",
+          size: 8,
+          blob: new Blob(["SHOT_TWO"], { type: "image/png" }),
+        },
+      ],
+    ]);
+
+    const userMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "检查当前页面状态",
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const assistantBatch1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { id: "call_shot_1", name: "take_screenshot", arguments: {} },
+        { id: "call_extract_1", name: "web_extract", arguments: { url: "https://example.com" } },
+        { id: "call_html_1", name: "get_page_html", arguments: { selector: ".view-lines" } },
+      ],
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const toolShot1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: '{"ok":true}',
+      toolResult: {
+        toolCallId: "call_shot_1",
+        name: "take_screenshot",
+        result: '{"ok":true}',
+        outputTrust: "page",
+      },
+      artifactIds: [screenshotArtifactId],
+      modelArtifactIds: [screenshotArtifactId],
+      createdAt: 3,
+      updatedAt: 3,
+    });
+    const toolExtract1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: '{"text":"docs"}',
+      toolResult: {
+        toolCallId: "call_extract_1",
+        name: "web_extract",
+        result: '{"text":"docs"}',
+        outputTrust: "web",
+      },
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 4,
+      updatedAt: 4,
+    });
+    const toolHtml1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: "<div>ok</div>",
+      toolResult: {
+        toolCallId: "call_html_1",
+        name: "get_page_html",
+        result: "<div>ok</div>",
+        outputTrust: "page",
+      },
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 5,
+      updatedAt: 5,
+    });
+    const assistantBatch2 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "继续检查第二个视图",
+      toolCalls: [
+        { id: "call_shot_2", name: "take_screenshot", arguments: {} },
+        { id: "call_extract_2", name: "web_extract", arguments: { url: "https://example.com/2" } },
+        { id: "call_shot_3", name: "take_screenshot", arguments: {} },
+      ],
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 6,
+      updatedAt: 6,
+    });
+    const toolShot2 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: '{"ok":true}',
+      toolResult: {
+        toolCallId: "call_shot_2",
+        name: "take_screenshot",
+        result: '{"ok":true}',
+        outputTrust: "page",
+      },
+      artifactIds: [screenshotArtifactId],
+      modelArtifactIds: [screenshotArtifactId],
+      createdAt: 7,
+      updatedAt: 7,
+    });
+    const toolExtract2 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: '{"text":"docs2"}',
+      toolResult: {
+        toolCallId: "call_extract_2",
+        name: "web_extract",
+        result: '{"text":"docs2"}',
+        outputTrust: "web",
+      },
+      artifactIds: [],
+      modelArtifactIds: [],
+      createdAt: 8,
+      updatedAt: 8,
+    });
+    const toolShot3 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "tool",
+      content: '{"ok":true}',
+      toolResult: {
+        toolCallId: "call_shot_3",
+        name: "take_screenshot",
+        result: '{"ok":true}',
+        outputTrust: "page",
+      },
+      artifactIds: [secondScreenshotArtifactId],
+      modelArtifactIds: [secondScreenshotArtifactId],
+      createdAt: 9,
+      updatedAt: 9,
+    });
+
+    const prepare = providerRuntime.createModelMessagePreparer({
+      getArtifact: async (id) => artifacts.get(id),
+    });
+
+    const prepared = await prepare(
+      [
+        userMsg,
+        assistantBatch1,
+        toolShot1,
+        toolExtract1,
+        toolHtml1,
+        assistantBatch2,
+        toolShot2,
+        toolExtract2,
+        toolShot3,
+      ],
+      {
+        signal: new AbortController().signal,
+        currentMessageId: userMsg.id,
+      },
+    );
+
+    expect(prepared.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "tool",
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "tool",
+      "user",
+      "user",
+    ]);
+    expect(prepared.slice(2, 5).map((message) => message.toolResult?.toolCallId)).toEqual([
+      "call_shot_1",
+      "call_extract_1",
+      "call_html_1",
+    ]);
+    expect(prepared[5]).toMatchObject({
+      role: "user",
+      sourceMessageId: toolShot1.id,
+    });
+    expect(prepared.slice(7, 10).map((message) => message.toolResult?.toolCallId)).toEqual([
+      "call_shot_2",
+      "call_extract_2",
+      "call_shot_3",
+    ]);
+    expect(prepared[10]).toMatchObject({
+      role: "user",
+      sourceMessageId: toolShot2.id,
+    });
+    expect(prepared[11]).toMatchObject({
+      role: "user",
+      sourceMessageId: toolShot3.id,
+    });
+  });
 });
 
 describe("page tool registry", () => {
