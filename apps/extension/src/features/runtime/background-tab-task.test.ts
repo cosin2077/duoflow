@@ -976,4 +976,25 @@ describe("BackgroundTabTaskService", () => {
       "open_tab · child.example · click_element",
     );
   });
+
+  it("skips duplicate outcome injection when wait:true child fails in time", async () => {
+    const { service, dependencies, fail, child } = setup();
+    const sourceRunId = createId("run");
+
+    const waiting = service.dispatch(sourceRunId, {
+      url: "https://child.example/search",
+      instruction: "搜索哈基米",
+      wait: true,
+    });
+    await vi.waitFor(() => expect(dependencies.subscribe).toHaveBeenCalledOnce());
+
+    fail();
+    await expect(waiting).resolves.toMatchObject({
+      status: "failed",
+      runId: child.id,
+    });
+
+    expect(dependencies.appendOutcome).not.toHaveBeenCalled();
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+  });
 });

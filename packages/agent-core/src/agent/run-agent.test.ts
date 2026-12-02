@@ -2387,6 +2387,104 @@ describe("runAgent", () => {
     expect(projected.some((message) => message.role === "tool")).toBe(false);
   });
 
+  it("reorders interleaved non-tool messages after matching tool results to preserve protocol adjacency", () => {
+    const conversationId = createId("conversation");
+    const transcript = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "启动验证",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "call_open_1", name: "open_tab", arguments: { url: "https://example.com" } },
+          { id: "call_read_1", name: "get_page_text", arguments: {} },
+        ],
+        toolCallIds: [],
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "后台任务中止 · `velxio.dev`：任务标签页已被手动关闭",
+        createdAt: 3,
+        updatedAt: 3,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: '{"ok":true}',
+        toolCallIds: [],
+        toolResult: {
+          toolCallId: "call_read_1",
+          name: "get_page_text",
+          result: '{"ok":true}',
+          outputTrust: "page",
+        },
+        createdAt: 4,
+        updatedAt: 4,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "用户中途补充要求",
+        createdAt: 5,
+        updatedAt: 5,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: '{"status":"completed"}',
+        toolCallIds: [],
+        toolResult: {
+          toolCallId: "call_open_1",
+          name: "open_tab",
+          result: '{"status":"completed"}',
+          outputTrust: "cross-tab",
+        },
+        createdAt: 6,
+        updatedAt: 6,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "处理完成",
+        createdAt: 7,
+        updatedAt: 7,
+      }),
+    ];
+
+    const projected = projectToolMessages(transcript);
+    expect(projected.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "user",
+      "user",
+      "assistant",
+    ]);
+    // Relative completion order of parallel tool outputs is preserved (call_read_1 before call_open_1).
+    expect(projected[2]?.toolResult?.toolCallId).toBe("call_read_1");
+    expect(projected[3]?.toolResult?.toolCallId).toBe("call_open_1");
+    expect(projected[4]?.content).toContain("后台任务中止");
+    expect(projected[5]?.content).toBe("用户中途补充要求");
+    expect(projected[6]?.content).toBe("处理完成");
+  });
+
   it("allows more than 50 tool calls under the default run limit", async () => {
     const calls = Array.from({ length: 51 }, (_, index) => [
       { type: "tool-call" as const, id: `call-${index}`, name: "page_snapshot", arguments: {} },
