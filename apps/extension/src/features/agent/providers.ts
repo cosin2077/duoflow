@@ -346,8 +346,22 @@ export function createModelMessagePreparer({
     }
 
     // Pass 2: Materialize model messages in chronological order.
+    // OpenAI/Anthropic require all `role: "tool"` results for a parallel `tool_calls`
+    // batch to remain strictly contiguous after the assistant message. Buffer synthetic
+    // user image messages generated from tool artifacts and flush them only once the
+    // contiguous `role: "tool"` run ends.
+    const deferredToolImages: ModelMessage[] = [];
+    const flushDeferredToolImages = () => {
+      if (deferredToolImages.length === 0) return;
+      prepared.push(...deferredToolImages);
+      deferredToolImages.length = 0;
+    };
+
     for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
+      if (message.role !== "tool") {
+        flushDeferredToolImages();
+      }
       const modelMessage = toModelMessage(message);
       const artifacts = loadedPerMessage[messageIndex] ?? [];
       const images: typeof artifacts = [];
@@ -412,6 +426,13 @@ export function createModelMessagePreparer({
           ...withNotes,
           content: [{ type: "text", text }, ...imageParts],
         });
+      } else if (message.role === "tool") {
+        prepared.push(withNotes);
+        deferredToolImages.push({
+          role: "user",
+          content: [{ type: "text", text: "查看上一条消息关联的页面截图。" }, ...imageParts],
+          sourceMessageId: message.id,
+        });
       } else {
         prepared.push(withNotes, {
           role: "user",
@@ -420,6 +441,7 @@ export function createModelMessagePreparer({
         });
       }
     }
+    flushDeferredToolImages();
     return prepared;
   };
 }
