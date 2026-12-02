@@ -6030,6 +6030,10 @@ export class AgentWorkflow {
                 resolveProviderContextCompactionThreshold(
                   resolveProviderContextWindow(provider.profile),
                   provider.profile.maxOutputTokens,
+                  {
+                    compactThresholdTokens: provider.profile.compactThresholdTokens,
+                    compactThresholdRatio: provider.profile.compactThresholdRatio,
+                  },
                 ) / getContextCalibrationFactor(),
               ) - recoveryContext.fixedInputTokens,
             );

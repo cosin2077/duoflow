@@ -30,6 +30,10 @@ export const MAX_CONTEXT_WINDOW = 8_000_000;
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = DEFAULT_CONTEXT_WINDOW;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 131_072;
 export const MAX_OUTPUT_TOKENS = 1_000_000;
+export const DEFAULT_COMPACT_THRESHOLD_TOKENS = 500_000;
+export const DEFAULT_COMPACT_THRESHOLD_RATIO = 0.8;
+export const MIN_COMPACT_THRESHOLD_RATIO = 0.1;
+export const MAX_COMPACT_THRESHOLD_RATIO = 0.95;
 
 const ContextWindowByModelSchema = z.preprocess(
   (value) => {
@@ -281,13 +285,34 @@ export function resolveProviderContextInputLimit(
   );
 }
 
+export interface CompactionThresholdOptions {
+  compactThresholdTokens?: number | undefined;
+  compactThresholdRatio?: number | undefined;
+}
+
 export function resolveProviderContextCompactionThreshold(
   contextWindow: number,
   requestedOutputTokens?: number,
+  options?: CompactionThresholdOptions,
 ): number {
+  const ratio =
+    Number.isFinite(options?.compactThresholdRatio) &&
+    (options?.compactThresholdRatio ?? 0) >= MIN_COMPACT_THRESHOLD_RATIO &&
+    (options?.compactThresholdRatio ?? 0) <= MAX_COMPACT_THRESHOLD_RATIO
+      ? (options?.compactThresholdRatio as number)
+      : DEFAULT_COMPACT_THRESHOLD_RATIO;
+  const ratioCap = Math.floor(contextWindow * ratio);
+  const rawTokenCap = options?.compactThresholdTokens;
+  const tokenCap =
+    rawTokenCap === 0
+      ? Number.POSITIVE_INFINITY
+      : Number.isFinite(rawTokenCap) && (rawTokenCap ?? 0) > 0
+        ? Math.floor(rawTokenCap as number)
+        : DEFAULT_COMPACT_THRESHOLD_TOKENS;
+  const effectiveSoftWindow = Math.min(ratioCap, tokenCap);
   return Math.max(
     1,
-    Math.floor(contextWindow * 0.8) -
+    effectiveSoftWindow -
       resolveProviderMaxOutputTokens(contextWindow, requestedOutputTokens),
   );
 }
@@ -309,6 +334,13 @@ export const ProviderProfileSchema = z
       .default(DEFAULT_CONTEXT_WINDOW),
     contextWindowByModel: ContextWindowByModelSchema.optional(),
     contextWindowModelKey: z.string().trim().max(2_000).optional(),
+    compactThresholdTokens: z.number().int().min(0).max(MAX_CONTEXT_WINDOW).optional(),
+    compactThresholdRatio: z
+      .number()
+      .finite()
+      .min(MIN_COMPACT_THRESHOLD_RATIO)
+      .max(MAX_COMPACT_THRESHOLD_RATIO)
+      .optional(),
     maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS).optional(),
     maxTurns: z.number().int().min(1).max(10_000).default(2_000),
     apiKey: z.string().min(1).optional(),

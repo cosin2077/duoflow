@@ -980,9 +980,21 @@ export const en = {
   "settings.provider.maxOutputHelp":
     "Default 60,000 tokens; automatically capped at 20% of small context windows. Set according to your provider's limit; applies on next run.",
   "settings.provider.contextWindow": "Context window",
-  "settings.provider.contextWindowHelpShort": "tokens; blank = 1M default, auto-compacts above 80%",
+  "settings.provider.contextWindowHelpShort": "tokens; blank = 1M default, auto-compacts per threshold below",
   "settings.provider.contextWindowHelp":
-    "tokens; 0 or blank defaults to 1M; auto-compacts history above 80% of the window.",
+    "tokens; 0 or blank defaults to 1M; auto-compacts using the threshold below (default: min of 500k tokens or 0.8 ratio).",
+  "settings.provider.compactThresholdTokens": "Auto-compact threshold (tokens)",
+  "settings.provider.compactThresholdTokensHelpShort": "Default 500,000; set 0 to use ratio only.",
+  "settings.provider.compactThresholdTokensHelp":
+    "Auto-compact when context reaches this token cap (default 500,000). Applied together with the ratio below (whichever is smaller); 0 disables the fixed cap.",
+  "settings.provider.compactThresholdRatio": "Auto-compact ratio",
+  "settings.provider.compactThresholdRatioHelpShort": "Range 0.1–0.95, default 0.8 (80%).",
+  "settings.provider.compactThresholdRatioHelp":
+    "Range 0.1–0.95, default 0.8 (80% of context window). Applied together with the token cap above (whichever triggers first).",
+  "settings.provider.compactThresholdEffective":
+    "Effective trigger: ~{tokens} tokens (min of {cap} cap and {percent}% window)",
+  "settings.provider.compactThresholdEffectiveRatioOnly":
+    "Effective trigger: ~{tokens} tokens ({percent}% of window)",
   "settings.provider.compactTimeout": "Compaction timeout",
   "settings.provider.compactTimeoutAria": "Compaction timeout (seconds)",
   "settings.provider.compactTimeoutHelpShort": "sec; range 10–3600, default 300.",
