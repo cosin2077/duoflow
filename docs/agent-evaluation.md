@@ -1,14 +1,51 @@
 # DuoFlow 验收与 Agent Eval
 
-以实际用户结果作为判据。每轮例行工程检查，受影响的界面按[UI/UX 规范](design/README.md)验证，专项 Eval 按改动触发。
+以实际用户结果作为判据。每轮例行工程检查，受影响的界面按[UI/UX 规范](design/README.md)验证，专项 Eval 按改动触发。针对浏览器操控能力与 Agent 架构的增量演进，采用 **三层量化评估体系 + 自动 A/B 增量对比**，确保每一项 Feature 合入前后都可观测、可复现、防回归。
 
-| 评估 | 何时执行 | 证据 |
-|---|---|---|
-| 工程检查 | 每轮代码改动 | `pnpm test`、`pnpm build`。类型或跨模块契约改动加 `pnpm typecheck`。 |
-| 产品验收 | 影响用户行为、界面或性能时 | 定向浏览器流程、可用性断言及同条件前后对照。核心行为的新增退化应修复后再合入。 |
-| 内置 Agent 运行时回归 | 改动工具、审批、目标绑定或恢复时 | `pnpm eval:agent:runtime`，可用 `--grep` 选择相关场景。 |
-| 内置 Agent 能力评估 | 模型、提示、工具选择或执行策略变更，或版本对照 | `pnpm eval:agent:live`，在相同场景用真实 Provider 跑基线和候选。 |
-| 结对交付评估 | 一批迭代后，或比较不同编程 Agent、提示与工作方式时 | 抽取历史任务回放，观察首次交付结果、纠偏原因和代价。界面证据直接引用产品验收。 |
+> **完整设计方法论、实测基线数据、Feature→Eval 映射与新用例编写规范**见：[Agent Evals 系统设计与操作手册](evals/README.md)。
+
+| 层级 / 评估 | 命令 | 何时执行 | 量化证据 |
+|---|---|---|---|
+| 工程检查 | `pnpm test`、`pnpm build`、`pnpm typecheck` | 每轮代码改动 | 单测、构建与类型零回归 |
+| **Tier 1：真实 Chromium 浏览器操控基准（16 场景）** | `pnpm eval:browser:bench` | 改动页面感知、点击/输入/滚动/悬停/弹窗/Settle/后台 Tab | 产出 `schemaVersion: 1` JSON：分阶段通过率、P50/P95 延迟、快照字节与估算 Token、工具调用次数 |
+| **Tier 2：Agent Core 微基准（<2s）** | `pnpm eval:agent:micro` | 改动 Prompt Cache/截图裁剪、工具目录、快照编码、防空转循环守卫 | 产出 JSON：Prompt Cache 前缀复用率、工具 Schema Token 税、快照密度与底部弹窗/隐藏文件召回率、空转熔断轮次 |
+| 内置 Agent 运行时回归（8 场景） | `pnpm eval:agent:runtime` | 改动工具、审批、目标绑定或恢复时 | 独立服务端外部状态判据（含未知写入与人工接管） |
+| **Tier 3：真实模型端到端 Eval（6 场景）** | `pnpm eval:agent:live` + `pnpm eval:live:summarize` | 模型、提示、工具选择或大架构演进做前后对照 | 真实 Provider 的通过率、平均 LLM 轮次、工具次数、缓存命中率、Prompt Injection 防御率 |
+| **A/B 增量对比与回归门禁** | `pnpm eval:compare <base.json> <cand.json> --fail-on-regression` | 每次 Feature 集成前/后对比 | 自动输出 Fixed / Regressed 清单及每项核心指标增量（`Δ passRate`、`Δ latency`、`Δ tokens`、`Δ cacheHitRate`） |
+
+## 基线档案与增量对比流程
+
+基线 JSON 保存在 `docs/evals/baselines/`（仅含版本、SHA 与聚合/分场景指标，不含任何密钥或用户隐私）。每次大功能集成按标准三步验收：
+
+```sh
+# 1. 改动前（或直接对照 docs/evals/baselines/ 已有基线）
+pnpm --filter @duoflow/extension build
+DUOFLOW_EVAL_MICRO_OUTPUT=test-results/micro-cand.json pnpm eval:agent:micro
+DUOFLOW_BENCH_OUTPUT=test-results/bench-cand.json pnpm eval:browser:bench
+
+# 2. 自动计算 A/B 增量并启用回归门禁（任何原 PASS 变 FAIL 即返回非零）
+pnpm eval:compare docs/evals/baselines/micro-baseline-0.97.4.json test-results/micro-cand.json --fail-on-regression
+pnpm eval:compare docs/evals/baselines/browser-bench-baseline-0.97.4.json test-results/bench-cand.json --fail-on-regression
+
+# 3. 真实模型对照（可选，需配置本机 .env 中的 DUOFLOW_EVAL_*）
+PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/live-cand.json pnpm eval:agent:live --repeat-each=3 --reporter=json
+pnpm eval:live:summarize /tmp/live-cand.json test-results/live-cand.json
+```
+
+### Tier 1 浏览器操控基准（16 场景）
+
+夹具位于 [browser-bench-fixture.mjs](../scripts/browser-bench-fixture.mjs)，用例位于 [browser-control-bench.spec.ts](../apps/extension/e2e/browser-control-bench.spec.ts)，逐一覆盖现代复杂网页的关键能力：
+- **P0 可靠性与延迟**：`sensitive-input-top`、`constrained-date-time`、`clear-input-empty`、`combobox-focus-redirect`、`shadow-dom-hit-click`、`occluded-cookie-banner`、`select-fuzzy-and-options`、`css-hover-menu`、`inner-container-scroll`、`double-click-counter`、`js-dialog-confirm`、`bottom-modal-truncation`、`hidden-file-input`、`background-tab-click-latency`。
+- **P1 感知与自动 Settle**：`spa-async-settle-and-diff`（验证动作后自动稳定与新元素回吐，免去额外 `page_snapshot` 轮次）。
+- **P2 虚拟滚动与长页**：`virtual-scroll-read`（80 项虚拟滚动容器仅挂载 12 项，读取第 68 项唯一口令）。
+
+### Tier 2 Agent Core 微基准（4 指标组）
+
+用例位于 [agent-micro.bench.ts](../apps/extension/evals/agent-micro.bench.ts)，纯本地 jsdom + 真实 `@duoflow/agent-core` / `providers.ts` / `dom-snapshot.ts` 运行，2 秒内量化：
+1. `prompt-cache-screenshot-stability`：18 轮 6 截图任务下的字节级前缀缓存复用率（目标 Token 复用 ≥ 95% 且全前缀稳定率 ≥ 90%；`0.97.4` 基线为 `86.4%` / `70.6%`）。
+2. `tool-schema-surface-and-consistency`：直出工具数量、估算每轮 Schema Token 税与工具名一致性校验（`0.97.4` 基线：`57` 工具 / `7695` tok / 2 处别名失配）。
+3. `snapshot-density-and-recall`：长页底部弹窗按钮召回、隐藏 `<input type="file">` 召回与每节点平均字节密度（`0.97.4` 基线：两项召回均为 `false`）。
+4. `noop-loop-guard-efficiency`：成功但页面零变化的空转死循环熔断轮次（目标 ≤ 6 轮；`0.97.4` 基线为 `12` 轮撞上限）。
 
 ## 运行时回归场景
 

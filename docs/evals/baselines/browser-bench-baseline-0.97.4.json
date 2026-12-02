@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "suite": "browser-control-bench",
+  "generatedAt": "2026-12-02T02:53:30.457Z",
+  "gitSha": "8a6080ee",
+  "extensionVersion": "0.97.4",
+  "model": null,
+  "summary": {
+    "total": 16,
+    "passed": 3,
+    "failed": 13,
+    "passRate": 0.1875,
+    "medianElapsedMs": 2593,
+    "p95ElapsedMs": 5517,
+    "avgSnapshotBytes": 735.87,
+    "avgSnapshotTokens": 184.4,
+    "avgToolCalls": 2.5,
+    "avgLlmTurns": 3.5,
+    "byPhase": {
+      "P0": {
+        "total": 14,
+        "passed": 3,
+        "passRate": 0.2143
+      },
+      "P1": {
+        "total": 1,
+        "passed": 0,
+        "passRate": 0
+      },
+      "P2": {
+        "total": 1,
+        "passed": 0,
+        "passRate": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "sensitive-input-top",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 3249,
+      "snapshotBytes": 581,
+      "snapshotTokens": 146,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": "status=completed",
+      "metrics": {}
+    },
+    {
+      "id": "constrained-date-time",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 4191,
+      "snapshotBytes": 742,
+      "snapshotTokens": 186,
+      "toolCalls": 5,
+      "llmTurns": 6,
+      "error": "submitted={\"date\":\"\",\"time\":\"\",\"priority\":\"3\"}",
+      "metrics": {}
+    },
+    {
+      "id": "clear-input-empty",
+      "phase": "P0",
+      "category": "input",
+      "passed": true,
+      "elapsedMs": 2825,
+      "snapshotBytes": 410,
+      "snapshotTokens": 103,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "combobox-focus-redirect",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 2620,
+      "snapshotBytes": 282,
+      "snapshotTokens": 71,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "status=completed",
+      "metrics": {}
+    },
+    {
+      "id": "shadow-dom-hit-click",
+      "phase": "P0",
+      "category": "click",
+      "passed": false,
+      "elapsedMs": 2367,
+      "snapshotBytes": 275,
+      "snapshotTokens": 69,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": "status=completed",
+      "metrics": {}
+    },
+    {
+      "id": "occluded-cookie-banner",
+      "phase": "P0",
+      "category": "click",
+      "passed": false,
+      "elapsedMs": 2401,
+      "snapshotBytes": 351,
+      "snapshotTokens": 88,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": "Blocker not identified in error: 页面文档已更新，请重新读取",
+      "metrics": {}
+    },
+    {
+      "id": "select-fuzzy-and-options",
+      "phase": "P0",
+      "category": "select",
+      "passed": false,
+      "elapsedMs": 2967,
+      "snapshotBytes": 500,
+      "snapshotTokens": 125,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": "invalidErr=A requested option does not exist | submitted={\"country\":\"us\"}",
+      "metrics": {}
+    },
+    {
+      "id": "css-hover-menu",
+      "phase": "P0",
+      "category": "hover",
+      "passed": false,
+      "elapsedMs": 2646,
+      "snapshotBytes": 258,
+      "snapshotTokens": 65,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "CSS :hover menu did not reveal child item",
+      "metrics": {}
+    },
+    {
+      "id": "inner-container-scroll",
+      "phase": "P0",
+      "category": "scroll",
+      "passed": false,
+      "elapsedMs": 2593,
+      "snapshotBytes": 194,
+      "snapshotTokens": 49,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "Inner scrollable container was not scrolled to bottom",
+      "metrics": {}
+    },
+    {
+      "id": "double-click-counter",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 2120,
+      "snapshotBytes": 265,
+      "snapshotTokens": 67,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "js-dialog-confirm",
+      "phase": "P0",
+      "category": "dialog",
+      "passed": false,
+      "elapsedMs": 5517,
+      "snapshotBytes": 274,
+      "snapshotTokens": 69,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": "JS confirm() dialog not handled (status=timeout, elapsed=5517ms)",
+      "metrics": {}
+    },
+    {
+      "id": "bottom-modal-truncation",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 1956,
+      "snapshotBytes": 6000,
+      "snapshotTokens": 1500,
+      "toolCalls": 1,
+      "llmTurns": 2,
+      "error": "Bottom portal modal button truncated (snapshotBytes=6000)",
+      "metrics": {
+        "hasPortalBtn": false
+      }
+    },
+    {
+      "id": "hidden-file-input",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 1886,
+      "snapshotBytes": 338,
+      "snapshotTokens": 85,
+      "toolCalls": 1,
+      "llmTurns": 2,
+      "error": "Hidden <input type=file> missing from page_snapshot (hasHiddenFile=false)",
+      "metrics": {
+        "hasHiddenFile": false
+      }
+    },
+    {
+      "id": "background-tab-click-latency",
+      "phase": "P0",
+      "category": "background",
+      "passed": true,
+      "elapsedMs": 2538,
+      "snapshotBytes": 289,
+      "snapshotTokens": 73,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {
+        "clickElapsedMs": 1183
+      }
+    },
+    {
+      "id": "spa-async-settle-and-diff",
+      "phase": "P1",
+      "category": "settle",
+      "passed": false,
+      "elapsedMs": 2643,
+      "snapshotBytes": 279,
+      "snapshotTokens": 70,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": "Click observation lacked settled async DOM diff: {\"clicked\":true,\"verified\":\"trusted-input-submitted\",\"inputTrust\":\"trusted\",\"eventTrust\":\"browser\"}",
+      "metrics": {}
+    },
+    {
+      "id": "virtual-scroll-read",
+      "phase": "P2",
+      "category": "read",
+      "passed": false,
+      "elapsedMs": 1348,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 1,
+      "llmTurns": 2,
+      "error": "Virtual-scrolled item #68 (VSCROLL-TOKEN-6842) not captured by get_page_text",
+      "metrics": {}
+    }
+  ]
+}
