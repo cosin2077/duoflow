@@ -22,6 +22,7 @@ import {
   PageCommandSchema,
   PageControlError,
   type PageSnapshot,
+  type PointerEffect,
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
 import { base64ByteLength, uploadFileSizeViolation } from "../features/page-control/upload-policy";
@@ -690,6 +691,8 @@ export class ContentPageExecutor {
     this.pageResourceLeases.clear();
     this.pendingUploadTargets.clear();
     this.pageContent.dispose();
+    this.stopScriptObserver?.();
+    this.stopScriptObserver = undefined;
     this.clearFrameOperationPointerTimer();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
@@ -797,11 +800,166 @@ export class ContentPageExecutor {
     return this.operationPointer;
   }
 
+  private stopScriptObserver: (() => void) | undefined;
+
+  private finishScriptPointerObserver(action?: string): void {
+    const finish = this.stopScriptObserver;
+    this.stopScriptObserver = undefined;
+    if (finish) {
+      finish();
+      return;
+    }
+    if (action) {
+      this.getOperationPointer()?.triggerScanSweep(action);
+    }
+  }
+
+  private startScriptPointerObserver(action: string): void {
+    this.stopScriptObserver?.();
+    this.stopScriptObserver = undefined;
+    const pointer = this.getOperationPointer();
+    if (!pointer) return;
+    pointer.setAction(action, { effect: "script" });
+
+    const doc = this.document;
+    const view = doc.defaultView;
+    let observedInteraction = false;
+    let lastCueAt = 0;
+    let lastMutatedElement: Element | undefined;
+    let lastScrollY = view?.scrollY ?? 0;
+
+    const now = () => Date.now();
+    const canEmit = () => {
+      const t = now();
+      if (t - lastCueAt < 120) return false;
+      lastCueAt = t;
+      return true;
+    };
+
+    const isVisiblePageTarget = (node: Node | null): node is Element => {
+      if (!(node instanceof Element) || !node.isConnected || isExtensionMutationTarget(node))
+        return false;
+      const rect = node.getBoundingClientRect();
+      const vw = view?.innerWidth || 1024;
+      const vh = view?.innerHeight || 768;
+      return (
+        rect.width >= 12 &&
+        rect.height >= 10 &&
+        rect.width < vw * 0.96 &&
+        rect.bottom > 0 &&
+        rect.top < vh &&
+        rect.right > 0 &&
+        rect.left < vw
+      );
+    };
+
+    const onInteraction = (event: Event) => {
+      // Only visualize script-synthesized events; never hijack the user's own mouse/keyboard.
+      if (event.isTrusted) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !isVisiblePageTarget(target)) return;
+      observedInteraction = true;
+      if (!canEmit()) return;
+      if (event.type === "contextmenu") {
+        pointer.showForElement(target, "脚本右键", { effect: "right-click", detail: "JS 右键" });
+        pointer.pulse("right-click", "JS 右键");
+      } else if (event.type === "dblclick") {
+        pointer.showForElement(target, "脚本双击", { effect: "double-click", detail: "2× JS" });
+        pointer.pulse("double-click", "2× JS");
+      } else if (event.type === "click") {
+        pointer.showForElement(target, "脚本点击", { effect: "script", detail: "点击" });
+        pointer.pulse("script", "点击");
+      } else if (event.type === "input" || event.type === "change") {
+        pointer.showForElement(target, "脚本输入", { effect: "type", detail: "JS 输入" });
+      } else if (event.type === "focusin") {
+        pointer.showForElement(target, "脚本聚焦", { effect: "script", detail: "聚焦" });
+      }
+    };
+
+    const onScroll = (event: Event) => {
+      observedInteraction = true;
+      if (!canEmit()) return;
+      const currentY = view?.scrollY ?? 0;
+      const effect: PointerEffect = currentY < lastScrollY ? "scroll-up" : "scroll-down";
+      lastScrollY = currentY;
+      const scrollLabel = effect === "scroll-up" ? "↑ 脚本上滚" : "↓ 脚本下滚";
+      const target = event.target;
+      if (target instanceof Element && target !== doc.documentElement && target !== doc.body && isVisiblePageTarget(target)) {
+        pointer.showForElement(target, scrollLabel, { effect });
+      } else if (view) {
+        pointer.moveTo(Math.round(view.innerWidth * 0.52), Math.round(view.innerHeight * 0.6), {
+          action: scrollLabel,
+          activate: true,
+          effect,
+        });
+      }
+    };
+
+    const eventTypes = ["click", "dblclick", "contextmenu", "input", "change", "focusin"] as const;
+    for (const type of eventTypes) {
+      doc.addEventListener(type, onInteraction, true);
+    }
+    doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    view?.addEventListener("scroll", onScroll, { capture: true, passive: true });
+
+    let observer: MutationObserver | undefined;
+    if (typeof MutationObserver === "function" && doc.body) {
+      observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "childList") {
+            for (const added of record.addedNodes) {
+              if (isVisiblePageTarget(added)) {
+                lastMutatedElement = added;
+                return;
+              }
+            }
+          }
+          if (isVisiblePageTarget(record.target)) {
+            lastMutatedElement = record.target;
+          }
+        }
+      });
+      observer.observe(doc.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style", "aria-expanded", "aria-selected", "open", "checked"],
+      });
+    }
+
+    let cleaned = false;
+    const safetyTimer = setTimeout(() => {
+      if (!cleaned) this.finishScriptPointerObserver();
+    }, 30_000);
+
+    this.stopScriptObserver = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(safetyTimer);
+      for (const type of eventTypes) {
+        doc.removeEventListener(type, onInteraction, true);
+      }
+      doc.removeEventListener("scroll", onScroll, true);
+      view?.removeEventListener("scroll", onScroll, true);
+      observer?.disconnect();
+
+      if (!observedInteraction) {
+        if (lastMutatedElement && isVisiblePageTarget(lastMutatedElement)) {
+          pointer.showForElement(lastMutatedElement, action, { effect: "script", detail: "已更新" });
+        } else {
+          pointer.triggerScanSweep(action);
+        }
+      }
+    };
+  }
+
   private showOperationPointer(
     element: Element,
     action: string,
     pulse = false,
     point?: FrameOperationPointerAction["point"],
+    effect?: PointerEffect,
+    detail?: string,
   ): void {
     if (!this.operationPointerEnabled) {
       const rect = element.getBoundingClientRect();
@@ -818,7 +976,9 @@ export class ContentPageExecutor {
       return;
     }
     const pointer = this.getOperationPointer();
-    if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
+    if (pointer?.showForElement(element, action, { effect, detail }) && pulse) {
+      pointer.pulse(effect, detail);
+    }
   }
 
   private operationSignal(signal?: AbortSignal): AbortSignal {
@@ -955,7 +1115,19 @@ export class ContentPageExecutor {
     const y = bounds.top + bounds.height / 2;
     const link = target.closest("a[href]") as HTMLAnchorElement | null;
     const href = link?.href ?? "";
-    this.showOperationPointer(target, "点击", true);
+    const clickEffect: PointerEffect =
+      parsed.button === "right"
+        ? "right-click"
+        : (parsed.clickCount ?? 1) >= 2
+          ? "double-click"
+          : "click";
+    const clickAction =
+      clickEffect === "right-click"
+        ? "右键点击"
+        : clickEffect === "double-click"
+          ? "双击"
+          : "点击";
+    this.showOperationPointer(target, clickAction, true, undefined, clickEffect);
     await this.dwellForDemoPointer(operationSignal);
     try {
       if (!clickTargetStillMatches(this.document, target, x, y, link, href)) {
@@ -986,7 +1158,10 @@ export class ContentPageExecutor {
 
   async input(command: InputCommand): Promise<void> {
     const target = this.resolve(command.index, command.revision);
-    this.showOperationPointer(target, "输入");
+    const preview = isSensitiveField(target)
+      ? "••••"
+      : command.value.replace(/\s+/gu, " ").trim().slice(0, 14) || undefined;
+    this.showOperationPointer(target, "输入", false, undefined, "type", preview);
     try {
       inputElement(target, command.value, {
         ...(command.allowSensitive === undefined ? {} : { allowSensitive: command.allowSensitive }),
@@ -1066,11 +1241,11 @@ export class ContentPageExecutor {
           : command.key;
         const keyLabel = `⌨ ${keyCombo}`;
         if (command.index !== undefined) {
-          this.showOperationPointer(target, keyLabel, true);
+          this.showOperationPointer(target, keyLabel, true, undefined, "key", keyCombo);
         } else {
           const pointer = this.getOperationPointer();
-          pointer?.setAction(keyLabel);
-          pointer?.pulse();
+          pointer?.setAction(keyLabel, { effect: "key", detail: keyCombo });
+          pointer?.pulse("key", keyCombo);
         }
         try {
           pressElementKey(target, command.key, command.modifiers);
@@ -1209,34 +1384,98 @@ export class ContentPageExecutor {
             await this.waitForScrollTargetStable(element, operationSignal);
           }
           this.showOperationPointer(element, "滚动");
-        } else if (command.direction === "top") {
-          this.document.defaultView?.scrollTo({ top: 0, behavior: "auto" });
-        } else if (command.direction === "bottom") {
-          this.document.defaultView?.scrollTo({
-            top: this.document.documentElement.scrollHeight,
-            behavior: "auto",
-          });
-        } else if (command.direction) {
-          const amount = this.document.defaultView?.innerHeight ?? 0;
-          this.document.defaultView?.scrollBy({
-            top: amount * (command.direction === "up" ? -0.8 : 0.8),
-            behavior: "auto",
-          });
         } else {
-          this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
+          const view = this.document.defaultView;
+          const docEl = this.document.documentElement;
+          const docScrollable =
+            view !== null &&
+            view !== undefined &&
+            docEl.scrollHeight > (view.innerHeight || 0) + 4;
+          const findInnerScrollable = (): HTMLElement | undefined => {
+            if (!view) return undefined;
+            let best: HTMLElement | undefined;
+            let bestArea = 0;
+            const candidates = this.document.querySelectorAll("*");
+            for (const candidate of candidates) {
+              if (!(candidate instanceof HTMLElement)) continue;
+              if (candidate === docEl || candidate === this.document.body) continue;
+              if (isExtensionMutationTarget(candidate)) continue;
+              if (candidate.scrollHeight <= candidate.clientHeight + 8) continue;
+              const style = view.getComputedStyle(candidate);
+              if (
+                style.display === "none" ||
+                style.visibility === "hidden" ||
+                !["auto", "scroll", "overlay"].includes(style.overflowY)
+              ) {
+                continue;
+              }
+              const rect = candidate.getBoundingClientRect();
+              const area = rect.width * rect.height;
+              if (area > bestArea) {
+                bestArea = area;
+                best = candidate;
+              }
+            }
+            return best;
+          };
+          const scrollTarget = docScrollable ? undefined : findInnerScrollable();
+          if (scrollTarget) {
+            if (command.direction === "top") {
+              scrollTarget.scrollTop = 0;
+            } else if (command.direction === "bottom") {
+              scrollTarget.scrollTop = scrollTarget.scrollHeight;
+            } else if (command.direction) {
+              const amount = scrollTarget.clientHeight || view?.innerHeight || 400;
+              scrollTarget.scrollTop += amount * (command.direction === "up" ? -0.8 : 0.8);
+            } else {
+              scrollTarget.scrollLeft += command.x ?? 0;
+              scrollTarget.scrollTop += command.y ?? 0;
+            }
+          } else if (command.direction === "top") {
+            view?.scrollTo({ top: 0, behavior: "auto" });
+          } else if (command.direction === "bottom") {
+            view?.scrollTo({
+              top: docEl.scrollHeight,
+              behavior: "auto",
+            });
+          } else if (command.direction) {
+            const amount = view?.innerHeight ?? 0;
+            view?.scrollBy({
+              top: amount * (command.direction === "up" ? -0.8 : 0.8),
+              behavior: "auto",
+            });
+          } else {
+            view?.scrollBy({ left: command.x, top: command.y });
+          }
         }
         if (command.index === undefined) {
+          const scrollEffect: PointerEffect =
+            command.direction === "top"
+              ? "scroll-top"
+              : command.direction === "bottom"
+                ? "scroll-bottom"
+                : command.direction === "up" || (command.direction === undefined && (command.y ?? 0) < 0)
+                  ? "scroll-up"
+                  : "scroll-down";
           const scrollLabel =
             command.direction === "top"
               ? "⤒ 回到顶部"
               : command.direction === "bottom"
                 ? "⤓ 滚到底部"
-                : command.direction === "up"
+                : scrollEffect === "scroll-up"
                   ? "↑ 向上滚动"
-                  : command.direction === "down"
-                    ? "↓ 向下滚动"
-                    : "↕ 滚动页面";
-          this.getOperationPointer()?.setAction(scrollLabel);
+                  : "↓ 向下滚动";
+          const pointer = this.getOperationPointer();
+          const view = this.document.defaultView;
+          if (pointer && view) {
+            pointer.moveTo(
+              Math.round(view.innerWidth * 0.52),
+              Math.round(view.innerHeight * 0.62),
+              { action: scrollLabel, activate: true, effect: scrollEffect },
+            );
+          } else {
+            pointer?.setAction(scrollLabel, { effect: scrollEffect });
+          }
         }
         return {
           scrolled: true,
@@ -1265,13 +1504,34 @@ export class ContentPageExecutor {
               element.readOnly),
           sensitive: isSensitiveField(element),
           editable: textEditable(element),
+          constrainedInput:
+            element instanceof HTMLInputElement &&
+            ["date", "time", "datetime-local", "month", "week", "range", "color"].includes(
+              element.type.toLowerCase(),
+            ),
+          combobox: element.getAttribute("role") === "combobox",
         };
       }
       case "pointerCue": {
+        if (command.scriptPhase === "start") {
+          this.startScriptPointerObserver(command.action);
+          return { shown: true };
+        }
+        if (command.scriptPhase === "end") {
+          this.finishScriptPointerObserver(command.action);
+          return { shown: true };
+        }
         const pointer = this.getOperationPointer();
         if (command.index !== undefined) {
           const element = this.resolve(command.index, command.revision);
-          this.showOperationPointer(element, command.action, command.pulse);
+          this.showOperationPointer(
+            element,
+            command.action,
+            command.pulse,
+            undefined,
+            command.effect,
+            command.detail,
+          );
         } else if (command.x !== undefined && command.y !== undefined) {
           let hitStack: Element[] = [];
           try {
@@ -1285,34 +1545,64 @@ export class ContentPageExecutor {
           }
           const target = hitStack.find((element) => !isExtensionMutationTarget(element));
           if (pointer) {
-            pointer.moveTo(command.x, command.y, { action: command.action, activate: true });
+            pointer.moveTo(command.x, command.y, {
+              action: command.action,
+              activate: true,
+              effect: command.effect,
+              detail: command.detail,
+            });
             if (target) {
-              pointer.highlightElement(target, command.action);
+              pointer.highlightElement(target, command.action, command.effect);
             } else {
               pointer.showForRect(
                 { left: command.x - 16, top: command.y - 16, width: 32, height: 32 },
                 command.action,
                 { x: command.x, y: command.y },
+                { effect: command.effect, detail: command.detail },
               );
             }
-            if (command.pulse) pointer.pulse();
+            if (command.pulse) pointer.pulse(command.effect, command.detail);
           } else if (target) {
-            this.showOperationPointer(target, command.action, command.pulse, {
-              x: command.x,
-              y: command.y,
-            });
+            this.showOperationPointer(
+              target,
+              command.action,
+              command.pulse,
+              {
+                x: command.x,
+                y: command.y,
+              },
+              command.effect,
+              command.detail,
+            );
           }
         } else {
-          pointer?.setAction(command.action);
-          if (command.pulse) pointer?.pulse();
+          pointer?.setAction(command.action, {
+            effect: command.effect,
+            detail: command.detail,
+          });
+          if (command.pulse) pointer?.pulse(command.effect, command.detail);
         }
         if (command.dwell) await this.dwellForDemoPointer(signal);
         return { shown: true };
       }
       case "verifyElementHit": {
         const element = this.resolve(command.index, command.revision);
-        const hit = this.document.elementFromPoint?.(command.x, command.y);
+        let hit = this.document.elementFromPoint?.(command.x, command.y) ?? null;
+        while (hit?.shadowRoot?.elementFromPoint) {
+          const inner = hit.shadowRoot.elementFromPoint(command.x, command.y);
+          if (!inner || inner === hit) break;
+          hit = inner;
+        }
         if (!hit || (hit !== element && !element.contains(hit))) {
+          if (hit && !isExtensionMutationTarget(hit)) {
+            const blockerDesc = hitDescription(hit);
+            const blockerText = (hit.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 60);
+            const detail = blockerText ? `${blockerDesc} ("${blockerText}")` : blockerDesc;
+            throw new PageControlError(
+              "STALE_TARGET",
+              `目标元素被 ${detail} 遮挡（covered by ${detail}）；请先关闭遮挡层或刷新页面快照后重试`,
+            );
+          }
           throw new PageControlError(
             "STALE_TARGET",
             "The target is covered or changed; refresh the page snapshot before retrying",
@@ -1336,10 +1626,17 @@ export class ContentPageExecutor {
           focused instanceof HTMLElement &&
           focused.isContentEditable &&
           element.contains(focused);
-        if (focused !== element && !withinEditor)
+        const comboboxRedirected =
+          element.getAttribute("role") === "combobox" &&
+          textEditable(focused) &&
+          !focused.matches(":disabled") &&
+          focused.getAttribute("aria-disabled") !== "true" &&
+          !((focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
+            focused.readOnly);
+        if (focused !== element && !withinEditor && !comboboxRedirected)
           throw new PageControlError("STALE_TARGET", "输入焦点已变化，请重新读取页面");
         if (
-          !textEditable(element) ||
+          (!comboboxRedirected && !textEditable(element)) ||
           element.matches(":disabled") ||
           element.getAttribute("aria-disabled") === "true" ||
           ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&

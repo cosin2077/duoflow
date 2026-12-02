@@ -17,6 +17,8 @@ interface ElementRect {
   disabled?: boolean;
   sensitive?: boolean;
   editable: boolean;
+  constrainedInput?: boolean;
+  combobox?: boolean;
 }
 
 interface LayoutMetrics {
@@ -66,6 +68,8 @@ function parseRect(value: unknown): ElementRect {
     disabled: record.disabled === true,
     sensitive: record.sensitive === true,
     editable: record.editable === true,
+    constrainedInput: record.constrainedInput === true,
+    combobox: record.combobox === true,
   };
 }
 
@@ -73,7 +77,7 @@ async function elementRect(
   target: PageTarget,
   index: number,
   revision?: number,
-  pointerAction: "点击" | "输入" | "按键" = "点击",
+  pointerAction: "点击" | "输入" | "按键" | "悬停" = "点击",
 ): Promise<ElementRect> {
   await contentClient(target).call("page.execute", {
     documentId: target.documentId,
@@ -110,12 +114,13 @@ async function resolveVerifiedRect(
   index: number,
   revision: number | undefined,
   kind: "click" | "input",
-  pointerAction: "点击" | "输入",
+  pointerAction: "点击" | "输入" | "悬停",
   signal?: AbortSignal,
+  allowSensitive?: boolean,
 ): Promise<ElementRect> {
   const attempt = async (): Promise<ElementRect> => {
     const rect = await elementRect(target, index, revision, pointerAction);
-    assertWritable(rect, kind);
+    assertWritable(rect, kind, allowSensitive);
     await synthetic(target, {
       type: "verifyElementHit",
       index,
@@ -137,12 +142,16 @@ async function resolveVerifiedRect(
   }
 }
 
-function assertWritable(rect: ElementRect, kind: "click" | "input"): void {
+function assertWritable(
+  rect: ElementRect,
+  kind: "click" | "input",
+  allowSensitive?: boolean,
+): void {
   if (rect.disabled) throw domainError("PERMISSION_DENIED", "The target is disabled");
-  if (kind === "input" && rect.sensitive) {
+  if (kind === "input" && rect.sensitive && allowSensitive !== true) {
     throw domainError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
-  if (kind === "input" && !rect.editable)
+  if (kind === "input" && !rect.editable && !rect.combobox && !rect.constrainedInput)
     throw domainError("PERMISSION_DENIED", "目标不是可编辑文本控件");
 }
 
@@ -164,10 +173,24 @@ async function dispatchTrustedClick(
   y: number,
   options: { button: MouseButton; clickCount: number; modifiers: Modifier[] },
   signal?: AbortSignal,
-): Promise<TrustedInputResult> {
+): Promise<TrustedInputResult & { dialog?: { type: string; message: string; accepted: boolean } }> {
   const modifiers = modifiersValue(options.modifiers);
   const button = buttonValue(options.button);
   let committed = false;
+  let handledDialog: { type: string; message: string; accepted: boolean } | undefined;
+  try {
+    await lease.send("Page.enable");
+  } catch {
+    // Non-fatal if Page domain is already enabled or unavailable.
+  }
+  const unsubscribeDialog = lease.subscribe((method, params) => {
+    if (method !== "Page.javascriptDialogOpening") return;
+    const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+    const dialogType = typeof record.type === "string" ? record.type : "alert";
+    const dialogMessage = typeof record.message === "string" ? record.message : "";
+    handledDialog = { type: dialogType, message: dialogMessage, accepted: true };
+    void lease.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+  });
   try {
     signal?.throwIfAborted();
     await lease.send("Input.dispatchMouseEvent", {
@@ -198,7 +221,11 @@ async function dispatchTrustedClick(
       modifiers,
     });
     signal?.throwIfAborted();
-    return { inputTrust: "trusted", eventTrust: "browser" };
+    return {
+      inputTrust: "trusted",
+      eventTrust: "browser",
+      ...(handledDialog ? { dialog: handledDialog } : {}),
+    };
   } catch (error) {
     if (committed) {
       throw domainError(
@@ -208,6 +235,8 @@ async function dispatchTrustedClick(
       );
     }
     throw error;
+  } finally {
+    unsubscribeDialog();
   }
 }
 
@@ -340,7 +369,8 @@ export function createTrustedPageCommandSender(
       command.type !== "click" &&
       command.type !== "clickAt" &&
       command.type !== "input" &&
-      command.type !== "pressKey"
+      command.type !== "pressKey" &&
+      command.type !== "hover"
     ) {
       return synthetic(target, command);
     }
@@ -363,6 +393,18 @@ export function createTrustedPageCommandSender(
     const lease = await cdp.acquire(target.tabId);
     try {
       if (command.type === "click") {
+        const clickEffect =
+          command.button === "right"
+            ? ("right-click" as const)
+            : (command.clickCount ?? 1) >= 2
+              ? ("double-click" as const)
+              : ("click" as const);
+        const clickAction =
+          clickEffect === "right-click"
+            ? "右键点击"
+            : clickEffect === "double-click"
+              ? "双击"
+              : "点击";
         const rect = await resolveVerifiedRect(
           target,
           synthetic,
@@ -378,7 +420,8 @@ export function createTrustedPageCommandSender(
             type: "pointerCue",
             index: command.index,
             ...(command.revision === undefined ? {} : { revision: command.revision }),
-            action: "点击",
+            action: clickAction,
+            effect: clickEffect,
             pulse: true,
             dwell: true,
           },
@@ -404,6 +447,18 @@ export function createTrustedPageCommandSender(
             "Trusted coordinate clicks with modifiers are not supported; use an element click or unmodified coordinates",
           );
         }
+        const clickEffect =
+          command.button === "right"
+            ? ("right-click" as const)
+            : (command.clickCount ?? 1) >= 2
+              ? ("double-click" as const)
+              : ("click" as const);
+        const clickAction =
+          clickEffect === "right-click"
+            ? "右键点击"
+            : clickEffect === "double-click"
+              ? "双击"
+              : "点击";
         const resolution = await synthetic(target, {
           type: "resolveClickAt",
           x: command.x,
@@ -423,7 +478,8 @@ export function createTrustedPageCommandSender(
             type: "pointerCue",
             x: coordinates.x,
             y: coordinates.y,
-            action: "点击",
+            action: clickAction,
+            effect: clickEffect,
             pulse: true,
             dwell: true,
           },
@@ -448,6 +504,36 @@ export function createTrustedPageCommandSender(
           ...result,
         };
       }
+      if (command.type === "hover") {
+        const rect = await resolveVerifiedRect(
+          target,
+          synthetic,
+          command.index,
+          command.revision,
+          "click",
+          "悬停",
+          signal,
+        );
+        try {
+          await lease.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+        } catch {
+          /* Ignore if focus emulation is unavailable. */
+        }
+        await lease.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          x: rect.viewportX + rect.width / 2,
+          y: rect.viewportY + rect.height / 2,
+          button: "none",
+          modifiers: 0,
+        });
+        // Also dispatch synthetic hover events for JS-only listeners alongside real CSS :hover.
+        try {
+          await synthetic(target, command);
+        } catch {
+          /* CDP mouseMoved already applied browser :hover state. */
+        }
+        return { hovered: true, inputTrust: "trusted", eventTrust: "browser" };
+      }
       if (command.type === "input") {
         const rect = await resolveVerifiedRect(
           target,
@@ -457,7 +543,19 @@ export function createTrustedPageCommandSender(
           "input",
           "输入",
           signal,
+          command.allowSensitive,
         );
+        if (rect.constrainedInput) {
+          const result = await synthetic(target, command);
+          return {
+            ...(typeof result === "object" && result !== null ? result : { input: true }),
+            inputTrust: "synthetic",
+            eventTrust: "untrusted",
+          };
+        }
+        const typePreview = rect.sensitive
+          ? "••••"
+          : command.value.replace(/\s+/gu, " ").trim().slice(0, 14) || undefined;
         await sendPointerCue(
           target,
           {
@@ -465,6 +563,8 @@ export function createTrustedPageCommandSender(
             index: command.index,
             ...(command.revision === undefined ? {} : { revision: command.revision }),
             action: "输入",
+            effect: "type",
+            ...(typePreview ? { detail: typePreview } : {}),
             pulse: true,
             dwell: true,
           },
@@ -530,6 +630,8 @@ export function createTrustedPageCommandSender(
             index: command.index,
             ...(command.revision === undefined ? {} : { revision: command.revision }),
             action: keyLabel,
+            effect: "key",
+            detail: keyCombo,
             pulse: true,
             dwell: true,
           },
@@ -552,6 +654,8 @@ export function createTrustedPageCommandSender(
           {
             type: "pointerCue",
             action: keyLabel,
+            effect: "key",
+            detail: keyCombo,
             pulse: true,
             dwell: true,
           },
@@ -571,7 +675,7 @@ export function createTrustedPageCommandSender(
     }
   };
   return (target, command, signal) =>
-    ["click", "clickAt", "input", "pressKey"].includes(command.type)
+    ["click", "clickAt", "input", "pressKey", "hover"].includes(command.type)
       ? inputQueue.run(target.tabId, () => execute(target, command, signal))
       : execute(target, command, signal);
 }

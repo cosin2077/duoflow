@@ -324,12 +324,53 @@ export function selectElementOptions(element: Element, values: string[]): void {
   if (!(element instanceof HTMLSelectElement)) {
     throw new PageControlError("NOT_FOUND", "The target is not a select element");
   }
+  const options = [...element.options];
+  const findMatchingOption = (requestedValue: string): HTMLOptionElement | undefined => {
+    const exact = options.find(
+      ({ value, text }) => value === requestedValue || text === requestedValue,
+    );
+    if (exact) return exact;
+    const needle = requestedValue.trim().toLowerCase();
+    if (!needle) return undefined;
+    const ciExact = options.find(
+      ({ value, text }) =>
+        value.trim().toLowerCase() === needle || text.trim().toLowerCase() === needle,
+    );
+    if (ciExact) return ciExact;
+    const prefixMatches = options.filter(
+      ({ value, text }) =>
+        text.trim().toLowerCase().startsWith(needle) ||
+        value.trim().toLowerCase().startsWith(needle),
+    );
+    if (prefixMatches.length === 1) return prefixMatches[0];
+    const substringMatches = options.filter(
+      ({ value, text }) =>
+        text.trim().toLowerCase().includes(needle) || value.trim().toLowerCase().includes(needle),
+    );
+    if (substringMatches.length === 1) return substringMatches[0];
+    return undefined;
+  };
+  const formatAvailableOptions = (): string =>
+    options
+      .slice(0, 20)
+      .map(({ value, text }) => {
+        const label = text.trim();
+        return label && label !== value ? `${label} (${value})` : value || label;
+      })
+      .join(", ");
+
   const requested = new Set(
     values.map((requestedValue) => {
-      const match = [...element.options].find(
-        ({ value, text }) => value === requestedValue || text === requestedValue,
-      );
-      if (!match) throw new PageControlError("NOT_FOUND", "A requested option does not exist");
+      const match = findMatchingOption(requestedValue);
+      if (!match) {
+        const available = formatAvailableOptions();
+        throw new PageControlError(
+          "NOT_FOUND",
+          available
+            ? `A requested option "${requestedValue}" does not exist. Available options: ${available}`
+            : "A requested option does not exist",
+        );
+      }
       return match.value;
     }),
   );
