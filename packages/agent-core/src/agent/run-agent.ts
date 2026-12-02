@@ -1550,20 +1550,20 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         recentNoopTurnSignatures.push(`${hasWriteAction ? "W:" : "R:"}${turnNoopParts.join("|")}`);
         if (recentNoopTurnSignatures.length > 8) recentNoopTurnSignatures.shift();
         const n = recentNoopTurnSignatures.length;
-        const period1WriteRepeat =
-          n >= 3 &&
-          recentNoopTurnSignatures[n - 1]?.startsWith("W:") === true &&
-          recentNoopTurnSignatures[n - 1] === recentNoopTurnSignatures[n - 2] &&
-          recentNoopTurnSignatures[n - 2] === recentNoopTurnSignatures[n - 3];
+        // Require an interleaved write + unchanged read/observation cycle (period-2, e.g.
+        // click -> page_snapshot -> click -> page_snapshot -> click -> page_snapshot) so
+        // repeated clicks on a real counter that return a generic receipt are never falsely halted.
         const period2WriteCycle =
           n >= 6 &&
-          (recentNoopTurnSignatures[n - 1]?.startsWith("W:") === true ||
-            recentNoopTurnSignatures[n - 2]?.startsWith("W:") === true) &&
+          ((recentNoopTurnSignatures[n - 1]?.startsWith("W:") === true &&
+            recentNoopTurnSignatures[n - 2]?.startsWith("R:") === true) ||
+            (recentNoopTurnSignatures[n - 1]?.startsWith("R:") === true &&
+              recentNoopTurnSignatures[n - 2]?.startsWith("W:") === true)) &&
           recentNoopTurnSignatures[n - 1] === recentNoopTurnSignatures[n - 3] &&
           recentNoopTurnSignatures[n - 3] === recentNoopTurnSignatures[n - 5] &&
           recentNoopTurnSignatures[n - 2] === recentNoopTurnSignatures[n - 4] &&
           recentNoopTurnSignatures[n - 4] === recentNoopTurnSignatures[n - 6];
-        if (period1WriteRepeat || period2WriteCycle) {
+        if (period2WriteCycle) {
           await options.checkpoint({
             type: "notice",
             message: incompleteNotice(conversationId, "noop_loop"),

@@ -140,18 +140,23 @@ export function ConversationModelControl({
       ? `${effectiveModel || t("composer.modelDefaultTag")} · ${effortLabel}`
       : effectiveModel || t("composer.modelDefaultTag");
 
+  const loadRequestSeqRef = useRef(0);
   const loadModels = useCallback(
     async (refresh = false) => {
       if (!onLoadModels) return;
+      const requestSeq = ++loadRequestSeqRef.current;
       setLoadingModels(true);
       try {
         const result = await onLoadModels({ refresh });
+        if (requestSeq !== loadRequestSeqRef.current) return;
         setRemoteModels(result.models);
         setRemoteDefaultModel(result.defaultModel);
       } catch {
         // Keep configured fallback models silently.
       } finally {
-        setLoadingModels(false);
+        if (requestSeq === loadRequestSeqRef.current) {
+          setLoadingModels(false);
+        }
       }
     },
     [onLoadModels],
@@ -162,9 +167,11 @@ export function ConversationModelControl({
   useEffect(() => {
     setRecentModels(readRecentModels(providerScopeKey));
     if (fetchedScopeRef.current !== undefined && fetchedScopeRef.current !== scopeToken) {
+      loadRequestSeqRef.current += 1;
       fetchedScopeRef.current = undefined;
       setRemoteModels(undefined);
       setRemoteDefaultModel(undefined);
+      setLoadingModels(false);
     }
   }, [providerScopeKey, scopeToken]);
 
@@ -188,12 +195,12 @@ export function ConversationModelControl({
     const base = remoteModels ?? availableModels ?? [];
     return Array.from(
       new Set(
-        [defaultModel, ...base, modelOverride]
+        [resolvedDefaultModel, ...base, modelOverride]
           .map((item) => item?.trim())
           .filter((item): item is string => Boolean(item)),
       ),
     );
-  }, [remoteModels, availableModels, defaultModel, modelOverride]);
+  }, [remoteModels, availableModels, resolvedDefaultModel, modelOverride]);
 
   const trimmedQuery = query.trim();
 
@@ -210,19 +217,21 @@ export function ConversationModelControl({
       };
     }
 
-    const recent = recentModels.filter((item) => item !== defaultModel);
+    const recent = recentModels.filter((item) => item !== resolvedDefaultModel);
     const recentSet = new Set(recent);
     const pinned: string[] = [];
-    if (defaultModel) pinned.push(defaultModel);
+    if (resolvedDefaultModel) pinned.push(resolvedDefaultModel);
     for (const item of recent) pinned.push(item);
 
-    const others = allCandidates.filter((item) => item !== defaultModel && !recentSet.has(item));
+    const others = allCandidates.filter(
+      (item) => item !== resolvedDefaultModel && !recentSet.has(item),
+    );
     return {
       pinnedRecent: recent.length > 0 ? pinned : [],
       otherModels: recent.length > 0 ? others : allCandidates,
       showCustomOption: false,
     };
-  }, [trimmedQuery, recentModels, allCandidates, defaultModel]);
+  }, [trimmedQuery, recentModels, allCandidates, resolvedDefaultModel]);
 
   const computePlacement = useCallback((): PopoverPlacement | null => {
     const trigger = triggerRef.current;
@@ -341,7 +350,7 @@ export function ConversationModelControl({
   };
 
   const renderModelOption = (candidate: string) => {
-    const isDefault = candidate === defaultModel;
+    const isDefault = candidate === resolvedDefaultModel;
     const selected = modelOverride !== undefined ? modelOverride === candidate : isDefault;
     return (
       <button

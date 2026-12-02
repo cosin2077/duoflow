@@ -228,7 +228,7 @@ export const GetElementRectCommandSchema = z
   .object({
     type: z.literal("getElementRect"),
     ...IndexedCommandFields,
-    pointerAction: z.enum(["点击", "输入", "按键"]).optional(),
+    pointerAction: z.enum(["点击", "输入", "按键", "悬停"]).optional(),
   })
   .strict();
 export const PointerEffectSchema = z.enum([
