@@ -245,32 +245,28 @@ function styleText(): string {
 :host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 140ms cubic-bezier(.16,1,.3,1),visibility 0s linear 140ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
 :host(.is-visible[data-phase="idle"]){opacity:.55!important}
-/* Working ambient breathing glow around all 4 viewport edges */
-:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 280ms cubic-bezier(.16,1,.3,1)!important}
-:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:0!important;box-shadow:inset 0 0 0 2.5px rgba(99,102,241,.52),inset 0 0 22px 2px rgba(99,102,241,.22),inset 0 0 42px rgba(56,189,248,.14)!important;animation:wa-agent-operation-pointer-ambient-breathe 2.6s ease-in-out infinite alternate!important}
-:host .wa-agent-operation-pointer__ambient::after{content:""!important;position:absolute!important;inset:0!important;padding:2.5px!important;background:linear-gradient(125deg,rgba(56,189,248,.78),rgba(99,102,241,.78) 45%,rgba(168,85,247,.72) 80%,rgba(56,189,248,.78))!important;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;mask-composite:exclude!important;opacity:.75!important;animation:wa-agent-operation-pointer-ambient-breathe 2.6s ease-in-out infinite alternate-reverse!important}
+/* Lightweight static working frame around viewport edges (zero continuous full-viewport animation) */
+:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 240ms cubic-bezier(.16,1,.3,1)!important}
+:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:0!important;box-shadow:inset 0 0 0 2px rgba(99,102,241,.44),inset 0 0 18px rgba(99,102,241,.14)!important}
 :host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
 :host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}
+:host(.is-visible.is-operating.is-clicking) .wa-agent-operation-pointer__ambient::before{animation:wa-agent-operation-pointer-ambient-pulse 380ms cubic-bezier(.16,1,.3,1)!important}
 :host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient::before,
-:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2.5px rgba(16,185,129,.52),inset 0 0 22px 2px rgba(56,189,248,.24),inset 0 0 42px rgba(99,102,241,.16)!important}
-:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient::after,
-:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::after{background:linear-gradient(125deg,rgba(16,185,129,.82),rgba(56,189,248,.82) 50%,rgba(99,102,241,.78))!important}
-:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2.5px rgba(245,158,11,.62),inset 0 0 24px 2px rgba(251,191,36,.24)!important}
-:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::after{background:linear-gradient(125deg,rgba(251,191,36,.85),rgba(245,158,11,.85) 55%,rgba(249,115,22,.78))!important}
+:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2px rgba(16,185,129,.48),inset 0 0 18px rgba(56,189,248,.16)!important}
+:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2px rgba(245,158,11,.56),inset 0 0 20px rgba(251,191,36,.18)!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
-/* Scan sweep beam for pure-read run_js / page inspection (no !important on animated properties so @keyframes can drive them) */
-:host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:120px!important;pointer-events:none!important;opacity:0;transform:translate3d(0,-120px,0);border-bottom:2px solid rgba(56,189,248,.78)!important;box-shadow:0 2px 18px rgba(56,189,248,.42)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.12) 55%,rgba(99,102,241,.24) 94%,rgba(56,189,248,.52) 100%)!important;will-change:transform,opacity!important}
+/* Restrained scan sweep beam for pure-read run_js / page inspection (no !important on animated properties so @keyframes can drive them) */
+:host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:56px!important;pointer-events:none!important;opacity:0;transform:translate3d(0,-56px,0);border-bottom:1.5px solid rgba(56,189,248,.46)!important;box-shadow:0 2px 10px rgba(56,189,248,.2)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.05) 55%,rgba(99,102,241,.12) 92%,rgba(56,189,248,.22) 100%)!important;will-change:transform,opacity!important}
 :host(.is-scanning) .wa-agent-operation-pointer__scan{animation:wa-agent-operation-pointer-scan var(--wa-pointer-scan-duration,840ms) cubic-bezier(.22,1,.36,1) forwards!important}
 :host .wa-agent-operation-pointer__trail{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.62)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:54px!important;height:59px!important;transform-origin:8px 6px!important;will-change:transform!important}
-:host .wa-agent-operation-pointer__thinking-halo{position:absolute!important;left:-10px!important;top:-10px!important;width:36px!important;height:36px!important;border-radius:999px!important;background:radial-gradient(circle,rgba(99,102,241,.32) 0%,rgba(56,189,248,.1) 60%,transparent 75%)!important;pointer-events:none!important;opacity:0!important;transform:scale(.82)!important;transition:opacity 220ms ease!important}
-:host(.is-operating[data-mode="passive"]:not([data-temporary-close="1"]):not(.is-hud-overlap)) .wa-agent-operation-pointer__thinking-halo{opacity:1!important;animation:wa-agent-operation-pointer-halo 2.2s ease-in-out infinite!important}
-/* Passive mode keeps the enlarged cursor visible with a gentle idle breath so the user always knows
-   where the cursor starts; only target rings and element highlights are suppressed while thinking. */
-:host(.is-operating[data-mode="passive"]:not([data-temporary-close="1"]):not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{animation:wa-agent-operation-pointer-idle-float 2.6s ease-in-out infinite!important}
+:host .wa-agent-operation-pointer__thinking-halo{position:absolute!important;left:-10px!important;top:-10px!important;width:36px!important;height:36px!important;border-radius:999px!important;background:radial-gradient(circle,rgba(99,102,241,.32) 0%,rgba(56,189,248,.1) 60%,transparent 75%)!important;pointer-events:none!important;opacity:0!important;transform:scale(.9)!important;transition:opacity 220ms ease!important}
+:host(.is-visible.is-operating[data-mode="passive"]:not([data-temporary-close="1"]):not(.is-hud-overlap)) .wa-agent-operation-pointer__thinking-halo{opacity:.85!important}
+/* Passive mode keeps the enlarged cursor visible statically (avoiding continuous 60fps drop-shadow
+   re-rasterization while waiting for the model); target rings and highlights stay suppressed. */
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
@@ -294,11 +290,11 @@ function styleText(): string {
 :host([data-effect="script"]) .wa-agent-operation-pointer__ring::before{border-color:#10b981!important;background:radial-gradient(circle,rgba(16,185,129,.22),transparent 68%)!important}
 :host([data-effect="type"]) .wa-agent-operation-pointer__ring::after,
 :host([data-effect="script"]) .wa-agent-operation-pointer__ring::after{border-color:#38bdf8!important}
-/* Single unified action tag tucked neatly at the cursor's bottom-right */
-:host .wa-agent-operation-pointer__badge{position:absolute!important;left:0!important;top:0!important;display:inline-flex!important;align-items:center!important;gap:6px!important;max-width:220px!important;padding:4px 10px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(10px)!important;color:#f8fafc!important;box-shadow:0 6px 18px rgba(15,23,42,.28)!important;font-size:11.5px!important;font-weight:600!important;line-height:16px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transform:translate3d(0,4px,0) scale(.92)!important;transition:opacity 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1),left 180ms cubic-bezier(.16,1,.3,1),top 180ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
+/* Single unified action tag tucked neatly beside the cursor (no backdrop-filter to avoid GPU readback) */
+:host .wa-agent-operation-pointer__badge{position:absolute!important;left:0!important;top:0!important;display:inline-flex!important;align-items:center!important;gap:6px!important;max-width:220px!important;padding:4px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.94)!important;color:#f8fafc!important;box-shadow:0 6px 16px rgba(15,23,42,.26)!important;font-size:11.5px!important;font-weight:600!important;line-height:16px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transform:translate3d(0,4px,0) scale(.92)!important;transition:opacity 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1),left 180ms cubic-bezier(.16,1,.3,1),top 180ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
 :host .wa-agent-operation-pointer__badge.is-shown{opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1)!important;transition-delay:0s!important}
 :host .wa-agent-operation-pointer__badge-dot{display:inline-block!important;width:6px!important;height:6px!important;border-radius:999px!important;background:#38bdf8!important;flex:none!important}
-:host .wa-agent-operation-pointer__badge[data-kind="thinking"] .wa-agent-operation-pointer__badge-dot{background:#818cf8!important;animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
+:host(.is-visible.is-operating) .wa-agent-operation-pointer__badge[data-kind="thinking"].is-shown .wa-agent-operation-pointer__badge-dot{background:#818cf8!important;animation:wa-agent-operation-pointer-breathe 1.2s ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge[data-kind="key"]{padding:3px 9px!important;border-radius:7px!important;border-color:rgba(255,255,255,.22)!important;border-bottom:2.5px solid rgba(148,163,184,.55)!important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;font-size:11.5px!important;letter-spacing:.02em!important}
 :host .wa-agent-operation-pointer__badge[data-kind="right-click"]{border-color:rgba(245,158,11,.48)!important;color:#fde68a!important}
 :host .wa-agent-operation-pointer__badge[data-kind="right-click"] .wa-agent-operation-pointer__badge-dot{background:#c084fc!important}
@@ -307,17 +303,19 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__badge[data-kind="scroll"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob 520ms ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge[data-kind="scroll-up"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob-up 520ms ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge svg{display:block!important;width:13px!important;height:13px!important;flex:none!important}
-/* Fixed bottom-center Control Dock (never runs away while the cursor moves) */
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:0!important;top:0!important;display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;min-height:36px!important;max-width:min(440px,calc(100vw - 24px))!important;padding:5px 8px 5px 13px!important;border:1px solid rgba(255,255,255,.15)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(14px) saturate(150%)!important;color:#f8fafc!important;box-shadow:0 10px 28px rgba(15,23,42,.32),inset 0 1px 0 rgba(255,255,255,.08)!important;font-size:12px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important;transition:left 200ms cubic-bezier(.16,1,.3,1),top 200ms cubic-bezier(.16,1,.3,1)!important}
+/* Fixed bottom-center Control Dock (never runs away while the cursor moves; passthrough during CDP click) */
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:0!important;top:0!important;display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;min-height:40px!important;max-width:min(460px,calc(100vw - 16px))!important;padding:5px 8px 5px 13px!important;border:1px solid rgba(255,255,255,.15)!important;border-radius:999px!important;background:rgba(15,23,42,.94)!important;color:#f8fafc!important;box-shadow:0 10px 26px rgba(15,23,42,.3),inset 0 1px 0 rgba(255,255,255,.08)!important;font-size:12px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important;transition:left 200ms cubic-bezier(.16,1,.3,1),top 200ms cubic-bezier(.16,1,.3,1)!important}
+:host([data-passthrough="1"]) .wa-agent-operation-pointer__status,
+:host([data-passthrough="1"]) .wa-agent-operation-pointer__status *{pointer-events:none!important}
 :host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:8px!important;height:8px!important;margin:0!important;border-radius:50%!important;background:#818cf8!important;box-shadow:0 0 0 3px rgba(129,140,248,.26),0 0 8px rgba(129,140,248,.85)!important}
 :host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:220px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
 :host .wa-agent-operation-pointer__dock-divider{display:block!important;flex:0 0 auto!important;width:1px!important;height:14px!important;background:rgba(255,255,255,.16)!important}
-:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:4px!important;flex:0 0 auto!important;min-height:24px!important;padding:0 10px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.12)!important;color:#f8fafc!important;font:600 11.5px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,transform 120ms ease!important}
+:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:4px!important;flex:0 0 auto!important;min-width:44px!important;min-height:28px!important;padding:0 12px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.13)!important;color:#f8fafc!important;font:600 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,transform 120ms ease!important}
 :host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.22)!important}
 :host .wa-agent-operation-pointer__pause:active{transform:scale(.95)!important}
 :host .wa-agent-operation-pointer__pause:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__pause[hidden]{display:none!important}
-:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;min-height:24px!important;padding:0 10px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#e2e8f0!important;font:500 11.5px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease,transform 120ms ease!important}
+:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;min-width:44px!important;min-height:28px!important;padding:0 12px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.09)!important;color:#e2e8f0!important;font:500 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease,transform 120ms ease!important}
 :host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.18)!important;color:#fff!important}
 :host .wa-agent-operation-pointer__close:active{transform:scale(.95)!important}
 :host .wa-agent-operation-pointer__close:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
@@ -327,7 +325,7 @@ function styleText(): string {
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__badge{visibility:hidden!important;opacity:0!important}
 :host(.is-visible[data-temporary-close="1"]){opacity:1!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__status{padding-bottom:6px!important;animation:wa-agent-operation-pointer-undo-enter 180ms cubic-bezier(.16,1,.3,1) both!important}
-:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:22px!important;padding:1px 9px!important;border:1px solid rgba(165,180,252,.32)!important;border-radius:999px!important;background:rgba(129,140,248,.18)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
+:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-width:44px!important;min-height:28px!important;padding:0 12px!important;border:1px solid rgba(165,180,252,.32)!important;border-radius:999px!important;background:rgba(129,140,248,.2)!important;color:#e0e7ff!important;font:500 12px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
 :host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.3)!important}
 :host .wa-agent-operation-pointer__undo:focus-visible{outline:2px solid #c7d2fe!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__undo svg{display:block!important;width:13px!important;height:13px!important}
@@ -338,7 +336,8 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__undo[hidden],:host .wa-agent-operation-pointer__countdown[hidden],:host .wa-agent-operation-pointer__close-progress[hidden],:host .wa-agent-operation-pointer__agent[hidden]{display:none!important}
 @keyframes wa-agent-operation-pointer-undo-enter{from{opacity:.5;transform:translate3d(0,3px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 @keyframes wa-agent-operation-pointer-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
-@media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__close{width:26px!important;height:26px!important}:host .wa-agent-operation-pointer__undo{min-height:28px!important}}
+@media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__pause,:host .wa-agent-operation-pointer__close,:host .wa-agent-operation-pointer__undo{min-height:40px!important;padding:0 14px!important}}
+@media(max-width:480px){:host .wa-agent-operation-pointer__status{gap:6px!important;padding:4px 6px 4px 10px!important}:host .wa-agent-operation-pointer__status-text{max-width:140px!important}}
 :host(.is-visible[data-phase="waiting"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
 :host([data-phase="success"]) .wa-agent-operation-pointer__agent{background:#16a34a!important;box-shadow:0 0 8px rgba(22,163,74,.7)!important}
 :host([data-phase="error"]) .wa-agent-operation-pointer__agent{background:#dc2626!important;box-shadow:0 0 8px rgba(220,38,38,.7)!important}
@@ -365,10 +364,8 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__highlight.is-fading .wa-agent-operation-pointer__highlight-rect{opacity:0!important;transform:scale(.995)!important}
 :host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) 110ms cubic-bezier(.16,1,.3,1) forwards!important}
-@keyframes wa-agent-operation-pointer-ambient-breathe{0%{opacity:.52}100%{opacity:1}}
-@keyframes wa-agent-operation-pointer-halo{0%,100%{transform:scale(.84);opacity:.55}50%{transform:scale(1.36);opacity:.95}}
-@keyframes wa-agent-operation-pointer-idle-float{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-3px,0)}}
-@keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-110px,0)}12%{opacity:1}85%{opacity:.95}100%{opacity:0;transform:translate3d(0,100vh,0)}}
+@keyframes wa-agent-operation-pointer-ambient-pulse{0%{opacity:.72}40%{opacity:1}100%{opacity:.85}}
+@keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-56px,0)}14%{opacity:.92}82%{opacity:.75}100%{opacity:0;transform:translate3d(0,100vh,0)}}
 @keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.88) rotate(-4deg)}100%{transform:translate3d(0,0,0) scale(1)}}
 @keyframes wa-agent-operation-pointer-scroll-bob{from{transform:translateY(-2px)}to{transform:translateY(2.5px)}}
 @keyframes wa-agent-operation-pointer-scroll-bob-up{from{transform:translateY(2.5px)}to{transform:translateY(-2px)}}
@@ -612,6 +609,7 @@ export function createAgentOperationPointer(
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+  let passthroughTimer: ReturnType<typeof setTimeout> | undefined;
   let doubleClickTimer: ReturnType<typeof setTimeout> | undefined;
   let badgeTimer: ReturnType<typeof setTimeout> | undefined;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -665,6 +663,7 @@ export function createAgentOperationPointer(
    * and pill stay next to that element even when it sits in the page's top-left prose area.
    */
   let relocating = true;
+  let activeTargetRect: { left: number; top: number; right: number; bottom: number } | undefined;
   const layoutStatus = () => {
     if (disposed) return;
     const width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1024);
@@ -748,14 +747,25 @@ export function createAgentOperationPointer(
         if (entry.matches(".mini-composer, .mini-answer, .mini-queued")) hudRects.push(rect);
       }
     }
+    const avoidRects: Array<{ left: number; top: number; right: number; bottom: number }> = [
+      ...protectedRects,
+    ];
+    if (activeTargetRect) {
+      avoidRects.push({
+        left: activeTargetRect.left - 12,
+        top: activeTargetRect.top - 12,
+        right: activeTargetRect.right + 12,
+        bottom: activeTargetRect.bottom + 12,
+      });
+    }
     const overlapsAny = (x: number, y: number) =>
-      protectedRects.some((rect) => intersects(x, y, statusWidth, statusHeight, rect));
+      avoidRects.some((rect) => intersects(x, y, statusWidth, statusHeight, rect));
     if (overlapsAny(left, top)) {
       const clampX = (x: number) => Math.max(padding, Math.min(width - statusWidth - padding, x));
       const clampY = (y: number) => Math.max(padding, Math.min(height - statusHeight - padding, y));
       // Evaluate in strict side preference order (left → right → above → below → viewport top),
-      // picking the first slot that clears *every* protected surface (including `.mini-queued`).
-      const overlapping = protectedRects.filter((rect) =>
+      // picking the first slot that clears *every* protected surface and active click target.
+      const overlapping = avoidRects.filter((rect) =>
         intersects(left, top, statusWidth, statusHeight, rect),
       );
       const candidateSlots: Array<{ x: number; y: number }> = [];
@@ -966,16 +976,43 @@ export function createAgentOperationPointer(
     const badgeRect = badge.getBoundingClientRect();
     const badgeWidth = badgeRect.width || 110;
     const badgeHeight = badgeRect.height || 26;
-    const preferredLeft =
+    const clampLeft = (value: number) =>
+      Math.max(POINTER_EDGE, Math.min(width - badgeWidth - POINTER_EDGE, value));
+    const clampTop = (value: number) =>
+      Math.max(POINTER_EDGE, Math.min(height - badgeHeight - POINTER_EDGE, value));
+    const defaultLeft = clampLeft(
       x + POINTER_TAG_GAP_X + badgeWidth <= width - POINTER_EDGE
         ? x + POINTER_TAG_GAP_X
-        : x - badgeWidth - 12;
-    const preferredTop =
+        : x - badgeWidth - 12,
+    );
+    const defaultTop = clampTop(
       y + POINTER_TAG_GAP_Y + badgeHeight <= height - POINTER_EDGE
         ? y + POINTER_TAG_GAP_Y
-        : y - badgeHeight - 12;
-    const left = Math.max(POINTER_EDGE, Math.min(width - badgeWidth - POINTER_EDGE, preferredLeft));
-    const top = Math.max(POINTER_EDGE, Math.min(height - badgeHeight - POINTER_EDGE, preferredTop));
+        : y - badgeHeight - 12,
+    );
+    let left = defaultLeft;
+    let top = defaultTop;
+    if (activeTargetRect && intersects(left, top, badgeWidth, badgeHeight, activeTargetRect)) {
+      const target = activeTargetRect;
+      const candidates: Array<{ left: number; top: number }> = [
+        { left: clampLeft(Math.max(x + POINTER_TAG_GAP_X, target.left)), top: target.bottom + 8 },
+        { left: clampLeft(x + 28), top: target.top - badgeHeight - 8 },
+        { left: target.right + 10, top: clampTop(y - badgeHeight / 2) },
+        { left: target.left - badgeWidth - 10, top: clampTop(y - badgeHeight / 2) },
+      ];
+      const clear = candidates.find(
+        (slot) =>
+          slot.left >= POINTER_EDGE &&
+          slot.left + badgeWidth <= width - POINTER_EDGE &&
+          slot.top >= POINTER_EDGE &&
+          slot.top + badgeHeight <= height - POINTER_EDGE &&
+          !intersects(slot.left, slot.top, badgeWidth, badgeHeight, target),
+      );
+      if (clear) {
+        left = clear.left;
+        top = clear.top;
+      }
+    }
     badge.style.setProperty("left", `${Math.round(left)}px`, "important");
     badge.style.setProperty("top", `${Math.round(top)}px`, "important");
   };
@@ -1165,6 +1202,7 @@ export function createAgentOperationPointer(
     root.dataset.mode = mode;
     // Leaving interactive means no live target remains; drop the stale highlight with it.
     if (mode === "passive") {
+      activeTargetRect = undefined;
       if (highlightTimer !== undefined) clearTimeout(highlightTimer);
       if (highlightRemoveTimer !== undefined) clearTimeout(highlightRemoveTimer);
       highlightTimer = undefined;
@@ -1360,18 +1398,22 @@ export function createAgentOperationPointer(
     if (disposed) return;
     clearTimer(hideTimer);
     clearTimer(pulseTimer);
+    clearTimer(passthroughTimer);
     clearTimer(doubleClickTimer);
     clearTimer(scanTimer);
     clearBadge();
     clearTrail();
     clearActionStatus();
     removeHighlight(true);
+    activeTargetRect = undefined;
     hideTimer = undefined;
     pulseTimer = undefined;
+    passthroughTimer = undefined;
     doubleClickTimer = undefined;
     scanTimer = undefined;
     root.classList.remove("is-visible", "is-clicking", "is-scanning");
     delete root.dataset.effect;
+    delete root.dataset.passthrough;
     root.style.setProperty("opacity", "0", "important");
     root.style.setProperty("visibility", "hidden", "important");
     setPointerMode("passive");
@@ -1539,6 +1581,12 @@ export function createAgentOperationPointer(
       return false;
     }
     relocating = false;
+    activeTargetRect = {
+      left: rect.left,
+      top: rect.top,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+    };
     setPointerMode("interactive");
     if (effectOptions?.effect) root.dataset.effect = effectOptions.effect;
     else delete root.dataset.effect;
@@ -1626,6 +1674,9 @@ export function createAgentOperationPointer(
     },
     moveTo: (x, y, moveOptions) => {
       if (moveOptions?.effect) root.dataset.effect = moveOptions.effect;
+      if (moveOptions?.activate && finitePoint(x) && finitePoint(y)) {
+        activeTargetRect = { left: x - 24, top: y - 24, right: x + 24, bottom: y + 24 };
+      }
       const moved = moveTo(x, y, true, moveOptions?.action, moveOptions?.activate ?? false);
       if (moved && moveOptions?.effect) {
         showActionBadge(moveOptions.effect, moveOptions.detail, position.x, position.y);
@@ -1639,6 +1690,12 @@ export function createAgentOperationPointer(
       if (!rect || (!rect.width && !rect.height)) return false;
       // Following a concrete element: the pointer stays beside it, even in the top-left prose.
       relocating = false;
+      activeTargetRect = {
+        left: rect.left,
+        top: rect.top,
+        right: rect.left + rect.width,
+        bottom: rect.top + rect.height,
+      };
       root.dataset.action = action;
       if (elementOptions?.effect) root.dataset.effect = elementOptions.effect;
       else delete root.dataset.effect;
@@ -1662,6 +1719,14 @@ export function createAgentOperationPointer(
       if (disposed || !enabled || temporaryClosed) return;
       setPointerMode("interactive");
       if (effect) root.dataset.effect = effect;
+      // Briefly make the dock click-through while the paired CDP trusted click dispatches so the
+      // overlay can never intercept a real mousePressed event even on a bottom-center target.
+      root.dataset.passthrough = "1";
+      clearTimer(passthroughTimer);
+      passthroughTimer = setTimeout(() => {
+        passthroughTimer = undefined;
+        delete root.dataset.passthrough;
+      }, 450);
       reveal();
       if (!activity.active) {
         clearTimer(hideTimer);
@@ -1713,6 +1778,7 @@ export function createAgentOperationPointer(
       panelListeners.length = 0;
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
+      clearTimer(passthroughTimer);
       clearTimer(doubleClickTimer);
       clearTimer(scanTimer);
       clearTimer(closeTimer);
