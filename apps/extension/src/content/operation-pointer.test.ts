@@ -157,7 +157,7 @@ describe("Agent operation pointer", () => {
     }
   });
 
-  it("starts in the bottom-right corner instead of the top-left", () => {
+  it("anchors the control dock at bottom-center instead of the top-left", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
       ".wa-agent-operation-pointer__status",
@@ -176,7 +176,7 @@ describe("Agent operation pointer", () => {
       pointer.initialize();
       const top = Number.parseFloat(status.style.top);
       const left = Number.parseFloat(status.style.left);
-      expect(left).toBeGreaterThan(window.innerWidth / 2);
+      expect(left).toBe(Math.round((window.innerWidth - 240) / 2));
       expect(top).toBeGreaterThan(400);
       expect(left + 240).toBeLessThanOrEqual(window.innerWidth - 8);
       expect(top + 44).toBeLessThanOrEqual(window.innerHeight - 8);
@@ -439,7 +439,7 @@ describe("Agent operation pointer", () => {
         pointer.root.shadowRoot
           ?.querySelector(".wa-agent-operation-pointer__cursor")
           ?.getAttribute("style"),
-      ).toContain(`translate3d(-5px, ${window.innerHeight - 3}px`);
+      ).toContain(`translate3d(-8px, ${window.innerHeight - 6}px`);
     } finally {
       pointer.dispose();
     }
@@ -464,7 +464,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(115px, 77px");
+    ).toContain("translate3d(112px, 74px");
 
     pointer.dispose();
     expect(document.getElementById("webassist-agent-pointer")).toBeNull();
@@ -488,7 +488,7 @@ describe("Agent operation pointer", () => {
     expect(
       pointer.root.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")
         ?.style.transform,
-    ).toContain("translate3d(295px, 187px");
+    ).toContain("translate3d(292px, 184px");
     const marker = pointer.root.shadowRoot?.querySelector<HTMLElement>(
       ".wa-agent-operation-pointer__highlight-rect",
     );
@@ -571,7 +571,7 @@ describe("Agent operation pointer", () => {
       pointer.root.shadowRoot
         ?.querySelector(".wa-agent-operation-pointer__cursor")
         ?.getAttribute("style"),
-    ).toContain("translate3d(175px, 87px");
+    ).toContain("translate3d(172px, 84px");
 
     pointer.setEnabled(false);
     expect(pointer.root.classList.contains("is-visible")).toBe(false);
@@ -629,10 +629,15 @@ describe("Agent operation pointer", () => {
     }
   });
 
-  it("keeps the compact pill but hides the cursor arrow and glow for passive phases", () => {
+  it("keeps the enlarged cursor visible with a thinking tag during passive phases", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
       expect(pointer.root.dataset.mode).toBe("passive");
+      const svg = pointer.root.shadowRoot?.querySelector<SVGSVGElement>(
+        ".wa-agent-operation-pointer__icon",
+      );
+      expect(svg?.getAttribute("width")).toBe("54");
+      expect(svg?.getAttribute("height")).toBe("59");
       pointer.setAgentActivity({
         phase: "streaming",
         label: "Agent · 模型处理中",
@@ -640,6 +645,12 @@ describe("Agent operation pointer", () => {
         canPause: true,
       });
       expect(pointer.root.dataset.mode).toBe("passive");
+      const badge = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__badge",
+      );
+      expect(badge?.classList.contains("is-shown")).toBe(true);
+      expect(badge?.dataset.kind).toBe("thinking");
+      expect(badge?.textContent).toContain("思考中");
       // Following a concrete element is what promotes the pointer back to interactive.
       document.body.innerHTML = '<button id="target">Target</button>';
       const target = document.querySelector("#target");

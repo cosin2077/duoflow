@@ -295,7 +295,7 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   const btnBox = await button.boundingBox();
   if (!btnBox) throw new Error("Missing Primary action button");
 
-  // 0. Passive working state screenshot (ambient breathing edge glow, NO ghost cursor arrow).
+  // 0. Passive working state screenshot (ambient breathing edge glow + enlarged 54px cursor visible + thinking tag + fixed bottom-center dock).
   await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>("#webassist-agent-pointer");
     if (!host) return;
@@ -309,11 +309,34 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
     if (text) text.textContent = "Agent · 模型正在思考";
     const pause = host.shadowRoot?.querySelector<HTMLButtonElement>(".wa-agent-operation-pointer__pause");
     if (pause) pause.hidden = false;
+    const badgeEl = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge");
+    const cursorEl = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+    if (badgeEl && cursorEl) {
+      const rect = cursorEl.getBoundingClientRect();
+      badgeEl.dataset.kind = "thinking";
+      badgeEl.innerHTML = '<span class="wa-agent-operation-pointer__badge-dot"></span><span>思考中…</span>';
+      badgeEl.style.setProperty("left", `${Math.round(rect.left + 44)}px`, "important");
+      badgeEl.style.setProperty("top", `${Math.round(rect.top + 42)}px`, "important");
+      badgeEl.classList.add("is-shown");
+    }
   });
-  const passiveIconOpacity = await pointer
+  const passiveIconBox = await pointer
     .locator(".wa-agent-operation-pointer__icon")
-    .evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
-  expect(passiveIconOpacity).toBe(0);
+    .evaluate((el) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return {
+        opacity: Number.parseFloat(style.opacity),
+        width: rect.width,
+        height: rect.height,
+        right: rect.right,
+        bottom: rect.bottom,
+      };
+    });
+  expect(passiveIconBox.opacity).toBe(1);
+  expect(Math.round(passiveIconBox.width)).toBe(54);
+  expect(passiveIconBox.right).toBeLessThanOrEqual(900);
+  expect(passiveIconBox.bottom).toBeLessThanOrEqual(640);
   if (shotDir) {
     await page.screenshot({ path: `${shotDir}/1-passive-working.png` });
   }
@@ -330,7 +353,7 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   await expect(pointer).toHaveAttribute("data-mode", "interactive");
   await expect(pointer).toHaveAttribute("data-effect", "click");
   if (shotDir) {
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(340);
     await page.screenshot({ path: `${shotDir}/2-left-click.png` });
   }
 
