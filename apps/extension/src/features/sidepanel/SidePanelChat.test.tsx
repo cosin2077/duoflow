@@ -686,6 +686,53 @@ describe("SidePanelChat", () => {
     expect(screen.getByText("这是摘要")).toBeInTheDocument();
   });
 
+  it("shows a minimal jump-to-reply-tab pill with tooltip before the current page chip when browsing another tab", async () => {
+    const user = userEvent.setup();
+    const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
+    const tabSource = tabs();
+    const updateTab = vi.fn(async () => ({ id: 1, windowId: 1, active: true }));
+    const getTab = vi.fn(async () => ({
+      id: 1,
+      windowId: 1,
+      url: "https://example.test/page",
+    }));
+    const updateWindow = vi.fn(async () => ({ id: 1, focused: true }));
+    vi.stubGlobal("chrome", {
+      tabs: { get: getTab, update: updateTab },
+      windows: { update: updateWindow },
+    });
+
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: vi.fn(async () => first) })}
+        tabSource={tabSource}
+      />,
+    );
+    expect(await screen.findByText("这是摘要")).toBeInTheDocument();
+    // On the same tab as the reply, the reply-tab pill stays hidden.
+    expect(screen.queryByRole("button", { name: /跳转到本轮回复页/u })).toBeNull();
+
+    // Switch to another tab: minimal reply-tab pill appears immediately before the current page chip.
+    act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
+    const replyPill = screen.getByRole("button", { name: "跳转到本轮回复页 · example.test" });
+    expect(replyPill).toBeVisible();
+    expect(replyPill).toHaveAttribute("data-tip", "跳转到本轮回复页 · example.test");
+    expect(replyPill).toHaveTextContent("回复页");
+
+    const currentChip = screen.getByRole("button", { name: "回到该页" });
+    expect(
+      replyPill.compareDocumentPosition(currentChip) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(replyPill);
+    await waitFor(() => expect(updateTab).toHaveBeenCalledWith(1, { active: true }));
+
+    // Switching back to tab 1 hides the pill again.
+    act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/page" }));
+    expect(screen.queryByRole("button", { name: /跳转到本轮回复页/u })).toBeNull();
+  });
+
   it("sends directly on the current page without blocking when the previous tab was closed", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["后台任务", "第一轮已完成"]);
