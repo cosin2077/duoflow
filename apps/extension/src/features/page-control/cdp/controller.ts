@@ -15,10 +15,14 @@ export type ApprovedCdpMethod =
   | "Accessibility.getFullAXTree"
   | "Console.enable"
   | "CSS.enable"
+  | "CSS.forcePseudoState"
   | "CSS.getStyleSheetText"
   | "Debugger.enable"
   | "Debugger.getScriptSource"
   | "DOM.enable"
+  | "DOM.getDocument"
+  | "DOM.getNodeForLocation"
+  | "DOM.pushNodesByBackendIdsToFrontend"
   | "DOMSnapshot.captureSnapshot"
   | "Emulation.setFocusEmulationEnabled"
   | "Input.dispatchKeyEvent"
@@ -39,10 +43,14 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Accessibility.getFullAXTree",
   "Console.enable",
   "CSS.enable",
+  "CSS.forcePseudoState",
   "CSS.getStyleSheetText",
   "Debugger.enable",
   "Debugger.getScriptSource",
   "DOM.enable",
+  "DOM.getDocument",
+  "DOM.getNodeForLocation",
+  "DOM.pushNodesByBackendIdsToFrontend",
   "DOMSnapshot.captureSnapshot",
   "Emulation.setFocusEmulationEnabled",
   "Input.dispatchKeyEvent",

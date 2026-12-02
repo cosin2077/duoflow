@@ -535,6 +535,13 @@ export function createTrustedPageCommandSender(
         );
         const centerX = rect.viewportX + rect.width / 2;
         const centerY = rect.viewportY + rect.height / 2;
+        // Dispatch synthetic hover events first so the operation pointer overlay is hidden
+        // before CDP hit-testing (DOM.getNodeForLocation) and mouseMoved run.
+        try {
+          await synthetic(target, command);
+        } catch {
+          /* Continue with CDP hover even if synthetic dispatch fails. */
+        }
         try {
           await lease.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         } catch {
@@ -547,12 +554,41 @@ export function createTrustedPageCommandSender(
           button: "none",
           modifiers: 0,
         });
-        // Force CSS :hover pseudo-state via CDP so hover-only menus stay revealed across
-        // subsequent page_snapshot turns even in headless or unfocused tabs.
+        // Force CSS :hover pseudo-state via CDP on the target node and its nearest ancestors
+        // (e.g. `.menu:hover .menu-panel` where `:hover` is styled on the wrapper container)
+        // so hover-only menus stay revealed across subsequent page_snapshot turns.
         try {
           await lease.send("DOM.enable");
           await lease.send("CSS.enable");
-          await lease.send("DOM.getDocument", { depth: 0 });
+          const doc = (await lease.send("DOM.getDocument", { depth: -1 })) as
+            | { root?: { nodeId?: number; nodeType?: number; children?: unknown[] } }
+            | undefined;
+          const parentById = new Map<number, number>();
+          const nodeTypeById = new Map<number, number>();
+          const stack: Array<{ nodeId?: number; nodeType?: number; children?: unknown[] }> =
+            doc?.root ? [doc.root] : [];
+          while (stack.length > 0) {
+            const current = stack.pop();
+            if (!current || typeof current.nodeId !== "number") continue;
+            if (typeof current.nodeType === "number") {
+              nodeTypeById.set(current.nodeId, current.nodeType);
+            }
+            if (Array.isArray(current.children)) {
+              for (const child of current.children) {
+                if (child && typeof child === "object" && "nodeId" in child) {
+                  const childObj = child as {
+                    nodeId?: number;
+                    nodeType?: number;
+                    children?: unknown[];
+                  };
+                  if (typeof childObj.nodeId === "number") {
+                    parentById.set(childObj.nodeId, current.nodeId);
+                    stack.push(childObj);
+                  }
+                }
+              }
+            }
+          }
           const loc = (await lease.send("DOM.getNodeForLocation", {
             x: Math.round(centerX),
             y: Math.round(centerY),
@@ -567,20 +603,23 @@ export function createTrustedPageCommandSender(
               nodeId = pushed.nodeIds[0];
             }
           }
-          if (nodeId) {
-            await lease.send("CSS.forcePseudoState", {
-              nodeId,
-              forcedPseudoClasses: ["hover"],
-            });
+          let cur: number | undefined = nodeId;
+          for (let depth = 0; cur && depth < 6; depth += 1) {
+            const nType = nodeTypeById.get(cur);
+            if (nType === undefined || nType === 1) {
+              try {
+                await lease.send("CSS.forcePseudoState", {
+                  nodeId: cur,
+                  forcedPseudoClasses: ["hover"],
+                });
+              } catch {
+                /* Skip non-element nodes (e.g. #text / #document) and continue walking ancestors. */
+              }
+            }
+            cur = parentById.get(cur);
           }
         } catch {
           /* Best-effort CSS :hover persistence; mouseMoved already dispatched. */
-        }
-        // Also dispatch synthetic hover events for JS-only listeners alongside real CSS :hover.
-        try {
-          await synthetic(target, command);
-        } catch {
-          /* CDP mouseMoved already applied browser :hover state. */
         }
         return { hovered: true, inputTrust: "trusted", eventTrust: "browser" };
       }
