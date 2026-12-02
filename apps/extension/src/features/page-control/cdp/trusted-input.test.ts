@@ -385,9 +385,24 @@ describe("trusted page input", () => {
         .map(([, req]) => req.params.command)
         .filter((cmd) => cmd.type === "pointerCue");
       expect(pointerCues).toEqual([
-        { type: "pointerCue", index: 3, action: "点击", pulse: true, dwell: true },
-        { type: "pointerCue", x: 320, y: 240, action: "点击", pulse: true, dwell: true },
-        { type: "pointerCue", action: "⌨ Enter", pulse: true, dwell: true },
+        { type: "pointerCue", index: 3, action: "点击", effect: "click", pulse: true, dwell: true },
+        {
+          type: "pointerCue",
+          x: 320,
+          y: 240,
+          action: "点击",
+          effect: "click",
+          pulse: true,
+          dwell: true,
+        },
+        {
+          type: "pointerCue",
+          action: "⌨ Enter",
+          effect: "key",
+          detail: "Enter",
+          pulse: true,
+          dwell: true,
+        },
       ]);
     } finally {
       controller.dispose();

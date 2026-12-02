@@ -2655,6 +2655,59 @@ describe("ContentPageExecutor", () => {
     }
   });
 
+  it("tracks script-synthesized clicks during run_js observer window and triggers scan sweep on pure-read scripts", async () => {
+    document.body.innerHTML = '<button id="js-btn" type="button">Run JS Target</button>';
+    const button = document.querySelector<HTMLButtonElement>("#js-btn")!;
+    const rect = new DOMRect(160, 220, 120, 36);
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(rect);
+    vi.spyOn(button, "getClientRects").mockReturnValue([rect] as unknown as DOMRectList);
+    const executor = new ContentPageExecutor(document, "script-observer-doc");
+    try {
+      executor.setOperationPointerEnabled(true);
+      executor.operationPointerSource.update(
+        { phase: "tool", label: "Agent · 执行工具 · run_js", active: true, canPause: true },
+        {},
+      );
+      // 1. Script that clicks an element: observer catches untrusted click & highlights target.
+      await executor.execute({
+        type: "pointerCue",
+        action: "脚本操作页面元素",
+        effect: "script",
+        scriptPhase: "start",
+      });
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const pointerRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+      expect(pointerRoot?.dataset.effect).toBe("script");
+      expect(
+        pointerRoot?.shadowRoot?.querySelector(".wa-agent-operation-pointer__badge")?.textContent,
+      ).toContain("JS");
+      await executor.execute({
+        type: "pointerCue",
+        action: "脚本操作页面元素",
+        effect: "script",
+        scriptPhase: "end",
+      });
+      expect(pointerRoot?.classList.contains("is-scanning")).toBe(false);
+
+      // 2. Pure-read script (no DOM interaction): finishing triggers a scan sweep.
+      await executor.execute({
+        type: "pointerCue",
+        action: "扫描页面数据",
+        effect: "script",
+        scriptPhase: "start",
+      });
+      await executor.execute({
+        type: "pointerCue",
+        action: "扫描页面数据",
+        effect: "script",
+        scriptPhase: "end",
+      });
+      expect(pointerRoot?.classList.contains("is-scanning")).toBe(true);
+    } finally {
+      executor.dispose();
+    }
+  });
+
   it("safely rebinds a uniquely matched button replaced in-place by an SPA re-render", async () => {
     document.body.innerHTML =
       '<div id="composer"><button type="button" data-testid="tweetButtonInline">回复</button></div>';

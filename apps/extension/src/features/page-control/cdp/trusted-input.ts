@@ -438,7 +438,26 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
-        return { clicked: true, verified: "trusted-input-submitted", ...result };
+        let domDiff: { added?: string[] } | undefined;
+        try {
+          const diffRaw = await synthetic(target, { type: "observeClickDiff" });
+          if (diffRaw && typeof diffRaw === "object") {
+            const added = Array.isArray((diffRaw as { added?: unknown }).added)
+              ? ((diffRaw as { added: unknown[] }).added.filter(
+                  (item): item is string => typeof item === "string" && item.length > 0,
+                ) as string[])
+              : [];
+            if (added.length > 0) domDiff = { added };
+          }
+        } catch {
+          /* Navigation or content disconnect after click is expected. */
+        }
+        return {
+          clicked: true,
+          verified: "trusted-input-submitted",
+          ...result,
+          ...(domDiff ? { domDiff } : {}),
+        };
       }
       if (command.type === "clickAt") {
         if ((command.modifiers ?? []).length > 0) {
@@ -514,6 +533,8 @@ export function createTrustedPageCommandSender(
           "悬停",
           signal,
         );
+        const centerX = rect.viewportX + rect.width / 2;
+        const centerY = rect.viewportY + rect.height / 2;
         try {
           await lease.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         } catch {
@@ -521,11 +542,40 @@ export function createTrustedPageCommandSender(
         }
         await lease.send("Input.dispatchMouseEvent", {
           type: "mouseMoved",
-          x: rect.viewportX + rect.width / 2,
-          y: rect.viewportY + rect.height / 2,
+          x: centerX,
+          y: centerY,
           button: "none",
           modifiers: 0,
         });
+        // Force CSS :hover pseudo-state via CDP so hover-only menus stay revealed across
+        // subsequent page_snapshot turns even in headless or unfocused tabs.
+        try {
+          await lease.send("DOM.enable");
+          await lease.send("CSS.enable");
+          await lease.send("DOM.getDocument", { depth: 0 });
+          const loc = (await lease.send("DOM.getNodeForLocation", {
+            x: Math.round(centerX),
+            y: Math.round(centerY),
+            includeUserAgentShadowDOM: false,
+          })) as { nodeId?: number; backendNodeId?: number } | undefined;
+          let nodeId = typeof loc?.nodeId === "number" && loc.nodeId > 0 ? loc.nodeId : undefined;
+          if (!nodeId && typeof loc?.backendNodeId === "number") {
+            const pushed = (await lease.send("DOM.pushNodesByBackendIdsToFrontend", {
+              backendNodeIds: [loc.backendNodeId],
+            })) as { nodeIds?: number[] } | undefined;
+            if (typeof pushed?.nodeIds?.[0] === "number" && pushed.nodeIds[0] > 0) {
+              nodeId = pushed.nodeIds[0];
+            }
+          }
+          if (nodeId) {
+            await lease.send("CSS.forcePseudoState", {
+              nodeId,
+              forcedPseudoClasses: ["hover"],
+            });
+          }
+        } catch {
+          /* Best-effort CSS :hover persistence; mouseMoved already dispatched. */
+        }
         // Also dispatch synthetic hover events for JS-only listeners alongside real CSS :hover.
         try {
           await synthetic(target, command);
