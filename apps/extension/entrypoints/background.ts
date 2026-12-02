@@ -2373,6 +2373,7 @@ export default defineBackground(() => {
     loadSettings: () => settings.getSnapshot(),
     loadMemories: (site) => runtimeMemories.relevantTo(site),
     loadSkills: (site) => runtimeState.relevantSkills(site),
+    loadSkillGuides: (site) => runtimeState.relevantSkillGuides(site),
     loadPageSiteTools: async (origin, target) => [
       ...(await siteToolRegistrations.listPersistentWithContext(origin)),
       ...(await siteToolRegistrations.listSessionToolsWithContext(origin, target.documentId)),

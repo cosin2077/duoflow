@@ -17,6 +17,7 @@ import {
   type AgentRuntimeCustomization,
   buildAgentRuntimeCustomization,
 } from "./runtime-customization";
+import type { SkillGuide } from "./skill-guides";
 import { splitBrowserToolDefinitions } from "./tools";
 
 interface PageRuntimeTarget extends PageTarget {
@@ -37,6 +38,7 @@ interface RuntimeCustomizationServiceOptions {
   loadSettings(): Promise<SettingsSnapshot>;
   loadMemories(site: string): Promise<MemoryEntry[]>;
   loadSkills(site: string): Promise<StoredSkill[]>;
+  loadSkillGuides?(site: string): Promise<SkillGuide[]>;
   loadPageSiteTools(origin: string, target: { documentId: string }): Promise<PersistentSiteTool[]>;
   setCompanionHostName(hostName: string): void;
   hasNativeMessagingPermission(): Promise<boolean>;
@@ -93,10 +95,11 @@ export class RuntimeCustomizationService {
       runtimePageIdentity === undefined
         ? undefined
         : this.options.pageExtensions.captureRegistrationLease(runtimePageIdentity);
-    const [snapshot, memories, skills, pageSiteTools] = await Promise.all([
+    const [snapshot, memories, skills, skillGuides, pageSiteTools] = await Promise.all([
       this.options.loadSettings(),
       this.options.loadMemories(site),
       this.options.loadSkills(site),
+      this.options.loadSkillGuides ? this.options.loadSkillGuides(site) : Promise.resolve([]),
       runtimePageTarget === undefined
         ? Promise.resolve([] as PersistentSiteTool[])
         : this.options.loadPageSiteTools(new URL(runtimePageTarget.url).origin, {
@@ -108,7 +111,7 @@ export class RuntimeCustomizationService {
       snapshot,
       site,
       this.builtInToolNames,
-      { memories, skills },
+      { memories, skills, skillGuides },
       pageSiteTools,
       { hasPageTarget: runtimePageTarget !== undefined },
     );

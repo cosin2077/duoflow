@@ -6,6 +6,7 @@ import {
   endpoint,
   fetchProviderStream,
   resolveOptionalLoopbackApiKey,
+  sanitizeToolCallArgumentsForModel,
   sanitizeToolSchema,
 } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
@@ -171,7 +172,10 @@ function openAiMessage(message: ModelMessage): Record<string, unknown> {
           tool_calls: message.toolCalls.map((call) => ({
             id: call.id,
             type: "function",
-            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+            function: {
+              name: call.name,
+              arguments: JSON.stringify(sanitizeToolCallArgumentsForModel(call.arguments)),
+            },
           })),
         }
       : {}),

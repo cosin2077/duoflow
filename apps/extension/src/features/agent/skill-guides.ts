@@ -191,7 +191,7 @@ export function skillGuideStorageKey(
   return `skill-guide:${scope}:${encodeURIComponent(scope === "site" ? (site ?? "") : "")}:${encodeURIComponent(name)}`;
 }
 
-export function sanitizeSkillGuideText(value: unknown, max = 500): string {
+function redactSkillGuideSensitiveText(value: unknown): string {
   return String(value ?? "")
     .replace(
       /(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；、。]+/giu,
@@ -216,8 +216,17 @@ export function sanitizeSkillGuideText(value: unknown, max = 500): string {
     .replace(
       /\b(?:idx|elementRef|textRef|fileRef|sourceRef|cursor)\s*[:=]\s*[^\s,;，；]+/giu,
       "[页面临时引用已移除]",
-    )
-    .replace(/\s+/gu, " ")
+    );
+}
+
+export function sanitizeSkillGuideText(value: unknown, max = 500): string {
+  return redactSkillGuideSensitiveText(value).replace(/\s+/gu, " ").trim().slice(0, max);
+}
+
+export function sanitizeSkillGuideMarkdown(value: unknown, max = 50_000): string {
+  return redactSkillGuideSensitiveText(value)
+    .replace(/\r\n?/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim()
     .slice(0, max);
 }
@@ -229,6 +238,35 @@ export function sanitizeSkillParameterSchema(
 ): Record<string, unknown> {
   if (depth > 8) throw new Error("参数 schema 嵌套不能超过 8 层");
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) return { type: "string" };
+
+  // Support shorthand flat parameter maps like `{ recipient: "好友昵称", message: "私信正文" }`
+  // at the root level by normalizing them into a standard JSON Schema object.
+  if (depth === 0) {
+    const rawEntries = Object.entries(schema);
+    const hasStandardSchemaShape = rawEntries.some(([key]) => skillSchemaAllowedKeys.has(key));
+    if (!hasStandardSchemaShape && rawEntries.length > 0) {
+      const normalizedProperties: Record<string, unknown> = {};
+      for (const [rawKey, rawVal] of rawEntries.slice(0, 80)) {
+        const key = sanitizeSkillGuideText(rawKey, 80);
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(key)) continue;
+        if (typeof rawVal === "string") {
+          const desc = sanitizeSkillGuideText(rawVal, 240);
+          normalizedProperties[key] = { type: "string", ...(desc ? { description: desc } : {}) };
+        } else if (rawVal && typeof rawVal === "object" && !Array.isArray(rawVal)) {
+          normalizedProperties[key] = sanitizeSkillParameterSchema(rawVal, depth + 1, state);
+        } else {
+          normalizedProperties[key] = { type: "string" };
+        }
+      }
+      if (Object.keys(normalizedProperties).length > 0) {
+        return {
+          type: "object",
+          properties: normalizedProperties,
+          additionalProperties: false,
+        };
+      }
+    }
+  }
 
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) {
@@ -468,10 +506,12 @@ export function sanitizeSkillGuideDraft(input: {
     const parsedAction = SkillStepActionSchema.safeParse(action);
     if (!parsedAction.success) throw new Error(`不支持的技能步骤 action: ${rawAction}`);
 
-    const sourceTarget =
+    const sourceTarget: Record<string, unknown> =
       source.target && typeof source.target === "object" && !Array.isArray(source.target)
         ? (source.target as Record<string, unknown>)
-        : {};
+        : typeof source.target === "string" && source.target.trim()
+          ? { selector: source.target.trim() }
+          : {};
     const target: Record<string, string> = {};
     for (const key of [
       "role",

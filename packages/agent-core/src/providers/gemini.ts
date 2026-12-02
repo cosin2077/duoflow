@@ -6,6 +6,7 @@ import {
   endpoint,
   fetchProviderStream,
   requireApiKey,
+  sanitizeToolCallArgumentsForModel,
   sanitizeToolSchema,
 } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
@@ -126,7 +127,11 @@ function geminiContents(messages: ModelMessage[]): GeminiContent[] {
           ...geminiParts(message.content),
           ...(message.role === "assistant"
             ? (message.toolCalls ?? []).map((call) => ({
-                functionCall: { id: call.id, name: call.name, args: call.arguments },
+                functionCall: {
+                  id: call.id,
+                  name: call.name,
+                  args: sanitizeToolCallArgumentsForModel(call.arguments),
+                },
               }))
             : []),
         ],

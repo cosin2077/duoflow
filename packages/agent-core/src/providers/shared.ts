@@ -123,3 +123,16 @@ export function sanitizeToolSchema(schema: unknown): unknown {
   }
   return output;
 }
+
+/**
+ * Strip internal runtime-only sentinel fields (such as `protectedArguments`)
+ * before replaying historical tool calls to the model, so the model never
+ * copies them into subsequent schema-validated tool calls.
+ */
+export function sanitizeToolCallArgumentsForModel(
+  arguments_: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Object.hasOwn(arguments_, "protectedArguments")) return arguments_;
+  const { protectedArguments: _internal, ...clean } = arguments_;
+  return clean;
+}

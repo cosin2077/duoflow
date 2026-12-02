@@ -217,4 +217,80 @@ describe("manage_skills approval gate and atomic publish", () => {
       status: "published",
     });
   });
+
+  it("preserves Markdown newlines, shorthand parameter maps, and string step targets on create", async () => {
+    const { registry, dispatcher } = setup();
+    const context = {
+      mode: "autonomous" as const,
+      site: "https://www.douyin.com/user/demo",
+      surface: "agent" as const,
+      source: "user" as const,
+      conversationId: createId("conversation"),
+    };
+    const markdown = [
+      "# 抖音发私信",
+      "",
+      "## 步骤",
+      "1. 打开主页",
+      "2. 发送消息",
+      "",
+      "| 现象 | 对策 |",
+      "|---|---|",
+      "| 未搜索到 | 改用用户搜索 |",
+    ].join("\n");
+    const call = await makeCall(registry, {
+      action: "create",
+      scope: "site",
+      site: "www.douyin.com",
+      skill: {
+        name: "douyin-dm-markdown",
+        description: "给好友发私信",
+        content: markdown,
+        parameters: {
+          recipient: "好友昵称（如 一柯南）",
+          message: "要发送的私信正文",
+        },
+        steps: [
+          { action: "click", instruction: "点击私信按钮", target: 'button[name="私信"]' },
+          {
+            action: "input",
+            instruction: "输入私信正文",
+            target: 'div.zone-container[contenteditable="true"][data-placeholder="发送消息"]',
+            parameter: "message",
+          },
+        ],
+      },
+    });
+    const created = await dispatcher.dispatch(call, context);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const obs = JSON.parse(created.observation) as Record<string, unknown>;
+    expect(obs.parameters).toMatchObject({
+      type: "object",
+      properties: {
+        recipient: { type: "string", description: "好友昵称（如 一柯南）" },
+        message: { type: "string", description: "要发送的私信正文" },
+      },
+    });
+
+    const getCall = await makeCall(registry, {
+      action: "get",
+      scope: "site",
+      site: "www.douyin.com",
+      name: "douyin-dm-markdown",
+      view: "definition",
+    });
+    const fetched = await dispatcher.dispatch(getCall, context);
+    expect(fetched.ok).toBe(true);
+    if (!fetched.ok) return;
+    const fetchedObs = JSON.parse(fetched.observation) as {
+      skill: { content: string; steps: Array<{ target?: { selector?: string } }> };
+    };
+    expect(fetchedObs.skill.content).toContain("\n## 步骤\n");
+    expect(fetchedObs.skill.content).toContain("\n| 现象 | 对策 |\n|---|---|\n");
+    expect(fetchedObs.skill.steps[0]?.target).toEqual({ selector: 'button[name="私信"]' });
+    expect(fetchedObs.skill.steps[1]?.target).toEqual({
+      selector: 'div.zone-container[contenteditable="true"][data-placeholder="发送消息"]',
+    });
+  });
 });

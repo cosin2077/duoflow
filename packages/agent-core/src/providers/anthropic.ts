@@ -1,7 +1,13 @@
 import { createId, ProviderProfileSchema } from "@duoflow/contracts";
 import { z } from "zod";
 import { ProviderStreamError, providerStreamError } from "./errors";
-import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
+import {
+  commonHeaders,
+  endpoint,
+  fetchProviderStream,
+  requireApiKey,
+  sanitizeToolCallArgumentsForModel,
+} from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
   ModelContentPart,
@@ -90,7 +96,7 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
           type: "tool_use" as const,
           id: call.id,
           name: call.name,
-          input: call.arguments,
+          input: sanitizeToolCallArgumentsForModel(call.arguments),
         })),
       ];
       mapped.push({ role: "assistant", content });
