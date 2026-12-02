@@ -1,0 +1,179 @@
+import type { ProviderProfile } from "@duoflow/contracts";
+
+export interface ProviderModelsResult {
+  defaultModel?: string | undefined;
+  models: string[];
+  providerName?: string | undefined;
+  source: "remote" | "configured";
+  error?: string | undefined;
+}
+
+interface CacheEntry {
+  expiresAt: number;
+  models: string[];
+}
+
+const CACHE_TTL_MS = 5 * 60_000;
+const FETCH_TIMEOUT_MS = 8_000;
+const modelsCache = new Map<string, CacheEntry>();
+
+function cacheKey(profile: ProviderProfile): string {
+  return `${profile.id}:${profile.kind}:${profile.baseUrl}:${profile.apiKey ?? ""}`;
+}
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/u, "");
+}
+
+export function buildModelsEndpoint(profile: ProviderProfile): {
+  url: string;
+  headers: Record<string, string>;
+} {
+  const base = stripTrailingSlash(profile.baseUrl.trim());
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(profile.customHeaders ?? {}),
+  };
+
+  if (profile.kind === "anthropic") {
+    const root = base.replace(/\/messages$/u, "");
+    if (profile.apiKey) headers["x-api-key"] = profile.apiKey;
+    if (!headers["anthropic-version"]) headers["anthropic-version"] = "2023-06-01";
+    return { url: `${root}/models`, headers };
+  }
+
+  if (profile.kind === "gemini") {
+    const root = base.replace(/\/models(?:\/.*)?$/u, "");
+    if (profile.apiKey) headers["x-goog-api-key"] = profile.apiKey;
+    return { url: `${root}/models`, headers };
+  }
+
+  // openai-compatible
+  const root = base.replace(/\/chat\/completions$/u, "");
+  if (profile.apiKey && !headers.Authorization && !headers.authorization) {
+    headers.Authorization = `Bearer ${profile.apiKey}`;
+  }
+  return { url: `${root}/models`, headers };
+}
+
+export function parseModelsResponse(kind: ProviderProfile["kind"], payload: unknown): string[] {
+  const rawItems: unknown[] = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object"
+      ? Array.isArray((payload as { data?: unknown }).data)
+        ? ((payload as { data: unknown[] }).data)
+        : Array.isArray((payload as { models?: unknown }).models)
+          ? ((payload as { models: unknown[] }).models)
+          : []
+      : [];
+
+  const extracted: string[] = [];
+  for (const item of rawItems) {
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (trimmed) extracted.push(trimmed);
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    let id =
+      typeof record.id === "string"
+        ? record.id.trim()
+        : typeof record.name === "string"
+          ? record.name.trim()
+          : "";
+    if (!id) continue;
+    if (kind === "gemini" && id.startsWith("models/")) {
+      id = id.slice("models/".length);
+    }
+    if (id) extracted.push(id);
+  }
+
+  return Array.from(new Set(extracted));
+}
+
+export function clearProviderModelsCache(): void {
+  modelsCache.clear();
+}
+
+export async function fetchProviderModels(
+  activeProfile: ProviderProfile | undefined,
+  allProfiles: readonly ProviderProfile[],
+  options?: { refresh?: boolean; fetchImpl?: typeof fetch },
+): Promise<ProviderModelsResult> {
+  const configuredModels = Array.from(
+    new Set(
+      [activeProfile?.model, ...allProfiles.map((profile) => profile.model)]
+        .map((value) => value?.trim())
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+
+  if (!activeProfile) {
+    return {
+      models: configuredModels,
+      source: "configured",
+    };
+  }
+
+  const key = cacheKey(activeProfile);
+  const now = Date.now();
+  if (!options?.refresh) {
+    const cached = modelsCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return {
+        defaultModel: activeProfile.model,
+        providerName: activeProfile.name,
+        models: Array.from(new Set([activeProfile.model, ...cached.models].filter(Boolean))),
+        source: "remote",
+      };
+    }
+  }
+
+  const fetchImpl = options?.fetchImpl ?? globalThis.fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+  try {
+    const { url, headers } = buildModelsEndpoint(activeProfile);
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const payload: unknown = await response.json();
+    const remoteModels = parseModelsResponse(activeProfile.kind, payload);
+    if (remoteModels.length === 0) {
+      return {
+        defaultModel: activeProfile.model,
+        providerName: activeProfile.name,
+        models: configuredModels,
+        source: "configured",
+      };
+    }
+    modelsCache.set(key, {
+      expiresAt: now + CACHE_TTL_MS,
+      models: remoteModels,
+    });
+    return {
+      defaultModel: activeProfile.model,
+      providerName: activeProfile.name,
+      models: Array.from(new Set([activeProfile.model, ...remoteModels].filter(Boolean))),
+      source: "remote",
+    };
+  } catch (cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause ?? "");
+    return {
+      defaultModel: activeProfile.model,
+      providerName: activeProfile.name,
+      models: configuredModels,
+      source: "configured",
+      error: detail || "Failed to fetch models",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

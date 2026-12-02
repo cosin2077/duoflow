@@ -1,10 +1,11 @@
 import type { ReasoningEffort } from "@duoflow/contracts";
 import type { StaticMessageKey } from "@duoflow/i18n";
-import { Check, ChevronDown, Cpu } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Plus, RefreshCw, Search, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useUiRoot } from "../../platform/ui/ui-root";
+import type { ProviderModelsList } from "../shell/source";
 import { formatErrorSummary } from "./error-presentation";
 
 export interface ConversationModelControlProps {
@@ -17,10 +18,15 @@ export interface ConversationModelControlProps {
   /** Session-level reasoning effort (`undefined` means model/provider default). */
   reasoningEffort?: ReasoningEffort | undefined;
   disabled?: boolean | undefined;
+  /** Optional fetcher to load live models from the active provider's `/models` endpoint. */
+  onLoadModels?(options?: { refresh?: boolean }): Promise<ProviderModelsList>;
   onChangeModel(model: string | undefined): Promise<void>;
   onChangeReasoningEffort(effort: ReasoningEffort | undefined): Promise<void>;
   onError?(message: string): void;
 }
+
+const RECENT_MODELS_STORAGE_KEY = "duoflow:recent-models:v1";
+const MAX_RECENT_MODELS = 5;
 
 const EFFORT_OPTIONS: ReadonlyArray<{
   value: ReasoningEffort | undefined;
@@ -37,7 +43,57 @@ function compactModelLabel(model: string): string {
   const trimmed = model.trim();
   const slashIndex = trimmed.lastIndexOf("/");
   const base = slashIndex >= 0 ? trimmed.slice(slashIndex + 1) : trimmed;
-  return base.length > 22 ? `${base.slice(0, 21)}…` : base;
+  return base.length > 20 ? `${base.slice(0, 19)}…` : base;
+}
+
+function readRecentModels(): string[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(RECENT_MODELS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim())
+      .slice(0, MAX_RECENT_MODELS);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentModel(model: string): string[] {
+  const trimmed = model.trim();
+  if (!trimmed) return readRecentModels();
+  const next = [trimmed, ...readRecentModels().filter((item) => item !== trimmed)].slice(
+    0,
+    MAX_RECENT_MODELS,
+  );
+  try {
+    globalThis.localStorage?.setItem(RECENT_MODELS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+  return next;
+}
+
+function matchesQuery(candidate: string, query: string): boolean {
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const hay = candidate.toLowerCase();
+  return tokens.every((token) => hay.includes(token));
+}
+
+interface PopoverPlacement {
+  left: number;
+  width: number;
+  maxHeight: number;
+  top?: number;
+  bottom?: number;
+  transformOrigin: string;
 }
 
 export function ConversationModelControl({
@@ -46,6 +102,7 @@ export function ConversationModelControl({
   availableModels,
   reasoningEffort,
   disabled,
+  onLoadModels,
   onChangeModel,
   onChangeReasoningEffort,
   onError,
@@ -54,49 +111,149 @@ export function ConversationModelControl({
   const uiRoot = useUiRoot();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [customModel, setCustomModel] = useState("");
+  const [query, setQuery] = useState("");
+  const [remoteModels, setRemoteModels] = useState<string[] | undefined>(undefined);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [recentModels, setRecentModels] = useState<string[]>(() => readRecentModels());
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ left: number; bottom: number; maxWidth: number }>();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const fetchedOnceRef = useRef(false);
+  const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
 
   const effectiveModel = modelOverride || defaultModel || "";
   const effortOption = EFFORT_OPTIONS.find((item) => item.value === reasoningEffort);
   const effortLabel = effortOption ? t(effortOption.labelKey) : t("composer.reasoningDefault");
-  const modelDisplay = effectiveModel ? compactModelLabel(effectiveModel) : t("composer.modelSection");
+  const modelDisplay = effectiveModel
+    ? compactModelLabel(effectiveModel)
+    : t("composer.modelSection");
   const summary =
     reasoningEffort !== undefined
       ? `${effectiveModel || t("composer.modelDefaultTag")} · ${effortLabel}`
       : effectiveModel || t("composer.modelDefaultTag");
 
-  const candidates = Array.from(
-    new Set(
-      [defaultModel, ...(availableModels ?? []), modelOverride]
-        .map((item) => item?.trim())
-        .filter((item): item is string => Boolean(item)),
-    ),
+  const loadModels = useCallback(
+    async (refresh = false) => {
+      if (!onLoadModels) return;
+      setLoadingModels(true);
+      try {
+        const result = await onLoadModels({ refresh });
+        setRemoteModels(result.models);
+      } catch {
+        // Keep configured fallback models silently.
+      } finally {
+        setLoadingModels(false);
+      }
+    },
+    [onLoadModels],
   );
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const updatePosition = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const maxWidth = Math.min(280, Math.max(220, window.innerWidth - 16));
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - maxWidth - 8));
-      const bottom = Math.max(8, window.innerHeight - rect.top + 6);
-      setPosition({ left, bottom, maxWidth });
-    };
-    updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
+    if (onLoadModels && !fetchedOnceRef.current) {
+      fetchedOnceRef.current = true;
+      void loadModels(false);
+    }
+  }, [open, onLoadModels, loadModels]);
+
+  // Reset search query when popover closes.
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setPlacement(null);
+    }
+  }, [open]);
+
+  const allCandidates = useMemo(() => {
+    const base = remoteModels ?? availableModels ?? [];
+    return Array.from(
+      new Set(
+        [defaultModel, ...base, modelOverride]
+          .map((item) => item?.trim())
+          .filter((item): item is string => Boolean(item)),
+      ),
+    );
+  }, [remoteModels, availableModels, defaultModel, modelOverride]);
+
+  const trimmedQuery = query.trim();
+
+  const { pinnedRecent, otherModels, showCustomOption } = useMemo(() => {
+    if (trimmedQuery) {
+      const filtered = Array.from(new Set([...recentModels, ...allCandidates])).filter((item) =>
+        matchesQuery(item, trimmedQuery),
+      );
+      const hasExact = filtered.some((item) => item.toLowerCase() === trimmedQuery.toLowerCase());
+      return {
+        pinnedRecent: [] as string[],
+        otherModels: filtered,
+        showCustomOption: !hasExact,
+      };
+    }
+
+    const recent = recentModels.filter((item) => item !== defaultModel);
+    const recentSet = new Set(recent);
+    const pinned: string[] = [];
+    if (defaultModel) pinned.push(defaultModel);
+    for (const item of recent) pinned.push(item);
+
+    const others = allCandidates.filter((item) => item !== defaultModel && !recentSet.has(item));
+    return {
+      pinnedRecent: recent.length > 0 ? pinned : [],
+      otherModels: recent.length > 0 ? others : allCandidates,
+      showCustomOption: false,
+    };
+  }, [trimmedQuery, recentModels, allCandidates, defaultModel]);
+
+  const computePlacement = useCallback((): PopoverPlacement | null => {
+    const trigger = triggerRef.current;
+    if (!trigger) return null;
+    const view = trigger.ownerDocument.defaultView ?? globalThis.window;
+    const viewWidth = view?.innerWidth || 400;
+    const viewHeight = view?.innerHeight || 600;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(276, Math.max(220, viewWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, viewWidth - width - 8));
+    const spaceAbove = rect.top - 12;
+    const spaceBelow = viewHeight - rect.bottom - 12;
+    const openUpward = spaceAbove >= 200 || spaceAbove >= spaceBelow;
+
+    if (openUpward) {
+      return {
+        left,
+        width,
+        bottom: Math.max(8, viewHeight - rect.top + 6),
+        maxHeight: Math.min(380, Math.max(160, spaceAbove)),
+        transformOrigin: "bottom left",
+      };
+    }
+    return {
+      left,
+      width,
+      top: Math.max(8, rect.bottom + 6),
+      maxHeight: Math.min(380, Math.max(160, spaceBelow)),
+      transformOrigin: "top left",
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const next = computePlacement();
+      if (next) setPlacement(next);
+    };
+    update();
+    const view = triggerRef.current?.ownerDocument.defaultView ?? globalThis.window;
+    view?.addEventListener("resize", update);
+    view?.addEventListener("scroll", update, true);
+    return () => {
+      view?.removeEventListener("resize", update);
+      view?.removeEventListener("scroll", update, true);
+    };
+  }, [open, computePlacement]);
+
+  useEffect(() => {
+    if (!open) return;
+    const doc = triggerRef.current?.ownerDocument ?? document;
     const handlePointerDown = (event: PointerEvent) => {
       const path = event.composedPath();
       if (
@@ -111,14 +268,14 @@ export function ConversationModelControl({
       if (event.key === "Escape") {
         event.stopPropagation();
         setOpen(false);
-        triggerRef.current?.focus();
+        triggerRef.current?.focus({ preventScroll: true });
       }
     };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown, true);
+    doc.addEventListener("pointerdown", handlePointerDown, true);
+    doc.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
+      doc.removeEventListener("pointerdown", handlePointerDown, true);
+      doc.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [open]);
 
@@ -134,11 +291,53 @@ export function ConversationModelControl({
     }
   };
 
-  const applyCustomModel = () => {
-    const trimmed = customModel.trim();
+  const selectModel = (candidate: string) => {
+    const trimmed = candidate.trim();
     if (!trimmed) return;
-    setCustomModel("");
-    void runUpdate(() => onChangeModel(trimmed === defaultModel ? undefined : trimmed));
+    const isDefault = trimmed === defaultModel;
+    setRecentModels(saveRecentModel(trimmed));
+    setQuery("");
+    void runUpdate(() => onChangeModel(isDefault ? undefined : trimmed));
+  };
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (!trimmedQuery) return;
+    const exactMatch = otherModels.find(
+      (item) => item.toLowerCase() === trimmedQuery.toLowerCase(),
+    );
+    if (exactMatch) {
+      selectModel(exactMatch);
+    } else if (otherModels.length === 1 && !showCustomOption) {
+      selectModel(otherModels[0]!);
+    } else {
+      selectModel(trimmedQuery);
+    }
+  };
+
+  const renderModelOption = (candidate: string) => {
+    const isDefault = candidate === defaultModel;
+    const selected = modelOverride !== undefined ? modelOverride === candidate : isDefault;
+    return (
+      <button
+        key={candidate}
+        type="button"
+        role="option"
+        aria-selected={selected}
+        className={`wa-model-option${selected ? " is-selected" : ""}`}
+        disabled={disabled || saving}
+        onClick={() => selectModel(candidate)}
+      >
+        <span className="wa-model-option-name" title={candidate}>
+          {candidate}
+        </span>
+        {isDefault ? (
+          <span className="wa-model-option-tag">{t("composer.modelDefaultTag")}</span>
+        ) : null}
+        {selected ? <Check aria-hidden="true" size={13} className="wa-model-option-check" /> : null}
+      </button>
+    );
   };
 
   return (
@@ -152,9 +351,17 @@ export function ConversationModelControl({
         aria-expanded={open}
         data-tip={summary}
         disabled={disabled || saving}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          setOpen((current) => {
+            const next = !current;
+            if (next) {
+              const initial = computePlacement();
+              if (initial) setPlacement(initial);
+            }
+            return next;
+          });
+        }}
       >
-        <Cpu aria-hidden="true" size={13} strokeWidth={1.75} />
         <span className="wa-model-trigger-label">{modelDisplay}</span>
         {reasoningEffort !== undefined ? (
           <span className="wa-model-effort-badge">{effortLabel}</span>
@@ -169,83 +376,108 @@ export function ConversationModelControl({
               role="dialog"
               aria-label={t("composer.modelPickerAria", { summary })}
               style={
-                position
+                placement
                   ? {
-                      position: "fixed",
-                      left: `${position.left}px`,
-                      bottom: `${position.bottom}px`,
-                      width: `${position.maxWidth}px`,
+                      left: `${placement.left}px`,
+                      width: `${placement.width}px`,
+                      maxHeight: `${placement.maxHeight}px`,
+                      ...(placement.top !== undefined ? { top: `${placement.top}px` } : {}),
+                      ...(placement.bottom !== undefined
+                        ? { bottom: `${placement.bottom}px` }
+                        : {}),
+                      transformOrigin: placement.transformOrigin,
                     }
-                  : undefined
+                  : { visibility: "hidden" }
               }
             >
-              <div className="wa-model-popover-section">
-                <div className="wa-model-popover-heading">{t("composer.modelSection")}</div>
-                {candidates.length > 0 ? (
-                  <div className="wa-model-option-list" role="listbox" aria-label={t("composer.modelSection")}>
-                    {candidates.map((candidate) => {
-                      const isDefault = candidate === defaultModel;
-                      const selected =
-                        modelOverride !== undefined
-                          ? modelOverride === candidate
-                          : isDefault;
-                      return (
-                        <button
-                          key={candidate}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          className={`wa-model-option${selected ? " is-selected" : ""}`}
-                          disabled={disabled || saving}
-                          onClick={() => {
-                            void runUpdate(() =>
-                              onChangeModel(isDefault ? undefined : candidate),
-                            );
-                          }}
-                        >
-                          <span className="wa-model-option-name" title={candidate}>
-                            {candidate}
-                          </span>
-                          {isDefault ? (
-                            <span className="wa-model-option-tag">
-                              {t("composer.modelDefaultTag")}
-                            </span>
-                          ) : null}
-                          {selected ? (
-                            <Check aria-hidden="true" size={13} className="wa-model-option-check" />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                <div className="wa-model-custom-row">
-                  <input
-                    type="text"
-                    className="wa-model-custom-input"
-                    value={customModel}
-                    placeholder={t("composer.modelCustomPlaceholder")}
-                    aria-label={t("composer.modelCustomPlaceholder")}
-                    disabled={disabled || saving}
-                    onChange={(event) => setCustomModel(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        applyCustomModel();
-                      }
-                    }}
-                  />
+              <div className="wa-model-search-bar">
+                <Search aria-hidden="true" size={13} className="wa-model-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  className="wa-model-search-input"
+                  value={query}
+                  placeholder={t("composer.modelCustomPlaceholder")}
+                  aria-label={t("composer.modelCustomPlaceholder")}
+                  disabled={disabled || saving}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={handleSearchKeyDown}
+                />
+                {query ? (
                   <button
                     type="button"
-                    className="wa-model-custom-apply"
-                    disabled={disabled || saving || !customModel.trim()}
-                    onClick={applyCustomModel}
+                    className="wa-model-search-action"
+                    aria-label={t("common.close")}
+                    onClick={() => {
+                      setQuery("");
+                      searchInputRef.current?.focus();
+                    }}
                   >
-                    {t("composer.modelApply")}
+                    <X aria-hidden="true" size={12} />
                   </button>
-                </div>
+                ) : null}
+                {onLoadModels ? (
+                  <button
+                    type="button"
+                    className={`wa-model-search-action${loadingModels ? " is-spinning" : ""}`}
+                    aria-label={t("composer.modelRefresh")}
+                    title={t("composer.modelRefresh")}
+                    disabled={disabled || loadingModels}
+                    onClick={() => void loadModels(true)}
+                  >
+                    <RefreshCw aria-hidden="true" size={12} />
+                  </button>
+                ) : null}
               </div>
+
+              <div
+                className="wa-model-option-list"
+                role="listbox"
+                aria-label={t("composer.modelSection")}
+              >
+                {loadingModels && allCandidates.length <= 1 ? (
+                  <div className="wa-model-status-hint">{t("composer.modelLoading")}</div>
+                ) : null}
+
+                {pinnedRecent.length > 0 ? (
+                  <>
+                    <div className="wa-model-group-label">{t("composer.modelRecentSection")}</div>
+                    {pinnedRecent.map(renderModelOption)}
+                  </>
+                ) : null}
+
+                {otherModels.length > 0 ? (
+                  <>
+                    {pinnedRecent.length > 0 ? (
+                      <div className="wa-model-group-label">{t("composer.modelAllSection")}</div>
+                    ) : null}
+                    {otherModels.map(renderModelOption)}
+                  </>
+                ) : null}
+
+                {showCustomOption ? (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="wa-model-option wa-model-option-custom"
+                    disabled={disabled || saving}
+                    onClick={() => selectModel(trimmedQuery)}
+                  >
+                    <Plus aria-hidden="true" size={13} className="wa-model-option-custom-icon" />
+                    <span className="wa-model-option-name">
+                      {t("composer.modelUseCustom", { model: trimmedQuery })}
+                    </span>
+                  </button>
+                ) : null}
+
+                {!showCustomOption && pinnedRecent.length === 0 && otherModels.length === 0 ? (
+                  <div className="wa-model-status-hint">{t("composer.modelEmptyMatch")}</div>
+                ) : null}
+              </div>
+
               <div className="wa-model-popover-divider" />
+
               <div className="wa-model-popover-section">
                 <div className="wa-model-popover-heading">{t("composer.reasoningSection")}</div>
                 <div

@@ -1018,6 +1018,25 @@ export class ProviderFixtureServer {
         response.end("unexpected sandbox network access");
         return;
       }
+      if (request.url === "/v1/models" && request.method === "GET") {
+        response.writeHead(200, {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+        });
+        response.end(
+          JSON.stringify({
+            object: "list",
+            data: [
+              { id: "gpt-5" },
+              { id: "claude-sonnet-4" },
+              { id: "gemini-2.5-pro" },
+              { id: "deepseek-reasoner" },
+              { id: "o3-mini" },
+            ],
+          }),
+        );
+        return;
+      }
       const nativeProvider =
         request.url === "/v1/messages"
           ? "anthropic"
