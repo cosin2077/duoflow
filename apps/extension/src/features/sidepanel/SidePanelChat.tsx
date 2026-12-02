@@ -11,7 +11,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@duoflow/contracts";
-import { CircleAlert, Globe, X } from "lucide-react";
+import { ArrowUpRight, CircleAlert, Globe, X } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -2021,10 +2021,16 @@ export function SidePanelChat({
     const target = session.run.target;
     if (!target?.url || !browsedTab || browsedTab.id === target.tabId) return undefined;
     try {
-      const host = new URL(target.url).hostname;
-      if (!host) return undefined;
+      const parsed = new URL(target.url);
+      const label =
+        parsed.hostname ||
+        (parsed.protocol === "file:"
+          ? decodeURIComponent(parsed.pathname.split("/").filter(Boolean).at(-1) ?? "") ||
+            t("chat.localFile")
+          : "");
+      if (!label) return undefined;
       return {
-        label: host,
+        label,
         url: target.url,
         onOpen: () => focusOrOpenTarget(target),
       };
@@ -2032,6 +2038,13 @@ export function SidePanelChat({
       return undefined;
     }
   })();
+  const replyOriginPill =
+    completedTaskOrigin && session?.messages.some((message) => message.role === "assistant")
+      ? {
+          ...completedTaskOrigin,
+          tooltip: t("chat.jumpToReplyTab", { label: completedTaskOrigin.label }),
+        }
+      : undefined;
 
   const startNewConversation = () => {
     if (editorStatus.current.busy) return;
@@ -2277,6 +2290,19 @@ export function SidePanelChat({
         targetChip={
           <>
             <div className="wa-target-chips-row">
+              {replyOriginPill ? (
+                <button
+                  type="button"
+                  className="wa-target-reply-pill"
+                  aria-label={replyOriginPill.tooltip}
+                  data-tip={replyOriginPill.tooltip}
+                  disabled={editorStatus.current.busy}
+                  onClick={replyOriginPill.onOpen}
+                >
+                  <ArrowUpRight aria-hidden="true" size={11} strokeWidth={2.25} />
+                  <span>{t("chat.replyTabBadge")}</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}

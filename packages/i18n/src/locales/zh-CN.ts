@@ -653,6 +653,8 @@ export const zhCN = {
   "chat.boundTabClosedNotice":
     "原绑定标签页已关闭。请点击「切到当前页」绑定新页面，或关闭「附带当前页」以纯对话继续。",
   "chat.returnToPage": "回到该页",
+  "chat.replyTabBadge": "回复页",
+  "chat.jumpToReplyTab": "跳转到本轮回复页 · {label}",
   "chat.liveBrowsedPage": "当前浏览页面",
   "chat.pureChatFallback": "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。",
   "chat.extensionPageUnsupported": "{label}不支持页面读取与操作。{fallback}",

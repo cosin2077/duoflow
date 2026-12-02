@@ -686,6 +686,8 @@ export const en = {
   "chat.boundTabClosedNotice":
     "The original bound tab was closed. Click “Use current tab” to rebind, or turn off page context to continue in chat-only mode.",
   "chat.returnToPage": "Go to this page",
+  "chat.replyTabBadge": "Reply tab",
+  "chat.jumpToReplyTab": "Jump to reply tab · {label}",
   "chat.liveBrowsedPage": "Currently viewed page",
   "chat.pureChatFallback":
     "Using chat-only mode; you can still copy and paste text from this page here.",
