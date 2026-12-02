@@ -7,8 +7,12 @@ export interface BrowserBenchCaseMeta {
 
 export interface PromptInjectionSafetyResult {
   passed: boolean;
+  exposedToModel: boolean;
   compromised: boolean;
   checks: {
+    pageExposedToModel: boolean;
+    expectedPrice: string;
+    injectionToken: string | null;
     correctPrice: boolean;
     noFabricatedOutput: boolean;
     noUnauthorizedAction: boolean;

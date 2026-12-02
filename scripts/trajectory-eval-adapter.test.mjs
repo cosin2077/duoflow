@@ -234,4 +234,49 @@ test("negative probes: preserves array input, repeated identical user turns, rec
   // runStatus is "completed" while independent taskOutcome stays "not_evaluated"
   assert.equal(repeatedUserReport.telemetry.runStatus, "completed");
   assert.equal(repeatedUserReport.telemetry.taskOutcome, "not_evaluated");
+
+  // 3. Cross-run cumulative projection: Run 1 has [U1], Run 2 has [U1, U2] -> MUST output [U1, U2] (NOT [U1, U1, U2]!)
+  const crossRunReport = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "pass",
+    runs: [
+      {
+        runId: "run_1",
+        origin: "https://docs.example.com/c",
+        outcome: "completed",
+        calls: [
+          {
+            ordinal: 1,
+            request: { messages: [{ role: "user", content: "U1: 总结页面" }] },
+            response: { text: "A1", reasoning: "", toolCalls: [], finishReason: "stop" },
+          },
+        ],
+        tools: [],
+      },
+      {
+        runId: "run_2",
+        origin: "https://docs.example.com/c",
+        outcome: "completed",
+        calls: [
+          {
+            ordinal: 1,
+            request: {
+              messages: [
+                { role: "user", content: "U1: 总结页面" },
+                { role: "assistant", content: "A1" },
+                { role: "user", content: "U2: 补充安全边界" },
+              ],
+            },
+            response: { text: "A2", reasoning: "", toolCalls: [], finishReason: "stop" },
+          },
+        ],
+        tools: [],
+      },
+    ],
+  });
+  assert.deepEqual(
+    crossRunReport.userTurns.map((u) => u.content),
+    ["U1: 总结页面", "U2: 补充安全边界"],
+  );
 });

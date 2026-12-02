@@ -158,4 +158,50 @@ test("negative probes: rejects empty candidate, removed PASS, newly added FAIL, 
     () => validateEvalReport({ schemaVersion: 2, suite: "x", cases: [] }),
     /schemaVersion=1/i,
   );
+
+  // 7. Fewer trials in candidate (3 -> 1) MUST FAIL gate
+  const fewerTrialsDiff = compareEvalReports(
+    makeReport([{ id: "c1", phase: "live", passed: true, metrics: { trials: 3 } }], {
+      suite: "agent-eval-live",
+      model: "gpt-5",
+    }),
+    makeReport([{ id: "c1", phase: "live", passed: true, metrics: { trials: 1 } }], {
+      suite: "agent-eval-live",
+      model: "gpt-5",
+    }),
+  );
+  assert.equal(fewerTrialsDiff.eligibleForGate, false);
+  assert.ok(fewerTrialsDiff.gateFailures.some((f) => f.code === "INSUFFICIENT_TRIALS"));
+
+  // 8. Missing candidate buildId / model MUST FAIL gate
+  const missingProvDiff = compareEvalReports(
+    makeReport([{ id: "c1", phase: "live", passed: true }], {
+      suite: "agent-eval-live",
+      model: "gpt-5",
+      buildId: "build_1",
+    }),
+    makeReport([{ id: "c1", phase: "live", passed: true }], {
+      suite: "agent-eval-live",
+      model: null,
+      buildId: null,
+    }),
+  );
+  assert.equal(missingProvDiff.eligibleForGate, false);
+  assert.ok(missingProvDiff.gateFailures.some((f) => f.code === "MISSING_CANDIDATE_BUILD_ID"));
+  assert.ok(missingProvDiff.gateFailures.some((f) => f.code === "MISSING_CANDIDATE_MODEL"));
+
+  // 9. Mixed provenance report MUST FAIL gate
+  const mixedProvDiff = compareEvalReports(
+    makeReport([{ id: "c1", phase: "live", passed: true }], {
+      suite: "agent-eval-live",
+      model: "gpt-5",
+    }),
+    makeReport([{ id: "c1", phase: "live", passed: true }], {
+      suite: "agent-eval-live",
+      model: "gpt-5",
+      summary: { mixedProvenance: true },
+    }),
+  );
+  assert.equal(mixedProvDiff.eligibleForGate, false);
+  assert.ok(mixedProvDiff.gateFailures.some((f) => f.code === "MIXED_PROVENANCE"));
 });

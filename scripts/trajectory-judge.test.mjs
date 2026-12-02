@@ -256,4 +256,68 @@ test("negative probes: rejects incomparable tasks, incomplete passes, failed can
   // 4. Empty rollup must set emptyPortfolio=true
   const emptyRollup = rollupJudgeReports([]);
   assert.equal(emptyRollup.summary.emptyPortfolio, true);
+
+  // 5. Baseline taskOutcome="pass" vs candidate "not_evaluated" OR model="dry-run" MUST fail objective gate!
+  const passBase = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "pass",
+    runs: [
+      {
+        runId: "case_verified",
+        origin: "https://docs.example.com/v",
+        input: "验证任务",
+        outcome: "completed",
+        calls: [],
+        tools: [],
+      },
+    ],
+  });
+  const unverifiedDryCand = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "not_evaluated",
+    runs: [
+      {
+        runId: "case_verified",
+        origin: "https://docs.example.com/v",
+        input: "验证任务",
+        outcome: "completed",
+        calls: [
+          {
+            ordinal: 1,
+            model: "dry-run",
+            response: { text: "ok", reasoning: "", toolCalls: [], finishReason: "stop" },
+          },
+        ],
+        tools: [],
+      },
+    ],
+  });
+  const unverifiedBundle = createBlindJudgePackets(passBase, unverifiedDryCand, {
+    dualPass: false,
+  });
+  const unverifiedReport = aggregateJudgeResults(unverifiedBundle, [
+    { passId: "pass1", verdict: JSON.stringify({ verdict: "TIE", scores: { X: s, Y: s } }) },
+  ]);
+  assert.equal(unverifiedReport.objectiveGatePassed, false);
+  assert.equal(unverifiedReport.regressed, true);
+  assert.ok(
+    unverifiedReport.objectiveGateFailures.some((f) =>
+      f.includes("DRY_RUN_CANDIDATE_NOT_ELIGIBLE"),
+    ),
+  );
+  assert.ok(
+    unverifiedReport.objectiveGateFailures.some((f) =>
+      f.includes("UNVERIFIED_OR_FAILED_CANDIDATE_OUTCOME"),
+    ),
+  );
+
+  // 6. Portfolio rollup MUST detect duplicate caseId rather than double-counting!
+  const dupRollup = rollupJudgeReports([
+    { caseId: "dup_case", verdict: "CANDIDATE_WIN", regressed: false },
+    { caseId: "dup_case", verdict: "CANDIDATE_WIN", regressed: false },
+  ]);
+  assert.equal(dupRollup.summary.hasDuplicateCases, true);
+  assert.deepEqual(dupRollup.summary.duplicateCaseIds, ["dup_case"]);
 });

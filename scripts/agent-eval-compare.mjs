@@ -109,6 +109,7 @@ export function compareEvalReports(baseline, candidate, options = {}) {
   const allowRemoved = new Set(options.allowRemoved ?? []);
   const allowNewFail = options.allowNewFail === true;
   const allowModelMismatch = options.allowModelMismatch === true;
+  const allowMissingProvenance = options.allowMissingProvenance === true;
   const requireAllPass = options.requireAllPass === true;
   const expectedCaseIds = Array.isArray(options.expectedCaseIds) ? options.expectedCaseIds : [];
   const expectFixed = Array.isArray(options.expectFixed) ? options.expectFixed : [];
@@ -136,6 +137,28 @@ export function compareEvalReports(baseline, candidate, options = {}) {
       code: "EMPTY_CANDIDATE",
       message: "Candidate report contains 0 cases",
     });
+  }
+
+  if (baseline.summary?.mixedProvenance === true || candidate.summary?.mixedProvenance === true) {
+    gateFailures.push({
+      code: "MIXED_PROVENANCE",
+      message: "Report mixes multiple models or buildIds across trials and is not comparable",
+    });
+  }
+
+  if (!allowMissingProvenance) {
+    if (baseline.buildId && !candidate.buildId) {
+      gateFailures.push({
+        code: "MISSING_CANDIDATE_BUILD_ID",
+        message: `Candidate report is missing buildId (baseline has buildId=${baseline.buildId})`,
+      });
+    }
+    if ((baseline.model || candidate.suite === "agent-eval-live") && !candidate.model) {
+      gateFailures.push({
+        code: "MISSING_CANDIDATE_MODEL",
+        message: "Candidate report is missing model attribution",
+      });
+    }
   }
 
   if (
@@ -223,6 +246,17 @@ export function compareEvalReports(baseline, candidate, options = {}) {
         toolCalls: null,
       });
       continue;
+    }
+
+    // Trial count coverage guard: candidate must NOT run fewer trials than baseline for a matched case!
+    const baseTrials = typeof b.metrics?.trials === "number" ? b.metrics.trials : null;
+    const candTrials = typeof c.metrics?.trials === "number" ? c.metrics.trials : null;
+    if (baseTrials !== null && (candTrials === null || candTrials < baseTrials)) {
+      gateFailures.push({
+        code: "INSUFFICIENT_TRIALS",
+        caseId: id,
+        message: `Case '${id}' ran fewer trials in candidate (${candTrials ?? "missing"}) than baseline (${baseTrials})`,
+      });
     }
 
     let status;

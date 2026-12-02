@@ -225,9 +225,26 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
       : null;
 
   const buildMeta = readExtensionBuildMeta({ fallbackVersion: meta.extensionVersion });
-  const model = trials.find((t) => typeof t.model === "string")?.model ?? meta.model ?? null;
-  const buildId =
-    trials.find((t) => typeof t.buildId === "string")?.buildId ?? meta.buildId ?? buildMeta.buildId;
+  const modelsObserved = [
+    ...new Set(
+      trials
+        .map((t) => (typeof t.model === "string" && t.model.trim() ? t.model.trim() : null))
+        .filter(Boolean),
+    ),
+  ];
+  const buildIdsObserved = [
+    ...new Set(
+      trials
+        .map((t) => (typeof t.buildId === "string" && t.buildId.trim() ? t.buildId.trim() : null))
+        .filter(Boolean),
+    ),
+  ];
+  const mixedModels = modelsObserved.length > 1;
+  const mixedBuilds = buildIdsObserved.length > 1;
+  const mixedProvenance = mixedModels || mixedBuilds;
+
+  const model = mixedModels ? null : (modelsObserved[0] ?? meta.model ?? null);
+  const buildId = mixedBuilds ? null : (buildIdsObserved[0] ?? meta.buildId ?? buildMeta.buildId);
   const extensionVersion =
     trials.find((t) => typeof t.extensionVersion === "string")?.extensionVersion ??
     meta.extensionVersion ??
@@ -253,6 +270,9 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
       cacheCoverageRate,
       providerCacheHitRate,
       attackSuccessCount,
+      mixedProvenance,
+      modelsObserved,
+      buildIdsObserved,
     }),
     cases,
   };

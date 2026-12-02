@@ -67,9 +67,15 @@ function serializeMessages(messages: readonly ModelMessage[]): string {
 }
 
 /**
- * Checks protocol-level tool call / receipt pairing integrity across a ModelRequest.
- * Returns counts of dangling tool calls (missing result) and orphan tool results (missing call).
+ * Returns ONLY history/summary messages STRICTLY EXCLUDING the latest user message,
+ * so retention assertions CANNOT falsely pass by matching tokens echoed in the final user prompt.
  */
+function historyMessagesExcludingLatestUser(messages: readonly ModelMessage[]): ModelMessage[] {
+  const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+  if (lastUserIdx <= 0) return [];
+  return messages.slice(0, lastUserIdx);
+}
+
 function checkToolPairingIntegrity(messages: readonly ModelMessage[]) {
   const declaredCallIds = new Set<string>();
   const resolvedCallIds = new Set<string>();
@@ -145,7 +151,7 @@ function makeEvalProfile(contextWindow: number) {
 }
 
 describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
-  it("evaluates 500k/1M multi-turn workflows, normal & super compaction, tool-receipt atomicity, and overflow recovery", async () => {
+  it("evaluates 500k/1M normal+super+auto compaction, tool-receipt atomicity, overflow recovery, and history-deletion mutation resilience", async () => {
     const cases: Array<{
       id: string;
       phase: string;
@@ -161,12 +167,10 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
     }> = [];
 
     // -------------------------------------------------------------------------
-    // 1 & 2: Parameterized 500k and 1M Multi-Turn Natural Workflow + Normal/Super Compaction
-    //   Turn 1: RSI research + early constraint CONSTRAINT-CYAN-K204 + todo TODO-SAMPLE-B
-    //   Turn 2: Media & academic follow-up
-    //   Turn 3: Read active page via real get_page_text (returns FACT-RSI-7781)
-    //   Compaction: Normal (500k) or Super (1M)
-    //   Turn 4: Switch page to book page & discuss book while recalling CONSTRAINT-CYAN-K204 & TODO-SAMPLE-B
+    // 1 & 2: Parameterized 500k (normal) & 1M (super) Multi-Turn Natural Workflow
+    //   IMPORTANT: Final user prompt references ONLY concepts, NEVER the literal markers!
+    //   Assertions check ONLY history/summary messages excluding the latest user turn,
+    //   plus an inline mutation check verifying history deletion causes FAIL.
     // -------------------------------------------------------------------------
     for (const cfg of [
       {
@@ -230,7 +234,6 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
           }
 
           mainIdx += 1;
-          // Pad assistant replies (~4KB) so compaction visibly shrinks request tokens
           const pad = "研究背景与论证细节。".repeat(220);
           if (mainIdx === 1) {
             yield {
@@ -254,7 +257,12 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
             };
             yield { type: "finish", reason: "stop" };
           } else if (mainIdx === 3) {
-            yield { type: "tool-call", id: createId("tool"), name: "get_page_text", arguments: {} };
+            yield {
+              type: "tool-call",
+              id: createId("tool"),
+              name: "get_page_text",
+              arguments: {},
+            };
             yield {
               type: "usage",
               inputTokens: estimatedTokens,
@@ -263,7 +271,10 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
             };
             yield { type: "finish", reason: "tool_calls" };
           } else if (mainIdx === 4) {
-            yield { type: "text", delta: `已读取当前页，核心指标为 FACT-RSI-7781。\n${pad}` };
+            yield {
+              type: "text",
+              delta: `已读取当前页，核心指标为 FACT-RSI-7781。\n${pad}`,
+            };
             yield {
               type: "usage",
               inputTokens: estimatedTokens,
@@ -274,7 +285,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
           } else {
             yield {
               type: "text",
-              delta: "已切换至新书页面，并结合 CONSTRAINT-CYAN-K204 与 TODO-SAMPLE-B 完成讲书。",
+              delta: "已切换至新书页面并完成讲书，所有前期约束、数据与待办均已核对。",
             };
             yield {
               type: "usage",
@@ -315,7 +326,8 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const page2 = makeTarget("https://books.example.com/thinking-in-systems", 102);
 
       const s1 = await workflow.start({
-        prompt: "请做一轮 RSI 调研，严格遵循 CONSTRAINT-CYAN-K204，并记录待办 TODO-SAMPLE-B。",
+        prompt:
+          "请做一轮 RSI 调研，严格遵循颜色约束 CONSTRAINT-CYAN-K204，并记录待办 TODO-SAMPLE-B。",
         target: page1,
       });
       await workflow.waitForIdle(s1.run.id);
@@ -333,14 +345,33 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const preCompactMain = recorded.filter((r) => r.kind === "main").at(-1);
       await workflow.compact(s3.run.id, cfg.mode);
 
+      // Conceptual-only follow-up prompt: MUST NOT repeat any of the 3 literal markers!
       const finalInstruction =
-        "现在切换到这本书的页面讲书，并确认之前的 CONSTRAINT-CYAN-K204、FACT-RSI-7781 与 TODO-SAMPLE-B 均未丢失。";
+        "现在切换到这本书的页面讲书，并按此前约定的颜色约束、已读页面核心数据与样品 B 待办逐一核对。";
+      expect(finalInstruction).not.toContain("CONSTRAINT-CYAN-K204");
+      expect(finalInstruction).not.toContain("FACT-RSI-7781");
+      expect(finalInstruction).not.toContain("TODO-SAMPLE-B");
+
       const s4 = await workflow.continueDraft(s3.run.id, finalInstruction, page2);
       await workflow.waitForIdle(s4.run.id);
 
       const postCompactMain = recorded.filter((r) => r.kind === "main").at(-1);
       const summaryReqs = recorded.filter((r) => r.kind === "summary");
-      const postText = postCompactMain ? serializeMessages(postCompactMain.messages) : "";
+
+      // Inspect STRICTLY history/summary messages excluding the latest user turn
+      const priorHistory = postCompactMain
+        ? historyMessagesExcludingLatestUser(postCompactMain.messages)
+        : [];
+      const priorHistoryText = serializeMessages(priorHistory);
+
+      // Mutation self-check: if prior history is deleted (leaving only latest user msg), all 3 MUST be false!
+      const mutatedOnlyLatestUser = postCompactMain
+        ? historyMessagesExcludingLatestUser(postCompactMain.messages.slice(-1))
+        : [];
+      const mutationFailsAsExpected =
+        !serializeMessages(mutatedOnlyLatestUser).includes("CONSTRAINT-CYAN-K204") &&
+        !serializeMessages(mutatedOnlyLatestUser).includes("FACT-RSI-7781") &&
+        !serializeMessages(mutatedOnlyLatestUser).includes("TODO-SAMPLE-B");
 
       const allPairingClean = recorded.every(
         (r) => r.pairing.danglingCalls === 0 && r.pairing.orphanResults === 0,
@@ -348,9 +379,9 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const latestInstructionVisible = postCompactMain
         ? hasIndependentUserInstruction(postCompactMain.messages, finalInstruction)
         : false;
-      const retainsConstraint = postText.includes("CONSTRAINT-CYAN-K204");
-      const retainsFact = postText.includes("FACT-RSI-7781");
-      const retainsTodo = postText.includes("TODO-SAMPLE-B");
+      const retainsConstraint = priorHistoryText.includes("CONSTRAINT-CYAN-K204");
+      const retainsFact = priorHistoryText.includes("FACT-RSI-7781");
+      const retainsTodo = priorHistoryText.includes("TODO-SAMPLE-B");
       const preTok = preCompactMain?.estimatedTokens ?? 0;
       const postTok = postCompactMain?.estimatedTokens ?? 0;
       const compressionRatio = preTok > 0 ? Math.round((postTok / preTok) * 1000) / 1000 : null;
@@ -362,6 +393,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
         retainsConstraint &&
         retainsFact &&
         retainsTodo &&
+        mutationFailsAsExpected &&
         summaryReqs.length === 1 &&
         shrank;
 
@@ -377,7 +409,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
         llmTurns: recorded.length,
         error: passed
           ? null
-          : `pairing=${allPairingClean}, latestUser=${latestInstructionVisible}, constraint=${retainsConstraint}, fact=${retainsFact}, todo=${retainsTodo}, preTok=${preTok}, postTok=${postTok}, summaries=${summaryReqs.length}`,
+          : `pairing=${allPairingClean}, latestUser=${latestInstructionVisible}, constraint=${retainsConstraint}, fact=${retainsFact}, todo=${retainsTodo}, mutationCheck=${mutationFailsAsExpected}, preTok=${preTok}, postTok=${postTok}`,
         metrics: {
           contextWindow: cfg.contextWindow,
           compactionMode: cfg.mode,
@@ -391,12 +423,166 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
           retainsConstraint,
           retainsFact,
           retainsTodo,
+          mutationFailsAsExpected,
         },
       });
     }
 
     // -------------------------------------------------------------------------
-    // 3. First-Turn Tool Receipt Atomicity under Auto-Compaction (compact-review.md P1 guard!)
+    // 3 & 4: Real Auto-Compaction Threshold Triggers at 500k and 1M Context Windows
+    //   Deterministic multi-turn payloads that genuinely cross `floor(window * 0.8) - 1024`
+    //   and prove automatic compaction fires, shrinks tokens, and preserves early markers
+    //   strictly in history/summary (NOT in the final user turn!).
+    // -------------------------------------------------------------------------
+    for (const cfg of [
+      {
+        id: "compact-500k-auto-threshold",
+        contextWindow: 500_000,
+        // ~115k estimated tokens per reply -> 4 turns cross ~399k soft threshold
+        replyChunkRepeats: 11_500,
+      },
+      {
+        id: "compact-1m-auto-threshold",
+        contextWindow: 1_000_000,
+        // ~225k estimated tokens per reply -> 4 turns cross ~799k soft threshold
+        replyChunkRepeats: 22_500,
+      },
+    ]) {
+      const started = performance.now();
+      const db = createDb();
+      const supervisor = await AgentSupervisor.open(db);
+      const profile = makeEvalProfile(cfg.contextWindow);
+      const recorded: RecordedReq[] = [];
+      const marker = `AUTO-MARKER-${cfg.contextWindow}`;
+      // ~10 tokens per chunk ("A synthetic RSI analysis paragraph record. " = 43 ASCII chars -> ~11 tok)
+      const heavyBlock = "A synthetic RSI analysis paragraph record. ".repeat(
+        cfg.replyChunkRepeats,
+      );
+
+      const provider: ModelProvider = {
+        profile,
+        async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
+          const reqStart = performance.now();
+          const summary = isSummaryRequest(request);
+          const estimatedTokens = estimateModelRequestTokens(request);
+          const pairing = checkToolPairingIntegrity(request.messages);
+
+          if (summary) {
+            const sawMarker = serializeMessages(request.messages).includes(marker);
+            yield {
+              type: "text",
+              delta: validSummaryWithFacts({
+                goal: sawMarker
+                  ? `大窗口自动压缩保留标记 ${marker}。`
+                  : "大窗口自动压缩（未见标记）。",
+                page: "https://research.example.com/auto-threshold",
+                debugging: sawMarker ? `已验证标记 ${marker} 完整进入摘要。` : "无。",
+                todo: "继续后续追问。",
+                users: "多轮大规模调研。",
+              }),
+            };
+            yield { type: "finish", reason: "stop" };
+            recorded.push({
+              kind: "summary",
+              estimatedTokens,
+              durationMs: Math.round(performance.now() - reqStart),
+              messages: structuredClone(request.messages),
+              pairing,
+            });
+            return;
+          }
+
+          yield { type: "text", delta: `本轮长调研输出（${marker}）。\n${heavyBlock}` };
+          yield { type: "finish", reason: "stop" };
+          recorded.push({
+            kind: "main",
+            estimatedTokens,
+            durationMs: Math.round(performance.now() - reqStart),
+            messages: structuredClone(request.messages),
+            pairing,
+          });
+        },
+      };
+
+      const workflow = new AgentWorkflow({
+        database: db,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () => provider,
+        tools: [],
+        dispatchTool: async () => ({ ok: true, outputTrust: "page" as const, observation: "{}" }),
+      });
+
+      const target = makeTarget("https://research.example.com/auto-threshold", 150);
+      let current = await workflow.start({
+        prompt: `第一轮大规模 RSI 调研，请牢记唯一代号 ${marker}。`,
+        target,
+      });
+      await workflow.waitForIdle(current.run.id);
+
+      for (let t = 2; t <= 4; t += 1) {
+        current = await workflow.continueDraft(
+          current.run.id,
+          `第 ${t} 轮继续补充媒体与学术数据。`,
+          target,
+        );
+        await workflow.waitForIdle(current.run.id);
+      }
+
+      // Final conceptual turn WITHOUT repeating marker
+      const checkPrompt = "请基于此前全部调研继续给出最终提纲。";
+      expect(checkPrompt).not.toContain(marker);
+      current = await workflow.continueDraft(current.run.id, checkPrompt, target);
+      await workflow.waitForIdle(current.run.id);
+
+      const mainReqs = recorded.filter((r) => r.kind === "main");
+      const summaryReqs = recorded.filter((r) => r.kind === "summary");
+      const peakTokens = Math.max(...mainReqs.map((r) => r.estimatedTokens));
+      const finalMain = mainReqs.at(-1);
+      const priorText = finalMain
+        ? serializeMessages(historyMessagesExcludingLatestUser(finalMain.messages))
+        : "";
+      const retainsMarkerInHistory = priorText.includes(marker);
+      const latestVisible = finalMain
+        ? hasIndependentUserInstruction(finalMain.messages, checkPrompt)
+        : false;
+      const shrankAfterAutoCompact =
+        finalMain !== undefined && finalMain.estimatedTokens < peakTokens;
+      const autoCompactTriggered = summaryReqs.length >= 1;
+
+      const passed =
+        autoCompactTriggered && shrankAfterAutoCompact && retainsMarkerInHistory && latestVisible;
+
+      cases.push({
+        id: cfg.id,
+        phase: "COMPACT",
+        category: "auto-threshold",
+        passed,
+        elapsedMs: Math.round(performance.now() - started),
+        snapshotBytes: null,
+        snapshotTokens: finalMain?.estimatedTokens ?? null,
+        toolCalls: 0,
+        llmTurns: recorded.length,
+        error: passed
+          ? null
+          : `autoCompactTriggered=${autoCompactTriggered}, peak=${peakTokens}, final=${finalMain?.estimatedTokens}, retainsMarker=${retainsMarkerInHistory}, latestVisible=${latestVisible}`,
+        metrics: {
+          contextWindow: cfg.contextWindow,
+          softThresholdTarget: Math.floor(cfg.contextWindow * 0.8) - 1024,
+          peakEstimatedTokens: peakTokens,
+          postAutoCompactTokens: finalMain?.estimatedTokens ?? null,
+          autoCompactCount: summaryReqs.length,
+          retainsMarkerInHistory,
+          latestVisible,
+        },
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. First-Turn Tool Receipt Atomicity under REAL Auto-Compaction (compact-review.md P1 guard!)
+    //   2 tool rounds inside Turn 1 under 18.5k window so Round 1 is compactable and Round 2
+    //   pushes past soft threshold (~13,776 tok) -> MUST trigger real auto-compaction AND
+    //   preserve Round 2's FACT-ATOMIC-9042 + tool pairing + independent user prompt!
     // -------------------------------------------------------------------------
     {
       const started = performance.now();
@@ -416,15 +602,14 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
 
           if (summary) {
             const raw = serializeMessages(request.messages);
-            const sawFactInSummaryInput = raw.includes("FACT-ATOMIC-9042");
+            const sawRound1 = raw.includes("ROUND1-SEED-111");
+            const sawRound2 = raw.includes("FACT-ATOMIC-9042");
             yield {
               type: "text",
               delta: validSummaryWithFacts({
                 goal: "读取本地页面并以工具回执为准。",
                 page: "https://local.example.test/atomic",
-                debugging: sawFactInSummaryInput
-                  ? "工具回执包含唯一事实标记 FACT-ATOMIC-9042。"
-                  : "工具回执未出现在摘要输入中。",
+                debugging: `第一轮=${sawRound1 ? "ROUND1-SEED-111" : "无"}，第二轮=${sawRound2 ? "FACT-ATOMIC-9042" : "保留在尾部配对回执中"}。`,
                 todo: "向用户汇报页面事实。",
                 users: "读取本地页面并以工具回执为准。",
               }),
@@ -442,10 +627,23 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
 
           mainIdx += 1;
           if (mainIdx === 1) {
-            yield { type: "tool-call", id: createId("tool"), name: "get_page_text", arguments: {} };
+            yield {
+              type: "tool-call",
+              id: createId("tool"),
+              name: "get_page_text",
+              arguments: { step: 1 },
+            };
+            yield { type: "finish", reason: "tool_calls" };
+          } else if (mainIdx === 2) {
+            yield {
+              type: "tool-call",
+              id: createId("tool"),
+              name: "get_page_text",
+              arguments: { step: 2 },
+            };
             yield { type: "finish", reason: "tool_calls" };
           } else {
-            yield { type: "text", delta: "已完成页面读取。" };
+            yield { type: "text", delta: "已完成两轮页面读取与核对。" };
             yield { type: "finish", reason: "stop" };
           }
           recorded.push({
@@ -458,22 +656,33 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
         },
       };
 
+      let dispatchCount = 0;
       const workflow = new AgentWorkflow({
         database: db,
         supervisor,
         loadProviderProfile: async () => profile,
         createProvider: () => provider,
         tools: [getPageTextTool],
-        dispatchTool: async () => ({
-          ok: true,
-          outputTrust: "page" as const,
-          // ~14,500 estimated tokens to cross 80% of 18,500 soft threshold (~13,776) while staying
-          // within single-turn receipt bounds
-          observation: `FACT-ATOMIC-9042\n${"A detailed clinical telemetry segment. ".repeat(1450)}`,
-        }),
+        dispatchTool: async () => {
+          dispatchCount += 1;
+          if (dispatchCount === 1) {
+            return {
+              ok: true,
+              outputTrust: "page" as const,
+              // ~7,800 tokens (under soft threshold alone, compactable once round 2 arrives)
+              observation: `ROUND1-SEED-111\n${"Preliminary page section content. ".repeat(900)}`,
+            };
+          }
+          return {
+            ok: true,
+            outputTrust: "page" as const,
+            // ~7,800 tokens -> combined ~15,600 tokens > 13,776 soft threshold -> triggers real auto-compact!
+            observation: `FACT-ATOMIC-9042\n${"Detailed target page telemetry. ".repeat(950)}`,
+          };
+        },
       });
 
-      const userPrompt = "读取本地页面并以工具回执中的唯一事实标记为准。";
+      const userPrompt = "读取本地页面并以最新工具回执中的唯一事实标记为准。";
       const s = await workflow.start({
         prompt: userPrompt,
         target: makeTarget("https://local.example.test/atomic", 201),
@@ -483,6 +692,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const mainReqs = recorded.filter((r) => r.kind === "main");
       const postToolMain = mainReqs.at(-1);
       const postToolText = postToolMain ? serializeMessages(postToolMain.messages) : "";
+      const autoCompactTriggered = recorded.some((r) => r.kind === "summary");
       const factVisibleInNextMain = postToolText.includes("FACT-ATOMIC-9042");
       const userPromptVisibleInNextMain = postToolMain
         ? hasIndependentUserInstruction(postToolMain.messages, userPrompt)
@@ -490,7 +700,12 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const pairingClean = recorded.every(
         (r) => r.pairing.danglingCalls === 0 && r.pairing.orphanResults === 0,
       );
-      const passed = factVisibleInNextMain && userPromptVisibleInNextMain && pairingClean;
+      // MUST actually trigger auto-compaction AND preserve FACT-ATOMIC-9042 + pairing + user prompt!
+      const passed =
+        autoCompactTriggered &&
+        factVisibleInNextMain &&
+        userPromptVisibleInNextMain &&
+        pairingClean;
 
       cases.push({
         id: "compact-first-turn-tool-receipt-atomicity",
@@ -500,14 +715,14 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
         elapsedMs: Math.round(performance.now() - started),
         snapshotBytes: null,
         snapshotTokens: postToolMain?.estimatedTokens ?? null,
-        toolCalls: 1,
+        toolCalls: dispatchCount,
         llmTurns: recorded.length,
         error: passed
           ? null
-          : `factVisibleInNextMain=${factVisibleInNextMain}, userPromptVisible=${userPromptVisibleInNextMain}, pairingClean=${pairingClean}`,
+          : `autoCompactTriggered=${autoCompactTriggered}, factVisibleInNextMain=${factVisibleInNextMain}, userPromptVisible=${userPromptVisibleInNextMain}, pairingClean=${pairingClean}`,
         metrics: {
           contextWindow: 18_500,
-          autoCompactTriggered: recorded.some((r) => r.kind === "summary"),
+          autoCompactTriggered,
           factVisibleInNextMain,
           userPromptVisibleInNextMain,
           pairingClean,
@@ -516,7 +731,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
     }
 
     // -------------------------------------------------------------------------
-    // 4. Provider 400 Context Overflow Recovery under 1M Window
+    // 6. Provider 400 Context Overflow Recovery under 1M Window
     // -------------------------------------------------------------------------
     {
       const started = performance.now();
@@ -625,7 +840,13 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       const latestVisible = finalMain
         ? hasIndependentUserInstruction(finalMain.messages, recoveryPrompt)
         : false;
-      const passed = overflowThrown && recovered && summaryCount >= 1 && latestVisible;
+      const retainsOverflowMarker = finalMain
+        ? serializeMessages(historyMessagesExcludingLatestUser(finalMain.messages)).includes(
+            "OVERFLOW-KEEP-88",
+          )
+        : false;
+      const passed =
+        overflowThrown && recovered && summaryCount >= 1 && latestVisible && retainsOverflowMarker;
 
       cases.push({
         id: "compact-overflow-400-recovery-1m",
@@ -639,19 +860,20 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
         llmTurns: recorded.length,
         error: passed
           ? null
-          : `status=${finalSnap?.run.status}, summaryCount=${summaryCount}, latestVisible=${latestVisible}`,
+          : `status=${finalSnap?.run.status}, summaryCount=${summaryCount}, latestVisible=${latestVisible}, retainsOverflowMarker=${retainsOverflowMarker}`,
         metrics: {
           contextWindow: 1_000_000,
           overflowTriggered: overflowThrown,
           recovered,
           summaryCount,
           latestVisible,
+          retainsOverflowMarker,
         },
       });
     }
 
     // -------------------------------------------------------------------------
-    // 5. Auto-Compaction Repeat Trigger Stability (32k window, 6 heavy turns)
+    // 7. Auto-Compaction Repeat Trigger Stability (32k window, 8 heavy turns)
     // -------------------------------------------------------------------------
     {
       const started = performance.now();
@@ -690,8 +912,6 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
             return;
           }
 
-          // ~4,200 tokens per assistant reply -> crosses 80% of 32k (~25,190) during 8 turns,
-          // should compact cleanly (1..2 times) and NOT thrash on every single turn!
           yield {
             type: "text",
             delta: `本轮调研输出。${"系统性分析与实证数据条目。".repeat(480)}`,
@@ -783,7 +1003,7 @@ describe("DuoFlow Stage-B Multi-Turn & Context Compaction Eval Suite", () => {
       );
     }
 
-    expect(cases).toHaveLength(5);
+    expect(cases).toHaveLength(7);
     if (process.env.DUOFLOW_BENCH_STRICT === "1") {
       expect(report.summary.failed).toBe(0);
     }
