@@ -7,6 +7,7 @@ const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
 const MAX_PRIORITY_DIALOG_NODES = 60;
 const MAX_PRIORITY_FORM_CONTROL_NODES = 100;
 const MAX_OPEN_SHADOW_DEPTH = 64;
+const MODAL_DIALOG_CONTAINER_SELECTOR = "dialog[open], [role='alertdialog'], [aria-modal='true']";
 const DIALOG_CONTAINER_SELECTOR =
   "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true']";
 const PRIORITY_CONTROL_ROLES = new Set([
@@ -153,27 +154,27 @@ function isHiddenFileUploadInput(
     const root = current.getRootNode();
     current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
-  const labels = element.labels ? [...element.labels] : [];
-  if (labels.some((label) => !isHidden(label, ancestorCache))) {
-    return true;
-  }
+  // Always require the parent/ancestor container to be visible first so a file input
+  // inside a closed/display:none modal cannot be recalled by an external visible <label>.
   const root = element.getRootNode();
   const parent = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   return parent !== null && !isAncestorHidden(parent, ancestorCache);
 }
 
-function isInsideActiveDialog(
+function activeDialogPriority(
   element: Element,
   ancestorCache?: WeakMap<Element, boolean>,
-): boolean {
+): 0 | 1 | 2 {
+  let matchedNonModal = false;
   for (let current: Element | null = element; current; ) {
     if (current.matches(DIALOG_CONTAINER_SELECTOR) && !isHidden(current, ancestorCache)) {
-      return true;
+      if (current.matches(MODAL_DIALOG_CONTAINER_SELECTOR)) return 0;
+      matchedNonModal = true;
     }
     const root = current.getRootNode();
     current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
-  return false;
+  return matchedNonModal ? 1 : 2;
 }
 
 function isPriorityFormControl(element: Element): boolean {
@@ -317,7 +318,7 @@ export function findUniqueReboundElement(
 }
 
 function isInViewport(element: Element, view: Window | null): boolean {
-  if (!view || !view.innerWidth || !view.innerHeight) return true;
+  if (!view?.innerWidth || !view.innerHeight) return true;
   if (element.getClientRects().length === 0) return false;
   const rect = element.getBoundingClientRect();
   const margin = 120;
@@ -353,14 +354,23 @@ function isActionableCandidate(
   return !options.viewportOnly || isInViewport(element, view);
 }
 
+function hasDialogAncestorInDom(element: Element): boolean {
+  for (let current: Element | null = element; current; ) {
+    if (current.matches(DIALOG_CONTAINER_SELECTOR)) return true;
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return false;
+}
+
 function collectBoundedElements(
   document: Document,
   options: DomSnapshotOptions = {},
 ): { elements: Element[]; truncated: boolean } {
   const allInOrder: Element[] = [];
-  const dialogElements: Element[] = [];
+  const modalDialogElements: Element[] = [];
+  const nonModalDialogElements: Element[] = [];
   const formControlElements: Element[] = [];
-  const otherElements: Element[] = [];
   let totalCollected = 0;
   let scanned = 0;
   let scanTruncated = false;
@@ -378,34 +388,52 @@ function collectBoundedElements(
     }
   }
 
+  let hasDialogInDocument = startRoot.querySelector(DIALOG_CONTAINER_SELECTOR) !== null;
+
+  const shouldSkipLowPriorityStyleCheck = (element: Element): boolean => {
+    if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) return false;
+    if (isPriorityFormControl(element)) return false;
+    if (hasDialogInDocument && hasDialogAncestorInDom(element)) return false;
+    return true;
+  };
+
   const recordCandidate = (element: Element): void => {
     totalCollected += 1;
     if (allInOrder.length < MAX_PAGE_SNAPSHOT_NODES) {
       allInOrder.push(element);
     }
-    if (isInsideActiveDialog(element, ancestorHiddenCache)) {
-      if (dialogElements.length < MAX_PRIORITY_DIALOG_NODES) {
-        dialogElements.push(element);
+    const dialogTier = hasDialogInDocument ? activeDialogPriority(element, ancestorHiddenCache) : 2;
+    if (dialogTier === 0) {
+      if (modalDialogElements.length < MAX_PRIORITY_DIALOG_NODES) {
+        modalDialogElements.push(element);
+      }
+      return;
+    }
+    if (dialogTier === 1) {
+      if (nonModalDialogElements.length < MAX_PRIORITY_DIALOG_NODES) {
+        nonModalDialogElements.push(element);
       }
       return;
     }
     if (isPriorityFormControl(element)) {
-      if (formControlElements.length < MAX_PAGE_SNAPSHOT_NODES) {
+      if (formControlElements.length < MAX_PRIORITY_FORM_CONTROL_NODES) {
         formControlElements.push(element);
       }
-      return;
-    }
-    if (otherElements.length < MAX_PAGE_SNAPSHOT_NODES) {
-      otherElements.push(element);
     }
   };
 
   const visit = (root: Document | Element | ShadowRoot, shadowDepth = 0): void => {
     const ownerDocument: Document =
       root.nodeType === 9 ? (root as Document) : (root as Element | ShadowRoot).ownerDocument;
+    if (shadowDepth > 0 && !hasDialogInDocument) {
+      hasDialogInDocument = root.querySelector(DIALOG_CONTAINER_SELECTOR) !== null;
+    }
     if (root.nodeType === 1) {
       const rootEl = root as Element;
-      if (isActionableCandidate(rootEl, ancestorHiddenCache, options, view)) {
+      if (
+        !shouldSkipLowPriorityStyleCheck(rootEl) &&
+        isActionableCandidate(rootEl, ancestorHiddenCache, options, view)
+      ) {
         recordCandidate(rootEl);
       }
     }
@@ -421,7 +449,10 @@ function collectBoundedElements(
         return;
       }
       const element = current as Element;
-      if (isActionableCandidate(element, ancestorHiddenCache, options, view)) {
+      if (
+        !shouldSkipLowPriorityStyleCheck(element) &&
+        isActionableCandidate(element, ancestorHiddenCache, options, view)
+      ) {
         recordCandidate(element);
       }
       if (element.shadowRoot) {
@@ -454,14 +485,15 @@ function collectBoundedElements(
       added += 1;
     }
   };
-  appendUpToCap(dialogElements, MAX_PRIORITY_DIALOG_NODES);
+  // Tier 0: Top-layer modal dialogs (dialog[open], alertdialog, aria-modal=true)
+  appendUpToCap(modalDialogElements, MAX_PRIORITY_DIALOG_NODES);
+  // Tier 1: Non-modal [role=dialog] panels
+  appendUpToCap(nonModalDialogElements, MAX_PRIORITY_DIALOG_NODES);
+  // Tier 2: Reserved form/control budget so forms after large navs are never starved
   appendUpToCap(formControlElements, MAX_PRIORITY_FORM_CONTROL_NODES);
-  appendUpToCap(otherElements);
-  // If the page has fewer non-control elements than remaining slots (e.g. >100 buttons),
-  // fill the rest of the 250-node budget in document order without leaving empty capacity.
-  if (prioritized.length < MAX_PAGE_SNAPSHOT_NODES) {
-    appendUpToCap(allInOrder);
-  }
+  // Tier 3: Fill remaining slots in original DOM order so overflow controls (e.g. button #101)
+  // before links are never crowded out by lower-order links
+  appendUpToCap(allInOrder);
   return { elements: prioritized, truncated: true };
 }
 

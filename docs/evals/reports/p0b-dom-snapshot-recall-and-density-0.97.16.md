@@ -1,8 +1,8 @@
 # DuoFlow P0-B 正式 A/B 增量评估报告（DOM 快照密度与底部弹窗/隐藏文件输入召回）
 
-- **Tier-2 Baseline → Candidate**：`0.97.14` (`cf4e1176`, build `0ec8380cae0c0ae1`) → `0.97.16` (`5b81abb2`, build `0b8e0433c33fe5e4`)
-- **Tier-1 Baseline → Candidate**：`0.97.4` (`8a6080ee`) → `0.97.16` (`5b81abb2`, build `0b8e0433c33fe5e4`)
-- **门禁判定**：✅ **PASS**（Tier-1 与 Tier-2 均通过 `agent-eval-compare.mjs --fail-on-regression` 及 `--expect-fixed`，零回归）
+- **Tier-2 Baseline → Candidate**：`0.97.14` (`83822f32`, build `0ec8380cae0c0ae1`) → `0.97.16`（提交 `b6b1bdbd`，build `0b8e0433c33fe5e4`；注：跑分在提交前采自父 SHA `5b81abb2`）
+- **Tier-1 Baseline → Candidate**：`0.97.4` (`8a6080ee`) → `0.97.16`（提交 `b6b1bdbd`，build `0b8e0433c33fe5e4`）
+- **门禁判定**：✅ **PASS**（Tier-2 通过 `--expect-fixed snapshot-density-and-recall --fail-on-regression`；Tier-1 通过 `--expect-fixed bottom-modal-truncation,hidden-file-input --fail-on-regression`，零回归）
 
 ## 1. 改动范围
 

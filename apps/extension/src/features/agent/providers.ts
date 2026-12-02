@@ -288,14 +288,26 @@ export function createModelMessagePreparer({
       currentMessageIndex < 0
         ? messages.findLastIndex((message) => message.role === "user")
         : currentMessageIndex;
-    // Append-only within the active user turn: do not retroactively strip earlier tool
-    // screenshots on age or newer screenshots, because mutating earlier messages breaks
-    // KV Prompt Cache prefix reuse across subsequent tool turns. Older screenshots from
-    // previous user turns (messageIndex < currentUserIndex) are still omitted at turn
-    // boundaries, and long sessions reclaim context via compaction.
+
+    // Pass 1: Load artifacts and allocate image budget newest-first so that:
+    // - Within budget (<= 12 images and <= 12 MiB in the active turn), every image is
+    //   retained append-only with zero retroactive mutations (100% KV Prompt Cache prefix).
+    // - Once the budget is exceeded, the OLDEST excess images are omitted so the model
+    //   always receives the latest visual evidence.
+    const loadedPerMessage: Array<
+      Array<{
+        id: CanonicalMessage["modelArtifactIds"][number];
+        artifact: ModelArtifact;
+      }>
+    > = [];
+    const eligibleImages: Array<{
+      messageIndex: number;
+      entryIndex: number;
+      size: number;
+    }> = [];
+
     for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
-      const modelMessage = toModelMessage(message);
       const artifacts: Array<{
         id: CanonicalMessage["modelArtifactIds"][number];
         artifact: ModelArtifact;
@@ -305,11 +317,44 @@ export function createModelMessagePreparer({
         signal?.throwIfAborted();
         if (artifact !== undefined) artifacts.push({ id, artifact });
       }
+      loadedPerMessage.push(artifacts);
+      for (const [entryIndex, { artifact }] of artifacts.entries()) {
+        if (!artifact.mimeType.startsWith("image/")) continue;
+        if (
+          message.role === "tool" &&
+          artifact.kind === "screenshot" &&
+          messageIndex < currentUserIndex
+        ) {
+          continue;
+        }
+        eligibleImages.push({
+          messageIndex,
+          entryIndex,
+          size: artifact.size ?? artifact.blob.size,
+        });
+      }
+    }
+
+    const retainedImageKeys = new Set<string>();
+    for (let idx = eligibleImages.length - 1; idx >= 0; idx -= 1) {
+      const candidate = eligibleImages[idx];
+      if (!candidate) continue;
+      if (remainingImageCount <= 0 || candidate.size > remainingImageBytes) continue;
+      retainedImageKeys.add(`${candidate.messageIndex}:${candidate.entryIndex}`);
+      remainingImageCount -= 1;
+      remainingImageBytes -= candidate.size;
+    }
+
+    // Pass 2: Materialize model messages in chronological order.
+    for (const [messageIndex, message] of messages.entries()) {
+      signal?.throwIfAborted();
+      const modelMessage = toModelMessage(message);
+      const artifacts = loadedPerMessage[messageIndex] ?? [];
       const images: typeof artifacts = [];
       const notes: string[] = [];
       let skippedImages = 0;
       let historicalScreenshots = 0;
-      for (const entry of artifacts) {
+      for (const [entryIndex, entry] of artifacts.entries()) {
         const { artifact, id } = entry;
         if (artifact.mimeType.startsWith("image/")) {
           if (
@@ -320,12 +365,10 @@ export function createModelMessagePreparer({
             historicalScreenshots += 1;
             continue;
           }
-          const size = artifact.size ?? artifact.blob.size;
-          if (remainingImageCount <= 0 || size > remainingImageBytes) skippedImages += 1;
-          else {
+          if (retainedImageKeys.has(`${messageIndex}:${entryIndex}`)) {
             images.push(entry);
-            remainingImageCount -= 1;
-            remainingImageBytes -= size;
+          } else {
+            skippedImages += 1;
           }
           continue;
         }
@@ -338,10 +381,25 @@ export function createModelMessagePreparer({
       }
       if (historicalScreenshots > 0)
         notes.push("历史截图图片已省略；页面可能已变化，需要时重新截图。");
-      const text =
-        notes.length === 0 ? message.content : `${message.content}\n\n${notes.join("\n\n")}`;
+      const joinedNotes = notes.join("\n\n");
+      const text = notes.length === 0 ? message.content : `${message.content}\n\n${joinedNotes}`;
+      const withNotes: ModelMessage =
+        notes.length === 0
+          ? modelMessage
+          : {
+              ...modelMessage,
+              content: text,
+              ...(modelMessage.toolResult === undefined
+                ? {}
+                : {
+                    toolResult: {
+                      ...modelMessage.toolResult,
+                      result: `${modelMessage.toolResult.result}\n\n${joinedNotes}`,
+                    },
+                  }),
+            };
       if (images.length === 0) {
-        prepared.push({ ...modelMessage, content: text });
+        prepared.push(withNotes);
         continue;
       }
       const imageParts = [];
@@ -351,11 +409,11 @@ export function createModelMessagePreparer({
       }
       if (message.role === "user") {
         prepared.push({
-          ...modelMessage,
+          ...withNotes,
           content: [{ type: "text", text }, ...imageParts],
         });
       } else {
-        prepared.push(modelMessage, {
+        prepared.push(withNotes, {
           role: "user",
           content: [{ type: "text", text: "查看上一条消息关联的页面截图。" }, ...imageParts],
           sourceMessageId: message.id,
