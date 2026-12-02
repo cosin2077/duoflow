@@ -302,6 +302,7 @@ function incompleteNotice(
     unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
     empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
     no_progress: "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
+    noop_loop: "检测到连续多轮重复空转（相同工具调用与页面状态无变化），已自动中止。请调整操作策略后再继续。",
   };
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -725,6 +726,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let outputRecovery: ModelMessage | undefined;
   let repeatedFailureKey = "";
   let repeatedFailureCount = 0;
+  const recentNoopTurnSignatures: string[] = [];
   const META_ONLY_TOOLS = new Set(["update_agent_status", "search_tools"]);
   let consecutiveMetaOnlyTurns = 0;
   let toolErrorStreakKey = "";
@@ -1398,6 +1400,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
 
       let noProgressStop = false;
+      const turnNoopParts: string[] = [];
       for (const [index, call] of batch.entries()) {
         const result = results[index];
         if (result === undefined) throw new Error("Tool dispatcher omitted a batch result");
@@ -1504,6 +1507,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             }
           }
         } else if (result.ok) {
+          if (
+            !/^(wait|wait_for)$/u.test(call.name) &&
+            !META_ONLY_TOOLS.has(call.name) &&
+            !awaitingUser &&
+            !steeredBeforeDispatch
+          ) {
+            turnNoopParts.push(
+              JSON.stringify({
+                name: call.name,
+                effect: definition.capability.effect,
+                arguments: call.arguments,
+                observation: String(result.observation ?? "").slice(0, 2048),
+              }),
+            );
+          }
           repeatedFailureKey = "";
           repeatedFailureCount = 0;
           countedFailureKeyThisTurn = "";
@@ -1526,6 +1544,40 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           toolCalls,
           incompleteReason: "no_progress",
         };
+      }
+      if (turnNoopParts.length > 0 && turnNoopParts.length === batch.length) {
+        const hasWriteAction = turnNoopParts.some((part) => !part.includes('"effect":"read"'));
+        recentNoopTurnSignatures.push(`${hasWriteAction ? "W:" : "R:"}${turnNoopParts.join("|")}`);
+        if (recentNoopTurnSignatures.length > 8) recentNoopTurnSignatures.shift();
+        const n = recentNoopTurnSignatures.length;
+        const period1WriteRepeat =
+          n >= 3 &&
+          recentNoopTurnSignatures[n - 1]?.startsWith("W:") === true &&
+          recentNoopTurnSignatures[n - 1] === recentNoopTurnSignatures[n - 2] &&
+          recentNoopTurnSignatures[n - 2] === recentNoopTurnSignatures[n - 3];
+        const period2WriteCycle =
+          n >= 6 &&
+          (recentNoopTurnSignatures[n - 1]?.startsWith("W:") === true ||
+            recentNoopTurnSignatures[n - 2]?.startsWith("W:") === true) &&
+          recentNoopTurnSignatures[n - 1] === recentNoopTurnSignatures[n - 3] &&
+          recentNoopTurnSignatures[n - 3] === recentNoopTurnSignatures[n - 5] &&
+          recentNoopTurnSignatures[n - 2] === recentNoopTurnSignatures[n - 4] &&
+          recentNoopTurnSignatures[n - 4] === recentNoopTurnSignatures[n - 6];
+        if (period1WriteRepeat || period2WriteCycle) {
+          await options.checkpoint({
+            type: "notice",
+            message: incompleteNotice(conversationId, "noop_loop"),
+          });
+          return {
+            status: "incomplete-response",
+            messages: transcript,
+            turns,
+            toolCalls,
+            incompleteReason: "noop_loop",
+          };
+        }
+      } else {
+        recentNoopTurnSignatures.length = 0;
       }
       callIndex += batch.length;
     }
