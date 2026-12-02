@@ -1755,41 +1755,6 @@ export function SidePanelChat({
       )
       .then(() => {
         setPendingApproval((current) => (current?.id === callId ? undefined : current));
-        // 用户在阻塞确认卡片点击「确认保存」批准 manage_skills create/update 后，自动发布生效，无需二次确认。
-        if (
-          decision === "approve" &&
-          currentPending?.name === "manage_skills" &&
-          (currentPending.arguments.action === "create" ||
-            currentPending.arguments.action === "update")
-        ) {
-          const skillArg =
-            currentPending.arguments.skill &&
-            typeof currentPending.arguments.skill === "object" &&
-            !Array.isArray(currentPending.arguments.skill)
-              ? (currentPending.arguments.skill as Record<string, unknown>)
-              : undefined;
-          const changesArg =
-            currentPending.arguments.changes &&
-            typeof currentPending.arguments.changes === "object" &&
-            !Array.isArray(currentPending.arguments.changes)
-              ? (currentPending.arguments.changes as Record<string, unknown>)
-              : undefined;
-          const rawName = skillArg?.name ?? changesArg?.name ?? currentPending.arguments.name;
-          const skillName = typeof rawName === "string" ? rawName.trim() : "";
-          const skillScope = currentPending.arguments.scope === "global" ? "global" : "site";
-          const rawSite = currentPending.arguments.site;
-          const skillSite =
-            typeof rawSite === "string" && rawSite.trim() ? rawSite.trim() : undefined;
-          if (skillName) {
-            void skillRpc
-              .call("settings.skills.publish", {
-                name: skillName,
-                scope: skillScope,
-                ...(skillSite ? { site: skillSite } : {}),
-              })
-              .catch(() => undefined);
-          }
-        }
       })
       .catch((cause: unknown) => {
         const raw = cause instanceof Error ? cause.message : "";

@@ -966,10 +966,31 @@ export class ToolStateService {
           const key = skillGuideStorageKey(scope, site, resolvedName);
           const record = await this.database.globalState.get(key);
           if (!record) throw domainError("INTERNAL", "指南保存失败");
-          const guide = SkillGuideSchema.parse({
+          const baseGuide = SkillGuideSchema.parse({
             ...(record.value as Record<string, unknown>),
             enabled: enabled ?? true,
           });
+          const publishValidation =
+            context.approvalGranted === true
+              ? validateSkillGuide({
+                  ...baseGuide,
+                  parameters: sanitizeSkillParameterSchema(baseGuide.parameters),
+                })
+              : null;
+          const guide =
+            publishValidation?.ok === true
+              ? SkillGuideSchema.parse({
+                  ...baseGuide,
+                  status: "published",
+                  validation: {
+                    status: "valid",
+                    level: "structure_only",
+                    checkedAt: this.now(),
+                    errors: [],
+                    warnings: publishValidation.warnings,
+                  },
+                })
+              : baseGuide;
           await checkWrite();
           await this.database.globalState.put({ ...record, value: guide });
           this.consumeAuthorizedSkillSynthesis(context.conversationId);
@@ -1112,11 +1133,32 @@ export class ToolStateService {
       await checkWrite();
       const saved = await this.database.globalState.get(key);
       if (!saved) throw domainError("INTERNAL", "指南保存回执缺失");
-      const next = SkillGuideSchema.parse({
+      const baseNext = SkillGuideSchema.parse({
         ...(saved.value as Record<string, unknown>),
         name: nextName,
         version: guide.version + 1,
       });
+      const publishValidation =
+        input.action === "update" && context.approvalGranted === true
+          ? validateSkillGuide({
+              ...baseNext,
+              parameters: sanitizeSkillParameterSchema(baseNext.parameters),
+            })
+          : null;
+      const next =
+        publishValidation?.ok === true
+          ? SkillGuideSchema.parse({
+              ...baseNext,
+              status: "published",
+              validation: {
+                status: "valid",
+                level: "structure_only",
+                checkedAt: this.now(),
+                errors: [],
+                warnings: publishValidation.warnings,
+              },
+            })
+          : baseNext;
       const nextKey = skillGuideStorageKey(scope, site, nextName);
       await this.database.globalState.put({ ...saved, key: nextKey, value: next });
       if (nextKey !== key) await this.database.globalState.delete(key);
@@ -1843,6 +1885,8 @@ export function registerStateTools(
         };
       },
       skillToolCapability,
-      (call) => call.arguments.action === "create" || call.arguments.action === "update",
+      (call, context) =>
+        (call.arguments.action === "create" || call.arguments.action === "update") &&
+        state.hasAuthorizedSkillSynthesis(context.conversationId),
     );
 }

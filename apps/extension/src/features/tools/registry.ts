@@ -105,6 +105,7 @@ export interface RegisteredTool {
       target?: PageTarget;
       surface?: ToolExecutionContext["surface"];
       source?: ToolExecutionContext["source"];
+      conversationId?: string;
     },
   ) => boolean;
   isPreAuthorized?: (

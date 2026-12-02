@@ -262,4 +262,33 @@ describe("SkillRecordingPanel & SkillDraftCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(onResolve).toHaveBeenLastCalledWith("reject");
   });
+
+  it("renders SkillDraftCard directly in published state without a second confirmation button when manage_skills returns published", () => {
+    const published = extractSkillDraftFromToolResult(
+      JSON.stringify({
+        ok: true,
+        name: "douyin-send-dm",
+        scope: "site",
+        site: "www.douyin.com",
+        status: "published",
+        description: "给抖音好友发私信",
+        stepCount: 9,
+        parameters: { type: "object", properties: { message: { type: "string" } } },
+      }),
+      { action: "create", scope: "site", site: "www.douyin.com" },
+    );
+    expect(published?.status).toBe("published");
+    render(
+      <I18nProvider preference="zh-CN">
+        <SkillDraftCard
+          skill={published!}
+          onTestRun={vi.fn()}
+          onPublish={vi.fn(async () => true)}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getAllByText("已保存生效").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "确认保存" })).toBeNull();
+    expect(screen.getByRole("button", { name: "试跑一下" })).toBeTruthy();
+  });
 });
