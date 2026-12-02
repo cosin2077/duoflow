@@ -1,4 +1,6 @@
 import type { OperationPointerActivity } from "../features/agent/operation-pointer-state";
+import type { PointerEffect } from "../features/page-control/types";
+
 export interface AgentOperationPointer {
   readonly root: HTMLElement;
   readonly reducedMotion: boolean;
@@ -7,16 +9,26 @@ export interface AgentOperationPointer {
   cancelTemporaryClose(): void;
   setEnabled(enabled: boolean): void;
   setPace(pace: "normal" | "demo"): void;
-  setAction(action: string): void;
-  moveTo(x: number, y: number, options?: { action?: string; activate?: boolean }): boolean;
+  setAction(action: string, options?: { effect?: PointerEffect; detail?: string }): void;
+  moveTo(
+    x: number,
+    y: number,
+    options?: { action?: string; activate?: boolean; effect?: PointerEffect; detail?: string },
+  ): boolean;
   showForRect(
     rect: { left: number; top: number; width: number; height: number },
     action?: string,
     point?: { x: number; y: number },
+    options?: { effect?: PointerEffect; detail?: string },
   ): boolean;
-  highlightElement(element: Element, action?: string): boolean;
-  showForElement(element: Element, action?: string): boolean;
-  pulse(): void;
+  highlightElement(element: Element, action?: string, effect?: PointerEffect): boolean;
+  showForElement(
+    element: Element,
+    action?: string,
+    options?: { effect?: PointerEffect; detail?: string },
+  ): boolean;
+  pulse(effect?: PointerEffect, detail?: string): void;
+  triggerScanSweep(label?: string): void;
   hideSoon(delayMs?: number): void;
   hideNow(): void;
   dispose(): void;
@@ -47,13 +59,14 @@ const TERMINAL_HIDE_DELAY_MS = 3_000;
  * pill (drawn at the pointer plus a fixed gap) stays clear of both.
  */
 const POINTER_EDGE = 8;
-const POINTER_STATUS_GAP_X = 22;
-const POINTER_STATUS_GAP_Y = 38;
+const POINTER_STATUS_GAP_X = 18;
+const POINTER_STATUS_GAP_Y = 30;
 const POINTER_HOTSPOT_X = 5;
 const POINTER_HOTSPOT_Y = 3;
 const TRAIL_MAX_NODES = 14;
 const TRAIL_TTL_MS = 2_200;
-const ACTION_STATUS_TTL_MS = 1_200;
+const ACTION_STATUS_TTL_MS = 1_500;
+const BADGE_TTL_MS = 1_100;
 /** The page's own text starts at the very top of the viewport; the pill must not join it there. */
 const POINTER_HEADING_BAND = 80;
 const LAUNCHER_SIZE = 64;
@@ -219,59 +232,90 @@ function savePosition(x: number, y: number, window: Window): void {
 
 function styleText(): string {
   return `
-:host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 120ms cubic-bezier(.16,1,.3,1),visibility 0s linear 120ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+:host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 140ms cubic-bezier(.16,1,.3,1),visibility 0s linear 140ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
 :host(.is-visible[data-phase="idle"]){opacity:.55!important}
-:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;box-shadow:inset 0 0 0 2px rgba(99,102,241,.42),inset 0 0 12px rgba(56,189,248,.14)!important;transition:opacity 220ms cubic-bezier(.16,1,.3,1)!important}
+/* Working ambient breathing glow around all 4 viewport edges */
+:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 280ms cubic-bezier(.16,1,.3,1)!important}
+:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:0!important;box-shadow:inset 0 0 0 2.5px rgba(99,102,241,.52),inset 0 0 22px 2px rgba(99,102,241,.22),inset 0 0 42px rgba(56,189,248,.14)!important;animation:wa-agent-operation-pointer-ambient-breathe 2.6s ease-in-out infinite alternate!important}
+:host .wa-agent-operation-pointer__ambient::after{content:""!important;position:absolute!important;inset:0!important;padding:2.5px!important;background:linear-gradient(125deg,rgba(56,189,248,.78),rgba(99,102,241,.78) 45%,rgba(168,85,247,.72) 80%,rgba(56,189,248,.78))!important;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;mask-composite:exclude!important;opacity:.75!important;animation:wa-agent-operation-pointer-ambient-breathe 2.6s ease-in-out infinite alternate-reverse!important}
 :host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
-:host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.68!important}
+:host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}
+:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient::before,
+:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2.5px rgba(16,185,129,.52),inset 0 0 22px 2px rgba(56,189,248,.24),inset 0 0 42px rgba(99,102,241,.16)!important}
+:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient::after,
+:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::after{background:linear-gradient(125deg,rgba(16,185,129,.82),rgba(56,189,248,.82) 50%,rgba(99,102,241,.78))!important}
+:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2.5px rgba(245,158,11,.62),inset 0 0 24px 2px rgba(251,191,36,.24)!important}
+:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::after{background:linear-gradient(125deg,rgba(251,191,36,.85),rgba(245,158,11,.85) 55%,rgba(249,115,22,.78))!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
+/* Scan sweep beam for pure-read run_js / page inspection */
+:host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:110px!important;pointer-events:none!important;opacity:0!important;transform:translate3d(0,-120px,0)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.1) 60%,rgba(99,102,241,.22) 96%,rgba(56,189,248,.55) 100%)!important}
+:host(.is-scanning) .wa-agent-operation-pointer__scan{animation:wa-agent-operation-pointer-scan var(--wa-pointer-scan-duration,840ms) cubic-bezier(.22,1,.36,1) forwards!important}
 :host .wa-agent-operation-pointer__trail{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;pointer-events:none!important}
-:host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.68)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.62)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:36px!important;height:40px!important;transform-origin:5px 3px!important;will-change:transform!important}
-/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Keep
-   the cursor arrow softly visible in the corner alongside the compact status pill and keep a soft
-   viewport edge glow while operating, while hiding the click ripple and target highlight until an
-   interactive tool targets something on the page. */
-:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:.56!important;visibility:visible!important;transform:translate3d(0,0,0) scale(.94);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1)!important}
+/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Hide
+   the detached cursor arrow cleanly so it never floats aimlessly over blank space, while keeping
+   the ambient breathing edge glow and the compact glassmorphic status pill. */
+:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transform:translate3d(0,0,0) scale(.84);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1),visibility 0s linear 180ms!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__ring{opacity:0!important;transition:opacity 300ms ease!important}
-:host(:not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{transition:opacity 300ms ease,transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host(:not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{transition:opacity 200ms ease,transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
 /* reduced-motion 已有全局 transition:none 规则,data-reduced-motion 下淡出退化为立即隐藏。 */
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__icon{transition:none!important;opacity:0!important;visibility:hidden!important}
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__ring{transition:none!important;opacity:0!important}
-:host .wa-agent-operation-pointer__icon{display:block!important;width:36px!important;height:40px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 2px 6px rgba(99,102,241,.28)) drop-shadow(0 4px 10px rgba(15,23,42,.18))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host .wa-agent-operation-pointer__icon{display:block!important;width:36px!important;height:40px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 2px 6px rgba(99,102,241,.32)) drop-shadow(0 4px 10px rgba(15,23,42,.2))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host(.is-clicking) .wa-agent-operation-pointer__icon{animation:wa-agent-operation-pointer-press 260ms cubic-bezier(.22,1,.36,1)!important}
 :host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3.2px!important;stroke-linejoin:round!important;stroke-linecap:round!important}
-:host .wa-agent-operation-pointer__ring{position:absolute!important;width:52px!important;height:52px!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__ring{position:absolute!important;width:54px!important;height:54px!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:2.5px solid #38bdf8!important;border-radius:50%!important;opacity:0;transform:scale(.22);transform-origin:center!important}
-:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.24),transparent 68%)!important}
+:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.26),transparent 68%)!important}
 :host .wa-agent-operation-pointer__ring::after{border-color:#6366f1!important}
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:38px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:28px!important;max-width:min(288px,calc(100vw - 24px))!important;padding:4px 6px 4px 10px!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:999px!important;background:rgba(22,24,38,.94)!important;color:#f8fafc!important;box-shadow:0 6px 20px rgba(15,23,42,.22),0 1px 3px rgba(15,23,42,.14)!important;font-size:11.5px!important;font-weight:500!important;line-height:17px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
-:host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
-:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:210px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
+:host([data-effect="right-click"]) .wa-agent-operation-pointer__ring::before{border-color:#f59e0b!important;background:radial-gradient(circle,rgba(245,158,11,.26),transparent 68%)!important}
+:host([data-effect="right-click"]) .wa-agent-operation-pointer__ring::after{border-color:#a855f7!important}
+:host([data-effect="type"]) .wa-agent-operation-pointer__ring::before,
+:host([data-effect="script"]) .wa-agent-operation-pointer__ring::before{border-color:#10b981!important;background:radial-gradient(circle,rgba(16,185,129,.22),transparent 68%)!important}
+:host([data-effect="type"]) .wa-agent-operation-pointer__ring::after,
+:host([data-effect="script"]) .wa-agent-operation-pointer__ring::after{border-color:#38bdf8!important}
+/* Floating per-action cue badge beside cursor (right-click, 2x, scroll arrows, keycap, JS) */
+:host .wa-agent-operation-pointer__badge{position:absolute!important;left:0!important;top:0!important;display:inline-flex!important;align-items:center!important;gap:5px!important;padding:3px 8px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:999px!important;background:rgba(15,23,42,.9)!important;backdrop-filter:blur(10px)!important;color:#f8fafc!important;box-shadow:0 6px 18px rgba(15,23,42,.26)!important;font-size:11px!important;font-weight:600!important;line-height:16px!important;white-space:nowrap!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transform:translate3d(0,4px,0) scale(.92)!important;transition:opacity 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
+:host .wa-agent-operation-pointer__badge.is-shown{opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1)!important;transition-delay:0s!important}
+:host .wa-agent-operation-pointer__badge[data-kind="key"]{padding:3px 9px!important;border-radius:7px!important;border-color:rgba(255,255,255,.22)!important;border-bottom:2.5px solid rgba(148,163,184,.55)!important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;font-size:11.5px!important;letter-spacing:.02em!important}
+:host .wa-agent-operation-pointer__badge[data-kind="right-click"]{border-color:rgba(245,158,11,.48)!important;color:#fde68a!important}
+:host .wa-agent-operation-pointer__badge[data-kind="script"]{border-color:rgba(16,185,129,.45)!important;color:#a7f3d0!important}
+:host .wa-agent-operation-pointer__badge[data-kind="scroll"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob 520ms ease-in-out infinite alternate!important}
+:host .wa-agent-operation-pointer__badge[data-kind="scroll-up"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob-up 520ms ease-in-out infinite alternate!important}
+:host .wa-agent-operation-pointer__badge svg{display:block!important;width:13px!important;height:13px!important;flex:none!important}
+/* Glassmorphic status pill with circular icon buttons */
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:18px!important;top:30px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(288px,calc(100vw - 24px))!important;padding:4px 5px 4px 11px!important;border:1px solid rgba(255,255,255,.15)!important;border-radius:999px!important;background:rgba(18,22,36,.88)!important;backdrop-filter:blur(12px) saturate(150%)!important;color:#f8fafc!important;box-shadow:0 8px 24px rgba(15,23,42,.26),inset 0 1px 0 rgba(255,255,255,.08)!important;font-size:11.5px!important;font-weight:500!important;line-height:17px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important;transition:left 200ms cubic-bezier(.16,1,.3,1),top 200ms cubic-bezier(.16,1,.3,1)!important}
+:host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:7px!important;height:7px!important;margin:0 1px!important;border-radius:50%!important;background:#818cf8!important;box-shadow:0 0 8px rgba(129,140,248,.85)!important}
+:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:206px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.12)!important;color:#f8fafc!important;font:700 11px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,transform 120ms ease!important}
 :host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.24)!important}
+:host .wa-agent-operation-pointer__pause:active{transform:scale(.92)!important}
 :host .wa-agent-operation-pointer__pause:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__pause[hidden]{display:none!important}
-:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.08)!important;color:#cbd5e1!important;font:500 13px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease!important}
+:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:999px!important;background:transparent!important;color:#94a3b8!important;font:500 14px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease,transform 120ms ease!important}
 :host .wa-agent-operation-pointer__close svg{width:11px!important;height:11px!important;display:block!important}
-:host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.22)!important;color:#fff!important}
+:host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.16)!important;color:#fff!important}
+:host .wa-agent-operation-pointer__close:active{transform:scale(.92)!important}
 :host .wa-agent-operation-pointer__close:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__close[hidden]{display:none!important}
 :host .wa-agent-operation-pointer__cursor.is-temporarily-hidden .wa-agent-operation-pointer__icon{visibility:hidden!important;opacity:0!important;transform:translate3d(0,4px,0) scale(.9);transition:opacity 140ms ease,transform 160ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
-:host([data-temporary-close="1"]) .wa-agent-operation-pointer__ring{visibility:hidden!important;opacity:0!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__ring,
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__badge{visibility:hidden!important;opacity:0!important}
 :host(.is-visible[data-temporary-close="1"]){opacity:1!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__status{padding-bottom:6px!important;animation:wa-agent-operation-pointer-undo-enter 180ms cubic-bezier(.16,1,.3,1) both!important}
-:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:24px!important;padding:2px 8px!important;border:1px solid rgba(165,180,252,.32)!important;border-radius:6px!important;background:rgba(129,140,248,.16)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
-:host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.28)!important}
+:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:22px!important;padding:1px 9px!important;border:1px solid rgba(165,180,252,.32)!important;border-radius:999px!important;background:rgba(129,140,248,.18)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
+:host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.3)!important}
 :host .wa-agent-operation-pointer__undo:focus-visible{outline:2px solid #c7d2fe!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__undo svg{display:block!important;width:13px!important;height:13px!important}
 :host .wa-agent-operation-pointer__countdown{display:block!important;flex:0 0 auto!important;min-width:18px!important;color:#94a3b8!important;font-size:10px!important;font-variant-numeric:tabular-nums!important;text-align:center!important}
-:host .wa-agent-operation-pointer__close-progress{position:absolute!important;left:8px!important;right:8px!important;bottom:2px!important;height:2px!important;overflow:hidden!important;border-radius:999px!important;background:rgba(165,180,252,.12)!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__close-progress{position:absolute!important;left:12px!important;right:12px!important;bottom:2px!important;height:2px!important;overflow:hidden!important;border-radius:999px!important;background:rgba(165,180,252,.14)!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__close-progress::before{content:""!important;position:absolute!important;inset:0!important;background:linear-gradient(90deg,#818cf8,#c4b5fd)!important;transform-origin:left center!important;animation:wa-agent-operation-pointer-countdown 3s linear forwards!important}
 :host([data-temporary-close="1"].is-undo-paused) .wa-agent-operation-pointer__close-progress::before{animation-play-state:paused!important}
 :host .wa-agent-operation-pointer__undo[hidden],:host .wa-agent-operation-pointer__countdown[hidden],:host .wa-agent-operation-pointer__close-progress[hidden],:host .wa-agent-operation-pointer__agent[hidden]{display:none!important}
@@ -279,27 +323,39 @@ function styleText(): string {
 @keyframes wa-agent-operation-pointer-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 @media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__close{width:26px!important;height:26px!important}:host .wa-agent-operation-pointer__undo{min-height:28px!important}}
 :host(.is-visible[data-phase="waiting"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
-:host([data-phase="success"]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
-:host([data-phase="error"]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
-:host([data-phase="paused"]) .wa-agent-operation-pointer__agent{background:#d97706!important}
+:host([data-phase="success"]) .wa-agent-operation-pointer__agent{background:#16a34a!important;box-shadow:0 0 8px rgba(22,163,74,.7)!important}
+:host([data-phase="error"]) .wa-agent-operation-pointer__agent{background:#dc2626!important;box-shadow:0 0 8px rgba(220,38,38,.7)!important}
+:host([data-phase="paused"]) .wa-agent-operation-pointer__agent{background:#d97706!important;box-shadow:0 0 8px rgba(217,119,6,.7)!important}
 :host(.is-visible[data-phase="agent"][data-agent-phase="requesting"]) .wa-agent-operation-pointer__agent,
+:host(.is-visible[data-phase="agent"][data-agent-phase="streaming"]) .wa-agent-operation-pointer__agent,
+:host(.is-visible[data-phase="agent"][data-agent-phase="tool"]) .wa-agent-operation-pointer__agent,
 :host(.is-visible[data-phase="agent"][data-agent-phase="waiting"]) .wa-agent-operation-pointer__agent,
 :host(.is-visible[data-phase="agent"][data-agent-phase="approval"]) .wa-agent-operation-pointer__agent,
 :host(.is-visible[data-phase="agent"][data-agent-phase="retrying"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
-:host([data-phase="agent"][data-agent-phase="completed"]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
-:host([data-phase="agent"][data-agent-phase="failed"]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
-:host([data-phase="agent"][data-agent-phase="aborted"]) .wa-agent-operation-pointer__agent{background:#d97706!important}
+:host([data-phase="agent"][data-agent-phase="approval"]) .wa-agent-operation-pointer__agent{background:#f59e0b!important;box-shadow:0 0 8px rgba(245,158,11,.85)!important}
+:host([data-phase="agent"][data-agent-phase="completed"]) .wa-agent-operation-pointer__agent{background:#16a34a!important;box-shadow:0 0 8px rgba(22,163,74,.7)!important}
+:host([data-phase="agent"][data-agent-phase="failed"]) .wa-agent-operation-pointer__agent{background:#dc2626!important;box-shadow:0 0 8px rgba(220,38,38,.7)!important}
+:host([data-phase="agent"][data-agent-phase="aborted"]) .wa-agent-operation-pointer__agent{background:#d97706!important;box-shadow:0 0 8px rgba(217,119,6,.7)!important}
 :host .wa-agent-operation-pointer__highlight{position:absolute!important;inset:0!important;pointer-events:none!important;overflow:visible!important}
-:host .wa-agent-operation-pointer__highlight-rect{position:absolute!important;box-sizing:border-box!important;pointer-events:none!important;border:1px solid rgba(99,102,241,.72)!important;border-radius:8px;background:rgba(99,102,241,.025)!important;box-shadow:0 0 0 3px rgba(129,140,248,.08)!important;opacity:0!important;transform:scale(.985)!important;transform-origin:center!important;transition:opacity 160ms cubic-bezier(.16,1,.3,1),transform 180ms cubic-bezier(.16,1,.3,1)!important;isolation:isolate!important}
+:host .wa-agent-operation-pointer__highlight-rect{position:absolute!important;box-sizing:border-box!important;pointer-events:none!important;border:1px solid rgba(99,102,241,.72)!important;border-radius:8px;background:rgba(99,102,241,.04)!important;box-shadow:0 0 0 3px rgba(129,140,248,.1)!important;opacity:0!important;transform:scale(.985)!important;transform-origin:center!important;transition:opacity 160ms cubic-bezier(.16,1,.3,1),transform 180ms cubic-bezier(.16,1,.3,1)!important;isolation:isolate!important}
 :host .wa-agent-operation-pointer__highlight-rect::before{content:""!important;position:absolute!important;inset:-1px!important;padding:1.5px!important;border-radius:inherit!important;background:linear-gradient(115deg,#60a5fa,#818cf8 55%,#a78bfa)!important;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;mask-composite:exclude!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__highlight-rect::after{content:""!important;position:absolute!important;inset:-10px!important;border-radius:inherit!important;background:radial-gradient(ellipse at 20% 50%,rgba(96,165,250,.18),transparent 65%),radial-gradient(ellipse at 80% 50%,rgba(167,139,250,.14),transparent 65%)!important;z-index:-1!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__highlight[data-effect="script"] .wa-agent-operation-pointer__highlight-rect{border-color:rgba(16,185,129,.72)!important;background:rgba(16,185,129,.05)!important;box-shadow:0 0 0 3px rgba(16,185,129,.12)!important}
+:host .wa-agent-operation-pointer__highlight[data-effect="script"] .wa-agent-operation-pointer__highlight-rect::before{background:linear-gradient(115deg,#10b981,#38bdf8 55%,#818cf8)!important}
+:host .wa-agent-operation-pointer__highlight[data-effect="right-click"] .wa-agent-operation-pointer__highlight-rect{border-color:rgba(245,158,11,.72)!important;background:rgba(245,158,11,.05)!important}
+:host .wa-agent-operation-pointer__highlight[data-effect="right-click"] .wa-agent-operation-pointer__highlight-rect::before{background:linear-gradient(115deg,#f59e0b,#ec4899 55%,#a855f7)!important}
 :host .wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect{opacity:1!important;transform:scale(1)!important}
 :host .wa-agent-operation-pointer__highlight.is-fading .wa-agent-operation-pointer__highlight-rect{opacity:0!important;transform:scale(.995)!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,480ms) cubic-bezier(.16,1,.3,1) forwards!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,480ms) 110ms cubic-bezier(.16,1,.3,1) forwards!important}
-@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.88;transform:scale(.18)}100%{opacity:0;transform:scale(1.9)}}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) 110ms cubic-bezier(.16,1,.3,1) forwards!important}
+@keyframes wa-agent-operation-pointer-ambient-breathe{0%{opacity:.52}100%{opacity:1}}
+@keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-110px,0)}12%{opacity:1}85%{opacity:.95}100%{opacity:0;transform:translate3d(0,100vh,0)}}
+@keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.84) rotate(-6deg)}100%{transform:translate3d(0,0,0) scale(1)}}
+@keyframes wa-agent-operation-pointer-scroll-bob{from{transform:translateY(-2px)}to{transform:translateY(2.5px)}}
+@keyframes wa-agent-operation-pointer-scroll-bob-up{from{transform:translateY(2.5px)}to{transform:translateY(-2px)}}
+@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.92;transform:scale(.18)}100%{opacity:0;transform:scale(1.95)}}
 @keyframes wa-agent-operation-pointer-flow{from{transform:translate3d(-2%,0,0) scale(.98)}to{transform:translate3d(2%,1%,0) scale(1.04)}}
-@keyframes wa-agent-operation-pointer-breathe{from{opacity:.58}to{opacity:1}}
+@keyframes wa-agent-operation-pointer-breathe{from{opacity:.55}to{opacity:1}}
 @keyframes wa-agent-operation-pointer-trail-fade{0%{opacity:.85}75%{opacity:.38}100%{opacity:0}}
 @keyframes wa-agent-operation-pointer-dot-fade{0%{opacity:.95;transform:scale(1)}100%{opacity:0;transform:scale(.6)}}
 @keyframes wa-agent-operation-pointer-badge-in{from{opacity:0;transform:translate3d(0,3px,0) scale(.94)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
@@ -307,8 +363,8 @@ function styleText(): string {
 :host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
 :host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
 @media (prefers-reduced-motion:reduce){:host([data-duoflow-pointer-root][data-duoflow-pointer-root]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::after{animation:none!important;transition:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}}
-@media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
-.wa-agent-operation-pointer__cursor{transition:transform var(--wa-pointer-move-duration,120ms) cubic-bezier(.16,1,.3,1)!important}
+@media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__scan,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
+.wa-agent-operation-pointer__cursor{transition:transform var(--wa-pointer-move-duration,220ms) cubic-bezier(.16,1,.3,1)!important}
 button:disabled{opacity:.5!important;cursor:default!important}
   `.trim();
 }
@@ -326,9 +382,11 @@ function installStyle(document: Document, parent: ShadowRoot): HTMLStyleElement 
 
 function createPointerRoot(document: Document): {
   root: HTMLElement;
+  scan: HTMLElement;
   trail: SVGSVGElement;
   cursor: HTMLElement;
   ring: HTMLElement;
+  badge: HTMLElement;
   highlight: HTMLElement;
   shadow: ShadowRoot;
   status: HTMLElement;
@@ -363,6 +421,10 @@ function createPointerRoot(document: Document): {
   const ambient = document.createElement("div");
   ambient.className = "wa-agent-operation-pointer__ambient";
   ambient.setAttribute("aria-hidden", "true");
+
+  const scan = document.createElement("div");
+  scan.className = "wa-agent-operation-pointer__scan";
+  scan.setAttribute("aria-hidden", "true");
 
   const trail = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   trail.classList.add("wa-agent-operation-pointer__trail");
@@ -406,6 +468,9 @@ function createPointerRoot(document: Document): {
   svg.append(path);
   const ring = document.createElement("span");
   ring.className = "wa-agent-operation-pointer__ring";
+  const badge = document.createElement("div");
+  badge.className = "wa-agent-operation-pointer__badge";
+  badge.setAttribute("aria-hidden", "true");
   const status = document.createElement("div");
   status.className = "wa-agent-operation-pointer__status";
   const agent = document.createElement("span");
@@ -449,13 +514,15 @@ function createPointerRoot(document: Document): {
   highlight.dataset.duoflowOwned = "duoflow";
   highlight.dataset.duoflowSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
-  shadow.append(ambient, trail, highlight, ring, cursor, status);
+  shadow.append(ambient, scan, trail, highlight, ring, cursor, badge, status);
   (document.documentElement ?? document.body)?.append(root);
   return {
     root,
+    scan,
     trail,
     cursor,
     ring,
+    badge,
     highlight,
     shadow,
     status,
@@ -481,19 +548,25 @@ export function createAgentOperationPointer(
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+  let doubleClickTimer: ReturnType<typeof setTimeout> | undefined;
+  let badgeTimer: ReturnType<typeof setTimeout> | undefined;
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let actionStatusTimer: ReturnType<typeof setTimeout> | undefined;
   let transientActionLabel: string | undefined;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
   let highlightRemoveTimer: ReturnType<typeof setTimeout> | undefined;
   const trailTimers = new Set<ReturnType<typeof setTimeout>>();
   let lastTrailPoint: { x: number; y: number } | undefined;
+  let lastPlacedPoint: { x: number; y: number } | undefined;
   let pace: "normal" | "demo" = options.pace === "demo" ? "demo" : "normal";
   const paceFactor = () => (pace === "demo" ? 1.8 : 1);
   const {
     root,
+    scan,
     trail,
     cursor,
     ring,
+    badge,
     highlight,
     shadow,
     status,
@@ -860,11 +933,135 @@ export function createAgentOperationPointer(
     }, ttl + 40);
     trailTimers.add(timer);
   };
+  const clearBadge = () => {
+    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
+    badgeTimer = undefined;
+    badge.classList.remove("is-shown");
+    badge.removeAttribute("data-kind");
+    badge.replaceChildren();
+  };
+  const showActionBadge = (
+    effect: PointerEffect | undefined,
+    detail: string | undefined,
+    x: number,
+    y: number,
+  ) => {
+    if (disposed || !enabled || temporaryClosed || !effect) return;
+    if (effect === "click" || effect === "hover" || effect === "scan") {
+      clearBadge();
+      return;
+    }
+    badge.replaceChildren();
+    let kind: string = effect;
+    if (effect === "right-click") {
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 16 16");
+      icon.setAttribute("fill", "none");
+      const body = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      body.setAttribute("x", "3.5");
+      body.setAttribute("y", "1.5");
+      body.setAttribute("width", "9");
+      body.setAttribute("height", "13");
+      body.setAttribute("rx", "4.5");
+      body.setAttribute("stroke", "currentColor");
+      body.setAttribute("stroke-width", "1.4");
+      const rightBtn = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      rightBtn.setAttribute("d", "M8 1.5 H8.5 A4 4 0 0 1 12.5 5.5 V7 H8 Z");
+      rightBtn.setAttribute("fill", "currentColor");
+      icon.append(body, rightBtn);
+      const text = document.createElement("span");
+      text.textContent = detail || "右键";
+      badge.append(icon, text);
+    } else if (effect === "double-click") {
+      const text = document.createElement("span");
+      text.textContent = detail || "2× 双击";
+      badge.append(text);
+    } else if (
+      effect === "scroll-up" ||
+      effect === "scroll-down" ||
+      effect === "scroll-top" ||
+      effect === "scroll-bottom"
+    ) {
+      kind = effect === "scroll-up" || effect === "scroll-top" ? "scroll-up" : "scroll";
+      const arrow = document.createElement("span");
+      arrow.className = "wa-agent-operation-pointer__badge-arrow";
+      arrow.textContent =
+        effect === "scroll-top"
+          ? "⤒"
+          : effect === "scroll-bottom"
+            ? "⤓"
+            : effect === "scroll-up"
+              ? "↑"
+              : "↓";
+      const text = document.createElement("span");
+      text.textContent =
+        detail ||
+        (effect === "scroll-top"
+          ? "顶部"
+          : effect === "scroll-bottom"
+            ? "底部"
+            : effect === "scroll-up"
+              ? "上滚"
+              : "下滚");
+      badge.append(arrow, text);
+    } else if (effect === "key") {
+      const text = document.createElement("span");
+      text.textContent = (detail || root.dataset.action || "Key").replace(/^⌨\s*/u, "");
+      badge.append(text);
+    } else if (effect === "type") {
+      const text = document.createElement("span");
+      text.textContent = detail ? `⌨ ${detail}` : "⌨ 输入";
+      badge.append(text);
+    } else if (effect === "script") {
+      const text = document.createElement("span");
+      text.textContent = detail ? `JS · ${detail}` : "JS";
+      badge.append(text);
+    }
+    badge.dataset.kind = kind;
+    const { width, height } = viewportSize(window);
+    const left = Math.max(8, Math.min(width - 130, x + 22));
+    const top = Math.max(8, Math.min(height - 34, y - 16));
+    badge.style.setProperty("left", `${Math.round(left)}px`, "important");
+    badge.style.setProperty("top", `${Math.round(top)}px`, "important");
+    badge.classList.remove("is-shown");
+    void badge.getBoundingClientRect();
+    badge.classList.add("is-shown");
+    if (badgeTimer !== undefined) clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(
+      () => {
+        badgeTimer = undefined;
+        badge.classList.remove("is-shown");
+      },
+      Math.round(BADGE_TTL_MS * paceFactor()),
+    );
+  };
+  const triggerScanSweep = (label?: string) => {
+    if (disposed || !enabled || temporaryClosed) return;
+    clearBadge();
+    root.dataset.effect = "scan";
+    if (label) showActionStatus(label);
+    if (activity.active) reveal();
+    if (reducedMotion) return;
+    const duration = Math.round(840 * paceFactor());
+    scan.style.setProperty("--wa-pointer-scan-duration", `${duration}ms`);
+    root.classList.remove("is-scanning");
+    void scan.getBoundingClientRect();
+    root.classList.add("is-scanning");
+    if (scanTimer !== undefined) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      scanTimer = undefined;
+      root.classList.remove("is-scanning");
+      if (root.dataset.effect === "scan") delete root.dataset.effect;
+    }, duration + 40);
+  };
   const placeCursor = (x: number, y: number) => {
-    cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
+    const dist = lastPlacedPoint ? Math.hypot(x - lastPlacedPoint.x, y - lastPlacedPoint.y) : 0;
+    const baseMs = dist > 0 ? Math.min(360, Math.max(170, Math.round(145 + dist * 0.34))) : 160;
+    cursor.style.setProperty("--wa-pointer-move-duration", `${Math.round(baseMs * paceFactor())}ms`);
     cursor.style.transform = `translate3d(${Math.round((x - POINTER_HOTSPOT_X) * 100) / 100}px, ${Math.round((y - POINTER_HOTSPOT_Y) * 100) / 100}px, 0)`;
-    ring.style.setProperty("left", `${x - 26}px`, "important");
-    ring.style.setProperty("top", `${y - 26}px`, "important");
+    ring.style.setProperty("left", `${x - 27}px`, "important");
+    ring.style.setProperty("top", `${y - 27}px`, "important");
+    lastPlacedPoint = { x, y };
   };
   const reveal = () => {
     root.classList.add("is-visible");
@@ -1081,12 +1278,18 @@ export function createAgentOperationPointer(
     if (disposed) return;
     clearTimer(hideTimer);
     clearTimer(pulseTimer);
+    clearTimer(doubleClickTimer);
+    clearTimer(scanTimer);
+    clearBadge();
     clearTrail();
     clearActionStatus();
     removeHighlight(true);
     hideTimer = undefined;
     pulseTimer = undefined;
-    root.classList.remove("is-visible", "is-clicking");
+    doubleClickTimer = undefined;
+    scanTimer = undefined;
+    root.classList.remove("is-visible", "is-clicking", "is-scanning");
+    delete root.dataset.effect;
     root.style.setProperty("opacity", "0", "important");
     root.style.setProperty("visibility", "hidden", "important");
     setPointerMode("passive");
@@ -1175,6 +1378,7 @@ export function createAgentOperationPointer(
   const highlightRects = (
     rects: ReadonlyArray<{ left: number; top: number; width: number; height: number }>,
     action: string,
+    effect?: PointerEffect,
   ): boolean => {
     if (disposed || !enabled || temporaryClosed) return false;
     const visibleRects = rects.filter(
@@ -1190,6 +1394,8 @@ export function createAgentOperationPointer(
     setPointerMode("interactive");
     removeHighlight(true);
     highlight.dataset.action = action;
+    if (effect) highlight.dataset.effect = effect;
+    else delete highlight.dataset.effect;
     for (const rect of visibleRects) {
       const marker = document.createElement("span");
       marker.className = "wa-agent-operation-pointer__highlight-rect";
@@ -1213,7 +1419,11 @@ export function createAgentOperationPointer(
     );
     return true;
   };
-  const highlightElement = (element: Element, action = "页面操作"): boolean => {
+  const highlightElement = (
+    element: Element,
+    action = "页面操作",
+    effect?: PointerEffect,
+  ): boolean => {
     if (disposed || !enabled || temporaryClosed || !element.isConnected) return false;
     let rects: DOMRect[] = [];
     try {
@@ -1228,12 +1438,13 @@ export function createAgentOperationPointer(
         return false;
       }
     }
-    return highlightRects(rects, action);
+    return highlightRects(rects, action, effect);
   };
   const showForRect = (
     rect: { left: number; top: number; width: number; height: number },
     action = "页面操作",
     point?: { x: number; y: number },
+    effectOptions?: { effect?: PointerEffect; detail?: string },
   ): boolean => {
     if (
       disposed ||
@@ -1247,14 +1458,15 @@ export function createAgentOperationPointer(
     }
     relocating = false;
     setPointerMode("interactive");
-    const moved = moveTo(
-      point?.x ?? rect.left + rect.width / 2,
-      point?.y ?? rect.top + rect.height / 2,
-      false,
-      action,
-      true,
-    );
-    return moved && highlightRects([rect], action);
+    if (effectOptions?.effect) root.dataset.effect = effectOptions.effect;
+    else delete root.dataset.effect;
+    const targetX = point?.x ?? rect.left + rect.width / 2;
+    const targetY = point?.y ?? rect.top + rect.height / 2;
+    const moved = moveTo(targetX, targetY, false, action, true);
+    if (moved && effectOptions?.effect) {
+      showActionBadge(effectOptions.effect, effectOptions.detail, position.x, position.y);
+    }
+    return moved && highlightRects([rect], action, effectOptions?.effect);
   };
 
   return {
@@ -1315,23 +1527,39 @@ export function createAgentOperationPointer(
       cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
       ring.style.setProperty("--wa-pointer-ripple-duration", `${Math.round(480 * paceFactor())}ms`);
     },
-    setAction(action) {
+    setAction(action, actionOptions) {
       if (disposed || !enabled || temporaryClosed) return;
       setPointerMode("interactive");
       root.dataset.action = action;
+      if (actionOptions?.effect) root.dataset.effect = actionOptions.effect;
+      else delete root.dataset.effect;
       removeHighlight(true);
       showActionStatus(action);
+      if (actionOptions?.effect === "scan") {
+        triggerScanSweep(action);
+      } else if (actionOptions?.effect) {
+        showActionBadge(actionOptions.effect, actionOptions.detail, position.x, position.y);
+      }
       if (activity.active) reveal();
     },
-    moveTo: (x, y, options) => moveTo(x, y, true, options?.action, options?.activate ?? false),
+    moveTo: (x, y, moveOptions) => {
+      if (moveOptions?.effect) root.dataset.effect = moveOptions.effect;
+      const moved = moveTo(x, y, true, moveOptions?.action, moveOptions?.activate ?? false);
+      if (moved && moveOptions?.effect) {
+        showActionBadge(moveOptions.effect, moveOptions.detail, position.x, position.y);
+      }
+      return moved;
+    },
     showForRect,
-    showForElement(element, action = "页面操作") {
+    showForElement(element, action = "页面操作", elementOptions) {
       if (!element.isConnected) return false;
       const rect = element.getBoundingClientRect();
       if (!rect || (!rect.width && !rect.height)) return false;
       // Following a concrete element: the pointer stays beside it, even in the top-left prose.
       relocating = false;
       root.dataset.action = action;
+      if (elementOptions?.effect) root.dataset.effect = elementOptions.effect;
+      else delete root.dataset.effect;
       const moved = moveTo(
         rect.left + rect.width / 2,
         rect.top + rect.height / 2,
@@ -1339,28 +1567,53 @@ export function createAgentOperationPointer(
         action,
         true,
       );
-      if (moved) highlightElement(element, action);
+      if (moved) {
+        highlightElement(element, action, elementOptions?.effect);
+        if (elementOptions?.effect) {
+          showActionBadge(elementOptions.effect, elementOptions.detail, position.x, position.y);
+        }
+      }
       return moved;
     },
     highlightElement,
-    pulse() {
+    pulse(effect, detail) {
       if (disposed || !enabled || temporaryClosed) return;
       setPointerMode("interactive");
+      if (effect) root.dataset.effect = effect;
       reveal();
       if (!activity.active) {
         clearTimer(hideTimer);
         hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
       }
-      ring.style.setProperty("--wa-pointer-ripple-duration", `${Math.round(480 * paceFactor())}ms`);
-      root.classList.remove("is-clicking");
-      void ring.getBoundingClientRect();
-      root.classList.add("is-clicking");
+      if (effect) showActionBadge(effect, detail, position.x, position.y);
+      const fireRing = () => {
+        if (disposed || !enabled || temporaryClosed) return;
+        ring.style.setProperty(
+          "--wa-pointer-ripple-duration",
+          `${Math.round(520 * paceFactor())}ms`,
+        );
+        root.classList.remove("is-clicking");
+        void ring.getBoundingClientRect();
+        root.classList.add("is-clicking");
+      };
+      clearTimer(doubleClickTimer);
+      doubleClickTimer = undefined;
+      fireRing();
+      if (effect === "double-click" && !reducedMotion) {
+        doubleClickTimer = setTimeout(() => {
+          doubleClickTimer = undefined;
+          fireRing();
+        }, Math.round(180 * paceFactor()));
+      }
       clearTimer(pulseTimer);
       pulseTimer = setTimeout(
         () => root.classList.remove("is-clicking"),
-        reducedMotion ? 140 : Math.round(600 * paceFactor()),
+        reducedMotion
+          ? 140
+          : Math.round((effect === "double-click" ? 820 : 620) * paceFactor()),
       );
     },
+    triggerScanSweep,
     hideSoon(delayMs = 720) {
       if (disposed) return;
       clearTimer(hideTimer);
@@ -1378,7 +1631,10 @@ export function createAgentOperationPointer(
       panelListeners.length = 0;
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
+      clearTimer(doubleClickTimer);
+      clearTimer(scanTimer);
       clearTimer(closeTimer);
+      clearBadge();
       clearTrail();
       clearActionStatus();
       if (countdownTimer) clearInterval(countdownTimer);

@@ -918,13 +918,15 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       const statusText = shadow?.querySelector<HTMLElement>(
         ".wa-agent-operation-pointer__status-text",
       );
-      expect(shadow?.querySelector(".wa-agent-operation-pointer__badge")).toBeNull();
+      expect(
+        shadow?.querySelector(".wa-agent-operation-pointer__badge")?.classList.contains("is-shown"),
+      ).toBe(false);
       expect(statusText?.textContent).toBe("Agent · 输入");
 
       pointer.setAction("⌨ j");
       expect(statusText?.textContent).toBe("Agent · ⌨ j");
 
-      vi.advanceTimersByTime(1300);
+      vi.advanceTimersByTime(1600);
       expect(statusText?.textContent).toBe("Agent · 执行操作");
 
       vi.advanceTimersByTime(1500);
@@ -947,7 +949,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       const styleText =
         pointer.root.shadowRoot?.querySelector("#webassist-agent-pointer-style")?.textContent ?? "";
       expect(styleText).toContain(
-        ':host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.68!important}',
+        ':host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}',
       );
       expect(styleText).not.toContain(
         ':host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}',
@@ -974,9 +976,56 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
         ".wa-agent-operation-pointer__ring",
       );
       expect(pointer.root.classList.contains("is-clicking")).toBe(true);
-      expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("864ms");
+      expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("936ms");
     } finally {
       pointer.dispose();
+    }
+  });
+
+  it("renders distinct badges for right-click, double-click, scroll, keycap, and scan sweep", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+    });
+    try {
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行操作",
+        active: true,
+        canPause: true,
+      });
+      const shadow = pointer.root.shadowRoot!;
+      const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
+
+      pointer.moveTo(220, 180, { action: "右键点击", activate: true, effect: "right-click" });
+      pointer.pulse("right-click");
+      expect(pointer.root.dataset.effect).toBe("right-click");
+      expect(badge.classList.contains("is-shown")).toBe(true);
+      expect(badge.dataset.kind).toBe("right-click");
+      expect(badge.textContent).toContain("右键");
+
+      pointer.moveTo(260, 220, { action: "双击", activate: true, effect: "double-click" });
+      pointer.pulse("double-click");
+      expect(badge.dataset.kind).toBe("double-click");
+      expect(badge.textContent).toContain("2×");
+
+      pointer.moveTo(300, 320, { action: "↓ 向下滚动", activate: true, effect: "scroll-down" });
+      expect(badge.dataset.kind).toBe("scroll");
+      expect(badge.textContent).toContain("↓");
+
+      pointer.setAction("⌨ Enter", { effect: "key", detail: "Enter" });
+      expect(badge.dataset.kind).toBe("key");
+      expect(badge.textContent).toBe("Enter");
+
+      pointer.triggerScanSweep("扫描页面数据");
+      expect(pointer.root.classList.contains("is-scanning")).toBe(true);
+      vi.advanceTimersByTime(1000);
+      expect(pointer.root.classList.contains("is-scanning")).toBe(false);
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
     }
   });
 });

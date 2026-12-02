@@ -231,10 +231,29 @@ export const GetElementRectCommandSchema = z
     pointerAction: z.enum(["点击", "输入", "按键"]).optional(),
   })
   .strict();
+export const PointerEffectSchema = z.enum([
+  "click",
+  "double-click",
+  "right-click",
+  "scroll-up",
+  "scroll-down",
+  "scroll-top",
+  "scroll-bottom",
+  "type",
+  "key",
+  "hover",
+  "scan",
+  "script",
+]);
+export type PointerEffect = z.infer<typeof PointerEffectSchema>;
+
 export const PointerCueCommandSchema = z
   .object({
     type: z.literal("pointerCue"),
     action: z.string().trim().min(1).max(64),
+    effect: PointerEffectSchema.optional(),
+    detail: z.string().trim().max(48).optional(),
+    scriptPhase: z.enum(["start", "end"]).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
     index: z.number().int().positive().optional(),
@@ -256,6 +275,12 @@ export const VerifyElementFocusCommandSchema = z
     type: z.literal("verifyElementFocus"),
     ...IndexedCommandFields,
     allowSensitive: z.boolean().optional(),
+  })
+  .strict();
+export const ObserveClickDiffCommandSchema = z
+  .object({
+    type: z.literal("observeClickDiff"),
+    settleMs: z.number().int().min(50).max(1_000).optional(),
   })
   .strict();
 export const GetPageTextCommandSchema = z
@@ -778,6 +803,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   PointerCueCommandSchema,
   VerifyElementHitCommandSchema,
   VerifyElementFocusCommandSchema,
+  ObserveClickDiffCommandSchema,
   GetPageTextCommandSchema,
   ResolveTextCommandSchema,
   GetPageHtmlCommandSchema,

@@ -17,10 +17,29 @@ const ExecuteScriptArgumentsSchema = z
   .object({
     world: z.enum(["USER_SCRIPT", "MAIN"]).default("MAIN"),
     code: z.string().min(1).max(200_000),
+    purpose: z.string().trim().min(1).max(40).optional(),
     persistAcrossNavigation: z.boolean().default(false),
     output: ScriptOutputSchema.optional(),
   })
   .strict();
+
+export function inferScriptPurpose(code: string, explicitPurpose?: string): string {
+  const custom = explicitPurpose?.trim();
+  if (custom) return custom.slice(0, 40);
+  if (/\.click\s*\(|dispatchEvent\s*\(\s*new\s+(?:Mouse|Pointer)Event/u.test(code)) {
+    return "脚本操作页面元素";
+  }
+  if (/scrollTo\s*\(|scrollBy\s*\(|scrollIntoView\s*\(|\.scrollTop\s*[+-]?=/u.test(code)) {
+    return "脚本滚动页面";
+  }
+  if (/\.value\s*=|execCommand\s*\(|insertText/u.test(code)) {
+    return "脚本填写页面内容";
+  }
+  if (/querySelector|getElement|innerText|textContent|fetch\s*\(/u.test(code)) {
+    return "扫描页面数据";
+  }
+  return "执行页面脚本";
+}
 
 const runJavaScript = ToolDefinitionSchema.parse({
   name: "run_js",
@@ -31,6 +50,13 @@ const runJavaScript = ToolDefinitionSchema.parse({
     properties: {
       world: { type: "string", enum: ["USER_SCRIPT", "MAIN"] },
       code: { type: "string", minLength: 1, maxLength: 200_000 },
+      purpose: {
+        type: "string",
+        minLength: 1,
+        maxLength: 40,
+        description:
+          "Optional short human-readable label for the on-page pointer status (e.g. '提取商品列表', '展开全部评论').",
+      },
       persistAcrossNavigation: { type: "boolean", default: false },
       output: {
         type: "object",
@@ -78,7 +104,14 @@ export function registerEnhancedControlTool(
   executor: UserScriptExecutor,
   fileSystem?: FileSystemService,
   options?: {
-    onBeforeExecute?: (target: PageTarget) => Promise<void> | void;
+    onBeforeExecute?: (
+      target: PageTarget,
+      meta: { purpose: string },
+    ) => Promise<void> | void;
+    onAfterExecute?: (
+      target: PageTarget,
+      meta: { purpose: string },
+    ) => Promise<void> | void;
   },
 ): ToolRegistry {
   return registry.register(runJavaScript, async (call, context) => {
@@ -113,27 +146,46 @@ export function registerEnhancedControlTool(
       const registered = await executor.registerForRun(request, executionContext);
       return { observation: `Registered run-scoped user script: ${registered.id}` };
     }
+    const purpose = inferScriptPurpose(request.code, request.purpose);
     if (options?.onBeforeExecute) {
       try {
-        await options.onBeforeExecute(executionContext.target);
+        await options.onBeforeExecute(executionContext.target, { purpose });
       } catch {
         /* Visual pointer cue must never block script execution. */
       }
     }
+    const notifyAfterExecute = async () => {
+      if (!options?.onAfterExecute) return;
+      try {
+        await options.onAfterExecute(executionContext.target, { purpose });
+      } catch {
+        /* Visual pointer cue must never block script execution. */
+      }
+    };
     if (request.output === undefined) {
-      return executor.execute({ ...request, captureRejection: true }, executionContext);
+      try {
+        return await executor.execute({ ...request, captureRejection: true }, executionContext);
+      } finally {
+        await notifyAfterExecute();
+      }
     }
     if (!fileSystem) {
+      await notifyAfterExecute();
       throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem，无法直写文件");
     }
     const workspaceId = workspaceIdFor(
       context.workspaceOrigin ?? context.site,
       context.conversationId,
     );
-    const result = await executor.execute(
-      { ...request, rawOutput: true, captureRejection: true },
-      executionContext,
-    );
+    let result: Awaited<ReturnType<UserScriptExecutor["execute"]>>;
+    try {
+      result = await executor.execute(
+        { ...request, rawOutput: true, captureRejection: true },
+        executionContext,
+      );
+    } finally {
+      await notifyAfterExecute();
+    }
     const content = result.observation;
     const baseFileContext = {
       workspaceId,

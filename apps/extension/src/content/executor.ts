@@ -1645,7 +1645,64 @@ export class ContentPageExecutor {
           throw new PageControlError("PERMISSION_DENIED", "目标不是可编辑文本控件");
         return { verified: true };
       }
-      case "getPageText":
+      case "observeClickDiff": {
+        if (this.document.visibilityState === "hidden") {
+          return { added: [] };
+        }
+        const maxWaitMs = command.settleMs ?? 360;
+        const quietMs = 75;
+        const root = this.document.body ?? this.document.documentElement;
+        if (!root) return { added: [] };
+        const MutationObserverCtor =
+          this.document.defaultView?.MutationObserver ?? MutationObserver;
+        const addedSnippets: string[] = [];
+        const seen = new Set<string>();
+        const collectText = (node: Node) => {
+          if (isExtensionMutationTarget(node)) return;
+          const raw = (node.textContent ?? "").replace(/\s+/gu, " ").trim();
+          if (!raw) return;
+          const snippet = raw.slice(0, 140);
+          if (!seen.has(snippet) && addedSnippets.length < 10) {
+            seen.add(snippet);
+            addedSnippets.push(snippet);
+          }
+        };
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          let quietTimer: ReturnType<typeof setTimeout> | undefined;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            observer.disconnect();
+            clearTimeout(maxTimer);
+            if (quietTimer !== undefined) clearTimeout(quietTimer);
+            resolve();
+          };
+          const observer = new MutationObserverCtor((records) => {
+            let sawPageMutation = false;
+            for (const record of records) {
+              if (isExtensionMutationTarget(record.target)) continue;
+              if (record.type === "childList") {
+                for (const node of record.addedNodes) {
+                  collectText(node);
+                  sawPageMutation = true;
+                }
+              } else if (record.type === "characterData") {
+                collectText(record.target);
+                sawPageMutation = true;
+              }
+            }
+            if (sawPageMutation) {
+              if (quietTimer !== undefined) clearTimeout(quietTimer);
+              quietTimer = setTimeout(finish, quietMs);
+            }
+          });
+          observer.observe(root, { childList: true, subtree: true, characterData: true });
+          const maxTimer = setTimeout(finish, maxWaitMs);
+        });
+        return { added: addedSnippets };
+      }
+      case "getPageText": {
         if (
           typeof input === "object" &&
           input !== null &&
@@ -1653,7 +1710,79 @@ export class ContentPageExecutor {
         ) {
           return pageText(this.document, command.maxChars ?? 12_000);
         }
-        return this.pageContent.read(command);
+        const readResult = this.pageContent.read(command);
+        if (
+          command.scope === "page" &&
+          !command.snapshotRef &&
+          !command.cursor &&
+          this.document.visibilityState !== "hidden"
+        ) {
+          const view = this.document.defaultView;
+          const maxChars = command.maxChars ?? 12_000;
+          if (view && typeof readResult === "object" && readResult !== null && "text" in readResult) {
+            const baseText = typeof readResult.text === "string" ? readResult.text : "";
+            // Detect virtualized scroll containers (tall scrollHeight >= 2.5x clientHeight)
+            let virtualBox: HTMLElement | undefined;
+            let bestRatio = 0;
+            for (const el of this.document.querySelectorAll("*")) {
+              if (!(el instanceof HTMLElement)) continue;
+              if (el === this.document.documentElement || el === this.document.body) continue;
+              if (isExtensionMutationTarget(el)) continue;
+              if (el.clientHeight < 80 || el.scrollHeight < el.clientHeight * 2.5) continue;
+              const style = view.getComputedStyle(el);
+              if (!["auto", "scroll", "overlay"].includes(style.overflowY)) continue;
+              const ratio = el.scrollHeight / Math.max(1, el.clientHeight);
+              if (ratio > bestRatio) {
+                bestRatio = ratio;
+                virtualBox = el;
+              }
+            }
+            if (virtualBox) {
+              const origTop = virtualBox.scrollTop;
+              const maxScroll = Math.max(0, virtualBox.scrollHeight - virtualBox.clientHeight);
+              const step = Math.max(120, Math.floor(virtualBox.clientHeight * 0.8));
+              const maxSteps = 24;
+              const seenLines = new Set(
+                baseText
+                  .split(/\r?\n/u)
+                  .map((line) => line.trim())
+                  .filter(Boolean),
+              );
+              const extraLines: string[] = [];
+              const collectVisible = () => {
+                const text = (virtualBox?.innerText || virtualBox?.textContent || "").trim();
+                for (const rawLine of text.split(/\r?\n/u)) {
+                  const line = rawLine.trim();
+                  if (!line || seenLines.has(line)) continue;
+                  seenLines.add(line);
+                  extraLines.push(line);
+                }
+              };
+              try {
+                let steps = 0;
+                for (let pos = 0; pos <= maxScroll && steps < maxSteps; pos += step, steps += 1) {
+                  virtualBox.scrollTop = pos;
+                  virtualBox.dispatchEvent(new Event("scroll"));
+                  collectVisible();
+                }
+                if (virtualBox.scrollTop !== maxScroll) {
+                  virtualBox.scrollTop = maxScroll;
+                  virtualBox.dispatchEvent(new Event("scroll"));
+                  collectVisible();
+                }
+              } finally {
+                virtualBox.scrollTop = origTop;
+                virtualBox.dispatchEvent(new Event("scroll"));
+              }
+              if (extraLines.length > 0) {
+                const merged = `${baseText}\n${extraLines.join("\n")}`.slice(0, maxChars);
+                return { ...readResult, text: merged };
+              }
+            }
+          }
+        }
+        return readResult;
+      }
       case "resolveText":
         return this.pageContent.resolve(command);
       case "getPageHtml":

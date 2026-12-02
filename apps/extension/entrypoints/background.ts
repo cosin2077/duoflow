@@ -2324,11 +2324,27 @@ export default defineBackground(() => {
     enhancedControl,
     fileSystem,
     {
-      onBeforeExecute: (target) => {
+      onBeforeExecute: (target, { purpose }) => {
         if (!target.documentId) return;
         return pageCommandSender(target, {
           type: "pointerCue",
-          action: "执行页面脚本",
+          action: purpose,
+          effect: "script",
+          scriptPhase: "start",
+          pulse: false,
+          dwell: false,
+        }).then(
+          () => undefined,
+          () => undefined,
+        );
+      },
+      onAfterExecute: (target, { purpose }) => {
+        if (!target.documentId) return;
+        return pageCommandSender(target, {
+          type: "pointerCue",
+          action: purpose,
+          effect: "script",
+          scriptPhase: "end",
           pulse: false,
           dwell: false,
         }).then(

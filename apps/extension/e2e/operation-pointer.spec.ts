@@ -239,3 +239,149 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
   await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
   await expect.poll(() => providerServer.streamCloses.get("POINTER_EDGE")).toBe(1);
 });
+
+test("renders breathing working glow, hides passive ghost cursor, shows per-action badges, and observes run_js", async ({
+  extension,
+}) => {
+  test.setTimeout(90_000);
+  const page = extension.page;
+  await page.setViewportSize({ width: 900, height: 640 });
+  const shotDir = process.env.POINTER_SCREENSHOT_DIR;
+
+  const pageUrl = page.url();
+  const worker = await extension.worker();
+  const tabId = await worker.evaluate(
+    async ({ url }) => (await chrome.tabs.query({})).find((tab) => tab.url === url)?.id,
+    { url: pageUrl },
+  );
+  if (tabId === undefined) throw new Error(`Missing tab for ${pageUrl}`);
+
+  const identityRes = (await worker.evaluate(
+    async ({ targetTabId }) =>
+      chrome.tabs.sendMessage(
+        targetTabId,
+        {
+          version: 1,
+          id: `request_${crypto.randomUUID()}`,
+          method: "document.identity",
+          params: {},
+        },
+        { frameId: 0 },
+      ),
+    { targetTabId: tabId },
+  )) as { ok?: boolean; value?: { documentId?: string } };
+  const documentId = identityRes?.value?.documentId;
+  if (!documentId) throw new Error(`Missing documentId: ${JSON.stringify(identityRes)}`);
+
+  const sendPageCommand = async (command: Record<string, unknown>) =>
+    worker.evaluate(
+      async ({ targetTabId, docId, cmd }) =>
+        chrome.tabs.sendMessage(
+          targetTabId,
+          {
+            version: 1,
+            id: `request_${crypto.randomUUID()}`,
+            method: "page.execute",
+            params: { documentId: docId, command: cmd },
+          },
+          { frameId: 0 },
+        ),
+      { targetTabId: tabId, docId: documentId, cmd: command },
+    );
+
+  // Trigger a live working state via pointerCue and verify ambient glow + circular pill buttons.
+  const pointer = page.locator("#webassist-agent-pointer");
+  const button = page.getByRole("button", { name: "Primary action" });
+  const btnBox = await button.boundingBox();
+  if (!btnBox) throw new Error("Missing Primary action button");
+
+  // 1. Right-click cue on Primary action button.
+  await sendPageCommand({
+    type: "pointerCue",
+    x: btnBox.x + btnBox.width / 2,
+    y: btnBox.y + btnBox.height / 2,
+    action: "右键点击",
+    effect: "right-click",
+    pulse: true,
+  });
+  await expect(pointer).toHaveAttribute("data-mode", "interactive");
+  await expect(pointer).toHaveAttribute("data-effect", "right-click");
+  const badge = pointer.locator(".wa-agent-operation-pointer__badge");
+  await expect(badge).toHaveClass(/is-shown/);
+  await expect(badge).toHaveAttribute("data-kind", "right-click");
+  await expect(badge).toContainText("右键");
+  const closeRadius = await pointer
+    .locator(".wa-agent-operation-pointer__close")
+    .evaluate((el) => getComputedStyle(el).borderRadius);
+  expect(Number.parseFloat(closeRadius)).toBeGreaterThanOrEqual(10);
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/pointer-right-click.png` });
+  }
+
+  // 2. Scroll command moves cursor onto viewport and displays directional scroll badge.
+  await sendPageCommand({
+    type: "scroll",
+    direction: "down",
+  });
+  await expect(badge).toHaveClass(/is-shown/);
+  await expect(badge).toHaveAttribute("data-kind", "scroll");
+  await expect(badge).toContainText("↓");
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/pointer-scroll.png` });
+  }
+
+  // 3. Keycap cue renders tactile keycap badge.
+  await sendPageCommand({
+    type: "pointerCue",
+    action: "⌨ Ctrl+K",
+    effect: "key",
+    detail: "Ctrl+K",
+    pulse: true,
+  });
+  await expect(badge).toHaveAttribute("data-kind", "key");
+  await expect(badge).toHaveText("Ctrl+K");
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/pointer-keycap.png` });
+  }
+
+  // 4. run_js observer window: catches synthetic el.click() and shows JS badge on target.
+  await sendPageCommand({
+    type: "pointerCue",
+    action: "脚本操作页面元素",
+    effect: "script",
+    scriptPhase: "start",
+  });
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>("button")?.click();
+  });
+  await expect(pointer).toHaveAttribute("data-effect", "script");
+  await expect(badge).toHaveAttribute("data-kind", "script");
+  await expect(badge).toContainText("JS");
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/pointer-run-js-click.png` });
+  }
+  await sendPageCommand({
+    type: "pointerCue",
+    action: "脚本操作页面元素",
+    effect: "script",
+    scriptPhase: "end",
+  });
+
+  // 5. Pure-read run_js (no DOM click/scroll/mutation): triggers scan sweep beam.
+  await sendPageCommand({
+    type: "pointerCue",
+    action: "扫描页面数据",
+    effect: "script",
+    scriptPhase: "start",
+  });
+  await sendPageCommand({
+    type: "pointerCue",
+    action: "扫描页面数据",
+    effect: "script",
+    scriptPhase: "end",
+  });
+  await expect(pointer).toHaveClass(/is-scanning/);
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/pointer-run-js-scan.png` });
+  }
+});
