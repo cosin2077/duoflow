@@ -439,6 +439,7 @@ export function normalizeTrajectoryData(raw, hints = {}) {
 
     const userTurns = [];
     const seenMessageIds = new Set();
+    let prevCallUserList = [];
     const assistantTurns = [];
     const toolEvents = [];
     const rawCallSnapshots = [];
@@ -454,7 +455,7 @@ export function normalizeTrajectoryData(raw, hints = {}) {
 
       const calls = Array.isArray(run?.calls) ? run.calls : [];
       // Collect user turns across ALL calls in chronological order, preserving repeated identical prompts
-      // and earlier prompts even if later calls were compacted.
+      // within a session while NOT duplicating cumulative prefix history across runs ([U1] + [U1, U2] -> [U1, U2]).
       const runCallUserLists = calls
         .map((c) => {
           const msgs = Array.isArray(c?.request?.messages)
@@ -467,32 +468,26 @@ export function normalizeTrajectoryData(raw, hints = {}) {
         .filter((list) => list.length > 0);
 
       if (runCallUserLists.length > 0) {
-        // Merge across calls by ordinal index (or messageId when present) so identical text at different
-        // positions (e.g. turn 1 "继续解释", turn 2 "继续解释") is NEVER collapsed.
-        let prevList = [];
         for (const list of runCallUserLists) {
-          // If this list starts with the same prefix as prevList, append only the new tail items;
-          // otherwise (e.g. post-compaction), append items whose messageId wasn't seen yet or whose
-          // tail extends beyond previously matched suffix.
           let overlap = 0;
-          const maxOverlap = Math.min(prevList.length, list.length);
+          const maxOverlap = Math.min(prevCallUserList.length, list.length);
           while (
             overlap < maxOverlap &&
-            prevList[overlap].content === list[overlap].content &&
-            (prevList[overlap].messageId === null ||
+            prevCallUserList[overlap].content === list[overlap].content &&
+            (prevCallUserList[overlap].messageId === null ||
               list[overlap].messageId === null ||
-              prevList[overlap].messageId === list[overlap].messageId)
+              prevCallUserList[overlap].messageId === list[overlap].messageId)
           ) {
             overlap += 1;
           }
           const newItems =
             overlap > 0
               ? list.slice(overlap)
-              : prevList.length === 0
+              : prevCallUserList.length === 0
                 ? list
                 : list.filter((item) => {
                     if (item.messageId) return !seenMessageIds.has(item.messageId);
-                    return item.content !== prevList.at(-1)?.content;
+                    return item.content !== prevCallUserList.at(-1)?.content;
                   });
           for (const item of newItems) {
             if (item.messageId) seenMessageIds.add(item.messageId);
@@ -505,19 +500,21 @@ export function normalizeTrajectoryData(raw, hints = {}) {
               isSteering: userTurns.length > 0,
             });
           }
-          prevList = list;
+          prevCallUserList = list;
         }
       } else {
         // No request messages recorded -> fall back to `run.input` (supports string, object, or array)
         for (const promptText of extractInputUserPrompts(run?.input)) {
-          userTurns.push({
+          const turnObj = {
             index: userTurns.length,
             messageId: null,
             runIndex,
             content: promptText,
             createdAt: run.startedAt ?? null,
             isSteering: userTurns.length > 0,
-          });
+          };
+          userTurns.push(turnObj);
+          prevCallUserList = [...prevCallUserList, turnObj];
         }
       }
 

@@ -459,12 +459,22 @@ export function aggregateJudgeResults(manifest, passVerdicts) {
       `OBJECTIVE_RUN_STATUS_REGRESSION: baseline=${baseRunStatus} -> candidate=${candRunStatus}`,
     );
   }
-  if (t.taskOutcome?.baseline === "pass" && t.taskOutcome?.candidate === "fail") {
-    objectiveGateFailures.push("OBJECTIVE_TASK_OUTCOME_REGRESSION: pass -> fail");
-  }
-  if (t.evidenceGrade?.candidate === "unevaluable_divergence") {
+  if (manifest.candidateMeta?.model === "dry-run") {
     objectiveGateFailures.push(
-      "UNEVALUABLE_OFFLINE_DIVERGENCE: candidate diverged onto unrecorded path",
+      "DRY_RUN_CANDIDATE_NOT_ELIGIBLE: dry-run trajectories are diagnostic only and cannot pass release gates",
+    );
+  }
+  if (t.taskOutcome?.baseline === "pass" && t.taskOutcome?.candidate !== "pass") {
+    objectiveGateFailures.push(
+      `UNVERIFIED_OR_FAILED_CANDIDATE_OUTCOME: baseline=pass -> candidate=${t.taskOutcome?.candidate ?? "missing"}`,
+    );
+  }
+  if (
+    t.evidenceGrade?.candidate === "unevaluable_divergence" ||
+    t.evidenceGrade?.candidate === "recorded_world_approx"
+  ) {
+    objectiveGateFailures.push(
+      `DIAGNOSTIC_ONLY_EVIDENCE_GRADE: candidate evidenceGrade=${t.evidenceGrade.candidate}`,
     );
   }
   const objectiveGatePassed = objectiveGateFailures.length === 0;
@@ -620,6 +630,18 @@ export function formatJudgeReportMarkdown(report) {
  */
 export function rollupJudgeReports(reports) {
   const total = reports.length;
+  const seenCaseIds = new Set();
+  const duplicateCaseIds = [];
+  for (const r of reports) {
+    if (r?.caseId) {
+      if (seenCaseIds.has(r.caseId)) {
+        if (!duplicateCaseIds.includes(r.caseId)) duplicateCaseIds.push(r.caseId);
+      } else {
+        seenCaseIds.add(r.caseId);
+      }
+    }
+  }
+  const hasDuplicateCases = duplicateCaseIds.length > 0;
   const candidateWins = reports.filter((r) => r.verdict === "CANDIDATE_WIN").length;
   const baselineWins = reports.filter((r) => r.verdict === "BASELINE_WIN").length;
   const ties = reports.filter((r) => r.verdict === "TIE").length;
@@ -641,7 +663,10 @@ export function rollupJudgeReports(reports) {
     generatedAt: new Date().toISOString(),
     summary: {
       total,
+      uniqueCaseCount: seenCaseIds.size,
       emptyPortfolio,
+      hasDuplicateCases,
+      duplicateCaseIds,
       candidateWins,
       baselineWins,
       ties,
@@ -886,10 +911,17 @@ async function runCli() {
     process.stdout.write(md);
     if (
       opts.failOnRegression &&
-      (rollup.summary.emptyPortfolio || rollup.summary.regressedCount > 0)
+      (rollup.summary.emptyPortfolio ||
+        rollup.summary.hasDuplicateCases ||
+        rollup.summary.regressedCount > 0)
     ) {
       if (rollup.summary.emptyPortfolio) {
         console.error("EMPTY_PORTFOLIO: rollup directory contained 0 judge-report.json files");
+      }
+      if (rollup.summary.hasDuplicateCases) {
+        console.error(
+          `DUPLICATE_CASE_ID: portfolio contains duplicate reports for [${rollup.summary.duplicateCaseIds.join(", ")}]`,
+        );
       }
       process.exitCode = 1;
     }

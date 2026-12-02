@@ -302,6 +302,14 @@ test("replays a production DuoFlow trajectory in real Chromium with pinned userT
     console.log(
       `\nLive trajectory replay complete: ${candidate.id} -> ${outputPath} (runStatus=${overallRunStatus}, turns=${turnOutcomes.length}/${baseline.userTurns.length}, build=${buildMeta.buildId ?? "dev"}, durationMs=${durationMs}, tools=${toolEvents.length})`,
     );
+
+    // Always write the honest candidate JSON first, THEN fail exit code unless explicitly allowed
+    if (process.env.DUOFLOW_TRAJECTORY_ALLOW_FAILED !== "1") {
+      expect(
+        overallRunStatus,
+        `Live trajectory replay ended with runStatus=${overallRunStatus} (completed ${turnOutcomes.filter((t) => t.status === "completed").length}/${baseline.userTurns.length} turns); set DUOFLOW_TRAJECTORY_ALLOW_FAILED=1 to export failed candidates without failing exit code`,
+      ).toBe("completed");
+    }
   } finally {
     await controlPage.close().catch(() => {});
   }

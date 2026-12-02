@@ -34,6 +34,25 @@ const READ_ONLY_TOOLS = new Set([
   "search_web",
 ]);
 
+const READ_TARGET_KEYS = ["selector", "url", "query", "scope", "tabId", "frameId", "idx", "path"];
+
+function readTargetsMatch(recordedArgs, requestedArgs) {
+  const rec =
+    recordedArgs && typeof recordedArgs === "object" && !Array.isArray(recordedArgs)
+      ? recordedArgs
+      : {};
+  const req =
+    requestedArgs && typeof requestedArgs === "object" && !Array.isArray(requestedArgs)
+      ? requestedArgs
+      : {};
+  for (const key of READ_TARGET_KEYS) {
+    if (canonicalJson(rec[key] ?? null) !== canonicalJson(req[key] ?? null)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function normalizeObsString(result) {
   const raw = typeof result === "string" ? result : JSON.stringify(result ?? null);
   return redactTrajectoryText(raw);
@@ -111,9 +130,10 @@ export function createRecordedWorldCache(toolEvents) {
           };
         }
 
-        // 3. Read-only approx fallback (only for read-only tools in nearby window)
+        // 3. Read-only approx fallback ONLY when target keys (selector/url/query/scope/idx/path) match!
+        //    Never borrow old text for a different selector/URL/query!
         const readCandidate = entries
-          .filter((e) => e.name === name)
+          .filter((e) => e.name === name && readTargetsMatch(e.argsObj, args))
           .sort((a, b) => Math.abs(a.idx - cursor) - Math.abs(b.idx - cursor))[0];
         if (readCandidate) {
           readCandidate.used = true;

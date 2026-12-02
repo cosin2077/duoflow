@@ -25,10 +25,24 @@ test("createRecordedWorldCache enforces strict write matching and never fabricat
   assert.equal(exact.unevaluable, false);
   assert.equal(exact.matchType, "exact");
 
-  // 2. Read-only tool with slightly different args can approx-match
+  // 2. Read-only tool with same target keys (only formatting flag differs) can approx-match
   const readApprox = cache.match("page_snapshot", { viewportOnly: true });
   assert.equal(readApprox.matched, true);
   assert.equal(readApprox.matchType, "readonly-approx");
+
+  // 2b. Negative probe: read-only tool with DIFFERENT selector MUST NOT borrow old page text!
+  const textCache = createRecordedWorldCache([
+    {
+      name: "get_page_text",
+      arguments: { selector: "#section-1" },
+      result: '{"text":"Section 1 text"}',
+      status: "completed",
+    },
+  ]);
+  const diffSelector = textCache.match("get_page_text", { selector: "#section-2" });
+  assert.equal(diffSelector.matched, false);
+  assert.equal(diffSelector.unevaluable, true);
+  assert.ok(diffSelector.observation.includes("UNRECORDED_PATH"));
 
   // 3. Negative probe: write tool with UNRECORDED idx=99 MUST NOT borrow idx=1's observation!
   const unrecordedWrite = cache.match("click_element", { idx: 99 });
