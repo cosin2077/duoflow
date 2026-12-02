@@ -809,7 +809,9 @@ export class ToolDispatcher {
           error: domainError(
             error.code,
             error.code === "STALE_TARGET"
-              ? "页面文档已更新，请重新读取"
+              ? error.message.includes("遮挡") || error.message.includes("covered by")
+                ? error.message
+                : "页面文档已更新，请重新读取"
               : transportUnresponsive
                 ? "页面暂时没有响应（可能正在加载或跳转），稍后可重试"
                 : error.message,

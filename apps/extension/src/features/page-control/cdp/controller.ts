@@ -31,6 +31,7 @@ export type ApprovedCdpMethod =
   | "Page.getResourceContent"
   | "Page.getResourceTree"
   | "Page.getLayoutMetrics"
+  | "Page.handleJavaScriptDialog"
   | "Performance.getMetrics"
   | "Target.setAutoAttach";
 
@@ -54,6 +55,7 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Page.getResourceContent",
   "Page.getResourceTree",
   "Page.getLayoutMetrics",
+  "Page.handleJavaScriptDialog",
   "Performance.getMetrics",
   "Target.setAutoAttach",
 ]);
