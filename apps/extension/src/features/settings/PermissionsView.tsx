@@ -90,6 +90,7 @@ function CapabilityRow({
   label,
   description,
   riskNote,
+  riskTip,
   checked,
   risk,
   riskLite,
@@ -102,6 +103,7 @@ function CapabilityRow({
   label: string;
   description: string;
   riskNote?: string;
+  riskTip?: string;
   checked: boolean;
   risk?: boolean;
   riskLite?: boolean;
@@ -110,7 +112,7 @@ function CapabilityRow({
   disabled?: boolean;
   onChange(value: boolean): void;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const sidepanel = useSettingsDesign();
   if (sidepanel)
     return (
@@ -125,13 +127,33 @@ function CapabilityRow({
       />
     );
   const codeSeparator = locale.toLowerCase().startsWith("zh") ? "：" : ": ";
+  const resolvedRiskTip = riskLite
+    ? (riskTip ?? t("settings.permissions.riskLiteDefaultTip"))
+    : undefined;
   return (
     <div
       className={`wa-capability-row${risk ? " wa-risk" : ""}${riskLite ? " wa-risk-lite" : ""}`}
       data-settings-level={advanced ? "advanced" : undefined}
     >
       <label className="wa-capability-copy" htmlFor={id}>
-        <strong>{label}</strong>
+        <strong>
+          {label}
+          {resolvedRiskTip ? (
+            <button
+              type="button"
+              className="wa-risk-lite-badge"
+              data-tip={resolvedRiskTip}
+              data-tip-placement="top"
+              aria-label={resolvedRiskTip}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+            >
+              !
+            </button>
+          ) : null}
+        </strong>
         <span>
           {description}
           {code ? (
@@ -368,6 +390,7 @@ export function PermissionsView({
                 !enhancedControlAvailability.available && !permissions.enhancedControl.enabled
               }
               riskLite
+              riskTip={t("settings.permissions.runJsRiskTip")}
               advanced
               onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
             />
@@ -387,6 +410,7 @@ export function PermissionsView({
               description={t("settings.permissions.crossTabAutoRunDesc")}
               checked={agent.crossTabAutoRun}
               riskLite
+              riskTip={t("settings.permissions.crossTabAutoRunRiskTip")}
               advanced
               onChange={(crossTabAutoRun) => onAgentChange({ ...agent, crossTabAutoRun })}
             />
@@ -396,6 +420,7 @@ export function PermissionsView({
               description={t("settings.permissions.autoSteerDesc")}
               checked={agent.autoSteering}
               riskLite
+              riskTip={t("settings.permissions.autoSteerRiskTip")}
               onChange={(autoSteering) => onAgentChange({ ...agent, autoSteering })}
             />
             <CapabilityRow
@@ -412,6 +437,7 @@ export function PermissionsView({
               description={t("settings.permissions.reasoningBankDesc")}
               checked={agent.reasoningBankEnabled}
               riskLite
+              riskTip={t("settings.permissions.reasoningBankRiskTip")}
               advanced
               onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
             />
