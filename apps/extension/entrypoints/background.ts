@@ -805,6 +805,22 @@ export default defineBackground(() => {
     chromeDocumentId,
     url,
   }: AgentDocumentRecoveryInput) => {
+    let resolvedChromeDocumentId = chromeDocumentId;
+    let resolvedUrl = url;
+    const resolveFrameIdentity = async () => {
+      if (resolvedChromeDocumentId !== undefined && resolvedUrl !== undefined) return;
+      const frame = await chrome.webNavigation
+        .getFrame({ tabId, frameId })
+        .catch(() => undefined);
+      if (resolvedChromeDocumentId === undefined && frame?.documentId) {
+        resolvedChromeDocumentId = frame.documentId;
+      }
+      if (resolvedUrl === undefined && frame?.url) {
+        resolvedUrl = frame.url;
+      }
+    };
+    await resolveFrameIdentity();
+
     const queryIdentity = async () => {
       const requestId = RequestIdSchema.parse(createId("request"));
       const response = RpcResponseSchema.safeParse(
@@ -818,7 +834,9 @@ export default defineBackground(() => {
           },
           {
             frameId,
-            ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
+            ...(resolvedChromeDocumentId === undefined
+              ? {}
+              : { documentId: resolvedChromeDocumentId }),
           },
         ),
       );
@@ -837,7 +855,7 @@ export default defineBackground(() => {
       // Best-effort auto-inject on regular http(s) top-level frames so the user doesn't need to refresh.
       if (frameId === 0) {
         const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-        const tabUrl = url ?? tab?.url;
+        const tabUrl = resolvedUrl ?? tab?.url;
         if (tabUrl && /^https?:\/\//iu.test(tabUrl)) {
           try {
             await chrome.scripting.executeScript({
@@ -845,6 +863,7 @@ export default defineBackground(() => {
               files: ["content-scripts/content.js"],
             });
             await new Promise((resolve) => setTimeout(resolve, 180));
+            await resolveFrameIdentity();
             identityData = await queryIdentity().catch(() => undefined);
           } catch {
             identityData = undefined;
@@ -858,8 +877,10 @@ export default defineBackground(() => {
       {
         tabId,
         frameId,
-        ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
-        ...(url === undefined ? {} : { url }),
+        ...(resolvedChromeDocumentId === undefined
+          ? {}
+          : { chromeDocumentId: resolvedChromeDocumentId }),
+        ...(resolvedUrl === undefined ? {} : { url: resolvedUrl }),
       },
       identityData,
     );

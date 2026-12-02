@@ -815,6 +815,74 @@ describe("agent message routes", () => {
     );
   });
 
+  it("refreshes a registered document missing chromeDocumentId so screenshot UI isolation succeeds", async () => {
+    const startedRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: startedRun,
+      conversation: {
+        id: startedRun.conversationId,
+        title: "Take screenshot",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(async () => snapshot),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const existingWithoutChromeId = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "existing-document",
+      url: "https://velxio.dev/editor",
+      navigationEpoch: 1,
+      registeredAt: 1,
+    };
+    const refreshed = {
+      ...existingWithoutChromeId,
+      chromeDocumentId: "chrome-doc-velxio",
+      registeredAt: 2,
+    };
+    const recoverDocument = vi.fn(async () => refreshed);
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => existingWithoutChromeId },
+      extensionId: "extension-id",
+      recoverDocument,
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.start", { prompt: "Take screenshot", targetTabId: 7 }), {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+        documentId: "sidepanel-doc",
+      }),
+    );
+
+    expect(response.ok).toBe(true);
+    expect(recoverDocument).toHaveBeenCalledWith({
+      tabId: 7,
+      frameId: 0,
+      url: "https://velxio.dev/editor",
+    });
+    expect(workflow.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({
+          tabId: 7,
+          documentId: "existing-document",
+          chromeDocumentId: "chrome-doc-velxio",
+        }),
+      }),
+    );
+  });
+
   it("returns the first schema issue in Chinese when agent parameters are invalid", async () => {
     const handler = createAgentMessageHandler({
       workflow: Promise.resolve({

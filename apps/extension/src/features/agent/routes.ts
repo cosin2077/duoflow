@@ -387,16 +387,19 @@ async function targetForSender(
   const tabId = requireTab(sender);
   const frameId = sender.frameId ?? 0;
   let document = documents.get(tabId, frameId);
-  if (!document && recoverDocument) {
+  if ((!document || document.chromeDocumentId === undefined) && recoverDocument) {
     try {
-      document = await recoverDocument({
+      const recovered = await recoverDocument({
         tabId,
         frameId,
         ...(sender.documentId === undefined ? {} : { chromeDocumentId: sender.documentId }),
-        ...(sender.url === undefined ? {} : { url: sender.url }),
+        ...((sender.url ?? document?.url) === undefined
+          ? {}
+          : { url: sender.url ?? document?.url }),
       });
+      if (recovered) document = recovered;
     } catch {
-      document = undefined;
+      // Preserve an existing document binding if refreshing chromeDocumentId fails.
     }
   }
   if (!document) throw domainError("STALE_TARGET", "The sender document is not registered");
