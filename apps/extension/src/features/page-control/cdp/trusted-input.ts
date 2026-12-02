@@ -447,6 +447,15 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
+        // Start DOM mutation observer BEFORE dispatching the click so synchronous click-handler
+        // updates are captured alongside async updates.
+        let clickDiffStarted = false;
+        try {
+          await synthetic(target, { type: "observeClickDiff", phase: "start" });
+          clickDiffStarted = true;
+        } catch {
+          /* Best-effort observer start; never block the click itself. */
+        }
         const result = await dispatchTrustedClick(
           lease,
           rect.viewportX + rect.width / 2,
@@ -461,7 +470,10 @@ export function createTrustedPageCommandSender(
         );
         let domDiff: { added?: string[] } | undefined;
         try {
-          const diffRaw = await synthetic(target, { type: "observeClickDiff" });
+          const diffRaw = await synthetic(target, {
+            type: "observeClickDiff",
+            ...(clickDiffStarted ? { phase: "collect" as const } : {}),
+          });
           if (diffRaw && typeof diffRaw === "object") {
             const added = Array.isArray((diffRaw as { added?: unknown }).added)
               ? ((diffRaw as { added: unknown[] }).added.filter(

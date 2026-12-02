@@ -280,6 +280,7 @@ export const VerifyElementFocusCommandSchema = z
 export const ObserveClickDiffCommandSchema = z
   .object({
     type: z.literal("observeClickDiff"),
+    phase: z.enum(["start", "collect"]).optional(),
     settleMs: z.number().int().min(50).max(1_000).optional(),
   })
   .strict();

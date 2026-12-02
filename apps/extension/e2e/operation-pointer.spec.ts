@@ -289,13 +289,52 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
       { targetTabId: tabId, docId: documentId, cmd: command },
     );
 
-  // Trigger a live working state via pointerCue and verify ambient glow + circular pill buttons.
+  // Trigger a live working state via SidePanel or pointerCue and verify ambient glow + circular pill buttons.
   const pointer = page.locator("#webassist-agent-pointer");
   const button = page.getByRole("button", { name: "Primary action" });
   const btnBox = await button.boundingBox();
   if (!btnBox) throw new Error("Missing Primary action button");
 
-  // 1. Right-click cue on Primary action button.
+  // 0. Passive working state screenshot (ambient breathing edge glow, NO ghost cursor arrow).
+  await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+    if (!host) return;
+    host.classList.add("is-visible", "is-operating");
+    host.dataset.mode = "passive";
+    host.dataset.phase = "agent";
+    host.dataset.agentPhase = "requesting";
+    host.style.setProperty("opacity", "1", "important");
+    host.style.setProperty("visibility", "visible", "important");
+    const text = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status-text");
+    if (text) text.textContent = "Agent · 模型正在思考";
+    const pause = host.shadowRoot?.querySelector<HTMLButtonElement>(".wa-agent-operation-pointer__pause");
+    if (pause) pause.hidden = false;
+  });
+  const passiveIconOpacity = await pointer
+    .locator(".wa-agent-operation-pointer__icon")
+    .evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  expect(passiveIconOpacity).toBe(0);
+  if (shotDir) {
+    await page.screenshot({ path: `${shotDir}/1-passive-working.png` });
+  }
+
+  // 1a. Left-click cue on Primary action button.
+  await sendPageCommand({
+    type: "pointerCue",
+    x: btnBox.x + btnBox.width / 2,
+    y: btnBox.y + btnBox.height / 2,
+    action: "点击",
+    effect: "click",
+    pulse: true,
+  });
+  await expect(pointer).toHaveAttribute("data-mode", "interactive");
+  await expect(pointer).toHaveAttribute("data-effect", "click");
+  if (shotDir) {
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: `${shotDir}/2-left-click.png` });
+  }
+
+  // 1b. Right-click cue on Primary action button.
   await sendPageCommand({
     type: "pointerCue",
     x: btnBox.x + btnBox.width / 2,
@@ -315,7 +354,8 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
     .evaluate((el) => getComputedStyle(el).borderRadius);
   expect(Number.parseFloat(closeRadius)).toBeGreaterThanOrEqual(10);
   if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/pointer-right-click.png` });
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: `${shotDir}/3-right-click.png` });
   }
 
   // 2. Scroll command moves cursor onto viewport and displays directional scroll badge.
@@ -327,7 +367,8 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   await expect(badge).toHaveAttribute("data-kind", "scroll");
   await expect(badge).toContainText("↓");
   if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/pointer-scroll.png` });
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: `${shotDir}/4-scroll.png` });
   }
 
   // 3. Keycap cue renders tactile keycap badge.
@@ -341,7 +382,8 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   await expect(badge).toHaveAttribute("data-kind", "key");
   await expect(badge).toHaveText("Ctrl+K");
   if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/pointer-keycap.png` });
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: `${shotDir}/5-keycap.png` });
   }
 
   // 4. run_js observer window: catches synthetic el.click() and shows JS badge on target.
@@ -358,7 +400,8 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   await expect(badge).toHaveAttribute("data-kind", "script");
   await expect(badge).toContainText("JS");
   if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/pointer-run-js-click.png` });
+    await page.waitForTimeout(220);
+    await page.screenshot({ path: `${shotDir}/6-run-js-click.png` });
   }
   await sendPageCommand({
     type: "pointerCue",
@@ -367,7 +410,7 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
     scriptPhase: "end",
   });
 
-  // 5. Pure-read run_js (no DOM click/scroll/mutation): triggers scan sweep beam.
+  // 5. Pure-read run_js (no DOM click/scroll/mutation): triggers VISIBLE scan sweep beam.
   await sendPageCommand({
     type: "pointerCue",
     action: "扫描页面数据",
@@ -381,7 +424,17 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
     scriptPhase: "end",
   });
   await expect(pointer).toHaveClass(/is-scanning/);
+  // Sample mid-animation to verify the scan beam is genuinely visible and sweeping through viewport.
+  await page.waitForTimeout(260);
+  const scanSample = await pointer.locator(".wa-agent-operation-pointer__scan").evaluate((el) => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return { opacity: Number.parseFloat(style.opacity), top: rect.top, bottom: rect.bottom };
+  });
+  expect(scanSample.opacity).toBeGreaterThan(0.2);
+  expect(scanSample.bottom).toBeGreaterThan(20);
+  expect(scanSample.top).toBeLessThan(640);
   if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/pointer-run-js-scan.png` });
+    await page.screenshot({ path: `${shotDir}/7-run-js-scan.png` });
   }
 });

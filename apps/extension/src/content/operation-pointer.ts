@@ -9,23 +9,31 @@ export interface AgentOperationPointer {
   cancelTemporaryClose(): void;
   setEnabled(enabled: boolean): void;
   setPace(pace: "normal" | "demo"): void;
-  setAction(action: string, options?: { effect?: PointerEffect; detail?: string }): void;
+  setAction(
+    action: string,
+    options?: { effect?: PointerEffect | undefined; detail?: string | undefined },
+  ): void;
   moveTo(
     x: number,
     y: number,
-    options?: { action?: string; activate?: boolean; effect?: PointerEffect; detail?: string },
+    options?: {
+      action?: string | undefined;
+      activate?: boolean | undefined;
+      effect?: PointerEffect | undefined;
+      detail?: string | undefined;
+    },
   ): boolean;
   showForRect(
     rect: { left: number; top: number; width: number; height: number },
     action?: string,
     point?: { x: number; y: number },
-    options?: { effect?: PointerEffect; detail?: string },
+    options?: { effect?: PointerEffect | undefined; detail?: string | undefined },
   ): boolean;
   highlightElement(element: Element, action?: string, effect?: PointerEffect): boolean;
   showForElement(
     element: Element,
     action?: string,
-    options?: { effect?: PointerEffect; detail?: string },
+    options?: { effect?: PointerEffect | undefined; detail?: string | undefined },
   ): boolean;
   pulse(effect?: PointerEffect, detail?: string): void;
   triggerScanSweep(label?: string): void;
@@ -248,8 +256,8 @@ function styleText(): string {
 :host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2.5px rgba(245,158,11,.62),inset 0 0 24px 2px rgba(251,191,36,.24)!important}
 :host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::after{background:linear-gradient(125deg,rgba(251,191,36,.85),rgba(245,158,11,.85) 55%,rgba(249,115,22,.78))!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
-/* Scan sweep beam for pure-read run_js / page inspection */
-:host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:110px!important;pointer-events:none!important;opacity:0!important;transform:translate3d(0,-120px,0)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.1) 60%,rgba(99,102,241,.22) 96%,rgba(56,189,248,.55) 100%)!important}
+/* Scan sweep beam for pure-read run_js / page inspection (no !important on animated properties so @keyframes can drive them) */
+:host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:120px!important;pointer-events:none!important;opacity:0;transform:translate3d(0,-120px,0);border-bottom:2px solid rgba(56,189,248,.78)!important;box-shadow:0 2px 18px rgba(56,189,248,.42)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.12) 55%,rgba(99,102,241,.24) 94%,rgba(56,189,248,.52) 100%)!important;will-change:transform,opacity!important}
 :host(.is-scanning) .wa-agent-operation-pointer__scan{animation:wa-agent-operation-pointer-scan var(--wa-pointer-scan-duration,840ms) cubic-bezier(.22,1,.36,1) forwards!important}
 :host .wa-agent-operation-pointer__trail{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.62)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
