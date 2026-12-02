@@ -1,6 +1,10 @@
 import type { ToolDefinition } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
-import { CORE_DIRECT_TOOL_NAMES, partitionDirectAndDeferredTools } from "./tools";
+import {
+  browserControlToolNames,
+  CORE_DIRECT_TOOL_NAMES,
+  partitionDirectAndDeferredTools,
+} from "./tools";
 
 function fakeTool(name: string): ToolDefinition {
   return {
@@ -52,5 +56,15 @@ describe("partitionDirectAndDeferredTools", () => {
     expect(result.direct.map((t) => t.name)).toEqual(["search_tools", "call_tool", "custom_foo"]);
     expect(result.deferred).toHaveLength(0);
     expect(result.catalogPrompt).toBeUndefined();
+  });
+
+  it("keeps CORE_DIRECT_TOOL_NAMES bounded and aligned with registered browserControlToolNames", () => {
+    expect(CORE_DIRECT_TOOL_NAMES.size).toBeLessThanOrEqual(35);
+    expect(CORE_DIRECT_TOOL_NAMES.has("browser_tab_create")).toBe(false);
+    expect(CORE_DIRECT_TOOL_NAMES.has("browser_tab_close")).toBe(false);
+    for (const name of browserControlToolNames) {
+      if (name === "browser_capture_visible") continue;
+      expect(CORE_DIRECT_TOOL_NAMES.has(name)).toBe(true);
+    }
   });
 });
