@@ -2,9 +2,12 @@ type Row = Record<string, unknown>;
 function object(value: unknown): Row {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {};
 }
-export function createResponseAccumulator(kind: "openai-compatible" | "anthropic" | "gemini") {
+export function createResponseAccumulator(
+  kind: "openai-compatible" | "openai-responses" | "anthropic" | "gemini",
+) {
   const choices = new Map<number, { index: number; message: Row; finish_reason: unknown }>();
   const blocks = new Map<number, Row>();
+  const responseItems = new Map<number, Row>();
   const candidates = new Map<number, Row>();
   let base: Row = {};
   let bytes = 0;
@@ -85,6 +88,89 @@ export function createResponseAccumulator(kind: "openai-compatible" | "anthropic
             arguments: String(fn.arguments ?? "") + take(part.arguments),
           };
         }
+      }
+    } else if (kind === "openai-responses") {
+      const eventType = String(parsed.type ?? "");
+      if (
+        eventType === "response.created" ||
+        eventType === "response.in_progress" ||
+        eventType === "response.completed" ||
+        eventType === "response.incomplete" ||
+        eventType === "response.failed"
+      ) {
+        const res = object(parsed.response);
+        for (const key of [
+          "id",
+          "model",
+          "status",
+          "created_at",
+          "usage",
+          "incomplete_details",
+          "error",
+        ]) {
+          if (res[key] !== undefined) base[key] = structuredClone(res[key]);
+        }
+      } else if (
+        eventType === "response.output_item.added" ||
+        eventType === "response.output_item.done"
+      ) {
+        const index =
+          typeof parsed.output_index === "number" ? parsed.output_index : responseItems.size;
+        if (!responseItems.has(index) && responseItems.size >= 128) {
+          truncated = true;
+          return;
+        }
+        const incoming = structuredClone(object(parsed.item));
+        const existing = responseItems.get(index);
+        responseItems.set(index, existing ? { ...existing, ...incoming } : incoming);
+      } else if (eventType === "response.output_text.delta") {
+        const index = typeof parsed.output_index === "number" ? parsed.output_index : 0;
+        const item = responseItems.get(index) ?? {
+          type: "message",
+          role: "assistant",
+          text: "",
+        };
+        if (!responseItems.has(index) && responseItems.size >= 128) {
+          truncated = true;
+          return;
+        }
+        item.text = String(item.text ?? "") + take(parsed.delta);
+        responseItems.set(index, item);
+      } else if (
+        eventType === "response.reasoning_summary_text.delta" ||
+        eventType === "response.reasoning_text.delta"
+      ) {
+        const index = typeof parsed.output_index === "number" ? parsed.output_index : 0;
+        const item = responseItems.get(index) ?? {
+          type: "reasoning",
+          summary: "",
+        };
+        if (!responseItems.has(index) && responseItems.size >= 128) {
+          truncated = true;
+          return;
+        }
+        item.summary = String(item.summary ?? "") + take(parsed.delta);
+        responseItems.set(index, item);
+      } else if (eventType === "response.function_call_arguments.delta") {
+        const index = typeof parsed.output_index === "number" ? parsed.output_index : 0;
+        const item = responseItems.get(index) ?? {
+          type: "function_call",
+          arguments: "",
+        };
+        if (!responseItems.has(index) && responseItems.size >= 128) {
+          truncated = true;
+          return;
+        }
+        item.arguments = String(item.arguments ?? "") + take(parsed.delta);
+        responseItems.set(index, item);
+      } else if (eventType === "response.function_call_arguments.done") {
+        const index = typeof parsed.output_index === "number" ? parsed.output_index : 0;
+        const item = responseItems.get(index);
+        if (item && typeof parsed.arguments === "string") {
+          item.arguments = take(parsed.arguments);
+        }
+      } else if (eventType === "error") {
+        base.error = structuredClone(parsed.error ?? parsed);
       }
     } else if (kind === "anthropic") {
       const index = typeof parsed.index === "number" ? parsed.index : 0;
@@ -173,6 +259,21 @@ export function createResponseAccumulator(kind: "openai-compatible" | "anthropic
               tool_calls: (row.message.tool_calls as Array<Row | undefined>).filter(Boolean),
             },
           })),
+        capture,
+      });
+    if (kind === "openai-responses")
+      return structuredClone({
+        id: base.id ?? null,
+        object: "response",
+        model: base.model ?? null,
+        status: base.status ?? null,
+        created_at: base.created_at ?? null,
+        usage: base.usage ?? null,
+        ...(base.incomplete_details !== undefined
+          ? { incomplete_details: base.incomplete_details }
+          : {}),
+        ...(base.error !== undefined ? { error: base.error } : {}),
+        output: [...responseItems.entries()].sort(([a], [b]) => a - b).map(([, item]) => item),
         capture,
       });
     if (kind === "anthropic")

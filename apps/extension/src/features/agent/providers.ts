@@ -5,6 +5,7 @@ import {
   type ModelMessage,
   type ModelProvider,
   OpenAiCompatibleProvider,
+  OpenAiResponsesProvider,
   stringifyUntrustedEnvelope,
 } from "@duoflow/agent-core";
 import {
@@ -31,6 +32,8 @@ export function createModelProvider(input: ProviderProfile): ModelProvider {
   switch (profile.kind) {
     case "openai-compatible":
       return new OpenAiCompatibleProvider(profile);
+    case "openai-responses":
+      return new OpenAiResponsesProvider(profile);
     case "anthropic":
       return new AnthropicProvider(profile);
     case "gemini":

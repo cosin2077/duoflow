@@ -107,6 +107,7 @@ export const zhCN = {
   "settings.commands.usage": "用法：",
   "settings.commands.runningOnly": "（任务运行中）",
   "settings.protocol.openaiCompatible": "OpenAI 兼容",
+  "settings.protocol.openaiResponses": "OpenAI Responses",
   "settings.protocol.unconfigured": "尚未配置",
   "settings.save.invalid": "配置存在无效字段，请修正后保存",
   "settings.save.errorFull": "部分更改未保存",
@@ -933,11 +934,13 @@ export const zhCN = {
   "settings.provider.maxOutputHelp":
     "默认 60,000 tokens；小窗口自动限制为窗口的 20%。请按模型服务支持的输出上限设置；下一次运行生效。",
   "settings.provider.contextWindow": "Context 窗口",
-  "settings.provider.contextWindowHelpShort": "token；留空为默认 100 万，配合下方压缩阈值触发自动压缩",
+  "settings.provider.contextWindowHelpShort":
+    "token；留空为默认 100 万，配合下方压缩阈值触发自动压缩",
   "settings.provider.contextWindowHelp":
     "token，0 或留空为默认 100 万；配合下方压缩阈值（默认 50 万或 0.8 比例取较小值）自动压缩历史。",
   "settings.provider.compactThresholdTokens": "自动压缩阈值（Tokens）",
-  "settings.provider.compactThresholdTokensHelpShort": "默认 500,000（50 万）；填 0 表示仅按比例触发。",
+  "settings.provider.compactThresholdTokensHelpShort":
+    "默认 500,000（50 万）；填 0 表示仅按比例触发。",
   "settings.provider.compactThresholdTokensHelp":
     "达到该 Token 上限即触发自动压缩（默认 500,000）；与「自动压缩比例」同时生效、取较小值，填 0 表示不设绝对上限、仅按比例。",
   "settings.provider.compactThresholdRatio": "自动压缩比例",

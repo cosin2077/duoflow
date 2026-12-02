@@ -11,6 +11,7 @@ export * from "./providers/anthropic";
 export * from "./providers/errors";
 export * from "./providers/gemini";
 export * from "./providers/openai-compatible";
+export * from "./providers/openai-responses";
 export { sanitizeToolSchema } from "./providers/shared";
 export * from "./providers/types";
 export * from "./recovery";

@@ -9,7 +9,7 @@ import {
 } from "./provider-models";
 
 function makeProfile(
-  kind: "openai-compatible" | "anthropic" | "gemini",
+  kind: "openai-compatible" | "openai-responses" | "anthropic" | "gemini",
   overrides: Partial<{ baseUrl: string; model: string; apiKey: string }> = {},
 ) {
   return ProviderProfileSchema.parse({
@@ -27,12 +27,18 @@ describe("provider-models", () => {
     clearProviderModelsCache();
   });
 
-  it("builds normalized /models endpoints for openai-compatible, anthropic, and gemini", () => {
+  it("builds normalized /models endpoints for openai-compatible, openai-responses, anthropic, and gemini", () => {
     const openai = buildModelsEndpoint(
       makeProfile("openai-compatible", { baseUrl: "https://proxy.test/v1/chat/completions/" }),
     );
     expect(openai.url).toBe("https://proxy.test/v1/models");
     expect(openai.headers.Authorization).toBe("Bearer secret-key");
+
+    const openaiResponses = buildModelsEndpoint(
+      makeProfile("openai-responses", { baseUrl: "https://api.openai.com/v1/responses/" }),
+    );
+    expect(openaiResponses.url).toBe("https://api.openai.com/v1/models");
+    expect(openaiResponses.headers.Authorization).toBe("Bearer secret-key");
 
     const anthropic = buildModelsEndpoint(
       makeProfile("anthropic", { baseUrl: "https://api.anthropic.com/v1/messages" }),
