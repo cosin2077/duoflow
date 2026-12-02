@@ -4,7 +4,23 @@ import { fieldValue, isSensitiveField } from "./redaction";
 export const MAX_PAGE_SNAPSHOT_NODES = 250;
 export const MAX_PAGE_SNAPSHOT_BYTES = 64 * 1024;
 const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
+const MAX_PRIORITY_DIALOG_NODES = 60;
+const MAX_PRIORITY_FORM_CONTROL_NODES = 100;
 const MAX_OPEN_SHADOW_DEPTH = 64;
+const DIALOG_CONTAINER_SELECTOR =
+  "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true']";
+const PRIORITY_CONTROL_ROLES = new Set([
+  "button",
+  "textbox",
+  "combobox",
+  "checkbox",
+  "radio",
+  "switch",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "tab",
+]);
 const MAX_SNAPSHOT_VALUE_CHARS = 512;
 const MAX_SNAPSHOT_NAME_CHARS = 240;
 const MAX_SNAPSHOT_ROLE_CHARS = 64;
@@ -116,6 +132,63 @@ function isHidden(element: Element, ancestorCache?: WeakMap<Element, boolean>): 
     if (bounds.width < 2 && bounds.height < 2) return true;
   }
   return false;
+}
+
+function isHiddenFileUploadInput(
+  element: Element,
+  ancestorCache?: WeakMap<Element, boolean>,
+): boolean {
+  if (!(element instanceof HTMLInputElement) || element.type.toLowerCase() !== "file") {
+    return false;
+  }
+  if (element.disabled || element.matches(":disabled")) return false;
+  for (let current: Element | null = element; current; ) {
+    if (
+      current.hasAttribute("data-duoflow-root") ||
+      current.hasAttribute("data-duoflow-owned") ||
+      current.hasAttribute("inert")
+    ) {
+      return false;
+    }
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  const labels = element.labels ? [...element.labels] : [];
+  if (labels.some((label) => !isHidden(label, ancestorCache))) {
+    return true;
+  }
+  const root = element.getRootNode();
+  const parent = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  return parent !== null && !isAncestorHidden(parent, ancestorCache);
+}
+
+function isInsideActiveDialog(
+  element: Element,
+  ancestorCache?: WeakMap<Element, boolean>,
+): boolean {
+  for (let current: Element | null = element; current; ) {
+    if (current.matches(DIALOG_CONTAINER_SELECTOR) && !isHidden(current, ancestorCache)) {
+      return true;
+    }
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return false;
+}
+
+function isPriorityFormControl(element: Element): boolean {
+  const tag = element.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") {
+    return true;
+  }
+  if (
+    element.hasAttribute("contenteditable") &&
+    element.getAttribute("contenteditable") !== "false"
+  ) {
+    return true;
+  }
+  const explicitRole = element.getAttribute("role")?.trim().split(/\s+/u)[0];
+  return explicitRole !== undefined && PRIORITY_CONTROL_ROLES.has(explicitRole);
 }
 
 function accessibleName(element: Element): string {
@@ -256,13 +329,41 @@ function isInViewport(element: Element, view: Window | null): boolean {
   );
 }
 
+function isActionableCandidate(
+  element: Element,
+  ancestorHiddenCache: WeakMap<Element, boolean>,
+  options: DomSnapshotOptions,
+  view: Window | null,
+): boolean {
+  if (!element.matches(ACTIONABLE_SELECTOR)) return false;
+  if (isHidden(element, ancestorHiddenCache)) {
+    if (!isHiddenFileUploadInput(element, ancestorHiddenCache)) return false;
+    if (!options.viewportOnly) return true;
+    const input = element as HTMLInputElement;
+    const labels = input.labels ? [...input.labels] : [];
+    if (
+      labels.some((label) => !isHidden(label, ancestorHiddenCache) && isInViewport(label, view))
+    ) {
+      return true;
+    }
+    const root = element.getRootNode();
+    const parent = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    return parent !== null && isInViewport(parent, view);
+  }
+  return !options.viewportOnly || isInViewport(element, view);
+}
+
 function collectBoundedElements(
   document: Document,
   options: DomSnapshotOptions = {},
 ): { elements: Element[]; truncated: boolean } {
-  const elements: Element[] = [];
+  const allInOrder: Element[] = [];
+  const dialogElements: Element[] = [];
+  const formControlElements: Element[] = [];
+  const otherElements: Element[] = [];
+  let totalCollected = 0;
   let scanned = 0;
-  let truncated = false;
+  let scanTruncated = false;
   const ancestorHiddenCache = new WeakMap<Element, boolean>();
   const view = document.defaultView;
 
@@ -277,17 +378,35 @@ function collectBoundedElements(
     }
   }
 
+  const recordCandidate = (element: Element): void => {
+    totalCollected += 1;
+    if (allInOrder.length < MAX_PAGE_SNAPSHOT_NODES) {
+      allInOrder.push(element);
+    }
+    if (isInsideActiveDialog(element, ancestorHiddenCache)) {
+      if (dialogElements.length < MAX_PRIORITY_DIALOG_NODES) {
+        dialogElements.push(element);
+      }
+      return;
+    }
+    if (isPriorityFormControl(element)) {
+      if (formControlElements.length < MAX_PAGE_SNAPSHOT_NODES) {
+        formControlElements.push(element);
+      }
+      return;
+    }
+    if (otherElements.length < MAX_PAGE_SNAPSHOT_NODES) {
+      otherElements.push(element);
+    }
+  };
+
   const visit = (root: Document | Element | ShadowRoot, shadowDepth = 0): void => {
     const ownerDocument: Document =
       root.nodeType === 9 ? (root as Document) : (root as Element | ShadowRoot).ownerDocument;
     if (root.nodeType === 1) {
       const rootEl = root as Element;
-      if (
-        rootEl.matches(ACTIONABLE_SELECTOR) &&
-        !isHidden(rootEl, ancestorHiddenCache) &&
-        (!options.viewportOnly || isInViewport(rootEl, view))
-      ) {
-        elements.push(rootEl);
+      if (isActionableCandidate(rootEl, ancestorHiddenCache, options, view)) {
+        recordCandidate(rootEl);
       }
     }
     const walker = ownerDocument.createTreeWalker(
@@ -298,35 +417,52 @@ function collectBoundedElements(
     while (current) {
       scanned += 1;
       if (scanned > MAX_PAGE_SNAPSHOT_SCAN_NODES) {
-        truncated = true;
+        scanTruncated = true;
         return;
       }
       const element = current as Element;
-      if (
-        element.matches(ACTIONABLE_SELECTOR) &&
-        !isHidden(element, ancestorHiddenCache) &&
-        (!options.viewportOnly || isInViewport(element, view))
-      ) {
-        if (elements.length === MAX_PAGE_SNAPSHOT_NODES) {
-          truncated = true;
-          return;
-        }
-        elements.push(element);
+      if (isActionableCandidate(element, ancestorHiddenCache, options, view)) {
+        recordCandidate(element);
       }
       if (element.shadowRoot) {
         if (shadowDepth >= MAX_OPEN_SHADOW_DEPTH) {
-          truncated = true;
+          scanTruncated = true;
           return;
         }
         visit(element.shadowRoot, shadowDepth + 1);
       }
-      if (truncated) return;
+      if (scanTruncated) return;
       current = walker.nextNode();
     }
   };
 
   visit(startRoot);
-  return { elements, truncated };
+
+  if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) {
+    return { elements: allInOrder, truncated: scanTruncated };
+  }
+
+  const prioritized: Element[] = [];
+  const seen = new Set<Element>();
+  const appendUpToCap = (bucket: Element[], maxFromBucket = MAX_PAGE_SNAPSHOT_NODES) => {
+    let added = 0;
+    for (const el of bucket) {
+      if (prioritized.length >= MAX_PAGE_SNAPSHOT_NODES || added >= maxFromBucket) break;
+      if (seen.has(el)) continue;
+      seen.add(el);
+      prioritized.push(el);
+      added += 1;
+    }
+  };
+  appendUpToCap(dialogElements, MAX_PRIORITY_DIALOG_NODES);
+  appendUpToCap(formControlElements, MAX_PRIORITY_FORM_CONTROL_NODES);
+  appendUpToCap(otherElements);
+  // If the page has fewer non-control elements than remaining slots (e.g. >100 buttons),
+  // fill the rest of the 250-node budget in document order without leaving empty capacity.
+  if (prioritized.length < MAX_PAGE_SNAPSHOT_NODES) {
+    appendUpToCap(allInOrder);
+  }
+  return { elements: prioritized, truncated: true };
 }
 
 export function createDomSnapshot(
@@ -374,7 +510,7 @@ export function createDomSnapshot(
           }),
       ...(element instanceof HTMLInputElement && element.type
         ? { type: element.type }
-        : element instanceof HTMLButtonElement
+        : element instanceof HTMLButtonElement && element.getAttribute("type")?.trim()
           ? { type: element.type }
           : {}),
       ...(element instanceof HTMLInputElement && element.placeholder && !isSensitiveField(element)
