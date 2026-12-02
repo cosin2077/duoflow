@@ -62,6 +62,7 @@ import {
   ProviderProfileSchema,
   type QueuedInstruction,
   type QueuedInstructionId,
+  ReasoningEffortSchema,
   ResearchAnchorIdSchema,
   RunIdSchema,
   type RunMode,
@@ -578,7 +579,7 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "browser_capture_visible",
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
-  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。切勿声称已读取、看到或关联当前页面。若用户要求查看、截图或操作当前网页，直接提醒用户点击输入框左下角的「@关联页面」或切换到普通网页即可，不要声称自己没有截图或网页能力。";
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。切勿声称已读取、看到或关联当前页面。若用户要求查看、截图或操作当前网页，直接提醒用户在输入框中输入「@」关联目标页面或切换到普通网页即可，不要声称自己没有截图或网页能力。";
 
 export function filterToolsForContextScope(
   tools: readonly ToolDefinition[],
@@ -2109,6 +2110,39 @@ export class AgentWorkflow {
       const conversation = ConversationSchema.parse({
         ...current.conversation,
         modelOverride: model,
+        updatedAt: this.now(),
+        revision: current.conversation.revision + 1,
+      });
+      await this.options.database.transaction(
+        "rw",
+        this.options.database.conversations,
+        async () => {
+          const stored = await this.options.database.conversations.get(conversation.id);
+          if (!stored || stored.revision !== current.conversation.revision) {
+            throw domainError("STALE_TARGET", "会话状态已更新，请重试");
+          }
+          await this.options.database.conversations.put(conversation);
+        },
+      );
+      return { ...current, conversation };
+    });
+  }
+
+  async setConversationReasoningEffort(
+    runId: AgentRun["id"],
+    effortInput: import("@duoflow/contracts").ReasoningEffort | undefined,
+  ): Promise<AgentSessionSnapshot> {
+    const effort =
+      effortInput === undefined
+        ? undefined
+        : ReasoningEffortSchema.parse(effortInput);
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "Run not found");
+    return this.conversationLease.run(run.conversationId, async () => {
+      const current = await this.requireSnapshot(runId);
+      const conversation = ConversationSchema.parse({
+        ...current.conversation,
+        ...(effort === undefined ? { reasoningEffort: undefined } : { reasoningEffort: effort }),
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
@@ -5858,6 +5892,9 @@ export class AgentWorkflow {
           tools: preparedContext.tools,
           allTools: preparedContext.allTools,
           provider: wrappedProvider,
+          ...(conversation.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: conversation.reasoningEffort }),
           ...(this.options.prepareModelMessages === undefined
             ? {}
             : {

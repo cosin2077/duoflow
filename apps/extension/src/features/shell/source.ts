@@ -13,6 +13,8 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 const ReadinessSchema = z
   .object({
     providerConfigured: z.boolean(),
+    defaultModel: z.string().optional(),
+    availableModels: z.array(z.string()).optional(),
     executionMode: RunModeSchema.optional(),
     defaultConversationExecutionMode: z
       .enum(["inherit", "read_only", "guarded", "autonomous"])

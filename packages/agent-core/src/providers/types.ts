@@ -1,4 +1,9 @@
-import type { CanonicalMessage, ProviderProfile, ToolDefinition } from "@duoflow/contracts";
+import type {
+  CanonicalMessage,
+  ProviderProfile,
+  ReasoningEffort,
+  ToolDefinition,
+} from "@duoflow/contracts";
 
 export function isNormalModelCompletion(reason: string): boolean {
   return ["stop", "end_turn", "stop_sequence", "completed"].includes(reason.trim().toLowerCase());
@@ -27,6 +32,7 @@ export interface ModelRequest {
   maxOutputTokens?: number;
   temperature?: number;
   thinking?: false;
+  reasoningEffort?: ReasoningEffort;
   responseFormat?: {
     type: "json_schema";
     json_schema: {

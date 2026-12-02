@@ -118,6 +118,10 @@ interface AgentRouteWorkflow {
     runId: AgentRun["id"],
     model: string | undefined,
   ): Promise<AgentSessionSnapshot>;
+  setConversationReasoningEffort?(
+    runId: AgentRun["id"],
+    reasoningEffort: import("@duoflow/contracts").ReasoningEffort | undefined,
+  ): Promise<AgentSessionSnapshot>;
   forkConversation(
     runId: AgentRun["id"],
     messageId: string,
@@ -1298,6 +1302,21 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               .strict()
               .parse(request.params);
             return success(request, await workflow.setConversationModel(input.runId, input.model));
+          }
+          if (request.method === "agent.reasoning.set") {
+            if (!workflow.setConversationReasoningEffort)
+              throw domainError("NOT_FOUND", "会话思考强度服务未启动");
+            const input = z
+              .object({
+                runId: RunIdSchema,
+                reasoningEffort: z.enum(["off", "low", "medium", "high"]).optional(),
+              })
+              .strict()
+              .parse(request.params);
+            return success(
+              request,
+              await workflow.setConversationReasoningEffort(input.runId, input.reasoningEffort),
+            );
           }
           if (request.method === "agent.message.collapse") {
             const { messageId, collapsed } = MessageCollapsedSchema.parse(request.params);

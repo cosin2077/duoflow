@@ -40,6 +40,10 @@ import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
+import {
+  ConversationModelControl,
+  type ConversationModelControlProps,
+} from "./ConversationModelControl";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import { DuoFlowIcon } from "./DuoFlowIcon";
 import type { ConversationDraftController } from "./draft-controller";
@@ -75,6 +79,7 @@ export interface ComposerProps {
   onPreviewAttachment?: ((id: string) => void) | undefined;
   onLoadArtifact?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   permission?: ConversationPermissionProps | undefined;
+  modelControl?: ConversationModelControlProps | undefined;
   running?: boolean;
   stopping?: boolean;
   /** A send was accepted but the run has not reported a status yet (the 0s window). */
@@ -137,6 +142,7 @@ function ComposerSession({
   onPreviewAttachment,
   onLoadArtifact,
   permission,
+  modelControl,
   running = false,
   stopping = false,
   starting = false,
@@ -186,7 +192,6 @@ function ComposerSession({
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const contextMenu = useRef<HTMLDivElement>(null);
-  const contextTrigger = useRef<HTMLButtonElement>(null);
   const contextRequest = useRef(0);
   useEffect(() => {
     if (focusRequest <= 0 || disabled) return;
@@ -315,7 +320,7 @@ function ComposerSession({
     if (!contextOpen) return;
     const insideMenu = (event: Event) => {
       const path = event.composedPath();
-      return [contextMenu.current, contextTrigger.current, composerInput.current].some(
+      return [contextMenu.current, composerInput.current].some(
         (node) => node && path.includes(node),
       );
     };
@@ -1005,22 +1010,14 @@ function ComposerSession({
               />
             </label>
           </fieldset>
-          {onListContextTabs ? (
-            <button
-              ref={contextTrigger}
-              type="button"
-              className="wa-composer-page-context"
-              title={t("composer.linkOtherPages")}
-              aria-label={t("composer.linkOtherPages")}
-              aria-description={active ? t("composer.linkOtherPagesDisabledDesc") : undefined}
-              aria-haspopup="listbox"
-              aria-expanded={contextOpen}
-              disabled={active || disabled || compacting}
-              onClick={() => (contextOpen ? closeContextTabs() : openContextTabs())}
-            >
-              <Link2 size={15} aria-hidden="true" />
-              <span>{t("composer.linkOtherPagesButton")}</span>
-            </button>
+          {modelControl ? (
+            <ConversationModelControl
+              {...modelControl}
+              disabled={
+                disabled || modelControl.disabled || active || activityPhase === "compacting"
+              }
+              onError={(message) => setNotice(message)}
+            />
           ) : null}
           {onStartTeaching ? (
             <button

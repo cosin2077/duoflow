@@ -77,6 +77,10 @@ export interface AgentSource {
     runId: AgentRun["id"],
     model: string | undefined,
   ): Promise<AgentSessionSnapshot>;
+  setConversationReasoningEffort?(
+    runId: AgentRun["id"],
+    reasoningEffort: import("@duoflow/contracts").ReasoningEffort | undefined,
+  ): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
   compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
@@ -197,6 +201,14 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         await client().call("agent.model.set", {
           runId,
           ...(model === undefined ? {} : { model }),
+        }),
+      );
+    },
+    async setConversationReasoningEffort(runId, reasoningEffort) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.reasoning.set", {
+          runId,
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         }),
       );
     },

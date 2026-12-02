@@ -213,6 +213,7 @@ export interface ChatShellProps {
   onSteer?: ComposerProps["onSteer"];
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
+  modelControl?: ComposerProps["modelControl"] | undefined;
   permission?: ComposerProps["permission"] | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?:
@@ -584,6 +585,7 @@ export function ChatShell({
   onSteer,
   onAutoSteerPrompt,
   onModel,
+  modelControl,
   permission,
   onSteerQueued,
   onUpdateQueued,
@@ -1664,6 +1666,7 @@ export function ChatShell({
               teachingActive={teachingActive}
               onLoadArtifact={onLoadArtifact}
               permission={permission}
+              modelControl={modelControl}
               running={isLiveRunning}
               stopping={stopping}
               starting={starting}

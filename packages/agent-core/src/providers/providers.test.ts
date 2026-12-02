@@ -1344,4 +1344,72 @@ describe("model provider adapters", () => {
       cacheWriteTokens: 300,
     });
   });
+
+  it("maps reasoningEffort to provider-specific request payloads", async () => {
+    const captureBody = async (
+      providerFactory: (fetchFn: ProviderFetch) => ModelProvider,
+      reasoningEffort: ModelRequest["reasoningEffort"],
+      ssePayload: string,
+    ): Promise<Record<string, unknown>> => {
+      let body: Record<string, unknown> = {};
+      const fetchFn: ProviderFetch = vi.fn(async (_url, init) => {
+        body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(ssePayload, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      });
+      const provider = providerFactory(fetchFn);
+      for await (const _event of provider.stream({ ...request(), reasoningEffort })) {
+        // drain
+      }
+      return body;
+    };
+
+    const openAiSse = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    const openAiHigh = await captureBody(
+      (f) => new OpenAiCompatibleProvider(profile("openai-compatible"), f),
+      "high",
+      openAiSse,
+    );
+    expect(openAiHigh.reasoning_effort).toBe("high");
+    const openAiOff = await captureBody(
+      (f) => new OpenAiCompatibleProvider(profile("openai-compatible"), f),
+      "off",
+      openAiSse,
+    );
+    expect(openAiOff.thinking).toEqual({ type: "disabled" });
+
+    const anthropicSse = [
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+      'event: message_stop\ndata: {"type":"message_stop"}',
+      "",
+    ].join("\n\n");
+    const anthropicMedium = await captureBody(
+      (f) => new AnthropicProvider(profile("anthropic"), f),
+      "medium",
+      anthropicSse,
+    );
+    expect(anthropicMedium.thinking).toEqual({ type: "enabled", budget_tokens: 8192 });
+    const anthropicOff = await captureBody(
+      (f) => new AnthropicProvider(profile("anthropic"), f),
+      "off",
+      anthropicSse,
+    );
+    expect(anthropicOff.thinking).toEqual({ type: "disabled" });
+
+    const geminiSse = 'data: {"candidates":[{"finishReason":"STOP"}]}\n\n';
+    const geminiLow = await captureBody(
+      (f) => new GeminiProvider(profile("gemini"), f),
+      "low",
+      geminiSse,
+    );
+    expect(geminiLow.generationConfig).toMatchObject({ thinkingConfig: { thinkingBudget: 2048 } });
+    const geminiOff = await captureBody(
+      (f) => new GeminiProvider(profile("gemini"), f),
+      "off",
+      geminiSse,
+    );
+    expect(geminiOff.generationConfig).toMatchObject({ thinkingConfig: { thinkingBudget: 0 } });
+  });
 });

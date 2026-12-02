@@ -365,6 +365,9 @@ export const ConversationModelSchema = z
       ),
     "模型名不能包含控制字符",
   );
+export const ReasoningEffortSchema = z.enum(["off", "low", "medium", "high"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
 export const ConversationSchema = z.preprocess(
   normalizeLegacyConversation,
   z
@@ -394,6 +397,7 @@ export const ConversationSchema = z.preprocess(
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
       modelOverride: ConversationModelSchema.optional(),
+      reasoningEffort: ReasoningEffortSchema.optional(),
       executionMode: RunModeSchema.optional(),
       agentStatus: AgentStatusNotebookSchema.optional(),
       stats: z

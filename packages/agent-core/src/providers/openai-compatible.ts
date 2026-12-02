@@ -231,7 +231,11 @@ export function buildOpenAiRequestBody(
     model: profile.model,
     stream: true,
     stream_options: { include_usage: true },
-    ...(request.thinking === false ? { thinking: { type: "disabled" } } : {}),
+    ...(request.thinking === false || request.reasoningEffort === "off"
+      ? { thinking: { type: "disabled" } }
+      : request.reasoningEffort !== undefined
+        ? { reasoning_effort: request.reasoningEffort }
+        : {}),
     messages: request.messages.map(openAiMessage),
     ...(request.tools.length === 0
       ? {}
