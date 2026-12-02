@@ -18,8 +18,10 @@ export interface ConversationModelControlProps {
   /** Session-level reasoning effort (`undefined` means model/provider default). */
   reasoningEffort?: ReasoningEffort | undefined;
   disabled?: boolean | undefined;
+  /** Optional scope key (e.g. site origin or provider id) to isolate recent models & catalog reloads. */
+  providerScopeKey?: string | undefined;
   /** Optional fetcher to load live models from the active provider's `/models` endpoint. */
-  onLoadModels?(options?: { refresh?: boolean }): Promise<ProviderModelsList>;
+  onLoadModels?: ((options?: { refresh?: boolean }) => Promise<ProviderModelsList>) | undefined;
   onChangeModel(model: string | undefined): Promise<void>;
   onChangeReasoningEffort(effort: ReasoningEffort | undefined): Promise<void>;
   onError?(message: string): void;
@@ -27,6 +29,11 @@ export interface ConversationModelControlProps {
 
 const RECENT_MODELS_STORAGE_KEY = "duoflow:recent-models:v1";
 const MAX_RECENT_MODELS = 5;
+
+function recentModelsKey(scopeKey?: string): string {
+  const normalized = scopeKey?.trim();
+  return normalized ? `${RECENT_MODELS_STORAGE_KEY}:${normalized}` : RECENT_MODELS_STORAGE_KEY;
+}
 
 const EFFORT_OPTIONS: ReadonlyArray<{
   value: ReasoningEffort | undefined;
@@ -46,9 +53,9 @@ function compactModelLabel(model: string): string {
   return base.length > 20 ? `${base.slice(0, 19)}…` : base;
 }
 
-function readRecentModels(): string[] {
+function readRecentModels(scopeKey?: string): string[] {
   try {
-    const raw = globalThis.localStorage?.getItem(RECENT_MODELS_STORAGE_KEY);
+    const raw = globalThis.localStorage?.getItem(recentModelsKey(scopeKey));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -61,15 +68,15 @@ function readRecentModels(): string[] {
   }
 }
 
-function saveRecentModel(model: string): string[] {
+function saveRecentModel(model: string, scopeKey?: string): string[] {
   const trimmed = model.trim();
-  if (!trimmed) return readRecentModels();
-  const next = [trimmed, ...readRecentModels().filter((item) => item !== trimmed)].slice(
+  if (!trimmed) return readRecentModels(scopeKey);
+  const next = [trimmed, ...readRecentModels(scopeKey).filter((item) => item !== trimmed)].slice(
     0,
     MAX_RECENT_MODELS,
   );
   try {
-    globalThis.localStorage?.setItem(RECENT_MODELS_STORAGE_KEY, JSON.stringify(next));
+    globalThis.localStorage?.setItem(recentModelsKey(scopeKey), JSON.stringify(next));
   } catch {
     // Ignore storage quota / privacy mode errors.
   }
@@ -77,11 +84,7 @@ function saveRecentModel(model: string): string[] {
 }
 
 function matchesQuery(candidate: string, query: string): boolean {
-  const tokens = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter(Boolean);
+  const tokens = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
   if (tokens.length === 0) return true;
   const hay = candidate.toLowerCase();
   return tokens.every((token) => hay.includes(token));
@@ -102,6 +105,7 @@ export function ConversationModelControl({
   availableModels,
   reasoningEffort,
   disabled,
+  providerScopeKey,
   onLoadModels,
   onChangeModel,
   onChangeReasoningEffort,
@@ -113,15 +117,19 @@ export function ConversationModelControl({
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [remoteModels, setRemoteModels] = useState<string[] | undefined>(undefined);
+  const [remoteDefaultModel, setRemoteDefaultModel] = useState<string | undefined>(undefined);
   const [loadingModels, setLoadingModels] = useState(false);
-  const [recentModels, setRecentModels] = useState<string[]>(() => readRecentModels());
+  const [recentModels, setRecentModels] = useState<string[]>(() =>
+    readRecentModels(providerScopeKey),
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const fetchedOnceRef = useRef(false);
+  const fetchedScopeRef = useRef<string | undefined>(undefined);
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
 
-  const effectiveModel = modelOverride || defaultModel || "";
+  const resolvedDefaultModel = remoteDefaultModel ?? defaultModel;
+  const effectiveModel = modelOverride || resolvedDefaultModel || "";
   const effortOption = EFFORT_OPTIONS.find((item) => item.value === reasoningEffort);
   const effortLabel = effortOption ? t(effortOption.labelKey) : t("composer.reasoningDefault");
   const modelDisplay = effectiveModel
@@ -139,6 +147,7 @@ export function ConversationModelControl({
       try {
         const result = await onLoadModels({ refresh });
         setRemoteModels(result.models);
+        setRemoteDefaultModel(result.defaultModel);
       } catch {
         // Keep configured fallback models silently.
       } finally {
@@ -148,13 +157,24 @@ export function ConversationModelControl({
     [onLoadModels],
   );
 
+  // Reload recent models and invalidate cached remote catalog when the active provider/site scope changes.
+  const scopeToken = providerScopeKey ?? defaultModel ?? "__default__";
+  useEffect(() => {
+    setRecentModels(readRecentModels(providerScopeKey));
+    if (fetchedScopeRef.current !== undefined && fetchedScopeRef.current !== scopeToken) {
+      fetchedScopeRef.current = undefined;
+      setRemoteModels(undefined);
+      setRemoteDefaultModel(undefined);
+    }
+  }, [providerScopeKey, scopeToken]);
+
   useEffect(() => {
     if (!open) return;
-    if (onLoadModels && !fetchedOnceRef.current) {
-      fetchedOnceRef.current = true;
+    if (onLoadModels && fetchedScopeRef.current !== scopeToken) {
+      fetchedScopeRef.current = scopeToken;
       void loadModels(false);
     }
-  }, [open, onLoadModels, loadModels]);
+  }, [open, onLoadModels, loadModels, scopeToken]);
 
   // Reset search query when popover closes.
   useEffect(() => {
@@ -279,13 +299,15 @@ export function ConversationModelControl({
     };
   }, [open]);
 
-  const runUpdate = async (operation: () => Promise<void>) => {
-    if (disabled || saving) return;
+  const runUpdate = async (operation: () => Promise<void>): Promise<boolean> => {
+    if (disabled || saving) return false;
     setSaving(true);
     try {
       await operation();
+      return true;
     } catch (cause: unknown) {
-      onError?.(formatErrorSummary(cause, t("chat.error.setModel"), t));
+      onError?.(formatErrorSummary(cause, t("chat.error.cannotSetModel")));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -294,10 +316,12 @@ export function ConversationModelControl({
   const selectModel = (candidate: string) => {
     const trimmed = candidate.trim();
     if (!trimmed) return;
-    const isDefault = trimmed === defaultModel;
-    setRecentModels(saveRecentModel(trimmed));
-    setQuery("");
-    void runUpdate(() => onChangeModel(isDefault ? undefined : trimmed));
+    const isDefault = trimmed === resolvedDefaultModel;
+    void runUpdate(() => onChangeModel(isDefault ? undefined : trimmed)).then((succeeded) => {
+      if (!succeeded) return;
+      setRecentModels(saveRecentModel(trimmed, providerScopeKey));
+      setQuery("");
+    });
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -309,8 +333,8 @@ export function ConversationModelControl({
     );
     if (exactMatch) {
       selectModel(exactMatch);
-    } else if (otherModels.length === 1 && !showCustomOption) {
-      selectModel(otherModels[0]!);
+    } else if (otherModels.length === 1 && otherModels[0]) {
+      selectModel(otherModels[0]);
     } else {
       selectModel(trimmedQuery);
     }

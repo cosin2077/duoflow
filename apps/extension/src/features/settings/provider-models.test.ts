@@ -96,14 +96,16 @@ describe("provider-models", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("falls back to configured profile models when /models fails", async () => {
+  it("falls back only to the active profile model when /models fails (never mixes foreign providers)", async () => {
     const p1 = makeProfile("openai-compatible", { model: "gpt-5" });
     const p2 = makeProfile("anthropic", { model: "claude-sonnet-4" });
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("nope", { status: 404 }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("nope", { status: 404 }));
 
     const result = await fetchProviderModels(p1, [p1, p2], { fetchImpl: fetchMock });
     expect(result.source).toBe("configured");
-    expect(result.models).toEqual(["gpt-5", "claude-sonnet-4"]);
+    expect(result.models).toEqual(["gpt-5"]);
     expect(result.error).toContain("404");
   });
 });

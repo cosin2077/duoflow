@@ -2908,7 +2908,31 @@ export function SidePanelChat({
                 availableModels,
                 reasoningEffort: session?.conversation.reasoningEffort,
                 disabled: changingTask || editorStatus.current.busy,
-                onLoadModels: (readinessSource ?? chromePanelReadiness).listModels,
+                ...((readinessSource ?? chromePanelReadiness).listModels
+                  ? {
+                      onLoadModels: (options?: { refresh?: boolean }) => {
+                        const listModels = (readinessSource ?? chromePanelReadiness).listModels;
+                        if (!listModels) {
+                          return Promise.resolve({
+                            models: availableModels ? [...availableModels] : [],
+                            source: "configured" as const,
+                          });
+                        }
+                        const effectiveSite =
+                          session?.run.target?.url ??
+                          (attachCurrentPage && tabReadable ? tab?.url : undefined);
+                        return listModels({
+                          ...(options?.refresh ? { refresh: true } : {}),
+                          ...(effectiveSite ? { site: effectiveSite } : {}),
+                        });
+                      },
+                    }
+                  : {}),
+                providerScopeKey:
+                  session?.run.target?.url ??
+                  (attachCurrentPage && tabReadable ? tab?.url : undefined) ??
+                  defaultModel ??
+                  "default",
                 onChangeModel: async (nextModel) => {
                   const targetSource = sessionRef.current
                     ? (activeSource ?? source)

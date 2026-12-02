@@ -536,7 +536,7 @@ describe("agent provider selection", () => {
 
     const prepare13 = factory({
       getArtifact: async (id: string) => artifacts13.get(id),
-    }) as (
+    }) as unknown as (
       messages: Array<typeof userMsg>,
       context: { signal: AbortSignal; currentMessageId: string },
     ) => Promise<Array<{ role: string; content: unknown; toolResult?: { result: string } }>>;
@@ -594,7 +594,7 @@ describe("agent provider selection", () => {
 
     const prepareBytes = factory({
       getArtifact: async (id: string) => artifactsBytes.get(id),
-    }) as typeof prepare13;
+    }) as unknown as typeof prepare13;
     const preparedBytes = await prepareBytes([userMsg, ...toolMsgsBytes], {
       signal: new AbortController().signal,
       currentMessageId: userMsg.id,
