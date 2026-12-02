@@ -95,6 +95,7 @@ interface AgentRouteWorkflow {
   }>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  pinConversation?(runId: AgentRun["id"], pinned: boolean): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
     runId: AgentRun["id"],
     messageId: string,
@@ -1045,6 +1046,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.history.search":
         case "agent.history.get":
         case "agent.history.rename":
+        case "agent.history.pin":
         case "agent.history.delete": {
           if (!trustedPage || new URL(rawSender.url ?? "").pathname !== "/sidepanel.html")
             throw domainError("PERMISSION_DENIED", "Conversation history requires the Side Panel");
@@ -1069,7 +1071,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { runId } =
             request.method === "agent.history.rename"
               ? RenameSchema.parse(request.params)
-              : RunSchema.parse(request.params);
+              : request.method === "agent.history.pin"
+                ? z.object({ runId: RunIdSchema, pinned: z.boolean() }).strict().parse(request.params)
+                : RunSchema.parse(request.params);
           if (request.method === "agent.history.delete") {
             let deleteSnapshot: AgentSessionSnapshot | undefined;
             try {
@@ -1094,6 +1098,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             );
           if (!snapshot || snapshot.conversation.ephemeralTask)
             throw domainError("NOT_FOUND", "Conversation not found");
+          if (request.method === "agent.history.pin") {
+            if (!workflow.pinConversation)
+              throw domainError("NOT_FOUND", "会话置顶服务未启动");
+            const { pinned } = z
+              .object({ runId: RunIdSchema, pinned: z.boolean() })
+              .strict()
+              .parse(request.params);
+            return success(request, await workflow.pinConversation(runId, pinned));
+          }
           return success(
             request,
             await workflow.renameConversation(runId, RenameSchema.parse(request.params).title),
@@ -1238,6 +1251,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, { resolved: true });
         }
         case "agent.rename":
+        case "agent.pin":
         case "agent.message.collapse":
         case "agent.auto-steering-prompt.get":
         case "agent.auto-steering-prompt.set":
@@ -1269,6 +1283,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                       .parse(request.params)
                   : request.method === "agent.rename"
                   ? RenameSchema.parse(request.params)
+                  : request.method === "agent.pin"
+                    ? z.object({ runId: RunIdSchema, pinned: z.boolean() }).strict().parse(request.params)
                   : request.method === "agent.message.collapse"
                     ? MessageCollapsedSchema.parse(request.params)
                     : request.method === "agent.auto-steering-prompt.get" ||
@@ -1288,6 +1304,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.rename") {
             const { title } = RenameSchema.parse(request.params);
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.pin") {
+            if (!workflow.pinConversation)
+              throw domainError("NOT_FOUND", "会话置顶服务未启动");
+            const { pinned } = z
+              .object({ runId: RunIdSchema, pinned: z.boolean() })
+              .strict()
+              .parse(request.params);
+            return success(request, await workflow.pinConversation(parsedRun.runId, pinned));
           }
           if (request.method === "agent.permission.set") {
             if (!workflow.setConversationPermission)

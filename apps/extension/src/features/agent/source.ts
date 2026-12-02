@@ -39,6 +39,7 @@ export interface AgentSource {
   searchHistory?(query: string): Promise<HistorySearchHit[]>;
   getHistory?(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   renameHistory?(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  pinHistory?(runId: AgentRun["id"], pinned: boolean): Promise<AgentSessionSnapshot>;
   deleteHistory?(runId: AgentRun["id"]): Promise<void>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   create(
@@ -54,6 +55,7 @@ export interface AgentSource {
     pageBinding?: { url: string; previousTabId?: number },
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  pin?(runId: AgentRun["id"], pinned: boolean): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
     runId: AgentRun["id"],
     messageId: CanonicalMessage["id"],
@@ -251,6 +253,11 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         await client().call("agent.history.rename", { runId, title }),
       );
     },
+    async pinHistory(runId, pinned) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.history.pin", { runId, pinned }),
+      );
+    },
     async deleteHistory(runId) {
       await client().call("agent.history.delete", { runId });
     },
@@ -277,6 +284,11 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     async rename(runId, title) {
       return AgentSessionSnapshotSchema.parse(
         await client().call("agent.rename", { runId, title }),
+      );
+    },
+    async pin(runId, pinned) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.pin", { runId, pinned }),
       );
     },
     async setMessageCollapsed(runId, messageId, collapsed) {

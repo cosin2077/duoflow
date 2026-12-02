@@ -49,10 +49,12 @@ import {
   ConversationIdSchema,
   ConversationModelSchema,
   ConversationSchema,
+  compareConversationsForHistory,
   contextCalibrationModelKey,
   createId,
   DomainErrorSchema,
   domainError,
+  MAX_PINNED_CONVERSATIONS,
   type MessageId,
   MessageIdSchema,
   type PageTarget,
@@ -1816,15 +1818,9 @@ export class AgentWorkflow {
           messages: [],
         });
       }
-      return summaries.sort((left, right) => {
-        const rightSort = right.conversation.lastUserMessageAt ?? right.conversation.createdAt;
-        const leftSort = left.conversation.lastUserMessageAt ?? left.conversation.createdAt;
-        if (rightSort !== leftSort) return rightSort - leftSort;
-        if (right.conversation.createdAt !== left.conversation.createdAt) {
-          return right.conversation.createdAt - left.conversation.createdAt;
-        }
-        return right.conversation.id.localeCompare(left.conversation.id);
-      });
+      return summaries.sort((left, right) =>
+        compareConversationsForHistory(left.conversation, right.conversation),
+      );
     }
     const snapshots = await Promise.all(
       runs.map((run) => this.getSnapshot(run.id).catch(() => undefined)),
@@ -1834,15 +1830,9 @@ export class AgentWorkflow {
         (snapshot): snapshot is AgentSessionSnapshot =>
           snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
       )
-      .sort((left, right) => {
-        const rightSort = right.conversation.lastUserMessageAt ?? right.conversation.createdAt;
-        const leftSort = left.conversation.lastUserMessageAt ?? left.conversation.createdAt;
-        if (rightSort !== leftSort) return rightSort - leftSort;
-        if (right.conversation.createdAt !== left.conversation.createdAt) {
-          return right.conversation.createdAt - left.conversation.createdAt;
-        }
-        return right.conversation.id.localeCompare(left.conversation.id);
-      });
+      .sort((left, right) =>
+        compareConversationsForHistory(left.conversation, right.conversation),
+      );
   }
 
   async searchConversationHistory(
@@ -1979,6 +1969,56 @@ export class AgentWorkflow {
       });
       return { ...current, conversation };
     });
+  }
+
+  private pinOperationChain: Promise<unknown> = Promise.resolve();
+
+  async pinConversation(
+    runId: AgentRun["id"],
+    pinned: boolean,
+  ): Promise<AgentSessionSnapshot> {
+    const task = this.pinOperationChain.then(async () => {
+      const snapshot = await this.requireSnapshot(runId);
+      return this.conversationLease.run(snapshot.conversation.id, async () => {
+        const current = await this.requireSnapshot(runId);
+        const alreadyPinned = current.conversation.pinnedAt !== undefined;
+        if (pinned === alreadyPinned) {
+          return current;
+        }
+        if (pinned) {
+          const allConversations = await this.options.database.conversations.toArray();
+          const pinnedCount = allConversations.filter((entry) => {
+            const parsed = ConversationSchema.safeParse(entry);
+            return (
+              parsed.success &&
+              parsed.data.ephemeralTask !== true &&
+              parsed.data.id !== current.conversation.id &&
+              parsed.data.pinnedAt !== undefined
+            );
+          }).length;
+          if (pinnedCount >= MAX_PINNED_CONVERSATIONS) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              `最多支持置顶 ${MAX_PINNED_CONVERSATIONS} 个会话，请先取消其他置顶会话`,
+            );
+          }
+        }
+        const { pinnedAt: _previousPinnedAt, ...restConversation } = current.conversation;
+        const now = this.now();
+        const conversation = ConversationSchema.parse({
+          ...restConversation,
+          ...(pinned ? { pinnedAt: now } : {}),
+          updatedAt: now,
+          revision: current.conversation.revision + 1,
+        });
+        await this.conversations.save(conversation, current.messages, {
+          expectedRevision: current.conversation.revision,
+        });
+        return { ...current, conversation };
+      });
+    });
+    this.pinOperationChain = task.catch(() => undefined);
+    return task;
   }
 
   async getAutoSteeringPrompt(
@@ -2823,11 +2863,13 @@ export class AgentWorkflow {
 
     for (const conversation of conversations) {
       if (excess <= 0) break;
-      if (conversation.id === protectedConversationId) continue;
+      if (conversation.id === protectedConversationId || conversation.pinnedAt !== undefined) {
+        continue;
+      }
       const removed = await this.conversationLease.run(conversation.id, async () => {
         if (conversation.id === protectedConversationId) return false;
         const latest = await this.conversations.get(conversation.id);
-        if (!latest) return false;
+        if (!latest || latest.conversation.pinnedAt !== undefined) return false;
         const relatedRuns = (await this.options.supervisor.listRuns()).filter(
           (run) => run.conversationId === conversation.id,
         );

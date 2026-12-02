@@ -438,6 +438,7 @@ export function SidePanelChat({
         ...(conversation.lastUserMessageAt === undefined
           ? {}
           : { lastUserMessageAt: conversation.lastUserMessageAt }),
+        ...(conversation.pinnedAt === undefined ? {} : { pinnedAt: conversation.pinnedAt }),
         hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
         unreadCompleted:
           r.status === "completed" &&
@@ -2407,6 +2408,19 @@ export function SidePanelChat({
               setSession(renamed);
             }
           }, "无法重命名会话")
+        }
+        onPinConversation={(runId, pinned) =>
+          run(async () => {
+            if (!historySource) return;
+            const updated = await (historySource.pinHistory?.(runId, pinned) ??
+              historySource.pin?.(runId, pinned));
+            if (!updated) return;
+            replaceHistoryEntry(updated);
+            if (sessionRef.current?.run.id === runId) {
+              sessionRef.current = updated;
+              setSession(updated);
+            }
+          }, pinned ? "无法置顶会话" : "无法取消置顶")
         }
         onDeleteConversation={(runId) =>
           run(async () => {

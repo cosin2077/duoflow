@@ -1,11 +1,12 @@
 import { conversationActivityLabels, deriveConversationActivity } from "@duoflow/agent-core";
-import type {
-  AgentRun,
-  AgentTaskError,
-  CanonicalMessage,
-  ConversationActivityState,
-  RunStatus,
-  RuntimeTask,
+import {
+  type AgentRun,
+  type AgentTaskError,
+  type CanonicalMessage,
+  type ConversationActivityState,
+  MAX_PINNED_CONVERSATIONS,
+  type RunStatus,
+  type RuntimeTask,
 } from "@duoflow/contracts";
 import {
   Activity,
@@ -16,6 +17,8 @@ import {
   Eye,
   FileText,
   Pencil,
+  Pin,
+  PinOff,
   Play,
   RotateCcw,
   Search,
@@ -46,6 +49,7 @@ export interface ConversationListItem {
   createdAt?: number;
   updatedAt: number;
   lastUserMessageAt?: number;
+  pinnedAt?: number;
   activity?: ConversationActivityState;
   messages?: CanonicalMessage[];
   hasMessages?: boolean;
@@ -87,6 +91,7 @@ export interface ConversationMenuProps {
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onSelect?: ((runId: AgentRun["id"], messageId?: CanonicalMessage["id"]) => void) | undefined;
   onRename?: ((runId: AgentRun["id"], title: string) => void) | undefined;
+  onPin?: ((runId: AgentRun["id"], pinned: boolean) => void) | undefined;
   onDelete?: ((runId: AgentRun["id"]) => void) | undefined;
   onStop?: ((runId: AgentRun["id"]) => void) | undefined;
   onRunQueued?: ((runId: AgentRun["id"]) => void) | undefined;
@@ -147,6 +152,7 @@ export const ConversationMenu = memo(function ConversationMenu({
   onManageTrajectory,
   onSelect,
   onRename,
+  onPin,
   onDelete,
   onStop,
   onRunQueued,
@@ -413,18 +419,42 @@ export const ConversationMenu = memo(function ConversationMenu({
     () => (open ? visibleConversations.slice(0, conversationListLimit) : []),
     [open, visibleConversations, conversationListLimit],
   );
+  const pinnedCount = useMemo(
+    () => conversations.filter((conversation) => conversation.pinnedAt !== undefined).length,
+    [conversations],
+  );
   const { t, formatDay } = useI18n();
   // Side panel history groups rows by calendar day so each header can stick inside its own group;
   // one sticky header at the top of the whole list would end up layered over the next day's.
+  // Pinned conversations get their own dedicated sticky group at the very top.
   const historyRenderGroups = useMemo(() => {
     const groups: Array<{
+      key: string;
       day: string | null;
+      pinned?: boolean;
       items: typeof pagedConversations;
     }> = [];
     if (!open) return groups;
     if (sidepanel) {
+      const pinnedItems = pagedConversations.filter(
+        (item) => item.conversation.pinnedAt !== undefined,
+      );
+      const unpinnedItems = pagedConversations.filter(
+        (item) => item.conversation.pinnedAt === undefined,
+      );
+      if (pinnedItems.length > 0) {
+        groups.push({
+          key: "__pinned__",
+          day: t("history.pinnedGroup", {
+            count: pinnedCount,
+            max: MAX_PINNED_CONVERSATIONS,
+          }),
+          pinned: true,
+          items: pinnedItems,
+        });
+      }
       const dayNow = Date.now();
-      for (const item of pagedConversations) {
+      for (const item of unpinnedItems) {
         const day = formatDay(
           item.conversation.lastUserMessageAt ??
             item.conversation.createdAt ??
@@ -432,14 +462,14 @@ export const ConversationMenu = memo(function ConversationMenu({
           dayNow,
         );
         const current = groups[groups.length - 1];
-        if (current?.day === day) current.items.push(item);
-        else groups.push({ day, items: [item] });
+        if (current && !current.pinned && current.day === day) current.items.push(item);
+        else groups.push({ key: day, day, items: [item] });
       }
     } else {
-      groups.push({ day: null, items: pagedConversations });
+      groups.push({ key: "ungrouped", day: null, items: pagedConversations });
     }
     return groups;
-  }, [formatDay, open, sidepanel, pagedConversations]);
+  }, [formatDay, open, pagedConversations, pinnedCount, sidepanel, t]);
   const taskConversations = useMemo(() => {
     if (!open) return [];
     return conversations.flatMap<TaskConversationItem>((conversation) => {
@@ -913,6 +943,13 @@ export const ConversationMenu = memo(function ConversationMenu({
                                       aria-hidden="true"
                                     />
                                   ) : null}
+                                  {conversation.pinnedAt !== undefined ? (
+                                    <Pin
+                                      className="wa-conversation-pin-indicator"
+                                      size={12}
+                                      aria-label={t("history.pinnedBadge")}
+                                    />
+                                  ) : null}
                                   <strong title={displayConversationTitle(conversation.title)}>
                                     {displayConversationTitle(conversation.title)}
                                   </strong>
@@ -1062,6 +1099,35 @@ export const ConversationMenu = memo(function ConversationMenu({
                                 </button>
                               ) : null}
 
+                              {onPin ? (
+                                conversation.pinnedAt !== undefined ? (
+                                  <button
+                                    type="button"
+                                    className="wa-conversation-action"
+                                    aria-label={t("history.unpin")}
+                                    onClick={() => onPin(conversation.runId, false)}
+                                  >
+                                    <PinOff aria-hidden="true" size={13} />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="wa-conversation-action"
+                                    aria-label={
+                                      pinnedCount >= MAX_PINNED_CONVERSATIONS
+                                        ? t("history.pinLimitReached", {
+                                            max: MAX_PINNED_CONVERSATIONS,
+                                          })
+                                        : t("history.pin")
+                                    }
+                                    disabled={pinnedCount >= MAX_PINNED_CONVERSATIONS}
+                                    onClick={() => onPin(conversation.runId, true)}
+                                  >
+                                    <Pin aria-hidden="true" size={13} />
+                                  </button>
+                                )
+                              ) : null}
+
                               <button
                                 type="button"
                                 className="wa-conversation-action"
@@ -1111,10 +1177,19 @@ export const ConversationMenu = memo(function ConversationMenu({
                       </div>
                     ));
                     return group.day === null ? (
-                      <Fragment key="ungrouped">{rows}</Fragment>
+                      <Fragment key={group.key}>{rows}</Fragment>
                     ) : (
-                      <div className="wa-r9-history-group" key={group.day}>
-                        <h3 className="wa-r9-history-day">{group.day}</h3>
+                      <div className="wa-r9-history-group" key={group.key}>
+                        <h3 className={`wa-r9-history-day${group.pinned ? " is-pinned" : ""}`}>
+                          {group.pinned ? (
+                            <Pin
+                              className="wa-r9-history-day-pin"
+                              size={11}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          {group.day}
+                        </h3>
                         {rows}
                       </div>
                     );

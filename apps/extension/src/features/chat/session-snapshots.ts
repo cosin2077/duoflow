@@ -1,4 +1,7 @@
-import { type AgentSessionSnapshot, conversationSortTimestamp } from "@duoflow/contracts";
+import {
+  type AgentSessionSnapshot,
+  compareConversationsForHistory,
+} from "@duoflow/contracts";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
 
 /**
@@ -22,13 +25,7 @@ function compareSnapshotsByRecentUserTurnDesc(
   left: AgentSessionSnapshot,
   right: AgentSessionSnapshot,
 ): number {
-  const rightSort = conversationSortTimestamp(right.conversation);
-  const leftSort = conversationSortTimestamp(left.conversation);
-  if (rightSort !== leftSort) return rightSort - leftSort;
-  if (right.conversation.createdAt !== left.conversation.createdAt) {
-    return right.conversation.createdAt - left.conversation.createdAt;
-  }
-  return right.conversation.id.localeCompare(left.conversation.id);
+  return compareConversationsForHistory(left.conversation, right.conversation);
 }
 
 /**

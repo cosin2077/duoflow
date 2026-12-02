@@ -184,6 +184,21 @@
 .wa-chat-shell.is-sidepanel .wa-r9-history-group:first-child > .wa-r9-history-day {
   margin-top: 0;
 }
+.wa-chat-shell.is-sidepanel .wa-r9-history-day.is-pinned {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--wa-accent);
+}
+.wa-r9-history-day-pin {
+  flex: none;
+  stroke-width: 2;
+}
+.wa-conversation-pin-indicator {
+  flex: none;
+  color: var(--wa-accent);
+  stroke-width: 2;
+}
 .wa-chat-shell.is-sidepanel .wa-conversation-snippet {
   display: block;
   overflow: hidden;

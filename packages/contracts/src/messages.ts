@@ -393,6 +393,7 @@ export const ConversationSchema = z.preprocess(
       createdAt: TimestampSchema,
       updatedAt: TimestampSchema,
       lastUserMessageAt: TimestampSchema.optional(),
+      pinnedAt: TimestampSchema.optional(),
       revision: z.number().int().nonnegative(),
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
@@ -460,10 +461,29 @@ export type CanonicalToolCall = z.infer<typeof CanonicalToolCallSchema>;
 export type CanonicalToolResult = z.infer<typeof CanonicalToolResultSchema>;
 export type ContextSummaryBoundary = z.infer<typeof ContextSummaryBoundarySchema>;
 export type Conversation = z.infer<typeof ConversationSchema>;
+export const MAX_PINNED_CONVERSATIONS = 5;
 export function conversationSortTimestamp(
   conversation: Pick<Conversation, "createdAt" | "lastUserMessageAt">,
 ): number {
   return conversation.lastUserMessageAt ?? conversation.createdAt;
+}
+export function compareConversationsForHistory(
+  left: Pick<Conversation, "id" | "createdAt" | "lastUserMessageAt" | "pinnedAt">,
+  right: Pick<Conversation, "id" | "createdAt" | "lastUserMessageAt" | "pinnedAt">,
+): number {
+  const leftPinned = left.pinnedAt !== undefined;
+  const rightPinned = right.pinnedAt !== undefined;
+  if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
+  if (leftPinned && rightPinned && right.pinnedAt !== left.pinnedAt) {
+    return (right.pinnedAt ?? 0) - (left.pinnedAt ?? 0);
+  }
+  const rightSort = conversationSortTimestamp(right);
+  const leftSort = conversationSortTimestamp(left);
+  if (rightSort !== leftSort) return rightSort - leftSort;
+  if (right.createdAt !== left.createdAt) {
+    return right.createdAt - left.createdAt;
+  }
+  return right.id.localeCompare(left.id);
 }
 export type ConversationDraft = z.infer<typeof ConversationDraftSchema>;
 export type AgentSessionSnapshot = z.infer<typeof AgentSessionSnapshotSchema>;
