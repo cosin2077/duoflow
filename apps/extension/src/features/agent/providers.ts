@@ -171,7 +171,7 @@ function toModelMessage(message: CanonicalMessage): ModelMessage {
 }
 
 const MAX_TEXT_ATTACHMENT_CHARACTERS = 200_000;
-const MAX_MODEL_IMAGE_ATTACHMENTS = 4;
+const MAX_MODEL_IMAGE_ATTACHMENTS = 12;
 const MAX_MODEL_IMAGE_BYTES = 12 * 1024 * 1024;
 const TEXT_ATTACHMENT_NAME =
   /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
@@ -288,16 +288,11 @@ export function createModelMessagePreparer({
       currentMessageIndex < 0
         ? messages.findLastIndex((message) => message.role === "user")
         : currentMessageIndex;
-    // 在单轮长任务中，历史截图超过 12 条消息（约 6 轮工具调用）或已有更新截图时自动省略，避免每轮重复携带数十 KB base64。
-    const MAX_TOOL_SCREENSHOT_AGE_MESSAGES = 12;
-    let latestToolScreenshotIndex = -1;
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const candidate = messages[index];
-      if (candidate?.role === "tool" && candidate.modelArtifactIds.length > 0) {
-        latestToolScreenshotIndex = index;
-        break;
-      }
-    }
+    // Append-only within the active user turn: do not retroactively strip earlier tool
+    // screenshots on age or newer screenshots, because mutating earlier messages breaks
+    // KV Prompt Cache prefix reuse across subsequent tool turns. Older screenshots from
+    // previous user turns (messageIndex < currentUserIndex) are still omitted at turn
+    // boundaries, and long sessions reclaim context via compaction.
     for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
       const modelMessage = toModelMessage(message);
@@ -320,9 +315,7 @@ export function createModelMessagePreparer({
           if (
             message.role === "tool" &&
             artifact.kind === "screenshot" &&
-            (messageIndex < currentUserIndex ||
-              (latestToolScreenshotIndex >= 0 && messageIndex < latestToolScreenshotIndex) ||
-              messages.length - 1 - messageIndex > MAX_TOOL_SCREENSHOT_AGE_MESSAGES)
+            messageIndex < currentUserIndex
           ) {
             historicalScreenshots += 1;
             continue;

@@ -217,10 +217,9 @@ export const pageSourceToolNames = new Set([
 ]);
 
 export const CORE_DIRECT_TOOL_NAMES = new Set([
-  // Layer 1: Page reading, observation & structured interaction
+  // Layer 1: Page reading, observation & structured interaction (17)
   "page_snapshot",
   "get_page_text",
-  "get_element_text",
   "get_page_html",
   "click_element",
   "click_at",
@@ -229,53 +228,30 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "select_option",
   "hover_element",
   "check_element",
-  "drag_element",
   "upload_files",
   "scroll",
   "wait",
   "wait_for",
   "navigate",
   "go_back",
-  "console_logs",
+  "take_screenshot",
+  // Layer 2: Diagnostics, web search & browser tab control (11)
   "network_log",
-  // Layer 2: Web search, extraction & browser tab control
   "web_search",
   "web_search_batch",
   "web_extract",
   "fetch_url",
   "open_tab",
   "browser_tabs_list",
-  "browser_tab_create",
+  "browser_tab_open",
   "browser_tab_update",
-  "browser_tab_close",
+  "browser_tabs_close",
   "browser_tab_group",
-  // Layer 3: Scripting, page-source overlays & skills
+  // Layer 3: Scripting, files, sub-agent, reflection & progressive tool discovery (7)
   "run_js",
-  "manage_scripts",
-  "call_script",
-  "manage_skills",
-  "run_skill_guide",
-  "page_source_capture",
-  "page_source_search",
-  "page_source_read",
-  "page_source_overlay_apply",
-  "page_source_overlay_remove",
-  // Layer 4: Visual, files, downloads, clipboard, user interaction & sub-agent
-  "take_screenshot",
   "file_system",
   "create_file",
-  "download_file",
-  "copy_text",
-  "notify_user",
-  "read_result",
-  "ask_user",
-  "update_agent_status",
   "spawn_sub_agent",
-  // Layer 5: Memory, shared store, reflection & progressive tool discovery
-  "memorize",
-  "manage_memory",
-  "global_store",
-  "memo",
   "record_reflection",
   "search_tools",
   "call_tool",
@@ -284,6 +260,41 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
 const DEFERRED_TOOL_FOLD_THRESHOLD = 32;
 
 const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => boolean }> = [
+  {
+    label: "页面源码与高级交互",
+    test: (name) =>
+      [
+        "page_source_capture",
+        "page_source_search",
+        "page_source_read",
+        "page_source_overlay_apply",
+        "page_source_overlay_remove",
+        "get_element_text",
+        "drag_element",
+        "console_logs",
+      ].includes(name),
+  },
+  {
+    label: "脚本与技能管理",
+    test: (name) =>
+      ["manage_scripts", "call_script", "manage_skills", "run_skill_guide"].includes(name),
+  },
+  {
+    label: "记忆、文件下载与用户交互",
+    test: (name) =>
+      [
+        "memorize",
+        "manage_memory",
+        "global_store",
+        "memo",
+        "read_result",
+        "download_file",
+        "copy_text",
+        "notify_user",
+        "ask_user",
+        "update_agent_status",
+      ].includes(name),
+  },
   {
     label: "页面编辑与 UI",
     test: (name) =>

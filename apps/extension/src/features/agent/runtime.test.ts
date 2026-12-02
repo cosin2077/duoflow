@@ -273,10 +273,14 @@ describe("agent provider selection", () => {
     expect(JSON.stringify(historical)).not.toContain("aW1hZ2U=");
     expect(JSON.stringify(historical)).toContain("历史截图图片已省略");
 
-    // 单轮长任务中超过 12 条消息的旧截图也应自动省略，避免每轮重复发送 base64。
+    // 单轮长任务中保持 append-only：不回溯改写同轮内的历史截图，确保 KV Prompt Cache 前缀稳定。
+    const baseLongRunMessages = [newRequest, toolMessage];
+    const beforeAppend = await historyPrepare(baseLongRunMessages, {
+      signal: new AbortController().signal,
+      currentMessageId: newRequest.id,
+    });
     const longRunMessages = [
-      newRequest,
-      toolMessage,
+      ...baseLongRunMessages,
       ...Array.from({ length: 13 }, (_, idx) =>
         CanonicalMessageSchema.parse({
           id: createId("message"),
@@ -288,12 +292,13 @@ describe("agent provider selection", () => {
         }),
       ),
     ];
-    const prunedLongRun = await historyPrepare(longRunMessages, {
+    const afterAppend = await historyPrepare(longRunMessages, {
       signal: new AbortController().signal,
       currentMessageId: newRequest.id,
     });
-    expect(JSON.stringify(prunedLongRun)).not.toContain("aW1hZ2U=");
-    expect(JSON.stringify(prunedLongRun)).toContain("历史截图图片已省略");
+    expect(JSON.stringify(afterAppend)).toContain("aW1hZ2U=");
+    expect(JSON.stringify(afterAppend)).not.toContain("历史截图图片已省略");
+    expect(afterAppend.slice(0, beforeAppend.length)).toEqual(beforeAppend);
   });
 
   it("projects bounded text attachments and binary metadata without leaking binary bytes", async () => {
