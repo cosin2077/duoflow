@@ -1974,20 +1974,39 @@ summary:focus-visible,
   font-weight: 650;
   line-height: 1.65;
 }
-.wa-capability-row.wa-risk-lite .wa-capability-copy > strong::after {
+.wa-root .wa-risk-lite-badge {
+  position: relative;
   display: inline-grid;
   vertical-align: middle;
-  width: 14px;
-  height: 14px;
-  margin-left: var(--wa-sm);
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  margin-left: var(--wa-xs);
+  padding: 0;
   place-items: center;
   border: 1px solid currentColor;
   border-radius: var(--wa-radius-round);
+  background: transparent;
   color: var(--wa-settings-risk-danger);
-  content: "!";
   font-size: var(--wa-font-2xs);
   font-weight: 700;
   line-height: 1;
+  cursor: help;
+}
+.wa-root .wa-risk-lite-badge:hover,
+.wa-root .wa-risk-lite-badge:focus-visible {
+  background: color-mix(in srgb, var(--wa-settings-risk-danger) 10%, transparent);
+}
+.wa-root .wa-risk-lite-badge[data-tip]::after {
+  white-space: normal;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 6px 10px;
+  text-align: left;
+  font-weight: 400;
+  line-height: 1.45;
+  box-shadow: var(--wa-popover-shadow, 0 8px 20px rgba(15, 23, 42, 0.18));
 }
 .wa-switch {
   position: relative;

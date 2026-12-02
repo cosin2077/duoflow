@@ -1079,6 +1079,16 @@ export const en = {
     "Enable “Allow User Scripts” in Chrome extension details first",
   "settings.permissions.runJsDesc":
     "Allow Agent to execute arbitrary page JavaScript; powerful — enable with care",
+  "settings.permissions.runJsRiskTip":
+    "High-risk capability: lets the Agent run arbitrary JavaScript in the page context. Enable only on trusted sites.",
+  "settings.permissions.crossTabAutoRunRiskTip":
+    "Auto-run notice: allows agents from other tabs to dispatch and run tasks on this tab without manual confirmation.",
+  "settings.permissions.autoSteerRiskTip":
+    "Auto-continue notice: may automatically send follow-up instructions after a run stops, consuming extra tokens.",
+  "settings.permissions.reasoningBankRiskTip":
+    "Extra model call notice: automatically invokes the model after a failure to distill lessons into long-term memory.",
+  "settings.permissions.riskLiteDefaultTip":
+    "High-risk or automated option. Review its impact before enabling.",
   "settings.permissions.groupAutoRun": "Automation",
   "settings.permissions.resumeInterrupted": "Auto-resume interrupted tasks on reload",
   "settings.permissions.resumeInterruptedDesc":

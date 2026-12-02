@@ -1022,6 +1022,15 @@ export const zhCN = {
   "settings.permissions.runJsUnavailable": "不可用原因：{reason}",
   "settings.permissions.runJsDefaultReason": "请先在 Chrome 扩展详情允许用户脚本",
   "settings.permissions.runJsDesc": "允许 Agent 执行任意页面 JS，能力强，请谨慎开启",
+  "settings.permissions.runJsRiskTip":
+    "高风险能力：允许 Agent 在当前页面上下文中执行任意 JavaScript，仅建议在信任站点或受控环境下开启。",
+  "settings.permissions.crossTabAutoRunRiskTip":
+    "自动执行提示：开启后其他标签页的 Agent 可自动向本页派发并运行任务，无需手动切换确认。",
+  "settings.permissions.autoSteerRiskTip":
+    "自动推进提示：对话停止后可能自动发送后续指令继续运行，会额外消耗模型额度并在后台操作页面。",
+  "settings.permissions.reasoningBankRiskTip":
+    "额外调用提示：任务失败后会自动额外调用一次模型提炼经验并追加到长期记忆。",
+  "settings.permissions.riskLiteDefaultTip": "高风险或自动执行选项，请了解影响后再开启。",
   "settings.permissions.groupAutoRun": "自动运行",
   "settings.permissions.resumeInterrupted": "刷新/重开后自动继续上次任务",
   "settings.permissions.resumeInterruptedDesc":
