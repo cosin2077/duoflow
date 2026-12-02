@@ -2708,6 +2708,58 @@ describe("ContentPageExecutor", () => {
     }
   });
 
+  it("keeps getPageText strictly read-only without scrolling containers or firing site scroll listeners", async () => {
+    document.body.innerHTML =
+      '<main><div id="feed" style="height:200px;overflow-y:auto"><p>Visible item</p></div></main>';
+    const feed = document.querySelector<HTMLElement>("#feed")!;
+    Object.defineProperty(feed, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(feed, "scrollHeight", { configurable: true, value: 1200 });
+    feed.scrollTop = 42;
+    const onScroll = vi.fn();
+    feed.addEventListener("scroll", onScroll);
+    const executor = new ContentPageExecutor(document, "readonly-get-page-text");
+    try {
+      const result = (await executor.execute({
+        type: "getPageText",
+        scope: "page",
+      })) as { text?: string };
+      expect(result.text).toContain("Visible item");
+      expect(onScroll).not.toHaveBeenCalled();
+      expect(feed.scrollTop).toBe(42);
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("captures synchronous click DOM updates when observeClickDiff starts before click dispatch", async () => {
+    document.body.innerHTML = '<div id="out"></div>';
+    const out = document.querySelector<HTMLElement>("#out")!;
+    const executor = new ContentPageExecutor(document, "sync-click-diff");
+    try {
+      await executor.execute({ type: "observeClickDiff", phase: "start" });
+      // Simulate synchronous DOM update inside a click handler.
+      const badge = document.createElement("span");
+      badge.textContent = "Saved immediately";
+      out.append(badge);
+      const diff = (await executor.execute({
+        type: "observeClickDiff",
+        phase: "collect",
+      })) as { added: string[] };
+      expect(diff.added).toContain("Saved immediately");
+
+      // No-op click diff resolves cleanly with empty added array.
+      await executor.execute({ type: "observeClickDiff", phase: "start" });
+      const empty = (await executor.execute({
+        type: "observeClickDiff",
+        phase: "collect",
+        settleMs: 80,
+      })) as { added: string[] };
+      expect(empty.added).toEqual([]);
+    } finally {
+      executor.dispose();
+    }
+  });
+
   it("safely rebinds a uniquely matched button replaced in-place by an SPA re-render", async () => {
     document.body.innerHTML =
       '<div id="composer"><button type="button" data-testid="tweetButtonInline">回复</button></div>';
