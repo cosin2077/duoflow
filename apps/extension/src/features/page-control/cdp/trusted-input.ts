@@ -77,7 +77,7 @@ async function elementRect(
   target: PageTarget,
   index: number,
   revision?: number,
-  pointerAction: "点击" | "输入" | "按键" | "悬停" = "点击",
+  pointerAction?: "点击" | "输入" | "按键" | "悬停",
 ): Promise<ElementRect> {
   await contentClient(target).call("page.execute", {
     documentId: target.documentId,
@@ -88,7 +88,7 @@ async function elementRect(
     command: {
       type: "getElementRect",
       index,
-      pointerAction,
+      ...(pointerAction === undefined ? {} : { pointerAction }),
       ...(revision === undefined ? {} : { revision }),
     },
   });
@@ -114,7 +114,7 @@ async function resolveVerifiedRect(
   index: number,
   revision: number | undefined,
   kind: "click" | "input",
-  pointerAction: "点击" | "输入" | "悬停",
+  pointerAction: "点击" | "输入" | "悬停" | undefined,
   signal?: AbortSignal,
   allowSensitive?: boolean,
 ): Promise<ElementRect> {
@@ -431,7 +431,7 @@ export function createTrustedPageCommandSender(
           command.index,
           command.revision,
           "click",
-          "点击",
+          undefined,
           signal,
         );
         await sendPointerCue(

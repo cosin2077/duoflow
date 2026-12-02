@@ -566,6 +566,7 @@ export class ContentPageExecutor {
   >();
   private operationPointer: AgentOperationPointer | undefined;
   private operationPointerEnabled = true;
+  private scrollGlideStep = 0;
   private operationPointerActivity: OperationPointerActivity = {
     phase: "idle",
     label: "Agent · 待机",
@@ -1551,33 +1552,55 @@ export class ContentPageExecutor {
             return best;
           };
           const scrollTarget = docScrollable ? undefined : findInnerScrollable();
+          const pointerForScroll = this.getOperationPointer();
+          const scrollBehavior: ScrollBehavior = pointerForScroll?.reducedMotion
+            ? "auto"
+            : "smooth";
+          const explicitStepY =
+            command.y !== undefined && Number.isFinite(command.y) && Math.abs(command.y) > 0
+              ? Math.abs(command.y)
+              : undefined;
           if (scrollTarget) {
             if (command.direction === "top") {
-              scrollTarget.scrollTop = 0;
+              if (typeof scrollTarget.scrollTo === "function") {
+                scrollTarget.scrollTo({ top: 0, behavior: scrollBehavior });
+              } else {
+                scrollTarget.scrollTop = 0;
+              }
             } else if (command.direction === "bottom") {
-              scrollTarget.scrollTop = scrollTarget.scrollHeight;
+              if (typeof scrollTarget.scrollTo === "function") {
+                scrollTarget.scrollTo({ top: scrollTarget.scrollHeight, behavior: scrollBehavior });
+              } else {
+                scrollTarget.scrollTop = scrollTarget.scrollHeight;
+              }
             } else if (command.direction) {
-              const amount = scrollTarget.clientHeight || view?.innerHeight || 400;
-              scrollTarget.scrollTop += amount * (command.direction === "up" ? -0.8 : 0.8);
+              const amount =
+                explicitStepY ?? Math.round((scrollTarget.clientHeight || view?.innerHeight || 400) * 0.8);
+              const delta = command.direction === "up" ? -amount : amount;
+              if (typeof scrollTarget.scrollBy === "function") {
+                scrollTarget.scrollBy({ top: delta, behavior: scrollBehavior });
+              } else {
+                scrollTarget.scrollTop += delta;
+              }
             } else {
               scrollTarget.scrollLeft += command.x ?? 0;
               scrollTarget.scrollTop += command.y ?? 0;
             }
           } else if (command.direction === "top") {
-            view?.scrollTo({ top: 0, behavior: "auto" });
+            view?.scrollTo({ top: 0, behavior: scrollBehavior });
           } else if (command.direction === "bottom") {
             view?.scrollTo({
               top: docEl.scrollHeight,
-              behavior: "auto",
+              behavior: scrollBehavior,
             });
           } else if (command.direction) {
-            const amount = view?.innerHeight ?? 0;
+            const amount = explicitStepY ?? Math.round((view?.innerHeight ?? 0) * 0.8);
             view?.scrollBy({
-              top: amount * (command.direction === "up" ? -0.8 : 0.8),
-              behavior: "auto",
+              top: command.direction === "up" ? -amount : amount,
+              behavior: scrollBehavior,
             });
           } else {
-            view?.scrollBy({ left: command.x, top: command.y });
+            view?.scrollBy({ left: command.x, top: command.y, behavior: scrollBehavior });
           }
         }
         if (command.index === undefined) {
@@ -1600,9 +1623,18 @@ export class ContentPageExecutor {
           const pointer = this.getOperationPointer();
           const view = this.document.defaultView;
           if (pointer && view) {
+            const goingUp = scrollEffect === "scroll-up" || scrollEffect === "scroll-top";
+            this.scrollGlideStep = (this.scrollGlideStep + 1) % 2;
+            const targetYRatio = goingUp
+              ? this.scrollGlideStep === 0
+                ? 0.44
+                : 0.36
+              : this.scrollGlideStep === 0
+                ? 0.6
+                : 0.68;
             pointer.moveTo(
               Math.round(view.innerWidth * 0.52),
-              Math.round(view.innerHeight * 0.62),
+              Math.round(view.innerHeight * targetYRatio),
               { action: scrollLabel, activate: true, effect: scrollEffect },
             );
           } else {
@@ -1827,6 +1859,10 @@ export class ContentPageExecutor {
         return active ? active.collect(command.settleMs) : { added: [] };
       }
       case "getPageText": {
+        this.getOperationPointer()?.setAction("正在阅读页面…", {
+          effect: "hover",
+          detail: "阅读页面",
+        });
         if (
           typeof input === "object" &&
           input !== null &&
