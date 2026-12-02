@@ -110,25 +110,36 @@ const LAUNCHER_SIZE = 64;
 const LAUNCHER_GAP = 24;
 
 function viewportSize(window: Window): { width: number; height: number } {
+  const vv = window.visualViewport;
+  const rawWidth =
+    (vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : 0) ||
+    Number(window.innerWidth) ||
+    Number(window.document.documentElement?.clientWidth) ||
+    1024;
+  const rawHeight =
+    (vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0) ||
+    Number(window.innerHeight) ||
+    Number(window.document.documentElement?.clientHeight) ||
+    768;
   return {
-    width: Math.max(
-      1,
-      Number(window.innerWidth) || Number(window.document.documentElement?.clientWidth) || 1024,
-    ),
-    height: Math.max(
-      1,
-      Number(window.innerHeight) || Number(window.document.documentElement?.clientHeight) || 768,
-    ),
+    width: Math.max(1, rawWidth),
+    height: Math.max(1, rawHeight),
   };
 }
 
 function defaultPosition(window: Window): { x: number; y: number } {
   const { width, height } = viewportSize(window);
-  // Park the ready cursor in the lower-right safe zone, clear of the FAB and bottom-center dock.
-  return {
-    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_CURSOR_WIDTH - 48),
-    y: Math.max(POINTER_EDGE, height - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_CURSOR_HEIGHT - 36),
-  };
+  // Park at bottom-center, just above the fixed Control Dock, with room on the right so the
+  // action/thinking tag naturally sits at the cursor's bottom-right without flipping left.
+  const x = Math.max(
+    POINTER_EDGE + POINTER_HOTSPOT_X,
+    Math.min(width - POINTER_CURSOR_WIDTH - 120, Math.round(width / 2 - 48)),
+  );
+  const y = Math.max(
+    POINTER_EDGE + POINTER_HOTSPOT_Y,
+    height - POINTER_DOCK_BOTTOM_GAP - 44 - 84,
+  );
+  return { x, y };
 }
 
 function finitePoint(value: number): boolean {
@@ -451,6 +462,13 @@ function createPointerRoot(document: Document): {
   closeProgress: HTMLElement;
   svg: SVGSVGElement;
 } {
+  // Remove any orphaned pointer root left behind by a previous extension reload or remount so
+  // two cursors / control docks can never coexist in the same document.
+  for (const stale of document.querySelectorAll<HTMLElement>(
+    `#${POINTER_ROOT_ID}, [data-duoflow-pointer-root]`,
+  )) {
+    stale.remove();
+  }
   const root = document.createElement("div");
   root.id = POINTER_ROOT_ID;
   root.dataset.duoflowOwned = "duoflow";
@@ -720,6 +738,7 @@ export function createAgentOperationPointer(
    * and pill stay next to that element even when it sits in the page's top-left prose area.
    */
   let relocating = true;
+  let hasExplicitMove = false;
   let activeTargetRect: { left: number; top: number; right: number; bottom: number } | undefined;
   const layoutStatus = () => {
     if (disposed) return;
@@ -901,8 +920,37 @@ export function createAgentOperationPointer(
     );
     if (badge.classList.contains("is-shown")) placeBadge(position.x, position.y);
   };
-  window.addEventListener("resize", layoutStatus);
-  window.visualViewport?.addEventListener("resize", layoutStatus);
+  const onViewportResize = () => {
+    if (disposed) return;
+    if (relocating) {
+      const next = !hasExplicitMove
+        ? defaultPosition(window)
+        : (() => {
+            const { width, height } = viewportSize(window);
+            const maxX = Math.max(
+              POINTER_EDGE + POINTER_HOTSPOT_X,
+              width - (POINTER_CURSOR_WIDTH - POINTER_HOTSPOT_X) - POINTER_EDGE,
+            );
+            const maxY = Math.max(
+              POINTER_EDGE + POINTER_HOTSPOT_Y,
+              height - (POINTER_CURSOR_HEIGHT - POINTER_HOTSPOT_Y) - POINTER_EDGE,
+            );
+            return {
+              x: Math.max(POINTER_EDGE + POINTER_HOTSPOT_X, Math.min(maxX, position.x)),
+              y: Math.max(POINTER_EDGE + POINTER_HOTSPOT_Y, Math.min(maxY, position.y)),
+            };
+          })();
+      if (next.x !== position.x || next.y !== position.y) {
+        position = next;
+        placeCursor(next.x, next.y);
+        cursor.style.setProperty("--wa-pointer-move-duration", "0ms");
+        badge.style.setProperty("--wa-pointer-move-duration", "0ms");
+      }
+    }
+    layoutStatus();
+  };
+  window.addEventListener("resize", onViewportResize);
+  window.visualViewport?.addEventListener("resize", onViewportResize);
   // The panel can open or close while the pointer sits idle, which changes what the pointer must
   // avoid. The panel mounts *inside* a UI host's shadow root, so a document-level observer never
   // sees it; observe each host's shadow root instead.
@@ -1050,12 +1098,20 @@ export function createAgentOperationPointer(
   const placeBadge = (x: number, y: number) => {
     const { width, height } = viewportSize(window);
     const badgeRect = badge.getBoundingClientRect();
-    const badgeWidth = badgeRect.width || 110;
-    const badgeHeight = badgeRect.height || 26;
-    const clampLeft = (value: number) =>
-      Math.max(POINTER_EDGE, Math.min(width - badgeWidth - POINTER_EDGE, value));
-    const clampTop = (value: number) =>
-      Math.max(POINTER_EDGE, Math.min(height - badgeHeight - POINTER_EDGE, value));
+    const textLen = (badge.textContent ?? "").trim().length;
+    const estimatedWidth = Math.min(220, Math.max(64, textLen * 12 + 30));
+    const badgeWidth = Math.min(
+      Math.max(40, width - POINTER_EDGE * 2),
+      badge.offsetWidth || badgeRect.width || estimatedWidth,
+    );
+    const badgeHeight = Math.min(
+      Math.max(24, height - POINTER_EDGE * 2),
+      badge.offsetHeight || badgeRect.height || 26,
+    );
+    const maxLeft = Math.max(POINTER_EDGE, width - badgeWidth - POINTER_EDGE);
+    const maxTop = Math.max(POINTER_EDGE, height - badgeHeight - POINTER_EDGE);
+    const clampLeft = (value: number) => Math.max(POINTER_EDGE, Math.min(maxLeft, value));
+    const clampTop = (value: number) => Math.max(POINTER_EDGE, Math.min(maxTop, value));
     const defaultLeft = clampLeft(
       x + POINTER_TAG_GAP_X + badgeWidth <= width - POINTER_EDGE
         ? x + POINTER_TAG_GAP_X
@@ -1068,13 +1124,23 @@ export function createAgentOperationPointer(
     );
     let left = defaultLeft;
     let top = defaultTop;
-    if (activeTargetRect && intersects(left, top, badgeWidth, badgeHeight, activeTargetRect)) {
-      const target = activeTargetRect;
+    const avoidBoxes: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+    if (activeTargetRect) avoidBoxes.push(activeTargetRect);
+    if (status.style.visibility !== "hidden") {
+      const dockRect = status.getBoundingClientRect();
+      if (dockRect.width > 0 && dockRect.height > 0) avoidBoxes.push(dockRect);
+    }
+    const overlapsBoxes = (candidateLeft: number, candidateTop: number) =>
+      avoidBoxes.some((box) => intersects(candidateLeft, candidateTop, badgeWidth, badgeHeight, box));
+    if (overlapsBoxes(left, top)) {
+      const target = activeTargetRect ?? { left: x - 8, top: y - 8, right: x + 8, bottom: y + 8 };
       const candidates: Array<{ left: number; top: number }> = [
         { left: clampLeft(Math.max(x + POINTER_TAG_GAP_X, target.left)), top: target.bottom + 8 },
         { left: clampLeft(x + 28), top: target.top - badgeHeight - 8 },
+        { left: clampLeft(x - badgeWidth - 12), top: target.top - badgeHeight - 8 },
         { left: target.right + 10, top: clampTop(y - badgeHeight / 2) },
         { left: target.left - badgeWidth - 10, top: clampTop(y - badgeHeight / 2) },
+        { left: clampLeft(x), top: POINTER_EDGE },
       ];
       const clear = candidates.find(
         (slot) =>
@@ -1082,13 +1148,15 @@ export function createAgentOperationPointer(
           slot.left + badgeWidth <= width - POINTER_EDGE &&
           slot.top >= POINTER_EDGE &&
           slot.top + badgeHeight <= height - POINTER_EDGE &&
-          !intersects(slot.left, slot.top, badgeWidth, badgeHeight, target),
+          !overlapsBoxes(slot.left, slot.top),
       );
       if (clear) {
         left = clear.left;
         top = clear.top;
       }
     }
+    left = clampLeft(left);
+    top = clampTop(top);
     badge.style.setProperty("left", `${Math.round(left)}px`, "important");
     badge.style.setProperty("top", `${Math.round(top)}px`, "important");
   };
@@ -1690,6 +1758,7 @@ export function createAgentOperationPointer(
       return false;
     }
     relocating = false;
+    hasExplicitMove = true;
     activeTargetRect = {
       left: rect.left,
       top: rect.top,
@@ -1713,9 +1782,30 @@ export function createAgentOperationPointer(
     reducedMotion,
     initialize,
     setAgentActivity(value) {
+      const wasActive = activity.active;
+      const wasVisible = root.classList.contains("is-visible");
       activity = { ...value };
       clearActionStatus();
       if (disposed || temporaryClosed) return;
+      if (activity.active && !wasActive && !wasVisible && !hasExplicitMove && enabled) {
+        // First appearance for a new run with no prior mouse movement: start cleanly at
+        // bottom-center just above the Control Dock.
+        relocating = true;
+        const fresh = defaultPosition(window);
+        const panelRect = openPanelRect(document);
+        const startPos =
+          panelRect && panelRect.left > POINTER_CURSOR_WIDTH + 160
+            ? {
+                x: Math.max(
+                  POINTER_EDGE + POINTER_HOTSPOT_X,
+                  Math.round(panelRect.left / 2 - 48),
+                ),
+                y: fresh.y,
+              }
+            : fresh;
+        position = clampPosition(startPos.x, startPos.y, window);
+        placeCursor(position.x, position.y);
+      }
       renderActivity();
       if (!enabled) return;
       // A run that is only thinking, streaming or reading has nothing on the page to point at;
@@ -1782,6 +1872,7 @@ export function createAgentOperationPointer(
       if (activity.active) reveal();
     },
     moveTo: (x, y, moveOptions) => {
+      hasExplicitMove = true;
       if (moveOptions?.effect) root.dataset.effect = moveOptions.effect;
       if (moveOptions?.activate && finitePoint(x) && finitePoint(y)) {
         activeTargetRect = { left: x - 24, top: y - 24, right: x + 24, bottom: y + 24 };
@@ -1881,8 +1972,8 @@ export function createAgentOperationPointer(
     dispose() {
       if (disposed) return;
       disposed = true;
-      window.removeEventListener("resize", layoutStatus);
-      window.visualViewport?.removeEventListener("resize", layoutStatus);
+      window.removeEventListener("resize", onViewportResize);
+      window.visualViewport?.removeEventListener("resize", onViewportResize);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("hashchange", onHashChange);
       for (const observer of panelObservers) observer.disconnect();

@@ -215,8 +215,9 @@ describe("Agent operation pointer", () => {
       const y = Number.parseFloat(
         translate.match(/translate3d\(-?[\d.]+px,\s*(-?[\d.]+)px/u)?.[1] ?? "NaN",
       );
-      // Corner park on a 1440x900 viewport: the cursor follows the pill off the heading.
-      expect(x).toBeGreaterThan(1000);
+      // Bottom-center park above the dock on a 1440x900 viewport: the cursor follows the dock off the heading.
+      expect(x).toBeGreaterThan(500);
+      expect(x).toBeLessThan(900);
       expect(y).toBeGreaterThan(600);
     } finally {
       rect.mockRestore();
@@ -1195,10 +1196,41 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
       expect(shadow.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(0);
       expect(badge.textContent).toContain("← 返回上一页");
+
+      // Long action badge at bottom-right viewport edge stays strictly inside the visible viewport.
+      pointer.moveTo(window.innerWidth - 4, window.innerHeight - 4, {
+        action: "脚本操作页面元素",
+        activate: true,
+        effect: "script",
+        detail: "更新页面列表状态",
+      });
+      const edgeBadgeLeft = Number.parseFloat(badge.style.left);
+      const edgeBadgeTop = Number.parseFloat(badge.style.top);
+      expect(edgeBadgeLeft).toBeGreaterThanOrEqual(8);
+      expect(edgeBadgeLeft).toBeLessThan(window.innerWidth - 60);
+      expect(edgeBadgeTop).toBeGreaterThanOrEqual(8);
+      expect(edgeBadgeTop).toBeLessThan(window.innerHeight - 24);
     } finally {
       window.history.replaceState({}, "", "/");
       pointer.dispose();
       vi.useRealTimers();
+    }
+  });
+
+  it("removes any orphaned #webassist-agent-pointer root from a previous extension reload on mount", () => {
+    const stale = document.createElement("div");
+    stale.id = "webassist-agent-pointer";
+    stale.dataset.duoflowPointerRoot = "true";
+    document.documentElement.append(stale);
+
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      expect(stale.isConnected).toBe(false);
+      expect(
+        document.querySelectorAll("#webassist-agent-pointer, [data-duoflow-pointer-root]"),
+      ).toHaveLength(1);
+    } finally {
+      pointer.dispose();
     }
   });
 });
