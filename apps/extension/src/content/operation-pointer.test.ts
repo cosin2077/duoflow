@@ -1039,4 +1039,72 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       vi.useRealTimers();
     }
   });
+
+  it("avoids infinite full-viewport animations, keeps dock and badge clear of targets, and enforces >=28px button targets", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: false });
+    const shadow = pointer.root.shadowRoot!;
+    const status = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__status")!;
+    const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
+    const statusRect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 280, 40));
+    const badgeRect = vi
+      .spyOn(badge, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 96, 26));
+    try {
+      const styleText = shadow.querySelector("#webassist-agent-pointer-style")?.textContent ?? "";
+      // P1 #1: no continuous full-viewport breathing animation or expensive backdrop-filter blur.
+      expect(styleText).not.toContain("ambient-breathe");
+      expect(styleText).not.toContain("backdrop-filter:");
+      // P1 #2: passthrough CSS rule for CDP trusted clicks.
+      expect(styleText).toContain(':host([data-passthrough="1"]) .wa-agent-operation-pointer__status');
+      // P3: button hit targets meet >=28px height & >=44px width.
+      expect(styleText).toContain("min-width:44px!important;min-height:28px!important");
+
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行操作",
+        active: true,
+        canPause: true,
+      });
+
+      // P1 #2: dock shifts clear of a bottom-center target button.
+      const bottomTarget = { left: 430, top: 700, width: 160, height: 40 };
+      expect(
+        pointer.showForRect(bottomTarget, "右键点击", undefined, {
+          effect: "right-click",
+          detail: "右键",
+        }),
+      ).toBe(true);
+      const dockLeft = Number.parseFloat(status.style.left);
+      const dockTop = Number.parseFloat(status.style.top);
+      const dockOverlapsTarget =
+        dockLeft < bottomTarget.left + bottomTarget.width &&
+        dockLeft + 280 > bottomTarget.left &&
+        dockTop < bottomTarget.top + bottomTarget.height &&
+        dockTop + 40 > bottomTarget.top;
+      expect(dockOverlapsTarget).toBe(false);
+
+      // P2: badge avoids overlapping a wide target button's label.
+      const wideTarget = { left: 200, top: 200, width: 220, height: 48 };
+      expect(
+        pointer.showForRect(wideTarget, "右键点击", undefined, {
+          effect: "right-click",
+          detail: "右键",
+        }),
+      ).toBe(true);
+      const badgeLeft = Number.parseFloat(badge.style.left);
+      const badgeTop = Number.parseFloat(badge.style.top);
+      const badgeOverlapsTarget =
+        badgeLeft < wideTarget.left + wideTarget.width &&
+        badgeLeft + 96 > wideTarget.left &&
+        badgeTop < wideTarget.top + wideTarget.height &&
+        badgeTop + 26 > wideTarget.top;
+      expect(badgeOverlapsTarget).toBe(false);
+    } finally {
+      statusRect.mockRestore();
+      badgeRect.mockRestore();
+      pointer.dispose();
+    }
+  });
 });

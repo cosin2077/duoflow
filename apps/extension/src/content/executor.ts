@@ -1809,10 +1809,12 @@ export class ContentPageExecutor {
       }
       case "observeClickDiff": {
         if (command.phase === "start") {
+          this.operationPointer?.root.setAttribute("data-passthrough", "1");
           this.startClickDiffObserver();
           return { started: true };
         }
         if (command.phase === "collect") {
+          this.operationPointer?.root.removeAttribute("data-passthrough");
           const active = this.pendingClickDiff;
           if (!active) return { added: [] };
           return active.collect(command.settleMs);
