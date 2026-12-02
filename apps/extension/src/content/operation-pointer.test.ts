@@ -1156,4 +1156,49 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       vi.useRealTimers();
     }
   });
+
+  it("preserves fresh action badges across passive transitions and clears trails with a back cue on popstate", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: false });
+    const shadow = pointer.root.shadowRoot!;
+    const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
+    try {
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行操作",
+        active: true,
+        canPause: true,
+      });
+      pointer.moveTo(140, 180, { action: "点击", activate: true, effect: "click" });
+      pointer.moveTo(320, 260, { action: "↓ 向下滚动", activate: true, effect: "scroll-down" });
+      expect(shadow.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(1);
+      expect(badge.dataset.kind).toBe("scroll");
+
+      // Immediately switching back to passive thinking must NOT clobber the fresh scroll badge.
+      pointer.setAgentActivity({
+        phase: "requesting",
+        label: "Agent · 等待模型响应",
+        active: true,
+        canPause: true,
+      });
+      expect(badge.dataset.kind).toBe("scroll");
+      expect(badge.textContent).toContain("↓");
+
+      // Once the badge timer finishes, it transitions cleanly to "思考中…".
+      vi.advanceTimersByTime(1400);
+      expect(badge.dataset.kind).toBe("thinking");
+      expect(badge.textContent).toContain("思考中");
+
+      // SPA history back clears stale trails and shows "← 返回上一页".
+      window.history.pushState({}, "", "/spa-next");
+      pointer.moveTo(220, 200, { action: "点击", activate: true, effect: "click" });
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      expect(shadow.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(0);
+      expect(badge.textContent).toContain("← 返回上一页");
+    } finally {
+      window.history.replaceState({}, "", "/");
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
 });

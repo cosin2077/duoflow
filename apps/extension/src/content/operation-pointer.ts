@@ -674,6 +674,7 @@ export function createAgentOperationPointer(
   const trailTimers = new Set<ReturnType<typeof setTimeout>>();
   let lastTrailPoint: { x: number; y: number } | undefined;
   let lastPlacedPoint: { x: number; y: number } | undefined;
+  let lastKnownHref = window.location?.href ?? "";
   let pace: "normal" | "demo" = options.pace === "demo" ? "demo" : "normal";
   const paceFactor = () => (pace === "demo" ? 1.8 : 1);
   const {
@@ -960,6 +961,24 @@ export function createAgentOperationPointer(
     lastTrailPoint = undefined;
     trail.replaceChildren();
   };
+  const syncRouteChange = (fromHistory = false) => {
+    const currentHref = window.location?.href ?? "";
+    if (!fromHistory && currentHref === lastKnownHref) return;
+    if (currentHref !== lastKnownHref) {
+      lastKnownHref = currentHref;
+      clearTrail();
+      removeHighlight(true);
+      activeTargetRect = undefined;
+    }
+    if (fromHistory && activity.active && enabled && !temporaryClosed && !disposed) {
+      showActionStatus("← 返回上一页");
+      showActionBadge("hover", "← 返回上一页", position.x, position.y);
+    }
+  };
+  const onPopState = () => syncRouteChange(true);
+  const onHashChange = () => syncRouteChange(false);
+  window.addEventListener("popstate", onPopState);
+  window.addEventListener("hashchange", onHashChange);
   const clearActionStatus = () => {
     if (actionStatusTimer !== undefined) clearTimeout(actionStatusTimer);
     actionStatusTimer = undefined;
@@ -1086,10 +1105,9 @@ export function createAgentOperationPointer(
       if (badge.dataset.kind === "thinking") clearBadge();
       return;
     }
-    if (badgeTimer !== undefined) {
-      clearTimeout(badgeTimer);
-      badgeTimer = undefined;
-    }
+    // Preserve a freshly displayed interactive action badge (click / scroll / read / back) until
+    // its short display timer completes, instead of clobbering it immediately with "思考中…".
+    if (badgeTimer !== undefined) return;
     const label =
       activity.phase === "approval"
         ? "等待审批"
@@ -1291,15 +1309,11 @@ export function createAgentOperationPointer(
     if (pointerMode === mode) return;
     pointerMode = mode;
     root.dataset.mode = mode;
-    // Leaving interactive means no live target remains; drop the stale highlight with it.
+    // Leaving interactive means no live target remains; fade out the highlight cleanly (or clear
+    // immediately under reduced motion) instead of abruptly snapping it away mid-action.
     if (mode === "passive") {
       activeTargetRect = undefined;
-      if (highlightTimer !== undefined) clearTimeout(highlightTimer);
-      if (highlightRemoveTimer !== undefined) clearTimeout(highlightRemoveTimer);
-      highlightTimer = undefined;
-      highlightRemoveTimer = undefined;
-      highlight.classList.remove("is-active", "is-fading");
-      highlight.replaceChildren();
+      removeHighlight(reducedMotion);
     }
     layoutStatus();
     syncPassiveBadge();
@@ -1531,6 +1545,7 @@ export function createAgentOperationPointer(
       return false;
     }
     if (activate) {
+      syncRouteChange(false);
       relocating = false;
       setPointerMode("interactive");
     }
@@ -1868,6 +1883,8 @@ export function createAgentOperationPointer(
       disposed = true;
       window.removeEventListener("resize", layoutStatus);
       window.visualViewport?.removeEventListener("resize", layoutStatus);
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onHashChange);
       for (const observer of panelObservers) observer.disconnect();
       for (const remove of panelListeners) remove();
       panelObservers.length = 0;
