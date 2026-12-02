@@ -976,7 +976,11 @@ export class ContentPageExecutor {
       return;
     }
     const pointer = this.getOperationPointer();
-    if (pointer?.showForElement(element, action, { effect, detail }) && pulse) {
+    const pointerOpts = {
+      ...(effect === undefined ? {} : { effect }),
+      ...(detail === undefined ? {} : { detail }),
+    };
+    if (pointer?.showForElement(element, action, pointerOpts) && pulse) {
       pointer.pulse(effect, detail);
     }
   }
@@ -1158,10 +1162,12 @@ export class ContentPageExecutor {
 
   async input(command: InputCommand): Promise<void> {
     const target = this.resolve(command.index, command.revision);
-    const preview = isSensitiveField(target)
+    const detail = isSensitiveField(target)
       ? "••••"
-      : command.value.replace(/\s+/gu, " ").trim().slice(0, 14) || undefined;
-    this.showOperationPointer(target, "输入", false, undefined, "type", preview);
+      : command.value.length > 0
+        ? `${command.value.length} 字符`
+        : undefined;
+    this.showOperationPointer(target, "输入", false, undefined, "type", detail);
     try {
       inputElement(target, command.value, {
         ...(command.allowSensitive === undefined ? {} : { allowSensitive: command.allowSensitive }),
@@ -1545,11 +1551,14 @@ export class ContentPageExecutor {
           }
           const target = hitStack.find((element) => !isExtensionMutationTarget(element));
           if (pointer) {
+            const cueOpts = {
+              ...(command.effect === undefined ? {} : { effect: command.effect }),
+              ...(command.detail === undefined ? {} : { detail: command.detail }),
+            };
             pointer.moveTo(command.x, command.y, {
               action: command.action,
               activate: true,
-              effect: command.effect,
-              detail: command.detail,
+              ...cueOpts,
             });
             if (target) {
               pointer.highlightElement(target, command.action, command.effect);
@@ -1558,7 +1567,7 @@ export class ContentPageExecutor {
                 { left: command.x - 16, top: command.y - 16, width: 32, height: 32 },
                 command.action,
                 { x: command.x, y: command.y },
-                { effect: command.effect, detail: command.detail },
+                cueOpts,
               );
             }
             if (command.pulse) pointer.pulse(command.effect, command.detail);
@@ -1577,8 +1586,8 @@ export class ContentPageExecutor {
           }
         } else {
           pointer?.setAction(command.action, {
-            effect: command.effect,
-            detail: command.detail,
+            ...(command.effect === undefined ? {} : { effect: command.effect }),
+            ...(command.detail === undefined ? {} : { detail: command.detail }),
           });
           if (command.pulse) pointer?.pulse(command.effect, command.detail);
         }
@@ -1626,8 +1635,32 @@ export class ContentPageExecutor {
           focused instanceof HTMLElement &&
           focused.isContentEditable &&
           element.contains(focused);
+        const comboboxAssociated = (() => {
+          if (element.getAttribute("role") !== "combobox") return false;
+          if (element.contains(focused)) return true;
+          const ownedIds = [
+            element.getAttribute("aria-controls"),
+            element.getAttribute("aria-owns"),
+          ]
+            .filter((v): v is string => Boolean(v))
+            .flatMap((v) => v.trim().split(/\s+/u));
+          for (const id of ownedIds) {
+            const controlled = this.document.getElementById(id);
+            if (controlled && (controlled === focused || controlled.contains(focused))) {
+              return true;
+            }
+          }
+          if (element.parentElement?.contains(focused)) return true;
+          if (
+            focused.closest("[role='dialog'], [role='listbox'], [role='combobox'], [aria-modal='true']") !==
+            null
+          ) {
+            return true;
+          }
+          return false;
+        })();
         const comboboxRedirected =
-          element.getAttribute("role") === "combobox" &&
+          comboboxAssociated &&
           textEditable(focused) &&
           !focused.matches(":disabled") &&
           focused.getAttribute("aria-disabled") !== "true" &&

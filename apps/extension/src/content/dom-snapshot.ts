@@ -7,7 +7,7 @@ const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
 const MAX_PRIORITY_DIALOG_NODES = 60;
 const MAX_PRIORITY_FORM_CONTROL_NODES = 100;
 const MAX_OPEN_SHADOW_DEPTH = 64;
-const MODAL_DIALOG_CONTAINER_SELECTOR = "dialog[open], [role='alertdialog'], [aria-modal='true']";
+const MODAL_DIALOG_CONTAINER_SELECTOR = "[role='alertdialog'], [aria-modal='true']";
 const DIALOG_CONTAINER_SELECTOR =
   "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true']";
 const PRIORITY_CONTROL_ROLES = new Set([
@@ -161,6 +161,15 @@ function isHiddenFileUploadInput(
   return parent !== null && !isAncestorHidden(parent, ancestorCache);
 }
 
+function isNativeModalDialog(element: Element): boolean {
+  if (element.tagName !== "DIALOG" || !element.hasAttribute("open")) return false;
+  try {
+    return element.matches(":modal");
+  } catch {
+    return false;
+  }
+}
+
 function activeDialogPriority(
   element: Element,
   ancestorCache?: WeakMap<Element, boolean>,
@@ -168,7 +177,9 @@ function activeDialogPriority(
   let matchedNonModal = false;
   for (let current: Element | null = element; current; ) {
     if (current.matches(DIALOG_CONTAINER_SELECTOR) && !isHidden(current, ancestorCache)) {
-      if (current.matches(MODAL_DIALOG_CONTAINER_SELECTOR)) return 0;
+      if (current.matches(MODAL_DIALOG_CONTAINER_SELECTOR) || isNativeModalDialog(current)) {
+        return 0;
+      }
       matchedNonModal = true;
     }
     const root = current.getRootNode();

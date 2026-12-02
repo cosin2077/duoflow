@@ -171,26 +171,43 @@ async function dispatchTrustedClick(
   lease: Awaited<ReturnType<CdpPageController["acquire"]>>,
   x: number,
   y: number,
-  options: { button: MouseButton; clickCount: number; modifiers: Modifier[] },
+  options: {
+    button: MouseButton;
+    clickCount: number;
+    modifiers: Modifier[];
+    handleDialogs?: boolean;
+  },
   signal?: AbortSignal,
 ): Promise<TrustedInputResult & { dialog?: { type: string; message: string; accepted: boolean } }> {
   const modifiers = modifiersValue(options.modifiers);
   const button = buttonValue(options.button);
   let committed = false;
   let handledDialog: { type: string; message: string; accepted: boolean } | undefined;
-  try {
-    await lease.send("Page.enable");
-  } catch {
-    // Non-fatal if Page domain is already enabled or unavailable.
+  let pendingDialogResolution: Promise<void> | undefined;
+  let unsubscribeDialog: (() => void) | undefined;
+  if (options.handleDialogs) {
+    try {
+      await lease.send("Page.enable");
+    } catch {
+      // Non-fatal if Page domain is already enabled or unavailable.
+    }
+    unsubscribeDialog = lease.subscribe((method, params) => {
+      if (method !== "Page.javascriptDialogOpening") return;
+      const record =
+        params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+      const dialogType = typeof record.type === "string" ? record.type : "alert";
+      const dialogMessage = typeof record.message === "string" ? record.message : "";
+      if (!["alert", "confirm", "prompt"].includes(dialogType)) return;
+      pendingDialogResolution = lease
+        .send("Page.handleJavaScriptDialog", { accept: true })
+        .then(() => {
+          handledDialog = { type: dialogType, message: dialogMessage, accepted: true };
+        })
+        .catch(() => {
+          handledDialog = { type: dialogType, message: dialogMessage, accepted: false };
+        });
+    });
   }
-  const unsubscribeDialog = lease.subscribe((method, params) => {
-    if (method !== "Page.javascriptDialogOpening") return;
-    const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
-    const dialogType = typeof record.type === "string" ? record.type : "alert";
-    const dialogMessage = typeof record.message === "string" ? record.message : "";
-    handledDialog = { type: dialogType, message: dialogMessage, accepted: true };
-    void lease.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
-  });
   try {
     signal?.throwIfAborted();
     await lease.send("Input.dispatchMouseEvent", {
@@ -220,6 +237,9 @@ async function dispatchTrustedClick(
       clickCount: options.clickCount,
       modifiers,
     });
+    if (pendingDialogResolution) {
+      await pendingDialogResolution;
+    }
     signal?.throwIfAborted();
     return {
       inputTrust: "trusted",
@@ -236,7 +256,7 @@ async function dispatchTrustedClick(
     }
     throw error;
   } finally {
-    unsubscribeDialog();
+    unsubscribeDialog?.();
   }
 }
 
@@ -435,6 +455,7 @@ export function createTrustedPageCommandSender(
             button: command.button ?? "left",
             clickCount: command.clickCount ?? 1,
             modifiers: command.modifiers ?? [],
+            handleDialogs: true,
           },
           signal,
         );
@@ -642,9 +663,11 @@ export function createTrustedPageCommandSender(
             eventTrust: "untrusted",
           };
         }
-        const typePreview = rect.sensitive
+        const typeDetail = rect.sensitive
           ? "••••"
-          : command.value.replace(/\s+/gu, " ").trim().slice(0, 14) || undefined;
+          : command.value.length > 0
+            ? `${command.value.length} 字符`
+            : undefined;
         await sendPointerCue(
           target,
           {
@@ -653,7 +676,7 @@ export function createTrustedPageCommandSender(
             ...(command.revision === undefined ? {} : { revision: command.revision }),
             action: "输入",
             effect: "type",
-            ...(typePreview ? { detail: typePreview } : {}),
+            ...(typeDetail ? { detail: typeDetail } : {}),
             pulse: true,
             dwell: true,
           },
