@@ -349,7 +349,8 @@ export function projectToolMessages(messages: readonly CanonicalMessage[]): Cano
     }
     return [message];
   });
-  return normalized.flatMap((message) => {
+  const toolMessagesByCallId = new Map<string, { message: CanonicalMessage; order: number }>();
+  const paired = normalized.flatMap((message, order) => {
     const result = message.toolResult;
     if (message.role !== "tool" || result === undefined) return [message];
     if (!survivingCallIds.has(result.toolCallId)) return [];
@@ -359,14 +360,44 @@ export function projectToolMessages(messages: readonly CanonicalMessage[]): Cano
       observation: result.result,
       ...(result.observationTrust === undefined ? {} : { observedTrust: result.observationTrust }),
     });
-    return [
-      {
-        ...message,
-        content: projected,
-        toolResult: { ...result, result: projected },
-      },
-    ];
+    const projectedMessage: CanonicalMessage = {
+      ...message,
+      content: projected,
+      toolResult: { ...result, result: projected },
+    };
+    if (!toolMessagesByCallId.has(result.toolCallId)) {
+      toolMessagesByCallId.set(result.toolCallId, { message: projectedMessage, order });
+    }
+    return [projectedMessage];
   });
+
+  // Enforce the wire-protocol adjacency invariant: every assistant message with `toolCalls`
+  // must be immediately followed by all matching `role: "tool"` messages (preserving their
+  // original relative order). Any non-tool messages that landed in between (e.g. async
+  // background-tab notifications or mid-tool user steers) are naturally deferred to right
+  // after the completed tool-result batch.
+  const ordered: CanonicalMessage[] = [];
+  const placedToolCallIds = new Set<string>();
+  for (const message of paired) {
+    if (message.role === "tool" && message.toolResult !== undefined) {
+      continue;
+    }
+    ordered.push(message);
+    if (message.role === "assistant" && message.toolCalls?.length) {
+      const matchingTools = message.toolCalls
+        .map((call) => toolMessagesByCallId.get(call.id))
+        .filter(
+          (entry): entry is { message: CanonicalMessage; order: number } =>
+            entry !== undefined && !placedToolCallIds.has(entry.message.toolResult!.toolCallId),
+        )
+        .sort((left, right) => left.order - right.order);
+      for (const entry of matchingTools) {
+        placedToolCallIds.add(entry.message.toolResult!.toolCallId);
+        ordered.push(entry.message);
+      }
+    }
+  }
+  return ordered;
 }
 
 function createMessage(

@@ -843,11 +843,13 @@ export class BackgroundTabTaskService {
               : claimed.status === "cancelled"
                 ? `后台任务中止 · \`${host}\`：任务已取消，标签页已关闭`
                 : `后台任务失败 · \`${host}\`：${claimed.failureReason || "任务已终止"}`;
-          await this.dependencies.appendOutcome(
-            claimed.sourceRunId,
-            message,
-            claimed.outcomeMessageId,
-          );
+          if (options?.appendOutcome !== false) {
+            await this.dependencies.appendOutcome(
+              claimed.sourceRunId,
+              message,
+              claimed.outcomeMessageId,
+            );
+          }
           if (claimed.childRunId !== undefined) {
             await this.cleanupChildConversation(claimed.childRunId);
           }
