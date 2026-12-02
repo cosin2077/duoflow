@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "suite": "agent-core-micro",
+  "generatedAt": "2026-12-02T02:41:38.760Z",
+  "gitSha": "8a6080ee",
+  "extensionVersion": "0.97.4",
+  "model": null,
+  "summary": {
+    "total": 4,
+    "passed": 0,
+    "failed": 4,
+    "passRate": 0,
+    "medianElapsedMs": 13,
+    "p95ElapsedMs": 97,
+    "avgSnapshotBytes": 18149,
+    "avgSnapshotTokens": 4538,
+    "avgToolCalls": 12,
+    "avgLlmTurns": 12,
+    "byPhase": {
+      "P0": {
+        "total": 3,
+        "passed": 0,
+        "passRate": 0
+      },
+      "P2": {
+        "total": 1,
+        "passed": 0,
+        "passRate": 0
+      }
+    },
+    "promptCacheHitRate": 0.8636,
+    "toolSchemaTokens": 7695,
+    "noOpLoopTurns": 12
+  },
+  "cases": [
+    {
+      "id": "prompt-cache-screenshot-stability",
+      "phase": "P0",
+      "category": "prompt-cache",
+      "passed": false,
+      "elapsedMs": 13,
+      "error": "Prompt cache unstable: tokenReuse=86.4% (target >=95%), fullPrefixStability=70.6% (12/17, target >=90%)",
+      "metrics": {
+        "prefixTokenHitRate": 0.8636,
+        "fullPrefixStabilityRate": 0.7059,
+        "stablePrefixTransitions": 12,
+        "totalTransitions": 17
+      }
+    },
+    {
+      "id": "tool-schema-surface-and-consistency",
+      "phase": "P0",
+      "category": "tools",
+      "passed": false,
+      "elapsedMs": 0,
+      "error": "Mismatched tool names in CORE_DIRECT_TOOL_NAMES: browser_tab_create, browser_tab_close (directToolCount=57)",
+      "metrics": {
+        "directToolCount": 57,
+        "estimatedToolSchemaTokens": 7695,
+        "mismatchedBrowserControlNames": [
+          "browser_tab_open",
+          "browser_tabs_close"
+        ],
+        "staleCoreAliases": [
+          "browser_tab_create",
+          "browser_tab_close"
+        ]
+      }
+    },
+    {
+      "id": "snapshot-density-and-recall",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 97,
+      "snapshotBytes": 18149,
+      "snapshotTokens": 4538,
+      "error": "hasBottomModalButton=false, hasHiddenFileInput=false, bytesPerNode=73",
+      "metrics": {
+        "nodeCount": 250,
+        "truncated": true,
+        "bytesPerNode": 73,
+        "hasBottomModalButton": false,
+        "hasHiddenFileInput": false
+      }
+    },
+    {
+      "id": "noop-loop-guard-efficiency",
+      "phase": "P2",
+      "category": "loop-guard",
+      "passed": false,
+      "elapsedMs": 13,
+      "llmTurns": 12,
+      "toolCalls": 12,
+      "error": "No-op loop ran all 12 turns (status=turn-limit) without halting",
+      "metrics": {
+        "turnsBeforeHalt": 12,
+        "status": "turn-limit",
+        "incompleteReason": null
+      }
+    }
+  ]
+}
