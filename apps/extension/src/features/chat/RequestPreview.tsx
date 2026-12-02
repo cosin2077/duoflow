@@ -1,11 +1,23 @@
+import { X } from "lucide-react";
+import { useRef } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { requestPreviewHtml } from "../trajectory/viewer";
+
 export function RequestPreview({ value, onClose }: { value: unknown; onClose(): void }) {
   const { t } = useI18n();
+  const uiRoot = useUiRoot();
+  const trigger = useRef(deepActiveElement(document));
   const ref = useManagedDialog<HTMLDivElement>(onClose, "button");
-  return (
-    <div className="wa-dialog-backdrop">
+  const dialog = (
+    <div
+      className="wa-dialog-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         className="wa-dialog"
         role="dialog"
@@ -13,16 +25,26 @@ export function RequestPreview({ value, onClose }: { value: unknown; onClose(): 
         aria-label={t("requestPreview.dialogAria")}
         ref={ref}
       >
-        <button type="button" onClick={onClose}>
-          {t("common.close")}
-        </button>
+        <header className="wa-dialog-header">
+          <strong className="wa-dialog-title">{t("requestPreview.dialogAria")}</strong>
+          <button
+            type="button"
+            className="wa-dialog-close"
+            aria-label={t("common.close")}
+            onClick={onClose}
+          >
+            <X aria-hidden="true" size={14} />
+            <span>{t("common.close")}</span>
+          </button>
+        </header>
         <iframe
+          className="wa-dialog-frame"
           title={t("requestPreview.iframeTitle")}
           sandbox=""
           srcDoc={requestPreviewHtml(value)}
-          style={{ width: "min(720px,85vw)", height: "60vh", border: 0 }}
         />
       </div>
     </div>
   );
+  return createPortal(dialog, uiRoot.getOverlayContainer(trigger.current));
 }
