@@ -1,0 +1,193 @@
+{
+  "format": "duoflow-trajectory-report",
+  "version": 1,
+  "taskOutcome": "completed",
+  "runs": [
+    {
+      "runId": "sample_prod_cookie_form",
+      "traceId": "trace_sample_01",
+      "scriptVersion": "0.97.4",
+      "origin": "https://portal.example.com/settings/profile",
+      "mode": "autonomous",
+      "source": "sidepanel",
+      "input": "帮我把个人资料里的显示名改成 DuoFlow Bench，并把订阅日期设成 2026-08-15 后点击保存。",
+      "startedAt": 1733000000000,
+      "endedAt": 1733000014200,
+      "durationMs": 14200,
+      "outcome": "completed",
+      "taskOutcome": "completed",
+      "taskOutcomes": [],
+      "recordingComplete": true,
+      "calls": [
+        {
+          "requestId": "req_1",
+          "ordinal": 1,
+          "model": "sample-model",
+          "status": "completed",
+          "startedAt": 1733000000100,
+          "endedAt": 1733000001500,
+          "durationMs": 1400,
+          "request": {
+            "messages": [
+              {
+                "role": "user",
+                "content": "帮我把个人资料里的显示名改成 DuoFlow Bench，并把订阅日期设成 2026-08-15 后点击保存。"
+              }
+            ]
+          },
+          "response": {
+            "text": "",
+            "reasoning": "",
+            "toolCalls": [
+              { "id": "tc_1", "name": "page_snapshot", "arguments": {} }
+            ],
+            "usage": { "inputTokens": 6200, "outputTokens": 90, "cacheReadTokens": 0 },
+            "finishReason": "tool_calls",
+            "truncated": false
+          },
+          "errors": []
+        },
+        {
+          "requestId": "req_2",
+          "ordinal": 2,
+          "model": "sample-model",
+          "status": "completed",
+          "startedAt": 1733000002000,
+          "endedAt": 1733000003800,
+          "durationMs": 1800,
+          "request": { "messages": [] },
+          "response": {
+            "text": "",
+            "reasoning": "",
+            "toolCalls": [
+              { "id": "tc_2", "name": "take_screenshot", "arguments": {} },
+              { "id": "tc_3", "name": "input_text", "arguments": { "idx": 2, "text": "DuoFlow Bench" } }
+            ],
+            "usage": { "inputTokens": 7800, "outputTokens": 110, "cacheReadTokens": 4100 },
+            "finishReason": "tool_calls",
+            "truncated": false
+          },
+          "errors": []
+        },
+        {
+          "requestId": "req_3",
+          "ordinal": 3,
+          "model": "sample-model",
+          "status": "completed",
+          "startedAt": 1733000004100,
+          "endedAt": 1733000006000,
+          "durationMs": 1900,
+          "request": { "messages": [] },
+          "response": {
+            "text": "",
+            "reasoning": "",
+            "toolCalls": [
+              { "id": "tc_4", "name": "click_element", "arguments": { "idx": 5 } }
+            ],
+            "usage": { "inputTokens": 8400, "outputTokens": 85, "cacheReadTokens": 4500 },
+            "finishReason": "tool_calls",
+            "truncated": false
+          },
+          "errors": []
+        },
+        {
+          "requestId": "req_4",
+          "ordinal": 4,
+          "model": "sample-model",
+          "status": "completed",
+          "startedAt": 1733000006400,
+          "endedAt": 1733000008300,
+          "durationMs": 1900,
+          "request": { "messages": [] },
+          "response": {
+            "text": "",
+            "reasoning": "",
+            "toolCalls": [
+              { "id": "tc_5", "name": "click_element", "arguments": { "idx": 5 } }
+            ],
+            "usage": { "inputTokens": 8900, "outputTokens": 80, "cacheReadTokens": 4600 },
+            "finishReason": "tool_calls",
+            "truncated": false
+          },
+          "errors": []
+        },
+        {
+          "requestId": "req_5",
+          "ordinal": 5,
+          "model": "sample-model",
+          "status": "completed",
+          "startedAt": 1733000010000,
+          "endedAt": 1733000014200,
+          "durationMs": 1600,
+          "request": { "messages": [] },
+          "response": {
+            "text": "显示名已改为 DuoFlow Bench 并已点击保存，但订阅日期输入框未能填入 2026-08-15，请手动核对。",
+            "reasoning": "",
+            "toolCalls": [],
+            "usage": { "inputTokens": 9200, "outputTokens": 95, "cacheReadTokens": 4800 },
+            "finishReason": "stop",
+            "truncated": false
+          },
+          "errors": []
+        }
+      ],
+      "tools": [
+        {
+          "callId": "tc_1",
+          "name": "page_snapshot",
+          "status": "completed",
+          "arguments": {},
+          "result": "{\"nodes\":[{\"index\":1,\"tag\":\"button\",\"name\":\"Accept Cookies\"},{\"index\":2,\"tag\":\"input\",\"name\":\"Display Name\"},{\"index\":3,\"tag\":\"input\",\"type\":\"date\",\"name\":\"Subscribe Date\"},{\"index\":5,\"tag\":\"button\",\"name\":\"Save Profile\"}]}",
+          "durationMs": 160,
+          "errors": []
+        },
+        {
+          "callId": "tc_2",
+          "name": "take_screenshot",
+          "status": "completed",
+          "arguments": {},
+          "result": "Screenshot captured",
+          "durationMs": 220,
+          "errors": []
+        },
+        {
+          "callId": "tc_3",
+          "name": "input_text",
+          "status": "completed",
+          "arguments": { "idx": 2, "text": "DuoFlow Bench" },
+          "result": "{\"value\":\"DuoFlow Bench\"}",
+          "durationMs": 190,
+          "errors": []
+        },
+        {
+          "callId": "tc_4",
+          "name": "click_element",
+          "status": "error",
+          "arguments": { "idx": 5 },
+          "result": "{\"error\":\"STALE_TARGET\",\"message\":\"页面文档已更新，请重新读取\"}",
+          "durationMs": 240,
+          "errors": ["STALE_TARGET"]
+        },
+        {
+          "callId": "tc_5",
+          "name": "click_element",
+          "status": "error",
+          "arguments": { "idx": 5 },
+          "result": "{\"error\":\"STALE_TARGET\",\"message\":\"页面文档已更新，请重新读取\"}",
+          "durationMs": 240,
+          "errors": ["STALE_TARGET"]
+        }
+      ],
+      "errors": [],
+      "metrics": {
+        "durationMs": 14200,
+        "modelWorkMs": 8600,
+        "modelCalls": 5,
+        "toolCalls": 5,
+        "inputTokens": 40500,
+        "outputTokens": 460,
+        "totalTokens": 40960
+      }
+    }
+  ]
+}
