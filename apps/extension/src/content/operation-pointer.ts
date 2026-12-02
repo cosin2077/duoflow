@@ -67,15 +67,18 @@ const TERMINAL_HIDE_DELAY_MS = 3_000;
  * pill (drawn at the pointer plus a fixed gap) stays clear of both.
  */
 const POINTER_EDGE = 8;
-const POINTER_STATUS_GAP_X = 18;
-const POINTER_STATUS_GAP_Y = 30;
-const POINTER_HOTSPOT_X = 5;
-const POINTER_HOTSPOT_Y = 3;
+const POINTER_DOCK_BOTTOM_GAP = 16;
+const POINTER_CURSOR_WIDTH = 54;
+const POINTER_CURSOR_HEIGHT = 59;
+const POINTER_HOTSPOT_X = 8;
+const POINTER_HOTSPOT_Y = 6;
+const POINTER_TAG_GAP_X = 36;
+const POINTER_TAG_GAP_Y = 38;
 const TRAIL_MAX_NODES = 14;
 const TRAIL_TTL_MS = 2_200;
 const ACTION_STATUS_TTL_MS = 1_500;
-const BADGE_TTL_MS = 1_100;
-/** The page's own text starts at the very top of the viewport; the pill must not join it there. */
+const BADGE_TTL_MS = 1_300;
+/** The page's own text starts at the very top of the viewport; the parked cursor must not join it there. */
 const POINTER_HEADING_BAND = 80;
 const LAUNCHER_SIZE = 64;
 const LAUNCHER_GAP = 24;
@@ -95,11 +98,10 @@ function viewportSize(window: Window): { width: number; height: number } {
 
 function defaultPosition(window: Window): { x: number; y: number } {
   const { width, height } = viewportSize(window);
-  // Leave enough horizontal room to the right of the cursor for the status pill so the cursor
-  // naturally sits at the top-left of the pill rather than flipping to its right side.
+  // Park the ready cursor in the lower-right safe zone, clear of the FAB and bottom-center dock.
   return {
-    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_X - 248),
-    y: Math.max(POINTER_EDGE, height - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_Y - 44),
+    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_CURSOR_WIDTH - 48),
+    y: Math.max(POINTER_EDGE, height - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_CURSOR_HEIGHT - 36),
   };
 }
 
@@ -263,23 +265,26 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__trail-path{fill:none!important;stroke:rgba(129,140,248,.62)!important;stroke-width:2px!important;stroke-linecap:round!important;stroke-dasharray:5 4!important;filter:drop-shadow(0 0 3px rgba(99,102,241,.35))!important;animation:wa-agent-operation-pointer-trail-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__trail{opacity:0!important}
-:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:36px!important;height:40px!important;transform-origin:5px 3px!important;will-change:transform!important}
-/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. Hide
-   the detached cursor arrow cleanly so it never floats aimlessly over blank space, while keeping
-   the ambient breathing edge glow and the compact glassmorphic status pill. */
-:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transform:translate3d(0,0,0) scale(.84);transition:opacity 180ms ease,transform 200ms cubic-bezier(.16,1,.3,1),visibility 0s linear 180ms!important}
+:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:54px!important;height:59px!important;transform-origin:8px 6px!important;will-change:transform!important}
+:host .wa-agent-operation-pointer__thinking-halo{position:absolute!important;left:-10px!important;top:-10px!important;width:36px!important;height:36px!important;border-radius:999px!important;background:radial-gradient(circle,rgba(99,102,241,.32) 0%,rgba(56,189,248,.1) 60%,transparent 75%)!important;pointer-events:none!important;opacity:0!important;transform:scale(.82)!important;transition:opacity 220ms ease!important}
+:host(.is-operating[data-mode="passive"]:not([data-temporary-close="1"]):not(.is-hud-overlap)) .wa-agent-operation-pointer__thinking-halo{opacity:1!important;animation:wa-agent-operation-pointer-halo 2.2s ease-in-out infinite!important}
+/* Passive mode keeps the enlarged cursor visible with a gentle idle breath so the user always knows
+   where the cursor starts; only target rings and element highlights are suppressed while thinking. */
+:host(.is-operating[data-mode="passive"]:not([data-temporary-close="1"]):not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{animation:wa-agent-operation-pointer-idle-float 2.6s ease-in-out infinite!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
 :host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__ring{opacity:0!important;transition:opacity 300ms ease!important}
+:host(.is-hud-overlap) .wa-agent-operation-pointer__badge{opacity:0!important;visibility:hidden!important}
 :host(:not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{transition:opacity 200ms ease,transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
 /* reduced-motion 已有全局 transition:none 规则,data-reduced-motion 下淡出退化为立即隐藏。 */
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__icon{transition:none!important;opacity:0!important;visibility:hidden!important}
 :host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__ring{transition:none!important;opacity:0!important}
-:host .wa-agent-operation-pointer__icon{display:block!important;width:36px!important;height:40px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 2px 6px rgba(99,102,241,.32)) drop-shadow(0 4px 10px rgba(15,23,42,.2))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host .wa-agent-operation-pointer__icon{display:block!important;width:54px!important;height:59px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:8px 6px!important;filter:drop-shadow(0 6px 14px rgba(15,23,42,.28)) drop-shadow(0 2px 4px rgba(67,56,202,.24))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
 :host(.is-clicking) .wa-agent-operation-pointer__icon{animation:wa-agent-operation-pointer-press 260ms cubic-bezier(.22,1,.36,1)!important}
-:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:3.2px!important;stroke-linejoin:round!important;stroke-linecap:round!important}
-:host .wa-agent-operation-pointer__ring{position:absolute!important;width:54px!important;height:54px!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:#ffffff!important;stroke-width:2.6px!important;stroke-linejoin:round!important;stroke-linecap:round!important}
+:host .wa-agent-operation-pointer__sheen{pointer-events:none!important}
+:host .wa-agent-operation-pointer__ring{position:absolute!important;width:62px!important;height:62px!important;pointer-events:none!important}
 :host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:2.5px solid #38bdf8!important;border-radius:50%!important;opacity:0;transform:scale(.22);transform-origin:center!important}
 :host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(56,189,248,.26),transparent 68%)!important}
 :host .wa-agent-operation-pointer__ring::after{border-color:#6366f1!important}
@@ -289,28 +294,32 @@ function styleText(): string {
 :host([data-effect="script"]) .wa-agent-operation-pointer__ring::before{border-color:#10b981!important;background:radial-gradient(circle,rgba(16,185,129,.22),transparent 68%)!important}
 :host([data-effect="type"]) .wa-agent-operation-pointer__ring::after,
 :host([data-effect="script"]) .wa-agent-operation-pointer__ring::after{border-color:#38bdf8!important}
-/* Floating per-action cue badge beside cursor (right-click, 2x, scroll arrows, keycap, JS) */
-:host .wa-agent-operation-pointer__badge{position:absolute!important;left:0!important;top:0!important;display:inline-flex!important;align-items:center!important;gap:5px!important;padding:3px 8px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:999px!important;background:rgba(15,23,42,.9)!important;backdrop-filter:blur(10px)!important;color:#f8fafc!important;box-shadow:0 6px 18px rgba(15,23,42,.26)!important;font-size:11px!important;font-weight:600!important;line-height:16px!important;white-space:nowrap!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transform:translate3d(0,4px,0) scale(.92)!important;transition:opacity 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
+/* Single unified action tag tucked neatly at the cursor's bottom-right */
+:host .wa-agent-operation-pointer__badge{position:absolute!important;left:0!important;top:0!important;display:inline-flex!important;align-items:center!important;gap:6px!important;max-width:220px!important;padding:4px 10px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(10px)!important;color:#f8fafc!important;box-shadow:0 6px 18px rgba(15,23,42,.28)!important;font-size:11.5px!important;font-weight:600!important;line-height:16px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transform:translate3d(0,4px,0) scale(.92)!important;transition:opacity 160ms ease,transform 180ms cubic-bezier(.16,1,.3,1),left 180ms cubic-bezier(.16,1,.3,1),top 180ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
 :host .wa-agent-operation-pointer__badge.is-shown{opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1)!important;transition-delay:0s!important}
+:host .wa-agent-operation-pointer__badge-dot{display:inline-block!important;width:6px!important;height:6px!important;border-radius:999px!important;background:#38bdf8!important;flex:none!important}
+:host .wa-agent-operation-pointer__badge[data-kind="thinking"] .wa-agent-operation-pointer__badge-dot{background:#818cf8!important;animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge[data-kind="key"]{padding:3px 9px!important;border-radius:7px!important;border-color:rgba(255,255,255,.22)!important;border-bottom:2.5px solid rgba(148,163,184,.55)!important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;font-size:11.5px!important;letter-spacing:.02em!important}
 :host .wa-agent-operation-pointer__badge[data-kind="right-click"]{border-color:rgba(245,158,11,.48)!important;color:#fde68a!important}
+:host .wa-agent-operation-pointer__badge[data-kind="right-click"] .wa-agent-operation-pointer__badge-dot{background:#c084fc!important}
 :host .wa-agent-operation-pointer__badge[data-kind="script"]{border-color:rgba(16,185,129,.45)!important;color:#a7f3d0!important}
+:host .wa-agent-operation-pointer__badge[data-kind="script"] .wa-agent-operation-pointer__badge-dot{background:#10b981!important}
 :host .wa-agent-operation-pointer__badge[data-kind="scroll"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob 520ms ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge[data-kind="scroll-up"] .wa-agent-operation-pointer__badge-arrow{display:inline-block!important;animation:wa-agent-operation-pointer-scroll-bob-up 520ms ease-in-out infinite alternate!important}
 :host .wa-agent-operation-pointer__badge svg{display:block!important;width:13px!important;height:13px!important;flex:none!important}
-/* Glassmorphic status pill with circular icon buttons */
-:host .wa-agent-operation-pointer__status{position:absolute!important;left:18px!important;top:30px!important;display:flex!important;align-items:center!important;gap:6px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(288px,calc(100vw - 24px))!important;padding:4px 5px 4px 11px!important;border:1px solid rgba(255,255,255,.15)!important;border-radius:999px!important;background:rgba(18,22,36,.88)!important;backdrop-filter:blur(12px) saturate(150%)!important;color:#f8fafc!important;box-shadow:0 8px 24px rgba(15,23,42,.26),inset 0 1px 0 rgba(255,255,255,.08)!important;font-size:11.5px!important;font-weight:500!important;line-height:17px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important;transition:left 200ms cubic-bezier(.16,1,.3,1),top 200ms cubic-bezier(.16,1,.3,1)!important}
-:host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:7px!important;height:7px!important;margin:0 1px!important;border-radius:50%!important;background:#818cf8!important;box-shadow:0 0 8px rgba(129,140,248,.85)!important}
-:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:206px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.12)!important;color:#f8fafc!important;font:700 11px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,transform 120ms ease!important}
-:host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.24)!important}
-:host .wa-agent-operation-pointer__pause:active{transform:scale(.92)!important}
+/* Fixed bottom-center Control Dock (never runs away while the cursor moves) */
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:0!important;top:0!important;display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;min-height:36px!important;max-width:min(440px,calc(100vw - 24px))!important;padding:5px 8px 5px 13px!important;border:1px solid rgba(255,255,255,.15)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(14px) saturate(150%)!important;color:#f8fafc!important;box-shadow:0 10px 28px rgba(15,23,42,.32),inset 0 1px 0 rgba(255,255,255,.08)!important;font-size:12px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important;transition:left 200ms cubic-bezier(.16,1,.3,1),top 200ms cubic-bezier(.16,1,.3,1)!important}
+:host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:8px!important;height:8px!important;margin:0!important;border-radius:50%!important;background:#818cf8!important;box-shadow:0 0 0 3px rgba(129,140,248,.26),0 0 8px rgba(129,140,248,.85)!important}
+:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:220px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+:host .wa-agent-operation-pointer__dock-divider{display:block!important;flex:0 0 auto!important;width:1px!important;height:14px!important;background:rgba(255,255,255,.16)!important}
+:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:4px!important;flex:0 0 auto!important;min-height:24px!important;padding:0 10px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.12)!important;color:#f8fafc!important;font:600 11.5px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,transform 120ms ease!important}
+:host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.22)!important}
+:host .wa-agent-operation-pointer__pause:active{transform:scale(.95)!important}
 :host .wa-agent-operation-pointer__pause:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__pause[hidden]{display:none!important}
-:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:999px!important;background:transparent!important;color:#94a3b8!important;font:500 14px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease,transform 120ms ease!important}
-:host .wa-agent-operation-pointer__close svg{width:11px!important;height:11px!important;display:block!important}
-:host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.16)!important;color:#fff!important}
-:host .wa-agent-operation-pointer__close:active{transform:scale(.92)!important}
+:host .wa-agent-operation-pointer__close{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;min-height:24px!important;padding:0 10px!important;border:0!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#e2e8f0!important;font:500 11.5px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease,color 120ms ease,transform 120ms ease!important}
+:host .wa-agent-operation-pointer__close:hover{background:rgba(255,255,255,.18)!important;color:#fff!important}
+:host .wa-agent-operation-pointer__close:active{transform:scale(.95)!important}
 :host .wa-agent-operation-pointer__close:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
 :host .wa-agent-operation-pointer__close[hidden]{display:none!important}
 :host .wa-agent-operation-pointer__cursor.is-temporarily-hidden .wa-agent-operation-pointer__icon{visibility:hidden!important;opacity:0!important;transform:translate3d(0,4px,0) scale(.9);transition:opacity 140ms ease,transform 160ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
@@ -357,8 +366,10 @@ function styleText(): string {
 :host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,520ms) 110ms cubic-bezier(.16,1,.3,1) forwards!important}
 @keyframes wa-agent-operation-pointer-ambient-breathe{0%{opacity:.52}100%{opacity:1}}
+@keyframes wa-agent-operation-pointer-halo{0%,100%{transform:scale(.84);opacity:.55}50%{transform:scale(1.36);opacity:.95}}
+@keyframes wa-agent-operation-pointer-idle-float{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-3px,0)}}
 @keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-110px,0)}12%{opacity:1}85%{opacity:.95}100%{opacity:0;transform:translate3d(0,100vh,0)}}
-@keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.84) rotate(-6deg)}100%{transform:translate3d(0,0,0) scale(1)}}
+@keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.88) rotate(-4deg)}100%{transform:translate3d(0,0,0) scale(1)}}
 @keyframes wa-agent-operation-pointer-scroll-bob{from{transform:translateY(-2px)}to{transform:translateY(2.5px)}}
 @keyframes wa-agent-operation-pointer-scroll-bob-up{from{transform:translateY(2.5px)}to{transform:translateY(-2px)}}
 @keyframes wa-agent-operation-pointer-ripple{0%{opacity:.92;transform:scale(.18)}100%{opacity:0;transform:scale(1.95)}}
@@ -371,7 +382,7 @@ function styleText(): string {
 :host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
 :host([data-duoflow-pointer-root][data-duoflow-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
 @media (prefers-reduced-motion:reduce){:host([data-duoflow-pointer-root][data-duoflow-pointer-root]),:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::before,:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) *::after{animation:none!important;transition:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root]) .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host([data-duoflow-pointer-root][data-duoflow-pointer-root].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}}
-@media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__scan,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
+@media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__sheen,:host .wa-agent-operation-pointer__thinking-halo,:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__scan,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
 .wa-agent-operation-pointer__cursor{transition:transform var(--wa-pointer-move-duration,220ms) cubic-bezier(.16,1,.3,1)!important}
 button:disabled{opacity:.5!important;cursor:default!important}
   `.trim();
@@ -440,40 +451,73 @@ function createPointerRoot(document: Document): {
 
   const cursor = document.createElement("div");
   cursor.className = "wa-agent-operation-pointer__cursor";
+  const thinkingHalo = document.createElement("span");
+  thinkingHalo.className = "wa-agent-operation-pointer__thinking-halo";
+  thinkingHalo.setAttribute("aria-hidden", "true");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("wa-agent-operation-pointer__icon");
-  svg.setAttribute("viewBox", "0 0 44 50");
+  svg.setAttribute("viewBox", "0 0 48 52");
+  svg.setAttribute("width", String(POINTER_CURSOR_WIDTH));
+  svg.setAttribute("height", String(POINTER_CURSOR_HEIGHT));
   svg.setAttribute("aria-hidden", "true");
+  const arrowPathD =
+    "M 7.8 8.5 Q 7.0 5.0 10.2 6.6 L 37.1 19.6 Q 40.0 21.0 37.0 22.2 L 28.4 25.6 Q 24.5 27.2 22.6 31.0 L 17.4 41.2 Q 16.0 44.0 15.3 40.9 Z";
   const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-  for (const [id, colors] of [
-    ["wa-agent-pointer-gradient", ["#38bdf8", "#6366f1", "#8b5cf6"]],
-    ["wa-agent-pointer-fill", ["#ffffff", "#f5f7ff"]],
+  const fillGradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+  fillGradient.id = "wa-agent-pointer-fill";
+  fillGradient.setAttribute("x1", "6");
+  fillGradient.setAttribute("y1", "5");
+  fillGradient.setAttribute("x2", "36");
+  fillGradient.setAttribute("y2", "42");
+  fillGradient.setAttribute("gradientUnits", "userSpaceOnUse");
+  for (const [offset, color] of [
+    ["0%", "#38bdf8"],
+    ["48%", "#5b5ef5"],
+    ["100%", "#4338ca"],
   ] as const) {
-    const gradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
-    gradient.id = id;
-    gradient.setAttribute("x2", "1");
-    gradient.setAttribute("y2", "1");
-    colors.forEach((color, index) => {
-      const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop");
-      stop.setAttribute("offset", `${(index / (colors.length - 1)) * 100}%`);
-      stop.setAttribute("stop-color", color);
-      gradient.append(stop);
-    });
-    defs.append(gradient);
+    const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+    stop.setAttribute("offset", offset);
+    stop.setAttribute("stop-color", color);
+    fillGradient.append(stop);
   }
+  const sheenGradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+  sheenGradient.id = "wa-agent-pointer-sheen";
+  sheenGradient.setAttribute("x1", "8");
+  sheenGradient.setAttribute("y1", "6");
+  sheenGradient.setAttribute("x2", "26");
+  sheenGradient.setAttribute("y2", "24");
+  sheenGradient.setAttribute("gradientUnits", "userSpaceOnUse");
+  for (const [offset, opacity] of [
+    ["0%", "0.46"],
+    ["100%", "0"],
+  ] as const) {
+    const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+    stop.setAttribute("offset", offset);
+    stop.setAttribute("stop-color", "#ffffff");
+    stop.setAttribute("stop-opacity", opacity);
+    sheenGradient.append(stop);
+  }
+  const clipPath = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+  clipPath.id = "wa-agent-pointer-clip";
+  const clipShape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  clipShape.setAttribute("d", arrowPathD);
+  clipPath.append(clipShape);
+  defs.append(fillGradient, sheenGradient, clipPath);
   svg.append(defs);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.classList.add("wa-agent-operation-pointer__glyph");
-  path.setAttribute(
-    "d",
-    "M6.5 4.2 C5.6 3.5 4.5 4.1 4.5 5.3 L4.5 34.8 C4.5 36.1 6.0 36.8 7.0 35.9 L14.4 29.2 L20.9 42.4 C21.4 43.4 22.6 43.8 23.6 43.3 L28.2 40.9 C29.2 40.4 29.6 39.2 29.1 38.2 L22.6 25.2 L35.2 24.4 C36.5 24.3 37.1 22.7 36.1 21.8 Z",
-  );
-  path.setAttribute("fill", "#ffffff");
-  path.setAttribute("stroke", "url(#wa-agent-pointer-gradient)");
-  path.setAttribute("stroke-width", "3.2");
+  path.setAttribute("d", arrowPathD);
+  path.setAttribute("fill", "url(#wa-agent-pointer-fill)");
+  path.setAttribute("stroke", "#ffffff");
+  path.setAttribute("stroke-width", "2.6");
   path.setAttribute("stroke-linejoin", "round");
   path.setAttribute("stroke-linecap", "round");
-  svg.append(path);
+  const sheen = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  sheen.classList.add("wa-agent-operation-pointer__sheen");
+  sheen.setAttribute("d", "M 7 5 L 40 21 L 24.5 27.2 Z");
+  sheen.setAttribute("fill", "url(#wa-agent-pointer-sheen)");
+  sheen.setAttribute("clip-path", "url(#wa-agent-pointer-clip)");
+  svg.append(path, sheen);
   const ring = document.createElement("span");
   ring.className = "wa-agent-operation-pointer__ring";
   const badge = document.createElement("div");
@@ -488,17 +532,20 @@ function createPointerRoot(document: Document): {
   statusText.className = "wa-agent-operation-pointer__status-text";
   statusText.setAttribute("role", "status");
   statusText.setAttribute("aria-live", "polite");
+  const dockDivider = document.createElement("span");
+  dockDivider.className = "wa-agent-operation-pointer__dock-divider";
+  dockDivider.setAttribute("aria-hidden", "true");
   const pauseButton = document.createElement("button");
   pauseButton.type = "button";
   pauseButton.className = "wa-agent-operation-pointer__pause";
-  pauseButton.textContent = "Ⅱ";
+  pauseButton.textContent = "暂停";
   pauseButton.setAttribute("aria-label", "暂停 Agent 并由我接管");
   pauseButton.title = "暂停 Agent 并由我接管";
   pauseButton.hidden = true;
   const closeButton = document.createElement("button");
   closeButton.type = "button";
   closeButton.className = "wa-agent-operation-pointer__close";
-  closeButton.textContent = "×";
+  closeButton.textContent = "隐藏指针";
   closeButton.setAttribute("aria-label", "隐藏 Agent 操作指针");
   closeButton.title = "隐藏 Agent 操作指针";
   const undoButton = document.createElement("button");
@@ -515,8 +562,17 @@ function createPointerRoot(document: Document): {
   closeProgress.className = "wa-agent-operation-pointer__close-progress";
   closeProgress.hidden = true;
   closeProgress.setAttribute("aria-hidden", "true");
-  status.append(agent, statusText, pauseButton, closeButton, countdown, undoButton, closeProgress);
-  cursor.append(svg);
+  status.append(
+    agent,
+    statusText,
+    dockDivider,
+    pauseButton,
+    closeButton,
+    countdown,
+    undoButton,
+    closeProgress,
+  );
+  cursor.append(thinkingHalo, svg);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
   highlight.dataset.duoflowOwned = "duoflow";
@@ -616,99 +672,63 @@ export function createAgentOperationPointer(
     const padding = 8;
     status.style.setProperty(
       "max-width",
-      `${Math.max(1, Math.min(304, width - 2 * padding))}px`,
+      `${Math.max(1, Math.min(440, width - 2 * padding))}px`,
       "important",
     );
     const rect = status.getBoundingClientRect();
-    const statusWidth = rect.width || 260;
-    const statusHeight = rect.height || 44;
-    if (relocating && position.x + POINTER_STATUS_GAP_X + statusWidth > width - padding) {
-      const shiftedX = Math.max(padding, width - padding - statusWidth - POINTER_STATUS_GAP_X);
-      if (shiftedX < position.x) {
-        position = { x: shiftedX, y: position.y };
-        placeCursor(position.x, position.y);
+    const statusWidth = rect.width || 280;
+    const statusHeight = rect.height || 38;
+
+    // Keep the cursor within the current visible viewport (e.g. after a window resize).
+    if (position.x > width || position.y > height || position.x < 0 || position.y < 0) {
+      const clampedInView = relocating
+        ? defaultPosition(window)
+        : clampPosition(position.x, position.y, window);
+      if (clampedInView.x !== position.x || clampedInView.y !== position.y) {
+        position = clampedInView;
+        placeCursor(clampedInView.x, clampedInView.y);
       }
     }
-    const preferredX =
-      position.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
-        ? position.x + POINTER_STATUS_GAP_X
-        : position.x - statusWidth - 14;
-    const preferredY =
-      position.y + POINTER_STATUS_GAP_Y + statusHeight <= height - padding
-        ? position.y + POINTER_STATUS_GAP_Y
-        : position.y - statusHeight - 14;
-    let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
-    let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
-    // The top-left of the viewport belongs to the page: its heading and the prose right under
-    // it. Nudging the pill down a few pixels just lands it on the first paragraph, and a stale
-    // stored position (the legacy (24, 24) default) always aims there. When the pointer has no
-    // element to follow — idle, or a restored stored position — the whole pointer relocates to
-    // the FAB corner. While following a real element the pill may step aside, but the pointer
-    // stays on its target.
+
+    // When the pointer has no live element to follow (`relocating`), keep the parked cursor clear
+    // of top-left page prose and any open DuoFlow panel.
     const region = proseRegion(document, window);
-    // An open panel owns its rectangle. With no element to follow, the pointer steps out of the
-    // panel's way entirely (it would otherwise be painted under it and look stuck). The panel can
-    // open *after* the pointer parked, so this is re-evaluated on every layout pass, not just on
-    // moveTo.
     const panelRect = openPanelRect(document);
-    if (panelRect && relocating) {
+    if (relocating) {
       const overlapsPanel =
-        position.x > panelRect.left - POINTER_STATUS_GAP_X - 40 &&
-        position.y > panelRect.top - POINTER_STATUS_GAP_Y - 60;
-      if (overlapsPanel) {
-        // Park in the page gutter left of the panel, low enough to clear the panel's bottom edge.
-        // The cursor graphic extends ~44x50 from its hotspot, so keep a full cursor-width clear.
-        const target = clampPosition(
-          Math.max(padding, panelRect.left - 64),
-          Math.max(padding, panelRect.bottom - 30),
-          window,
-        );
-        if (target.x !== position.x || target.y !== position.y) {
-          position = target;
-          placeCursor(target.x, target.y);
-        }
-      }
-    }
-    const inTopLeftProse = left < region.leftLimit && top < region.topLimit;
-    const underPanel =
-      panelRect !== undefined &&
-      position.x > panelRect.left - POINTER_STATUS_GAP_X &&
-      position.y > panelRect.top - POINTER_STATUS_GAP_Y;
-    if (inTopLeftProse || (underPanel && relocating)) {
-      if (relocating) {
-        // Park on whichever side of the panel has room, preferring the pointer's current side.
-        // The cursor moves with the pill. Leaving it at the stored point puts the arrow in the
-        // page heading while the status sits at the bottom.
+        panelRect !== undefined &&
+        position.x > panelRect.left - POINTER_CURSOR_WIDTH - 16 &&
+        position.y > panelRect.top - POINTER_CURSOR_HEIGHT - 16;
+      const inTopLeftProse = landsOnProse(position.x, position.y, region);
+      if (overlapsPanel || inTopLeftProse) {
         const parked = panelRect
-          ? {
-              x: Math.max(padding, panelRect.left - POINTER_STATUS_GAP_X - statusWidth - padding),
-              y: Math.max(padding, panelRect.bottom - statusHeight - POINTER_STATUS_GAP_Y),
-            }
+          ? clampPosition(
+              Math.max(padding, panelRect.left - POINTER_CURSOR_WIDTH - 24),
+              Math.max(padding, panelRect.bottom - POINTER_CURSOR_HEIGHT - 24),
+              window,
+            )
           : defaultPosition(window);
         if (parked.x !== position.x || parked.y !== position.y) {
           position = parked;
           placeCursor(parked.x, parked.y);
         }
-        const parkedX =
-          parked.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
-            ? parked.x + POINTER_STATUS_GAP_X
-            : parked.x - statusWidth - 16;
-        const parkedY =
-          parked.y + POINTER_STATUS_GAP_Y + statusHeight <= height - padding
-            ? parked.y + POINTER_STATUS_GAP_Y
-            : parked.y - statusHeight - 16;
-        left = Math.max(padding, Math.min(width - statusWidth - padding, parkedX));
-        top = Math.max(padding, Math.min(height - statusHeight - padding, parkedY));
       }
-      // Slide the pill below the heading if it still intersects (narrow viewports, or a
-      // followed element that happens to be the heading itself).
-      if (
-        region.headingRect &&
-        intersects(left, top, statusWidth, statusHeight, region.headingRect)
-      ) {
-        const below = region.headingRect.bottom + padding;
-        if (below + statusHeight <= height - padding && below > top) top = below;
-      }
+    }
+
+    // Fixed bottom-center Control Dock: stays anchored so the user never has to chase a moving
+    // cursor to click "暂停" or "隐藏指针". When a right-side panel is open, center in the left gutter.
+    const availableRight =
+      panelRect && panelRect.left > statusWidth + padding * 3 ? panelRect.left - padding : width;
+    const preferredX = Math.round((availableRight - statusWidth) / 2);
+    const preferredY = height - statusHeight - POINTER_DOCK_BOTTOM_GAP;
+    let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
+    let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
+    if (
+      region.headingRect &&
+      intersects(left, top, statusWidth, statusHeight, region.headingRect)
+    ) {
+      const below = region.headingRect.bottom + padding;
+      if (below + statusHeight <= height - padding && below > top) top = below;
     }
     const protectedRects: DOMRect[] = [];
     const hudRects: DOMRect[] = [];
@@ -941,12 +961,56 @@ export function createAgentOperationPointer(
     }, ttl + 40);
     trailTimers.add(timer);
   };
+  const placeBadge = (x: number, y: number) => {
+    const { width, height } = viewportSize(window);
+    const badgeRect = badge.getBoundingClientRect();
+    const badgeWidth = badgeRect.width || 110;
+    const badgeHeight = badgeRect.height || 26;
+    const preferredLeft =
+      x + POINTER_TAG_GAP_X + badgeWidth <= width - POINTER_EDGE
+        ? x + POINTER_TAG_GAP_X
+        : x - badgeWidth - 12;
+    const preferredTop =
+      y + POINTER_TAG_GAP_Y + badgeHeight <= height - POINTER_EDGE
+        ? y + POINTER_TAG_GAP_Y
+        : y - badgeHeight - 12;
+    const left = Math.max(POINTER_EDGE, Math.min(width - badgeWidth - POINTER_EDGE, preferredLeft));
+    const top = Math.max(POINTER_EDGE, Math.min(height - badgeHeight - POINTER_EDGE, preferredTop));
+    badge.style.setProperty("left", `${Math.round(left)}px`, "important");
+    badge.style.setProperty("top", `${Math.round(top)}px`, "important");
+  };
   const clearBadge = () => {
     if (badgeTimer !== undefined) clearTimeout(badgeTimer);
     badgeTimer = undefined;
     badge.classList.remove("is-shown");
     badge.removeAttribute("data-kind");
     badge.replaceChildren();
+  };
+  const syncPassiveBadge = () => {
+    if (disposed || !enabled || temporaryClosed) return;
+    if (pointerMode !== "passive" || !activity.active) {
+      if (badge.dataset.kind === "thinking") clearBadge();
+      return;
+    }
+    if (badgeTimer !== undefined) {
+      clearTimeout(badgeTimer);
+      badgeTimer = undefined;
+    }
+    const label =
+      activity.phase === "approval"
+        ? "等待审批"
+        : activity.phase === "stopping"
+          ? "正在停止…"
+          : "思考中…";
+    badge.replaceChildren();
+    const dot = document.createElement("span");
+    dot.className = "wa-agent-operation-pointer__badge-dot";
+    const text = document.createElement("span");
+    text.textContent = label;
+    badge.append(dot, text);
+    badge.dataset.kind = "thinking";
+    placeBadge(position.x, position.y);
+    badge.classList.add("is-shown");
   };
   const showActionBadge = (
     effect: PointerEffect | undefined,
@@ -955,13 +1019,19 @@ export function createAgentOperationPointer(
     y: number,
   ) => {
     if (disposed || !enabled || temporaryClosed || !effect) return;
-    if (effect === "click" || effect === "hover" || effect === "scan") {
+    if (effect === "scan") {
       clearBadge();
       return;
     }
     badge.replaceChildren();
     let kind: string = effect;
-    if (effect === "right-click") {
+    if (effect === "click" || effect === "hover") {
+      const dot = document.createElement("span");
+      dot.className = "wa-agent-operation-pointer__badge-dot";
+      const text = document.createElement("span");
+      text.textContent = detail || root.dataset.action || (effect === "hover" ? "悬停" : "点击");
+      badge.append(dot, text);
+    } else if (effect === "right-click") {
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       icon.setAttribute("viewBox", "0 0 16 16");
       icon.setAttribute("fill", "none");
@@ -981,9 +1051,11 @@ export function createAgentOperationPointer(
       text.textContent = detail || "右键";
       badge.append(icon, text);
     } else if (effect === "double-click") {
+      const dot = document.createElement("span");
+      dot.className = "wa-agent-operation-pointer__badge-dot";
       const text = document.createElement("span");
       text.textContent = detail || "2× 双击";
-      badge.append(text);
+      badge.append(dot, text);
     } else if (
       effect === "scroll-up" ||
       effect === "scroll-down" ||
@@ -1021,16 +1093,14 @@ export function createAgentOperationPointer(
       text.textContent = detail ? `⌨ ${detail}` : "⌨ 输入";
       badge.append(text);
     } else if (effect === "script") {
+      const dot = document.createElement("span");
+      dot.className = "wa-agent-operation-pointer__badge-dot";
       const text = document.createElement("span");
       text.textContent = detail ? `JS · ${detail}` : "JS";
-      badge.append(text);
+      badge.append(dot, text);
     }
     badge.dataset.kind = kind;
-    const { width, height } = viewportSize(window);
-    const left = Math.max(8, Math.min(width - 130, x + 22));
-    const top = Math.max(8, Math.min(height - 34, y - 16));
-    badge.style.setProperty("left", `${Math.round(left)}px`, "important");
-    badge.style.setProperty("top", `${Math.round(top)}px`, "important");
+    placeBadge(x, y);
     badge.classList.remove("is-shown");
     void badge.getBoundingClientRect();
     badge.classList.add("is-shown");
@@ -1039,6 +1109,7 @@ export function createAgentOperationPointer(
       () => {
         badgeTimer = undefined;
         badge.classList.remove("is-shown");
+        if (pointerMode === "passive" && activity.active) syncPassiveBadge();
       },
       Math.round(BADGE_TTL_MS * paceFactor()),
     );
@@ -1067,8 +1138,9 @@ export function createAgentOperationPointer(
     const baseMs = dist > 0 ? Math.min(360, Math.max(170, Math.round(145 + dist * 0.34))) : 160;
     cursor.style.setProperty("--wa-pointer-move-duration", `${Math.round(baseMs * paceFactor())}ms`);
     cursor.style.transform = `translate3d(${Math.round((x - POINTER_HOTSPOT_X) * 100) / 100}px, ${Math.round((y - POINTER_HOTSPOT_Y) * 100) / 100}px, 0)`;
-    ring.style.setProperty("left", `${x - 27}px`, "important");
-    ring.style.setProperty("top", `${y - 27}px`, "important");
+    ring.style.setProperty("left", `${x - 31}px`, "important");
+    ring.style.setProperty("top", `${y - 31}px`, "important");
+    if (badge.classList.contains("is-shown")) placeBadge(x, y);
     lastPlacedPoint = { x, y };
   };
   const reveal = () => {
@@ -1082,8 +1154,8 @@ export function createAgentOperationPointer(
   };
   /**
    * `passive` while the run only thinks/reads; `interactive` once something is actually being
-   * pointed at on the page. CSS hides the big arrow and edge glow in passive mode, keeping the
-   * compact status pill. Callers that leave interactive mode clear the highlight themselves.
+   * pointed at on the page. In passive mode the enlarged cursor stays visible with a calm thinking
+   * halo and tag so the user always knows where the cursor starts.
    */
   let pointerMode: "passive" | "interactive" = "passive";
   root.dataset.mode = pointerMode;
@@ -1100,6 +1172,7 @@ export function createAgentOperationPointer(
       highlight.classList.remove("is-active", "is-fading");
       highlight.replaceChildren();
     }
+    syncPassiveBadge();
     layoutStatus();
   };
   /** Page-pointing activity only exists while a page tool is being executed. */
@@ -1114,6 +1187,7 @@ export function createAgentOperationPointer(
     statusText.textContent = transientActionLabel ?? activity.label;
     pauseButton.hidden = !activity.active || !activity.canPause || !options.onPause;
     pauseButton.disabled = activity.phase === "stopping";
+    syncPassiveBadge();
     layoutStatus();
   };
   const cancelTemporaryClose = () => {
@@ -1331,17 +1405,17 @@ export function createAgentOperationPointer(
     const panelRect = relocating ? openPanelRect(document) : undefined;
     const landsUnderPanel =
       panelRect !== undefined &&
-      clamped.x > panelRect.left - POINTER_STATUS_GAP_X &&
-      clamped.y > panelRect.top - POINTER_STATUS_GAP_Y;
+      clamped.x > panelRect.left - POINTER_CURSOR_WIDTH - 16 &&
+      clamped.y > panelRect.top - POINTER_CURSOR_HEIGHT - 16;
     if (
       relocating &&
       (landsOnProse(clamped.x, clamped.y, proseRegion(document, window)) || landsUnderPanel)
     ) {
-      // With a panel open, park just left of it and above its bottom edge; otherwise the FAB corner.
+      // With a panel open, park just left of it and above its bottom edge; otherwise the safe zone.
       const target = panelRect
         ? {
-            x: Math.max(8, panelRect.left - 40),
-            y: Math.max(8, panelRect.bottom - 60),
+            x: Math.max(8, panelRect.left - POINTER_CURSOR_WIDTH - 24),
+            y: Math.max(8, panelRect.bottom - POINTER_CURSOR_HEIGHT - 24),
           }
         : defaultPosition(window);
       const parked = clampPosition(target.x, target.y, window);
