@@ -489,6 +489,125 @@ describe("agent provider selection", () => {
     expect(parts[0]?.text).toContain("已省略 2 个超出模型附件预算的图片");
   });
 
+  it("retains the newest screenshots when count or byte budget is exceeded and writes omission notes into toolResult.result", async () => {
+    const factory = Reflect.get(providerRuntime, "createModelMessagePreparer");
+    if (typeof factory !== "function") throw new Error("message preparer is unavailable");
+    const conversationId = createId("conversation");
+    const userMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "连续检查 13 个页面状态",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    // Case 1: 13 small screenshots exceed count budget (12) -> must drop #1 and keep #2..#13
+    const artifacts13 = new Map<
+      string,
+      { kind: string; mimeType: string; size: number; blob: Blob }
+    >();
+    const toolMsgs13 = Array.from({ length: 13 }, (_, idx) => {
+      const artId = createId("artifact");
+      const marker = `SHOT_${String(idx + 1).padStart(2, "0")}`;
+      artifacts13.set(artId, {
+        kind: "screenshot",
+        mimeType: "image/png",
+        size: marker.length,
+        blob: new Blob([marker], { type: "image/png" }),
+      });
+      return CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: `截图 ${idx + 1} 已保存`,
+        toolResult: {
+          toolCallId: `call_${idx + 1}`,
+          name: "take_screenshot",
+          result: `截图 ${idx + 1} 已保存`,
+          outputTrust: "page",
+        },
+        artifactIds: [artId],
+        modelArtifactIds: [artId],
+        createdAt: 10 + idx,
+        updatedAt: 10 + idx,
+      });
+    });
+
+    const prepare13 = factory({
+      getArtifact: async (id: string) => artifacts13.get(id),
+    }) as (
+      messages: Array<typeof userMsg>,
+      context: { signal: AbortSignal; currentMessageId: string },
+    ) => Promise<Array<{ role: string; content: unknown; toolResult?: { result: string } }>>;
+
+    const prepared13 = await prepare13([userMsg, ...toolMsgs13], {
+      signal: new AbortController().signal,
+      currentMessageId: userMsg.id,
+    });
+    const serialized13 = JSON.stringify(prepared13);
+    // Oldest shot (#1) omitted, newest shot (#13) retained
+    expect(serialized13).not.toContain(btoa("SHOT_01"));
+    expect(serialized13).toContain(btoa("SHOT_02"));
+    expect(serialized13).toContain(btoa("SHOT_13"));
+    // Omission notice must be propagated into toolResult.result for OpenAI-compatible wire payloads
+    const firstToolPrepared = prepared13.find((m) => m.role === "tool");
+    expect(firstToolPrepared?.toolResult?.result).toContain("已省略 1 个超出模型附件预算的图片");
+
+    // Case 2: 4 + 4 + 4 + 1 MiB exceeds 12 MiB byte budget -> must keep latest 1 MiB + two 4 MiB shots
+    const MB = 1024 * 1024;
+    const byteSpecs = [
+      { label: "OLD_4M", size: 4 * MB },
+      { label: "MID1_4M", size: 4 * MB },
+      { label: "MID2_4M", size: 4 * MB },
+      { label: "NEW_1M", size: 1 * MB },
+    ];
+    const artifactsBytes = new Map<
+      string,
+      { kind: string; mimeType: string; size: number; blob: Blob }
+    >();
+    const toolMsgsBytes = byteSpecs.map((spec, idx) => {
+      const artId = createId("artifact");
+      artifactsBytes.set(artId, {
+        kind: "screenshot",
+        mimeType: "image/png",
+        size: spec.size,
+        blob: new Blob([spec.label], { type: "image/png" }),
+      });
+      return CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: `截图 ${spec.label}`,
+        toolResult: {
+          toolCallId: `byte_call_${idx}`,
+          name: "take_screenshot",
+          result: `截图 ${spec.label}`,
+          outputTrust: "page",
+        },
+        artifactIds: [artId],
+        modelArtifactIds: [artId],
+        createdAt: 100 + idx,
+        updatedAt: 100 + idx,
+      });
+    });
+
+    const prepareBytes = factory({
+      getArtifact: async (id: string) => artifactsBytes.get(id),
+    }) as typeof prepare13;
+    const preparedBytes = await prepareBytes([userMsg, ...toolMsgsBytes], {
+      signal: new AbortController().signal,
+      currentMessageId: userMsg.id,
+    });
+    const serializedBytes = JSON.stringify(preparedBytes);
+    expect(serializedBytes).not.toContain(btoa("OLD_4M"));
+    expect(serializedBytes).toContain(btoa("MID1_4M"));
+    expect(serializedBytes).toContain(btoa("MID2_4M"));
+    expect(serializedBytes).toContain(btoa("NEW_1M"));
+    const oldestByteTool = preparedBytes.find((m) => m.role === "tool");
+    expect(oldestByteTool?.toolResult?.result).toContain("已省略 1 个超出模型附件预算的图片");
+  });
+
   it("stops attachment hydration promptly when the run is aborted", async () => {
     const factory = Reflect.get(providerRuntime, "createModelMessagePreparer");
     if (typeof factory !== "function") throw new Error("message preparer is unavailable");

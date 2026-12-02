@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDomSnapshot, MAX_PAGE_SNAPSHOT_NODES } from "./dom-snapshot";
 
 describe("createDomSnapshot (P0-B recall & density)", () => {
@@ -82,5 +82,85 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     const { snapshot } = createDomSnapshot(document, "doc_small_1", 1);
     expect(snapshot.truncated).toBe(false);
     expect(snapshot.nodes.map((n) => n.name)).toEqual(["Home", "OK"]);
+  });
+
+  it("prioritizes top-layer aria-modal/dialog[open] ahead of an earlier 60-button non-modal dialog", () => {
+    const filterButtons = Array.from(
+      { length: 60 },
+      (_, i) => `<button>Filter ${i + 1}</button>`,
+    ).join("\n");
+    const links = Array.from(
+      { length: 260 },
+      (_, i) => `<a href="https://example.com/p/${i + 1}">Item ${i + 1}</a>`,
+    ).join("\n");
+    document.body.innerHTML = `
+      <div role="dialog" aria-label="Filters">${filterButtons}</div>
+      <div role="dialog" aria-modal="true" aria-label="Checkout">
+        <button id="modal-confirm">Confirm Modal Order</button>
+      </div>
+      <nav>${links}</nav>
+    `;
+
+    const { snapshot, elements } = createDomSnapshot(document, "doc_modal_priority", 1);
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.nodes).toHaveLength(MAX_PAGE_SNAPSHOT_NODES);
+    const confirmNode = snapshot.nodes.find((n) => n.name === "Confirm Modal Order");
+    expect(confirmNode?.index).toBe(1);
+    expect(confirmNode ? elements.get(confirmNode.index)?.id : undefined).toBe("modal-confirm");
+  });
+
+  it("preserves overflow controls (#101 button) in original DOM order ahead of subsequent links", () => {
+    const buttons = Array.from({ length: 100 }, (_, i) => `<button>Action ${i + 1}</button>`).join(
+      "\n",
+    );
+    const links = Array.from(
+      { length: 200 },
+      (_, i) => `<a href="https://example.com/l/${i + 1}">Link ${i + 1}</a>`,
+    ).join("\n");
+    document.body.innerHTML = `
+      <section>
+        ${buttons}
+        <button id="apply-btn">Apply changes</button>
+      </section>
+      <nav>${links}</nav>
+    `;
+
+    const { snapshot, elements } = createDomSnapshot(document, "doc_overflow_btn", 1);
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.nodes).toHaveLength(MAX_PAGE_SNAPSHOT_NODES);
+    const applyNode = snapshot.nodes.find((n) => n.name === "Apply changes");
+    expect(applyNode).toBeDefined();
+    expect(applyNode ? elements.get(applyNode.index)?.id : undefined).toBe("apply-btn");
+  });
+
+  it("does not recall a file input inside a display:none container even when an external visible label points to it", () => {
+    document.body.innerHTML = `
+      <label for="closed-modal-upload">Open Hidden Upload</label>
+      <div style="display:none">
+        <input id="closed-modal-upload" type="file" />
+      </div>
+    `;
+
+    const { snapshot } = createDomSnapshot(document, "doc_closed_label", 1);
+    expect(snapshot.nodes.some((n) => n.tag === "input" && n.type === "file")).toBe(false);
+  });
+
+  it("avoids getComputedStyle storms on 5,000-link pages after fallback slots are full", () => {
+    const links = Array.from(
+      { length: 5000 },
+      (_, i) => `<a href="https://example.com/r/${i + 1}">Row ${i + 1}</a>`,
+    ).join("\n");
+    document.body.innerHTML = `<main>${links}</main>`;
+
+    const styleSpy = vi.spyOn(window, "getComputedStyle");
+    try {
+      const { snapshot } = createDomSnapshot(document, "doc_5k_links", 1);
+      expect(snapshot.truncated).toBe(true);
+      expect(snapshot.nodes).toHaveLength(MAX_PAGE_SNAPSHOT_NODES);
+      // Should stay near ~253 style checks instead of 5,000+
+      expect(styleSpy.mock.calls.length).toBeLessThan(400);
+    } finally {
+      styleSpy.mockRestore();
+    }
   });
 });
