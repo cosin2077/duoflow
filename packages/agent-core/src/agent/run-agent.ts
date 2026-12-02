@@ -5,6 +5,7 @@ import {
   createId,
   MessageIdSchema,
   type ModelUsage,
+  type ReasoningEffort,
   type ToolCall,
   ToolCallIdSchema,
   ToolCallSchema,
@@ -146,6 +147,7 @@ export interface RunAgentOptions {
    */
   allTools?: ToolDefinition[];
   provider: ModelProvider;
+  reasoningEffort?: ReasoningEffort;
   dispatcher: AgentToolDispatcher;
   prepareMessages?(
     messages: CanonicalMessage[],
@@ -978,6 +980,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             messages: requestMessages,
             tools: activeTools,
             maxOutputTokens: outputReserve,
+            ...(options.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: options.reasoningEffort }),
           },
           roundController.signal,
           options.retry,

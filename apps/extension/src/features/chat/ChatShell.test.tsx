@@ -467,16 +467,16 @@ describe("slash command behavior", () => {
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce([]);
     render(<DraftComposer onSend={vi.fn()} onListContextTabs={onListContextTabs} />);
-    const trigger = await screen.findByRole("button", { name: "关联其他页面" });
-    await user.click(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("button", { name: "关联其他页面" })).not.toBeInTheDocument();
+    const input = await screen.findByRole("combobox");
+    await user.type(input, "@");
+    await waitFor(() => expect(onListContextTabs).toHaveBeenCalledTimes(1));
     await user.keyboard("{Escape}");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
     await act(async () => pending.reject(new Error("旧页面列表失败")));
     expect(screen.queryByText("旧页面列表失败")).not.toBeInTheDocument();
-    await user.click(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(onListContextTabs).toHaveBeenCalledTimes(2);
+    await user.clear(input);
+    await user.type(input, "@");
+    await waitFor(() => expect(onListContextTabs).toHaveBeenCalledTimes(2));
   });
 
   it("does not compact a short history and does not send empty research", async () => {

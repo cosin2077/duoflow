@@ -153,6 +153,15 @@ export class AnthropicProvider implements ModelProvider {
           model: this.profile.model,
           stream: true,
           max_tokens: request.maxOutputTokens ?? 4_096,
+          ...(request.reasoningEffort === "off"
+            ? { thinking: { type: "disabled" } }
+            : request.reasoningEffort === "low"
+              ? { thinking: { type: "enabled", budget_tokens: 2_048 } }
+              : request.reasoningEffort === "medium"
+                ? { thinking: { type: "enabled", budget_tokens: 8_192 } }
+                : request.reasoningEffort === "high"
+                  ? { thinking: { type: "enabled", budget_tokens: 16_384 } }
+                  : {}),
           ...(request.messages.some(({ role }) => role === "system")
             ? {
                 system: [

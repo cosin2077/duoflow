@@ -146,6 +146,8 @@ const chromePanelReadiness = {
     const readiness = await chromeExtensionSource.readiness();
     return {
       status: { providerConfigured: readiness.providerConfigured },
+      defaultModel: readiness.defaultModel,
+      availableModels: readiness.availableModels,
       starterTemplates: readiness.starterTemplates,
       executionMode:
         readiness.defaultConversationExecutionMode &&
@@ -185,6 +187,8 @@ export interface SidePanelChatProps {
   readinessSource?: {
     load(): Promise<{
       status: { providerConfigured: boolean };
+      defaultModel?: string | undefined;
+      availableModels?: readonly string[] | undefined;
       starterTemplates?: readonly StarterTemplate[] | undefined;
       executionMode?: RunMode | undefined;
       runningSendMode?: "queue" | "steer";
@@ -300,6 +304,8 @@ export function SidePanelChat({
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  const [defaultModel, setDefaultModel] = useState<string>();
+  const [availableModels, setAvailableModels] = useState<readonly string[]>([]);
   const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
   const [compactTimeoutSec, setCompactTimeoutSec] = useState<number>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
@@ -328,6 +334,8 @@ export function SidePanelChat({
       .then((settings) => {
         if (active) {
           setProviderConfigured(settings.status.providerConfigured);
+          setDefaultModel(settings.defaultModel);
+          setAvailableModels(settings.availableModels ?? []);
           setInheritedExecutionMode(settings.executionMode);
           setRunningSendMode(settings.runningSendMode ?? "queue");
           setCompactTimeoutSec(settings.compactTimeoutSec);
@@ -2876,6 +2884,73 @@ export function SidePanelChat({
                       : t("chat.toast.modelSwitched", { model: command.model ?? "" }),
                 });
                 return true;
+              }
+            : undefined
+        }
+        modelControl={
+          providerConfigured !== false &&
+          (session
+            ? (activeSource ?? source)
+            : attachCurrentPage && tabReadable
+              ? source
+              : (historySource ?? source))
+            ? {
+                modelOverride: session?.conversation.modelOverride,
+                defaultModel,
+                availableModels,
+                reasoningEffort: session?.conversation.reasoningEffort,
+                disabled: changingTask || editorStatus.current.busy,
+                onChangeModel: async (nextModel) => {
+                  const targetSource = sessionRef.current
+                    ? (activeSource ?? source)
+                    : attachCurrentPage && tabReadable
+                      ? source
+                      : (historySource ?? source);
+                  if (!targetSource?.setConversationModel)
+                    throw new Error(t("chat.error.cannotSetModel"));
+                  const target = permissionContext.current;
+                  const isCurrent = () =>
+                    permissionContext.current.tabId === target.tabId &&
+                    permissionContext.current.conversationId === target.conversationId;
+                  let current = sessionRef.current;
+                  if (!current) {
+                    current = await targetSource.create(target.conversationId);
+                    if (!isCurrent()) return;
+                    sessionRef.current = current;
+                    setSession(current);
+                  }
+                  const runId = current.run.id;
+                  const updated = await targetSource.setConversationModel(runId, nextModel);
+                  if (sessionRef.current?.run.id !== runId) return;
+                  applySessionReceipt(updated);
+                },
+                onChangeReasoningEffort: async (nextEffort) => {
+                  const targetSource = sessionRef.current
+                    ? (activeSource ?? source)
+                    : attachCurrentPage && tabReadable
+                      ? source
+                      : (historySource ?? source);
+                  if (!targetSource?.setConversationReasoningEffort)
+                    throw new Error(t("chat.error.cannotSetModel"));
+                  const target = permissionContext.current;
+                  const isCurrent = () =>
+                    permissionContext.current.tabId === target.tabId &&
+                    permissionContext.current.conversationId === target.conversationId;
+                  let current = sessionRef.current;
+                  if (!current) {
+                    current = await targetSource.create(target.conversationId);
+                    if (!isCurrent()) return;
+                    sessionRef.current = current;
+                    setSession(current);
+                  }
+                  const runId = current.run.id;
+                  const updated = await targetSource.setConversationReasoningEffort(
+                    runId,
+                    nextEffort,
+                  );
+                  if (sessionRef.current?.run.id !== runId) return;
+                  applySessionReceipt(updated);
+                },
               }
             : undefined
         }

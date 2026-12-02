@@ -3426,8 +3426,20 @@ export default defineBackground(() => {
                 settings.getSnapshot(),
               ]);
               const activeProfile = findActiveProvider(snapshot);
+              const availableModels = Array.from(
+                new Set(
+                  [
+                    activeProfile?.model,
+                    ...snapshot.providers.profiles.map((profile) => profile.model),
+                  ]
+                    .map((value) => value?.trim())
+                    .filter((value): value is string => Boolean(value)),
+                ),
+              );
               return {
                 providerConfigured: status.providerConfigured,
+                ...(activeProfile?.model ? { defaultModel: activeProfile.model } : {}),
+                ...(availableModels.length > 0 ? { availableModels } : {}),
                 defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
                 historyDisplayMode: snapshot.agent.historyDisplayMode,
                 uiMode: snapshot.agent.uiMode,
