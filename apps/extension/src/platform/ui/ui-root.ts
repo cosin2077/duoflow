@@ -167,6 +167,58 @@ function getTooltipMeasureContext(doc: Document): CanvasRenderingContext2D | nul
   return context;
 }
 
+function visibleTooltipBounds(
+  target: HTMLElement,
+  view: Window,
+): { left: number; top: number; right: number; bottom: number } {
+  const vv = view.visualViewport;
+  const viewWidth =
+    (vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : 0) || view.innerWidth || 1024;
+  const viewHeight =
+    (vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0) || view.innerHeight || 768;
+  let left = 0;
+  let top = 0;
+  let right = viewWidth;
+  let bottom = viewHeight;
+  let parent: HTMLElement | null = target.parentElement;
+  while (parent) {
+    const style = view.getComputedStyle(parent);
+    const clipsX =
+      style.overflowX === "hidden" ||
+      style.overflowX === "clip" ||
+      style.overflowX === "auto" ||
+      style.overflowX === "scroll";
+    const clipsY =
+      style.overflowY === "hidden" ||
+      style.overflowY === "clip" ||
+      style.overflowY === "auto" ||
+      style.overflowY === "scroll";
+    if (clipsX || clipsY) {
+      const rect = parent.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        if (clipsX) {
+          left = Math.max(left, rect.left);
+          right = Math.min(right, rect.right);
+        }
+        if (clipsY) {
+          top = Math.max(top, rect.top);
+          bottom = Math.min(bottom, rect.bottom);
+        }
+      }
+    }
+    parent = parent.parentElement;
+  }
+  if (right <= left + 16) {
+    left = 0;
+    right = viewWidth;
+  }
+  if (bottom <= top + 16) {
+    top = 0;
+    bottom = viewHeight;
+  }
+  return { left, top, right, bottom };
+}
+
 function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
   if (tooltipPlacementRoots.has(root)) return;
   tooltipPlacementRoots.add(root);
@@ -174,35 +226,58 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
     const view = target.ownerDocument.defaultView;
     if (!view) return;
     const rect = target.getBoundingClientRect();
+    const bounds = visibleTooltipBounds(target, view);
     const text = target.dataset.tip ?? "";
+    const isWrapped = target.classList.contains("wa-risk-lite-badge");
+    const availableWidth = Math.max(80, bounds.right - bounds.left - 16);
+    const maxTipWidth = isWrapped ? Math.min(260, availableWidth) : availableWidth;
+    let tipWidth = Math.min(maxTipWidth, Math.max(48, text.length * 11 + 16));
+    let tipHeight = 24;
     if (typeof view.CanvasRenderingContext2D !== "undefined") {
       const style = view.getComputedStyle(target);
       const context = getTooltipMeasureContext(target.ownerDocument);
       if (context) {
         const fontSize = style.getPropertyValue("--wa-font-2xs").trim() || "11px";
         context.font = `${fontSize} ${style.fontFamily}`;
-        const width = Math.ceil(context.measureText(text).width) + 16;
-        const left = Math.max(
-          8,
-          Math.min(rect.left + rect.width / 2 - width / 2, view.innerWidth - 8 - width),
-        );
-        target.style.setProperty("--wa-tip-left", `${left - rect.left}px`);
-        target.style.setProperty("--wa-tip-shift", "0px");
-        target.style.setProperty("--wa-tip-viewport-left", `${left}px`);
-        target.dataset.tipViewportPositioned = "";
+        const rawWidth = Math.ceil(context.measureText(text).width) + 20;
+        tipWidth = Math.min(rawWidth, maxTipWidth);
+        if (isWrapped) {
+          const lines = Math.max(1, Math.ceil(rawWidth / Math.max(1, maxTipWidth - 20)));
+          tipHeight = lines * 17 + 16;
+        }
       }
+    } else if (isWrapped) {
+      const lines = Math.max(1, Math.ceil((text.length * 11) / Math.max(1, maxTipWidth - 20)));
+      tipHeight = lines * 17 + 16;
     }
-    // Instant tooltip line-height plus its 4px gap, and the space a downward tip needs below.
-    const TIP_HEIGHT = 24;
-    // An upward tip would leave the viewport top: flip it down instead.
-    if (rect.top - TIP_HEIGHT < 0) target.dataset.tipPlacement = "bottom";
-    // A downward tip would reach past the viewport bottom: the stylesheet default is upward.
-    else if (rect.bottom + TIP_HEIGHT > view.innerHeight) target.dataset.tipPlacement = "top";
-    else delete target.dataset.tipPlacement;
-    target.style.setProperty(
-      "--wa-tip-viewport-top",
-      `${target.dataset.tipPlacement === "bottom" ? rect.bottom + 4 : rect.top - TIP_HEIGHT}px`,
+    const left = Math.max(
+      bounds.left + 8,
+      Math.min(rect.left + rect.width / 2 - tipWidth / 2, bounds.right - 8 - tipWidth),
     );
+    target.style.setProperty("--wa-tip-left", `${Math.round(left - rect.left)}px`);
+    target.style.setProperty("--wa-tip-shift", "0px");
+    target.style.setProperty("--wa-tip-viewport-left", `${Math.round(left)}px`);
+    target.dataset.tipViewportPositioned = "";
+
+    // Flip vertically whenever the tip would cross either the viewport or an enclosing clip container.
+    const fitsAbove = rect.top - tipHeight >= bounds.top;
+    const fitsBelow = rect.bottom + tipHeight <= bounds.bottom;
+    if (!fitsAbove && fitsBelow) target.dataset.tipPlacement = "bottom";
+    else if (!fitsBelow && fitsAbove) target.dataset.tipPlacement = "top";
+    else if (!fitsAbove && !fitsBelow) {
+      const spaceAbove = rect.top - bounds.top;
+      const spaceBelow = bounds.bottom - rect.bottom;
+      target.dataset.tipPlacement = spaceBelow >= spaceAbove ? "bottom" : "top";
+    } else {
+      delete target.dataset.tipPlacement;
+    }
+    const rawTop =
+      target.dataset.tipPlacement === "bottom" ? rect.bottom + 4 : rect.top - tipHeight;
+    const clampedTop = Math.max(
+      bounds.top + 4,
+      Math.min(rawTop, Math.max(bounds.top + 4, bounds.bottom - tipHeight - 4)),
+    );
+    target.style.setProperty("--wa-tip-viewport-top", `${Math.round(clampedTop)}px`);
   };
   const update = (event: Event) => {
     let target = event

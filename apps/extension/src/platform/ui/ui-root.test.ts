@@ -186,5 +186,60 @@ describe("ui root helpers", () => {
 
       expect(button.dataset.tipPlacement).toBe("top");
     });
+
+    it("clamps icon tooltips inside an enclosing scroll/overflow container and flips tall wrapped tips", () => {
+      const host = document.createElement("div");
+      const shadowRoot = host.attachShadow({ mode: "open" });
+      const uiRoot = document.createElement("div");
+      uiRoot.className = "wa-root";
+      const scrollBox = document.createElement("div");
+      scrollBox.style.overflowY = "auto";
+      scrollBox.style.overflowX = "hidden";
+      scrollBox.getBoundingClientRect = () =>
+        ({
+          left: 300,
+          right: 620,
+          top: 80,
+          bottom: 480,
+          width: 320,
+          height: 400,
+          x: 300,
+          y: 80,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      const riskBtn = document.createElement("button");
+      riskBtn.type = "button";
+      riskBtn.className = "wa-risk-lite-badge";
+      riskBtn.setAttribute(
+        "data-tip",
+        "开启后允许 Agent 在当前网页执行任意页面脚本，能力极强，请确认信任该站点后再开启。",
+      );
+      scrollBox.append(riskBtn);
+      uiRoot.append(scrollBox);
+      shadowRoot.append(uiRoot);
+      document.body.append(host);
+      ensureUiOverlayContainer(uiRoot);
+
+      // Button sits near top-left of the scroll box (top=96, only 16px below scrollBox.top=80).
+      riskBtn.getBoundingClientRect = () =>
+        ({
+          left: 308,
+          right: 323,
+          top: 96,
+          bottom: 111,
+          width: 15,
+          height: 15,
+          x: 308,
+          y: 96,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      riskBtn.dispatchEvent(new Event("pointerover", { bubbles: true, composed: true }));
+
+      expect(riskBtn.dataset.tipPlacement).toBe("bottom");
+      const tipViewportLeft = Number.parseFloat(
+        riskBtn.style.getPropertyValue("--wa-tip-viewport-left"),
+      );
+      expect(tipViewportLeft).toBeGreaterThanOrEqual(308);
+    });
   });
 });
