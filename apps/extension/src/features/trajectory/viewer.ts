@@ -6,5 +6,5 @@ export function requestPreviewHtml(value: unknown): string {
       ? `${formatted.slice(0, 16000)}\n…预览仅显示前16000字符，完整内容请下载JSON。`
       : formatted;
   const text = preview.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'"><meta charset="utf-8"><style>body{font:14px/1.5 monospace;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}</style><pre>${text}</pre>`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'"><meta charset="utf-8"><style>:root{color-scheme:light dark}html,body{margin:0;padding:0;background:#ffffff;color:#1f2328}body{font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0}@media (prefers-color-scheme: dark){html,body{background:#16181d;color:#e6edf3}}</style><pre>${text}</pre>`;
 }
