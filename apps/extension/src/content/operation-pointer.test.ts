@@ -1107,4 +1107,53 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.dispose();
     }
   });
+
+  it("fires a GPU-composited spark burst on click/right-click and keeps thinking badge anchored after relocation", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: false });
+    const shadow = pointer.root.shadowRoot!;
+    const burst = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__burst")!;
+    const sparks = shadow.querySelectorAll<HTMLElement>(".wa-agent-operation-pointer__spark");
+    const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
+    const cursor = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")!;
+    try {
+      expect(sparks).toHaveLength(10);
+      expect(burst.classList.contains("is-bursting")).toBe(false);
+
+      // Thinking badge stays locked to the cursor's final relocated position (zero drift).
+      pointer.moveTo(24, 24);
+      pointer.setAgentActivity({
+        phase: "requesting",
+        label: "Agent · 模型正在思考",
+        active: true,
+        canPause: true,
+      });
+      const match = cursor.style.transform.match(/translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/u);
+      const cursorX = Number.parseFloat(match?.[1] ?? "NaN") + 8;
+      const cursorY = Number.parseFloat(match?.[2] ?? "NaN") + 6;
+      const badgeLeft = Number.parseFloat(badge.style.left);
+      const badgeTop = Number.parseFloat(badge.style.top);
+      expect(Math.abs(badgeLeft - cursorX)).toBeLessThanOrEqual(120);
+      expect(Math.abs(badgeTop - cursorY)).toBeLessThanOrEqual(60);
+
+      // Left-click triggers spark burst with sky/indigo palette and auto-clears after 580ms.
+      pointer.moveTo(260, 200, { action: "点击", activate: true, effect: "click" });
+      pointer.pulse("click");
+      expect(burst.classList.contains("is-bursting")).toBe(true);
+      expect(burst.style.left).toBe("260px");
+      expect(burst.style.top).toBe("200px");
+      expect(sparks[0]?.style.backgroundColor).toBeTruthy();
+
+      // Right-click switches burst palette to warm amber/violet.
+      const leftColor = sparks[0]?.style.backgroundColor;
+      pointer.pulse("right-click");
+      expect(sparks[0]?.style.backgroundColor).not.toBe(leftColor);
+
+      vi.advanceTimersByTime(620);
+      expect(burst.classList.contains("is-bursting")).toBe(false);
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
 });
