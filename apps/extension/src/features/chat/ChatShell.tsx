@@ -115,6 +115,7 @@ export interface ChatShellProps {
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onNewConversation?: (() => void) | undefined;
   onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
+  onPinConversation?: ((runId: AgentRun["id"], pinned: boolean) => void) | undefined;
   onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onStopConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onRunQueuedConversation?: ((runId: AgentRun["id"]) => void) | undefined;
@@ -514,6 +515,7 @@ export function ChatShell({
   onManageTrajectory,
   onNewConversation,
   onRenameConversation,
+  onPinConversation,
   onDeleteConversation,
   onStopConversation,
   onRunQueuedConversation,
@@ -972,6 +974,7 @@ export function ChatShell({
           onSelectConversation?.(runId);
         }}
         onRename={onRenameConversation}
+        onPin={onPinConversation}
         onDelete={onDeleteConversation}
         onStop={onStopConversation}
         onRunQueued={onRunQueuedConversation}

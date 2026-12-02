@@ -6901,6 +6901,70 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("pins up to 5 conversations, orders pinned chats first, and protects them from pruning", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let clock = 1000;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      now: () => {
+        clock += 10;
+        return clock;
+      },
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "ok" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const runs = [];
+    for (let index = 0; index < 6; index += 1) {
+      const draft = await workflow.createDraft(target());
+      runs.push(draft);
+    }
+
+    for (let index = 0; index < 5; index += 1) {
+      const pinned = await workflow.pinConversation(runs[index]!.run.id, true);
+      expect(pinned.conversation.pinnedAt).toBeTypeOf("number");
+    }
+
+    // 6th pin must be rejected with clear max-limit error.
+    await expect(workflow.pinConversation(runs[5]!.run.id, true)).rejects.toThrow(
+      "最多支持置顶 5 个会话",
+    );
+
+    // Pinned conversations appear first (most recently pinned first), followed by unpinned.
+    const listed = await workflow.listConversationSnapshots(undefined, { includeMessages: false });
+    expect(listed.slice(0, 5).map((entry) => entry.run.id)).toEqual([
+      runs[4]!.run.id,
+      runs[3]!.run.id,
+      runs[2]!.run.id,
+      runs[1]!.run.id,
+      runs[0]!.run.id,
+    ]);
+    expect(listed[5]?.run.id).toBe(runs[5]!.run.id);
+
+    // Automatic pruning skips pinned conversations.
+    const removed = await workflow.enforceConversationLimit(1);
+    expect(removed).toBe(1);
+    expect(await workflow.getSnapshot(runs[5]!.run.id)).toBeUndefined();
+    expect(await workflow.getSnapshot(runs[0]!.run.id)).toBeDefined();
+
+    // Unpinning frees a slot for pinning a new conversation.
+    const unpinned = await workflow.pinConversation(runs[0]!.run.id, false);
+    expect(unpinned.conversation.pinnedAt).toBeUndefined();
+    const fresh = await workflow.createDraft(target());
+    const newlyPinned = await workflow.pinConversation(fresh.run.id, true);
+    expect(newlyPinned.conversation.pinnedAt).toBeTypeOf("number");
+  });
+
   it("forks only referenced FileSystem files and invalidates parent-workspace read cursors", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

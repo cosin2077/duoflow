@@ -60,6 +60,7 @@ const UNTARGETED_METHODS = new Set([
   "agent.history.search",
   "agent.history.get",
   "agent.history.rename",
+  "agent.history.pin",
   "agent.history.delete",
 ]);
 

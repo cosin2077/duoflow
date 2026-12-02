@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { createId } from "@duoflow/contracts";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ConversationMenu } from "./ConversationMenu";
 
 afterEach(cleanup);
@@ -74,4 +74,50 @@ it("groups side panel history into one sticky band per calendar day", () => {
   // with no time cue at all once the date band scrolled away.
   const clock = container.querySelector(".wa-conversation-time");
   expect(clock?.textContent).toMatch(/^\d{2}:\d{2}$/);
+});
+
+it("renders a dedicated pinned group and disables pinning beyond 5 conversations", () => {
+  const today = Date.now();
+  const onPin = vi.fn();
+  const pinnedIds = Array.from({ length: 5 }, () => createId("run"));
+  const unpinnedId = createId("run");
+  const { container } = render(
+    <ConversationMenu
+      sidepanel
+      triggerLabel="打开历史会话"
+      onPin={onPin}
+      conversations={[
+        ...pinnedIds.map((runId, index) => ({
+          runId,
+          title: `置顶会话 ${index + 1}`,
+          status: "completed" as const,
+          updatedAt: today - index * 1_000,
+          pinnedAt: today + (5 - index) * 1_000,
+        })),
+        {
+          runId: unpinnedId,
+          title: "普通会话",
+          status: "completed",
+          updatedAt: today,
+        },
+      ]}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "打开历史会话" }));
+  const groups = [...container.querySelectorAll(".wa-r9-history-group")];
+  expect(groups).toHaveLength(2);
+  expect(groups[0]?.querySelector(".wa-r9-history-day")?.textContent).toContain("置顶 · 5/5");
+  expect(groups[0]?.querySelectorAll(".wa-conversation-row")).toHaveLength(5);
+  expect(groups[1]?.querySelectorAll(".wa-conversation-row")).toHaveLength(1);
+
+  // Unpinned 6th conversation shows disabled limit state in ActionMenu.
+  fireEvent.click(screen.getByRole("button", { name: "会话操作：普通会话" }));
+  const disabledPinButton = screen.getByRole("menuitem", { name: "最多置顶 5 个会话" });
+  expect(disabledPinButton).toBeDisabled();
+
+  // Pinned conversation allows unpinning.
+  fireEvent.click(screen.getByRole("button", { name: "会话操作：置顶会话 1" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "取消置顶" }));
+  expect(onPin).toHaveBeenCalledWith(pinnedIds[0], false);
 });

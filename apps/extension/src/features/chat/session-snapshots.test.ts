@@ -147,4 +147,38 @@ describe("session snapshot merging", () => {
     ]);
     expect(merged[1]?.conversation.revision).toBe(5);
   });
+
+  it("places pinned conversations first ordered by pinnedAt descending and restores chronological order on unpin", () => {
+    const oldest = snapshot(conversation(), { revision: 1, createdAt: 10, updatedAt: 10 });
+    const middle = snapshot(conversation(), { revision: 1, createdAt: 20, updatedAt: 20 });
+    const newest = snapshot(conversation(), { revision: 1, createdAt: 30, updatedAt: 30 });
+
+    const pinnedOldest = {
+      ...oldest,
+      conversation: { ...oldest.conversation, revision: 2, pinnedAt: 100 },
+    };
+    const pinnedMiddle = {
+      ...middle,
+      conversation: { ...middle.conversation, revision: 2, pinnedAt: 200 },
+    };
+
+    const ordered = mergeSnapshotLists([], [newest, pinnedOldest, pinnedMiddle]);
+    expect(ordered.map((entry) => entry.conversation.id)).toEqual([
+      middle.conversation.id,
+      oldest.conversation.id,
+      newest.conversation.id,
+    ]);
+
+    const { pinnedAt: _removed, ...restOldest } = pinnedOldest.conversation;
+    const unpinnedOldest = {
+      ...pinnedOldest,
+      conversation: { ...restOldest, revision: 3 },
+    };
+    const afterUnpin = mergeSnapshotIntoList(ordered, unpinnedOldest);
+    expect(afterUnpin.map((entry) => entry.conversation.id)).toEqual([
+      middle.conversation.id,
+      newest.conversation.id,
+      oldest.conversation.id,
+    ]);
+  });
 });
