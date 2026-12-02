@@ -4,7 +4,22 @@ import {
   compareEvalReports,
   formatComparisonMarkdown,
   summarizeEvalCases,
+  validateEvalReport,
 } from "./agent-eval-compare.mjs";
+
+function makeReport(cases, extra = {}) {
+  return {
+    schemaVersion: 1,
+    suite: "browser-control-bench",
+    gitSha: "aaaa1111",
+    buildId: "build_a",
+    extensionVersion: "0.97.8",
+    model: null,
+    summary: summarizeEvalCases(cases),
+    cases,
+    ...extra,
+  };
+}
 
 test("summarizeEvalCases computes pass rate, phase breakdown, and percentiles", () => {
   const summary = summarizeEvalCases([
@@ -13,74 +28,134 @@ test("summarizeEvalCases computes pass rate, phase breakdown, and percentiles", 
       phase: "P0",
       passed: true,
       elapsedMs: 100,
-      snapshotBytes: 2000,
-      snapshotTokens: 500,
+      snapshotBytes: 400,
+      snapshotTokens: 100,
       toolCalls: 2,
+      llmTurns: 2,
     },
     {
       id: "b",
       phase: "P0",
       passed: false,
-      elapsedMs: 300,
-      snapshotBytes: 6000,
-      snapshotTokens: 1500,
+      elapsedMs: 500,
+      snapshotBytes: 800,
+      snapshotTokens: 200,
       toolCalls: 4,
+      llmTurns: 4,
     },
     {
       id: "c",
       phase: "P1",
       passed: true,
-      elapsedMs: 200,
-      snapshotBytes: 4000,
-      snapshotTokens: 1000,
-      toolCalls: 2,
+      elapsedMs: 300,
+      snapshotBytes: 600,
+      snapshotTokens: 150,
+      toolCalls: 3,
+      llmTurns: 3,
     },
   ]);
   assert.equal(summary.total, 3);
   assert.equal(summary.passed, 2);
-  assert.equal(summary.failed, 1);
-  assert.equal(summary.medianElapsedMs, 200);
-  assert.equal(summary.avgSnapshotTokens, 1000);
-  assert.equal(summary.byPhase.P0.passed, 1);
-  assert.equal(summary.byPhase.P0.total, 2);
+  assert.equal(summary.passRate, 0.6667);
+  assert.equal(summary.medianElapsedMs, 300);
+  assert.equal(summary.p95ElapsedMs, 500);
+  assert.equal(summary.byPhase.P0.passRate, 0.5);
   assert.equal(summary.byPhase.P1.passRate, 1);
 });
 
 test("compareEvalReports tracks fixed, regressed, and metric deltas", () => {
-  const baseline = {
-    schemaVersion: 1,
-    suite: "browser-control-bench",
-    gitSha: "aaa",
-    extensionVersion: "0.97.4",
-    summary: summarizeEvalCases([
-      { id: "c1", phase: "P0", passed: false, elapsedMs: 500, snapshotTokens: 2000, toolCalls: 4 },
-      { id: "c2", phase: "P0", passed: true, elapsedMs: 200, snapshotTokens: 1000, toolCalls: 2 },
-    ]),
-    cases: [
-      { id: "c1", phase: "P0", passed: false, elapsedMs: 500, snapshotTokens: 2000, toolCalls: 4 },
-      { id: "c2", phase: "P0", passed: true, elapsedMs: 200, snapshotTokens: 1000, toolCalls: 2 },
+  const base = makeReport([
+    { id: "a", phase: "P0", passed: false, elapsedMs: 1000, snapshotTokens: 200, toolCalls: 4 },
+    { id: "b", phase: "P0", passed: true, elapsedMs: 500, snapshotTokens: 100, toolCalls: 2 },
+  ]);
+  const cand = makeReport(
+    [
+      { id: "a", phase: "P0", passed: true, elapsedMs: 600, snapshotTokens: 120, toolCalls: 2 },
+      { id: "b", phase: "P0", passed: false, elapsedMs: 700, snapshotTokens: 110, toolCalls: 3 },
     ],
-  };
-  const candidate = {
-    schemaVersion: 1,
-    suite: "browser-control-bench",
-    gitSha: "bbb",
-    extensionVersion: "0.98.0",
-    summary: summarizeEvalCases([
-      { id: "c1", phase: "P0", passed: true, elapsedMs: 180, snapshotTokens: 700, toolCalls: 2 },
-      { id: "c2", phase: "P0", passed: false, elapsedMs: 210, snapshotTokens: 900, toolCalls: 2 },
-    ]),
-    cases: [
-      { id: "c1", phase: "P0", passed: true, elapsedMs: 180, snapshotTokens: 700, toolCalls: 2 },
-      { id: "c2", phase: "P0", passed: false, elapsedMs: 210, snapshotTokens: 900, toolCalls: 2 },
-    ],
-  };
-  const diff = compareEvalReports(baseline, candidate);
-  assert.deepEqual(diff.fixed, ["c1"]);
-  assert.deepEqual(diff.regressed, ["c2"]);
-  assert.equal(diff.metricDeltas.avgSnapshotTokens.diff, -700);
+    { gitSha: "bbbb2222", buildId: "build_b", extensionVersion: "0.97.9" },
+  );
+
+  const diff = compareEvalReports(base, cand);
+  assert.deepEqual(diff.fixed, ["a"]);
+  assert.deepEqual(diff.regressed, ["b"]);
+  assert.equal(diff.eligibleForGate, false);
+  assert.ok(diff.gateFailures.some((f) => f.code === "REGRESSED_CASE" && f.caseId === "b"));
   const md = formatComparisonMarkdown(diff);
-  assert.match(md, /FIXED/);
-  assert.match(md, /REGRESSED/);
-  assert.match(md, /检测到回归用例/);
+  assert.ok(md.includes("REGRESSED"));
+  assert.ok(md.includes("FIXED"));
+});
+
+test("negative probes: rejects empty candidate, removed PASS, newly added FAIL, duplicate IDs, and model mismatch", () => {
+  const base = makeReport([
+    { id: "keep_pass", phase: "P0", passed: true, elapsedMs: 100 },
+    { id: "known_fail", phase: "P0", passed: false, elapsedMs: 200 },
+  ]);
+
+  // 1. Empty candidate must FAIL gate
+  const emptyDiff = compareEvalReports(base, makeReport([]));
+  assert.equal(emptyDiff.eligibleForGate, false);
+  assert.ok(emptyDiff.gateFailures.some((f) => f.code === "EMPTY_CANDIDATE"));
+  assert.ok(emptyDiff.gateFailures.some((f) => f.code === "REMOVED_PASSING_CASE"));
+
+  // 2. Removed baseline PASS case must FAIL gate unless explicitly in allowRemoved
+  const missingPassDiff = compareEvalReports(
+    base,
+    makeReport([{ id: "known_fail", phase: "P0", passed: false, elapsedMs: 180 }]),
+  );
+  assert.equal(missingPassDiff.eligibleForGate, false);
+  assert.ok(missingPassDiff.gateFailures.some((f) => f.code === "REMOVED_PASSING_CASE"));
+
+  // Explicit allowRemoved permits intentional removal
+  const allowedDiff = compareEvalReports(
+    base,
+    makeReport([{ id: "known_fail", phase: "P0", passed: false, elapsedMs: 180 }]),
+    { allowRemoved: ["keep_pass"] },
+  );
+  assert.equal(allowedDiff.eligibleForGate, true);
+
+  // 3. Newly added FAIL case must FAIL gate by default
+  const newFailDiff = compareEvalReports(
+    base,
+    makeReport([
+      { id: "keep_pass", phase: "P0", passed: true, elapsedMs: 100 },
+      { id: "known_fail", phase: "P0", passed: false, elapsedMs: 200 },
+      { id: "new_broken", phase: "P1", passed: false, elapsedMs: 300 },
+    ]),
+  );
+  assert.equal(newFailDiff.eligibleForGate, false);
+  assert.ok(newFailDiff.gateFailures.some((f) => f.code === "NEW_FAILING_CASE"));
+
+  // 4. Claimed fix that didn't actually pass must FAIL gate
+  const fakeFixDiff = compareEvalReports(base, base, { expectFixed: ["known_fail"] });
+  assert.equal(fakeFixDiff.eligibleForGate, false);
+  assert.ok(fakeFixDiff.gateFailures.some((f) => f.code === "CLAIMED_FIX_NOT_PASSED"));
+
+  // 5. Model mismatch must FAIL gate
+  const modelMismatchDiff = compareEvalReports(
+    makeReport([{ id: "keep_pass", phase: "P0", passed: true, elapsedMs: 100 }], {
+      model: "gpt-5",
+    }),
+    makeReport([{ id: "keep_pass", phase: "P0", passed: true, elapsedMs: 100 }], {
+      model: "claude-4",
+    }),
+  );
+  assert.equal(modelMismatchDiff.eligibleForGate, false);
+  assert.ok(modelMismatchDiff.gateFailures.some((f) => f.code === "MODEL_MISMATCH"));
+
+  // 6. Duplicate case IDs & wrong schemaVersion must throw
+  assert.throws(
+    () =>
+      validateEvalReport(
+        makeReport([
+          { id: "dup", phase: "P0", passed: true },
+          { id: "dup", phase: "P0", passed: false },
+        ]),
+      ),
+    /duplicate case id/i,
+  );
+  assert.throws(
+    () => validateEvalReport({ schemaVersion: 2, suite: "x", cases: [] }),
+    /schemaVersion=1/i,
+  );
 });

@@ -83,22 +83,24 @@ pnpm eval:compare \
   --fail-on-regression
 ```
 
-### Mode A2：Offline 录制世界回放（零外部副作用）
+### Mode A2：Offline 真实 `runAgent` 录制世界回放（零外部副作用 + 可归因版本）
 
-脚本 [scripts/trajectory-replay-offline.mjs](../../scripts/trajectory-replay-offline.mjs) 用原轨迹中的 `toolEvents[]` 构建 **Recorded-World Tool Cache**：
-- 精确命中 `(toolName, canonicalArgs)` → 原样回放录制观测；
-- 同工具参数略有变化 → 语义重叠度最高的历史观测回放；
-- 新版引入的全新工具 → 返回确定性模拟响应，绝不发真实网络请求。
+[trajectory-offline-runner.bench.ts](../../apps/extension/evals/trajectory-offline-runner.bench.ts) + [scripts/trajectory-replay-offline.mjs](../../scripts/trajectory-replay-offline.mjs) 将录制世界缓存注入 **DuoFlow 真实的 `runAgent` + `createModelMessagePreparer` + `CORE_DIRECT_TOOL_NAMES`**，并强制遵守 4 条数据与证据红线：
+1. **前置脱敏**：所有 `userTurns` 与 `toolEvents` 在进入模型 HTTP 请求**之前**即完成脱敏（与进入 Judge 的副本一致）；
+2. **严格写匹配**：只读工具允许精确命中或近邻近似匹配，写工具必须 `(toolName, canonicalArgs)` **完全精确匹配**，绝不跨索引借用旧观测；
+3. **禁止伪造成功**：任何未录制工具或未录制写参数一律返回 `{ ok: false, unevaluable: true, code: "UNRECORDED_PATH" }`，将 `runStatus` 标记为 `uncertain`、`evidenceGrade` 标记为 `unevaluable_divergence`（绝不编造 `ok: true`）；
+4. **字段分离**：`telemetry.runStatus` 记录运行终态，`telemetry.taskOutcome` 严格保留 DuoFlow 独立结果契约（`pass/fail/unknown/not_evaluated`）。
 
 ```bash
-pnpm eval:trajectory:replay:offline \
-  --input .eval-trajectories/prod-case-1.json \
-  --out .eval-trajectories/prod-case-1.candidate.json
+# 通过真实 DuoFlow runAgent 执行（无 API key 时传 DUOFLOW_TRAJECTORY_DRY_RUN=1 可做零费用烟雾验证）
+DUOFLOW_TRAJECTORY_INPUT=.eval-trajectories/prod-case-1.json \
+DUOFLOW_TRAJECTORY_OUTPUT=.eval-trajectories/prod-case-1.candidate.json \
+  pnpm eval:trajectory:replay:offline
 ```
 
 ### Mode B：Live 实机浏览器多轮重跑
 
-用例 [trajectory-replay-live.spec.ts](../../apps/extension/e2e/trajectory-replay-live.spec.ts) 启动真实 Chromium + 已构建的 MV3 扩展，打开 `origin`，按顺序把所有固定的 `userTurns[]`（含中途追问）注入同一会话，让新版 Agent 自由完成多轮工具调用并导出 Candidate `NormalizedTrajectory` JSON：
+用例 [trajectory-replay-live.spec.ts](../../apps/extension/e2e/trajectory-replay-live.spec.ts) 启动真实 Chromium + 已构建的 MV3 扩展，强制检查 `baseline.replayMode === "live"`（默认拒绝在真实浏览器重跑带登录态或写风险的 `offline` 轨迹），按序注入所有固定 `userTurns[]`，逐轮记录终态并通过已注册 RPC `agent.get` 导出完整 Candidate `NormalizedTrajectory` JSON（含 `buildId` 与真实 Provider `usage`）：
 
 ```bash
 pnpm --filter @duoflow/extension build
@@ -111,16 +113,18 @@ DUOFLOW_TRAJECTORY_EXEC_MODE=read_only \
 
 ---
 
-## 4. 双轨评审：客观硬指标 + 独立 Subagent 双盲换位评审
+## 4. 双轨评审：先过客观硬门禁，再看独立 Subagent 双盲换位评审
 
-### 为什么必须「双盲 + 换位（Dual-Pass Position-Swapped）」？
+### 为什么必须「客观前置门禁 + 双盲换位（Dual-Pass Position-Swapped）」？
 
-单次评审常见两大偏差：① 知道哪份是"新版"会产生确认偏置；② LLM Judge 存在位置偏置（偏好排在前面的回复）。
+单次主观评审常见三大风险：① 两侧任务根本不一致或候选已崩溃却被平局放过；② 知道哪份是"新版"产生确认偏置；③ 双盲分歧被错误计入"不败率"。
 
-[scripts/trajectory-judge.mjs](../../scripts/trajectory-judge.mjs) 通过 3 道机制消除偏差：
-1. **匿名化**：剥离版本号、文件名与模型名，随机（确定性哈希）映射为 `Trajectory X` / `Trajectory Y`。
-2. **双盲换位（`--dual-pass`）**：同时生成 `packet-pass1.md`（X/Y）与 `packet-pass2.md`（Y/X），由两个互不可见的独立评审 Subagent 分别打分。
-3. **冲突自动熔断**：若 Pass 1 和 Pass 2 选了相反的实际胜者（说明 Judge 只是无脑选第一个槽位），聚合器自动标出 `positionBiasDetected: true` 并降级为 `TIE_POSITION_BIASED`，防止假阳性胜出。
+[scripts/trajectory-judge.mjs](../../scripts/trajectory-judge.mjs) 通过 5 道硬机制消除偏差：
+1. **任务可比性前置校验（`assertComparableTrajectories`）**：强制校验 Baseline 与 Candidate 的 `userTurns` 数量与内容、以及 `origin` 完全一致，否则直接拒绝评审；
+2. **客观硬门禁先于主观打分**：若 Baseline `runStatus === "completed"` 而 Candidate 失败/中止/不确定，或 Candidate 出现 `unevaluable_divergence`，则 `objectiveGatePassed = false, regressed = true`（无论主观 Judge 是否判平局）；
+3. **匿名化 + 强制双盲完整覆盖**：剥离版本号、文件名与模型名，头尾各保留 20 条工具记录防截断最终证据；若 manifest 含 2 轮换位，缺任意一轮 verdict 均拒绝聚合；
+4. **分歧隔离为 `NEEDS_HUMAN_REVIEW`**：若 Pass 1 与 Pass 2 给出相反胜者，标记为 `NEEDS_HUMAN_REVIEW` 交人工复核，**不再计入 `nonLossRate`**；
+5. **非空 Portfolio 门禁**：`rollup --fail-on-regression` 遇到空目录（0 条报告）直接报 `EMPTY_PORTFOLIO` 并退出非零。
 
 ### 5 维度加权评分卡（0–5 分）
 

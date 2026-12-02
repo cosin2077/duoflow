@@ -1,5 +1,7 @@
 export interface TrajectoryUserTurn {
   index: number;
+  messageId?: string | null;
+  runIndex?: number;
   content: string;
   createdAt: string | number | null;
   isSteering: boolean;
@@ -30,7 +32,8 @@ export interface TrajectoryToolEvent {
 }
 
 export interface TrajectoryTelemetry {
-  taskOutcome: string;
+  runStatus: string;
+  taskOutcome: "pass" | "fail" | "unknown" | "not_evaluated" | string;
   durationMs: number | null;
   modelWorkMs: number | null;
   modelCalls: number;

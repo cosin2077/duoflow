@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     testTimeout: 30_000,
     environment: "jsdom",
-    include: ["evals/**/*.bench.ts"],
+    include: ["evals/agent-micro.bench.ts"],
   },
 });

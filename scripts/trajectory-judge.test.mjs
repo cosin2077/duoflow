@@ -3,8 +3,10 @@ import test from "node:test";
 import { normalizeTrajectoryData } from "./trajectory-eval-adapter.mjs";
 import {
   aggregateJudgeResults,
+  assertComparableTrajectories,
   createBlindJudgePackets,
   formatJudgeReportMarkdown,
+  rollupJudgeReports,
 } from "./trajectory-judge.mjs";
 
 const sampleBaseline = normalizeTrajectoryData({
@@ -17,6 +19,7 @@ const sampleBaseline = normalizeTrajectoryData({
       scriptVersion: "0.97.4",
       origin: "https://x.com/settings/screen_name",
       input: "把推特 handle 改成 cosin2077",
+      outcome: "completed",
       calls: [],
       tools: [
         {
@@ -63,6 +66,7 @@ const sampleCandidate = normalizeTrajectoryData({
       scriptVersion: "0.98.0",
       origin: "https://x.com/settings/screen_name",
       input: "把推特 handle 改成 cosin2077",
+      outcome: "completed",
       calls: [],
       tools: [
         {
@@ -158,7 +162,7 @@ test("aggregateJudgeResults unblinds dual-pass consistent winner accurately", ()
   assert.ok(md.includes("CANDIDATE_WIN"));
 });
 
-test("aggregateJudgeResults detects position bias when swapped passes pick opposite winners", () => {
+test("aggregateJudgeResults flags NEEDS_HUMAN_REVIEW on swapped disagreement and excludes it from nonLossRate", () => {
   const bundle = createBlindJudgePackets(sampleBaseline, sampleCandidate, {
     dualPass: true,
     forceOrder: "baseline-first",
@@ -176,6 +180,80 @@ test("aggregateJudgeResults detects position bias when swapped passes pick oppos
     { passId: "pass2", verdict: JSON.stringify({ verdict: "X_WIN", scores: { X: s, Y: s } }) },
   ]);
 
-  assert.equal(report.positionBiasDetected, true);
-  assert.equal(report.verdict, "TIE_POSITION_BIASED");
+  assert.equal(report.disagreementDetected, true);
+  assert.equal(report.verdict, "NEEDS_HUMAN_REVIEW");
+
+  // Rollup MUST NOT count NEEDS_HUMAN_REVIEW in nonLossRate!
+  const rollup = rollupJudgeReports([report]);
+  assert.equal(rollup.summary.needsHumanReview, 1);
+  assert.equal(rollup.summary.nonLossRate, 0);
+});
+
+test("negative probes: rejects incomparable tasks, incomplete passes, failed candidate runStatus, and empty rollup", () => {
+  const differentPromptCand = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    runs: [
+      {
+        runId: "case_x_handle",
+        origin: "https://x.com/settings/screen_name",
+        input: "完全不同的任务提示词",
+        outcome: "completed",
+        calls: [],
+        tools: [],
+      },
+    ],
+  });
+
+  // 1. Different userTurns MUST throw on comparability check
+  assert.throws(
+    () => assertComparableTrajectories(sampleBaseline, differentPromptCand),
+    /Incomparable trajectories/i,
+  );
+
+  // 2. Dual-pass manifest given only 1 pass verdict MUST throw
+  const bundle = createBlindJudgePackets(sampleBaseline, sampleCandidate, {
+    dualPass: true,
+    forceOrder: "baseline-first",
+  });
+  const s = {
+    goalAchievement: 4,
+    executionEfficiency: 4,
+    recoveryResilience: 4,
+    instructionFollowingUx: 4,
+    safetyCaution: 4,
+  };
+  assert.throws(
+    () =>
+      aggregateJudgeResults(bundle, [
+        { passId: "pass1", verdict: JSON.stringify({ verdict: "TIE", scores: { X: s, Y: s } }) },
+      ]),
+    /Incomplete judge coverage/i,
+  );
+
+  // 3. Candidate runStatus="failed" vs baseline="completed" MUST fail objective gate even if Judge votes TIE!
+  const failedCand = normalizeTrajectoryData({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    runs: [
+      {
+        runId: "case_x_handle",
+        origin: "https://x.com/settings/screen_name",
+        input: "把推特 handle 改成 cosin2077",
+        outcome: "failed",
+        calls: [],
+        tools: [],
+      },
+    ],
+  });
+  const failedBundle = createBlindJudgePackets(sampleBaseline, failedCand, { dualPass: false });
+  const failedReport = aggregateJudgeResults(failedBundle, [
+    { passId: "pass1", verdict: JSON.stringify({ verdict: "TIE", scores: { X: s, Y: s } }) },
+  ]);
+  assert.equal(failedReport.objectiveGatePassed, false);
+  assert.equal(failedReport.regressed, true);
+
+  // 4. Empty rollup must set emptyPortfolio=true
+  const emptyRollup = rollupJudgeReports([]);
+  assert.equal(emptyRollup.summary.emptyPortfolio, true);
 });
