@@ -61,9 +61,9 @@ export function parseModelsResponse(kind: ProviderProfile["kind"], payload: unkn
     ? payload
     : payload && typeof payload === "object"
       ? Array.isArray((payload as { data?: unknown }).data)
-        ? ((payload as { data: unknown[] }).data)
+        ? (payload as { data: unknown[] }).data
         : Array.isArray((payload as { models?: unknown }).models)
-          ? ((payload as { models: unknown[] }).models)
+          ? (payload as { models: unknown[] }).models
           : []
       : [];
 
@@ -101,9 +101,12 @@ export async function fetchProviderModels(
   allProfiles: readonly ProviderProfile[],
   options?: { refresh?: boolean; fetchImpl?: typeof fetch },
 ): Promise<ProviderModelsResult> {
+  // When an effective profile is resolved (global or site-override), only fall back to
+  // that profile's own configured model(s) so models from unrelated providers cannot be
+  // offered and later rejected with HTTP 400 by the active endpoint.
   const configuredModels = Array.from(
     new Set(
-      [activeProfile?.model, ...allProfiles.map((profile) => profile.model)]
+      (activeProfile ? [activeProfile.model] : allProfiles.map((profile) => profile.model))
         .map((value) => value?.trim())
         .filter((value): value is string => Boolean(value)),
     ),

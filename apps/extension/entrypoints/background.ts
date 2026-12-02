@@ -3423,12 +3423,14 @@ export default defineBackground(() => {
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
             .register(
               "system.models.list",
-              z.object({ refresh: z.boolean().optional() }).strict(),
+              z.object({ refresh: z.boolean().optional(), site: z.string().optional() }).strict(),
               async (input) => {
                 const snapshot = await settings.getSnapshot();
-                const activeProfile = findActiveProvider(snapshot);
+                const activeProfile = input.site
+                  ? findProviderForSite(snapshot, input.site)
+                  : findActiveProvider(snapshot);
                 return fetchProviderModels(activeProfile, snapshot.providers.profiles, {
-                  refresh: input.refresh,
+                  ...(input.refresh === undefined ? {} : { refresh: input.refresh }),
                 });
               },
             )

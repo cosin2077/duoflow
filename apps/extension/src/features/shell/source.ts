@@ -56,7 +56,7 @@ export type ProviderModelsList = z.infer<typeof ProviderModelsResultSchema>;
 
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
-  listModels?(options?: { refresh?: boolean }): Promise<ProviderModelsList>;
+  listModels?(options?: { refresh?: boolean; site?: string }): Promise<ProviderModelsList>;
   openSettings(options?: {
     focus?: OptionsFocus;
     conversationId?: string;
@@ -76,6 +76,7 @@ export const chromeExtensionSource: ExtensionSource = {
     return ProviderModelsResultSchema.parse(
       await createChromeRpcClient().call("system.models.list", {
         ...(options?.refresh ? { refresh: true } : {}),
+        ...(options?.site ? { site: options.site } : {}),
       }),
     );
   },
