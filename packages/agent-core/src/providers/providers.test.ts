@@ -1412,4 +1412,68 @@ describe("model provider adapters", () => {
     );
     expect(geminiOff.generationConfig).toMatchObject({ thinkingConfig: { thinkingBudget: 0 } });
   });
+
+  it("strips internal protectedArguments sentinel from historical tool calls across providers", async () => {
+    const toolCall = {
+      id: "call_prot_1",
+      name: "call_tool",
+      arguments: {
+        name: "manage_skills",
+        arguments: { action: "list", scope: "all" },
+        protectedArguments: true,
+      },
+    };
+    const history: ProviderRequest["messages"] = [
+      { role: "user", content: "list skills" },
+      { role: "assistant", content: "", toolCalls: [toolCall] },
+      {
+        role: "tool",
+        content: '{"ok":true,"skills":[]}',
+        toolResult: { toolCallId: "call_prot_1", toolName: "call_tool", isError: false },
+      },
+    ];
+    const okSse = (payload: string) =>
+      new Response(payload, { status: 200, headers: { "content-type": "text/event-stream" } });
+    let openAiBody = "";
+    const openAi = new OpenAiCompatibleProvider(profile("openai-compatible"), async (_u, init) => {
+      openAiBody = String(init?.body ?? "");
+      return okSse('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    });
+    for await (const _e of openAi.stream(
+      { ...request(), messages: history },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(openAiBody).not.toContain("protectedArguments");
+    expect(openAiBody).toContain("manage_skills");
+
+    let anthropicBody = "";
+    const anthropic = new AnthropicProvider(profile("anthropic"), async (_u, init) => {
+      anthropicBody = String(init?.body ?? "");
+      return okSse(
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1}}}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n',
+      );
+    });
+    for await (const _e of anthropic.stream(
+      { ...request(), messages: history },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(anthropicBody).not.toContain("protectedArguments");
+
+    let geminiBody = "";
+    const gemini = new GeminiProvider(profile("gemini"), async (_u, init) => {
+      geminiBody = String(init?.body ?? "");
+      return okSse('data: {"candidates":[{"finishReason":"STOP"}]}\n\n');
+    });
+    for await (const _e of gemini.stream(
+      { ...request(), messages: history },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(geminiBody).not.toContain("protectedArguments");
+  });
 });

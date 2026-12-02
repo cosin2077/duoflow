@@ -32,6 +32,7 @@ import {
   type SkillGuide,
   SkillGuideSchema,
   sanitizeSkillGuideDraft,
+  sanitizeSkillGuideMarkdown,
   sanitizeSkillGuideText,
   sanitizeSkillParameterSchema,
   skillGuideStorageKey,
@@ -287,7 +288,7 @@ function normalizeSkillGuideUpdate(guide: SkillGuide, input: z.infer<typeof Mana
     content:
       input.newContent === undefined
         ? guide.content
-        : sanitizeSkillGuideText(input.newContent, 50_000),
+        : sanitizeSkillGuideMarkdown(input.newContent, 50_000),
     parameters:
       input.newParameters === undefined && input.newSteps === undefined
         ? guide.parameters
@@ -512,7 +513,7 @@ export class ToolStateService {
       warnings: [...new Set(warnings)],
     };
     const content =
-      input.content === undefined ? undefined : sanitizeSkillGuideText(input.content, 50_000);
+      input.content === undefined ? undefined : sanitizeSkillGuideMarkdown(input.content, 50_000);
     const draft = SkillGuideSchema.parse({
       schemaVersion: 1,
       name: input.name,

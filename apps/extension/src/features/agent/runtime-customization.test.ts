@@ -961,3 +961,84 @@ it("normalizes omitted legacy root type without losing constraints and isolates 
   expect(runtime.contextMessages.join(" ")).toContain("invalid_legacy");
   expect(runtime.contextMessages.join(" ")).toContain("invalid_schema");
 });
+
+it("injects published and enabled site skill guides into contextMessages while omitting drafts and disabled guides", () => {
+  const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const runtime = buildAgentRuntimeCustomization(settings, "https://www.douyin.com/user/1", new Set(), {
+    memories: [],
+    skills: [],
+    skillGuides: [
+      {
+        schemaVersion: 1,
+        name: "douyin-send-dm",
+        description: "给抖音好友发送私信",
+        scope: "site",
+        site: "www.douyin.com",
+        status: "published",
+        version: 1,
+        enabled: true,
+        parameters: {
+          type: "object",
+          properties: { recipient: { type: "string" }, message: { type: "string" } },
+        },
+        preconditions: [],
+        successCriteria: [],
+        steps: [{ action: "click", instruction: "点击私信" }],
+        sourceKind: "manual",
+        validation: { status: "valid", level: "structure_only", errors: [], warnings: [] },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        schemaVersion: 1,
+        name: "draft-only-skill",
+        description: "草稿技能不应注入",
+        scope: "site",
+        site: "www.douyin.com",
+        status: "draft",
+        version: 1,
+        enabled: true,
+        parameters: {},
+        preconditions: [],
+        successCriteria: [],
+        steps: [{ action: "note", instruction: "草稿" }],
+        sourceKind: "manual",
+        validation: { status: "not_run", level: "none", errors: [], warnings: [] },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        schemaVersion: 1,
+        name: "disabled-skill",
+        description: "禁用技能不应注入",
+        scope: "global",
+        status: "published",
+        version: 1,
+        enabled: false,
+        parameters: {},
+        preconditions: [],
+        successCriteria: [],
+        steps: [{ action: "note", instruction: "禁用" }],
+        sourceKind: "manual",
+        validation: { status: "valid", level: "structure_only", errors: [], warnings: [] },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  });
+
+  const skillsEnvelope = runtime.contextMessages
+    .map((raw) => parsePromptEnvelopeXml(raw))
+    .find((env) => env?.attrs.source === "skills");
+  expect(skillsEnvelope).toBeTruthy();
+  const payload = JSON.parse(skillsEnvelope?.payload ?? "{}") as {
+    skills: Array<{ name: string; parameters?: string[]; stepCount: number }>;
+  };
+  expect(payload.skills).toEqual([
+    expect.objectContaining({
+      name: "douyin-send-dm",
+      parameters: ["recipient", "message"],
+      stepCount: 1,
+    }),
+  ]);
+});

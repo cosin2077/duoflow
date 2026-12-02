@@ -203,6 +203,20 @@ function isPriorityFormControl(element: Element): boolean {
   return explicitRole !== undefined && PRIORITY_CONTROL_ROLES.has(explicitRole);
 }
 
+function elementPlaceholder(element: Element, sensitive: boolean): string {
+  if (sensitive) return "";
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return (element.placeholder || "").trim().slice(0, 120);
+  }
+  return (
+    element.getAttribute("data-placeholder") ||
+    element.getAttribute("aria-placeholder") ||
+    ""
+  )
+    .trim()
+    .slice(0, 120);
+}
+
 function accessibleName(element: Element): string {
   const sensitive = isSensitiveField(element);
   const root = element.getRootNode();
@@ -227,6 +241,7 @@ function accessibleName(element: Element): string {
           .join(" ")
       : "";
   const input = element instanceof HTMLInputElement ? element : undefined;
+  const placeholder = elementPlaceholder(element, sensitive);
   const textContent = isSensitiveField(element)
     ? ""
     : "innerText" in element
@@ -239,14 +254,14 @@ function accessibleName(element: Element): string {
     (sensitive ? "" : element.getAttribute("title")) ||
     labels ||
     (input
-      ? (sensitive ? "" : input.placeholder) ||
+      ? placeholder ||
         input.name ||
         (["button", "submit", "reset", "image"].includes(input.type) ? input.value : "")
       : element instanceof HTMLTextAreaElement
-        ? (sensitive ? "" : element.placeholder) || element.name
+        ? placeholder || element.name
         : element instanceof HTMLSelectElement
           ? element.name
-          : "") ||
+          : placeholder) ||
     textContent ||
     element.tagName.toLowerCase()
   )
@@ -280,10 +295,7 @@ export function elementFingerprint(element: Element): ElementFingerprint {
     element instanceof HTMLInputElement || element instanceof HTMLButtonElement
       ? (element.type || "").toLowerCase()
       : "";
-  const placeholder =
-    !sensitive && (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
-      ? (element.placeholder || "").slice(0, 120)
-      : "";
+  const placeholder = elementPlaceholder(element, sensitive);
   return {
     tag: element.tagName.toLowerCase(),
     role,
@@ -388,18 +400,30 @@ function collectBoundedElements(
   const ancestorHiddenCache = new WeakMap<Element, boolean>();
   const view = document.defaultView;
 
-  let startRoot: Document | Element = document;
+  let startRoots: Array<Document | Element> = [document];
   if (options.selector) {
     try {
-      const scoped = document.querySelector(options.selector);
-      if (!scoped) return { elements: [], truncated: false };
-      startRoot = scoped;
+      const matched = [...document.querySelectorAll(options.selector)];
+      if (matched.length === 0) return { elements: [], truncated: false };
+      // Drop matches nested inside another matched ancestor so each subtree is walked once.
+      const matchedSet = new Set<Element>(matched);
+      startRoots = matched.filter((el) => {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          if (matchedSet.has(p)) return false;
+        }
+        return true;
+      });
     } catch {
       return { elements: [], truncated: false };
     }
   }
 
-  let hasDialogInDocument = startRoot.querySelector(DIALOG_CONTAINER_SELECTOR) !== null;
+  let hasDialogInDocument = startRoots.some(
+    (root) =>
+      (root.nodeType === 1 && (root as Element).matches(DIALOG_CONTAINER_SELECTOR)) ||
+      root.querySelector(DIALOG_CONTAINER_SELECTOR) !== null,
+  );
+  const collectedSet = new Set<Element>();
 
   const shouldSkipLowPriorityStyleCheck = (element: Element): boolean => {
     if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) return false;
@@ -409,6 +433,8 @@ function collectBoundedElements(
   };
 
   const recordCandidate = (element: Element): void => {
+    if (collectedSet.has(element)) return;
+    collectedSet.add(element);
     totalCollected += 1;
     if (allInOrder.length < MAX_PAGE_SNAPSHOT_NODES) {
       allInOrder.push(element);
@@ -478,7 +504,10 @@ function collectBoundedElements(
     }
   };
 
-  visit(startRoot);
+  for (const startRoot of startRoots) {
+    visit(startRoot);
+    if (scanTruncated) break;
+  }
 
   if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) {
     return { elements: allInOrder, truncated: scanTruncated };
@@ -538,6 +567,7 @@ export function createDomSnapshot(
             : ariaChecked === "true"
           : undefined;
     const select = element instanceof HTMLSelectElement ? element : undefined;
+    const placeholder = elementPlaceholder(element, isSensitiveField(element));
     const node: SnapshotNode = {
       index,
       tag: element.tagName.toLowerCase(),
@@ -556,13 +586,7 @@ export function createDomSnapshot(
         : element instanceof HTMLButtonElement && element.getAttribute("type")?.trim()
           ? { type: element.type }
           : {}),
-      ...(element instanceof HTMLInputElement && element.placeholder && !isSensitiveField(element)
-        ? { placeholder: element.placeholder.slice(0, 120) }
-        : element instanceof HTMLTextAreaElement &&
-            element.placeholder &&
-            !isSensitiveField(element)
-          ? { placeholder: element.placeholder.slice(0, 120) }
-          : {}),
+      ...(placeholder ? { placeholder } : {}),
       ...(checked === undefined ? {} : { checked }),
       ...(select && value !== "[redacted]" && !isSensitiveField(select)
         ? {

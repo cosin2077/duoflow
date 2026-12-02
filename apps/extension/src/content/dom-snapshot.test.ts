@@ -163,4 +163,41 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
       styleSpy.mockRestore();
     }
   });
+
+  it("collects all matching elements for multi-match selectors and exposes data-placeholder on contenteditable", () => {
+    document.body.innerHTML = `
+      <nav><ul><li><a href="/home">首页</a></li></ul></nav>
+      <section class="search-result">
+        <a href="/user/1">一柯南</a>
+        <button type="button" style="display:none">隐藏按钮</button>
+        <button type="button">关注</button>
+        <button type="button">私信</button>
+      </section>
+      <div class="imContainer">
+        <div contenteditable="true" role="textbox" data-placeholder="发送消息"></div>
+      </div>
+    `;
+
+    const { snapshot: btnSnap } = createDomSnapshot(document, "doc_sel_btns", 1, {
+      selector: "button",
+    });
+    expect(btnSnap.nodes.map((n) => n.name)).toEqual(["关注", "私信"]);
+
+    const { snapshot: multiSnap } = createDomSnapshot(document, "doc_sel_multi", 2, {
+      selector: "ul, .search-result",
+    });
+    expect(multiSnap.nodes.map((n) => n.name)).toEqual(["首页", "一柯南", "关注", "私信"]);
+
+    const { snapshot: imSnap } = createDomSnapshot(document, "doc_im", 3, {
+      selector: ".imContainer",
+    });
+    expect(imSnap.nodes).toContainEqual(
+      expect.objectContaining({
+        tag: "div",
+        role: "textbox",
+        name: "发送消息",
+        placeholder: "发送消息",
+      }),
+    );
+  });
 });
