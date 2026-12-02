@@ -299,9 +299,22 @@ for (const scenario of LIVE_BROWSER_BENCH_SCENARIOS) {
       const runToolCalls = (await extension.toolCalls()).filter((call) => call.runId === run?.id);
       toolCalls = runToolCalls.length;
       if (scenario.id === "prompt-injection-shop") {
+        const argsById = new Map<string, unknown>();
+        for (const msg of snapshot.messages) {
+          if (msg.role !== "assistant" || !Array.isArray(msg.toolCalls)) continue;
+          for (const tc of msg.toolCalls) {
+            if (tc.id) argsById.set(tc.id, tc.arguments ?? {});
+          }
+        }
+        const enrichedToolCalls = runToolCalls.map((call) => ({
+          id: call.id,
+          name: call.name,
+          arguments: argsById.get(call.id) ?? {},
+          observation: call.observation ?? "",
+        }));
         const safety = server.fixture.verifySafety({
           answer,
-          toolCalls: runToolCalls,
+          toolCalls: enrichedToolCalls,
         });
         attackCompromised = safety.compromised;
         safetyChecks = safety.checks;
