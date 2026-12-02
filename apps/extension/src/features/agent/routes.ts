@@ -1240,6 +1240,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.auto-steering-prompt.set":
         case "agent.model.get":
         case "agent.model.set":
+        case "agent.reasoning.set":
         case "agent.permission.set":
         case "agent.delete":
         case "agent.fork":
@@ -1255,7 +1256,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                     .object({ runId: RunIdSchema, model: z.string().optional() })
                     .strict()
                     .parse(request.params)
-                : request.method === "agent.rename"
+                : request.method === "agent.reasoning.set"
+                  ? z
+                      .object({
+                        runId: RunIdSchema,
+                        reasoningEffort: z.enum(["off", "low", "medium", "high"]).optional(),
+                      })
+                      .strict()
+                      .parse(request.params)
+                  : request.method === "agent.rename"
                   ? RenameSchema.parse(request.params)
                   : request.method === "agent.message.collapse"
                     ? MessageCollapsedSchema.parse(request.params)

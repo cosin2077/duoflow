@@ -163,6 +163,7 @@ const chromePanelReadiness = {
       compactTimeoutSec: readiness.compactTimeoutSec,
     };
   },
+  listModels: chromeExtensionSource.listModels,
 };
 
 export type SidePanelChatRequest =
@@ -198,6 +199,13 @@ export interface SidePanelChatProps {
       maxTurns?: number;
       contextWindow?: number;
       compactTimeoutSec?: number;
+    }>;
+    listModels?: (options?: { refresh?: boolean }) => Promise<{
+      defaultModel?: string | undefined;
+      models: string[];
+      providerName?: string | undefined;
+      source: "remote" | "configured";
+      error?: string | undefined;
     }>;
   };
   readinessRevision?: number;
@@ -2900,6 +2908,7 @@ export function SidePanelChat({
                 availableModels,
                 reasoningEffort: session?.conversation.reasoningEffort,
                 disabled: changingTask || editorStatus.current.busy,
+                onLoadModels: (readinessSource ?? chromePanelReadiness).listModels,
                 onChangeModel: async (nextModel) => {
                   const targetSource = sessionRef.current
                     ? (activeSource ?? source)

@@ -233,6 +233,7 @@ import {
   settingsSiteKey,
 } from "../src/features/settings/model";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
+import { fetchProviderModels } from "../src/features/settings/provider-models";
 import { createPublicSettingsMessageRoute } from "../src/features/settings/public-routes";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
@@ -3420,6 +3421,17 @@ export default defineBackground(() => {
         registerResearchRoutes(
           new RpcRouter()
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+            .register(
+              "system.models.list",
+              z.object({ refresh: z.boolean().optional() }).strict(),
+              async (input) => {
+                const snapshot = await settings.getSnapshot();
+                const activeProfile = findActiveProvider(snapshot);
+                return fetchProviderModels(activeProfile, snapshot.providers.profiles, {
+                  refresh: input.refresh,
+                });
+              },
+            )
             .register("system.readiness", z.object({}).strict(), async () => {
               const [status, snapshot] = await Promise.all([
                 settings.getPublicStatus(),

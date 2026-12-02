@@ -42,8 +42,21 @@ const ReadinessSchema = z
 
 export type ExtensionReadiness = z.infer<typeof ReadinessSchema>;
 
+const ProviderModelsResultSchema = z
+  .object({
+    defaultModel: z.string().optional(),
+    models: z.array(z.string()),
+    providerName: z.string().optional(),
+    source: z.enum(["remote", "configured"]),
+    error: z.string().optional(),
+  })
+  .strict();
+
+export type ProviderModelsList = z.infer<typeof ProviderModelsResultSchema>;
+
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
+  listModels?(options?: { refresh?: boolean }): Promise<ProviderModelsList>;
   openSettings(options?: {
     focus?: OptionsFocus;
     conversationId?: string;
@@ -58,6 +71,13 @@ export interface ExtensionSource {
 export const chromeExtensionSource: ExtensionSource = {
   async readiness() {
     return ReadinessSchema.parse(await createChromeRpcClient().call("system.readiness", {}));
+  },
+  async listModels(options) {
+    return ProviderModelsResultSchema.parse(
+      await createChromeRpcClient().call("system.models.list", {
+        ...(options?.refresh ? { refresh: true } : {}),
+      }),
+    );
   },
   async openSettings(options) {
     await createChromeRpcClient().call("extension.open", {
