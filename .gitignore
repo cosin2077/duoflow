@@ -18,6 +18,7 @@ apps/extension/output/
 # local secrets
 *-LLM-key.md
 deploy/browser-node/data/
+.eval-trajectories/
 
 # 走查/截图临时产物（保留在磁盘，不入库）
 /artifacts/

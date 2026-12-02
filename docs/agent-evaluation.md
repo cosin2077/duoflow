@@ -11,6 +11,7 @@
 | **Tier 2：Agent Core 微基准（<2s）** | `pnpm eval:agent:micro` | 改动 Prompt Cache/截图裁剪、工具目录、快照编码、防空转循环守卫 | 产出 JSON：Prompt Cache 前缀复用率、工具 Schema Token 税、快照密度与底部弹窗/隐藏文件召回率、空转熔断轮次 |
 | 内置 Agent 运行时回归（8 场景） | `pnpm eval:agent:runtime` | 改动工具、审批、目标绑定或恢复时 | 独立服务端外部状态判据（含未知写入与人工接管） |
 | **Tier 3：真实模型端到端 Eval（6 场景）** | `pnpm eval:agent:live` + `pnpm eval:live:summarize` | 模型、提示、工具选择或大架构演进做前后对照 | 真实 Provider 的通过率、平均 LLM 轮次、工具次数、缓存命中率、Prompt Injection 防御率 |
+| **Tier 4：真实生产轨迹回放 & 独立 Subagent 双盲评审** | `pnpm eval:trajectory:static` / `replay:offline` / `replay:live` / `judge` | 用真实生产导出的 DuoFlow JSON 轨迹验证功能增量的实际体感效果 | 固定 `user` 输入重生成 `assistant` 与工具链；输出 Track 1 硬指标 Diff + Track 2 独立 Subagent 双盲换位 5 维评分与 Win/Tie/Loss（详见 [trajectory-evals.md](evals/trajectory-evals.md)） |
 | **A/B 增量对比与回归门禁** | `pnpm eval:compare <base.json> <cand.json> --fail-on-regression` | 每次 Feature 集成前/后对比 | 自动输出 Fixed / Regressed 清单及每项核心指标增量（`Δ passRate`、`Δ latency`、`Δ tokens`、`Δ cacheHitRate`） |
 
 ## 基线档案与增量对比流程
