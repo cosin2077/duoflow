@@ -1026,8 +1026,9 @@ export const zhCN = {
   "settings.permissions.fullAccessDesc":
     "允许主 Agent 自动执行页面提交、持久化写入、代码工具及 Server 文件/命令等高风险操作；仍受硬性安全规则限制。",
   "settings.permissions.fullAccessRisk":
-    "仅在本会话跟随全局且全局非只读时生效；会话单独选择自动执行不会启用此权限。",
-  "settings.permissions.fullAccessSideNote": "跟随全局且非只读时生效。",
+    "在跟随全局（非只读）或会话设为自动执行时生效；会话设为只读或按需确认时不会启用。",
+  "settings.permissions.fullAccessSideNote":
+    "自动允许所有高风险工具（含 Server 命令与脚本）；只读或按需确认会话除外。",
   "settings.permissions.fullAccessConfirm":
     "完全访问权限会让主 Agent 自动执行高风险操作，包括页面提交、持久化写入、代码工具、Server 文件与命令。确认启用？",
   "settings.permissions.transportShort": "请求通道",

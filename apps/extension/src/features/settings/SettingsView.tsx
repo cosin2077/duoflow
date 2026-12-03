@@ -1195,6 +1195,21 @@ export function SettingsView({
               </p>
             </div>
           </SettingsField>
+          <SettingsSwitchRow
+            label={t("settings.permissions.fullAccess")}
+            description={t("settings.permissions.fullAccessSideNote")}
+            checked={settings.agent.fullAccessEnabled}
+            disabled={!settingsLoaded}
+            onChange={(fullAccessEnabled) => {
+              if (
+                fullAccessEnabled &&
+                !window.confirm(t("settings.permissions.fullAccessConfirm"))
+              ) {
+                return;
+              }
+              saveChatPreference({ fullAccessEnabled });
+            }}
+          />
           <SettingsRow
             title={t("settings.quick.highRiskOverview")}
             description={

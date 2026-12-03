@@ -1080,8 +1080,9 @@ export const en = {
   "settings.permissions.fullAccessDesc":
     "Allow the main Agent to automatically run page submits, persistent writes, code tools, and Server files/commands; hard safety rules still apply.",
   "settings.permissions.fullAccessRisk":
-    "Applies only when this chat follows global settings and global mode is not read-only.",
-  "settings.permissions.fullAccessSideNote": "Applies when following global non-read-only mode.",
+    "Applies when following a non-read-only global mode or when a chat is set to autonomous; read-only and guarded chats still enforce their limits.",
+  "settings.permissions.fullAccessSideNote":
+    "Auto-approves all high-risk tools (including Server shell & scripts) except in read-only or guarded chats.",
   "settings.permissions.fullAccessConfirm":
     "Full access lets the main Agent automatically run high-risk actions including page submits, persistent writes, code tools, and Server files/commands. Enable?",
   "settings.permissions.transportShort": "Transport",

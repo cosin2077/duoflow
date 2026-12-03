@@ -230,6 +230,7 @@ import { loadActiveSettingsContext } from "../src/features/settings/active-conte
 import {
   findActiveProvider,
   findProviderForSite,
+  resolveSubAgentProviderProfile,
   settingsSiteKey,
 } from "../src/features/settings/model";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
@@ -1948,7 +1949,36 @@ export default defineBackground(() => {
   > = async (name) => pageTools?.get(name)?.definition;
   const runSubAgent = createSubAgentRunner({
     archive: new SubAgentRunRepository(database),
-    loadProvider: (site) => loadProviderProfile(undefined, site),
+    loadProvider: async (site, options) => {
+      const snapshot = await settings.getSnapshot();
+      const parsedConversationId =
+        options?.conversationId === undefined
+          ? undefined
+          : ConversationIdSchema.safeParse(options.conversationId);
+      const parentConversation =
+        parsedConversationId?.success === true
+          ? await database.conversations.get(parsedConversationId.data).catch(() => undefined)
+          : undefined;
+      const profile = resolveSubAgentProviderProfile(snapshot, site ?? "about:blank", {
+        ...(options?.model === undefined ? {} : { requestedModel: options.model }),
+        ...(parentConversation?.modelOverride === undefined
+          ? {}
+          : { conversationModelOverride: parentConversation.modelOverride }),
+      });
+      if (!profile) {
+        throw domainError("INVALID_CONFIGURATION", "The provider profile does not exist");
+      }
+      return profile;
+    },
+    resolveReasoningEffort: async (context) => {
+      if (!context.conversationId) return undefined;
+      const parsedConversationId = ConversationIdSchema.safeParse(context.conversationId);
+      if (!parsedConversationId.success) return undefined;
+      const parentConversation = await database.conversations
+        .get(parsedConversationId.data)
+        .catch(() => undefined);
+      return parentConversation?.reasoningEffort;
+    },
     createProvider: createTrajectoryAwareModelProvider,
     onRunStarted: (input) => {
       const recorder = activeTrajectoryRecorder;
@@ -2995,8 +3025,17 @@ export default defineBackground(() => {
           };
         },
         requiresToolApproval: async (call, context) => {
-          if (call.name === "call_script")
+          if (call.name === "call_script") {
+            if (
+              context.fullAccessEnabled === true &&
+              context.mode !== "read_only" &&
+              (context.surface ?? "agent") === "agent" &&
+              context.source === "user"
+            ) {
+              return false;
+            }
             return { context: await scriptApprovalContext(scriptTools, call, context) };
+          }
           const requirement = await toolDispatcher.approvalRequirement(call, context);
           if (requirement) return requirement;
           // Round 4 P0: submit-like clicks / Enter must pause for approval (fail closed).

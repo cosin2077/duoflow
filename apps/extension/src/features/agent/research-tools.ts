@@ -6,6 +6,8 @@ import {
   type PageAnnotationRecord,
   type PageAnnotationTarget,
   type PageTarget,
+  type ReasoningEffort,
+  ReasoningEffortSchema,
   TextQuoteAnchorSchema,
 } from "@duoflow/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
@@ -80,9 +82,12 @@ export interface ResearchToolDependencies {
       task: string;
       context?: string;
       resourceRefs?: readonly string[];
+      allowedFileRefs?: readonly string[];
       researchMode?: boolean;
       maxRounds: number;
       timeoutSeconds: number;
+      model?: string;
+      reasoningEffort?: ReasoningEffort;
     },
     signal: AbortSignal,
     context: ToolExecutionContext,
@@ -368,6 +373,8 @@ const SubAgentSchema = z
     fileRefs: z.array(z.string().trim().min(1).max(4_096)).max(32).optional(),
     max_rounds: z.number().int().min(1).max(50).optional(),
     timeout_sec: z.number().int().min(30).max(3_600).default(1_800),
+    model: z.string().trim().min(1).max(200).optional(),
+    reasoning_effort: ReasoningEffortSchema.optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -1283,6 +1290,19 @@ export function registerResearchTools(
               description: "默认普通任务 10 轮，深度研究 24 轮，最大 50",
             },
             timeout_sec: { type: "integer", minimum: 30, maximum: 3_600, default: 1_800 },
+            model: {
+              type: "string",
+              minLength: 1,
+              maxLength: 200,
+              description:
+                "可选：指定子代理使用的模型 ID 或已配置的模型配置名称（未传时继承当前会话/站点默认模型）",
+            },
+            reasoning_effort: {
+              type: "string",
+              enum: ["off", "low", "medium", "high"],
+              description:
+                "可选：指定子代理的思考强度（off / low / medium / high；未传时继承当前会话设置）",
+            },
           },
           ["task"],
         ),
@@ -1304,6 +1324,10 @@ export function registerResearchTools(
               maxRounds: input.max_rounds ?? (context.researchMode ? 24 : 10),
               timeoutSeconds: input.timeout_sec,
               researchMode: context.researchMode === true,
+              ...(input.model === undefined ? {} : { model: input.model }),
+              ...(input.reasoning_effort === undefined
+                ? {}
+                : { reasoningEffort: input.reasoning_effort }),
             },
             toolAbortSignal(context, input.timeout_sec * 1_000),
             context,
