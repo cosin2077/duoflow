@@ -569,14 +569,20 @@ describe("AgentWorkflow", () => {
     const third = await workflow.continueDraft(second.run.id, "third", target());
     expect(third.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
     await workflow.waitForIdle(third.run.id);
+    fullAccessEnabled = true;
+    await workflow.setConversationPermission(third.run.id, "autonomous");
+    const fourth = await workflow.continueDraft(third.run.id, "fourth", target());
+    expect(fourth.run).toMatchObject({ mode: "autonomous", fullAccessEnabled: true });
+    await workflow.waitForIdle(fourth.run.id);
+    await workflow.setConversationPermission(fourth.run.id, undefined);
     const save = vi
       .spyOn(database.conversations, "put")
       .mockRejectedValueOnce(new Error("save failed"));
-    await expect(workflow.setConversationPermission(third.run.id, "autonomous")).rejects.toThrow(
+    await expect(workflow.setConversationPermission(fourth.run.id, "autonomous")).rejects.toThrow(
       "save failed",
     );
     save.mockRestore();
-    expect((await workflow.getSnapshot(third.run.id))?.conversation.executionMode).toBeUndefined();
+    expect((await workflow.getSnapshot(fourth.run.id))?.conversation.executionMode).toBeUndefined();
   });
   it("applies /model to subsequent tasks and keeps a running task on its captured model", async () => {
     const database = createDatabase(),

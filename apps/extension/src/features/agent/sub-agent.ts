@@ -9,6 +9,7 @@ import {
   domainError,
   MessageIdSchema,
   type ProviderProfile,
+  type ReasoningEffort,
   RunIdSchema,
 } from "@duoflow/contracts";
 
@@ -39,7 +40,13 @@ const SUB_AGENT_RESEARCH_PROMPT = `${SUB_AGENT_SYSTEM_PROMPT}
 - 不得把搜索摘要当作已核实事实；最终只返回结论和证据条目。`;
 
 export interface SubAgentRunnerDependencies {
-  loadProvider(site: string): Promise<ProviderProfile>;
+  loadProvider(
+    site: string,
+    options?: { model?: string; conversationId?: string },
+  ): Promise<ProviderProfile>;
+  resolveReasoningEffort?: (
+    context: ToolExecutionContext,
+  ) => Promise<ReasoningEffort | undefined> | ReasoningEffort | undefined;
   createProvider(profile: ProviderProfile): ModelProvider;
   resolveTool(name: (typeof SUB_AGENT_TOOL_NAMES)[number]): RegisteredTool | undefined;
   listTools?: (context: ToolExecutionContext) => Promise<RegisteredTool[]>;
@@ -82,6 +89,8 @@ async function subAgentRequestFingerprint(input: {
   maxRounds: number;
   timeoutSeconds: number;
   researchMode?: boolean;
+  model?: string;
+  reasoningEffort?: ReasoningEffort;
 }): Promise<string> {
   const request = JSON.stringify({
     task: input.task,
@@ -91,6 +100,8 @@ async function subAgentRequestFingerprint(input: {
     maxRounds: input.maxRounds,
     timeoutSeconds: input.timeoutSeconds,
     researchMode: input.researchMode === true,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
   });
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request)),
@@ -146,6 +157,8 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       maxRounds: number;
       timeoutSeconds: number;
       researchMode?: boolean;
+      model?: string;
+      reasoningEffort?: ReasoningEffort;
     },
     signal: AbortSignal,
     context: ToolExecutionContext,
@@ -188,9 +201,22 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     const validatedResourceRefs = dependencies.validateResourceRefs
       ? await dependencies.validateResourceRefs(resourceRefs, context)
       : resourceRefs;
+    const providerLoadOptions =
+      input.model !== undefined || context.conversationId !== undefined
+        ? {
+            ...(input.model === undefined ? {} : { model: input.model }),
+            ...(context.conversationId === undefined
+              ? {}
+              : { conversationId: context.conversationId }),
+          }
+        : undefined;
     const provider = dependencies.createProvider(
-      await dependencies.loadProvider(context.target?.url ?? context.site),
+      providerLoadOptions === undefined
+        ? await dependencies.loadProvider(context.target?.url ?? context.site)
+        : await dependencies.loadProvider(context.target?.url ?? context.site, providerLoadOptions),
     );
+    const effectiveReasoningEffort =
+      input.reasoningEffort ?? (await dependencies.resolveReasoningEffort?.(context));
     const releaseResources = dependencies.retainResourceRefs
       ? await dependencies.retainResourceRefs(validatedResourceRefs, context)
       : undefined;
@@ -334,6 +360,9 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         messages,
         tools: tools.map(({ definition }) => definition),
         provider,
+        ...(effectiveReasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: effectiveReasoningEffort }),
         dispatcher: {
           async dispatch(call) {
             const registered = tools.find(({ definition }) => definition.name === call.name);

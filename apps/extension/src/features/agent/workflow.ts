@@ -1141,9 +1141,10 @@ export class AgentWorkflow {
         conversationId,
         mode: parsed.mode ?? conversation.executionMode ?? settings.executionMode,
         fullAccessEnabled:
-          conversation.executionMode === undefined &&
+          (conversation.executionMode === undefined ||
+            conversation.executionMode === "autonomous") &&
           settings.fullAccessEnabled &&
-          (parsed.mode ?? settings.executionMode) !== "read_only",
+          (parsed.mode ?? conversation.executionMode ?? settings.executionMode) !== "read_only",
         source: parsed.source,
         ...(researchMode ? { researchMode: true } : {}),
         status: "created",
@@ -1503,7 +1504,8 @@ export class AgentWorkflow {
         : policySettings.executionMode);
     const policyFullAccess =
       source === "user" &&
-      snapshot.conversation.executionMode === undefined &&
+      (snapshot.conversation.executionMode === undefined ||
+        snapshot.conversation.executionMode === "autonomous") &&
       policySettings.fullAccessEnabled &&
       policyMode !== "read_only";
     const taskCycleId = currentTaskCycleId(snapshot.messages);
@@ -2474,9 +2476,10 @@ export class AgentWorkflow {
         conversationId: conversation.id,
         mode: snapshot.conversation.executionMode ?? settings.executionMode,
         fullAccessEnabled:
-          snapshot.conversation.executionMode === undefined &&
+          (snapshot.conversation.executionMode === undefined ||
+            snapshot.conversation.executionMode === "autonomous") &&
           settings.fullAccessEnabled &&
-          settings.executionMode !== "read_only",
+          (snapshot.conversation.executionMode ?? settings.executionMode) !== "read_only",
         status: "created",
         ...(researchMode ? { researchMode: true } : {}),
         ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
@@ -5182,7 +5185,8 @@ export class AgentWorkflow {
       ...(await this.options.loadAgentSettings?.()),
     });
     const fullAccessEnabled =
-      initial.conversation.executionMode === undefined &&
+      (initial.conversation.executionMode === undefined ||
+        initial.conversation.executionMode === "autonomous") &&
       (initial.run.fullAccessEnabled ?? runSettings.fullAccessEnabled) === true;
     const acquired =
       conversationLeaseAcquired ||

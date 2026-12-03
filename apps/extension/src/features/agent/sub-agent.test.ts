@@ -607,4 +607,61 @@ describe("createSubAgentRunner", () => {
     expect(terminal).toHaveBeenCalledWith(expect.any(String), "cancelled");
     expect(release).toHaveBeenCalledOnce();
   });
+
+  it("passes requested model and reasoningEffort to provider and runAgent, falling back to parent reasoningEffort", async () => {
+    const receivedRequests: Array<{ reasoningEffort?: string }> = [];
+    const loadProvider = vi.fn(async (_site: string, options?: { model?: string; conversationId?: string }) => ({
+      ...profile,
+      model: options?.model ?? profile.model,
+    }));
+    const resolveReasoningEffort = vi.fn(async () => "medium" as const);
+    const runner = createSubAgentRunner({
+      loadProvider,
+      resolveReasoningEffort,
+      createProvider: (resolvedProfile) => ({
+        profile: resolvedProfile,
+        async *stream(request) {
+          receivedRequests.push({
+            ...(request.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: request.reasoningEffort }),
+          });
+          yield { type: "text", delta: `using ${resolvedProfile.model}` };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      resolveTool: () => undefined,
+    });
+
+    const convId = createId("conversation");
+    const explicit = await runner(
+      {
+        task: "深度分析",
+        model: "gpt-5.4",
+        reasoningEffort: "high",
+        maxRounds: 2,
+        timeoutSeconds: 30,
+      },
+      new AbortController().signal,
+      { site: "https://example.test", conversationId: convId },
+    );
+    expect(explicit).toBe("using gpt-5.4");
+    expect(loadProvider).toHaveBeenCalledWith("https://example.test", {
+      model: "gpt-5.4",
+      conversationId: convId,
+    });
+    expect(receivedRequests[0]).toEqual({ reasoningEffort: "high" });
+
+    const inherited = await runner(
+      {
+        task: "继承父会话思考强度",
+        maxRounds: 2,
+        timeoutSeconds: 30,
+      },
+      new AbortController().signal,
+      { site: "https://example.test", conversationId: convId },
+    );
+    expect(inherited).toBe(`using ${profile.model}`);
+    expect(receivedRequests[1]).toEqual({ reasoningEffort: "medium" });
+  });
 });

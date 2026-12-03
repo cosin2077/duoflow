@@ -1670,7 +1670,7 @@ describe("SettingsView", () => {
     expect(executionMode).not.toHaveTextContent("智能保护");
     expect(
       screen.getByText(
-        "仅在本会话跟随全局且全局非只读时生效；会话单独选择自动执行不会启用此权限。",
+        "在跟随全局（非只读）或会话设为自动执行时生效；会话设为只读或按需确认时不会启用。",
       ),
     ).toBeVisible();
     const recovery = screen.getByRole("switch", {
