@@ -48,7 +48,12 @@ export function buildExportedLlmRequestPayload(
   input: ExportLatestRequestInput,
 ): ExportedLatestRequestPayload {
   const recordedBody = input.recorded?.body;
-  const recordedMessages = Array.isArray(recordedBody?.messages) ? recordedBody.messages.length : 0;
+  const recordedMessages = Array.isArray(recordedBody?.messages)
+    ? recordedBody.messages.length
+    : Array.isArray(recordedBody?.input)
+      ? recordedBody.input.length +
+        (typeof recordedBody.instructions === "string" && recordedBody.instructions ? 1 : 0)
+      : 0;
   const recordedTools = Array.isArray(recordedBody?.tools) ? recordedBody.tools.length : 0;
 
   return {

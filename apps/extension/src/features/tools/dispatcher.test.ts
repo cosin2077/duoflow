@@ -574,6 +574,31 @@ describe("RPC tool error propagation", () => {
         retryable: true,
       },
     });
+
+    const invalidMessageRegistry = new ToolRegistry().register(tool, async () => {
+      throw new RpcClientError({
+        code: "INVALID_MESSAGE",
+        message: "textRef 与 selector 不能同时传入",
+        retryable: false,
+      });
+    });
+    const invalidMessageDispatcher = new ToolDispatcher(
+      invalidMessageRegistry,
+      new GrantService(memoryStorage()),
+    );
+    await expect(
+      invalidMessageDispatcher.dispatch(await callFor(tool), {
+        site: "https://fixture.test",
+        mode: "autonomous",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "INVALID_MESSAGE",
+        message: "textRef 与 selector 不能同时传入",
+        retryable: false,
+      },
+    });
   });
 });
 

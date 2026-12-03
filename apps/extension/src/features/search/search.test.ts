@@ -55,6 +55,21 @@ describe("AnySearchProvider", () => {
     ).toEqual(["Bearer first-secret", "Bearer second-secret"]);
   });
 
+  it("returns an explicit empty-result hint when REST returns empty results with a generic success message", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ code: 0, message: "success", data: { results: [] } }),
+    );
+    const provider = new AnySearchProvider({ apiKey: "search-secret", fetch });
+
+    await expect(
+      provider.search({ query: "nonexistent query" }, new AbortController().signal),
+    ).resolves.toMatchObject({
+      provider: "anysearch",
+      tool: "search",
+      text: "无搜索结果（0 条匹配）",
+    });
+  });
+
   it("uses the latest AnySearch REST search contract when an API key is configured", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       Response.json({

@@ -173,6 +173,7 @@ describe("OpenAiResponsesProvider", () => {
               index: { type: "number" },
             },
           },
+          strict: false,
         },
       ],
       max_output_tokens: 4096,
