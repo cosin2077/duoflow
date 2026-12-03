@@ -13,6 +13,7 @@ import {
   type QueuedInstructionId,
   QueuedInstructionSchema,
   type RunEventType,
+  RunIdSchema,
   type ToolCall,
   ToolCallSchema,
 } from "@duoflow/contracts";
@@ -28,8 +29,22 @@ import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-
 export type { AgentStatusSummary };
 export type HistorySearchHit = AgentHistorySearchHit;
 
+export interface ActiveBackgroundTabTask {
+  id: string;
+  sourceRunId: AgentRun["id"];
+  childRunId?: AgentRun["id"];
+  tabId?: number;
+  url: string;
+  host: string;
+  status: "preparing" | "active";
+  phase: string;
+  createdAt: number;
+}
+
 export interface AgentSource {
   getStatusSummary?(tabId?: number): Promise<AgentStatusSummary>;
+  listBackgroundTabTasks?(): Promise<ActiveBackgroundTabTask[]>;
+  stopBackgroundTabTask?(id: string): Promise<boolean>;
   getTabId?(): Promise<number | undefined>;
   listContextTabs?(): Promise<Array<{ id: number; title: string; url: string }>>;
   readContextTab?(tabId: number): Promise<{ title: string; url: string; text: string }>;
@@ -166,6 +181,41 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
       return AgentStatusSummarySchema.parse(
         await client().call("agent.status.summary", tabId === undefined ? {} : { tabId }),
       );
+    },
+    async listBackgroundTabTasks() {
+      const schema = z.array(
+        z
+          .object({
+            id: z.string(),
+            sourceRunId: RunIdSchema,
+            childRunId: RunIdSchema.optional(),
+            tabId: z.number().int().optional(),
+            url: z.string(),
+            host: z.string(),
+            status: z.enum(["preparing", "active"]),
+            phase: z.string(),
+            createdAt: z.number(),
+          })
+          .strict(),
+      );
+      const entries = schema.parse(await client().call("system.background-tabs.list", {}));
+      return entries.map((entry) => ({
+        id: entry.id,
+        sourceRunId: entry.sourceRunId,
+        ...(entry.childRunId === undefined ? {} : { childRunId: entry.childRunId }),
+        ...(entry.tabId === undefined ? {} : { tabId: entry.tabId }),
+        url: entry.url,
+        host: entry.host,
+        status: entry.status,
+        phase: entry.phase,
+        createdAt: entry.createdAt,
+      }));
+    },
+    async stopBackgroundTabTask(id) {
+      const result = z
+        .object({ stopped: z.boolean() })
+        .parse(await client().call("system.background-tabs.stop", { id }));
+      return result.stopped;
     },
     async listContextTabs() {
       return z

@@ -130,6 +130,9 @@ export interface ChatShellProps {
     | undefined;
   runtimeTasks?: RuntimeTask[];
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
+  backgroundTabTasks?: readonly import("../agent/source").ActiveBackgroundTabTask[] | undefined;
+  onFocusBackgroundTabTask?: ((tabId: number) => void) | undefined;
+  onStopBackgroundTabTask?: ((id: string) => void) | undefined;
   starterTemplates?: readonly import("@duoflow/contracts").StarterTemplate[] | undefined;
   onSaveStarterTemplates?:
     | ((templates: import("@duoflow/contracts").StarterTemplate[]) => Promise<void>)
@@ -526,6 +529,9 @@ export function ChatShell({
   onResolveConversationRecovery,
   runtimeTasks = EMPTY_ARRAY,
   onDisableRuntimeTask,
+  backgroundTabTasks = EMPTY_ARRAY,
+  onFocusBackgroundTabTask,
+  onStopBackgroundTabTask,
   onOpenSettings,
   onConnectModel,
   onManageStarterTemplates,
@@ -1543,6 +1549,37 @@ export function ChatShell({
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       <div className="wa-chat-composer-slot">
+        {backgroundTabTasks.length > 0 ? (
+          <div className="wa-bg-tab-tasks" role="status" aria-label="后台标签页任务">
+            {backgroundTabTasks.map((task) => (
+              <div className="wa-bg-tab-task-row" key={task.id}>
+                <span className="wa-bg-tab-task-dot" aria-hidden="true" />
+                <span className="wa-bg-tab-task-label" title={task.url}>
+                  后台标签页运行中 · {task.host}
+                </span>
+                {task.tabId !== undefined && onFocusBackgroundTabTask ? (
+                  <button
+                    type="button"
+                    className="wa-bg-tab-task-btn"
+                    onClick={() => onFocusBackgroundTabTask(task.tabId!)}
+                  >
+                    查看
+                  </button>
+                ) : null}
+                {onStopBackgroundTabTask ? (
+                  <button
+                    type="button"
+                    className="wa-bg-tab-task-btn is-danger"
+                    aria-label={`停止后台标签页任务 ${task.host}`}
+                    onClick={() => onStopBackgroundTabTask(task.id)}
+                  >
+                    停止
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {fallbackStop.open ? (
           <StopConfirmBar
             inputRef={fallbackStopInput}

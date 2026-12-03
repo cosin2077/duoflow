@@ -455,6 +455,28 @@ export function SidePanelChat({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  const [backgroundTabTasks, setBackgroundTabTasks] = useState<
+    import("../agent/source").ActiveBackgroundTabTask[]
+  >([]);
+  const refreshBackgroundTabTasks = useCallback(() => {
+    const loader = historySource?.listBackgroundTabTasks;
+    if (!loader) return;
+    void loader()
+      .then((tasks) => setBackgroundTabTasks(tasks))
+      .catch(() => undefined);
+  }, [historySource]);
+  useEffect(() => {
+    refreshBackgroundTabTasks();
+    const shouldPoll =
+      backgroundTabTasks.length > 0 ||
+      session?.run.status === "running" ||
+      session?.run.status === "waiting_tool" ||
+      session?.run.status === "waiting_model" ||
+      session?.run.status === "waiting_document";
+    if (!shouldPoll) return;
+    const timer = window.setInterval(refreshBackgroundTabTasks, 3_000);
+    return () => window.clearInterval(timer);
+  }, [backgroundTabTasks.length, refreshBackgroundTabTasks, session?.run.status]);
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
@@ -2422,6 +2444,21 @@ export function SidePanelChat({
             }
           }, pinned ? "无法置顶会话" : "无法取消置顶")
         }
+        backgroundTabTasks={backgroundTabTasks}
+        onFocusBackgroundTabTask={(tabId) => {
+          if (typeof chrome !== "undefined" && chrome.tabs?.update) {
+            void chrome.tabs.update(tabId, { active: true }).catch(() => undefined);
+          }
+        }}
+        onStopBackgroundTabTask={(id) => {
+          void historySource
+            ?.stopBackgroundTabTask?.(id)
+            .then(() => {
+              setBackgroundTabTasks((current) => current.filter((task) => task.id !== id));
+              refreshBackgroundTabTasks();
+            })
+            .catch(() => undefined);
+        }}
         onDeleteConversation={(runId) =>
           run(async () => {
             if (!historySource) return;

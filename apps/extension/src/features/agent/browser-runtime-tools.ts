@@ -84,7 +84,7 @@ const OpenTabSchema = z
   .object({
     url: z.url().refine((value) => /^https?:\/\//iu.test(value), "HTTP(S) required"),
     instruction: z.string().trim().min(1).max(32_000),
-    wait: z.boolean().default(false),
+    wait: z.boolean().default(true),
   })
   .strict();
 
@@ -285,12 +285,12 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "open_tab",
-        "在后台新标签页启动独立 Agent 任务；fire-and-forget 立即返回，任务到达成功、失败或中止终态后自动关闭标签页；wait 超时返回 pending 且任务继续运行",
+        "在后台新标签页启动独立 Agent 任务；默认 wait=true 等待结果返回并在终态自动关闭标签页；父会话结束或停止时会自动中止并关闭其派生的后台标签页任务",
         objectParameters(
           {
             url: { type: "string" },
             instruction: { type: "string" },
-            wait: { type: "boolean", default: false },
+            wait: { type: "boolean", default: true },
           },
           ["url", "instruction"],
         ),
