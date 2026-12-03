@@ -3083,6 +3083,9 @@ export default defineBackground(() => {
             enhancedControl.cleanupRun(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(pageCommandSender, run?.target, runId),
+            backgroundTabTasks
+              .cancel(runId, { appendOutcome: false })
+              .catch(() => undefined),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
         },
@@ -3498,6 +3501,26 @@ export default defineBackground(() => {
         registerResearchRoutes(
           new RpcRouter()
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+            .register(
+              "system.background-tabs.list",
+              z.object({}).strict(),
+              async (_input, sender) => {
+                if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
+                  throw domainError("PERMISSION_DENIED", "Background tab tasks require extension UI");
+                }
+                return backgroundTabTasks.listActive();
+              },
+            )
+            .register(
+              "system.background-tabs.stop",
+              z.object({ id: z.string().min(1) }).strict(),
+              async (input, sender) => {
+                if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
+                  throw domainError("PERMISSION_DENIED", "Background tab tasks require extension UI");
+                }
+                return { stopped: await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }) };
+              },
+            )
             .register(
               "system.models.list",
               z.object({ refresh: z.boolean().optional(), site: z.string().optional() }).strict(),

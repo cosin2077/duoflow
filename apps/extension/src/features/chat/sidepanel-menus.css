@@ -205,3 +205,52 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.wa-bg-tab-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.wa-bg-tab-task-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--wa-radius-sm);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink);
+}
+.wa-bg-tab-task-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-accent);
+}
+.wa-bg-tab-task-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-bg-tab-task-btn {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--wa-radius-xs);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  cursor: pointer;
+}
+.wa-bg-tab-task-btn:hover {
+  color: var(--wa-ink);
+  background: var(--wa-fill);
+}
+.wa-bg-tab-task-btn.is-danger:hover {
+  color: var(--wa-danger, #dc2626);
+  border-color: var(--wa-danger, #dc2626);
+}

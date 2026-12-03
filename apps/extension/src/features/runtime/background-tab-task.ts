@@ -272,6 +272,7 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise
 
 export class BackgroundTabTaskService {
   private readonly dispatchControllers = new Map<string, AbortController>();
+  private readonly silentCancelledIds = new Set<string>();
 
   constructor(
     private readonly dependencies: BackgroundTabTaskDependencies,
@@ -602,7 +603,49 @@ export class BackgroundTabTaskService {
     await this.scheduleNextExpiry();
   }
 
-  async cancel(sourceRunId: RunId): Promise<void> {
+  async listActive(): Promise<
+    Array<{
+      id: string;
+      sourceRunId: RunId;
+      childRunId?: RunId;
+      tabId?: number;
+      url: string;
+      host: string;
+      status: "preparing" | "active";
+      phase: BackgroundTabTaskEnvelope["phase"];
+      createdAt: number;
+    }>
+  > {
+    const envelopes = await this.dependencies.listRecoverableEnvelopes();
+    return envelopes
+      .filter(
+        (
+          envelope,
+        ): envelope is BackgroundTabTaskEnvelope & { status: "preparing" | "active" } =>
+          envelope.status === "preparing" || envelope.status === "active",
+      )
+      .map((envelope) => {
+        let host = envelope.url;
+        try {
+          host = new URL(envelope.url).host;
+        } catch {
+          // keep raw url fallback
+        }
+        return {
+          id: envelope.id,
+          sourceRunId: envelope.sourceRunId,
+          ...(envelope.childRunId === undefined ? {} : { childRunId: envelope.childRunId }),
+          ...(envelope.tabId === undefined ? {} : { tabId: envelope.tabId }),
+          url: envelope.url,
+          host,
+          status: envelope.status,
+          phase: envelope.phase,
+          createdAt: envelope.createdAt,
+        };
+      });
+  }
+
+  async cancel(sourceRunId: RunId, options?: { appendOutcome?: boolean }): Promise<void> {
     const envelopes = await this.dependencies.listRecoverableEnvelopes();
     await Promise.all(
       envelopes
@@ -611,8 +654,18 @@ export class BackgroundTabTaskService {
             envelope.sourceRunId === sourceRunId &&
             ["preparing", "active"].includes(envelope.status),
         )
-        .map((envelope) => this.cancelEnvelope(envelope)),
+        .map((envelope) => this.cancelEnvelope(envelope, options)),
     );
+  }
+
+  async cancelById(
+    envelopeId: string,
+    options?: { appendOutcome?: boolean },
+  ): Promise<boolean> {
+    const envelope = await this.dependencies.getEnvelope(envelopeId);
+    if (!envelope || !["preparing", "active"].includes(envelope.status)) return false;
+    await this.cancelEnvelope(envelope, options);
+    return true;
   }
 
   async cancelRemoteTask(remoteTaskId: string): Promise<void> {
@@ -630,7 +683,11 @@ export class BackgroundTabTaskService {
 
   private async cancelEnvelope(
     envelope: BackgroundTabTaskEnvelope,
+    options?: { appendOutcome?: boolean },
   ): Promise<Record<string, unknown>> {
+    if (options?.appendOutcome === false) {
+      this.silentCancelledIds.add(envelope.id);
+    }
     const cancelled = await this.dependencies.settleEnvelope(envelope.id, "cancelled");
     if (cancelled) this.dispatchControllers.get(envelope.id)?.abort();
     const current = await this.dependencies.getEnvelope(envelope.id);
@@ -638,7 +695,7 @@ export class BackgroundTabTaskService {
     if (cancelled && envelope.childRunId !== undefined) {
       await this.dependencies.stopRun(envelope.childRunId).catch(() => undefined);
     }
-    return this.deliver(current);
+    return this.deliver(current, undefined, options);
   }
 
   private async resumePrepared(envelope: BackgroundTabTaskEnvelope): Promise<void> {
@@ -843,7 +900,9 @@ export class BackgroundTabTaskService {
               : claimed.status === "cancelled"
                 ? `后台任务中止 · \`${host}\`：任务已取消，标签页已关闭`
                 : `后台任务失败 · \`${host}\`：${claimed.failureReason || "任务已终止"}`;
-          if (options?.appendOutcome !== false) {
+          const suppressOutcome =
+            options?.appendOutcome === false || this.silentCancelledIds.has(claimed.id);
+          if (!suppressOutcome) {
             await this.dependencies.appendOutcome(
               claimed.sourceRunId,
               message,
@@ -854,6 +913,7 @@ export class BackgroundTabTaskService {
             await this.cleanupChildConversation(claimed.childRunId);
           }
           await this.dependencies.finalizeDelivery(claimed.id, owner);
+          this.silentCancelledIds.delete(claimed.id);
           result = { status: resultStatus, runId: claimed.childRunId };
         }
       }

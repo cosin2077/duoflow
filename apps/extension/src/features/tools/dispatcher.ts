@@ -208,7 +208,7 @@ export function createToolFileReadBudgetState(): ToolFileReadBudgetState {
 }
 
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
-  if (call.name === "open_tab" && call.arguments.wait === true) {
+  if (call.name === "open_tab" && call.arguments.wait !== false) {
     // The background task reports its pending receipt at its own 5-minute deadline.
     // Leave time for that receipt to win before the outer dispatcher aborts the call.
     return definition.runtime.timeoutMs + OPEN_TAB_WAIT_TIMEOUT_GRACE_MS;

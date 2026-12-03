@@ -997,4 +997,49 @@ describe("BackgroundTabTaskService", () => {
     expect(dependencies.appendOutcome).not.toHaveBeenCalled();
     expect(dependencies.closeTab).toHaveBeenCalledWith(9);
   });
+
+  it("lists active tasks and supports quiet cascade-cancel on parent terminal and cancelById", async () => {
+    const { service, dependencies, child } = setup();
+    const sourceRunId = createId("run");
+
+    await service.dispatch(sourceRunId, {
+      url: "https://velxio.dev/editor",
+      instruction: "检查电路",
+      wait: false,
+    });
+
+    const active = await service.listActive();
+    expect(active).toHaveLength(1);
+    expect(active[0]).toMatchObject({
+      sourceRunId,
+      childRunId: child.id,
+      tabId: 9,
+      host: "velxio.dev",
+      status: "active",
+    });
+
+    await service.cancel(sourceRunId, { appendOutcome: false });
+    expect(dependencies.stopRun).toHaveBeenCalledWith(child.id);
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(dependencies.appendOutcome).not.toHaveBeenCalled();
+    expect(await service.listActive()).toEqual([]);
+
+    // Also verify cancelById for explicit UI stop button.
+    const second = setup();
+    const secondSource = createId("run");
+    await second.service.dispatch(secondSource, {
+      url: "https://example.org/work",
+      instruction: "执行任务",
+      wait: false,
+    });
+    const [listed] = await second.service.listActive();
+    expect(listed).toBeDefined();
+    await expect(
+      second.service.cancelById(listed!.id, { appendOutcome: false }),
+    ).resolves.toBe(true);
+    expect(second.dependencies.stopRun).toHaveBeenCalledWith(second.child.id);
+    expect(second.dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(second.dependencies.appendOutcome).not.toHaveBeenCalled();
+    expect(await second.service.listActive()).toEqual([]);
+  });
 });
