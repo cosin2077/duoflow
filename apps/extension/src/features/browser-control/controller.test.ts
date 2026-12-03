@@ -130,7 +130,7 @@ describe("BrowserController", () => {
 
     expect(api.update).toHaveBeenCalledWith(2, { active: true });
     expect(api.update).toHaveBeenCalledWith(2, { pinned: true, muted: true });
-    expect(api.group).toHaveBeenCalledWith({ tabIds: [2, 3] });
+    expect(api.group).toHaveBeenCalledWith({ tabIds: [2, 3], title: "Research" });
     expect(api.updateGroup).toHaveBeenCalledWith(8, { title: "Research", color: "blue" });
     expect(api.ungroup).toHaveBeenCalledWith([2, 3]);
   });

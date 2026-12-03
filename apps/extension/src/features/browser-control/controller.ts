@@ -38,7 +38,7 @@ interface BrowserTabsApi {
     tabIds: number[],
     input: { windowId?: number; index: number },
   ): Promise<BrowserTabLike | BrowserTabLike[]>;
-  group(input: { tabIds: number[] }): Promise<number>;
+  group(input: { tabIds: number[]; title?: string }): Promise<number>;
   updateGroup(groupId: number, input: { title?: string; color?: string }): Promise<void>;
   ungroup(tabIds: number[]): Promise<void>;
   discard(tabId: number): Promise<BrowserTabLike>;
@@ -191,7 +191,10 @@ export class BrowserController {
     // Validate here rather than trusting the tool layer: chrome.tabGroups.update rejects an unknown
     // color with an opaque runtime error, and direct controller callers bypass the tool schema.
     const parsed = BrowserTabGroupPropertiesSchema.parse(input);
-    const groupId = await this.api.group({ tabIds });
+    const groupId = await this.api.group({
+      tabIds,
+      ...(parsed.title === undefined ? {} : { title: parsed.title }),
+    });
     if (parsed.title !== undefined || parsed.color !== undefined) {
       await this.api.updateGroup(groupId, {
         ...(parsed.title === undefined ? {} : { title: parsed.title }),
