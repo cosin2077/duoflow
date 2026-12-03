@@ -801,7 +801,6 @@ export class ToolDispatcher {
       if (error instanceof RpcClientError) {
         const transportUnresponsive =
           error.code === "INTERNAL" ||
-          error.code === "INVALID_MESSAGE" ||
           error.code === "TOOL_TIMEOUT" ||
           !error.message.trim();
         return {

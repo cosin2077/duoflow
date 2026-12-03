@@ -3,6 +3,7 @@ import {
   type AgentToolDispatcher,
   buildAgentStatusSnapshot,
   buildOpenAiRequestBody,
+  buildOpenAiResponsesRequestBody,
   collectAgentWorkingSet,
   createAgentStatusMessage,
   estimateModelRequestTokens,
@@ -3331,12 +3332,22 @@ export class AgentWorkflow {
         })
       : canonical;
     const maxOutputTokens = resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens);
-    const body = buildOpenAiRequestBody(profile, {
+    const modelRequest = {
       messages: preparedMessages,
       tools: preparedContext.tools,
       maxOutputTokens,
-    });
-    const messageCount = Array.isArray(body.messages) ? body.messages.length : 0;
+      ...(profile.kind === "openai-responses" ? { sessionId: conversationId } : {}),
+    };
+    const body =
+      profile.kind === "openai-responses"
+        ? buildOpenAiResponsesRequestBody(profile.model, modelRequest)
+        : buildOpenAiRequestBody(profile, modelRequest);
+    const messageCount = Array.isArray(body.messages)
+      ? body.messages.length
+      : Array.isArray(body.input)
+        ? body.input.length +
+          (typeof body.instructions === "string" && body.instructions ? 1 : 0)
+        : 0;
     return {
       conversationId,
       ...(latestRun ? { runId: latestRun.id } : {}),

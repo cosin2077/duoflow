@@ -183,6 +183,7 @@ export function buildOpenAiResponsesRequestBody(
       name: tool.name,
       description: tool.description,
       parameters: sanitizeToolSchema(tool.parameters),
+      strict: false,
     }));
   }
 

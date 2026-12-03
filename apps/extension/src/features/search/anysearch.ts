@@ -162,7 +162,11 @@ function formatRestResults(value: unknown): string {
   const data = value as { data?: { results?: unknown }; message?: unknown };
   const results = data.data?.results;
   if (!Array.isArray(results) || results.length === 0) {
-    return typeof data.message === "string" ? data.message : "无结果";
+    const message = typeof data.message === "string" ? data.message.trim() : "";
+    if (!message || /^(?:ok|success|succeeded)$/iu.test(message)) {
+      return "无搜索结果（0 条匹配）";
+    }
+    return message;
   }
   return results
     .slice(0, 10)
