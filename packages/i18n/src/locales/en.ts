@@ -80,7 +80,7 @@ export const en = {
   "settings.general.notificationSoundTest": "Test",
   "settings.general.autoTabGroup": "Auto-group Agent tabs",
   "settings.general.autoTabGroupDesc":
-    "Group Agent-controlled tabs into a purple {product} tab group while running; single-tab runs ungroup on finish, multi-tab groups stay for easy cleanup",
+    "Only group temporary/background tabs opened by the Agent into a single purple {product} group per window without disturbing your own tabs",
   "settings.general.enableProduct": "Enable {product}",
   "settings.general.enableProductOn":
     "Controls in-page button, selection tools, and shortcuts; disable to pause",

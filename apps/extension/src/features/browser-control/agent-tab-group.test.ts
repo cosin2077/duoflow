@@ -55,21 +55,33 @@ function createHarness(enabled = true) {
     }),
     group: vi.fn(
       async (options: {
-        tabIds: number;
+        tabIds: number | [number, ...number[]];
         groupId?: number;
         createProperties?: { windowId?: number };
       }) => {
-        const tab = tabStore.get(options.tabIds);
-        if (!tab) throw new Error("Tab not found");
+        const ids = Array.isArray(options.tabIds) ? options.tabIds : [options.tabIds];
+        const firstTab = tabStore.get(ids[0]!);
+        if (!firstTab) throw new Error("Tab not found");
         let groupId = options.groupId;
         if (groupId === undefined) {
           groupId = nextGroupId++;
           groupStore.set(groupId, {
             id: groupId,
-            windowId: options.createProperties?.windowId ?? tab.windowId,
+            windowId: options.createProperties?.windowId ?? firstTab.windowId,
           });
         }
-        tab.groupId = groupId;
+        const affectedOldGroups = new Set<number>();
+        for (const id of ids) {
+          const tab = tabStore.get(id);
+          if (!tab) throw new Error("Tab not found");
+          if (tab.groupId !== -1 && tab.groupId !== groupId) affectedOldGroups.add(tab.groupId);
+          tab.groupId = groupId;
+        }
+        // Mirror Chrome's automatic deletion of empty tab groups.
+        for (const oldGroupId of affectedOldGroups) {
+          const remaining = [...tabStore.values()].some((tab) => tab.groupId === oldGroupId);
+          if (!remaining) groupStore.delete(oldGroupId);
+        }
         return groupId;
       },
     ),
@@ -109,10 +121,20 @@ function createHarness(enabled = true) {
 }
 
 describe("AgentTabGroupService", () => {
-  it("groups a single-tab active run into a purple DuoFlow group and ungroups on completion", async () => {
+  it("does not hijack user-opened tabs on normal single-tab runs", async () => {
+    const { service, tabs, tabStore, addTab } = createHarness(true);
+    addTab(10, 1);
+
+    await service.handleSnapshot(makeRun("running", 10));
+    expect(tabs.group).not.toHaveBeenCalled();
+    expect(tabStore.get(10)?.groupId).toBe(-1);
+  });
+
+  it("groups an Agent-opened tab into a purple DuoFlow group and ungroups on single-tab completion", async () => {
     const { service, tabs, tabGroups, tabStore, addTab } = createHarness(true);
     addTab(10, 1);
 
+    await service.registerAgentTab(10);
     const active = makeRun("running", 10);
     await service.handleSnapshot(active);
 
@@ -125,16 +147,19 @@ describe("AgentTabGroupService", () => {
     expect(tabStore.get(10)?.groupId).toBe(-1);
   });
 
-  it("reuses the existing DuoFlow group for multi-tab tasks and preserves the group on completion", async () => {
-    const { service, tabs, tabStore, addTab } = createHarness(true);
+  it("reuses the existing single DuoFlow group for multiple Agent-opened tabs in the same window", async () => {
+    const { service, tabs, tabStore, groupStore, addTab } = createHarness(true);
     addTab(10, 1);
     addTab(11, 1);
 
+    await service.registerAgentTab(10);
+    await service.registerAgentTab(11);
     const runA = makeRun("running", 10);
     const runB = makeRun("running", 11);
     await service.handleSnapshot(runA);
     await service.handleSnapshot(runB);
 
+    expect(groupStore.size).toBe(1);
     expect(tabStore.get(10)?.groupId).toBe(100);
     expect(tabStore.get(11)?.groupId).toBe(100);
 
@@ -147,18 +172,38 @@ describe("AgentTabGroupService", () => {
     expect(tabStore.get(11)?.groupId).toBe(100);
   });
 
+  it("consolidates duplicate DuoFlow groups in the same window into a single group", async () => {
+    const { service, tabStore, groupStore, addTab } = createHarness(true);
+    groupStore.set(201, { id: 201, windowId: 1, title: "DuoFlow", color: "purple" });
+    groupStore.set(202, { id: 202, windowId: 1, title: "DuoFlow", color: "purple" });
+    groupStore.set(203, { id: 203, windowId: 1, title: "DuoFlow", color: "purple" });
+    addTab(1, 1, { groupId: 201 });
+    addTab(2, 1, { groupId: 202 });
+    addTab(3, 1, { groupId: 203 });
+
+    await service.consolidateAllWindows();
+
+    expect([...groupStore.values()].filter((g) => g.title === "DuoFlow")).toHaveLength(1);
+    expect(tabStore.get(1)?.groupId).toBe(201);
+    expect(tabStore.get(2)?.groupId).toBe(201);
+    expect(tabStore.get(3)?.groupId).toBe(201);
+  });
+
   it("never groups pinned tabs, user-owned tab groups, or when autoTabGroup is disabled", async () => {
     const enabledHarness = createHarness(true);
     enabledHarness.addTab(20, 1, { pinned: true });
     enabledHarness.addTab(21, 1, { groupId: 777 });
     enabledHarness.groupStore.set(777, { id: 777, windowId: 1, title: "Work", color: "blue" });
 
+    await enabledHarness.service.registerAgentTab(20);
+    await enabledHarness.service.registerAgentTab(21);
     await enabledHarness.service.handleSnapshot(makeRun("running", 20));
     await enabledHarness.service.handleSnapshot(makeRun("running", 21));
     expect(enabledHarness.tabs.group).not.toHaveBeenCalled();
 
     const disabledHarness = createHarness(false);
     disabledHarness.addTab(30, 1);
+    await disabledHarness.service.registerAgentTab(30);
     await disabledHarness.service.handleSnapshot(makeRun("running", 30));
     expect(disabledHarness.tabs.group).not.toHaveBeenCalled();
   });

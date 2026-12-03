@@ -19,6 +19,7 @@ interface TabSummary {
 
 interface TabGroupSummary {
   id: number;
+  windowId?: number | undefined;
   title?: string | undefined;
   color?: string | undefined;
 }
@@ -28,7 +29,7 @@ export interface AgentTabGroupDependencies {
     get(tabId: number): Promise<TabSummary>;
     query(queryInfo: { groupId?: number }): Promise<TabSummary[]>;
     group(options: {
-      tabIds: number;
+      tabIds: number | [number, ...number[]];
       groupId?: number;
       createProperties?: { windowId?: number };
     }): Promise<number>;
@@ -44,14 +45,16 @@ export interface AgentTabGroupDependencies {
 }
 
 /**
- * Automatically groups Agent-controlled tabs into a dedicated branded Chrome Tab Group
- * while runs are active. Respects pinned tabs and existing user-created tab groups.
- * When a single-tab run finishes and no other tabs share the group, ungroups it cleanly;
- * multi-tab workspaces stay grouped so the user can review or close them together.
+ * Restrained tab-grouping manager (Direction A):
+ * - Only groups tabs explicitly opened by the Agent (never hijacks user-opened tabs).
+ * - Guarantees at most ONE branded `DuoFlow` group per browser window by reusing and
+ *   automatically consolidating any duplicate `DuoFlow` groups in the same window.
+ * - Respects pinned tabs and existing user-created tab groups.
  */
 export class AgentTabGroupService {
   private readonly activeRunsByTab = new Map<number, Set<RunId>>();
   private readonly runTab = new Map<RunId, number>();
+  private readonly agentOpenedTabs = new Set<number>();
   private readonly autoGroupedTabs = new Set<number>();
   private readonly title: string;
   private readonly color: NonNullable<AgentTabGroupDependencies["groupColor"]>;
@@ -60,6 +63,45 @@ export class AgentTabGroupService {
   constructor(private readonly deps: AgentTabGroupDependencies) {
     this.title = deps.groupTitle ?? PRODUCT_NAME;
     this.color = deps.groupColor ?? "purple";
+  }
+
+  /** Mark a tab as opened by DuoFlow itself and group it into the window's single DuoFlow group. */
+  registerAgentTab(tabId: number): Promise<void> {
+    const task = this.tail.then(async () => {
+      this.agentOpenedTabs.add(tabId);
+      if (!(await this.deps.isEnabled().catch(() => false))) return;
+      await this.ensureTabGrouped(tabId);
+    });
+    this.tail = task.catch(() => undefined);
+    return task;
+  }
+
+  /** Merge any duplicate same-titled DuoFlow tab groups within one window into a single group. */
+  consolidateWindow(windowId: number): Promise<void> {
+    const task = this.tail.then(() => this.consolidateWindowGroups(windowId).then(() => undefined));
+    this.tail = task.catch(() => undefined);
+    return task;
+  }
+
+  /** Merge duplicate same-titled DuoFlow tab groups across all windows (e.g. on startup). */
+  consolidateAllWindows(): Promise<void> {
+    const task = this.tail.then(async () => {
+      let groups: TabGroupSummary[] = [];
+      try {
+        groups = await this.deps.tabGroups.query({ title: this.title });
+      } catch {
+        return;
+      }
+      const windowIds = new Set<number>();
+      for (const group of groups) {
+        if (group.windowId !== undefined) windowIds.add(group.windowId);
+      }
+      for (const windowId of windowIds) {
+        await this.consolidateWindowGroups(windowId);
+      }
+    });
+    this.tail = task.catch(() => undefined);
+    return task;
   }
 
   handleSnapshot(run: AgentRun): Promise<void> {
@@ -77,6 +119,7 @@ export class AgentTabGroupService {
         }
         this.activeRunsByTab.delete(tabId);
       }
+      this.agentOpenedTabs.delete(tabId);
       this.autoGroupedTabs.delete(tabId);
     });
     this.tail = task.catch(() => undefined);
@@ -112,8 +155,43 @@ export class AgentTabGroupService {
     set.add(run.id);
     this.runTab.set(run.id, nextTabId);
 
+    // Direction A (restrained): only auto-group tabs opened by Agent, never user-opened tabs.
+    if (!this.agentOpenedTabs.has(nextTabId)) return;
     if (!(await this.deps.isEnabled().catch(() => false))) return;
     await this.ensureTabGrouped(nextTabId);
+  }
+
+  private async consolidateWindowGroups(windowId: number): Promise<TabGroupSummary | undefined> {
+    let existingGroups: TabGroupSummary[] = [];
+    try {
+      existingGroups = await this.deps.tabGroups.query({
+        windowId,
+        title: this.title,
+      });
+    } catch {
+      return undefined;
+    }
+    const primary = existingGroups[0];
+    if (!primary || existingGroups.length <= 1) return primary;
+
+    for (const duplicate of existingGroups.slice(1)) {
+      try {
+        const members = await this.deps.tabs.query({ groupId: duplicate.id });
+        const tabIds = members
+          .map((member) => member.id)
+          .filter((id): id is number => id !== undefined);
+        if (tabIds.length === 0) continue;
+        const [first, ...rest] = tabIds;
+        if (first === undefined) continue;
+        await this.deps.tabs.group({
+          tabIds: rest.length === 0 ? first : [first, ...rest],
+          groupId: primary.id,
+        });
+      } catch {
+        /* Best-effort consolidation; never fail a run. */
+      }
+    }
+    return primary;
   }
 
   private async ensureTabGrouped(tabId: number): Promise<void> {
@@ -125,16 +203,13 @@ export class AgentTabGroupService {
     }
     if (tab.pinned || tab.windowId === undefined) return;
 
-    let existingGroups: TabGroupSummary[] = [];
+    const existingGroup = await this.consolidateWindowGroups(tab.windowId);
     try {
-      existingGroups = await this.deps.tabGroups.query({
-        windowId: tab.windowId,
-        title: this.title,
-      });
+      tab = await this.deps.tabs.get(tabId);
     } catch {
       return;
     }
-    const existingGroup = existingGroups[0];
+    if (tab.pinned || tab.windowId === undefined) return;
     const currentGroupId = tab.groupId ?? UNGROUPED_ID;
 
     if (currentGroupId !== UNGROUPED_ID) {

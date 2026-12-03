@@ -932,12 +932,42 @@ export default defineBackground(() => {
         }),
       originDocumentId,
     );
+  const agentTabGroups = new AgentTabGroupService({
+    tabs: {
+      get: (tabId) => chrome.tabs.get(tabId),
+      query: (queryInfo) => chrome.tabs.query(queryInfo),
+      group: (options) =>
+        chrome.tabs.group(
+          options.groupId !== undefined
+            ? { tabIds: options.tabIds, groupId: options.groupId }
+            : { tabIds: options.tabIds, createProperties: options.createProperties },
+        ),
+      ungroup: (tabIds) => chrome.tabs.ungroup(tabIds),
+    },
+    tabGroups: {
+      query: (queryInfo) => chrome.tabGroups.query(queryInfo),
+      update: (groupId, updateProperties) =>
+        chrome.tabGroups.update(groupId, updateProperties as chrome.tabGroups.UpdateProperties),
+    },
+    isEnabled: async () => (await settings.getSnapshot()).agent.autoTabGroup,
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void agentTabGroups.handleTabRemoved(tabId).catch(() => undefined);
+  });
+  chrome.tabs.onAttached.addListener((_tabId, attachInfo) => {
+    void agentTabGroups.consolidateWindow(attachInfo.newWindowId).catch(() => undefined);
+  });
+  void agentTabGroups.consolidateAllWindows().catch(() => undefined);
+
   const tabCloseListeners = new Map<number, Set<() => void>>();
   let remoteControlCoordinator: RemoteControlCoordinator;
   const backgroundTabTasks = new BackgroundTabTaskService({
     ...createBackgroundTabTaskPersistence(database),
     openTab: async (url, active) => {
       const tab = await chrome.tabs.create({ url, active });
+      if (tab.id !== undefined) {
+        void agentTabGroups.registerAgentTab(tab.id).catch(() => undefined);
+      }
       return { id: tab.id };
     },
     closeTab: async (tabId) => {
@@ -1260,7 +1290,11 @@ export default defineBackground(() => {
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
-  const browserControl = createChromeBrowserController();
+  const browserControl = createChromeBrowserController({
+    onTabCreated: (tabId) => {
+      void agentTabGroups.registerAgentTab(tabId).catch(() => undefined);
+    },
+  });
   const clipboard = new OffscreenClipboardService({
     coordinator: offscreenCoordinator,
     permissions: {
@@ -1706,28 +1740,6 @@ export default defineBackground(() => {
     sidePanel: { open: (options) => chrome.sidePanel.open(options) },
     setSidePanelIntent: (intent) => chromeSidePanelIntentSource.write(intent),
     resolveRun: async (runId) => (await supervisor).getRun(runId),
-  });
-  const agentTabGroups = new AgentTabGroupService({
-    tabs: {
-      get: (tabId) => chrome.tabs.get(tabId),
-      query: (queryInfo) => chrome.tabs.query(queryInfo),
-      group: (options) =>
-        chrome.tabs.group(
-          options.groupId !== undefined
-            ? { tabIds: options.tabIds, groupId: options.groupId }
-            : { tabIds: options.tabIds, createProperties: options.createProperties },
-        ),
-      ungroup: (tabIds) => chrome.tabs.ungroup(tabIds),
-    },
-    tabGroups: {
-      query: (queryInfo) => chrome.tabGroups.query(queryInfo),
-      update: (groupId, updateProperties) =>
-        chrome.tabGroups.update(groupId, updateProperties as chrome.tabGroups.UpdateProperties),
-    },
-    isEnabled: async () => (await settings.getSnapshot()).agent.autoTabGroup,
-  });
-  chrome.tabs.onRemoved.addListener((tabId) => {
-    void agentTabGroups.handleTabRemoved(tabId).catch(() => undefined);
   });
   void settings
     .getSnapshot()
