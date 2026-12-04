@@ -1133,6 +1133,45 @@ export function SettingsView({
       setQuickTestState({ kind: "error", message: reason });
     }
   };
+  const formatCompactTokens = (value: number) =>
+    value >= 1_000_000
+      ? `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`
+      : `${Math.round(value / 1_000)}K`;
+  const quickSearchSummary = (() => {
+    const search = settings.services.search;
+    if (search.provider === "anysearch") {
+      const count = parseAnySearchKeys(search.apiKey).keys.length;
+      return count > 0 ? `AnySearch · ${count} Key` : t("settings.summaryUnconfigured");
+    }
+    if (search.provider === "searxng") {
+      return search.endpoint.trim() ? "SearXNG · 已配置" : t("settings.summaryUnconfigured");
+    }
+    if (search.apiKey.trim()) {
+      return `${search.provider === "tavily" ? "Tavily" : "Brave"} · 已配置`;
+    }
+    return t("settings.summaryUnconfigured");
+  })();
+  const quickAuxModelsSummary = (() => {
+    const parts: string[] = [];
+    if (profile?.visionModel.trim()) parts.push(`视觉：${profile.visionModel.trim()}`);
+    if (profile?.translationModel.trim()) parts.push(`翻译：${profile.translationModel.trim()}`);
+    return parts.length > 0 ? parts.join(" · ") : "默认跟随主模型";
+  })();
+  const quickPromptSummary = (() => {
+    const hasGlobal = settings.extensions.systemPrompt.trim().length > 0;
+    const siteCount = new Set([
+      ...Object.entries(settings.extensions.systemPromptOverrides)
+        .filter(([, value]) => value.trim().length > 0)
+        .map(([key]) => key),
+      ...Object.entries(settings.extensions.sitePrompts)
+        .filter(([, value]) => value.trim().length > 0)
+        .map(([key]) => key),
+    ]).size;
+    if (hasGlobal && siteCount > 0) return `已配置全局提示词 · ${siteCount} 个站点覆盖`;
+    if (hasGlobal) return "已配置全局系统提示词";
+    if (siteCount > 0) return `已配置 ${siteCount} 个站点系统提示词`;
+    return "全局与按站点定制 Agent 角色与回复风格";
+  })();
   const enabledPermissionsCount = [
     settings.permissions.enhancedControl.enabled,
     settings.permissions.pageSource.enabled,
@@ -1232,6 +1271,29 @@ export function SettingsView({
             })}
           </SettingsGroup>
         ) : null}
+        <SettingsGroup title="扩展服务与参数">
+          <SettingsRow
+            title="联网搜索"
+            description={quickSearchSummary}
+            onClick={openSettingsAt("model")}
+          />
+          <SettingsRow
+            title="视觉与翻译模型"
+            description={quickAuxModelsSummary}
+            onClick={openSettingsAt("model")}
+          />
+          {profile ? (
+            <SettingsRow
+              title="上下文与输出上限"
+              description={
+                profile.maxOutputTokens !== undefined
+                  ? `${formatCompactTokens(profile.contextWindow)} 上下文 · ${formatCompactTokens(profile.maxOutputTokens)} 最大输出`
+                  : `${formatCompactTokens(profile.contextWindow)} 上下文 · 默认最大输出`
+              }
+              onClick={openSettingsAt("model")}
+            />
+          ) : null}
+        </SettingsGroup>
       </>
     ),
     agent: (
@@ -1330,46 +1392,55 @@ export function SettingsView({
       </>
     ),
     extensions: (
-      <SettingsGroup title={t("settings.sidepanel.tabExtensions")} section="quick-commands">
-        <SettingsSwitchRow
-          label={t("settings.quick.reasoningBank")}
-          description={t("settings.quick.reasoningBankDesc")}
-          checked={settings.agent.reasoningBankEnabled}
-          disabled={!settingsLoaded}
-          onChange={(reasoningBankEnabled) => saveChatPreference({ reasoningBankEnabled })}
-        />
-        <SettingsRow
-          title={t("settings.quick.slashCommands")}
-          description={t("settings.quick.slashCommandsDesc")}
-          onClick={openSettingsAt("commands")}
-        />
-        <SettingsRow
-          title={t("settings.quick.starterTemplates")}
-          description={t("settings.quick.starterTemplatesDesc", {
-            count: settings.agent.starterTemplates.length,
-          })}
-          onClick={openSettingsAt("starter-templates")}
-        />
-        <SettingsRow
-          title={t("settings.quick.customTools")}
-          description={
-            settings.extensions.globalToolsRaw.trim() ||
-            Object.values(settings.extensions.siteToolsRaw).some((raw) => raw.trim().length > 0)
-              ? t("settings.quick.customToolsConfigured")
-              : t("settings.quick.customToolsEmpty")
-          }
-          onClick={openSettingsAt("custom-tools")}
-        />
-        <SettingsRow
-          title={t("settings.quick.pageSourceControl")}
-          description={
-            settings.permissions.pageSource.enabled
-              ? t("settings.quick.pageSourceOn")
-              : t("settings.quick.pageSourceOff")
-          }
-          onClick={openSettingsAt("page-source")}
-        />
-      </SettingsGroup>
+      <>
+        <SettingsGroup title="个性与记忆">
+          <SettingsRow
+            title="自定义系统提示词"
+            description={quickPromptSummary}
+            onClick={openSettingsAt("commands")}
+          />
+          <SettingsSwitchRow
+            label={t("settings.quick.reasoningBank")}
+            description={t("settings.quick.reasoningBankDesc")}
+            checked={settings.agent.reasoningBankEnabled}
+            disabled={!settingsLoaded}
+            onChange={(reasoningBankEnabled) => saveChatPreference({ reasoningBankEnabled })}
+          />
+        </SettingsGroup>
+        <SettingsGroup title={t("settings.sidepanel.tabExtensions")} section="quick-commands">
+          <SettingsRow
+            title={t("settings.quick.slashCommands")}
+            description={t("settings.quick.slashCommandsDesc")}
+            onClick={openSettingsAt("commands")}
+          />
+          <SettingsRow
+            title={t("settings.quick.starterTemplates")}
+            description={t("settings.quick.starterTemplatesDesc", {
+              count: settings.agent.starterTemplates.length,
+            })}
+            onClick={openSettingsAt("starter-templates")}
+          />
+          <SettingsRow
+            title={t("settings.quick.customTools")}
+            description={
+              settings.extensions.globalToolsRaw.trim() ||
+              Object.values(settings.extensions.siteToolsRaw).some((raw) => raw.trim().length > 0)
+                ? t("settings.quick.customToolsConfigured")
+                : t("settings.quick.customToolsEmpty")
+            }
+            onClick={openSettingsAt("custom-tools")}
+          />
+          <SettingsRow
+            title={t("settings.quick.pageSourceControl")}
+            description={
+              settings.permissions.pageSource.enabled
+                ? t("settings.quick.pageSourceOn")
+                : t("settings.quick.pageSourceOff")
+            }
+            onClick={openSettingsAt("page-source")}
+          />
+        </SettingsGroup>
+      </>
     ),
     services: (
       <>
