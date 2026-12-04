@@ -988,7 +988,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
         ".wa-agent-operation-pointer__ring",
       );
       expect(pointer.root.classList.contains("is-clicking")).toBe(true);
-      expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("1368ms");
+      expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("1890ms");
     } finally {
       pointer.dispose();
     }
@@ -1137,7 +1137,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(Math.abs(badgeLeft - cursorX)).toBeLessThanOrEqual(120);
       expect(Math.abs(badgeTop - cursorY)).toBeLessThanOrEqual(60);
 
-      // Left-click triggers spark burst with sky/indigo palette and auto-clears after 960ms.
+      // Left-click triggers spark burst with sky/indigo palette and auto-clears after 1350ms.
       pointer.moveTo(260, 200, { action: "点击", activate: true, effect: "click" });
       pointer.pulse("click");
       expect(burst.classList.contains("is-bursting")).toBe(true);
@@ -1150,9 +1150,9 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.pulse("right-click");
       expect(sparks[0]?.style.backgroundColor).not.toBe(leftColor);
 
-      vi.advanceTimersByTime(620);
+      vi.advanceTimersByTime(900);
       expect(burst.classList.contains("is-bursting")).toBe(true);
-      vi.advanceTimersByTime(380);
+      vi.advanceTimersByTime(500);
       expect(burst.classList.contains("is-bursting")).toBe(false);
     } finally {
       pointer.dispose();
