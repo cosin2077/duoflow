@@ -209,6 +209,107 @@ function normalizeRunStatus(value) {
   return "unknown";
 }
 
+const TEXT_TOOL_ERROR_PATTERN =
+  /^(?:工具参数校验失败|工具执行失败|页面暂时没有响应|上传控件\s*selector|The html selector is invalid|Error:|TypeError:|SyntaxError:|ReferenceError:)/u;
+const DOMAIN_ERROR_CODE_PATTERN =
+  /\b(?:PERMISSION_DENIED|STALE_TARGET|INVALID_MESSAGE|TOOL_TIMEOUT|UNKNOWN_TOOL)\b/u;
+
+/**
+ * Infers whether a raw tool observation string represents a failed tool execution.
+ * Covers structured JSON error envelopes (`ok: false`, `status: "error"|"failed"|"timeout"`,
+ * non-empty `error`) as well as standard plain-text validation/runtime error prefixes.
+ * @param {unknown} result
+ */
+export function isToolResultError(result) {
+  if (typeof result !== "string") return false;
+  const trimmed = result.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (parsed.ok === false) return true;
+        if (
+          parsed.status === "error" ||
+          parsed.status === "failed" ||
+          parsed.status === "timeout"
+        ) {
+          return true;
+        }
+        if (
+          (typeof parsed.error === "string" && parsed.error.trim().length > 0) ||
+          (parsed.error && typeof parsed.error === "object")
+        ) {
+          return true;
+        }
+      }
+    } catch {
+      // Truncated JSON preview: fall back to lightweight structural substring checks below.
+      if (
+        /"ok"\s*:\s*false\b/u.test(trimmed) ||
+        /"status"\s*:\s*"(?:error|failed|timeout)"/u.test(trimmed)
+      ) {
+        return true;
+      }
+    }
+  }
+  return TEXT_TOOL_ERROR_PATTERN.test(trimmed) || DOMAIN_ERROR_CODE_PATTERN.test(trimmed);
+}
+
+/**
+ * Converts an OpenAI Responses API request body (`{ instructions?, input: [...] }`)
+ * into Chat-Completions-style message objects so downstream extractors work uniformly.
+ * @param {Record<string, unknown>} body
+ */
+function responsesInputToMessages(body) {
+  const input = Array.isArray(body?.input) ? body.input : null;
+  if (!input) return null;
+  const messages = [];
+  if (typeof body.instructions === "string" && body.instructions.trim().length > 0) {
+    messages.push({ role: "system", content: body.instructions });
+  }
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    if (item.type === "message") {
+      const role = item.role === "developer" ? "system" : (item.role ?? "user");
+      messages.push({
+        role,
+        content: extractMessageText(item.content),
+      });
+      continue;
+    }
+    if (item.type === "function_call") {
+      const tc = {
+        id: item.call_id ?? item.id ?? `call_${messages.length + 1}`,
+        type: "function",
+        function: {
+          name: item.name ?? "unknown",
+          arguments:
+            typeof item.arguments === "string"
+              ? item.arguments
+              : JSON.stringify(item.arguments ?? {}),
+        },
+      };
+      const prev = messages.at(-1);
+      if (prev && prev.role === "assistant") {
+        prev.tool_calls = Array.isArray(prev.tool_calls) ? [...prev.tool_calls, tc] : [tc];
+      } else {
+        messages.push({ role: "assistant", content: "", tool_calls: [tc] });
+      }
+      continue;
+    }
+    if (item.type === "function_call_output") {
+      messages.push({
+        role: "tool",
+        tool_call_id: item.call_id ?? "",
+        content:
+          typeof item.output === "string" ? item.output : JSON.stringify(item.output ?? ""),
+      });
+    }
+  }
+  return messages;
+}
+
 function buildTelemetry({
   runStatus,
   taskOutcome,
@@ -227,10 +328,7 @@ function buildTelemetry({
       t.status === "error" ||
       t.status === "failed" ||
       (Array.isArray(t.errors) && t.errors.length > 0) ||
-      (typeof t.result === "string" &&
-        (t.result.includes("PERMISSION_DENIED") ||
-          t.result.includes("STALE_TARGET") ||
-          t.result.includes('"ok":false'))),
+      isToolResultError(t.result),
   ).length;
   const toolErrorRate = toolCalls > 0 ? Math.round((toolErrors / toolCalls) * 10000) / 10000 : 0;
   const repeatedNoOpPairs = countRepeatedNoOpPairs(toolEvents);
@@ -385,7 +483,7 @@ function extractToolEventsFromMessages(messages) {
     const matched = callById.get(callId);
     const name = msg.toolResult?.name ?? msg.name ?? matched?.name ?? "unknown";
     const result = msg.toolResult?.result ?? extractMessageText(msg.content);
-    const status = msg.toolResult?.status ?? "completed";
+    const status = msg.toolResult?.status ?? (isToolResultError(result) ? "failed" : "completed");
     events.push({
       callId,
       name,
@@ -462,7 +560,9 @@ export function normalizeTrajectoryData(raw, hints = {}) {
             ? c.request.messages
             : Array.isArray(c?.request?.body?.messages)
               ? c.request.body.messages
-              : null;
+              : Array.isArray(c?.request?.body?.input)
+                ? responsesInputToMessages(c.request.body)
+                : null;
           return msgs ? extractUserTurnsFromMessages(msgs) : [];
         })
         .filter((list) => list.length > 0);
@@ -659,18 +759,22 @@ export function normalizeTrajectoryData(raw, hints = {}) {
     };
   }
 
-  // Format 2 & 3: Conversation JSON (`{ title, exportedAt, messages }`) or raw `{ messages, tools }` or `Message[]`
+  // Format 2 & 3: Conversation JSON (`{ title, exportedAt, messages }`), OpenAI Chat/Responses request body, or `Message[]`
   const messages = Array.isArray(raw)
     ? raw
     : Array.isArray(raw.messages)
       ? raw.messages
       : Array.isArray(raw.body?.messages)
         ? raw.body.messages
-        : null;
+        : Array.isArray(raw.input)
+          ? responsesInputToMessages(raw)
+          : Array.isArray(raw.body?.input)
+            ? responsesInputToMessages(raw.body)
+            : null;
 
   if (!messages) {
     throw new Error(
-      "Unsupported DuoFlow JSON format: expected `format: 'duoflow-trajectory-report'` or a `messages` array",
+      "Unsupported DuoFlow JSON format: expected `format: 'duoflow-trajectory-report'`, a `messages` array, or an OpenAI Responses `input` array",
     );
   }
 

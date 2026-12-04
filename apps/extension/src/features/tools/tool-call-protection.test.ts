@@ -314,3 +314,44 @@ it("labels omitted executable history as non-source without altering trusted inp
   expect(JSON.stringify(projected)).toContain("禁止回写");
   expect(input.hook.source).toBe("async()=>{");
 });
+
+it("preserves numeric token-count/budget parameters while still redacting credential tokens", async () => {
+  const protection = createSessionToolCallProtection(memoryStorage());
+  const original = ToolCallSchema.parse({
+    ...(await downloadCall()),
+    name: "file_system",
+    arguments: {
+      action: "read",
+      path: "notes.md",
+      maxOutputTokens: 4096,
+      tokenBudget: 8192,
+      accessToken: "secret-access-token",
+      token: "secret-raw-token",
+    },
+  });
+
+  const protectedCall = await protection.protect(original);
+  expect(protectedCall.arguments).toMatchObject({
+    maxOutputTokens: 4096,
+    tokenBudget: 8192,
+    accessToken: "[已脱敏]",
+    token: "[已脱敏]",
+  });
+
+  const projected = projectExtensionCallArguments("call_tool", {
+    name: "llm_process",
+    arguments: {
+      maxOutputTokens: 2048,
+      tokenLimit: 16000,
+      authToken: "secret-auth-token",
+    },
+  });
+  expect(projected).toMatchObject({
+    name: "llm_process",
+    arguments: {
+      maxOutputTokens: 2048,
+      tokenLimit: 16000,
+      authToken: "[已脱敏]",
+    },
+  });
+});

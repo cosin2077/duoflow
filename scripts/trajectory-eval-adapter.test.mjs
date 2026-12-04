@@ -280,3 +280,77 @@ test("negative probes: preserves array input, repeated identical user turns, rec
     ["U1: 总结页面", "U2: 补充安全边界"],
   );
 });
+
+test("normalizeTrajectoryData parses OpenAI Responses body.input and detects structured/text tool errors", () => {
+  const responsesExport = {
+    schemaVersion: 3,
+    source: "rebuilt-on-demand",
+    model: "gpt-5",
+    providerKind: "openai-responses",
+    body: {
+      model: "gpt-5",
+      instructions: "You are DuoFlow.",
+      input: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "读取工作区文件并搜索" }],
+        },
+        {
+          type: "function_call",
+          call_id: "call_1",
+          name: "file_system",
+          arguments: '{"action":"read","path":"a.txt"}',
+        },
+        {
+          type: "function_call",
+          call_id: "call_2",
+          name: "open_tab",
+          arguments: '{"url":"https://example.com"}',
+        },
+        {
+          type: "function_call",
+          call_id: "call_3",
+          name: "web_search",
+          arguments: '{"query":"ok"}',
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_1",
+          output: "工具参数校验失败：Unrecognized keys",
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_2",
+          output: '{"status":"timeout","message":"等待超时"}',
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_3",
+          output: "1. Example Result",
+        },
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "已完成" }],
+        },
+      ],
+    },
+  };
+
+  const normalized = normalizeTrajectoryData(responsesExport);
+  assert.equal(normalized.sourceFormat, "messages-array");
+  assert.equal(normalized.userTurns.length, 1);
+  assert.equal(normalized.userTurns[0].content, "读取工作区文件并搜索");
+  assert.equal(normalized.toolEvents.length, 3);
+  assert.deepEqual(
+    normalized.toolEvents.map((e) => [e.name, e.status]),
+    [
+      ["file_system", "failed"],
+      ["open_tab", "failed"],
+      ["web_search", "completed"],
+    ],
+  );
+  assert.equal(normalized.telemetry.toolCalls, 3);
+  assert.equal(normalized.telemetry.toolErrors, 2);
+});
