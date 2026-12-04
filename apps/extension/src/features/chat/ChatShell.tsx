@@ -25,6 +25,7 @@ import {
   LoaderCircle,
   PenLine,
   Plus,
+  ScrollText,
   Settings,
   Zap,
 } from "lucide-react";
@@ -1053,15 +1054,14 @@ export function ChatShell({
             <span>{t("chat.history")}</span>
           </button>
         ) : null}
-        {sidepanel && onOpenTasks ? (
-          <SidePanelButton type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
-            <ListChecks aria-hidden="true" size={16} />
-            {t("common.tasks")}
-            <span className="wa-r9-menu-count">
-              {runningConversationCount > 0
-                ? t("chat.runningCount", { count: runningConversationCount })
-                : ""}
-            </span>
+        {sidepanel && onCaptureRegion ? (
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.captureRegionLabel")}
+            onClick={onCaptureRegion}
+          >
+            <Camera aria-hidden="true" size={16} />
+            {t("chat.captureRegion")}
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenClips ? (
@@ -1084,42 +1084,30 @@ export function ChatShell({
             {t("chat.pageSource")}
           </SidePanelButton>
         ) : null}
-        {sidepanel && onCaptureRegion ? (
-          <SidePanelButton
-            type="button"
-            aria-label={t("chat.captureRegionLabel")}
-            onClick={onCaptureRegion}
-          >
-            <Camera aria-hidden="true" size={16} />
-            {t("chat.captureRegion")}
+        <button
+          type="button"
+          className={sidepanel ? undefined : "wa-r9-secondary-action"}
+          aria-label={t("chat.openFileWorkspace")}
+          disabled={!activeRunId}
+          onClick={() => {
+            if (!activeRunId) return;
+            setLibraryCloseRequest((current) => current + 1);
+            setFilesOpen(true);
+            onOpenFiles?.();
+          }}
+        >
+          <DuoFlowIcon name="folder" aria-hidden="true" />
+        </button>
+        {sidepanel && onOpenTasks ? (
+          <SidePanelButton type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
+            <ListChecks aria-hidden="true" size={16} />
+            {t("common.tasks")}
+            <span className="wa-r9-menu-count">
+              {runningConversationCount > 0
+                ? t("chat.runningCount", { count: runningConversationCount })
+                : ""}
+            </span>
           </SidePanelButton>
-        ) : null}
-        {sidepanel && onOpenInNewTab ? (
-          <SidePanelButton
-            type="button"
-            aria-label={t("chat.wideViewLabel")}
-            onClick={onOpenInNewTab}
-          >
-            <ExternalLink aria-hidden="true" size={16} />
-            {t("chat.wideView")}
-          </SidePanelButton>
-        ) : null}
-        {sidepanel && onOpenSettings ? (
-          <SidePanelButton type="button" aria-label={t("common.settings")} onClick={onOpenSettings}>
-            <Settings aria-hidden="true" size={16} />
-            {t("common.settings")}
-          </SidePanelButton>
-        ) : null}
-        {sidepanel && transferLabel && onTransferElsewhere ? (
-          <button
-            type="button"
-            aria-label={transferLabel}
-            disabled={editorBusy}
-            onClick={onTransferElsewhere}
-          >
-            <ArrowRightLeft size={16} aria-hidden="true" />
-            <span>{transferLabel}</span>
-          </button>
         ) : null}
         {!sidepanel && !wideHeader && onToggleDocked ? (
           <button
@@ -1132,6 +1120,38 @@ export function ChatShell({
             <DuoFlowIcon name="pin" aria-hidden="true" />
           </button>
         ) : null}
+        {sidepanel && onOpenInNewTab ? (
+          <SidePanelButton
+            type="button"
+            className="wa-r9-secondary-action"
+            aria-label={t("chat.wideViewLabel")}
+            onClick={onOpenInNewTab}
+          >
+            <ExternalLink aria-hidden="true" size={16} />
+            {t("chat.wideView")}
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && transferLabel && onTransferElsewhere ? (
+          <button
+            type="button"
+            className="wa-r9-secondary-action"
+            aria-label={transferLabel}
+            disabled={editorBusy}
+            onClick={onTransferElsewhere}
+          >
+            <ArrowRightLeft size={16} aria-hidden="true" />
+            <span>{transferLabel}</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="wa-r9-secondary-action"
+          aria-label={t("chat.compactContext")}
+          disabled={messages.length === 0 || active.includes(status) || compacting}
+          onClick={() => void handleCompact()}
+        >
+          <DuoFlowIcon name="archive" aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="wa-r9-secondary-action"
@@ -1164,35 +1184,23 @@ export function ChatShell({
             type="button"
             className="wa-r9-secondary-action"
             aria-label={t("chat.exportTrajectory")}
-            disabled={!activeRunId}
+            disabled={!activeRunId || messages.length === 0}
             onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
           >
-            <DuoFlowIcon name="download" aria-hidden="true" />
+            <ScrollText size={16} aria-hidden="true" />
           </button>
         ) : null}
-        <button
-          type="button"
-          className="wa-r9-secondary-action"
-          aria-label={t("chat.openFileWorkspace")}
-          disabled={!activeRunId}
-          onClick={() => {
-            if (!activeRunId) return;
-            setLibraryCloseRequest((current) => current + 1);
-            setFilesOpen(true);
-            onOpenFiles?.();
-          }}
-        >
-          <DuoFlowIcon name="folder" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="wa-r9-secondary-action"
-          aria-label={t("chat.compactContext")}
-          disabled={messages.length === 0 || active.includes(status) || compacting}
-          onClick={() => void handleCompact()}
-        >
-          <DuoFlowIcon name="archive" aria-hidden="true" />
-        </button>
+        {sidepanel && onOpenSettings ? (
+          <SidePanelButton
+            type="button"
+            className="wa-menu-group-start"
+            aria-label={t("common.settings")}
+            onClick={onOpenSettings}
+          >
+            <Settings aria-hidden="true" size={16} />
+            {t("common.settings")}
+          </SidePanelButton>
+        ) : null}
         {!sidepanel && !wideHeader ? (
           <button
             type="button"
