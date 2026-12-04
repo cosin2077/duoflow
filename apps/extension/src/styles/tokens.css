@@ -115,8 +115,8 @@
   --wa-dur-slow: 240ms;
   --wa-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --wa-ease-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
-  --wa-focus-ring: 2px solid var(--wa-accent);
-  --wa-focus-ring-shadow: 0 0 0 2px var(--wa-accent);
+  --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 60%, transparent);
+  --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 18%, transparent);
 }
 .wa-root,
 .wa-root * {
@@ -6295,8 +6295,8 @@ mark.wa-research-text.is-pending {
     --wa-shadow-md: 0 4px 16px rgb(0 0 0 / 0.4);
     --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.5);
     --wa-shadow: var(--wa-shadow-lg);
-    --wa-focus-ring: 2px solid var(--wa-accent);
-    --wa-focus-ring-shadow: 0 0 0 2px var(--wa-accent);
+    --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 68%, transparent);
+    --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 26%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {

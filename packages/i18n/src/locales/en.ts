@@ -446,6 +446,8 @@ export const en = {
   "composer.reasoningLow": "Low",
   "composer.reasoningMedium": "Med",
   "composer.reasoningHigh": "High",
+  "composer.reasoningFixedHint": "Reasoning effort is fixed by this model",
+  "composer.reasoningUnsupportedHint": "This model does not support reasoning effort",
   "composer.linkOtherPagesButton": "@Link tab",
   "composer.linkOtherPagesDisabledDesc":
     "Linking tabs is not available while queueing or steering a running task",

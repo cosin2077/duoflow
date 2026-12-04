@@ -196,10 +196,13 @@
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper);
-  transition: border-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 .wa-model-search-bar:focus-within {
-  border-color: var(--wa-accent);
+  border-color: color-mix(in srgb, var(--wa-accent) 62%, transparent);
+  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.16));
 }
 .wa-model-search-icon {
   flex: none;
@@ -216,6 +219,12 @@
   font-size: var(--wa-font-xs);
   line-height: 1.3;
   outline: none;
+  box-shadow: none;
+}
+.wa-root .wa-model-search-input:focus,
+.wa-root .wa-model-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 .wa-root .wa-model-search-input::placeholder {
   color: var(--wa-ink-faint, var(--wa-ink-soft));
@@ -287,9 +296,11 @@
   cursor: pointer;
   flex: none;
 }
-.wa-root .wa-model-option:hover:not(:disabled) {
+.wa-root .wa-model-option:hover:not(:disabled),
+.wa-root .wa-model-option:focus-visible:not(:disabled) {
   background: var(--wa-fill);
   color: var(--wa-ink);
+  box-shadow: none;
 }
 .wa-root .wa-model-option.is-selected {
   background: color-mix(in srgb, var(--wa-accent-soft) 70%, var(--wa-paper));
@@ -343,11 +354,19 @@
 }
 .wa-reasoning-segments {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--wa-effort-cols, 5), minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
   border-radius: var(--wa-radius-sm);
   background: var(--wa-fill);
+}
+.wa-reasoning-note {
+  padding: 5px 8px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  line-height: 1.35;
 }
 .wa-root .wa-reasoning-segment {
   box-sizing: border-box;
@@ -2063,11 +2082,22 @@
   }
 }
 
-/* Keep a keyboard cue without the browser's hard rectangular outline on controls. */
-.wa-root :is(button, summary, input, textarea, select, [tabindex]):focus-visible,
-.wa-settings-view :is(button, summary, input, textarea, select, [tabindex]):focus-visible {
+/* Keep a refined keyboard cue without a heavy opaque outline on controls or embedded inputs. */
+.wa-root :is(button, summary, select, [tabindex]):focus-visible,
+.wa-settings-view :is(button, summary, select, [tabindex]):focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--wa-accent, #6366f1);
+  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.2));
+}
+.wa-root :is(input, textarea):not(.wa-model-search-input):focus-visible,
+.wa-settings-view :is(input, textarea):not(.wa-model-search-input):focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--wa-accent, #6366f1) 62%, transparent);
+  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.18));
+}
+.wa-root .wa-composer-card textarea:focus-visible,
+.wa-root .wa-message-queue textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .wa-compact-starters {

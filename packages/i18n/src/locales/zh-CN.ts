@@ -420,6 +420,8 @@ export const zhCN = {
   "composer.reasoningLow": "低",
   "composer.reasoningMedium": "中",
   "composer.reasoningHigh": "高",
+  "composer.reasoningFixedHint": "该模型已内置固定思考强度",
+  "composer.reasoningUnsupportedHint": "当前模型不支持调节思考强度",
   "composer.linkOtherPagesButton": "@关联页面",
   "composer.linkOtherPagesDisabledDesc": "运行中的排队和插话暂不支持关联页面",
   "composer.selectRelatedPage": "选择关联页面",
