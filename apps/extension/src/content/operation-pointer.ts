@@ -404,12 +404,12 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__spark[data-shape="pill"]{width:9px!important;height:4px!important;border-radius:999px!important}
 :host .wa-agent-operation-pointer__spark[data-shape="dot"]{width:6.5px!important;height:6.5px!important;border-radius:50%!important}
 :host .wa-agent-operation-pointer__spark[data-shape="diamond"]{width:7px!important;height:7px!important;border-radius:1.5px!important}
-:host .wa-agent-operation-pointer__burst.is-bursting .wa-agent-operation-pointer__spark{animation:wa-agent-operation-pointer-spark var(--wa-pointer-burst-duration,880ms) var(--wa-spark-delay,0ms) cubic-bezier(.16,1,.3,1) forwards!important}
+:host .wa-agent-operation-pointer__burst.is-bursting .wa-agent-operation-pointer__spark{animation:wa-agent-operation-pointer-spark var(--wa-pointer-burst-duration,1250ms) var(--wa-spark-delay,0ms) linear forwards!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__burst,
 :host(.is-hud-overlap) .wa-agent-operation-pointer__burst{opacity:0!important;visibility:hidden!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,760ms) cubic-bezier(.16,1,.3,1) forwards!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,760ms) 130ms cubic-bezier(.16,1,.3,1) forwards!important}
-@keyframes wa-agent-operation-pointer-spark{0%{opacity:0;transform:translate3d(0,0,0) scale(.35) rotate(0deg)}18%{opacity:1;transform:translate3d(calc(var(--wa-dx) * .48),calc(var(--wa-dy) * .48),0) scale(1.15) rotate(calc(var(--wa-rot) * .4))}75%{opacity:.9;transform:translate3d(var(--wa-dx),var(--wa-dy),0) scale(.96) rotate(var(--wa-rot))}100%{opacity:0;transform:translate3d(calc(var(--wa-dx) * 1.18),calc(var(--wa-dy) + 12px),0) scale(.32) rotate(calc(var(--wa-rot) * 1.28))}}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,1050ms) cubic-bezier(.22,.61,.36,1) forwards!important}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,1050ms) 160ms cubic-bezier(.22,.61,.36,1) forwards!important}
+@keyframes wa-agent-operation-pointer-spark{0%{opacity:0;transform:translate3d(0,0,0) scale(.4) rotate(0deg)}12%{opacity:1;transform:translate3d(calc(var(--wa-dx) * .34),calc(var(--wa-dy) * .34),0) scale(1.12) rotate(calc(var(--wa-rot) * .3))}28%{opacity:1;transform:translate3d(calc(var(--wa-dx) * .62),calc(var(--wa-dy) * .62 + 2px),0) scale(1.06) rotate(calc(var(--wa-rot) * .6))}48%{opacity:.94;transform:translate3d(calc(var(--wa-dx) * .84),calc(var(--wa-dy) * .84 + 6px),0) scale(.98) rotate(calc(var(--wa-rot) * .85))}72%{opacity:.65;transform:translate3d(calc(var(--wa-dx) * 1.02),calc(var(--wa-dy) * 1.02 + 12px),0) scale(.82) rotate(calc(var(--wa-rot) * 1.08))}100%{opacity:0;transform:translate3d(calc(var(--wa-dx) * 1.16),calc(var(--wa-dy) * 1.16 + 20px),0) scale(.45) rotate(calc(var(--wa-rot) * 1.3))}}
 @keyframes wa-agent-operation-pointer-ambient-pulse{0%{opacity:.72}40%{opacity:1}100%{opacity:.85}}
 @keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-56px,0)}14%{opacity:.92}82%{opacity:.75}100%{opacity:0;transform:translate3d(0,100vh,0)}}
 @keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.88) rotate(-4deg)}100%{transform:translate3d(0,0,0) scale(1)}}
@@ -1344,7 +1344,7 @@ export function createAgentOperationPointer(
       const color = palette[i % palette.length];
       if (spark && color) spark.style.backgroundColor = color;
     }
-    const durationMs = Math.round(880 * paceFactor());
+    const durationMs = Math.round(1250 * paceFactor());
     burst.style.setProperty("--wa-pointer-burst-duration", `${durationMs}ms`);
     burst.style.setProperty("left", `${Math.round(position.x)}px`, "important");
     burst.style.setProperty("top", `${Math.round(position.y)}px`, "important");
@@ -1355,7 +1355,7 @@ export function createAgentOperationPointer(
     burstTimer = setTimeout(() => {
       burstTimer = undefined;
       burst.classList.remove("is-bursting");
-    }, durationMs + 80);
+    }, durationMs + 100);
   };
   const reveal = () => {
     root.classList.add("is-visible");
@@ -1937,7 +1937,7 @@ export function createAgentOperationPointer(
         if (disposed || !enabled || temporaryClosed) return;
         ring.style.setProperty(
           "--wa-pointer-ripple-duration",
-          `${Math.round(760 * paceFactor())}ms`,
+          `${Math.round(1050 * paceFactor())}ms`,
         );
         root.classList.remove("is-clicking");
         void ring.getBoundingClientRect();
@@ -1959,7 +1959,7 @@ export function createAgentOperationPointer(
         () => root.classList.remove("is-clicking"),
         reducedMotion
           ? 140
-          : Math.round((effect === "double-click" ? 1080 : 880) * paceFactor()),
+          : Math.round((effect === "double-click" ? 1420 : 1220) * paceFactor()),
       );
     },
     triggerScanSweep,
