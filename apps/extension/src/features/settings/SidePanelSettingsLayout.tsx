@@ -1,6 +1,6 @@
 import type { StaticMessageKey } from "@duoflow/i18n";
-import { ArrowLeft } from "lucide-react";
-import { type ReactNode, type RefObject, useRef } from "react";
+import { ArrowLeft, ArrowUp, Sparkles } from "lucide-react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import "./sidepanel-settings-r11.css";
 
@@ -51,12 +51,11 @@ export function SidePanelSettingsLayout(props: {
   onCategory(value: string): void;
   onOpenFullSettings?: (() => unknown) | undefined;
   onBackToWorkbench?: (() => void) | undefined;
+  onAskAgentConfig?: ((prompt: string) => void) | undefined;
   onError(message: string): void;
   saveStatus: ReactNode;
-  /** Build version rendered next to the heading; hidden when absent. */
+  /** Build version rendered in the footer status line; hidden when absent. */
   version?: string | undefined;
-  /** Current default model, mirrored in the footer status line. */
-  activeModel?: string | undefined;
 }) {
   const {
     children,
@@ -64,20 +63,39 @@ export function SidePanelSettingsLayout(props: {
     onCategory,
     onOpenFullSettings,
     onBackToWorkbench,
+    onAskAgentConfig,
     onError,
     saveStatus,
     version,
-    activeModel,
   } = props;
   const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLElement>(null);
+  const aiDockRef = useRef<HTMLDivElement>(null);
+  const [aiDraft, setAiDraft] = useState("");
+  const [aiExpanded, setAiExpanded] = useState(false);
   const activeTab = categoryFor(category);
 
   const chooseCategory = (next: string) => {
     onCategory(next);
     if (body.current) body.current.scrollTop = 0;
   };
+
+  const submitAiConfig = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed || !onAskAgentConfig) return;
+    setAiDraft("");
+    setAiExpanded(false);
+    onAskAgentConfig(trimmed);
+  };
+
+  const aiChips: ReadonlyArray<{ label: string; prompt: string }> = [
+    { label: t("settings.quick.aiChipUsage"), prompt: t("settings.quick.aiChipUsagePrompt") },
+    { label: t("settings.quick.aiChipInspect"), prompt: t("settings.quick.aiChipInspectPrompt") },
+    { label: t("settings.quick.aiChipUndo"), prompt: t("settings.quick.aiChipUndoPrompt") },
+  ];
+
+  const aiActive = aiExpanded || aiDraft.trim().length > 0;
 
   return (
     <div className="wa-set-layout wa-set-redesign">
@@ -113,9 +131,6 @@ export function SidePanelSettingsLayout(props: {
           </div>
           <div className="wa-set-heading-row">
             <h1>{t("settings.sidepanel.title")}</h1>
-            <div className="wa-set-heading-meta">
-              {version ? <span className="wa-set-version">v{version}</span> : null}
-            </div>
           </div>
           <nav
             className="wa-set-tabs wa-settings-category-nav"
@@ -164,9 +179,76 @@ export function SidePanelSettingsLayout(props: {
       <div className="wa-set-scroll" ref={body}>
         <div className="wa-set-body">{children}</div>
       </div>
+      {onAskAgentConfig ? (
+        <div
+          ref={aiDockRef}
+          className={`wa-ai-config-dock${aiActive ? " is-expanded" : ""}`}
+          onFocusCapture={() => setAiExpanded(true)}
+          onBlurCapture={(event) => {
+            const nextFocused = event.relatedTarget as Node | null;
+            if (nextFocused && aiDockRef.current?.contains(nextFocused)) return;
+            if (!aiDraft.trim()) setAiExpanded(false);
+          }}
+        >
+          <div className="wa-ai-config-tray" aria-hidden={!aiActive}>
+            <div className="wa-ai-config-tray-inner">
+              <div className="wa-ai-config-chips">
+                {aiChips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    className="wa-ai-config-chip"
+                    tabIndex={aiActive ? 0 : -1}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => submitAiConfig(chip.prompt)}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+              <span className="wa-ai-config-hint">{t("settings.quick.aiRollbackHint")}</span>
+            </div>
+          </div>
+          <div className="wa-ai-config-pill">
+            <Sparkles
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="wa-ai-config-sparkle"
+            />
+            <input
+              type="text"
+              className="wa-ai-config-input"
+              value={aiDraft}
+              placeholder={t("settings.quick.aiPlaceholder")}
+              aria-label={t("settings.quick.aiPlaceholder")}
+              onChange={(event) => setAiDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  submitAiConfig(aiDraft);
+                } else if (event.key === "Escape") {
+                  setAiDraft("");
+                  setAiExpanded(false);
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={`wa-ai-config-send${aiDraft.trim() ? " is-ready" : ""}`}
+              aria-label={t("settings.quick.aiSendAria")}
+              disabled={!aiDraft.trim()}
+              onClick={() => submitAiConfig(aiDraft)}
+            >
+              <ArrowUp size={13} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
       <footer className="wa-set-footer">
         <span className="wa-set-footer-sync">{t("settings.sidepanel.footerSync")}</span>
-        {activeModel ? <span className="wa-set-footer-model">{activeModel}</span> : null}
+        {version ? <span className="wa-set-version">v{version}</span> : null}
       </footer>
     </div>
   );

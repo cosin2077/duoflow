@@ -59,7 +59,7 @@ describe("SidePanelSettingsLayout four-tab navigation", () => {
       "services",
     ]);
     expect(nav.querySelectorAll("button[data-category]")).toHaveLength(4);
-    for (const label of ["模型与接口", "Agent 安全", "快捷指令", "自动化通用"]) {
+    for (const label of ["模型", "安全", "指令", "通用"]) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
   });
@@ -74,7 +74,7 @@ describe("SidePanelSettingsLayout four-tab navigation", () => {
     expect(nav.querySelector('[data-category="agent"]')).toHaveAttribute("tabindex", "0");
     expect(nav.querySelector('[data-category="model"]')).toHaveAttribute("tabindex", "-1");
 
-    fireEvent.click(screen.getByRole("button", { name: "快捷指令" }));
+    fireEvent.click(screen.getByRole("button", { name: "指令" }));
 
     expect(onCategory).toHaveBeenCalledWith("extensions");
   });
@@ -96,7 +96,7 @@ describe("SidePanelSettingsLayout four-tab navigation", () => {
     const onCategory = vi.fn();
     renderLayout({ category: "model", onCategory });
     const nav = screen.getByRole("navigation", { name: "设置分类" });
-    const model = screen.getByRole("button", { name: "模型与接口" });
+    const model = screen.getByRole("button", { name: "模型" });
 
     model.focus();
     fireEvent.keyDown(model, { key: "ArrowRight" });
@@ -128,17 +128,26 @@ describe("SidePanelSettingsLayout heading and footer", () => {
     expect(screen.queryByRole("switch", { name: "显示高级选项" })).toBeNull();
   });
 
-  it("announces where settings are stored and the active model in the footer", () => {
-    renderLayout({ activeModel: "claude-sonnet-4-6" });
+  it("announces where settings are stored and the build version in the footer", () => {
+    renderLayout({ version: "0.97.52" });
 
     expect(screen.getByText("设置保存在本机浏览器")).toBeTruthy();
-    expect(screen.getByText("claude-sonnet-4-6")).toBeTruthy();
+    expect(screen.getByText("v0.97.52")).toBeTruthy();
   });
 
-  it("omits the footer model when no active model is known", () => {
-    renderLayout();
+  it("expands the sleek AI config bar on focus and submits prompts or quick chips", () => {
+    const onAskAgentConfig = vi.fn();
+    renderLayout({ onAskAgentConfig });
 
-    expect(screen.getByText("设置保存在本机浏览器")).toBeTruthy();
-    expect(screen.queryByText("claude-sonnet-4-6")).toBeNull();
+    const input = screen.getByPlaceholderText("告诉 Agent 想怎么改配置…");
+    fireEvent.focus(input);
+    expect(screen.getByText("支持随时撤销")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "开启用量+静音" }));
+    expect(onAskAgentConfig).toHaveBeenCalledWith("帮我开启用量总览并关闭完成提示音");
+
+    fireEvent.change(input, { target: { value: "关掉页面操作指针" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onAskAgentConfig).toHaveBeenCalledWith("关掉页面操作指针");
   });
 });

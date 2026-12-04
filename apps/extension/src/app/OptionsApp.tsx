@@ -46,6 +46,7 @@ export function OptionsApp({
   surface = "options",
   desktopOptionsLayout = surface === "options",
   onClose,
+  onAskAgentConfig,
   focus,
 }: {
   settingsSource?: SettingsSource;
@@ -53,6 +54,7 @@ export function OptionsApp({
   surface?: "options" | "sidepanel";
   desktopOptionsLayout?: boolean;
   onClose?: () => void;
+  onAskAgentConfig?: (prompt: string) => void;
   focus?: "model" | "page-source";
 }) {
   const params =
@@ -91,6 +93,7 @@ export function OptionsApp({
           ? { initialCategory: "extensions", initialExtensionSection: "tools" as const }
           : {})}
         {...(onClose === undefined ? {} : { onClose })}
+        {...(onAskAgentConfig === undefined ? {} : { onAskAgentConfig })}
         {...(settingsSource === undefined ? {} : { settingsSource })}
         {...(serverSource === undefined ? {} : { serverSource })}
       />

@@ -170,7 +170,8 @@ export type SidePanelChatRequest =
   | { kind: "new"; requestId: number }
   | { kind: "open"; requestId: number; run: AgentRun }
   | { kind: "focus_run"; requestId: number; runId: AgentRun["id"] }
-  | { kind: "compose_context"; requestId: number; intent: ComposeContextSidePanelIntent };
+  | { kind: "compose_context"; requestId: number; intent: ComposeContextSidePanelIntent }
+  | { kind: "send_prompt"; requestId: number; prompt: string };
 
 export interface SidePanelChatProps {
   agentSource?: AgentSource | undefined;
@@ -1240,10 +1241,31 @@ export function SidePanelChat({
     }
     return view;
   }, [draftController, replaceHistoryEntry, source]);
+  const onSendRef = useRef<
+    | ((
+        draft: ConversationDraft,
+        relatedPages?: Array<{ title: string; url: string; text: string }>,
+      ) => Promise<boolean>)
+    | undefined
+  >(undefined);
   const handledRequest = useRef<SidePanelChatRequest | undefined>(undefined);
   useEffect(() => {
     if (!request || handledRequest.current === request) return;
     handledRequest.current = request;
+    if (request.kind === "send_prompt") {
+      onActivateChat?.();
+      const prompt = request.prompt.trim();
+      if (prompt) {
+        void onSendRef.current?.({
+          conversationId: conversationRef.current,
+          text: prompt,
+          artifactIds: [],
+          revision: 0,
+          updatedAt: Date.now(),
+        });
+      }
+      return;
+    }
     if (request.kind === "compose_context") {
       const { intent } = request;
       if (!consumedComposeIntentIds.current.has(intent.intentId)) {
@@ -1615,6 +1637,7 @@ export function SidePanelChat({
     ],
   );
 
+  onSendRef.current = onSend;
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
   const [pendingSteers, setPendingSteers] = useState<
     Array<{ id: string; runId: AgentRun["id"]; text: string; baseUserCount: number }>

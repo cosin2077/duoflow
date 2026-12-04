@@ -1000,7 +1000,20 @@ function SidePanelAppInner({
             extensionPaused={!extensionEnabled}
             onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
             renderSettings={(close) => (
-              <OptionsApp surface="sidepanel" settingsSource={settingsSource} onClose={close} />
+              <OptionsApp
+                surface="sidepanel"
+                settingsSource={settingsSource}
+                onClose={close}
+                onAskAgentConfig={(instruction) => {
+                  close();
+                  setChatRequest({
+                    kind: "send_prompt",
+                    requestId: ++nextChatRequest.current,
+                    prompt: `请使用 agent_config 工具帮我处理以下 DuoFlow 配置需求（完成后简洁列出变更内容，并提示我可随时撤销）：\n${instruction}`,
+                  });
+                  setRequestedView("chat");
+                }}
+              />
             )}
             chat={
               typeof chrome === "undefined" && !chatProps ? undefined : (
