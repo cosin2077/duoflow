@@ -46,6 +46,55 @@ const EFFORT_OPTIONS: ReadonlyArray<{
   { value: "high", labelKey: "composer.reasoningHigh" },
 ];
 
+export interface ModelReasoningCapability {
+  mode: "configurable" | "fixed" | "unsupported";
+  supported: readonly ReasoningEffort[];
+}
+
+export function resolveModelReasoningCapability(modelId: string): ModelReasoningCapability {
+  const normalized = modelId
+    .trim()
+    .toLowerCase()
+    .replace(/^[^:/]+::/u, "")
+    .replace(/^[^/]+\//u, "")
+    .replace(/:(?:free|beta|extended|exacto)$/u, "");
+
+  if (!normalized) {
+    return { mode: "configurable", supported: ["off", "low", "medium", "high"] };
+  }
+
+  // Models whose reasoning level is baked into the model variant name (e.g. claude-opus-5-5-high, o3-mini-high).
+  if (/(?:^|[-_:])(?:xhigh|high|medium|low|minimal)$/u.test(normalized)) {
+    return { mode: "fixed", supported: [] };
+  }
+
+  // Non-reasoning / media / legacy chat models.
+  if (
+    /(?:^|[-_/])(?:tts|whisper|embedding|embed|dall-e|imagen|flux|moderation|rerank)\b/u.test(
+      normalized,
+    ) ||
+    /^gpt-(?:3\.5|4(?:o|\\.1|-turbo|-0|-1|$))/u.test(normalized) ||
+    /^gpt-4\.1(?:[-_]|$)/u.test(normalized) ||
+    /^claude-(?:2|3(?:\.5)?-(?:haiku|sonnet|opus))/u.test(normalized) ||
+    /^gemini-1\./u.test(normalized) ||
+    (/^gemini-2\.0-flash/u.test(normalized) && !normalized.includes("thinking"))
+  ) {
+    return { mode: "unsupported", supported: [] };
+  }
+
+  // Always-on reasoning models that do not support turning reasoning off.
+  if (
+    /^(?:o1|o3|o4-mini)(?:[-_]|$)/u.test(normalized) ||
+    /^deepseek-(?:r1|reasoner)(?:[-_]|$)/u.test(normalized) ||
+    /^qwq(?:[-_]|$)/u.test(normalized) ||
+    /(?:^|[-_:])thinking$/u.test(normalized)
+  ) {
+    return { mode: "configurable", supported: ["low", "medium", "high"] };
+  }
+
+  return { mode: "configurable", supported: ["off", "low", "medium", "high"] };
+}
+
 function compactModelLabel(model: string): string {
   const trimmed = model.trim();
   const slashIndex = trimmed.lastIndexOf("/");
@@ -130,13 +179,29 @@ export function ConversationModelControl({
 
   const resolvedDefaultModel = remoteDefaultModel ?? defaultModel;
   const effectiveModel = modelOverride || resolvedDefaultModel || "";
-  const effortOption = EFFORT_OPTIONS.find((item) => item.value === reasoningEffort);
+  const reasoningCapability = useMemo(
+    () => resolveModelReasoningCapability(effectiveModel),
+    [effectiveModel],
+  );
+  const visibleEffortOptions = useMemo(
+    () =>
+      EFFORT_OPTIONS.filter(
+        (option) =>
+          option.value === undefined || reasoningCapability.supported.includes(option.value),
+      ),
+    [reasoningCapability],
+  );
+  const effectiveReasoningEffort =
+    reasoningEffort !== undefined && reasoningCapability.supported.includes(reasoningEffort)
+      ? reasoningEffort
+      : undefined;
+  const effortOption = EFFORT_OPTIONS.find((item) => item.value === effectiveReasoningEffort);
   const effortLabel = effortOption ? t(effortOption.labelKey) : t("composer.reasoningDefault");
   const modelDisplay = effectiveModel
     ? compactModelLabel(effectiveModel)
     : t("composer.modelSection");
   const summary =
-    reasoningEffort !== undefined
+    effectiveReasoningEffort !== undefined
       ? `${effectiveModel || t("composer.modelDefaultTag")} · ${effortLabel}`
       : effectiveModel || t("composer.modelDefaultTag");
 
@@ -326,12 +391,20 @@ export function ConversationModelControl({
     const trimmed = candidate.trim();
     if (!trimmed) return;
     const isDefault = trimmed === resolvedDefaultModel;
-    void runUpdate(() => onChangeModel(isDefault ? undefined : trimmed)).then((succeeded) => {
+    const nextCapability = resolveModelReasoningCapability(trimmed);
+    const shouldResetEffort =
+      reasoningEffort !== undefined && !nextCapability.supported.includes(reasoningEffort);
+    void runUpdate(async () => {
+      await onChangeModel(isDefault ? undefined : trimmed);
+      if (shouldResetEffort) {
+        await onChangeReasoningEffort(undefined);
+      }
+    }).then((succeeded) => {
       if (!succeeded) return;
-      // Persist immediately, but defer updating the rendered "最近使用" section until the popover
-      // closes so items never jump or shift while the user is interacting with the list.
+      // Persist immediately and close the popover cleanly so the trigger updates without
+      // snapping the user back to the top of an unfiltered list.
       saveRecentModel(trimmed, providerScopeKey);
-      setQuery("");
+      setOpen(false);
     });
   };
 
@@ -380,7 +453,7 @@ export function ConversationModelControl({
       <button
         ref={triggerRef}
         type="button"
-        className={`wa-model-trigger${modelOverride || reasoningEffort !== undefined ? " is-customized" : ""}`}
+        className={`wa-model-trigger${modelOverride || effectiveReasoningEffort !== undefined ? " is-customized" : ""}`}
         aria-label={t("composer.modelPickerAria", { summary })}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -398,7 +471,7 @@ export function ConversationModelControl({
         }}
       >
         <span className="wa-model-trigger-label">{modelDisplay}</span>
-        {reasoningEffort !== undefined ? (
+        {effectiveReasoningEffort !== undefined ? (
           <span className="wa-model-effort-badge">{effortLabel}</span>
         ) : null}
         <ChevronDown aria-hidden="true" size={12} strokeWidth={1.8} className="wa-r9-chevron" />
@@ -515,31 +588,44 @@ export function ConversationModelControl({
 
               <div className="wa-model-popover-section">
                 <div className="wa-model-popover-heading">{t("composer.reasoningSection")}</div>
-                <div
-                  className="wa-reasoning-segments"
-                  role="radiogroup"
-                  aria-label={t("composer.reasoningSection")}
-                >
-                  {EFFORT_OPTIONS.map((option) => {
-                    const selected = reasoningEffort === option.value;
-                    const label = t(option.labelKey);
-                    return (
-                      <button
-                        key={option.labelKey}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`wa-reasoning-segment${selected ? " is-selected" : ""}`}
-                        disabled={disabled || saving}
-                        onClick={() => {
-                          void runUpdate(() => onChangeReasoningEffort(option.value));
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                {reasoningCapability.mode === "configurable" ? (
+                  <div
+                    className="wa-reasoning-segments"
+                    role="radiogroup"
+                    aria-label={t("composer.reasoningSection")}
+                    style={
+                      {
+                        "--wa-effort-cols": String(visibleEffortOptions.length),
+                      } as React.CSSProperties
+                    }
+                  >
+                    {visibleEffortOptions.map((option) => {
+                      const selected = effectiveReasoningEffort === option.value;
+                      const label = t(option.labelKey);
+                      return (
+                        <button
+                          key={option.labelKey}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`wa-reasoning-segment${selected ? " is-selected" : ""}`}
+                          disabled={disabled || saving}
+                          onClick={() => {
+                            void runUpdate(() => onChangeReasoningEffort(option.value));
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="wa-reasoning-note">
+                    {reasoningCapability.mode === "fixed"
+                      ? t("composer.reasoningFixedHint")
+                      : t("composer.reasoningUnsupportedHint")}
+                  </div>
+                )}
               </div>
             </div>,
             uiRoot.getOverlayContainer(triggerRef.current),
