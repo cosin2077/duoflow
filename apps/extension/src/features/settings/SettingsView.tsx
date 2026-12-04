@@ -13,7 +13,7 @@ import {
   type UiLocalePreference,
 } from "@duoflow/contracts";
 import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@duoflow/i18n";
-import { Cpu, Plug, Settings2, Shield, Terminal } from "lucide-react";
+import { Check, Cpu, Plug, Settings2, Shield, Terminal, Zap } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
@@ -250,6 +250,7 @@ export function SettingsView({
   initialExtensionSection,
   onClose,
   onOpenFullSettings,
+  onAskAgentConfig,
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
@@ -264,9 +265,13 @@ export function SettingsView({
   initialExtensionSection?: "tools";
   onClose?: () => void;
   onOpenFullSettings?: (focus: OptionsFocus) => void | Promise<void>;
+  onAskAgentConfig?: (prompt: string) => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [quickTestState, setQuickTestState] = useState<
+    { kind: "idle" } | { kind: "testing" } | { kind: "ok"; latencyMs: number } | { kind: "error"; message: string }
+  >({ kind: "idle" });
   const [closeConfirmation, setCloseConfirmation] = useState(false);
   const [closePreferenceError, setClosePreferenceError] = useState<string>();
   const closeAfterSave = useRef(false);
@@ -1100,9 +1105,34 @@ export function SettingsView({
       ? "Anthropic"
       : profile?.kind === "gemini"
         ? "Gemini"
-        : profile
-          ? t("settings.protocol.openaiCompatible")
-          : t("settings.protocol.unconfigured");
+        : profile?.kind === "openai-responses"
+          ? t("settings.protocol.openaiResponses")
+          : profile
+            ? t("settings.protocol.openaiCompatible")
+            : t("settings.protocol.unconfigured");
+  const formatProtocolLabel = (kind: ProviderProfile["kind"]) =>
+    kind === "anthropic"
+      ? "Anthropic"
+      : kind === "gemini"
+        ? "Gemini"
+        : kind === "openai-responses"
+          ? t("settings.protocol.openaiResponses")
+          : t("settings.protocol.openaiCompatible");
+  const saveCapabilityFlag = (patch: Partial<SettingsSnapshot["capabilities"]>) => {
+    const capabilities = { ...settingsRef.current.capabilities, ...patch };
+    save({ ...settingsRef.current, capabilities }, settingsSource.saveCapabilities(capabilities));
+  };
+  const runQuickProviderTest = async () => {
+    if (!profile || quickTestState.kind === "testing") return;
+    setQuickTestState({ kind: "testing" });
+    try {
+      const result = await settingsSource.testProvider(profile);
+      setQuickTestState({ kind: "ok", latencyMs: result.latencyMs });
+    } catch (cause: unknown) {
+      const reason = cause instanceof Error && cause.message.trim() ? cause.message.trim() : "请求失败";
+      setQuickTestState({ kind: "error", message: reason });
+    }
+  };
   const enabledPermissionsCount = [
     settings.permissions.enhancedControl.enabled,
     settings.permissions.pageSource.enabled,
@@ -1113,43 +1143,95 @@ export function SettingsView({
     model: (
       <>
         <SettingsGroup title={t("settings.sidepanel.tabModel")} section="quick-model">
-          <SettingsRow
-            title={
-              profile?.model ??
-              (settingsLoaded ? t("chat.unconfigured") : t("welcome.step1Loading"))
-            }
-            description={
-              profile
-                ? `${providerProtocolLabel}${siteKey && siteOverride ? t("settings.quick.siteSuffix", { site: siteKey }) : ""}`
-                : t("settings.quick.defaultModel")
-            }
-          />
-          {profile?.baseUrl ? (
-            <SettingsRow title={t("settings.quick.endpoint")} description={profile.baseUrl} />
-          ) : null}
-          <SettingsRow
-            title={t("settings.quick.configureModel")}
-            description={
-              profile ? t("settings.quick.configureModelEdit") : t("welcome.step1Unconfigured")
-            }
-            onClick={openSettingsAt("model")}
-          />
+          <div className="wa-quick-model-card">
+            <div className="wa-quick-model-head">
+              <div className="wa-quick-model-title-row">
+                <span className="wa-quick-model-name">
+                  {profile?.model ??
+                    (settingsLoaded ? t("chat.unconfigured") : t("welcome.step1Loading"))}
+                </span>
+                {profile ? (
+                  <span className="wa-quick-model-proto">
+                    {providerProtocolLabel}
+                    {siteKey && siteOverride
+                      ? t("settings.quick.siteSuffix", { site: siteKey })
+                      : ""}
+                  </span>
+                ) : null}
+              </div>
+              {profile?.baseUrl ? (
+                <span className="wa-quick-model-endpoint">{profile.baseUrl}</span>
+              ) : (
+                <span className="wa-quick-model-endpoint">{t("settings.quick.defaultModel")}</span>
+              )}
+            </div>
+            <div className="wa-quick-model-actions">
+              {profile ? (
+                <button
+                  type="button"
+                  className="wa-quick-model-btn"
+                  disabled={!settingsLoaded || quickTestState.kind === "testing"}
+                  onClick={() => void runQuickProviderTest()}
+                >
+                  <Zap size={13} aria-hidden="true" />
+                  <span>
+                    {quickTestState.kind === "testing"
+                      ? t("settings.quick.testingConnection")
+                      : t("settings.quick.testConnection")}
+                  </span>
+                </button>
+              ) : null}
+              {openSettingsAt("model") ? (
+                <button
+                  type="button"
+                  className="wa-quick-model-btn is-primary"
+                  onClick={openSettingsAt("model")}
+                >
+                  <span>{t("settings.quick.configureModel")}</span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              ) : null}
+            </div>
+            {quickTestState.kind === "ok" ? (
+              <div className="wa-quick-model-test-status is-ok" role="status">
+                ✓ {t("settings.quick.testSuccess", { ms: quickTestState.latencyMs })}
+              </div>
+            ) : quickTestState.kind === "error" ? (
+              <div className="wa-quick-model-test-status is-error" role="alert">
+                {t("settings.quick.testFailed", { reason: quickTestState.message })}
+              </div>
+            ) : null}
+          </div>
         </SettingsGroup>
-        <SettingsGroup title={t("settings.quick.displayGroup")}>
-          <SettingsSwitchRow
-            label={t("settings.quick.showUsage")}
-            description={t("settings.quick.showUsageDesc")}
-            checked={settings.capabilities.showUsageStats}
-            disabled={!settingsLoaded}
-            onChange={(showUsageStats) => {
-              const capabilities = { ...settingsRef.current.capabilities, showUsageStats };
-              save(
-                { ...settingsRef.current, capabilities },
-                settingsSource.saveCapabilities(capabilities),
+        {settings.providers.profiles.length > 1 ? (
+          <SettingsGroup title={t("settings.quick.switchProfile")}>
+            {settings.providers.profiles.map((item) => {
+              const isActive = item.id === settings.providers.activeProfileId;
+              return (
+                <SettingsRow
+                  key={item.id}
+                  title={item.model || item.name}
+                  description={formatProtocolLabel(item.kind)}
+                  onClick={() => {
+                    if (isActive || !settingsLoaded) return;
+                    setQuickTestState({ kind: "idle" });
+                    const providers = { ...settingsRef.current.providers, activeProfileId: item.id };
+                    save(
+                      { ...settingsRef.current, providers },
+                      settingsSource.saveProvider(item),
+                    );
+                  }}
+                >
+                  {isActive ? (
+                    <span className="wa-quick-profile-check" aria-label={t("composer.modelDefaultTag")}>
+                      <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                    </span>
+                  ) : null}
+                </SettingsRow>
               );
-            }}
-          />
-        </SettingsGroup>
+            })}
+          </SettingsGroup>
+        ) : null}
       </>
     ),
     agent: (
@@ -1210,6 +1292,31 @@ export function SettingsView({
               saveChatPreference({ fullAccessEnabled });
             }}
           />
+        </SettingsGroup>
+        <SettingsGroup title={t("settings.quick.capabilitiesGroup")}>
+          <SettingsSwitchRow
+            label={t("settings.permissions.operationPointer")}
+            description={t("settings.permissions.operationPointerDesc")}
+            checked={settings.capabilities.agentOperationPointerEnabled}
+            disabled={!settingsLoaded}
+            onChange={(agentOperationPointerEnabled) =>
+              saveCapabilityFlag({ agentOperationPointerEnabled })
+            }
+          />
+          <SettingsSwitchRow
+            label={t("settings.permissions.crossTabAutoRun")}
+            description={t("settings.permissions.crossTabAutoRunDesc")}
+            checked={settings.agent.crossTabAutoRun}
+            disabled={!settingsLoaded}
+            onChange={(crossTabAutoRun) => saveChatPreference({ crossTabAutoRun })}
+          />
+          <SettingsSwitchRow
+            label={t("settings.permissions.domTools")}
+            description={t("settings.permissions.domToolsDesc")}
+            checked={settings.capabilities.domToolsEnabled}
+            disabled={!settingsLoaded}
+            onChange={(domToolsEnabled) => saveCapabilityFlag({ domToolsEnabled })}
+          />
           <SettingsRow
             title={t("settings.quick.highRiskOverview")}
             description={
@@ -1217,10 +1324,6 @@ export function SettingsView({
                 ? t("settings.quick.highRiskEnabled", { count: enabledPermissionsCount })
                 : t("settings.quick.highRiskAllOff")
             }
-          />
-          <SettingsRow
-            title={t("settings.quick.managePermissions")}
-            description={t("settings.quick.managePermissionsDesc")}
             onClick={openSettingsAt("agent")}
           />
         </SettingsGroup>
@@ -1228,6 +1331,13 @@ export function SettingsView({
     ),
     extensions: (
       <SettingsGroup title={t("settings.sidepanel.tabExtensions")} section="quick-commands">
+        <SettingsSwitchRow
+          label={t("settings.quick.reasoningBank")}
+          description={t("settings.quick.reasoningBankDesc")}
+          checked={settings.agent.reasoningBankEnabled}
+          disabled={!settingsLoaded}
+          onChange={(reasoningBankEnabled) => saveChatPreference({ reasoningBankEnabled })}
+        />
         <SettingsRow
           title={t("settings.quick.slashCommands")}
           description={t("settings.quick.slashCommandsDesc")}
@@ -1263,6 +1373,15 @@ export function SettingsView({
     ),
     services: (
       <>
+        <SettingsGroup title={t("settings.quick.displayGroup")}>
+          <SettingsSwitchRow
+            label={t("settings.quick.showUsage")}
+            description={t("settings.quick.showUsageDesc")}
+            checked={settings.capabilities.showUsageStats}
+            disabled={!settingsLoaded}
+            onChange={(showUsageStats) => saveCapabilityFlag({ showUsageStats })}
+          />
+        </SettingsGroup>
         <SettingsGroup title={t("settings.quick.chatPrefsGroup")} section="quick-chat">
           {settingsLoaded ? (
             <>
@@ -1990,7 +2109,7 @@ export function SettingsView({
               category={activeCategory}
               onCategory={setActiveCategory}
               version={extensionVersion()}
-              {...(profile ? { activeModel: profile.model } : {})}
+              onAskAgentConfig={onAskAgentConfig}
               onOpenFullSettings={
                 onOpenFullSettings ? () => onOpenFullSettings(fullSettingsFocus) : undefined
               }
