@@ -15,6 +15,14 @@ import type { SessionStorageArea } from "./grants";
 const STORAGE_PREFIX = "duoflow.tool-call-arguments.";
 const SENSITIVE_ARGUMENT_KEY =
   /(?:authorization|cookie|password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|approval(?:[_-]?id)?|commandhash)/iu;
+const NON_SECRET_TOKEN_METRIC_KEY =
+  /^(?:(?:max|min|input|output|prompt|completion|total|cached|cache|read|write|reasoning|context|budget|reserve)[_-]?)*tokens$|^token[_-]?(?:count|limit|budget|reserve|threshold|window)s?$/iu;
+
+function isSensitiveArgumentKey(key: string, value: unknown): boolean {
+  if (!SENSITIVE_ARGUMENT_KEY.test(key)) return false;
+  if (typeof value === "number" && NON_SECRET_TOKEN_METRIC_KEY.test(key)) return false;
+  return true;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22,7 +30,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function redactNestedArgument(value: unknown, key = "", depth = 0): unknown {
   if (depth > 12) return "[结构过深]";
-  if (SENSITIVE_ARGUMENT_KEY.test(key)) return "[已脱敏]";
+  if (isSensitiveArgumentKey(key, value)) return "[已脱敏]";
   if (/^headers?$/iu.test(key)) return "[请求头已隐藏]";
   if (Array.isArray(value)) return value.map((item) => redactNestedArgument(item, "", depth + 1));
   if (isRecord(value)) {

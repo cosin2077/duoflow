@@ -69,6 +69,7 @@ export function redactTrajectoryText(text: string): string;
 export function redactTrajectoryValue(value: unknown, depth?: number): unknown;
 export function canonicalJson(value: unknown): string;
 export function extractMessageText(content: unknown): string;
+export function isToolResultError(result: unknown): boolean;
 export function countRepeatedNoOpPairs(
   toolEvents: Array<{ name: string; arguments: unknown; result: unknown }>,
 ): number;
