@@ -48,10 +48,10 @@ describe("ConversationModelControl", () => {
       expect(screen.getByRole("option", { name: "claude-sonnet-4" })).toBeTruthy();
       expect(screen.queryByRole("option", { name: "gemini-2.5-pro" })).toBeNull();
 
-      // Select filtered model -> pins to recent section.
+      // Select filtered model -> persists to recent without shifting the open list.
       await user.click(screen.getByRole("option", { name: "claude-sonnet-4" }));
       expect(onChangeModel).toHaveBeenCalledWith("claude-sonnet-4");
-      expect(screen.getByText("最近使用")).toBeTruthy();
+      expect(screen.queryByText("最近使用")).toBeNull();
 
       // Type a custom model ID not in the list and press Enter.
       await user.type(search, "deepseek-reasoner{Enter}");
@@ -67,6 +67,13 @@ describe("ConversationModelControl", () => {
 
       await user.click(screen.getByRole("radio", { name: "默认" }));
       expect(onChangeReasoningEffort).toHaveBeenCalledWith(undefined);
+
+      // Reopen popover -> recent section now appears, while "可用模型" still retains the model.
+      await user.click(trigger);
+      await user.click(trigger);
+      expect(screen.getByText("最近使用")).toBeTruthy();
+      expect(screen.getByText("可用模型")).toBeTruthy();
+      expect(screen.getAllByRole("option", { name: "claude-sonnet-4" })).toHaveLength(2);
     } finally {
       portalHost.remove();
     }

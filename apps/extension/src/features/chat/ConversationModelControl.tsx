@@ -183,13 +183,15 @@ export function ConversationModelControl({
     }
   }, [open, onLoadModels, loadModels, scopeToken]);
 
-  // Reset search query when popover closes.
+  // Reset search query and commit any newly recorded recent models when popover closes,
+  // so clicking a model while the popover is open never shifts list positions under the cursor.
   useEffect(() => {
     if (!open) {
       setQuery("");
       setPlacement(null);
+      setRecentModels(readRecentModels(providerScopeKey));
     }
-  }, [open]);
+  }, [open, providerScopeKey]);
 
   const allCandidates = useMemo(() => {
     const base = remoteModels ?? availableModels ?? [];
@@ -218,17 +220,15 @@ export function ConversationModelControl({
     }
 
     const recent = recentModels.filter((item) => item !== resolvedDefaultModel);
-    const recentSet = new Set(recent);
     const pinned: string[] = [];
     if (resolvedDefaultModel) pinned.push(resolvedDefaultModel);
     for (const item of recent) pinned.push(item);
 
-    const others = allCandidates.filter(
-      (item) => item !== resolvedDefaultModel && !recentSet.has(item),
-    );
+    // Keep the full available catalog intact and stable so selecting a model never removes it
+    // from "可用模型" or shifts surrounding rows.
     return {
       pinnedRecent: recent.length > 0 ? pinned : [],
-      otherModels: recent.length > 0 ? others : allCandidates,
+      otherModels: allCandidates,
       showCustomOption: false,
     };
   }, [trimmedQuery, recentModels, allCandidates, resolvedDefaultModel]);
@@ -328,7 +328,9 @@ export function ConversationModelControl({
     const isDefault = trimmed === resolvedDefaultModel;
     void runUpdate(() => onChangeModel(isDefault ? undefined : trimmed)).then((succeeded) => {
       if (!succeeded) return;
-      setRecentModels(saveRecentModel(trimmed, providerScopeKey));
+      // Persist immediately, but defer updating the rendered "最近使用" section until the popover
+      // closes so items never jump or shift while the user is interacting with the list.
+      saveRecentModel(trimmed, providerScopeKey);
       setQuery("");
     });
   };
@@ -349,12 +351,12 @@ export function ConversationModelControl({
     }
   };
 
-  const renderModelOption = (candidate: string) => {
+  const renderModelOption = (candidate: string, section: "recent" | "all") => {
     const isDefault = candidate === resolvedDefaultModel;
     const selected = modelOverride !== undefined ? modelOverride === candidate : isDefault;
     return (
       <button
-        key={candidate}
+        key={`${section}:${candidate}`}
         type="button"
         role="option"
         aria-selected={selected}
@@ -475,7 +477,7 @@ export function ConversationModelControl({
                 {pinnedRecent.length > 0 ? (
                   <>
                     <div className="wa-model-group-label">{t("composer.modelRecentSection")}</div>
-                    {pinnedRecent.map(renderModelOption)}
+                    {pinnedRecent.map((candidate) => renderModelOption(candidate, "recent"))}
                   </>
                 ) : null}
 
@@ -484,7 +486,7 @@ export function ConversationModelControl({
                     {pinnedRecent.length > 0 ? (
                       <div className="wa-model-group-label">{t("composer.modelAllSection")}</div>
                     ) : null}
-                    {otherModels.map(renderModelOption)}
+                    {otherModels.map((candidate) => renderModelOption(candidate, "all"))}
                   </>
                 ) : null}
 
