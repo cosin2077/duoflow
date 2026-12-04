@@ -737,6 +737,58 @@ async function collectRoundWithRetry(
   throw lastError ?? new ProviderStreamError("PROVIDER_ERROR", "Model retry exhausted");
 }
 
+const UNKNOWN_TOOL_CAPABILITY = {
+  scope: "local",
+  effect: "read",
+  risk: "low",
+  executor: "background",
+  replay: "never",
+  permissions: [],
+} as const;
+const UNKNOWN_TOOL_DIGEST = "0".repeat(64);
+const MAX_CONSECUTIVE_UNKNOWN_TOOL_TURNS = 3;
+
+function tokenizeToolName(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/gu, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(Boolean);
+}
+
+function suggestSimilarTools(requestedName: string, tools: readonly ToolDefinition[]): string[] {
+  const needle = requestedName.trim().toLowerCase();
+  if (!needle) return [];
+  const needleTokens = new Set(tokenizeToolName(needle));
+  const scored = tools
+    .map((tool) => {
+      const name = tool.name.toLowerCase();
+      const tokens = tokenizeToolName(name);
+      let overlap = 0;
+      for (const token of tokens) {
+        if (needleTokens.has(token)) overlap += 1;
+      }
+      const prefixMatch = name.startsWith(needle) || needle.startsWith(name) ? 2 : 0;
+      const substringMatch = name.includes(needle) || needle.includes(name) ? 1 : 0;
+      const score = overlap * 3 + prefixMatch + substringMatch;
+      return { name: tool.name, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort(
+      (a, b) => b.score - a.score || a.name.length - b.name.length || a.name.localeCompare(b.name),
+    );
+  return scored.slice(0, 3).map((entry) => entry.name);
+}
+
+function buildUnknownToolMessage(requestedName: string, tools: readonly ToolDefinition[]): string {
+  const suggestions = suggestSimilarTools(requestedName, tools);
+  const hasSearchTools = tools.some((tool) => tool.name === "search_tools");
+  const suggestionText =
+    suggestions.length > 0 ? `相近可用工具：${suggestions.join("、")}。` : "";
+  const searchHint = hasSearchTools ? "也可先调用 search_tools 查找可用工具。" : "";
+  return `工具 "${requestedName}" 未注册或当前不可用，请仅调用已提供的工具名称。${suggestionText}${searchHint}`;
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
   const transcript = [...options.messages];
   let activeTools = options.tools;
@@ -762,6 +814,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let consecutiveMetaOnlyTurns = 0;
   let toolErrorStreakKey = "";
   let toolErrorStreakCount = 0;
+  let consecutiveUnknownToolTurns = 0;
   const verifyAuthority = async () => {
     if (options.verifyAuthority && !(await options.verifyAuthority())) {
       throw new Error("Agent run authority is no longer valid");
@@ -1142,6 +1195,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
                   : "unknown_finish"
               : "invalid_tool_batch"
         : undefined;
+    const unknownToolErrors = new Map<ToolCall["id"], string>();
     const plannedCalls = await Promise.all(
       (incompleteReason === undefined ? round.calls : []).map(async (proposed) => {
         const resolved = options.resolveToolCall
@@ -1152,7 +1206,24 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         const definition =
           activeTools.find((tool) => tool.name === resolved.name) ??
           executableTools.find((tool) => tool.name === resolved.name);
-        if (!definition) throw new Error(`Model requested an unknown tool: ${resolved.name}`);
+        const now = Date.now();
+        if (!definition) {
+          const unknownName = resolved.name.trim() || "unknown_tool";
+          const call = ToolCallSchema.parse({
+            id: ToolCallIdSchema.parse(createId("tool")),
+            runId: options.runId,
+            name: unknownName,
+            arguments: resolved.arguments,
+            capability: UNKNOWN_TOOL_CAPABILITY,
+            definitionDigest: UNKNOWN_TOOL_DIGEST,
+            status: "planned",
+            idempotencyKey: proposed.id,
+            createdAt: now,
+            updatedAt: now,
+          });
+          unknownToolErrors.set(call.id, buildUnknownToolMessage(unknownName, activeTools));
+          return call;
+        }
         // Keep the original proxy call (e.g. `call_tool`) on `proposed` when the resolved
         // target is not in `activeTools`, so replayed assistant messages always match the
         // tool definitions exposed to the model on subsequent turns.
@@ -1163,7 +1234,6 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           proposed.name = resolved.name;
           proposed.arguments = resolved.arguments;
         }
-        const now = Date.now();
         return ToolCallSchema.parse({
           id: ToolCallIdSchema.parse(createId("tool")),
           runId: options.runId,
@@ -1367,6 +1437,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     }
 
     if (plannedCalls.length === 0) {
+      consecutiveUnknownToolTurns = 0;
       if (options.steering?.hasPending()) continue;
       return {
         status: "completed",
@@ -1375,6 +1446,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         toolCalls,
         ...(monitorHandoffUserId === currentMessageId ? { independentWait: true } : {}),
       };
+    }
+    if (plannedCalls.every((call) => unknownToolErrors.has(call.id))) {
+      consecutiveUnknownToolTurns += 1;
+    } else {
+      consecutiveUnknownToolTurns = 0;
     }
     if (toolCalls + plannedCalls.length > maxToolCalls) {
       return { status: "tool-limit", messages: transcript, turns, toolCalls };
@@ -1390,6 +1466,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       const maxParallelTools = Math.min(8, Math.max(1, options.maxParallelTools ?? 3));
       const candidateBatch: ToolCall[] = [firstCall];
       if (
+        !unknownToolErrors.has(firstCall.id) &&
         options.parallelToolNames?.has(firstCall.name) &&
         options.dispatcher.dispatchBatch !== undefined
       ) {
@@ -1399,7 +1476,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           next += 1
         ) {
           const call = plannedCalls[next];
-          if (!call || !options.parallelToolNames.has(call.name)) break;
+          if (!call || unknownToolErrors.has(call.id) || !options.parallelToolNames.has(call.name))
+            break;
           candidateBatch.push(call);
         }
       }
@@ -1414,6 +1492,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
 
       const steeredBeforeDispatch = !awaitingUser && Boolean(options.steering?.hasPending());
+      const unknownToolMessage = unknownToolErrors.get(firstCall.id);
       const results: AgentToolResult[] | undefined = awaitingUser
         ? batch.map(() => ({
             ok: false,
@@ -1427,9 +1506,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
                 message: "用户已发送新的插话指令；此工具调用已跳过，请立即按最新用户插话调整方向。",
               },
             }))
-          : useBatch
-            ? await options.dispatcher.dispatchBatch?.(batch)
-            : [await options.dispatcher.dispatch(firstCall)];
+          : unknownToolMessage !== undefined
+            ? [
+                {
+                  ok: false,
+                  error: {
+                    code: "UNKNOWN_TOOL",
+                    message: unknownToolMessage,
+                  },
+                },
+              ]
+            : useBatch
+              ? await options.dispatcher.dispatchBatch?.(batch)
+              : [await options.dispatcher.dispatch(firstCall)];
       if (results === undefined || results.length !== batch.length) {
         throw new Error("Tool dispatcher returned an invalid batch result count");
       }
@@ -1445,7 +1534,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         const definition =
           activeTools.find((tool) => tool.name === call.name) ??
           executableTools.find((tool) => tool.name === call.name);
-        if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
+        if (!definition && !unknownToolErrors.has(call.id)) {
+          throw new Error(`Planned tool definition disappeared: ${call.name}`);
+        }
         if (!result.ok) monitorHandoffUserId = undefined;
         if (
           call.name === "monitor" &&
@@ -1483,7 +1574,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             toolCallId: call.idempotencyKey,
             name: call.name,
             result: resultContent,
-            outputTrust: definition.runtime.outputTrust,
+            outputTrust: definition?.runtime.outputTrust ?? "trusted-status",
             ...(result.observationTrust === undefined
               ? {}
               : { observationTrust: result.observationTrust }),
@@ -1551,7 +1642,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             turnNoopParts.push(
               JSON.stringify({
                 name: call.name,
-                effect: definition.capability.effect,
+                effect: definition?.capability.effect ?? "read",
                 arguments: call.arguments,
                 observation: String(result.observation ?? "").slice(0, 2048),
               }),
@@ -1615,6 +1706,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         recentNoopTurnSignatures.length = 0;
       }
       callIndex += batch.length;
+    }
+    if (consecutiveUnknownToolTurns >= MAX_CONSECUTIVE_UNKNOWN_TOOL_TURNS) {
+      const firstUnknown = plannedCalls.find((call) => unknownToolErrors.has(call.id));
+      throw new Error(`Model requested an unknown tool: ${firstUnknown?.name ?? "unknown"}`);
     }
     if (!awaitingUser && plannedCalls.length > 0) {
       if (plannedCalls.every((call) => META_ONLY_TOOLS.has(call.name))) {

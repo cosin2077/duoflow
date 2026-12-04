@@ -3273,4 +3273,153 @@ describe("runAgent", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(attempts).toBe(1);
   });
+
+  it("returns a recoverable tool error with similar-tool suggestions when the model calls an unknown tool", async () => {
+    const webSearch = ToolDefinitionSchema.parse({ ...snapshotTool, name: "web_search" });
+    const webSearchBatch = ToolDefinitionSchema.parse({
+      ...snapshotTool,
+      name: "web_search_batch",
+    });
+    const dispatched: string[] = [];
+    const provider = new FixtureProvider([
+      [
+        {
+          type: "tool-call",
+          id: "call_unknown_1",
+          name: "web_search_query",
+          arguments: { query: "ESP32-S3" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        {
+          type: "tool-call",
+          id: "call_valid_2",
+          name: "web_search",
+          arguments: { query: "ESP32-S3" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "已通过 web_search 完成检索。" },
+        { type: "finish", reason: "completed" },
+      ],
+    ]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("搜索 ESP32-S3")],
+      tools: [webSearch, webSearchBatch],
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          dispatched.push(call.name);
+          return { ok: true, observation: "search result ok" };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(dispatched).toEqual(["web_search"]);
+    const toolMessages = result.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(2);
+    expect(toolMessages[0]?.toolResult).toMatchObject({
+      toolCallId: "call_unknown_1",
+      name: "web_search_query",
+      status: "failed",
+    });
+    expect(toolMessages[0]?.content).toContain("web_search_query");
+    expect(toolMessages[0]?.content).toContain("web_search");
+    expect(toolMessages[1]?.toolResult).toMatchObject({
+      toolCallId: "call_valid_2",
+      name: "web_search",
+      status: "completed",
+    });
+  });
+
+  it("still dispatches valid tools in the same turn when paired with an unknown tool call", async () => {
+    const webSearch = ToolDefinitionSchema.parse({ ...snapshotTool, name: "web_search" });
+    const dispatched: string[] = [];
+    const provider = new FixtureProvider([
+      [
+        {
+          type: "tool-call",
+          id: "call_unknown_mix",
+          name: "web_search_query",
+          arguments: { query: "a" },
+        },
+        {
+          type: "tool-call",
+          id: "call_valid_mix",
+          name: "web_search",
+          arguments: { query: "b" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "completed" },
+      ],
+    ]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("test mix")],
+      tools: [webSearch],
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          dispatched.push(call.name);
+          return { ok: true, observation: "ok" };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(dispatched).toEqual(["web_search"]);
+    const toolMessages = result.messages.filter((m) => m.role === "tool");
+    expect(toolMessages.map((m) => m.toolResult?.status)).toEqual(["failed", "completed"]);
+  });
+
+  it("stops with an error after 3 consecutive turns where every tool call is unknown", async () => {
+    const webSearch = ToolDefinitionSchema.parse({ ...snapshotTool, name: "web_search" });
+    const checkpoints: string[] = [];
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "call_u1", name: "ghost_tool_1", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "call_u2", name: "ghost_tool_2", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "call_u3", name: "ghost_tool_3", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+    ]);
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage("loop")],
+        tools: [webSearch],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            throw new Error("should not dispatch unknown tools");
+          },
+        },
+        async checkpoint(event) {
+          if (event.type === "tool-result") {
+            checkpoints.push(event.call.name);
+          }
+        },
+      }),
+    ).rejects.toThrow("Model requested an unknown tool: ghost_tool_3");
+
+    expect(checkpoints).toEqual(["ghost_tool_1", "ghost_tool_2", "ghost_tool_3"]);
+  });
 });
