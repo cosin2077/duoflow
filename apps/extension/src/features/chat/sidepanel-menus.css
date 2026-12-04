@@ -24,8 +24,10 @@
 .wa-sidepanel-menu > button > svg {
   stroke-width: 1.6;
 }
-.wa-sidepanel-menu > button.wa-r9-secondary-action-first {
-  margin-top: 2px;
+.wa-sidepanel-menu > button.wa-r9-secondary-action-first,
+.wa-sidepanel-menu > button.wa-menu-group-start {
+  margin-top: 3px;
+  padding-top: 3px;
   border-top: 1px solid var(--wa-line);
   border-radius: 0;
 }
