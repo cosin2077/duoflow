@@ -53,8 +53,9 @@ function barCopy(locale: "zh-CN" | "en") {
 function barStyleText(): string {
   return `
 :host{all:initial!important;display:block!important;position:fixed!important;left:50%!important;bottom:20px!important;transform:translateX(-50%)!important;z-index:2147483644!important;box-sizing:border-box!important;max-width:calc(100vw - 16px)!important;pointer-events:auto!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+:host([data-positioned="1"]){left:var(--wa-rec-left)!important;top:var(--wa-rec-top)!important;bottom:auto!important;transform:none!important}
 :host([hidden]){display:none!important}
-.bar{display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;width:max-content!important;max-width:min(560px,calc(100vw - 16px))!important;overflow:hidden!important;padding:6px 8px 6px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 10px 30px rgba(15,23,42,.32),0 1px 3px rgba(15,23,42,.2)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important;user-select:none!important;cursor:grab!important;transition:box-shadow 180ms ease,border-color 180ms ease!important}
+.bar{display:flex!important;align-items:center!important;gap:8px!important;box-sizing:border-box!important;width:max-content!important;max-width:min(560px,calc(100vw - 16px))!important;overflow:hidden!important;padding:6px 8px 6px 10px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;background:rgba(15,23,42,.92)!important;backdrop-filter:blur(12px)!important;color:#f8fafc!important;box-shadow:0 10px 30px rgba(15,23,42,.32),0 1px 3px rgba(15,23,42,.2)!important;font-size:12px!important;line-height:18px!important;white-space:nowrap!important;user-select:none!important;touch-action:none!important;cursor:grab!important;transition:box-shadow 180ms ease,border-color 180ms ease!important}
 .bar:active{cursor:grabbing!important}
 .bar.pulse{border-color:rgba(129,140,248,.75)!important;box-shadow:0 0 0 4px rgba(99,102,241,.28),0 10px 30px rgba(15,23,42,.32)!important}
 .grip{flex:0 0 auto!important;color:rgba(148,163,184,.7)!important;font-size:11px!important;letter-spacing:-1px!important;padding-right:2px!important}
@@ -171,6 +172,9 @@ export function createSkillRecordingBar<
     customLeft = nextLeft;
     customTop = nextTop;
     hasCustomPosition = true;
+    root.dataset.positioned = "1";
+    root.style.setProperty("--wa-rec-left", `${nextLeft}px`);
+    root.style.setProperty("--wa-rec-top", `${nextTop}px`);
     root.style.setProperty("left", `${nextLeft}px`, "important");
     root.style.setProperty("top", `${nextTop}px`, "important");
     root.style.setProperty("bottom", "auto", "important");
@@ -181,6 +185,8 @@ export function createSkillRecordingBar<
     if (disposed || root.hidden || !hasCustomPosition) return;
     applyClampedPosition(customLeft, customTop);
   };
+
+  let activePointerId: number | undefined;
 
   const onPointerMove = (event: PointerEvent) => {
     if (!dragging) return;
@@ -193,6 +199,14 @@ export function createSkillRecordingBar<
   const onPointerUp = () => {
     if (!dragging) return;
     dragging = false;
+    if (activePointerId !== undefined) {
+      try {
+        bar.releasePointerCapture?.(activePointerId);
+      } catch {
+        // Ignore when pointer capture was not active.
+      }
+      activePointerId = undefined;
+    }
     const view = document.defaultView;
     view?.removeEventListener("pointermove", onPointerMove);
     view?.removeEventListener("pointerup", onPointerUp);
@@ -201,14 +215,24 @@ export function createSkillRecordingBar<
   };
 
   bar.addEventListener("pointerdown", (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest("button")) return;
+    event.preventDefault();
     const rect = root.getBoundingClientRect();
     dragging = true;
     dragStartX = event.clientX;
     dragStartY = event.clientY;
     originLeft = rect.left;
     originTop = rect.top;
+    if (typeof event.pointerId === "number") {
+      activePointerId = event.pointerId;
+      try {
+        bar.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Synthetic events in tests may not support pointer capture.
+      }
+    }
     const view = document.defaultView;
     view?.addEventListener("pointermove", onPointerMove);
     view?.addEventListener("pointerup", onPointerUp);
