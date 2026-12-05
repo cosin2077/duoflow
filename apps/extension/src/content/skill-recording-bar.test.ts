@@ -98,6 +98,7 @@ describe("createSkillRecordingBar", () => {
       expect(styleText).toContain("all:initial!important");
       expect(styleText).toContain("box-sizing:border-box!important");
       expect(styleText).toContain("max-width:calc(100vw - 16px)!important");
+      expect(styleText).toContain(':host([data-positioned="1"]){left:var(--wa-rec-left)!important');
 
       const innerBar = bar.root.shadowRoot?.querySelector<HTMLElement>(".bar");
       if (!innerBar) throw new Error("missing bar element");
@@ -111,6 +112,9 @@ describe("createSkillRecordingBar", () => {
       window.dispatchEvent(new MouseEvent("pointermove", { clientX: 2000, clientY: 1800 }));
       window.dispatchEvent(new MouseEvent("pointerup"));
 
+      expect(bar.root.dataset.positioned).toBe("1");
+      expect(bar.root.style.getPropertyValue("--wa-rec-left")).toBe(`${1200 - 380 - 8}px`);
+      expect(bar.root.style.getPropertyValue("--wa-rec-top")).toBe(`${800 - 40 - 8}px`);
       expect(Number.parseFloat(bar.root.style.left)).toBe(1200 - 380 - 8);
       expect(Number.parseFloat(bar.root.style.top)).toBe(800 - 40 - 8);
 
