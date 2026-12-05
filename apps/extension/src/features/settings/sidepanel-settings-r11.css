@@ -579,10 +579,8 @@
   box-shadow: 0 4px 14px color-mix(in srgb, var(--wa-settings-accent) 12%, transparent);
 }
 .wa-ai-config-pill:focus-within {
-  border-color: color-mix(in srgb, var(--wa-settings-accent) 68%, transparent);
-  box-shadow:
-    0 4px 16px color-mix(in srgb, var(--wa-settings-accent) 16%, transparent),
-    0 0 0 2.5px color-mix(in srgb, var(--wa-settings-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--wa-settings-accent) 56%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--wa-settings-accent) 12%, transparent);
 }
 .wa-ai-config-sparkle {
   flex: none;

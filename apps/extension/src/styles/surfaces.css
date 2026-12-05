@@ -6083,7 +6083,7 @@ body,
   border-color: var(--wa-accent);
   outline: 0;
   background: var(--wa-surface);
-  box-shadow: var(--wa-focus-halo);
+  box-shadow: none;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body input[aria-invalid="true"],
 .wa-settings-view.wa-settings-sidepanel .wa-set-body textarea[aria-invalid="true"] {

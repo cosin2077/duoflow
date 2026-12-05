@@ -250,8 +250,7 @@
     box-shadow 0.15s ease;
 }
 .wa-model-search-bar:focus-within {
-  border-color: color-mix(in srgb, var(--wa-accent) 62%, transparent);
-  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.16));
+  border-color: color-mix(in srgb, var(--wa-accent) 58%, transparent);
 }
 .wa-model-search-icon {
   flex: none;
@@ -2239,17 +2238,15 @@
   }
 }
 
-/* Keep a refined keyboard cue without a heavy opaque outline on controls or embedded inputs. */
-.wa-root :is(button, summary, select, [tabindex]):focus-visible,
-.wa-settings-view :is(button, summary, select, [tabindex]):focus-visible {
+/* Keep a refined keyboard cue on buttons/controls without ugly focus rings on text inputs. */
+:where(.wa-root, .wa-settings-view) :where(button, summary, select, [tabindex]):focus-visible {
   outline: none;
-  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.2));
+  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2px rgb(99 102 241 / 0.18));
 }
-.wa-root :is(input, textarea):not(.wa-model-search-input):focus-visible,
-.wa-settings-view :is(input, textarea):not(.wa-model-search-input):focus-visible {
+:where(.wa-root, .wa-settings-view) :where(input, textarea):focus,
+:where(.wa-root, .wa-settings-view) :where(input, textarea):focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--wa-accent, #6366f1) 62%, transparent);
-  box-shadow: var(--wa-focus-ring-shadow, 0 0 0 2.5px rgb(99 102 241 / 0.18));
+  box-shadow: none;
 }
 .wa-root .wa-composer-card textarea:focus-visible,
 .wa-root .wa-message-queue textarea:focus-visible {
