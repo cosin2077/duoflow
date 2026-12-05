@@ -13,23 +13,23 @@
    field, card and border neutral without forking SettingsDesign, and the higher
    specificity wins over the `.wa-settings-view` defaults in surfaces.css. */
 .wa-settings-view.wa-settings-sidepanel {
-  --wa-settings-bg: #f3f4f7;
+  --wa-settings-bg: #f7f8fa;
   --wa-settings-surface: #ffffff;
-  --wa-settings-surface-soft: #eaecf2;
+  --wa-settings-surface-soft: #eceef3;
   --wa-settings-text: #181c2e;
-  --wa-settings-muted: #646b7d;
+  --wa-settings-muted: #6b7280;
   --wa-settings-label: #181c2e;
-  --wa-settings-line: #e4e7f0;
+  --wa-settings-line: #e6e9f0;
   --wa-settings-code: #52525b;
   --wa-settings-accent: #5747ee;
   --wa-settings-accent-ink: #4f46e5;
   --wa-settings-accent-soft: #eef0ff;
-  --wa-settings-success: #047857;
-  --wa-settings-success-soft: #ecfdf5;
+  --wa-settings-success: #15803d;
+  --wa-settings-success-soft: #f0fdf4;
   --wa-ink: #181c2e;
-  --wa-ink-soft: #646b7d;
-  --wa-ink-faint: #7c8396;
-  --wa-line: #e4e7f0;
+  --wa-ink-soft: #6b7280;
+  --wa-ink-faint: #7b8499;
+  --wa-line: #e6e9f0;
   --wa-accent: #5747ee;
 }
 @media (prefers-color-scheme: dark) {
@@ -64,9 +64,9 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-top {
   position: static;
   flex: none;
-  padding: 0 0 var(--wa-xs);
-  border-bottom: 1px solid var(--wa-line);
-  background: color-mix(in srgb, var(--wa-settings-surface) 96%, transparent);
+  padding: 0 0 6px;
+  border-bottom: 0;
+  background: var(--wa-settings-bg);
   z-index: var(--wa-z-overlay);
 }
 .wa-settings-sidepanel .wa-set-top-inner {
@@ -190,6 +190,8 @@
   background: transparent;
   padding-inline: 2px;
   color: var(--wa-ink-faint);
+  opacity: 0;
+  pointer-events: none;
 }
 .wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-idle::before {
   display: none;
@@ -228,15 +230,15 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 1px;
-  height: 34px;
+  gap: 2px;
+  height: 36px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding: 2px;
+  padding: 3px;
   margin: 0 var(--wa-lg) 2px;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-lg);
+  border: 0;
+  border-radius: 10px;
   background: var(--wa-settings-surface-soft);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs::-webkit-scrollbar {
@@ -275,11 +277,11 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--wa-settings-bg) 92%, transparent);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
-  border-color: var(--wa-settings-line);
+  border-color: transparent;
   background: var(--wa-settings-surface);
   color: var(--wa-ink);
   font-weight: 600;
-  box-shadow: var(--wa-shadow-sm);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
   content: none;
@@ -330,9 +332,9 @@
   justify-content: space-between;
   gap: var(--wa-sm);
   min-width: 0;
-  padding: 7px var(--wa-lg);
-  border-top: 1px solid var(--wa-line);
-  background: color-mix(in srgb, var(--wa-settings-surface-soft) 70%, transparent);
+  padding: 8px var(--wa-lg);
+  border-top: 1px solid var(--wa-settings-line);
+  background: var(--wa-settings-bg);
   color: var(--wa-ink-faint);
   font: 500 var(--wa-font-2xs) / 1.3 var(--wa-font-mono);
 }
@@ -395,20 +397,28 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 30px;
-  min-height: 30px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 10px;
-  border-radius: var(--wa-radius-md);
-  border: 1px solid var(--wa-line);
-  background: var(--wa-settings-surface-soft);
+  border-radius: 8px;
+  border: 1px solid var(--wa-settings-line);
+  background: #f8fafc;
   color: var(--wa-ink);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
     transform 120ms ease;
+}
+.wa-settings-sidepanel .wa-quick-model-btn > svg {
+  color: #f59e0b;
+}
+@media (prefers-color-scheme: dark) {
+  .wa-settings-sidepanel .wa-quick-model-btn {
+    background: var(--wa-settings-surface-soft);
+  }
 }
 .wa-settings-sidepanel .wa-quick-model-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--wa-settings-surface-soft) 50%, var(--wa-line));
@@ -671,17 +681,18 @@
   min-width: 0;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-group-title {
-  margin: 0 0 var(--wa-sm);
-  padding: 0 var(--wa-xs);
-  color: var(--wa-ink-soft);
-  font: 500 var(--wa-font-xs) / 1.5 var(--wa-font-body);
+  margin: 0 0 6px;
+  padding: 0 2px;
+  color: var(--wa-ink-faint);
+  font: 600 11px / 1.4 var(--wa-font-body);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-group-box,
 .wa-settings-view.wa-settings-sidepanel .wa-capability-subgroup-card {
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-md);
-  background: var(--wa-settings-surface-soft);
-  overflow: visible;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 12px;
+  background: var(--wa-settings-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  overflow: hidden;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-group-note {
   display: block;
@@ -696,9 +707,9 @@
   .wa-provider-form
   > .wa-set-group
   .wa-set-group-box {
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-md);
-  background: var(--wa-settings-surface-soft);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 12px;
+  background: var(--wa-settings-surface);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row,
 .wa-settings-view.wa-settings-sidepanel
