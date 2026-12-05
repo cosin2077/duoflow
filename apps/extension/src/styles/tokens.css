@@ -600,7 +600,6 @@
   cursor: not-allowed;
 }
 .wa-root button:focus-visible,
-.wa-root textarea:focus-visible,
 .wa-root summary:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
@@ -7498,9 +7497,9 @@ button.is-copied {
 .wa-conversation-popover.is-workbench .wa-conversation-search:focus,
 .wa-conversation-popover.is-workbench .wa-conversation-search:focus-visible {
   outline: none;
-  border-color: var(--wa-accent);
+  border-color: color-mix(in srgb, var(--wa-accent) 58%, transparent);
   background: var(--wa-paper-raised);
-  box-shadow: 0 0 0 3px rgb(59 91 253 / 0.16);
+  box-shadow: none;
 }
 .wa-conversation-popover.is-workbench .wa-conversation-filters {
   gap: var(--wa-xs);

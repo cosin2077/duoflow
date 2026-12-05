@@ -57,8 +57,8 @@
   background: var(--wa-paper-muted);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-search:focus {
-  border-color: var(--wa-accent);
-  box-shadow: var(--wa-composer-focus);
+  border-color: color-mix(in srgb, var(--wa-accent) 58%, transparent);
+  box-shadow: none;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-tools {
   position: relative;
