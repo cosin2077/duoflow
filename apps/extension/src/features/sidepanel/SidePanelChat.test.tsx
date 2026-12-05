@@ -733,6 +733,57 @@ describe("SidePanelChat", () => {
     expect(screen.queryByRole("button", { name: /跳转到本轮回复页/u })).toBeNull();
   });
 
+  it("hides the reply-tab pill when already viewing the same URL or a reopened reply tab", async () => {
+    const user = userEvent.setup();
+    const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
+    const tabSource = tabs();
+    const createTab = vi.fn(async () => ({ id: 99, windowId: 1, active: true }));
+    vi.stubGlobal("chrome", {
+      tabs: {
+        get: vi.fn(async () => {
+          throw new Error("No tab with id: 1");
+        }),
+        query: vi.fn(async () => []),
+        update: vi.fn(async () => ({ id: 99, windowId: 1, active: true })),
+        create: createTab,
+      },
+      windows: { update: vi.fn(async () => ({ id: 1, focused: true })) },
+    });
+
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: vi.fn(async () => first) })}
+        tabSource={tabSource}
+      />,
+    );
+    expect(await screen.findByText("这是摘要")).toBeInTheDocument();
+
+    // Another tab with the exact same URL as the reply target hides the pill.
+    act(() => tabSource.emit({ id: 42, title: "Example 页面", url: "https://example.test/" }));
+    expect(screen.queryByRole("button", { name: /跳转到本轮回复页/u })).toBeNull();
+
+    // Switching to a different page shows the pill.
+    act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
+    const replyPill = screen.getByRole("button", { name: "跳转到本轮回复页 · example.test" });
+    expect(replyPill).toBeVisible();
+
+    // Clicking the pill reopens the URL in tab 99; even if the page adjusts query params on load,
+    // being on the reopened same-origin tab hides the pill.
+    await user.click(replyPill);
+    await waitFor(() =>
+      expect(createTab).toHaveBeenCalledWith({ url: "https://example.test/", active: true }),
+    );
+    act(() =>
+      tabSource.emit({
+        id: 99,
+        title: "Example 页面",
+        url: "https://example.test/?ref=reopened",
+      }),
+    );
+    expect(screen.queryByRole("button", { name: /跳转到本轮回复页/u })).toBeNull();
+  });
+
   it("sends directly on the current page without blocking when the previous tab was closed", async () => {
     const user = userEvent.setup();
     const previous = snapshot(1, "completed", ["后台任务", "第一轮已完成"]);

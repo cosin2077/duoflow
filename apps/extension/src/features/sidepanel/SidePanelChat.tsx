@@ -1859,6 +1859,42 @@ export function SidePanelChat({
   }, [browsedTab, request, switchTarget]);
 
   const reopenedTabsRef = useRef<Map<string, number>>(new Map());
+  const [, setReopenedTabsVersion] = useState(0);
+  const rememberReopenedTab = (url: string, tabId: number) => {
+    if (reopenedTabsRef.current.get(url) === tabId) return;
+    reopenedTabsRef.current.set(url, tabId);
+    setReopenedTabsVersion((v) => v + 1);
+  };
+  const sameOriginUrl = (a: string | undefined, b: string | undefined): boolean => {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    try {
+      const originA = new URL(a).origin;
+      const originB = new URL(b).origin;
+      return originA !== "null" && originA === originB;
+    } catch {
+      return false;
+    }
+  };
+  const matchTargetUrl = (
+    candidateUrl: string | undefined,
+    targetUrl: string,
+  ): "exact" | "canonical" | false => {
+    if (!candidateUrl) return false;
+    if (candidateUrl === targetUrl) return "exact";
+    try {
+      const cand = new URL(candidateUrl);
+      const targ = new URL(targetUrl);
+      if (cand.origin !== targ.origin || cand.pathname !== targ.pathname) return false;
+      if (cand.search === targ.search) return "exact";
+      // 搜索结果页（如 Google /search?q=...&sei=...）重开或刷新后会变化追踪参数，按同路径 + 同 q 复用。
+      const targQ = targ.searchParams.get("q");
+      if (targQ && cand.searchParams.get("q") === targQ) return "canonical";
+      return false;
+    } catch {
+      return false;
+    }
+  };
   const focusOrOpenTarget = (
     target:
       | { tabId?: number | undefined; windowId?: number | undefined; url?: string | undefined }
@@ -1877,36 +1913,6 @@ export function SidePanelChat({
       try {
         const parsed = new URL(url);
         return parsed.protocol === "http:" || parsed.protocol === "https:";
-      } catch {
-        return false;
-      }
-    };
-    const sameOriginUrl = (a: string | undefined, b: string | undefined): boolean => {
-      if (!a || !b) return false;
-      if (a === b) return true;
-      try {
-        const originA = new URL(a).origin;
-        const originB = new URL(b).origin;
-        return originA !== "null" && originA === originB;
-      } catch {
-        return false;
-      }
-    };
-    const matchTargetUrl = (
-      candidateUrl: string | undefined,
-      targetUrl: string,
-    ): "exact" | "canonical" | false => {
-      if (!candidateUrl) return false;
-      if (candidateUrl === targetUrl) return "exact";
-      try {
-        const cand = new URL(candidateUrl);
-        const targ = new URL(targetUrl);
-        if (cand.origin !== targ.origin || cand.pathname !== targ.pathname) return false;
-        if (cand.search === targ.search) return "exact";
-        // 搜索结果页（如 Google /search?q=...&sei=...）重开或刷新后会变化追踪参数，按同路径 + 同 q 复用。
-        const targQ = targ.searchParams.get("q");
-        if (targQ && cand.searchParams.get("q") === targQ) return "canonical";
-        return false;
       } catch {
         return false;
       }
@@ -1978,7 +1984,7 @@ export function SidePanelChat({
           }
           const matched = exactMatch ?? canonicalMatch;
           if (matched?.id !== undefined) {
-            reopenedTabsRef.current.set(target.url, matched.id);
+            rememberReopenedTab(target.url, matched.id);
             await focusTab(matched.id, matched.windowId);
             return;
           }
@@ -1991,7 +1997,7 @@ export function SidePanelChat({
       if (isReopenableUrl(target.url) && chrome.tabs?.create) {
         const created = await chrome.tabs.create({ url: target.url, active: true });
         if (created?.id !== undefined) {
-          reopenedTabsRef.current.set(target.url, created.id);
+          rememberReopenedTab(target.url, created.id);
         }
         return;
       }
@@ -2046,7 +2052,15 @@ export function SidePanelChat({
   const completedTaskOrigin = (() => {
     if (hasLockedTask || !session || session.messages.length === 0) return undefined;
     const target = session.run.target;
-    if (!target?.url || !browsedTab || browsedTab.id === target.tabId) return undefined;
+    if (!target?.url || !browsedTab) return undefined;
+    const rememberedTabId = reopenedTabsRef.current.get(target.url);
+    const alreadyOnReplyTab =
+      browsedTab.id === target.tabId ||
+      (rememberedTabId !== undefined &&
+        browsedTab.id === rememberedTabId &&
+        sameOriginUrl(browsedTab.url, target.url)) ||
+      matchTargetUrl(browsedTab.url, target.url) !== false;
+    if (alreadyOnReplyTab) return undefined;
     try {
       const parsed = new URL(target.url);
       const label =
