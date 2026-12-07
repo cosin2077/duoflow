@@ -5,7 +5,7 @@ import { readExtensionBuildMeta } from "./eval-env.mjs";
 
 function inferCaseIdFromTitle(title) {
   if (typeof title !== "string") return "unknown";
-  const liveMatch = /live:\s*([a-z0-9_-]+)/iu.exec(title);
+  const liveMatch = /live(?:\s+bench)?:\s*([a-z0-9_-]+)/iu.exec(title);
   if (liveMatch?.[1]) return liveMatch[1];
   if (title.includes("randomized identifier") || title.includes("long page")) return "long-page";
   return title.trim().slice(0, 48) || "unknown";
