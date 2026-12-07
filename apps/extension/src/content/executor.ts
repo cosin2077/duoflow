@@ -63,7 +63,7 @@ import { type AgentOperationPointer, createAgentOperationPointer } from "./opera
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { resolveUserPasswordTarget } from "./password-target";
-import { isSensitiveField } from "./redaction";
+import { fieldValue, isSensitiveField } from "./redaction";
 import {
   closeAllSandboxVerifications,
   closeSandboxVerification,
@@ -806,12 +806,34 @@ export class ContentPageExecutor {
   private stopScriptObserver: (() => void) | undefined;
   private pendingClickDiff:
     | {
-        collect(settleMs?: number): Promise<{ added: string[] }>;
+        collect(settleMs?: number): Promise<{
+          added: string[];
+          targetState?: Record<string, string | boolean>;
+        }>;
         dispose(): void;
       }
     | undefined;
 
-  private startClickDiffObserver(): void {
+  private captureTargetState(element: Element): Record<string, string | boolean | undefined> {
+    const disabled =
+      ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
+      element.matches(":disabled") ||
+      element.getAttribute("aria-disabled") === "true";
+    const text = isSensitiveField(element)
+      ? undefined
+      : (element.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 80) || undefined;
+    return {
+      ariaLabel: element.getAttribute("aria-label") || undefined,
+      ariaPressed: element.getAttribute("aria-pressed") || undefined,
+      ariaExpanded: element.getAttribute("aria-expanded") || undefined,
+      ariaChecked: element.getAttribute("aria-checked") || undefined,
+      disabled,
+      testId: element.getAttribute("data-testid") || undefined,
+      text,
+    };
+  }
+
+  private startClickDiffObserver(targetElement?: Element): void {
     this.pendingClickDiff?.dispose();
     this.pendingClickDiff = undefined;
     if (this.document.visibilityState === "hidden") return;
@@ -820,6 +842,7 @@ export class ContentPageExecutor {
     const MutationObserverCtor = this.document.defaultView?.MutationObserver ?? MutationObserver;
     const addedSnippets: string[] = [];
     const seen = new Set<string>();
+    const beforeState = targetElement ? this.captureTargetState(targetElement) : undefined;
     let sawPageMutation = false;
     let lastMutationAt = 0;
     let onMutationNotify: (() => void) | undefined;
@@ -848,6 +871,8 @@ export class ContentPageExecutor {
         } else if (record.type === "characterData") {
           collectText(record.target);
           mutated = true;
+        } else if (record.type === "attributes") {
+          mutated = true;
         }
       }
       if (mutated) {
@@ -857,12 +882,48 @@ export class ContentPageExecutor {
       }
     });
     observer.observe(root, { childList: true, subtree: true, characterData: true });
+    const targetAttrObserver =
+      targetElement && targetElement.isConnected
+        ? new MutationObserverCtor((records) => {
+            if (records.length === 0) return;
+            sawPageMutation = true;
+            lastMutationAt = Date.now();
+            onMutationNotify?.();
+          })
+        : undefined;
+    targetAttrObserver?.observe(targetElement as Element, {
+      attributes: true,
+      attributeFilter: [
+        "aria-label",
+        "aria-pressed",
+        "aria-expanded",
+        "aria-checked",
+        "aria-disabled",
+        "disabled",
+        "data-testid",
+      ],
+    });
+
+    const computeTargetState = (): Record<string, string | boolean> | undefined => {
+      if (!targetElement || !beforeState) return undefined;
+      if (!targetElement.isConnected) return { removed: true };
+      const afterState = this.captureTargetState(targetElement);
+      const changes: Record<string, string | boolean> = {};
+      for (const key of Object.keys(afterState)) {
+        const nextVal = afterState[key];
+        if (nextVal !== beforeState[key] && nextVal !== undefined) {
+          changes[key] = nextVal;
+        }
+      }
+      return Object.keys(changes).length > 0 ? changes : undefined;
+    };
 
     const dispose = () => {
       if (disposed) return;
       disposed = true;
       clearTimeout(safetyTimer);
       observer.disconnect();
+      targetAttrObserver?.disconnect();
       onMutationNotify = undefined;
     };
     const safetyTimer = setTimeout(() => {
@@ -875,7 +936,10 @@ export class ContentPageExecutor {
     this.pendingClickDiff = {
       dispose,
       collect: async (settleMs) => {
-        if (disposed) return { added: addedSnippets };
+        if (disposed) {
+          const targetState = computeTargetState();
+          return { added: addedSnippets, ...(targetState ? { targetState } : {}) };
+        }
         // Capture any synchronous mutations queued before collect() was invoked.
         const pendingRecords = observer.takeRecords();
         for (const record of pendingRecords) {
@@ -891,6 +955,10 @@ export class ContentPageExecutor {
             sawPageMutation = true;
             lastMutationAt = Date.now();
           }
+        }
+        if (targetAttrObserver && targetAttrObserver.takeRecords().length > 0) {
+          sawPageMutation = true;
+          lastMutationAt = Date.now();
         }
         const quietMs = 60;
         const maxWaitMs = settleMs ?? 360;
@@ -924,7 +992,8 @@ export class ContentPageExecutor {
         if (this.pendingClickDiff?.dispose === dispose) {
           this.pendingClickDiff = undefined;
         }
-        return { added: addedSnippets };
+        const targetState = computeTargetState();
+        return { added: addedSnippets, ...(targetState ? { targetState } : {}) };
       },
     };
   }
@@ -1347,12 +1416,27 @@ export class ContentPageExecutor {
       case "input": {
         await this.input(command);
         let label: string | undefined;
+        let readback: { value: string; length: number } | undefined;
         try {
-          label = elementDisplayLabel(this.resolve(command.index, command.revision));
+          const el = this.resolve(command.index, command.revision);
+          label = elementDisplayLabel(el);
+          if (!isSensitiveField(el)) {
+            const raw = fieldValue(el);
+            if (typeof raw === "string") {
+              readback = {
+                value: raw.length > 500 ? `${raw.slice(0, 500)}…` : raw,
+                length: raw.length,
+              };
+            }
+          }
         } catch {
           label = undefined;
         }
-        return label ? { input: true, label } : { input: true };
+        return {
+          input: true,
+          ...(label ? { label } : {}),
+          ...(readback ? readback : {}),
+        };
       }
       case "pressKey": {
         const target =
@@ -1840,9 +1924,17 @@ export class ContentPageExecutor {
         return { verified: true };
       }
       case "observeClickDiff": {
+        let targetEl: Element | undefined;
+        if (command.index !== undefined) {
+          try {
+            targetEl = this.resolve(command.index, command.revision);
+          } catch {
+            targetEl = undefined;
+          }
+        }
         if (command.phase === "start") {
           this.operationPointer?.root.setAttribute("data-passthrough", "1");
-          this.startClickDiffObserver();
+          this.startClickDiffObserver(targetEl);
           return { started: true };
         }
         if (command.phase === "collect") {
@@ -1854,7 +1946,7 @@ export class ContentPageExecutor {
         if (this.document.visibilityState === "hidden") {
           return { added: [] };
         }
-        this.startClickDiffObserver();
+        this.startClickDiffObserver(targetEl);
         const active = this.pendingClickDiff;
         return active ? active.collect(command.settleMs) : { added: [] };
       }

@@ -2818,4 +2818,102 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("returns readback value and length on non-sensitive input and omits them on sensitive fields", async () => {
+    document.body.innerHTML = `
+      <div contenteditable="true" role="textbox" aria-label="帖子文本"></div>
+      <input type="password" aria-label="Account Password" />
+    `;
+    const executor = new ContentPageExecutor(document, "input-readback-doc");
+    try {
+      const snap = executor.snapshot();
+      const editorIdx = snap.nodes.find((n) => n.name === "帖子文本")?.index;
+      const pwdIdx = snap.nodes.find((n) => n.name === "Account Password")?.index;
+      expect(editorIdx).toBeDefined();
+      expect(pwdIdx).toBeDefined();
+      if (editorIdx === undefined || pwdIdx === undefined) return;
+
+      const editorRes = (await executor.execute({
+        type: "input",
+        index: editorIdx,
+        revision: snap.revision,
+        value: "测试回读文本",
+      })) as { input: boolean; value?: string; length?: number };
+      expect(editorRes).toMatchObject({
+        input: true,
+        value: "测试回读文本",
+        length: 6,
+      });
+
+      const pwdRes = (await executor.execute({
+        type: "input",
+        index: pwdIdx,
+        revision: snap.revision,
+        value: "super-secret",
+        allowSensitive: true,
+      })) as { input: boolean; value?: string; length?: number };
+      expect(pwdRes.input).toBe(true);
+      expect(pwdRes.value).toBeUndefined();
+      expect(pwdRes.length).toBeUndefined();
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("reports clicked target attribute changes and removal in observeClickDiff", async () => {
+    document.body.innerHTML = `
+      <button id="like-btn" type="button" data-testid="like" aria-label="5 喜欢次数。喜欢">5</button>
+      <button id="dismiss-btn" type="button">关闭弹窗</button>
+    `;
+    const executor = new ContentPageExecutor(document, "click-diff-target-state-doc");
+    try {
+      const snap = executor.snapshot();
+      const likeIdx = snap.nodes.find((n) => n.name === "5 喜欢次数。喜欢")?.index;
+      const dismissIdx = snap.nodes.find((n) => n.name === "关闭弹窗")?.index;
+      expect(likeIdx).toBeDefined();
+      expect(dismissIdx).toBeDefined();
+      if (likeIdx === undefined || dismissIdx === undefined) return;
+
+      // 1. Attribute toggle on like button
+      await executor.execute({
+        type: "observeClickDiff",
+        phase: "start",
+        index: likeIdx,
+        revision: snap.revision,
+      });
+      const likeBtn = document.getElementById("like-btn");
+      expect(likeBtn).not.toBeNull();
+      if (!likeBtn) return;
+      likeBtn.setAttribute("data-testid", "unlike");
+      likeBtn.setAttribute("aria-label", "6 喜欢次数。喜欢了");
+      likeBtn.textContent = "6";
+      const likeDiff = (await executor.execute({
+        type: "observeClickDiff",
+        phase: "collect",
+        settleMs: 120,
+      })) as { added: string[]; targetState?: Record<string, string | boolean> };
+      expect(likeDiff.targetState).toMatchObject({
+        testId: "unlike",
+        ariaLabel: "6 喜欢次数。喜欢了",
+        text: "6",
+      });
+
+      // 2. Target removed from DOM
+      await executor.execute({
+        type: "observeClickDiff",
+        phase: "start",
+        index: dismissIdx,
+        revision: snap.revision,
+      });
+      document.getElementById("dismiss-btn")?.remove();
+      const dismissDiff = (await executor.execute({
+        type: "observeClickDiff",
+        phase: "collect",
+        settleMs: 120,
+      })) as { added: string[]; targetState?: Record<string, string | boolean> };
+      expect(dismissDiff.targetState).toEqual({ removed: true });
+    } finally {
+      executor.dispose();
+    }
+  });
 });

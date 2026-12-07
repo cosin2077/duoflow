@@ -1111,7 +1111,6 @@ export function registerResearchTools(
                 width: z.number().positive(),
                 height: z.number().positive(),
               })
-              .strict()
               .parse(
                 await send(target, {
                   type: "getElementRect",

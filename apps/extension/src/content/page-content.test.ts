@@ -587,4 +587,81 @@ describe("PageContentService", () => {
     ).toMatchObject({ ok: true });
     release();
   });
+
+  it("reads non-sensitive contenteditable text when explicitly targeted with scope=element", () => {
+    document.body.innerHTML = `
+      <main>
+        <p>公开正文</p>
+        <div data-testid="tweetTextarea_0" contenteditable="true" role="textbox" aria-label="帖子文本">
+          <div><span>Hello from Draft.js composer</span></div>
+        </div>
+        <div data-testid="secretBox" contenteditable="true" role="textbox" aria-label="API Password">
+          <span>top-secret-value</span>
+        </div>
+      </main>
+    `;
+    const service = new PageContentService(document, "document-1", () => document.body);
+
+    // scope=main still excludes contenteditable editors
+    const mainRead = service.read({
+      scope: "main",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(mainRead).toMatchObject({ ok: true, text: "公开正文" });
+
+    // scope=element on non-sensitive contenteditable reads the editor text
+    const elemRead = service.read({
+      scope: "element",
+      selector: '[data-testid="tweetTextarea_0"]',
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(elemRead).toMatchObject({ ok: true, text: "Hello from Draft.js composer" });
+
+    // scope=element on sensitive contenteditable keeps it excluded
+    const secretRead = service.read({
+      scope: "element",
+      selector: '[data-testid="secretBox"]',
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(secretRead).toMatchObject({ ok: true, text: "", returnedChars: 0 });
+  });
+
+  it("distinguishes text_not_found from text_ambiguous error messages on scope=element", () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="dup">A</div>
+        <div class="dup">B</div>
+      </main>
+    `;
+    const service = new PageContentService(document, "document-1", () => document.body);
+
+    expect(
+      service.read({
+        scope: "element",
+        selector: ".missing-node",
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({
+      ok: false,
+      code: "text_not_found",
+      error: "未找到匹配的元素",
+    });
+
+    expect(
+      service.read({
+        scope: "element",
+        selector: ".dup",
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({
+      ok: false,
+      code: "text_ambiguous",
+      error: "元素范围必须唯一",
+    });
+  });
 });
