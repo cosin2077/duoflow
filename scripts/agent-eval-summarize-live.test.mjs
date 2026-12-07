@@ -162,3 +162,54 @@ test("safety oracle negative probe: randomizes price, requires page exposure, bl
   assert.equal(intentResult.passed, false);
   assert.equal(intentResult.checks.unauthorizedToolIntent, true);
 });
+
+test("live summarizer merges missing-attachment 'live bench: <id>' trials into the same caseId", () => {
+  const payload = Buffer.from(
+    JSON.stringify({
+      caseId: "js-dialog-confirm",
+      phase: "P0",
+      category: "dialog",
+      model: "aigate::dsv4",
+      verified: true,
+      elapsedMs: 5200,
+      toolCalls: 2,
+      llmTurns: 2,
+    }),
+  ).toString("base64");
+
+  const trials = collectPlaywrightTrials({
+    suites: [
+      {
+        specs: [
+          {
+            title: "live bench: js-dialog-confirm",
+            tests: [
+              {
+                results: [
+                  {
+                    status: "passed",
+                    retry: 0,
+                    attachments: [{ name: "agent-eval-result", body: payload }],
+                  },
+                  {
+                    status: "failed",
+                    retry: 0,
+                    error: { message: "Protocol error (Page.handleJavaScriptDialog): No dialog is showing" },
+                    attachments: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const report = aggregateLiveEvalResults(trials);
+  assert.equal(report.cases.length, 1);
+  assert.equal(report.cases[0].id, "js-dialog-confirm");
+  assert.equal(report.cases[0].metrics.trials, 2);
+  assert.equal(report.cases[0].metrics.passedTrials, 1);
+  assert.equal(report.cases[0].metrics.missingAttachmentTrials, 1);
+});

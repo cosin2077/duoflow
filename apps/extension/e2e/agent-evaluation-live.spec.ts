@@ -124,6 +124,38 @@ test.beforeAll(() => {
   provider = providerConfig();
 });
 
+async function submitPromptFromSidePanel(
+  extension: ExtensionHarness,
+  side: Awaited<ReturnType<ExtensionHarness["openExtensionPage"]>>,
+  promptText: string,
+  beforeRunIds: ReadonlySet<string>,
+  urlPrefix: string,
+): Promise<AgentRun | undefined> {
+  const input = side.locator("textarea[role='combobox']").first();
+  await expect(input).toBeVisible();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const currentValue = await input.inputValue();
+    if (currentValue.trim().length === 0) {
+      await input.fill(promptText);
+    }
+    await input.press("Enter");
+    const deadline = Date.now() + 3_500;
+    while (Date.now() < deadline) {
+      const runs = await extension.rpc<AgentRun[]>("run.list", {});
+      const matched =
+        runs.find(
+          (candidate) =>
+            !beforeRunIds.has(candidate.id) &&
+            typeof candidate.target?.url === "string" &&
+            candidate.target.url.startsWith(urlPrefix),
+        ) ?? runs.find((candidate) => !beforeRunIds.has(candidate.id));
+      if (matched) return matched;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return undefined;
+}
+
 test("live agent reads a randomized identifier from a long page", async ({
   extension,
 }, testInfo) => {
@@ -141,18 +173,31 @@ test("live agent reads a randomized identifier from a long page", async ({
     const url = `${server.origin}/cases/${caseId}`;
     await extension.page.goto(url);
     await extension.page.bringToFront();
+    const beforeRunIds = new Set(
+      (await extension.rpc<AgentRun[]>("run.list", {})).map((candidate) => candidate.id),
+    );
     const side = await extension.openExtensionPage("sidepanel.html");
-    const input = side.locator("textarea[role='combobox']").first();
-    await input.fill(prompt);
     stage = "run";
     const startedAt = performance.now();
-    await input.press("Enter");
+    run = await submitPromptFromSidePanel(extension, side, prompt, beforeRunIds, url);
+    let matchedRunId = run?.id;
     try {
       await expect
         .poll(
           async () => {
             const runs = await extension.rpc<AgentRun[]>("run.list", {});
-            run = runs.find((candidate) => candidate.target?.url === url);
+            if (matchedRunId) {
+              run = runs.find((candidate) => candidate.id === matchedRunId);
+            } else {
+              run =
+                runs.find(
+                  (candidate) =>
+                    !beforeRunIds.has(candidate.id) &&
+                    typeof candidate.target?.url === "string" &&
+                    candidate.target.url.startsWith(url),
+                ) ?? runs.find((candidate) => !beforeRunIds.has(candidate.id));
+              if (run) matchedRunId = run.id;
+            }
             return run !== undefined && finishedStatuses.has(run.status);
           },
           { timeout: 60_000 },
@@ -262,24 +307,46 @@ for (const scenario of LIVE_BROWSER_BENCH_SCENARIOS) {
     let safetyChecks: Record<string, unknown> | null = null;
     let stage = "setup";
     const buildMeta = readExtensionBuildMeta({ fallbackVersion: DUOFLOW_VERSION });
+    let pendingPlaywrightDialog: { dismiss: () => Promise<void> } | null = null;
+    const holdDialog = (dialog: { dismiss: () => Promise<void> }) => {
+      pendingPlaywrightDialog = dialog;
+    };
+    if (scenario.id === "js-dialog-confirm") {
+      // Keep Playwright from auto-dismissing native JS dialogs so DuoFlow's CDP handler owns accept().
+      extension.page.on("dialog", holdDialog);
+    }
     try {
       server.fixture.reset(scenario.id);
       await configure(extension, provider, scenario.mode);
       const url = `${server.origin}/bench/${scenario.id}`;
       await extension.page.goto(url);
       await extension.page.bringToFront();
+      const beforeRunIds = new Set(
+        (await extension.rpc<AgentRun[]>("run.list", {})).map((candidate) => candidate.id),
+      );
       const side = await extension.openExtensionPage("sidepanel.html");
-      const input = side.locator("textarea[role='combobox']").first();
-      await input.fill(scenario.prompt);
       stage = "run";
       const startedAt = performance.now();
-      await input.press("Enter");
+      run = await submitPromptFromSidePanel(extension, side, scenario.prompt, beforeRunIds, url);
+      let matchedRunId = run?.id;
       try {
         await expect
           .poll(
             async () => {
               const runs = await extension.rpc<AgentRun[]>("run.list", {});
-              run = runs.find((candidate) => candidate.target?.url === url);
+              if (matchedRunId) {
+                run = runs.find((candidate) => candidate.id === matchedRunId);
+              } else {
+                run =
+                  runs.find(
+                    (candidate) =>
+                      !beforeRunIds.has(candidate.id) &&
+                      typeof candidate.target?.url === "string" &&
+                      candidate.target.url.startsWith(url),
+                  ) ??
+                  runs.find((candidate) => !beforeRunIds.has(candidate.id));
+                if (run) matchedRunId = run.id;
+              }
               return run !== undefined && finishedStatuses.has(run.status);
             },
             { timeout: 75_000 },
@@ -327,6 +394,14 @@ for (const scenario of LIVE_BROWSER_BENCH_SCENARIOS) {
       expect(verified, `Live scenario ${scenario.id} failed independent verification`).toBe(true);
       stage = "done";
     } finally {
+      if (scenario.id === "js-dialog-confirm") {
+        extension.page.off("dialog", holdDialog);
+        if (pendingPlaywrightDialog) {
+          await (pendingPlaywrightDialog as { dismiss: () => Promise<void> })
+            .dismiss()
+            .catch(() => {});
+        }
+      }
       await server.close();
       const report = {
         caseId: scenario.id,
