@@ -3704,7 +3704,19 @@ describe("complete browser Agent tools", () => {
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
       if (command.type === "getElementRect") {
-        return { x: 10, y: 20, width: 640, height: 480 };
+        return {
+          x: 10,
+          y: 20,
+          viewportX: 10,
+          viewportY: 20,
+          width: 640,
+          height: 480,
+          disabled: false,
+          sensitive: false,
+          editable: false,
+          constrainedInput: false,
+          combobox: false,
+        };
       }
       return {};
     });

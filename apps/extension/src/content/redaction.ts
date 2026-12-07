@@ -36,11 +36,20 @@ export function isSensitiveField(element: Element): boolean {
 
 export function fieldValue(element: Element): string | undefined {
   if (
-    !(element instanceof HTMLInputElement) &&
-    !(element instanceof HTMLTextAreaElement) &&
-    !(element instanceof HTMLSelectElement)
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement
   ) {
-    return undefined;
+    return isSensitiveField(element) ? "[redacted]" : element.value;
   }
-  return isSensitiveField(element) ? "[redacted]" : element.value;
+  if (isEditableControl(element)) {
+    if (isSensitiveField(element)) return "[redacted]";
+    const raw =
+      "innerText" in element && typeof (element as HTMLElement).innerText === "string"
+        ? (element as HTMLElement).innerText
+        : (element.textContent ?? "");
+    const normalized = raw.replace(/\r\n/gu, "\n").trim();
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  return undefined;
 }

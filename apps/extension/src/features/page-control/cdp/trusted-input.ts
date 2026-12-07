@@ -451,7 +451,12 @@ export function createTrustedPageCommandSender(
         // updates are captured alongside async updates.
         let clickDiffStarted = false;
         try {
-          await synthetic(target, { type: "observeClickDiff", phase: "start" });
+          await synthetic(target, {
+            type: "observeClickDiff",
+            phase: "start",
+            index: command.index,
+            ...(command.revision === undefined ? {} : { revision: command.revision }),
+          });
           clickDiffStarted = true;
         } catch {
           /* Best-effort observer start; never block the click itself. */
@@ -468,7 +473,9 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
-        let domDiff: { added?: string[] } | undefined;
+        let domDiff:
+          | { added?: string[]; targetState?: Record<string, string | boolean> }
+          | undefined;
         try {
           const diffRaw = await synthetic(target, {
             type: "observeClickDiff",
@@ -480,7 +487,20 @@ export function createTrustedPageCommandSender(
                   (item): item is string => typeof item === "string" && item.length > 0,
                 ) as string[])
               : [];
-            if (added.length > 0) domDiff = { added };
+            const rawTargetState = (diffRaw as { targetState?: unknown }).targetState;
+            const targetState =
+              rawTargetState &&
+              typeof rawTargetState === "object" &&
+              !Array.isArray(rawTargetState) &&
+              Object.keys(rawTargetState).length > 0
+                ? (rawTargetState as Record<string, string | boolean>)
+                : undefined;
+            if (added.length > 0 || targetState) {
+              domDiff = {
+                ...(added.length > 0 ? { added } : {}),
+                ...(targetState ? { targetState } : {}),
+              };
+            }
           }
         } catch {
           /* Navigation or content disconnect after click is expected. */
@@ -731,7 +751,31 @@ export function createTrustedPageCommandSender(
         } catch {
           throw domainError("UNCERTAIN_SIDE_EFFECT", "文字输入回执未确认，禁止自动重放", true);
         }
-        return { input: true, inputTrust: "trusted", eventTrust: "browser" };
+        let readback: { value: string; length: number } | undefined;
+        if (!rect.sensitive && !rect.combobox && !command.allowSensitive) {
+          try {
+            const raw = await synthetic(target, {
+              type: "getElementText",
+              index: command.index,
+              ...(command.revision === undefined ? {} : { revision: command.revision }),
+            });
+            if (raw && typeof raw === "object" && "text" in raw && typeof raw.text === "string") {
+              const text = raw.text;
+              readback = {
+                value: text.length > 500 ? `${text.slice(0, 500)}…` : text,
+                length: text.length,
+              };
+            }
+          } catch {
+            /* Best-effort readback; input itself already succeeded. */
+          }
+        }
+        return {
+          input: true,
+          inputTrust: "trusted",
+          eventTrust: "browser",
+          ...(readback ? readback : {}),
+        };
       }
       const keyCombo = command.modifiers?.length
         ? `${command.modifiers.map((mod) => mod.toUpperCase()).join("+")}+${command.key}`

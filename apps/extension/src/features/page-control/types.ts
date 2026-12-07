@@ -282,6 +282,8 @@ export const ObserveClickDiffCommandSchema = z
     type: z.literal("observeClickDiff"),
     phase: z.enum(["start", "collect"]).optional(),
     settleMs: z.number().int().min(50).max(1_000).optional(),
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
   })
   .strict();
 export const GetPageTextCommandSchema = z

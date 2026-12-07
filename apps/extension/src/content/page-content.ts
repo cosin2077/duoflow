@@ -7,6 +7,7 @@ import type {
   PageContentScope,
   PageContentSegment,
 } from "@duoflow/contracts";
+import { isSensitiveField } from "./redaction";
 
 type PageContentErrorCode =
   | "invalid_arguments"
@@ -129,7 +130,11 @@ function selectorHint(element: Element): string {
   return parts.join(" > ") || element.tagName.toLowerCase();
 }
 
-function isExcluded(element: Element, cache?: WeakMap<Element, boolean>): boolean {
+function isExcluded(
+  element: Element,
+  cache?: WeakMap<Element, boolean>,
+  allowContentEditable = false,
+): boolean {
   const visited: Element[] = [];
   for (let current: Element | null = element; current; current = current.parentElement) {
     const cached = cache?.get(current);
@@ -138,6 +143,9 @@ function isExcluded(element: Element, cache?: WeakMap<Element, boolean>): boolea
       return cached;
     }
     visited.push(current);
+    const isContentEditable =
+      current.hasAttribute("contenteditable") &&
+      current.getAttribute("contenteditable")?.toLowerCase() !== "false";
     if (
       SKIP_TAGS.has(current.tagName) ||
       (current instanceof HTMLElement && current.hidden) ||
@@ -145,7 +153,7 @@ function isExcluded(element: Element, cache?: WeakMap<Element, boolean>): boolea
       current.hasAttribute("inert") ||
       current.hasAttribute("data-duoflow-root") ||
       current.hasAttribute("data-duoflow-modification") ||
-      current.getAttribute("contenteditable") === "true"
+      (isContentEditable && (!allowContentEditable || isSensitiveField(current)))
     ) {
       for (const node of visited) cache?.set(node, true);
       return true;
@@ -670,11 +678,12 @@ export class PageContentService {
         input.idx !== undefined
           ? [this.resolveElement(input.idx)]
           : [...this.document.querySelectorAll(input.selector ?? "")];
-      if (candidates.length !== 1)
-        throw contentError(
-          candidates.length ? "text_ambiguous" : "text_not_found",
-          "元素范围必须唯一",
-        );
+      if (candidates.length === 0) {
+        throw contentError("text_not_found", "未找到匹配的元素");
+      }
+      if (candidates.length > 1) {
+        throw contentError("text_ambiguous", "元素范围必须唯一");
+      }
       root = candidates[0] ?? null;
     }
     let selectionRange: Range | undefined;
@@ -699,7 +708,12 @@ export class PageContentService {
           )[0] ?? root;
     }
     if (!root) throw contentError("text_not_found", "页面没有可读取正文");
-    const blocks = this.buildBlocks(root, input.segment ?? "paragraph", selectionRange);
+    const blocks = this.buildBlocks(
+      root,
+      input.segment ?? "paragraph",
+      selectionRange,
+      scope === "element",
+    );
     const textLength = blocks.reduce((sum, block) => sum + block.text.length, 0);
     if (textLength > MAX_CHARS || textLength * 2 > MAX_BYTES)
       throw contentError("resource_limit", "页面临时资源超过容量限制");
@@ -777,7 +791,12 @@ export class PageContentService {
     snapshot.estimatedBytes = nextBytes;
   }
 
-  private buildBlocks(root: Element, segment: PageContentSegment, range?: Range): Block[] {
+  private buildBlocks(
+    root: Element,
+    segment: PageContentSegment,
+    range?: Range,
+    allowContentEditable = false,
+  ): Block[] {
     const groups = new Map<Element, Array<{ node: Text; text: string }>>();
     const excludedCache = new WeakMap<Element, boolean>();
     const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -788,7 +807,12 @@ export class PageContentService {
         throw contentError("resource_limit", "页面文本节点超过索引上限");
       const textNode = node as Text;
       const parent = textNode.parentElement;
-      if (!parent || !textNode.nodeValue?.trim() || isExcluded(parent, excludedCache)) continue;
+      if (
+        !parent ||
+        !textNode.nodeValue?.trim() ||
+        isExcluded(parent, excludedCache, allowContentEditable)
+      )
+        continue;
       let text = textNode.nodeValue ?? "";
       if (range) {
         if (!range.intersectsNode(textNode)) continue;

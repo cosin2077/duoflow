@@ -200,4 +200,19 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
       }),
     );
   });
+
+  it("exposes non-sensitive contenteditable text as value and redacts sensitive editors", () => {
+    document.body.innerHTML = `
+      <div contenteditable="true" role="textbox" aria-label="帖子文本"><span>已输入的草稿</span></div>
+      <div contenteditable="true" role="textbox" aria-label="Password"><span>s3cr3t</span></div>
+      <div contenteditable="true" role="textbox" aria-label="空白框"></div>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_ce_val", 1);
+    const draft = snapshot.nodes.find((n) => n.name === "帖子文本");
+    const secret = snapshot.nodes.find((n) => n.name === "Password");
+    const empty = snapshot.nodes.find((n) => n.name === "空白框");
+    expect(draft?.value).toBe("已输入的草稿");
+    expect(secret?.value).toBe("[redacted]");
+    expect(empty?.value).toBeUndefined();
+  });
 });
