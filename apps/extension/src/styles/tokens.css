@@ -7151,10 +7151,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
   min-width: 0;
-  margin: 0 0 var(--wa-sm);
-  padding-inline: 2px;
+  margin: 0;
+  padding: 0 0 2px;
   border: 0;
   font-size: var(--wa-font-xs);
 }
@@ -7166,7 +7165,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-composer-context-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
 }
@@ -7176,16 +7175,25 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   gap: 5px;
   min-width: 0;
   max-width: 100%;
-  height: 27px;
-  padding: 0 var(--wa-xs) 0 var(--wa-sm);
-  border: 1px solid var(--wa-line-subtle);
-  border-radius: var(--wa-radius-segment);
-  background: var(--wa-paper-muted);
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 18%, var(--wa-line-subtle));
+  border-radius: var(--wa-radius-sm);
+  background: color-mix(in srgb, var(--wa-accent-soft) 35%, var(--wa-paper-muted));
   color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  line-height: 1;
+  transition:
+    border-color 140ms var(--wa-ease-out),
+    background-color 140ms var(--wa-ease-out);
+}
+.wa-composer-context-chip:hover {
+  border-color: color-mix(in srgb, var(--wa-accent) 34%, var(--wa-line-subtle));
 }
 .wa-composer-context-chip > svg {
   flex: none;
-  color: var(--wa-ink-soft);
+  color: var(--wa-accent);
+  opacity: 0.85;
 }
 .wa-composer-context-chip > span {
   overflow: hidden;
@@ -7197,11 +7205,11 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 0;
-  border-radius: var(--wa-radius-sm);
+  border-radius: var(--wa-radius-xs);
   color: var(--wa-ink-soft);
   background: transparent;
   cursor: pointer;

@@ -91,12 +91,8 @@
 .wa-chat-shell.is-sidepanel .wa-r9-page-context > .wa-inline-notice {
   grid-column: 1 / -1;
 }
-.wa-chat-shell.is-sidepanel .wa-composer-context-selected {
-  margin-inline: var(--wa-md);
-  margin-bottom: var(--wa-sm);
-}
 .wa-chat-shell.is-sidepanel .wa-composer-context-chip {
-  max-width: min(100%, 220px);
+  max-width: min(100%, 260px);
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chips-row {
   grid-area: 1 / 1 / 1 / 3;

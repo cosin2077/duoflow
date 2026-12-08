@@ -125,14 +125,18 @@ test("side panel associates two pages above the composer and sends both in one r
   const positions = await composer.evaluate((root) => {
     const selected = root.querySelector(".wa-composer-context-selected")?.getBoundingClientRect();
     const card = root.querySelector(".wa-composer-card")?.getBoundingClientRect();
+    const textarea = root.querySelector(".wa-composer-card textarea")?.getBoundingClientRect();
     const toolbar = root.querySelector(".wa-composer-toolbar") as HTMLElement | null;
     return {
+      selectedTop: selected?.top,
       selectedBottom: selected?.bottom,
       cardTop: card?.top,
+      textareaTop: textarea?.top,
       overflow: toolbar ? toolbar.scrollWidth - toolbar.clientWidth : 99,
     };
   });
-  expect(positions.selectedBottom).toBeLessThanOrEqual(positions.cardTop ?? 0);
+  expect(positions.selectedTop).toBeGreaterThanOrEqual(positions.cardTop ?? 0);
+  expect(positions.selectedBottom).toBeLessThanOrEqual(positions.textareaTop ?? 0);
   expect(positions.overflow).toBeLessThanOrEqual(1);
   const idlePermissionWidth = await composer
     .getByRole("button", { name: "会话运行权限：跟随全局设置" })
