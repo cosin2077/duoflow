@@ -314,7 +314,12 @@ const fileSystemParameters = objectParameters(
     maxMs: { type: "integer", minimum: 1, maximum: 1_000 },
     maxOutputTokens: { type: "integer", minimum: 1, maximum: 16_000 },
     encoding: { type: "string", enum: ["utf-8", "utf8"] },
-    maxChars: { type: "integer", minimum: 1, maximum: 64_000 },
+    maxChars: {
+      type: "integer",
+      minimum: 1,
+      maximum: 64_000,
+      description: "仅 action=read 时生效，单次读取最大字符数",
+    },
     query: { type: "string", minLength: 1, maxLength: 8_192 },
     limit: { type: "integer", minimum: 1, maximum: 100 },
     caseSensitive: { type: "boolean" },
@@ -583,12 +588,23 @@ async function executeBudgetedFileRead(
 function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<string, unknown> {
   const next: Record<string, unknown> = { ...raw };
   const action = next.action;
+  if (next.max_chars !== undefined) {
+    if (next.maxChars === undefined) next.maxChars = next.max_chars;
+    delete next.max_chars;
+  }
   if (action === "read") {
     const existingRange =
       next.range && typeof next.range === "object" && !Array.isArray(next.range)
         ? { ...(next.range as Record<string, unknown>) }
         : {};
     let touchedRange = false;
+    for (const key of ["maxChars", "max_chars"] as const) {
+      if (existingRange[key] !== undefined) {
+        if (next.maxChars === undefined) next.maxChars = existingRange[key];
+        delete existingRange[key];
+        touchedRange = true;
+      }
+    }
     for (const key of ["offset", "limit", "startLine", "endLine", "tailLines"] as const) {
       if (next[key] !== undefined) {
         if (existingRange[key] === undefined) existingRange[key] = next[key];
@@ -596,16 +612,22 @@ function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<stri
         touchedRange = true;
       }
     }
-    if (touchedRange) next.range = existingRange;
+    if (touchedRange) {
+      if (Object.keys(existingRange).length > 0) next.range = existingRange;
+      else delete next.range;
+    }
     if (typeof next.maxChars === "number" && next.maxChars > 64_000) {
       next.maxChars = 64_000;
     }
     if (typeof next.maxOutputTokens === "number" && next.maxOutputTokens > 16_000) {
       next.maxOutputTokens = 16_000;
     }
-  } else if (action === "list" || action === "search" || action === "workspaces") {
-    if (typeof next.limit === "number" && next.limit > 100) {
-      next.limit = 100;
+  } else {
+    delete next.maxChars;
+    if (action === "list" || action === "search" || action === "workspaces") {
+      if (typeof next.limit === "number" && next.limit > 100) {
+        next.limit = 100;
+      }
     }
   }
   return next;
@@ -620,7 +642,7 @@ export async function reconcileFileSystemCall(
   const { scope: _scope, workspaceId: requestedWorkspace, ...raw } = call.arguments;
   if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context))
     return undefined;
-  const input = fileSystemInputSchema.parse(raw);
+  const input = fileSystemInputSchema.parse(normalizeFileSystemArguments(raw));
   if (!isWrite(input.action)) return undefined;
   return service.reconcileOperation(
     fileAction(input),

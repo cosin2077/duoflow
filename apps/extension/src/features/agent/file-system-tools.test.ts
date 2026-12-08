@@ -553,4 +553,64 @@ describe("registerFileSystemTool", () => {
     expect(parsed.complete).toBe(true);
     expect(parsed.content.length).toBe(payload.length);
   });
+
+  it("tolerates maxChars on non-read actions and hoists range.maxChars on read", async () => {
+    const database = new DuoFlowDatabase(`file-system-tools-norm-maxchars-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
+    if (!tool) throw new Error("file_system tool missing");
+
+    const context = {
+      site: "https://files.example/article",
+      conversationId: "conversation-norm-maxchars",
+    };
+    const workspaceId = "origin:https://files.example:conversation:conversation-norm-maxchars";
+    await service.execute(
+      { action: "write", path: "notes/demo.txt", content: "alpha beta gamma delta", mode: "create" },
+      { workspaceId, operationId: "seed-norm" },
+    );
+
+    const searchResult = await tool.execute(
+      {
+        id: "tool_search_with_max_chars",
+        arguments: { action: "search", query: "beta", maxChars: 2000 },
+      } as unknown as ToolCall,
+      context,
+    );
+    expect(JSON.parse(searchResult.observation)).toMatchObject({ ok: true });
+
+    const listResult = await tool.execute(
+      {
+        id: "tool_list_with_max_chars",
+        arguments: { action: "list", maxChars: 2000 },
+      } as unknown as ToolCall,
+      context,
+    );
+    expect(JSON.parse(listResult.observation)).toMatchObject({ ok: true });
+
+    const rangeReadResult = await tool.execute(
+      {
+        id: "tool_read_range_max_chars",
+        arguments: { action: "read", path: "notes/demo.txt", range: { maxChars: 5 } },
+      } as unknown as ToolCall,
+      context,
+    );
+    expect(JSON.parse(rangeReadResult.observation)).toMatchObject({
+      content: "alpha",
+      complete: false,
+    });
+
+    const snakeReadResult = await tool.execute(
+      {
+        id: "tool_read_snake_max_chars",
+        arguments: { action: "read", path: "notes/demo.txt", max_chars: 5 },
+      } as unknown as ToolCall,
+      context,
+    );
+    expect(JSON.parse(snakeReadResult.observation)).toMatchObject({
+      content: "alpha",
+      complete: false,
+    });
+  });
 });
