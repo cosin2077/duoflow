@@ -29,6 +29,138 @@ function truncateText(value: unknown, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
+function shortPath(value: unknown, maxLen = 34): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const cleaned = raw.replace(/^\/+|\/+$/gu, "");
+  if (!cleaned) return "/";
+  const parts = cleaned.split("/").filter(Boolean);
+  const candidate =
+    parts.length <= 2 ? cleaned : `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+  return candidate.length > maxLen ? `${candidate.slice(0, maxLen)}…` : candidate;
+}
+
+function shortUrl(value: unknown, maxLen = 36): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    const path = parsed.pathname === "/" ? "" : parsed.pathname;
+    const compact = `${parsed.host}${path}`;
+    return compact.length > maxLen ? `${compact.slice(0, maxLen)}…` : compact;
+  } catch {
+    const stripped = raw.replace(/^https?:\/\//u, "");
+    return stripped.length > maxLen ? `${stripped.slice(0, maxLen)}…` : stripped;
+  }
+}
+
+export type ToolSemanticCategory =
+  | "search"
+  | "web"
+  | "file"
+  | "page"
+  | "code"
+  | "memory"
+  | "tab"
+  | "agent"
+  | "tool";
+
+export function toolSemanticCategory(name: string): ToolSemanticCategory {
+  if (
+    name === "web_search" ||
+    name === "web_search_batch" ||
+    name === "web_search_domains" ||
+    name === "search_tools" ||
+    name === "conversation_search" ||
+    name === "page_source_search"
+  ) {
+    return "search";
+  }
+  if (
+    name === "web_extract" ||
+    name === "fetch_url" ||
+    name === "http_fetch" ||
+    name === "http_fetch_batch" ||
+    name === "navigate" ||
+    name === "go_back"
+  ) {
+    return "web";
+  }
+  if (
+    name === "file_system" ||
+    name === "filesystem_list" ||
+    name === "filesystem_read" ||
+    name === "filesystem_write" ||
+    name === "create_file" ||
+    name === "download_file" ||
+    name === "upload_files" ||
+    name === "read_result"
+  ) {
+    return "file";
+  }
+  if (
+    name === "page_snapshot" ||
+    name === "get_page_text" ||
+    name === "get_page_html" ||
+    name === "get_element_text" ||
+    name === "click_element" ||
+    name === "click_at" ||
+    name === "input_text" ||
+    name === "press_key" ||
+    name === "select_option" ||
+    name === "hover_element" ||
+    name === "scroll" ||
+    name === "drag_element" ||
+    name === "check_element" ||
+    name === "wait_for" ||
+    name === "take_screenshot" ||
+    name === "browser_capture_visible" ||
+    name === "resolve_text" ||
+    name === "annotate"
+  ) {
+    return "page";
+  }
+  if (
+    name === "run_js" ||
+    name === "call_script" ||
+    name === "verify_html" ||
+    name === "verify_js" ||
+    name === "console_logs" ||
+    name === "network_log" ||
+    name === "page_source_read" ||
+    name === "page_source_capture"
+  ) {
+    return "code";
+  }
+  if (
+    name === "memorize" ||
+    name === "memo" ||
+    name === "manage_memory" ||
+    name === "record_reflection" ||
+    name === "agent_storage" ||
+    name === "global_store" ||
+    name === "var_save" ||
+    name === "var_load"
+  ) {
+    return "memory";
+  }
+  if (
+    name === "open_tab" ||
+    name === "browser_tab_open" ||
+    name === "browser_tab_update" ||
+    name === "browser_tabs_close" ||
+    name === "browser_tabs_list" ||
+    name === "browser_tab_group" ||
+    name === "cross_page"
+  ) {
+    return "tab";
+  }
+  if (name === "spawn_sub_agent" || name === "llm_process" || name === "analyze_image") {
+    return "agent";
+  }
+  return "tool";
+}
+
 export function firstSentence(value: unknown, limit = 90): string {
   const raw = String(value ?? "");
   const slice =
@@ -260,18 +392,61 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
       return `管理标注（${String(args.action ?? "")}）`;
     case "manage_agent_library":
       return `管理资料库（${String(args.action ?? "")}）`;
+    case "file_system": {
+      const action = String(args.action ?? args.operation ?? "").toLowerCase();
+      const target = shortPath(args.path ?? args.file ?? args.target ?? args.dir);
+      if (action === "read" || action === "get" || action === "cat") {
+        return target ? `读取 ${target}` : "读取文件";
+      }
+      if (action === "write" || action === "create" || action === "edit" || action === "append") {
+        return target ? `写入 ${target}` : "写入文件";
+      }
+      if (action === "list" || action === "ls" || action === "readdir") {
+        return target ? `列出 ${target}` : "列出工作区文件";
+      }
+      if (action === "delete" || action === "remove" || action === "rm") {
+        return target ? `删除 ${target}` : "删除文件";
+      }
+      if (action === "search" || action === "grep" || action === "find" || action === "glob") {
+        const q = truncateText(args.query ?? args.pattern, 24);
+        return q ? `搜索文件「${q}」` : "搜索工作区文件";
+      }
+      if (action === "stat" || action === "exists" || action === "info") {
+        return target ? `检查 ${target}` : "检查文件信息";
+      }
+      if (action === "mkdir") {
+        return target ? `创建目录 ${target}` : "创建目录";
+      }
+      if (action === "move" || action === "rename" || action === "copy") {
+        return target ? `整理 ${target}` : "整理文件";
+      }
+      return target ? `访问 ${target}` : "文件工作区";
+    }
+    case "filesystem_read": {
+      const target = shortPath(args.path ?? args.file);
+      return target ? `读取 ${target}` : "读取文件";
+    }
+    case "filesystem_write": {
+      const target = shortPath(args.path ?? args.file);
+      return target ? `写入 ${target}` : "写入文件";
+    }
+    case "filesystem_list": {
+      const target = shortPath(args.path ?? args.dir);
+      return target ? `列出 ${target}` : "列出文件";
+    }
     case "web_search":
-      return `搜索「${String(args.query ?? "").slice(0, 20)}」`;
+      return `搜索「${truncateText(args.query, 24)}」`;
+    case "web_search_batch": {
+      const queries = Array.isArray(args.queries) ? args.queries : [];
+      if (queries.length === 1) return `搜索「${truncateText(queries[0], 24)}」`;
+      return queries.length > 1 ? `批量搜索 ${queries.length} 个关键词` : "批量网页搜索";
+    }
     case "search_tools":
-      return `查找工具「${String(args.query ?? "").slice(0, 30)}」`;
+      return `查找工具「${truncateText(args.query, 30)}」`;
     case "web_extract":
-      return `提取正文 ${String(args.url ?? "")
-        .replace(/^https?:\/\//u, "")
-        .slice(0, 30)}`;
+      return `提取正文 ${shortUrl(args.url, 34)}`;
     case "fetch_url":
-      return `抓取 ${String(args.url ?? "")
-        .replace(/^https?:\/\//u, "")
-        .slice(0, 30)}`;
+      return `抓取 ${shortUrl(args.url, 34)}`;
     case "run_js":
       return `执行 JS：${truncateText(args.code, 40)}`;
     case "add_element":

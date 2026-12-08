@@ -1,6 +1,7 @@
 import { deriveConversationActivity } from "@duoflow/agent-core";
 import {
   type CanonicalMessage,
+  type CanonicalToolCall,
   type ConversationActivityState,
   DEFAULT_STARTER_TEMPLATES,
   type StarterTemplate,
@@ -596,6 +597,155 @@ export interface MessageListProps {
   onRepairSkill?: ((skill: SkillDraftCardData) => void) | undefined;
 }
 
+interface MergedCompactTrace {
+  reasoning?: string | undefined;
+  toolCalls: CanonicalToolCall[];
+  toolResults: CanonicalMessage[];
+  runOutcome?: CanonicalMessage["runOutcome"] | undefined;
+  incompleteReason?: string | undefined;
+  traceError?: string | undefined;
+  traceDurationMs?: number | undefined;
+  runDurationMs?: number | undefined;
+  streaming: boolean;
+  thinking: boolean;
+}
+
+interface DisplayMessageEntry {
+  message: CanonicalMessage;
+  toolResults: CanonicalMessage[];
+  mergedTrace?: MergedCompactTrace | undefined;
+}
+
+function mergeCompactTraceEntries(
+  entries: ReadonlyArray<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }>,
+  streamingAssistantId: string | undefined,
+): MergedCompactTrace {
+  const reasonings: string[] = [];
+  const toolCalls: CanonicalToolCall[] = [];
+  const toolResults: CanonicalMessage[] = [];
+  let traceDurationMs: number | undefined;
+  let runDurationMs: number | undefined;
+  let runOutcome: CanonicalMessage["runOutcome"] | undefined;
+  let incompleteReason: string | undefined;
+  let traceError: string | undefined;
+  let streaming = false;
+
+  for (const { message, toolResults: results } of entries) {
+    const r = message.reasoning?.trim();
+    if (r && reasonings[reasonings.length - 1] !== r) reasonings.push(r);
+    if (message.toolCalls?.length) toolCalls.push(...message.toolCalls);
+    if (results.length) toolResults.push(...results);
+    if (typeof message.traceDurationMs === "number") {
+      traceDurationMs = (traceDurationMs ?? 0) + message.traceDurationMs;
+    }
+    if (typeof message.runDurationMs === "number") runDurationMs = message.runDurationMs;
+    if (message.runOutcome !== undefined) runOutcome = message.runOutcome;
+    if (message.incompleteReason !== undefined) incompleteReason = message.incompleteReason;
+    if (message.traceError !== undefined) traceError = message.traceError;
+    if (message.id === streamingAssistantId) streaming = true;
+  }
+
+  const last = entries[entries.length - 1]?.message;
+  const lastStreaming = last?.id === streamingAssistantId;
+  const thinking = Boolean(
+    lastStreaming && last?.reasoning?.trim() && !last.content.trim() && !last.toolCalls?.length,
+  );
+
+  return {
+    reasoning: reasonings.length ? reasonings.join("\n\n") : undefined,
+    toolCalls,
+    toolResults,
+    runOutcome,
+    incompleteReason,
+    traceError,
+    traceDurationMs,
+    runDurationMs,
+    streaming,
+    thinking,
+  };
+}
+
+function groupCompactDisplayMessages(
+  entries: ReadonlyArray<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }>,
+  compact: boolean,
+  streamingAssistantId: string | undefined,
+  hasSkillDraftHandler: boolean,
+): DisplayMessageEntry[] {
+  if (!compact) return entries.map((entry) => ({ ...entry }));
+  const result: DisplayMessageEntry[] = [];
+  let pending: Array<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }> = [];
+
+  const isMergeableTraceOnly = (entry: {
+    message: CanonicalMessage;
+    toolResults: CanonicalMessage[];
+  }): boolean => {
+    const { message, toolResults } = entry;
+    if (message.role !== "assistant") return false;
+    if (message.contextSummary) return false;
+    if (message.kind === "notice" || message.kind === "background-tab-outcome") return false;
+    if (message.content.trim().length > 0) return false;
+    if (message.artifactIds.length > 0 || toolResults.some((item) => item.artifactIds.length > 0)) {
+      return false;
+    }
+    if (
+      hasSkillDraftHandler &&
+      toolResults.some((item) =>
+        message.toolCalls?.some(
+          (call) => call.id === item.toolResult?.toolCallId && call.name === "manage_skills",
+        ),
+      )
+    ) {
+      return false;
+    }
+    return shouldShowAssistantTrace(message, message.id === streamingAssistantId);
+  };
+
+  const flushPending = () => {
+    if (pending.length === 0) return;
+    if (pending.length === 1) {
+      const only = pending[0];
+      if (only) result.push({ ...only });
+    } else {
+      const anchor = pending[pending.length - 1];
+      if (anchor) {
+        result.push({
+          message: anchor.message,
+          toolResults: anchor.toolResults,
+          mergedTrace: mergeCompactTraceEntries(pending, streamingAssistantId),
+        });
+      }
+    }
+    pending = [];
+  };
+
+  for (const entry of entries) {
+    if (isMergeableTraceOnly(entry)) {
+      pending.push(entry);
+      continue;
+    }
+    const canAttachToAssistantReply =
+      pending.length > 0 &&
+      entry.message.role === "assistant" &&
+      !entry.message.contextSummary &&
+      entry.message.kind !== "notice" &&
+      entry.message.kind !== "background-tab-outcome";
+    if (canAttachToAssistantReply) {
+      const combined = [...pending, entry];
+      pending = [];
+      result.push({
+        message: entry.message,
+        toolResults: entry.toolResults,
+        mergedTrace: mergeCompactTraceEntries(combined, streamingAssistantId),
+      });
+      continue;
+    }
+    flushPending();
+    result.push({ ...entry });
+  }
+  flushPending();
+  return result;
+}
+
 export const MessageList = memo(function MessageList({
   compact = false,
   footer,
@@ -789,6 +939,16 @@ export const MessageList = memo(function MessageList({
     () => projectMessagesForDisplay(visibleMessages),
     [visibleMessages],
   );
+  const displayEntries = useMemo(
+    () =>
+      groupCompactDisplayMessages(
+        renderedMessages,
+        compact,
+        streamingAssistantId,
+        Boolean(onTestRunSkill && onPublishSkill),
+      ),
+    [renderedMessages, compact, streamingAssistantId, onTestRunSkill, onPublishSkill],
+  );
   // In normal compaction mode, projectHistoryForDisplay hoists the summary card to index 0
   // above the retained recent tail. Render a lightweight boundary marker right after
   // sourceLastMessageId so users immediately see the compaction divider at the bottom.
@@ -941,7 +1101,9 @@ export const MessageList = memo(function MessageList({
     const targetTop = state.following ? boundary.scrollHeight : state.scrollTop;
     boundary.scrollTop = targetTop;
     pendingRestoreConversation.current = undefined;
-    setScrollButtonVisible(boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight > 120);
+    setScrollButtonVisible(
+      boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight > 120,
+    );
   }, [conversationKey, messages.length, scrollStatesMap, transcriptKey]);
 
   useEffect(() => {
@@ -1197,11 +1359,14 @@ export const MessageList = memo(function MessageList({
               </div>
             ) : null}
             <ol className="wa-message-list">
-              {renderedMessages.map(({ message, toolResults }) => {
-                const messageStreaming = message.id === streamingAssistantId;
-                const assistantTraceVisible =
-                  message.role === "assistant" &&
-                  shouldShowAssistantTrace(message, messageStreaming);
+              {displayEntries.map(({ message, toolResults, mergedTrace }) => {
+                const messageStreaming = mergedTrace
+                  ? mergedTrace.streaming
+                  : message.id === streamingAssistantId;
+                const assistantTraceVisible = mergedTrace
+                  ? true
+                  : message.role === "assistant" &&
+                    shouldShowAssistantTrace(message, messageStreaming);
                 const artifactIds = [
                   ...message.artifactIds,
                   ...toolResults.flatMap((result) => result.artifactIds),
@@ -1357,20 +1522,30 @@ export const MessageList = memo(function MessageList({
                           {assistantTraceVisible ? (
                             <Trace
                               compact={compact}
-                              reasoning={message.reasoning}
-                              toolCalls={message.toolCalls}
-                              toolResults={toolResults}
-                              runOutcome={message.runOutcome}
-                              incompleteReason={message.incompleteReason}
-                              traceError={message.traceError}
-                              traceDurationMs={message.traceDurationMs}
-                              runDurationMs={message.runDurationMs}
+                              reasoning={mergedTrace ? mergedTrace.reasoning : message.reasoning}
+                              toolCalls={mergedTrace ? mergedTrace.toolCalls : message.toolCalls}
+                              toolResults={mergedTrace ? mergedTrace.toolResults : toolResults}
+                              runOutcome={mergedTrace ? mergedTrace.runOutcome : message.runOutcome}
+                              incompleteReason={
+                                mergedTrace
+                                  ? mergedTrace.incompleteReason
+                                  : message.incompleteReason
+                              }
+                              traceError={mergedTrace ? mergedTrace.traceError : message.traceError}
+                              traceDurationMs={
+                                mergedTrace ? mergedTrace.traceDurationMs : message.traceDurationMs
+                              }
+                              runDurationMs={
+                                mergedTrace ? mergedTrace.runDurationMs : message.runDurationMs
+                              }
                               streaming={messageStreaming}
                               thinking={
-                                messageStreaming &&
-                                Boolean(message.reasoning?.trim()) &&
-                                !message.content.trim() &&
-                                !message.toolCalls?.length
+                                mergedTrace
+                                  ? mergedTrace.thinking
+                                  : messageStreaming &&
+                                    Boolean(message.reasoning?.trim()) &&
+                                    !message.content.trim() &&
+                                    !message.toolCalls?.length
                               }
                               activity={messageStreaming ? activity : undefined}
                             />

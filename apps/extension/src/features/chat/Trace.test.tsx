@@ -26,9 +26,8 @@ it("never marks a pending compact tool as completed and retains its failure reas
       streaming
     />,
   );
-  expect(screen.getByRole("button", { name: "展开执行过程" })).toHaveTextContent(
-    "读取页面内容 · 1 步",
-  );
+  expect(screen.getByRole("button", { name: "展开执行过程" })).toHaveTextContent("读取页面内容");
+  expect(screen.getByRole("button", { name: "展开执行过程" })).not.toHaveTextContent("1 步");
   expect(view.container.querySelector(".wa-trace-inline-head .lucide-check")).toBeNull();
   expect(view.container.querySelector(".wa-trace-inline-head .wa-trace-spinner")).not.toBeNull();
   view.rerender(
@@ -172,4 +171,59 @@ it("shows the target host for open_tab without repeating the tool display name",
   expect(stepName).toBe("打开标签页");
   expect(stepSummary).toBe("在后台打开 www.google.com");
   expect(stepSummary).not.toBe(stepName);
+});
+
+it("summarizes file_system actions with target paths and omits redundant 1-step suffix", () => {
+  render(
+    <Trace
+      compact
+      toolCalls={[
+        {
+          id: "fs-1",
+          name: "file_system",
+          arguments: { action: "read", path: "workspace/notes/qwen4-ple.md" },
+          status: "committed",
+        },
+      ]}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "展开执行过程" });
+  expect(toggle).toHaveTextContent("读取 notes/qwen4-ple.md");
+  expect(toggle).not.toHaveTextContent("1 步");
+});
+
+it("combines thinking and multi-category tool calls into one concise summary line", async () => {
+  render(
+    <Trace
+      compact
+      reasoning="核对 16GB 显存是否足以加载 56B 权重。"
+      traceDurationMs={29_700}
+      toolCalls={[
+        {
+          id: "f1",
+          name: "file_system",
+          arguments: { action: "read", path: "a.md" },
+          status: "committed",
+        },
+        {
+          id: "f2",
+          name: "file_system",
+          arguments: { action: "read", path: "b.md" },
+          status: "committed",
+        },
+        {
+          id: "w1",
+          name: "web_extract",
+          arguments: { url: "https://docs.sglang.io/cookbook/autoregressive" },
+          status: "committed",
+        },
+      ]}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "展开执行过程" });
+  expect(toggle).toHaveTextContent("已思考 29.7 秒");
+  expect(toggle).toHaveTextContent("3 项操作（2 个文件、1 个网页）");
+  await userEvent.click(toggle);
+  expect(screen.getByText("读取 a.md")).toBeVisible();
+  expect(screen.getByText("提取正文 docs.sglang.io/cookbook/autoregres…")).toBeVisible();
 });

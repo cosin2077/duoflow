@@ -4,26 +4,83 @@ import type {
   ConversationActivityState,
 } from "@duoflow/contracts";
 import {
-  Box,
+  AppWindow,
+  Bot,
+  Brain,
   Check,
   ChevronDown,
   CircleAlert,
   Clock,
+  FileText,
+  Globe,
   LoaderCircle,
+  MousePointerClick,
+  Search,
   Sparkles,
   Square,
+  Terminal,
+  Wrench,
 } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
   firstSentence,
+  type ToolSemanticCategory,
   toolDisplayName,
   toolElementLabel,
   toolOutputSourceLabel,
   toolResultSummary,
+  toolSemanticCategory,
   toolSummary,
 } from "./tool-presentation";
+
+function renderCategoryIcon(category: ToolSemanticCategory, size = 13) {
+  switch (category) {
+    case "search":
+      return <Search aria-hidden="true" size={size} />;
+    case "web":
+      return <Globe aria-hidden="true" size={size} />;
+    case "file":
+      return <FileText aria-hidden="true" size={size} />;
+    case "page":
+      return <MousePointerClick aria-hidden="true" size={size} />;
+    case "code":
+      return <Terminal aria-hidden="true" size={size} />;
+    case "memory":
+      return <Brain aria-hidden="true" size={size} />;
+    case "tab":
+      return <AppWindow aria-hidden="true" size={size} />;
+    case "agent":
+      return <Bot aria-hidden="true" size={size} />;
+    default:
+      return <Wrench aria-hidden="true" size={size} />;
+  }
+}
+
+function summarizeToolCategories(toolCalls: readonly CanonicalToolCall[]): string {
+  const counts = new Map<ToolSemanticCategory, number>();
+  for (const call of toolCalls) {
+    const cat = toolSemanticCategory(call.targetName ?? call.name);
+    counts.set(cat, (counts.get(cat) ?? 0) + 1);
+  }
+  const labels: Record<ToolSemanticCategory, (n: number) => string> = {
+    search: (n) => `${n} 次搜索`,
+    web: (n) => `${n} 个网页`,
+    file: (n) => `${n} 个文件`,
+    page: (n) => `${n} 次页面操作`,
+    code: (n) => `${n} 次脚本`,
+    memory: (n) => `${n} 次记忆`,
+    tab: (n) => `${n} 个标签页`,
+    agent: (n) => `${n} 次子代理`,
+    tool: (n) => `${n} 项工具`,
+  };
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([cat, count]) => labels[cat](count))
+    .join("、");
+}
 
 interface TraceProps {
   compact?: boolean;
@@ -294,21 +351,73 @@ export const Trace = memo(function Trace({
     "get_page_html",
     "page_source_read",
   ]);
-  const compactSummary = traceFailureReason
-    ? runOutcome === "aborted"
-      ? t("trace.stopped")
-      : `${terminalStatus} · ${traceFailureReason}`
-    : toolCalls.length
-      ? `${toolCalls.every((call) => readingTools.has(call.name)) ? t("trace.readingPage") : lastToolCall ? toolSummary(lastToolCall) : t("trace.runningTool")} · ${t("trace.stepsCount", { count: toolCalls.length })}`
-      : normalizedReasoning
-        ? thinking
-          ? t("trace.thinking")
-          : traceDurationMs === undefined
-            ? t("trace.thinking")
-            : t("trace.thoughtFor", {
-                seconds: Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1))),
-              })
-        : (activeSummary ?? terminalStatus);
+  const thoughtLabel = normalizedReasoning
+    ? thinking
+      ? t("trace.thinking")
+      : traceDurationMs === undefined
+        ? t("trace.thinking")
+        : t("trace.thoughtFor", {
+            seconds: Math.max(0.1, Number((traceDurationMs / 1000).toFixed(1))),
+          })
+    : undefined;
+  const allReading = toolCalls.length > 0 && toolCalls.every((call) => readingTools.has(call.name));
+  const primaryCategory: ToolSemanticCategory | undefined = toolCalls.length
+    ? toolSemanticCategory(
+        (lastToolCall ?? toolCalls[0])?.targetName ?? (lastToolCall ?? toolCalls[0])?.name ?? "",
+      )
+    : undefined;
+  const allSameCategory =
+    toolCalls.length > 0 &&
+    primaryCategory !== undefined &&
+    toolCalls.every(
+      (call) => toolSemanticCategory(call.targetName ?? call.name) === primaryCategory,
+    );
+
+  let compactMain = "";
+  let compactSub = "";
+  if (traceFailureReason) {
+    compactMain =
+      runOutcome === "aborted" ? t("trace.stopped") : `${terminalStatus} · ${traceFailureReason}`;
+  } else if (toolCalls.length > 0) {
+    if (streaming && lastToolCall) {
+      compactMain = allReading ? t("trace.readingPage") : toolSummary(lastToolCall);
+      if (toolCalls.length > 1) {
+        compactSub = t("trace.stepsCount", { count: toolCalls.length });
+      }
+    } else if (toolCalls.length === 1) {
+      const singleLabel = allReading
+        ? t("trace.readingPage")
+        : lastToolCall
+          ? toolSummary(lastToolCall)
+          : t("trace.runningTool");
+      if (thoughtLabel) {
+        compactMain = thoughtLabel;
+        compactSub = singleLabel;
+      } else {
+        compactMain = singleLabel;
+      }
+    } else if (thoughtLabel) {
+      compactMain = thoughtLabel;
+      compactSub = `${toolCalls.length} 项操作（${summarizeToolCategories(toolCalls)}）`;
+    } else if (allReading) {
+      compactMain = t("trace.readingPage");
+      compactSub = t("trace.stepsCount", { count: toolCalls.length });
+    } else if (allSameCategory && primaryCategory === "search") {
+      compactMain = `已搜索 ${toolCalls.length} 个关键词`;
+      compactSub = lastToolCall ? toolSummary(lastToolCall).replace(/^搜索/u, "") : "";
+    } else if (allSameCategory && primaryCategory === "file") {
+      compactMain = `处理了 ${toolCalls.length} 个文件`;
+      compactSub = lastToolCall ? toolSummary(lastToolCall) : "";
+    } else {
+      compactMain = `执行了 ${toolCalls.length} 项操作`;
+      compactSub = summarizeToolCategories(toolCalls);
+    }
+  } else if (thoughtLabel) {
+    compactMain = thoughtLabel;
+  } else {
+    compactMain = activeSummary ?? terminalStatus;
+  }
+
   const compactDone =
     !thinking &&
     !traceFailureReason &&
@@ -327,29 +436,40 @@ export const Trace = memo(function Trace({
       {compact ? (
         <button
           type="button"
-          className="wa-trace-inline-head"
+          className={`wa-trace-inline-head${traceFailureReason ? " is-error" : ""}`}
           aria-label={collapsed ? "展开执行过程" : "收起执行过程"}
           aria-controls={bodyId}
           aria-expanded={!collapsed}
           onClick={toggleTrace}
         >
-          {traceFailureReason ? (
-            runOutcome === "aborted" ? (
-              <Square aria-hidden="true" size={14} />
+          <span className="wa-trace-inline-lead" aria-hidden="true">
+            {traceFailureReason ? (
+              runOutcome === "aborted" ? (
+                <Square aria-hidden="true" size={13} />
+              ) : (
+                <CircleAlert aria-hidden="true" size={13} className="wa-trace-error-icon" />
+              )
+            ) : compactDone ? (
+              normalizedReasoning ? (
+                <Sparkles aria-hidden="true" size={13} className="wa-trace-spark" />
+              ) : allSameCategory && primaryCategory ? (
+                renderCategoryIcon(primaryCategory, 13)
+              ) : (
+                <Check aria-hidden="true" size={13} />
+              )
+            ) : streaming || thinking ? (
+              <LoaderCircle aria-hidden="true" size={13} className="wa-trace-spinner" />
+            ) : activity?.phase === "approval" ? (
+              <Clock aria-hidden="true" size={13} />
             ) : (
-              <CircleAlert aria-hidden="true" size={14} />
-            )
-          ) : compactDone ? (
-            <Check aria-hidden="true" size={14} />
-          ) : streaming || thinking ? (
-            <LoaderCircle aria-hidden="true" size={14} className="wa-trace-spinner" />
-          ) : activity?.phase === "approval" ? (
-            <Clock aria-hidden="true" size={14} />
-          ) : (
-            <Square aria-hidden="true" size={14} />
-          )}
-          <span>{compactSummary}</span>
-          <ChevronDown aria-hidden="true" size={14} />
+              <Square aria-hidden="true" size={13} />
+            )}
+          </span>
+          <span className="wa-trace-inline-label">
+            <span className="wa-trace-inline-main">{compactMain}</span>
+            {compactSub ? <span className="wa-trace-inline-sub"> · {compactSub}</span> : null}
+          </span>
+          <ChevronDown aria-hidden="true" size={13} className="wa-trace-inline-chevron" />
         </button>
       ) : (
         <>
@@ -516,7 +636,7 @@ export const Trace = memo(function Trace({
                     onClick={() => toggleStep(call.id)}
                   >
                     <span className="wa-execution-trace-icon" aria-hidden="true">
-                      <Box />
+                      {renderCategoryIcon(toolSemanticCategory(call.targetName ?? call.name), 13)}
                     </span>
                     <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
                       {displayName}
