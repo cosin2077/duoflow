@@ -255,4 +255,89 @@ describe("ServerView probe failure", () => {
     });
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("未检测"));
   });
+
+  it("refreshes cloud backup snapshots automatically on open and via the modal refresh button", async () => {
+    const baseSummary = {
+      providerCount: 1,
+      memoryCount: 1,
+      skillCount: 4,
+      skillGuideCount: 0,
+      hookCount: 8,
+      automationCount: 0,
+    };
+    const configSyncStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        found: true,
+        id: "1700000000000-aaaaaaaa",
+        updatedAt: 1_700_000_000_000,
+        sizeBytes: 2048,
+        summary: { ...baseSummary, deviceName: "Device A" },
+        history: [],
+        localSummary: baseSummary,
+      })
+      .mockResolvedValueOnce({
+        found: true,
+        id: "1700000060000-bbbbbbbb",
+        updatedAt: 1_700_000_060_000,
+        sizeBytes: 2560,
+        summary: { ...baseSummary, memoryCount: 2, deviceName: "Device B" },
+        history: [
+          {
+            id: "1700000000000-aaaaaaaa",
+            updatedAt: 1_700_000_000_000,
+            sizeBytes: 2048,
+            summary: { ...baseSummary, deviceName: "Device A" },
+          },
+        ],
+        localSummary: baseSummary,
+      })
+      .mockResolvedValueOnce({
+        found: true,
+        id: "1700000120000-cccccccc",
+        updatedAt: 1_700_000_120_000,
+        sizeBytes: 3072,
+        summary: { ...baseSummary, memoryCount: 3, deviceName: "Device C" },
+        history: [],
+        localSummary: baseSummary,
+      });
+
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.26.0", capabilities: [] })),
+      configSyncStatus,
+      configSyncPush: vi.fn(),
+      configSyncPull: vi.fn(),
+    };
+
+    render(
+      <SettingsDesignContext value={false}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "secret-token",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    const manageBtn = await screen.findByRole("button", { name: "管理备份 (1)" });
+    expect(configSyncStatus).toHaveBeenCalledTimes(1);
+
+    // Opening the modal fetches the latest snapshots from cloud
+    fireEvent.click(manageBtn);
+    await waitFor(() => expect(configSyncStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/Device B/)).toBeInTheDocument();
+    expect(screen.getByText(/共 2 份备份/)).toBeInTheDocument();
+
+    // Clicking manual refresh inside the modal fetches again
+    fireEvent.click(screen.getByRole("button", { name: "刷新云端备份列表" }));
+    await waitFor(() => expect(configSyncStatus).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText(/Device C/)).toBeInTheDocument();
+    expect(screen.getByText(/共 1 份备份/)).toBeInTheDocument();
+  });
 });
