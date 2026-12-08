@@ -2,6 +2,7 @@ import {
   type AgentRun,
   type AgentSessionSnapshot,
   type ArtifactId,
+  type CanonicalMessage,
   type ConversationDraft,
   type ConversationId,
   createId,
@@ -56,7 +57,13 @@ import { useSkillRecording } from "../skill-recording/use-skill-recording";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
-import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
+import {
+  type ActiveTabSource,
+  chromeActiveTabSource,
+  type FollowedTab,
+  lookupLiveTab,
+  queryCurrentActiveTab,
+} from "./active-tab";
 import {
   buildSendEnvironment,
   contextReferenceFromIntent,
@@ -452,6 +459,23 @@ export function SidePanelChat({
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
+  const [closedTabRecovery, setClosedTabRecovery] = useState<
+    | {
+        kind: "edit";
+        runId: AgentRun["id"];
+        messageId: CanonicalMessage["id"];
+        prompt: string;
+      }
+    | {
+        kind: "regenerate";
+        runId: AgentRun["id"];
+        messageId: CanonicalMessage["id"];
+      }
+    | {
+        kind: "queue.run";
+        runId: AgentRun["id"];
+      }
+  >();
   const [loadRetry, setLoadRetry] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
@@ -528,6 +552,7 @@ export function SidePanelChat({
       setPendingApproval(undefined);
       setError(undefined);
       setLoadError(undefined);
+      setClosedTabRecovery(undefined);
       setLoadRequest(undefined);
       setTab(next);
     },
@@ -1430,6 +1455,55 @@ export function SidePanelChat({
   // per-conversation approval view from it; don't ask (it only logged errors).
   const approvalView = useConversationApprovalView(undefined, session?.conversation.id);
 
+  const isTargetUnavailableError = (cause: unknown): boolean =>
+    cause instanceof Error && cause.message.includes("The followed tab is not available");
+
+  const resolveLiveBrowsedTab = useCallback(async (): Promise<FollowedTab | undefined> => {
+    const current = browsedTabRef.current;
+    if (!hasChrome || tabSource !== undefined) return current;
+    if (current !== undefined) {
+      const alive = await lookupLiveTab(current.id);
+      if (alive) {
+        if (!sameTab(alive, current)) {
+          browsedTabRef.current = alive;
+          setBrowsedTab(alive);
+        }
+        return alive;
+      }
+    }
+    const fresh = await queryCurrentActiveTab(current?.windowId ?? targetRef.current?.windowId);
+    if (!sameTab(fresh, browsedTabRef.current)) {
+      browsedTabRef.current = fresh;
+      setBrowsedTab(fresh);
+    }
+    return fresh;
+  }, [hasChrome, tabSource]);
+
+  const createDraftSafely = useCallback(
+    async (
+      fallbackSource: AgentSource,
+      convId: ConversationId,
+    ): Promise<AgentSessionSnapshot> => {
+      if (!hasChrome || agentSource !== undefined) {
+        return fallbackSource.create(convId);
+      }
+      const live = attachCurrentPage ? await resolveLiveBrowsedTab() : undefined;
+      const preferredSource =
+        attachCurrentPage && live?.url && !unavailablePageHint(live.url)
+          ? createChromeAgentSource(live.id)
+          : (historySource ?? fallbackSource);
+      try {
+        return await preferredSource.create(convId);
+      } catch (cause) {
+        if (isTargetUnavailableError(cause) && historySource && preferredSource !== historySource) {
+          return historySource.create(convId);
+        }
+        throw cause;
+      }
+    },
+    [agentSource, attachCurrentPage, hasChrome, historySource, resolveLiveBrowsedTab],
+  );
+
   const permissionSource = activeSource ?? source;
   const permission = permissionSource?.setConversationPermission
     ? {
@@ -1467,7 +1541,7 @@ export function SidePanelChat({
           };
           let current = sessionRef.current;
           if (!current) {
-            current = await targetSource.create(target.conversationId);
+            current = await createDraftSafely(targetSource, target.conversationId);
             if (!isCurrent()) throw new Error("当前标签页或会话已切换，请重新选择权限");
             publish(current);
           }
@@ -1504,8 +1578,6 @@ export function SidePanelChat({
         return false;
       }
       const boundTabId = targetRef.current?.id;
-      const targetId = destination?.id;
-      const moving = targetId !== undefined && targetId !== boundTabId;
       const current = sessionRef.current;
       const previousTabId = current?.run.target?.tabId;
       if (isTargetLocked(current)) {
@@ -1523,43 +1595,82 @@ export function SidePanelChat({
         setStartingUnbound(true);
       }
       const environment = buildSendEnvironment(relatedPages, references);
-      try {
+      const startWithDestination = async (nextDestination: FollowedTab | undefined) => {
+        const nextMoving = nextDestination?.id !== undefined && nextDestination.id !== boundTabId;
         const destinationSource =
-          destination === undefined
+          nextDestination === undefined
             ? (historySource ?? boundSource)
-            : !agentSource && (moving || !tabReadable)
-              ? createChromeAgentSource(destination.id)
+            : !agentSource && (nextMoving || !tabReadable)
+              ? createChromeAgentSource(nextDestination.id)
               : boundSource;
-        const started = await destinationSource.start(
+        return destinationSource.start(
           draft.text,
           current && RESUMABLE.has(current.run.status) ? current.run.id : undefined,
           draft.artifactIds,
           environment,
           draft.conversationId,
-          destination?.url
+          nextDestination?.url
             ? {
-                url: destination.url,
-                ...(previousTabId !== undefined && previousTabId !== destination.id
+                url: nextDestination.url,
+                ...(previousTabId !== undefined && previousTabId !== nextDestination.id
                   ? { previousTabId }
                   : {}),
               }
             : undefined,
         );
-        rememberRun(started.run.id, destination?.id, started.conversation.id);
+      };
+      try {
+        let effectiveDestination = destination;
+        let started: AgentSessionSnapshot;
+        try {
+          started = await startWithDestination(effectiveDestination);
+        } catch (cause) {
+          if (!isTargetUnavailableError(cause) || !hasChrome || agentSource !== undefined) {
+            throw cause;
+          }
+          const fresh = await queryCurrentActiveTab(
+            destination?.windowId ?? targetRef.current?.windowId,
+          );
+          if (!sameTab(fresh, browsedTabRef.current)) {
+            browsedTabRef.current = fresh;
+            setBrowsedTab(fresh);
+          }
+          const retryDestination =
+            attachCurrentPage &&
+            fresh &&
+            fresh.id !== destination?.id &&
+            fresh.url &&
+            !unavailablePageHint(fresh.url)
+              ? fresh
+              : undefined;
+          effectiveDestination = retryDestination;
+          if (retryDestination) {
+            setStartingTarget(retryDestination);
+            setStartingUnbound(false);
+          } else {
+            setStartingTarget(undefined);
+            setStartingUnbound(true);
+          }
+          started = await startWithDestination(retryDestination);
+        }
+        rememberRun(started.run.id, effectiveDestination?.id, started.conversation.id);
         if (tabRef.current?.id === boundTabId && conversationRef.current === draft.conversationId) {
-          if (destination && !sameTab(destination, targetRef.current)) {
-            targetRef.current = destination;
+          if (effectiveDestination && !sameTab(effectiveDestination, targetRef.current)) {
+            targetRef.current = effectiveDestination;
             openedHistory.current = undefined;
-            setTab(destination);
-            setLoadRequest({ tabId: destination.id, empty: true });
+            setTab(effectiveDestination);
+            setLoadRequest({ tabId: effectiveDestination.id, empty: true });
+          } else if (effectiveDestination === undefined) {
+            openedHistory.current = undefined;
           }
           sessionRef.current = started;
           setSession(started);
           replaceHistoryEntry(started);
           if (references.length > 0) setContextReferences([]);
-        } else if (destination) {
-          const previous = visitedTabs.current.get(destination.id);
-          if (previous) visitedTabs.current.set(destination.id, { ...previous, session: started });
+        } else if (effectiveDestination) {
+          const previous = visitedTabs.current.get(effectiveDestination.id);
+          if (previous)
+            visitedTabs.current.set(effectiveDestination.id, { ...previous, session: started });
         }
         await draftController
           .consume(draft.conversationId, draft.revision, {
@@ -1584,7 +1695,9 @@ export function SidePanelChat({
     },
     [
       agentSource,
+      attachCurrentPage,
       draftController,
+      hasChrome,
       historySource,
       source,
       rememberRun,
@@ -1602,18 +1715,19 @@ export function SidePanelChat({
       if ((!source && !historySource) || editorStatus.current.busy || editorStatus.current.readOnly)
         return false;
       setLoadError(undefined);
+      setClosedTabRecovery(undefined);
       setPageNotice();
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
-      const destination = browsedTab;
-      if (!sameTab(destination, browsedTabRef.current)) {
+      if (!sameTab(browsedTab, browsedTabRef.current)) {
         setPageNotice("当前页面已切换，请重新发送。输入已保留。");
         return false;
       }
+      const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
       if (!destination?.url) {
-        if (!attachCurrentPage) {
+        if (!attachCurrentPage || (hasChrome && !tabSource && destination === undefined)) {
           return startDraft(draft, relatedPages, undefined, contextReferences);
         }
         setPageNotice("当前页面尚未就绪，请稍后重试。输入已保留。");
@@ -1629,11 +1743,14 @@ export function SidePanelChat({
       attachCurrentPage,
       browsedTab,
       contextReferences,
+      hasChrome,
       historySource,
       providerConfigured,
+      resolveLiveBrowsedTab,
       setPageNotice,
       source,
       startDraft,
+      tabSource,
     ],
   );
 
@@ -1684,6 +1801,255 @@ export function SidePanelChat({
     void sessionStatus;
     reloadQueue();
   }, [reloadQueue, sessionStatus]);
+
+  const executeRestart = useCallback(
+    async (
+      current: AgentSessionSnapshot,
+      messageId: CanonicalMessage["id"],
+      input: { action: "edit"; prompt: string } | { action: "regenerate" },
+      mode: "auto" | "current" | "unbound" = "auto",
+    ): Promise<boolean> => {
+      const isUnboundRun =
+        current.run.contextScope === "unbound" || current.run.target === undefined;
+      const targetTabId = current.run.target?.tabId;
+      const liveTab =
+        (hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTabRef.current) ??
+        targetRef.current;
+      const liveReadable = liveTab?.id !== undefined && !unavailablePageHint(liveTab.url);
+      const liveSameOrigin = liveReadable && sameOrigin(current.run.target?.url, liveTab.url);
+      let restartSource: AgentSource | undefined;
+      let rebindTarget: FollowedTab | undefined;
+
+      if (mode === "unbound") {
+        restartSource = historySource ?? activeSource ?? source;
+      } else if (mode === "current") {
+        if (!liveReadable || !liveTab) {
+          setError(t("errors.targetUnavailable"));
+          return false;
+        }
+        restartSource =
+          !agentSource && hasChrome ? createChromeAgentSource(liveTab.id) : (activeSource ?? source);
+        rebindTarget = liveTab;
+      } else {
+        const needsReturnToPage =
+          !isUnboundRun &&
+          !liveSameOrigin &&
+          ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
+            (openedHistory.current === current.conversation.id &&
+              (!current.run.target ||
+                !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
+        if (!isUnboundRun && !liveSameOrigin) {
+          const originalAlive =
+            targetTabId !== undefined && hasChrome && !tabSource
+              ? Boolean(await lookupLiveTab(targetTabId))
+              : undefined;
+          if (originalAlive === false) {
+            setError(undefined);
+            setClosedTabRecovery(
+              input.action === "edit"
+                ? { kind: "edit", runId: current.run.id, messageId, prompt: input.prompt }
+                : { kind: "regenerate", runId: current.run.id, messageId },
+            );
+            return false;
+          }
+          if (needsReturnToPage) {
+            setError(t("chat.error.returnBeforeEdit"));
+            return false;
+          }
+        }
+        if (
+          !isUnboundRun &&
+          liveSameOrigin &&
+          liveTab?.id !== undefined &&
+          liveTab.id !== targetTabId
+        ) {
+          restartSource =
+            !agentSource && hasChrome
+              ? createChromeAgentSource(liveTab.id)
+              : (activeSource ?? source);
+          rebindTarget = liveTab;
+        } else {
+          restartSource = activeSource ?? source;
+        }
+      }
+
+      if (!restartSource) return false;
+      if (sessionRef.current?.run.id !== current.run.id) return false;
+      setError(undefined);
+      setClosedTabRecovery(undefined);
+      const fallbackError =
+        input.action === "edit" ? t("chat.error.editRegenerate") : t("chat.error.regenerate");
+      return restartSource
+        .restart(current.run.id, messageId, input)
+        .then((snapshot) => {
+          if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
+            ++currentReadVersion.current;
+            targetRef.current = rebindTarget;
+            openedHistory.current = undefined;
+            setLoadRequest({ tabId: rebindTarget.id, empty: true });
+            setTab(rebindTarget);
+          } else if (mode === "unbound") {
+            openedHistory.current = undefined;
+          }
+          sessionRef.current = snapshot;
+          setSession(snapshot);
+          rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
+          replaceHistoryEntry(snapshot);
+          return true;
+        })
+        .catch((cause: unknown) => {
+          if (isTargetUnavailableError(cause) && mode === "auto") {
+            setError(undefined);
+            setClosedTabRecovery(
+              input.action === "edit"
+                ? { kind: "edit", runId: current.run.id, messageId, prompt: input.prompt }
+                : { kind: "regenerate", runId: current.run.id, messageId },
+            );
+            return false;
+          }
+          if (isStaleRunConflictError(cause)) {
+            void syncLatestConversationRun(current.conversation.id);
+          }
+          setError(errorText(cause, fallbackError, t));
+          return false;
+        });
+    },
+    [
+      activeSource,
+      agentSource,
+      hasChrome,
+      historySource,
+      rememberRun,
+      replaceHistoryEntry,
+      resolveLiveBrowsedTab,
+      source,
+      syncLatestConversationRun,
+      t,
+      tabSource,
+    ],
+  );
+
+  const executeRunQueued = useCallback(
+    async (
+      runId: AgentRun["id"],
+      mode: "auto" | "current" | "unbound" = "auto",
+    ): Promise<void> => {
+      const current = sessionRef.current;
+      const isUnboundRun =
+        current !== undefined &&
+        (current.run.contextScope === "unbound" || current.run.target === undefined);
+      const targetTabId = current?.run.target?.tabId;
+      let runSource = activeSource;
+      let pageBinding: { url: string; previousTabId?: number } | undefined;
+      let rebindTarget: FollowedTab | undefined;
+
+      if (mode === "unbound") {
+        runSource = historySource ?? activeSource;
+      } else if (mode === "current") {
+        const liveTab = await resolveLiveBrowsedTab();
+        if (!liveTab?.url || unavailablePageHint(liveTab.url)) {
+          setError(t("errors.targetUnavailable"));
+          return;
+        }
+        runSource = !agentSource && hasChrome ? createChromeAgentSource(liveTab.id) : activeSource;
+        pageBinding = {
+          url: liveTab.url,
+          ...(targetTabId !== undefined && targetTabId !== liveTab.id
+            ? { previousTabId: targetTabId }
+            : {}),
+        };
+        rebindTarget = liveTab;
+      } else if (!isUnboundRun && targetTabId !== undefined && hasChrome && !tabSource) {
+        const originalAlive = await lookupLiveTab(targetTabId);
+        if (!originalAlive) {
+          const liveTab = await resolveLiveBrowsedTab();
+          if (
+            liveTab?.url &&
+            !unavailablePageHint(liveTab.url) &&
+            sameOrigin(current?.run.target?.url, liveTab.url)
+          ) {
+            runSource = !agentSource ? createChromeAgentSource(liveTab.id) : activeSource;
+            pageBinding = {
+              url: liveTab.url,
+              ...(targetTabId !== liveTab.id ? { previousTabId: targetTabId } : {}),
+            };
+            rebindTarget = liveTab;
+          } else {
+            setError(undefined);
+            setClosedTabRecovery({ kind: "queue.run", runId });
+            return;
+          }
+        }
+      }
+
+      if (!runSource) return;
+      setError(undefined);
+      setClosedTabRecovery(undefined);
+      try {
+        const next = await (pageBinding
+          ? runSource.runQueued(runId, pageBinding)
+          : runSource.runQueued(runId));
+        if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
+          ++currentReadVersion.current;
+          targetRef.current = rebindTarget;
+          openedHistory.current = undefined;
+          setLoadRequest({ tabId: rebindTarget.id, empty: true });
+          setTab(rebindTarget);
+        } else if (mode === "unbound") {
+          openedHistory.current = undefined;
+        }
+        sessionRef.current = next;
+        setSession(next);
+        rememberRun(next.run.id, next.run.target?.tabId, next.conversation.id);
+        replaceHistoryEntry(next);
+        reloadQueue();
+      } catch (cause) {
+        if (isTargetUnavailableError(cause) && mode === "auto") {
+          setError(undefined);
+          setClosedTabRecovery({ kind: "queue.run", runId });
+          return;
+        }
+        setError(errorText(cause, t("chat.error.runQueued"), t));
+      }
+    },
+    [
+      activeSource,
+      agentSource,
+      hasChrome,
+      historySource,
+      reloadQueue,
+      rememberRun,
+      replaceHistoryEntry,
+      resolveLiveBrowsedTab,
+      t,
+      tabSource,
+    ],
+  );
+
+  const handleClosedTabRecovery = useCallback(
+    async (mode: "current" | "unbound") => {
+      const pending = closedTabRecovery;
+      if (!pending) return;
+      if (pending.kind === "queue.run") {
+        await executeRunQueued(pending.runId, mode);
+        return;
+      }
+      const current = sessionRef.current;
+      if (!current || current.run.id !== pending.runId) {
+        setClosedTabRecovery(undefined);
+        return;
+      }
+      await executeRestart(
+        current,
+        pending.messageId,
+        pending.kind === "edit"
+          ? { action: "edit", prompt: pending.prompt }
+          : { action: "regenerate" },
+        mode,
+      );
+    },
+    [closedTabRecovery, executeRestart, executeRunQueued],
+  );
   const sendRunInstruction = async (
     message: string,
     kind: "queue" | "steer",
@@ -2413,6 +2779,7 @@ export function SidePanelChat({
           if (editorStatus.current.busy || !historySource) return;
           setLoadError(undefined);
           setError(undefined);
+          setClosedTabRecovery(undefined);
           const selectedEntry = history.find((entry) => entry.run.id === runId);
           clearConversationUnreadCompleted(selectedEntry?.conversation.id);
           const version = ++currentReadVersion.current;
@@ -2525,127 +2892,12 @@ export function SidePanelChat({
         onEdit={async (message, prompt) => {
           const current = sessionRef.current;
           if (!current) return false;
-          const isUnboundRun =
-            current.run.contextScope === "unbound" || current.run.target === undefined;
-          const targetTabId = current.run.target?.tabId;
-          const liveTab = browsedTabRef.current ?? targetRef.current;
-          const liveSameOrigin =
-            liveTab?.id !== undefined &&
-            !unavailablePageHint(liveTab.url) &&
-            sameOrigin(current.run.target?.url, liveTab.url);
-          const needsReturnToPage =
-            !isUnboundRun &&
-            !liveSameOrigin &&
-            ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
-              (openedHistory.current === current.conversation.id &&
-                (!current.run.target ||
-                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
-          if (needsReturnToPage) {
-            setError(t("chat.error.returnBeforeEdit"));
-            return false;
-          }
-          const rebindingToLiveTab =
-            !isUnboundRun &&
-            liveSameOrigin &&
-            liveTab?.id !== undefined &&
-            liveTab.id !== targetRef.current?.id;
-          const editSource =
-            !isUnboundRun &&
-            liveSameOrigin &&
-            liveTab?.id !== undefined &&
-            liveTab.id !== targetTabId &&
-            !agentSource &&
-            hasChrome
-              ? createChromeAgentSource(liveTab.id)
-              : (activeSource ?? source);
-          if (!editSource) return false;
-          if (sessionRef.current?.run.id !== current.run.id) return false;
-          setError(undefined);
-          return editSource
-            .restart(current.run.id, message.id, { action: "edit", prompt })
-            .then((snapshot) => {
-              if (rebindingToLiveTab && liveTab) {
-                ++currentReadVersion.current;
-                targetRef.current = liveTab;
-                openedHistory.current = undefined;
-                setLoadRequest({ tabId: liveTab.id, empty: true });
-                setTab(liveTab);
-              }
-              sessionRef.current = snapshot;
-              setSession(snapshot);
-              rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
-              replaceHistoryEntry(snapshot);
-              return true;
-            })
-            .catch((cause: unknown) => {
-              if (isStaleRunConflictError(cause)) {
-                void syncLatestConversationRun(current.conversation.id);
-              }
-              setError(errorText(cause, t("chat.error.editRegenerate"), t));
-              return false;
-            });
+          return executeRestart(current, message.id, { action: "edit", prompt }, "auto");
         }}
         onRegenerate={async (message) => {
           const cur = sessionRef.current;
           if (!cur) return false;
-          const isUnboundRun = cur.run.contextScope === "unbound" || cur.run.target === undefined;
-          const targetTabId = cur.run.target?.tabId;
-          const liveTab = browsedTabRef.current ?? targetRef.current;
-          const liveSameOrigin =
-            liveTab?.id !== undefined &&
-            !unavailablePageHint(liveTab.url) &&
-            sameOrigin(cur.run.target?.url, liveTab.url);
-          const needsReturnToPage =
-            !isUnboundRun &&
-            !liveSameOrigin &&
-            ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
-              (openedHistory.current === cur.conversation.id &&
-                (!cur.run.target ||
-                  !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
-          if (needsReturnToPage) {
-            setError(t("chat.error.returnBeforeEdit"));
-            return false;
-          }
-          const rebindingToLiveTab =
-            !isUnboundRun &&
-            liveSameOrigin &&
-            liveTab?.id !== undefined &&
-            liveTab.id !== targetRef.current?.id;
-          const regenSource =
-            !isUnboundRun &&
-            liveSameOrigin &&
-            liveTab?.id !== undefined &&
-            liveTab.id !== targetTabId &&
-            !agentSource &&
-            hasChrome
-              ? createChromeAgentSource(liveTab.id)
-              : (activeSource ?? source);
-          if (!regenSource) return false;
-          if (sessionRef.current?.run.id !== cur.run.id) return false;
-          setError(undefined);
-          return regenSource
-            .restart(cur.run.id, message.id, { action: "regenerate" })
-            .then((snapshot) => {
-              if (rebindingToLiveTab && liveTab) {
-                ++currentReadVersion.current;
-                targetRef.current = liveTab;
-                openedHistory.current = undefined;
-                setLoadRequest({ tabId: liveTab.id, empty: true });
-                setTab(liveTab);
-              }
-              sessionRef.current = snapshot;
-              setSession(snapshot);
-              rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
-              replaceHistoryEntry(snapshot);
-              return true;
-            })
-            .catch((cause: unknown) => {
-              if (isStaleRunConflictError(cause)) {
-                void syncLatestConversationRun(cur.conversation.id);
-              }
-              setError(errorText(cause, t("chat.error.regenerate"), t));
-              return false;
-            });
+          return executeRestart(cur, message.id, { action: "regenerate" }, "auto");
         }}
         onFork={(message) => {
           const current = sessionRef.current;
@@ -2719,13 +2971,7 @@ export function SidePanelChat({
         }
         onReorderQueue={(ids) => queueAction((runId, s) => s.reorderQueue(runId, ids))}
         onRunQueuedConversation={(runId) => {
-          if (activeSource)
-            run(async () => {
-              const next = await activeSource.runQueued(runId);
-              sessionRef.current = next;
-              setSession(next);
-              reloadQueue();
-            }, t("chat.error.runQueued"));
+          void executeRunQueued(runId, "auto");
         }}
         onRemoveQueued={(id) => queueAction((runId, s) => s.removeQueued(runId, id))}
         onQueue={
@@ -2905,7 +3151,7 @@ export function SidePanelChat({
                   permissionContext.current.conversationId === target.conversationId;
                 let current = sessionRef.current;
                 if (!current) {
-                  current = await targetSource.create(target.conversationId);
+                  current = await createDraftSafely(targetSource, target.conversationId);
                   if (!isCurrent()) return true;
                   sessionRef.current = current;
                   setSession(current);
@@ -3000,7 +3246,7 @@ export function SidePanelChat({
                     permissionContext.current.conversationId === target.conversationId;
                   let current = sessionRef.current;
                   if (!current) {
-                    current = await targetSource.create(target.conversationId);
+                    current = await createDraftSafely(targetSource, target.conversationId);
                     if (!isCurrent()) return;
                     sessionRef.current = current;
                     setSession(current);
@@ -3024,7 +3270,7 @@ export function SidePanelChat({
                     permissionContext.current.conversationId === target.conversationId;
                   let current = sessionRef.current;
                   if (!current) {
-                    current = await targetSource.create(target.conversationId);
+                    current = await createDraftSafely(targetSource, target.conversationId);
                     if (!isCurrent()) return;
                     sessionRef.current = current;
                     setSession(current);
@@ -3061,7 +3307,7 @@ export function SidePanelChat({
                   permissionContext.current.conversationId === target.conversationId;
                 let current = sessionRef.current;
                 if (!current) {
-                  current = await targetSource.create(target.conversationId);
+                  current = await createDraftSafely(targetSource, target.conversationId);
                   if (!isCurrent()) return true;
                   sessionRef.current = current;
                   setSession(current);
@@ -3109,6 +3355,35 @@ export function SidePanelChat({
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}
       />
+      {closedTabRecovery ? (
+        <div className="wa-sidepanel-load-error is-inline is-recovery" role="alert">
+          <span>{t("chat.closedTabRecovery.prompt")}</span>
+          <div className="wa-sidepanel-load-error-actions">
+            {browsedTab?.url && !unavailablePageHint(browsedTab.url) ? (
+              <button
+                type="button"
+                onClick={() => void handleClosedTabRecovery("current")}
+              >
+                {t("chat.closedTabRecovery.continueOnCurrent")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void handleClosedTabRecovery("unbound")}
+            >
+              {t("chat.closedTabRecovery.continueUnbound")}
+            </button>
+            <button
+              type="button"
+              className="wa-sidepanel-load-error-dismiss"
+              aria-label={t("common.close")}
+              onClick={() => setClosedTabRecovery(undefined)}
+            >
+              <X aria-hidden="true" size={14} />
+            </button>
+          </div>
+        </div>
+      ) : null}
       {loadError !== undefined && error === undefined ? (
         <div className="wa-sidepanel-load-error is-inline" role="alert">
           <span>{loadError}</span>

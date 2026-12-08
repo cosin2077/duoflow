@@ -1479,7 +1479,7 @@ export class AgentWorkflow {
           !message.userInput.resumedRunId &&
           message.id !== interaction?.id,
       ) ||
-        (await this.queue.list(snapshot.conversation.id)).length > 0)
+        (!queuedClaim && (await this.queue.list(snapshot.conversation.id)).length > 0))
     ) {
       throw domainError(
         "INVALID_CONFIGURATION",
@@ -4997,7 +4997,7 @@ export class AgentWorkflow {
   async runQueuedInstruction(
     runId: AgentRun["id"],
     targetInput: PageTarget | undefined,
-    options: { manual?: boolean } = {},
+    options: { manual?: boolean; allowRetarget?: boolean; unbound?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     const manualRestart =
@@ -5006,13 +5006,19 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "Queued work requires a completed run");
     }
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
-    if (snapshot.run.target !== undefined && target?.tabId !== snapshot.run.target.tabId) {
+    if (
+      !options.allowRetarget &&
+      !options.unbound &&
+      snapshot.run.target !== undefined &&
+      target?.tabId !== snapshot.run.target.tabId
+    ) {
       throw domainError("PERMISSION_DENIED", "Queued work belongs to another tab");
     }
     await this.resumeAutomation(snapshot.conversation.id);
     const continued = await this.continueQueuedInstruction(runId, {
       manual: options.manual === true,
       ...(target === undefined ? {} : { target }),
+      ...(options.unbound === true ? { unbound: true } : {}),
       waitForCompletion: false,
     });
     if (!continued) throw domainError("NOT_FOUND", "No queued instruction is ready");
@@ -6751,11 +6757,19 @@ export class AgentWorkflow {
 
   private async continueQueuedInstruction(
     runId: AgentRun["id"],
-    options: { manual?: boolean; target?: PageTarget; waitForCompletion?: boolean } = {},
+    options: {
+      manual?: boolean;
+      target?: PageTarget;
+      unbound?: boolean;
+      waitForCompletion?: boolean;
+    } = {},
   ): Promise<AgentSessionSnapshot | undefined> {
     const snapshot = await this.getSnapshot(runId);
-    const target = options.target ?? snapshot?.run.target;
-    if (!snapshot || (snapshot.run.contextScope !== "unbound" && !target?.documentId))
+    const target = options.unbound === true ? undefined : (options.target ?? snapshot?.run.target);
+    if (
+      !snapshot ||
+      (options.unbound !== true && snapshot.run.contextScope !== "unbound" && !target?.documentId)
+    )
       return undefined;
     const manualRestart =
       options.manual === true && ["failed", "aborted"].includes(snapshot.run.status);

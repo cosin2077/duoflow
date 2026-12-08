@@ -184,7 +184,7 @@ interface AgentRouteWorkflow {
   runQueuedInstruction(
     runId: AgentRun["id"],
     target: StartAgentInput["target"],
-    options?: { manual?: boolean },
+    options?: { manual?: boolean; allowRetarget?: boolean; unbound?: boolean },
   ): Promise<AgentSessionSnapshot>;
   stop(
     runId: AgentRun["id"],
@@ -275,6 +275,18 @@ const ResolveApprovalSchema = AgentRpcResolveApprovalParamsSchema;
 const ApprovalViewSchema = AgentRpcApprovalViewParamsSchema;
 const ResolveRecoverySchema = AgentRpcResolveRecoveryParamsSchema;
 const FilesRunSchema = z.object({ runId: RunIdSchema }).strict();
+const QueueRunSchema = z
+  .object({
+    runId: RunIdSchema,
+    pageBinding: z
+      .object({
+        url: z.string().min(1).max(4_096),
+        previousTabId: z.number().int().nonnegative().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 const FilesListSchema = z
   .object({
     runId: RunIdSchema,
@@ -1428,7 +1440,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                       : request.method === "agent.queue.remove" ||
                           request.method === "agent.queue.steer"
                         ? QueueItemSchema.parse(request.params).runId
-                        : RunSchema.parse(request.params).runId;
+                        : request.method === "agent.queue.run"
+                          ? QueueRunSchema.parse(request.params).runId
+                          : RunSchema.parse(request.params).runId;
           if (request.method === "agent.get" && trustedPage) {
             const current = workflow.getCanonicalSnapshot
               ? await workflow.getCanonicalSnapshot(runId, true)
@@ -1485,13 +1499,40 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             return success(request, await workflow.listQueuedInstructions(targetRunId));
           }
           if (request.method === "agent.queue.run") {
+            const { pageBinding } = QueueRunSchema.parse(request.params);
+            if (pageBinding && routed.sender === rawSender) {
+              throw domainError("PERMISSION_DENIED", "Page binding requires a side panel target");
+            }
             const target = await resolveOptionalTarget();
-            if (!unboundExtensionRequest && snapshot.run.target?.tabId !== target?.tabId) {
+            if (pageBinding) {
+              const expectedPage = pageIdentity(pageBinding.url);
+              if (
+                target === undefined ||
+                expectedPage === undefined ||
+                expectedPage !== pageIdentity(target.url) ||
+                (liveTargetUrl !== undefined && expectedPage !== pageIdentity(liveTargetUrl))
+              ) {
+                throw domainError("STALE_TARGET", "执行页面已变化，请重新确认目标");
+              }
+            }
+            const savedTabId = snapshot.run.target?.tabId;
+            const explicitRetarget =
+              pageBinding !== undefined &&
+              (savedTabId === undefined ||
+                savedTabId === (pageBinding.previousTabId ?? target?.tabId));
+            const explicitUnbound =
+              unboundExtensionRequest && target === undefined && !snapshot.conversation.ephemeralTask;
+            if (!explicitUnbound && !explicitRetarget && savedTabId !== target?.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
+            const runOptions: { manual: true; allowRetarget?: true; unbound?: true } = {
+              manual: true,
+              ...(explicitRetarget && savedTabId !== target?.tabId ? { allowRetarget: true } : {}),
+              ...(explicitUnbound && savedTabId !== undefined ? { unbound: true } : {}),
+            };
             return success(
               request,
-              await workflow.runQueuedInstruction(targetRunId, target, { manual: true }),
+              await workflow.runQueuedInstruction(targetRunId, target, runOptions),
             );
           }
           if (request.method === "agent.queue.add") {

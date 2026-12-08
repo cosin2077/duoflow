@@ -4927,6 +4927,7 @@ summary:focus-visible,
 }
 .wa-sidepanel-load-error.is-inline {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--wa-sm);
@@ -4935,6 +4936,17 @@ summary:focus-visible,
   border: 1px solid color-mix(in oklab, var(--wa-error) 35%, var(--wa-line));
   border-radius: var(--wa-radius-md);
   font-size: var(--wa-font-xs);
+}
+.wa-sidepanel-load-error.is-recovery {
+  border-color: color-mix(in oklab, var(--wa-accent) 35%, var(--wa-line));
+  background: color-mix(in oklab, var(--wa-accent) 7%, var(--wa-paper-raised));
+  color: var(--wa-ink);
+}
+.wa-sidepanel-load-error.is-recovery button {
+  border-color: color-mix(in oklab, var(--wa-accent) 35%, var(--wa-line));
+}
+.wa-sidepanel-load-error.is-recovery .wa-sidepanel-load-error-dismiss {
+  color: var(--wa-ink-muted);
 }
 .wa-sidepanel-load-error-actions {
   display: inline-flex;

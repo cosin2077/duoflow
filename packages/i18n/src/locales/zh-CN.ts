@@ -1338,7 +1338,11 @@ export const zhCN = {
     "当前会话已有进行中或待确认的任务，已为你同步最新状态，请先处理或停止后再继续。",
   "errors.noPendingApproval": "该权限请求已失效或已处理",
   "errors.noActiveProvider": "尚未配置模型，请先在设置中填写 API。",
-  "errors.targetUnavailable": "执行目标已关闭或不可用。输入已保留，请选择新的执行目标。",
+  "errors.targetUnavailable":
+    "原执行页面已关闭或不可用，输入已保留。切换到任意网页后重新发送即可继续。",
+  "chat.closedTabRecovery.prompt": "原任务页面已关闭，请选择继续方式：",
+  "chat.closedTabRecovery.continueOnCurrent": "在当前页面继续",
+  "chat.closedTabRecovery.continueUnbound": "以纯对话继续",
 
   // Skill recording (Teach Agent)
   "teach.button": "教我做一遍",

@@ -23,6 +23,29 @@ function toFollowed(tab: chrome.tabs.Tab | undefined): FollowedTab | undefined {
   };
 }
 
+export async function queryCurrentActiveTab(
+  windowId?: number,
+): Promise<FollowedTab | undefined> {
+  if (typeof chrome === "undefined" || !chrome.tabs?.query) return undefined;
+  try {
+    const query: chrome.tabs.QueryInfo =
+      windowId === undefined ? { active: true, currentWindow: true } : { active: true, windowId };
+    const found = await chrome.tabs.query(query);
+    return toFollowed(found[0]);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function lookupLiveTab(tabId: number): Promise<FollowedTab | undefined> {
+  if (typeof chrome === "undefined" || !chrome.tabs?.get) return undefined;
+  try {
+    return toFollowed(await chrome.tabs.get(tabId));
+  } catch {
+    return undefined;
+  }
+}
+
 export const chromeActiveTabSource: ActiveTabSource = {
   follow(listener) {
     let active = true;
@@ -95,12 +118,28 @@ export const chromeActiveTabSource: ActiveTabSource = {
         publish(tab);
       }
     };
+    const onRemoved = (tabId: number, removeInfo?: { windowId?: number }) => {
+      if (
+        windowId !== undefined &&
+        removeInfo?.windowId !== undefined &&
+        removeInfo.windowId !== windowId
+      ) {
+        return;
+      }
+      if (tabId === currentId || currentId === undefined) {
+        currentId = undefined;
+        listener(undefined);
+        refresh();
+      }
+    };
     chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved?.addListener(onRemoved);
     return () => {
       active = false;
       chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved?.removeListener(onRemoved);
     };
   },
 };

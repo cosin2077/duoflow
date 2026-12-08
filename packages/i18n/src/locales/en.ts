@@ -1402,7 +1402,10 @@ export const en = {
   "errors.noPendingApproval": "This permission request has expired or was already handled.",
   "errors.noActiveProvider": "No model configured yet. Please set up an API provider in Settings.",
   "errors.targetUnavailable":
-    "The target tab is closed or unavailable. Your input is preserved; please select a new target.",
+    "The original target tab was closed or is unavailable. Your input is preserved—switch to a web page and send again to continue.",
+  "chat.closedTabRecovery.prompt": "The original task tab was closed. Choose how to continue:",
+  "chat.closedTabRecovery.continueOnCurrent": "Continue on current page",
+  "chat.closedTabRecovery.continueUnbound": "Continue without page",
 
   // Skill recording (Teach Agent)
   "teach.button": "Teach",
