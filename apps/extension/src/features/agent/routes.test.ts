@@ -1439,6 +1439,81 @@ describe("agent message routes", () => {
     );
   });
 
+  it("allows Side Panel agent.queue.run to retarget onto a new tab or continue unbound when original tab is closed", async () => {
+    const completedRun = { ...run(7), status: "completed" as const };
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: completedRun,
+      conversation: {
+        id: completedRun.conversationId,
+        title: "Queued retarget",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      runQueuedInstruction: vi.fn(async () => snapshot),
+    };
+    const newTabDocument = {
+      tabId: 12,
+      frameId: 0,
+      documentId: "document-new",
+      url: "https://new-site.test/page",
+      navigationEpoch: 1,
+      registeredAt: 5,
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: (tabId) => (tabId === 12 ? newTabDocument : undefined) },
+      extensionId: "extension-id",
+      resolveTargetTab: async (tabId) => (tabId === 12 ? { url: newTabDocument.url } : undefined),
+    });
+    const sidePanelSender = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+      documentId: "sidepanel-doc",
+    };
+
+    const retargeted = await handler(
+      request("agent.queue.run", {
+        runId: completedRun.id,
+        targetTabId: 12,
+        pageBinding: { url: newTabDocument.url, previousTabId: 7 },
+      }),
+      sidePanelSender,
+    );
+    expect(retargeted).toMatchObject({ ok: true, value: snapshot });
+    expect(workflow.runQueuedInstruction).toHaveBeenCalledWith(
+      completedRun.id,
+      {
+        tabId: 12,
+        frameId: 0,
+        documentId: "document-new",
+        url: newTabDocument.url,
+        navigationEpoch: 1,
+      },
+      { manual: true, allowRetarget: true },
+    );
+
+    const unbound = await handler(
+      request("agent.queue.run", { runId: completedRun.id }),
+      sidePanelSender,
+    );
+    expect(unbound).toMatchObject({ ok: true, value: snapshot });
+    expect(workflow.runQueuedInstruction).toHaveBeenLastCalledWith(completedRun.id, undefined, {
+      manual: true,
+      unbound: true,
+    });
+  });
+
   it("does not expose another tab's run to a content script", async () => {
     const foreign = run(8);
     const foreignSnapshot = AgentSessionSnapshotSchema.parse({

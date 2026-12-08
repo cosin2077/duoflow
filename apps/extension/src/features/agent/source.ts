@@ -139,7 +139,10 @@ export interface AgentSource {
     instructionIds: QueuedInstructionId[],
   ): Promise<QueuedInstruction[]>;
   steerQueued(runId: AgentRun["id"], instructionId: QueuedInstructionId): Promise<void>;
-  runQueued(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  runQueued(
+    runId: AgentRun["id"],
+    pageBinding?: { url: string; previousTabId?: number },
+  ): Promise<AgentSessionSnapshot>;
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
   reportApprovalView?(report: ApprovalViewReport): Promise<void>;
@@ -448,8 +451,13 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     async steerQueued(runId, instructionId) {
       await client().call("agent.queue.steer", { runId, instructionId });
     },
-    async runQueued(runId) {
-      return AgentSessionSnapshotSchema.parse(await client().call("agent.queue.run", { runId }));
+    async runQueued(runId, pageBinding) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.queue.run", {
+          runId,
+          ...(pageBinding === undefined ? {} : { pageBinding }),
+        }),
+      );
     },
     async stop(runId) {
       await client().call("agent.stop", { runId });

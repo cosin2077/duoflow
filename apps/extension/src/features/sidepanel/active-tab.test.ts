@@ -13,6 +13,7 @@ function harness() {
     change: { status?: string; title?: string; url?: string; favIconUrl?: string },
     current: ReturnType<typeof tab> & { favIconUrl?: string },
   ) => void = () => undefined;
+  let remove: (tabId: number, removeInfo: { windowId?: number }) => void = () => undefined;
   const query = vi.fn(
     () =>
       new Promise<ReturnType<typeof tab>[]>((resolve) => {
@@ -36,6 +37,12 @@ function harness() {
         },
         removeListener: vi.fn(),
       },
+      onRemoved: {
+        addListener: (listener: typeof remove) => {
+          remove = listener;
+        },
+        removeListener: vi.fn(),
+      },
     },
   });
   return {
@@ -43,6 +50,7 @@ function harness() {
     query,
     activate: (id: number) => activate({ tabId: id, windowId: 7 }),
     update: (...args: Parameters<typeof update>) => update(...args),
+    remove: (id: number, windowId = 7) => remove(id, { windowId }),
   };
 }
 
@@ -134,6 +142,28 @@ describe("chromeActiveTabSource", () => {
     browser.queries[1]?.([tab(2)]);
     await Promise.resolve();
     expect(seen.at(-1)?.url).toBe(latest.url);
+    stop();
+  });
+
+  it("clears the followed tab and re-queries when the currently tracked tab is removed", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+
+    // Removing an unrelated tab does not disrupt the followed tab.
+    browser.remove(99, 7);
+    expect(browser.query).toHaveBeenCalledTimes(1);
+    expect(seen.at(-1)?.id).toBe(1);
+
+    // Removing the currently followed tab clears it immediately and queries the next active tab.
+    browser.remove(1, 7);
+    expect(seen.at(-1)).toBeUndefined();
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(2));
+    browser.queries[1]?.([tab(2)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(2));
     stop();
   });
 });

@@ -527,6 +527,52 @@ describe("SidePanelChat", () => {
     },
   );
 
+  it("offers inline recovery actions when running a queued instruction hits a closed tab", async () => {
+    const stopped = snapshot(1, "failed", ["上次任务", "失败了"]);
+    const head = {
+      id: createId("queue"),
+      conversationId: stopped.conversation.id,
+      content: "继续执行下一步",
+      artifactIds: [],
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const continued = snapshot(
+      1,
+      "completed",
+      [head.content, "纯对话已完成"],
+      stopped.conversation.id,
+    );
+    let firstCall = true;
+    const runQueued = vi.fn<AgentSource["runQueued"]>(async () => {
+      if (firstCall) {
+        firstCall = false;
+        throw new Error("The followed tab is not available");
+      }
+      return continued;
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => stopped,
+          listQueue: async () => (firstCall ? [head] : []),
+          runQueued,
+        })}
+        tabSource={tabs({ id: 2, url: "https://other.test/", title: "Other" })}
+      />,
+    );
+    const sendNext = await screen.findByRole("button", { name: "发送下一条" });
+    await userEvent.click(sendNext);
+    expect(await screen.findByText("原任务页面已关闭，请选择继续方式：")).toBeVisible();
+    expect(screen.getByRole("button", { name: "在当前页面继续" })).toBeVisible();
+    const unboundButton = screen.getByRole("button", { name: "以纯对话继续" });
+    await userEvent.click(unboundButton);
+    await waitFor(() => expect(runQueued).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("原任务页面已关闭，请选择继续方式：")).not.toBeInTheDocument();
+  });
+
   it.each([true, false])(
     "reports steering acceptance %s in the side panel toast and preserves rejected text",
     async (accepted) => {
