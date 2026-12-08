@@ -806,70 +806,70 @@ function ComposerSession({
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? t("composer.labelFollowup") : t("composer.label")}
       </label>
-      {contextReferences.length > 0 ? (
-        <fieldset
-          className="wa-composer-context-selected"
-          aria-label={t("composer.contextRefsLabel")}
-        >
-          <legend className="wa-composer-context-label">{t("composer.contextRefsLegend")}</legend>
-          <div className="wa-composer-context-chips">
-            {contextReferences.map((refItem) => {
-              const Icon =
-                refItem.kind === "selection"
-                  ? Quote
-                  : refItem.kind === "image"
-                    ? ImageIcon
-                    : refItem.kind === "link"
-                      ? Link2
-                      : Globe;
-              return (
-                <span className="wa-composer-context-chip" key={refItem.id}>
-                  <Icon size={13} aria-hidden="true" />
-                  <span title={refItem.text ?? refItem.url ?? refItem.label}>{refItem.label}</span>
-                  {onRemoveContextReference ? (
-                    <button
-                      type="button"
-                      aria-label={t("composer.removeContextRef", { label: refItem.label })}
-                      onClick={() => {
-                        onRemoveContextReference(refItem.id);
-                        composerInput.current?.focus();
-                      }}
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </span>
-              );
-            })}
-          </div>
-        </fieldset>
-      ) : null}
-      {contextPages.length > 0 ? (
-        <fieldset
-          className="wa-composer-context-selected"
-          aria-label={t("composer.relatedPagesLabel")}
-        >
-          <legend className="wa-composer-context-label">{t("composer.relatedPagesLegend")}</legend>
-          <div className="wa-composer-context-chips">
-            {contextPages.map((page) => (
-              <span className="wa-composer-context-chip" key={page.id}>
-                <Link2 size={13} aria-hidden="true" />
-                <span title={page.title}>{page.title}</span>
-                <button
-                  type="button"
-                  aria-label={t("composer.removeRelatedPage", { title: page.title })}
-                  onClick={() => {
-                    setContextPages((pages) => pages.filter((item) => item.id !== page.id));
-                  }}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </span>
-            ))}
-          </div>
-        </fieldset>
-      ) : null}
       <div className="wa-composer-card">
+        {contextReferences.length > 0 ? (
+          <fieldset
+            className="wa-composer-context-selected"
+            aria-label={t("composer.contextRefsLabel")}
+          >
+            <legend className="wa-sr-only">{t("composer.contextRefsLegend")}</legend>
+            <div className="wa-composer-context-chips">
+              {contextReferences.map((refItem) => {
+                const Icon =
+                  refItem.kind === "selection"
+                    ? Quote
+                    : refItem.kind === "image"
+                      ? ImageIcon
+                      : refItem.kind === "link"
+                        ? Link2
+                        : Globe;
+                return (
+                  <span className="wa-composer-context-chip" key={refItem.id}>
+                    <Icon size={12} aria-hidden="true" />
+                    <span title={refItem.text ?? refItem.url ?? refItem.label}>{refItem.label}</span>
+                    {onRemoveContextReference ? (
+                      <button
+                        type="button"
+                        aria-label={t("composer.removeContextRef", { label: refItem.label })}
+                        onClick={() => {
+                          onRemoveContextReference(refItem.id);
+                          composerInput.current?.focus();
+                        }}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </span>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : null}
+        {contextPages.length > 0 ? (
+          <fieldset
+            className="wa-composer-context-selected"
+            aria-label={t("composer.relatedPagesLabel")}
+          >
+            <legend className="wa-sr-only">{t("composer.relatedPagesLegend")}</legend>
+            <div className="wa-composer-context-chips">
+              {contextPages.map((page) => (
+                <span className="wa-composer-context-chip" key={page.id}>
+                  <Link2 size={12} aria-hidden="true" />
+                  <span title={page.title}>{page.title}</span>
+                  <button
+                    type="button"
+                    aria-label={t("composer.removeRelatedPage", { title: page.title })}
+                    onClick={() => {
+                      setContextPages((pages) => pages.filter((item) => item.id !== page.id));
+                    }}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
         <AttachmentTray
           disabled={disabled}
           onPreview={onPreviewAttachment}
