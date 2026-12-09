@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import type { ModelProvider } from "@duoflow/agent-core";
 import {
   type AgentSessionSnapshot,
   createId,
+  domainError,
   type PageTarget,
   type ProviderProfile,
   ProviderProfileSchema,
@@ -18,6 +20,7 @@ import {
   toolDefinitionDigest,
 } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { FilesystemCapability } from "../../../../companion/src/capabilities/filesystem";
 import { FileWorkspace } from "../../../../server/src/files/file-workspace";
@@ -33,9 +36,11 @@ import { type DispatchContext, ToolDispatcher } from "../tools/dispatcher";
 import { GrantService, type SessionStorageArea } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { registerBrowserRuntimeTools } from "./browser-runtime-tools";
-import { createCompanionTools } from "./companion-tools";
-import { FileSystemService } from "./file-system";
+import { createCompanionTools, loadCompanionTools } from "./companion-tools";
+import { conversationFileSystemWorkspaceId, FileSystemService } from "./file-system";
 import { reconcileFileSystemCall, registerFileSystemTool } from "./file-system-tools";
+import { ModelProcessingService } from "./model-processing";
+import { registerModelProcessingTools } from "./model-tools";
 import { registerPageTools } from "./page-tools";
 import { createAgentMessageHandler } from "./routes";
 import { createServerTools } from "./server-tools";
@@ -1096,5 +1101,627 @@ describe("tools-review.md verification suite", () => {
     if (!serverTtsRes.ok) expect(serverTtsRes.error.code).toBe("PERMISSION_DENIED");
     expect(serverBinary).not.toHaveBeenCalled();
     expect(serverPlayAudio).not.toHaveBeenCalled();
+  });
+
+  it("[R2 P1-1] paginates 200,000-byte Base64 Companion reads cleanly without dropping tail bytes", async () => {
+    const dir = await createTempDir();
+    const raw = Buffer.alloc(200_000);
+    for (let i = 0; i < raw.length; i += 1) {
+      raw[i] = (i * 31 + 17) & 0xff;
+    }
+    const expectedHash = createHash("sha256").update(raw).digest("hex");
+    await writeFile(join(dir, "binary.bin"), raw);
+
+    const hostFs = await FilesystemCapability.create([{ id: "workspace", path: dir }]);
+    const tools = await loadCompanionTools(
+      {
+        health: async () => ({
+          protocolVersion: 1,
+          hostVersion: "0.1.2",
+          capabilities: { filesystem: 1 },
+        }),
+        call: async (method, params) => {
+          expect(method).toBe("filesystem.read");
+          return hostFs.read(params);
+        },
+      },
+      new Set(),
+    );
+    const fsRead = tools.find((t) => t.definition.name === "filesystem_read");
+    if (!fsRead) throw new Error("missing filesystem_read");
+
+    const digest = await toolDefinitionDigest(fsRead.definition);
+    const decodedChunks: Buffer[] = [];
+    let offset = 0;
+    let pages = 0;
+    while (true) {
+      pages += 1;
+      const res = await fsRead.execute(
+        ToolCallSchema.parse({
+          id: createId("tool"),
+          runId: createId("run"),
+          name: "filesystem_read",
+          arguments: {
+            rootId: "workspace",
+            path: "binary.bin",
+            encoding: "base64",
+            offset,
+            maxBytes: 200_000,
+          },
+          capability: fsRead.definition.capability,
+          definitionDigest: digest,
+          status: "dispatched",
+          idempotencyKey: `b64-${pages}`,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+        { site: "https://example.test", approvalGranted: true },
+      );
+      const parsed = JSON.parse(res.observation) as {
+        data: string;
+        bytes: number;
+        offset: number;
+        nextOffset: number | null;
+        truncated: boolean;
+      };
+      const chunk = Buffer.from(parsed.data, "base64");
+      expect(chunk.byteLength).toBe(parsed.bytes);
+      expect(parsed.offset).toBe(offset);
+      decodedChunks.push(chunk);
+      if (parsed.nextOffset === null) break;
+      expect(parsed.nextOffset).toBe(offset + chunk.byteLength);
+      offset = parsed.nextOffset;
+    }
+    expect(pages).toBeGreaterThanOrEqual(2);
+    const combined = Buffer.concat(decodedChunks);
+    expect(combined.byteLength).toBe(raw.byteLength);
+    expect(createHash("sha256").update(combined).digest("hex")).toBe(expectedHash);
+
+    // Calling without range params on a 200,000-byte binary file also paginates safely instead of reading the whole file:
+    const unpagedRes = await fsRead.execute(
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId: createId("run"),
+        name: "filesystem_read",
+        arguments: { rootId: "workspace", path: "binary.bin", encoding: "base64" },
+        capability: fsRead.definition.capability,
+        definitionDigest: digest,
+        status: "dispatched",
+        idempotencyKey: "b64-unpaged",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      { site: "https://example.test", approvalGranted: true },
+    );
+    const unpaged = JSON.parse(unpagedRes.observation) as {
+      data: string;
+      bytes: number;
+      nextOffset: number | null;
+      truncated: boolean;
+    };
+    expect(Buffer.from(unpaged.data, "base64").byteLength).toBe(unpaged.bytes);
+    expect(unpaged.nextOffset).toBe(unpaged.bytes);
+    expect(unpaged.truncated).toBe(true);
+  });
+
+  it("[R2 P1-2] keeps llm_process file reads and outputs bound to workspaceOrigin across cross-site navigation", async () => {
+    const database = createDatabase();
+    const fileSystem = new FileSystemService(database);
+    const supervisor = await AgentSupervisor.open(database);
+    const grants = new GrantService(createSessionStorage());
+    const originA = "https://origin-a.example/article";
+    const originB = "https://origin-b.example/other";
+
+    const seenProfileSites: Array<string | undefined> = [];
+    const modelService = new ModelProcessingService({
+      loadProfile: async (_model, site) => {
+        seenProfileSites.push(site);
+        return testProfile;
+      },
+      createProvider: (): ModelProvider => ({
+        profile: testProfile,
+        async *stream(request) {
+          const payload = JSON.stringify(request.messages);
+          expect(payload).toContain("这是 A 站保存的原始素材");
+          yield {
+            type: "text",
+            delta: JSON.stringify({
+              items: [{ id: "item-1", value: { summary: "来自 A 站原文的摘要" } }],
+            }),
+          };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      readFileSource: async (fileRef, range, context) => {
+        const workspaceId = conversationFileSystemWorkspaceId(
+          context.ownerConvId,
+          context.workspaceOrigin ?? context.site,
+        );
+        const raw = (await fileSystem.execute(
+          {
+            action: "read",
+            fileRef,
+            ...(range === undefined ? {} : { range }),
+          },
+          {
+            workspaceId,
+            ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
+          },
+        )) as { content: string; complete?: boolean };
+        return { text: raw.content, complete: raw.complete !== false };
+      },
+      writeFileOutput: async (path, content, mode, expectedRevision, context) => {
+        const workspaceId = conversationFileSystemWorkspaceId(
+          context.ownerConvId,
+          context.workspaceOrigin ?? context.site,
+        );
+        return fileSystem.execute(
+          {
+            action: "write",
+            path,
+            content,
+            contentType: "application/json",
+            mode,
+            ...(expectedRevision === undefined ? {} : { expectedRevision }),
+          },
+          {
+            workspaceId,
+            ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
+          },
+        );
+      },
+    });
+
+    const registry = new ToolRegistry();
+    registerFileSystemTool(registry, fileSystem);
+    registerModelProcessingTools(registry, modelService);
+    const dispatcher = new ToolDispatcher(registry, grants);
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => testProfile,
+      tools: registry.definitions(),
+      dispatchTool: (call, ctx) => dispatcher.dispatch(call, ctx),
+      createProvider: (): ModelProvider => ({
+        profile: testProfile,
+        async *stream() {
+          yield { type: "text", delta: "ok" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+    });
+
+    const runOnA = await workflow.start({
+      prompt: "开始 A 站会话",
+      target: makeTarget(41, originA, "doc-a"),
+      mode: "autonomous",
+    });
+    await workflow.waitForIdle(runOnA.run.id);
+
+    // Write source file on origin A:
+    const workspaceA = conversationFileSystemWorkspaceId(runOnA.conversation.id, originA);
+    const written = (await fileSystem.execute(
+      { action: "write", path: "source.txt", content: "这是 A 站保存的原始素材" },
+      { workspaceId: workspaceA, ownerConvId: runOnA.conversation.id },
+    )) as { file: { fileRef: string } };
+
+    // Navigate the same conversation to origin B and dispatch llm_process with workspaceOrigin=A, site=B:
+    const runOnB = await workflow.continueDraft(
+      runOnA.run.id,
+      "切到 B 站",
+      makeTarget(41, originB, "doc-b"),
+    );
+    await workflow.waitForIdle(runOnB.run.id);
+
+    const llmTool = registry.get("llm_process");
+    if (!llmTool) throw new Error("missing llm_process");
+    const llmCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: runOnB.run.id,
+      name: "llm_process",
+      arguments: {
+        instruction: "总结输入文件",
+        items: [{ id: "item-1", input: [{ fileRef: written.file.fileRef }] }],
+        outputSchema: {
+          type: "object",
+          properties: { summary: { type: "string" } },
+          required: ["summary"],
+          additionalProperties: false,
+        },
+        output: { path: "reports/summary.json", mode: "create" },
+      },
+      capability: llmTool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(llmTool.definition),
+      status: "dispatched",
+      idempotencyKey: "llm-cross-origin",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const llmResult = await dispatcher.dispatch(llmCall, {
+      mode: "autonomous",
+      site: originB,
+      workspaceOrigin: new URL(originA).origin,
+      conversationId: runOnA.conversation.id,
+      target: makeTarget(41, originB, "doc-b"),
+      surface: "agent",
+      source: "user",
+    });
+    expect(llmResult.ok, JSON.stringify(llmResult)).toBe(true);
+    // Provider profile lookup still received current site B:
+    expect(seenProfileSites[0]).toBe(originB);
+    const llmPayload = JSON.parse((llmResult as { ok: true; observation: string }).observation) as {
+      status: string;
+      output?: { file?: { fileRef: string; path: string; revision: string } };
+    };
+    expect(llmPayload.status).toBe("completed");
+    const outputFileRef = llmPayload.output?.file?.fileRef;
+    expect(outputFileRef).toBeTruthy();
+
+    // File Panel reads the output back from origin A's workspace:
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow as never),
+      getFileSystem: () => fileSystem,
+      documents: {
+        get: () => ({
+          tabId: 41,
+          frameId: 0,
+          documentId: "doc-b",
+          url: originB,
+          navigationEpoch: 2,
+          registeredAt: 20,
+        }),
+      },
+      extensionId: "ext-id",
+    });
+    const panelRead = await handler(
+      {
+        version: 1,
+        id: RequestIdSchema.parse(createId("request")),
+        method: "agent.files.read",
+        params: { runId: runOnB.run.id, fileRef: outputFileRef },
+      },
+      {
+        id: "ext-id",
+        url: "chrome-extension://ext-id/sidepanel.html",
+        documentId: "sidepanel-doc",
+        frameId: 0,
+      },
+    );
+    expect(panelRead.ok).toBe(true);
+    if (!panelRead.ok) throw new Error(panelRead.error.message);
+    expect(panelRead.value).toMatchObject({
+      content: expect.stringContaining("来自 A 站原文的摘要"),
+      file: { path: "reports/summary.json" },
+    });
+  });
+
+  it("[R2 P2-1] never splits UTF-16 surrogate pairs (emoji) at maxChars=1/2/3 on Server or Companion", async () => {
+    const dir = await createTempDir();
+    const samples = ["A😀B", "😀中🚀文A😀B"];
+    for (const [idx, sample] of samples.entries()) {
+      const filename = `emoji-${idx}.txt`;
+      await writeFile(join(dir, filename), sample, "utf8");
+
+      const workspace = new FileWorkspace(dir, []);
+      const serverSettings = {
+        url: "http://127.0.0.1:8787/remote/assist",
+        authMode: "token" as const,
+        username: "",
+        password: "",
+        token: "tok",
+      };
+      const serverTools = createServerTools(
+        {
+          json: async (_s, _ep, body) => {
+            const req = body as { path: string; offset?: number; length?: number };
+            return workspace.read(req.path, {
+              ...(req.offset === undefined ? {} : { offset: req.offset }),
+              ...(req.length === undefined ? {} : { length: req.length }),
+            });
+          },
+          binary: async () => new ArrayBuffer(0),
+        },
+        serverSettings,
+        {
+          settings: serverSettings,
+          generation: 1,
+          health: { ok: true, version: "0.5.0", capabilities: ["fs"] },
+          tools: [
+            {
+              type: "function",
+              xDuoFlow: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: {
+                name: "server_fs_read",
+                description: "read",
+                parameters: {
+                  type: "object",
+                  properties: { path: { type: "string" } },
+                  required: ["path"],
+                },
+              },
+            },
+          ],
+        },
+        new Set(),
+      );
+      const serverFsRead = serverTools.find((t) => t.definition.name === "server_fs_read");
+      if (!serverFsRead) throw new Error("missing server_fs_read");
+      const serverDigest = await toolDefinitionDigest(serverFsRead.definition);
+
+      const hostFs = await FilesystemCapability.create([{ id: "workspace", path: dir }]);
+      const companionTools = createCompanionTools(
+        {
+          health: async () => ({
+            protocolVersion: 1,
+            hostVersion: "0.1.2",
+            capabilities: { filesystem: 1 },
+          }),
+          call: async (_m, params) => hostFs.read(params),
+        },
+        { supportsRangeRead: true },
+      );
+      const companionFsRead = companionTools.find((t) => t.definition.name === "filesystem_read");
+      if (!companionFsRead) throw new Error("missing filesystem_read");
+      const companionDigest = await toolDefinitionDigest(companionFsRead.definition);
+
+      for (const maxChars of [1, 2, 3]) {
+        // Server loop
+        let srvOffset = 0;
+        const srvParts: string[] = [];
+        for (let guard = 0; guard < 32; guard += 1) {
+          const res = await serverFsRead.execute(
+            ToolCallSchema.parse({
+              id: createId("tool"),
+              runId: createId("run"),
+              name: "server_fs_read",
+              arguments: { path: filename, offset: srvOffset, maxChars },
+              capability: serverFsRead.definition.capability,
+              definitionDigest: serverDigest,
+              status: "dispatched",
+              idempotencyKey: `srv-e-${idx}-${maxChars}-${guard}`,
+              createdAt: 1,
+              updatedAt: 1,
+            }),
+            { site: "https://example.test" },
+          );
+          const parsed = JSON.parse(res.observation) as {
+            content: string;
+            nextOffset: number | null;
+          };
+          expect(parsed.content.includes("\uFFFD")).toBe(false);
+          expect(parsed.content.isWellFormed()).toBe(true);
+          srvParts.push(parsed.content);
+          if (parsed.nextOffset === null) break;
+          expect(parsed.nextOffset).toBeGreaterThan(srvOffset);
+          srvOffset = parsed.nextOffset;
+        }
+        expect(srvParts.join("")).toBe(sample);
+
+        // Companion loop
+        let cmpOffset = 0;
+        const cmpParts: string[] = [];
+        for (let guard = 0; guard < 32; guard += 1) {
+          const res = await companionFsRead.execute(
+            ToolCallSchema.parse({
+              id: createId("tool"),
+              runId: createId("run"),
+              name: "filesystem_read",
+              arguments: {
+                rootId: "workspace",
+                path: filename,
+                encoding: "utf8",
+                offset: cmpOffset,
+                maxChars,
+              },
+              capability: companionFsRead.definition.capability,
+              definitionDigest: companionDigest,
+              status: "dispatched",
+              idempotencyKey: `cmp-e-${idx}-${maxChars}-${guard}`,
+              createdAt: 1,
+              updatedAt: 1,
+            }),
+            { site: "https://example.test", approvalGranted: true },
+          );
+          const parsed = JSON.parse(res.observation) as {
+            data: string;
+            nextOffset: number | null;
+          };
+          expect(parsed.data.includes("\uFFFD")).toBe(false);
+          expect(parsed.data.isWellFormed()).toBe(true);
+          cmpParts.push(parsed.data);
+          if (parsed.nextOffset === null) break;
+          expect(parsed.nextOffset).toBeGreaterThan(cmpOffset);
+          cmpOffset = parsed.nextOffset;
+        }
+        expect(cmpParts.join("")).toBe(sample);
+      }
+    }
+  });
+
+  it("[R2 P2-2] migrates legacy origin:null:conversation records to about:blank while preserving newer same-path files", async () => {
+    const database = createDatabase();
+    const fileSystem = new FileSystemService(database);
+    const convId = createId("conversation");
+    const legacyWorkspaceId = `origin:null:conversation:${convId}`;
+    const newWorkspaceId = conversationFileSystemWorkspaceId(convId, "about:blank");
+    expect(newWorkspaceId).toBe(`origin:about:blank:conversation:${convId}`);
+
+    // Seed a newer same-path file under `origin:about:blank:conversation:<id>` first,
+    // then seed legacy 0.97.68 records under `origin:null:conversation:<id>` so both coexist before migration:
+    const newShared = (await fileSystem.execute(
+      { action: "write", path: "shared.txt", content: "新版同名文件内容" },
+      { workspaceId: newWorkspaceId, ownerConvId: convId },
+    )) as { file: { fileRef: string; revision: string } };
+    const oldOnly = (await fileSystem.execute(
+      { action: "write", path: "legacy.txt", content: "来自 0.97.68 的旧文件" },
+      { workspaceId: legacyWorkspaceId, ownerConvId: convId },
+    )) as { file: { fileRef: string; revision: string } };
+    const oldShared = (await fileSystem.execute(
+      { action: "write", path: "shared.txt", content: "旧版同名文件内容" },
+      { workspaceId: legacyWorkspaceId, ownerConvId: convId },
+    )) as { file: { fileRef: string; revision: string } };
+
+    // Reading legacy fileRef from the new workspace succeeds:
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: oldOnly.file.fileRef },
+        { workspaceId: newWorkspaceId, ownerConvId: convId },
+      ),
+    ).resolves.toMatchObject({ content: "来自 0.97.68 的旧文件" });
+
+    // Reading the old version of the conflicting path by its historical fileRef still succeeds:
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: oldShared.file.fileRef },
+        { workspaceId: newWorkspaceId, ownerConvId: convId },
+      ),
+    ).resolves.toMatchObject({ content: "旧版同名文件内容" });
+
+    // Reading the conflicting path by path returns the newer active version:
+    await expect(
+      fileSystem.execute(
+        { action: "read", path: "shared.txt" },
+        { workspaceId: newWorkspaceId, ownerConvId: convId },
+      ),
+    ).resolves.toMatchObject({
+      content: "新版同名文件内容",
+      file: { fileRef: newShared.file.fileRef },
+    });
+
+    // Listing the new workspace shows both files, and the legacy workspace is cleanly drained:
+    const listed = (await fileSystem.execute(
+      { action: "list", recursive: true },
+      { workspaceId: newWorkspaceId, ownerConvId: convId },
+    )) as { entries: Array<{ path: string }> };
+    expect(listed.entries.map((e) => e.path).sort()).toEqual(["legacy.txt", "shared.txt"]);
+    expect(
+      await database.fileSystemEntries.where("workspaceId").equals(legacyWorkspaceId).count(),
+    ).toBe(0);
+  });
+
+  it("[R2 P2-3] negotiates legacy 0.1.0 Companion protocol and paginates locally without sending strict-rejected fields", async () => {
+    const legacySchema = z
+      .object({
+        rootId: z.string().min(1),
+        path: z.string().min(1),
+        encoding: z.enum(["utf8", "base64"]).default("utf8"),
+      })
+      .strict();
+
+    const utf8Text = "旧宿主0.1.0兼容-A😀B-测试正文".repeat(20);
+    const binaryBuf = Buffer.alloc(160_000, 0xab);
+    const seenParams: unknown[] = [];
+
+    const tools = await loadCompanionTools(
+      {
+        health: async () => ({
+          protocolVersion: 1,
+          hostVersion: "0.1.0",
+          capabilities: { filesystem: 1 },
+        }),
+        call: async (method, params) => {
+          expect(method).toBe("filesystem.read");
+          seenParams.push(params);
+          // Enforce exact 0.1.0 `.strict()` validation:
+          const parsed = legacySchema.safeParse(params);
+          if (!parsed.success) {
+            throw domainError("INVALID_MESSAGE", parsed.error.message);
+          }
+          if (parsed.data.encoding === "base64") {
+            return {
+              data: binaryBuf.toString("base64"),
+              encoding: "base64",
+              bytes: binaryBuf.byteLength,
+            };
+          }
+          return {
+            data: utf8Text,
+            encoding: "utf8",
+            bytes: Buffer.byteLength(utf8Text, "utf8"),
+          };
+        },
+      },
+      new Set(),
+    );
+    const fsRead = tools.find((t) => t.definition.name === "filesystem_read");
+    if (!fsRead) throw new Error("missing filesystem_read");
+    const digest = await toolDefinitionDigest(fsRead.definition);
+
+    // 1. UTF-8 pagination against strict 0.1.0 host:
+    let offset = 0;
+    const utf8Parts: string[] = [];
+    while (true) {
+      const res = await fsRead.execute(
+        ToolCallSchema.parse({
+          id: createId("tool"),
+          runId: createId("run"),
+          name: "filesystem_read",
+          arguments: { rootId: "workspace", path: "legacy.txt", offset, maxChars: 17 },
+          capability: fsRead.definition.capability,
+          definitionDigest: digest,
+          status: "dispatched",
+          idempotencyKey: `legacy-u-${offset}`,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+        { site: "https://example.test", approvalGranted: true },
+      );
+      const page = JSON.parse(res.observation) as {
+        data: string;
+        nextOffset: number | null;
+      };
+      expect(page.data.isWellFormed()).toBe(true);
+      utf8Parts.push(page.data);
+      if (page.nextOffset === null) break;
+      offset = page.nextOffset;
+    }
+    expect(utf8Parts.join("")).toBe(utf8Text);
+
+    // 2. Base64 pagination against strict 0.1.0 host:
+    let binOffset = 0;
+    const binParts: Buffer[] = [];
+    while (true) {
+      const res = await fsRead.execute(
+        ToolCallSchema.parse({
+          id: createId("tool"),
+          runId: createId("run"),
+          name: "filesystem_read",
+          arguments: {
+            rootId: "workspace",
+            path: "legacy.bin",
+            encoding: "base64",
+            offset: binOffset,
+            maxBytes: 200_000,
+          },
+          capability: fsRead.definition.capability,
+          definitionDigest: digest,
+          status: "dispatched",
+          idempotencyKey: `legacy-b-${binOffset}`,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+        { site: "https://example.test", approvalGranted: true },
+      );
+      const page = JSON.parse(res.observation) as {
+        data: string;
+        bytes: number;
+        nextOffset: number | null;
+      };
+      const decoded = Buffer.from(page.data, "base64");
+      expect(decoded.byteLength).toBe(page.bytes);
+      binParts.push(decoded);
+      if (page.nextOffset === null) break;
+      binOffset = page.nextOffset;
+    }
+    expect(Buffer.compare(Buffer.concat(binParts), binaryBuf)).toBe(0);
+    // Every single RPC sent to 0.1.0 omitted `offset`, `maxBytes`, and `maxChars`:
+    for (const p of seenParams) {
+      expect(Object.keys(p as Record<string, unknown>).sort()).toEqual([
+        "encoding",
+        "path",
+        "rootId",
+      ]);
+    }
   });
 });

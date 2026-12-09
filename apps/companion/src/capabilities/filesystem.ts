@@ -25,6 +25,8 @@ import { decodeBase64Strict } from "./base64.js";
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const READ_CHUNK_BYTES = 64 * 1024;
+const DEFAULT_UTF8_PAGE_BYTES = 180_000;
+const DEFAULT_BASE64_PAGE_BYTES = 135_000;
 
 const RootConfigurationSchema = z
   .object({
@@ -84,7 +86,9 @@ export class FilesystemCapability {
       request.offset !== undefined ||
       request.maxBytes !== undefined ||
       request.maxChars !== undefined;
-    if (!hasRange) {
+    const defaultPageBytes =
+      request.encoding === "base64" ? DEFAULT_BASE64_PAGE_BYTES : DEFAULT_UTF8_PAGE_BYTES;
+    if (!hasRange && metadata.size <= defaultPageBytes) {
       const data = await readFile(target);
       signal?.throwIfAborted();
       return {
@@ -99,7 +103,7 @@ export class FilesystemCapability {
       const totalBytes = metadata.size;
       const offset = Math.min(request.offset ?? 0, totalBytes);
       if (request.encoding === "base64") {
-        let byteBudget = request.maxBytes ?? totalBytes - offset;
+        let byteBudget = request.maxBytes ?? (hasRange ? totalBytes - offset : defaultPageBytes);
         if (request.maxChars !== undefined) {
           byteBudget = Math.min(byteBudget, Math.max(1, Math.floor(request.maxChars / 4) * 3));
         }
@@ -134,7 +138,12 @@ export class FilesystemCapability {
       const maxChars = request.maxChars;
       const byteBudget = Math.min(
         totalBytes - offset,
-        request.maxBytes ?? (maxChars !== undefined ? maxChars * 4 : totalBytes - offset),
+        request.maxBytes ??
+          (maxChars !== undefined
+            ? maxChars * 4
+            : hasRange
+              ? totalBytes - offset
+              : defaultPageBytes),
       );
       const decoder = new StringDecoder("utf8");
       const chunks: string[] = [];
@@ -166,7 +175,7 @@ export class FilesystemCapability {
         const prev = decoded.charCodeAt(cut - 1);
         const curr = decoded.charCodeAt(cut);
         if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
-          cut = Math.max(2, cut - 1);
+          cut = cut > 1 ? cut - 1 : Math.min(decoded.length, 2);
         }
         decoded = decoded.slice(0, cut);
       }
