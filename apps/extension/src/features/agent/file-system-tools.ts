@@ -11,6 +11,7 @@ import type {
   ToolFileReadBudgetState,
   ToolRegistry,
 } from "../tools/registry";
+import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "./action-schema";
 import type { FileAction, FileContext, FileRange, FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -379,6 +380,7 @@ const fileSystemParameters = objectParameters(
   },
   ["action"],
 );
+const fileSystemDeclaredKeys = schemaPropertyKeySet(fileSystemParameters);
 
 function workspaceId(context: ToolExecutionContext): string {
   const conversationId = context.conversationId?.trim();
@@ -642,7 +644,11 @@ export async function reconcileFileSystemCall(
   const { scope: _scope, workspaceId: requestedWorkspace, ...raw } = call.arguments;
   if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context))
     return undefined;
-  const input = fileSystemInputSchema.parse(normalizeFileSystemArguments(raw));
+  const input = parseDiscriminatedActionInput(
+    fileSystemInputSchema,
+    normalizeFileSystemArguments(raw),
+    fileSystemDeclaredKeys,
+  );
   if (!isWrite(input.action)) return undefined;
   return service.reconcileOperation(
     fileAction(input),
@@ -681,12 +687,16 @@ export function registerFileSystemTool(
           Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
         ),
       );
-      const parsedInput = fileSystemInputSchema.parse({
-        ...localArguments,
-        ...(context.source === "runtime" && rawInput.action === "write"
-          ? context.lifecycleFileWrite
-          : {}),
-      });
+      const parsedInput = parseDiscriminatedActionInput(
+        fileSystemInputSchema,
+        {
+          ...localArguments,
+          ...(context.source === "runtime" && rawInput.action === "write"
+            ? context.lifecycleFileWrite
+            : {}),
+        },
+        fileSystemDeclaredKeys,
+      );
       if (parsedInput.action === "workspaces") {
         if (context.surface === "subagent") {
           return {

@@ -128,4 +128,46 @@ describe("browser control tools", () => {
       });
     expect(native.open).toHaveBeenCalledWith({ url: "https://example.com/x", active: true });
   });
+
+  it("groups and ungroups tabs via browser_tab_group and tolerates cross-action optional fields", async () => {
+    const native = controller();
+    const tools = registry(native);
+
+    const grouped = await tools.get("browser_tab_group")?.execute(
+      call("browser_tab_group", {
+        action: "group",
+        tab_ids: [9, 10],
+        title: "Research",
+        color: "blue",
+      }),
+      { site: "https://example.com" },
+    );
+    expect(native.group).toHaveBeenCalledWith([9, 10], { title: "Research", color: "blue" });
+    expect(JSON.parse(grouped?.observation ?? "{}")).toEqual({ groupId: 3, tabIds: [9, 10] });
+
+    // Flat JSON Schema advertises title/color at top level; passing them on ungroup must not fail.
+    const ungrouped = await tools.get("browser_tab_group")?.execute(
+      call("browser_tab_group", {
+        action: "ungroup",
+        tab_ids: [9],
+        title: "Research",
+        color: "blue",
+      }),
+      { site: "https://example.com" },
+    );
+    expect(native.ungroup).toHaveBeenCalledWith([9]);
+    expect(JSON.parse(ungrouped?.observation ?? "{}")).toEqual({ ungrouped: [9] });
+
+    // Truly unknown keys are still rejected.
+    await expect(
+      tools.get("browser_tab_group")?.execute(
+        call("browser_tab_group", {
+          action: "ungroup",
+          tab_ids: [9],
+          unknownExtra: true,
+        }),
+        { site: "https://example.com" },
+      ),
+    ).rejects.toThrow(/Unrecognized key/iu);
+  });
 });

@@ -12,6 +12,7 @@ import {
   CrossPageEnvelopeSchema,
   type DuoFlowDatabase,
 } from "../../platform/storage/database";
+import { parseDiscriminatedActionInput } from "../agent/action-schema";
 import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/document-registry";
 
 const MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -33,6 +34,18 @@ const ActionSchema = z.discriminatedUnion("action", [
       wait: z.boolean().default(false),
     })
     .strict(),
+]);
+
+const CROSS_TAB_DECLARED_KEYS = new Set([
+  "action",
+  "to",
+  "payload",
+  "mode",
+  "target_tab_id",
+  "conversation_mode",
+  "target_conv_id",
+  "wait",
+  "id",
 ]);
 
 type CrossTabAction = z.infer<typeof ActionSchema>;
@@ -92,7 +105,7 @@ export class CrossTabAgentService {
 
   async execute(runId: string, raw: unknown, context: ExecuteContext = {}): Promise<unknown> {
     await this.sweep();
-    const input = ActionSchema.parse(raw);
+    const input = parseDiscriminatedActionInput(ActionSchema, raw, CROSS_TAB_DECLARED_KEYS);
     if (input.action === "peers") return this.peers();
     if (!context.source) throw new Error("Cross-tab mailbox requires a bound source tab");
     if (input.action === "inbox") return this.inbox(context.source.tabId);
