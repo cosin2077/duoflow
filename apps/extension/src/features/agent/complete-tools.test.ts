@@ -153,7 +153,6 @@ function createRegistry(
       PageSourceWorkspaceApi,
       "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
     >;
-    legacyAnnotationTools?: boolean;
     modelProcessing?: BrowserToolDependencies["modelProcessing"];
     artifacts?: BrowserToolDependencies["artifacts"];
     fileSystem?: BrowserToolDependencies["fileSystem"];
@@ -250,7 +249,6 @@ function createRegistry(
         : { openBackgroundTask: overrides.openBackgroundTask }),
       ...(overrides.pageSource === undefined ? {} : { pageSource: overrides.pageSource }),
       ...(overrides.crossTab === undefined ? {} : { crossTab: overrides.crossTab }),
-      legacyAnnotationTools: overrides.legacyAnnotationTools ?? false,
       isPageModificationEnabled: vi.fn(async () => true),
     },
   );
@@ -324,7 +322,6 @@ function createUpstreamToolRegistry(database: DuoFlowDatabase) {
   );
   return registerEnhancedControlTool(
     createRegistry(database, {
-      legacyAnnotationTools: false,
       agentConfig: {
         load: () => settings.getSnapshot(),
         updateSnapshot: (update, beforeCommit) =>
@@ -461,66 +458,6 @@ describe("complete browser Agent tools", () => {
     expect(registered.has("save_skill")).toBe(false);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
-  });
-
-  it("registers reading aid management with dispatcher-controlled writes", async () => {
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const send = vi.fn(async (_target: unknown, command: { type?: string; text?: string }) => {
-      if (command.type === "resolveTextQuote" && command.text) {
-        return {
-          exact: command.text,
-          prefix: "",
-          suffix: "",
-          start: 0,
-          end: command.text.length,
-        };
-      }
-      return {};
-    });
-    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
-    const definition = registry.get("manage_reading_aids")?.definition;
-    expect(definition?.capability).toMatchObject({ scope: "page", executor: "background" });
-    expect(definition?.parameters).toMatchObject({
-      properties: {
-        action: { enum: ["preview_batch", "apply_batch", "list", "update", "delete"] },
-      },
-    });
-
-    await expect(
-      execute(registry, "manage_reading_aids", {
-        action: "apply_batch",
-        confirmed: true,
-        items: [
-          {
-            kind: "explanation",
-            text: "Example",
-            explanation: "用于测试的解释",
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED" });
-
-    const preview = await execute(registry, "manage_reading_aids", {
-      action: "preview_batch",
-      items: [{ kind: "explanation", text: "Example", explanation: "用于测试的解释" }],
-    });
-    expect(preview.observation).toContain('"ready":1');
-
-    const applied = await execute(
-      registry,
-      "manage_reading_aids",
-      {
-        action: "apply_batch",
-        confirmed: false,
-        items: [{ kind: "explanation", text: "Example", explanation: "用于测试的解释" }],
-      },
-      createId("run"),
-      undefined,
-      "https://example.test/article",
-      true,
-    );
-    expect(applied.observation).toContain('"saved":1');
   });
 
   it("guides coordinate clicks toward snapshot-backed DOM targets", () => {
@@ -1819,8 +1756,12 @@ describe("complete browser Agent tools", () => {
         ? { exact: "Example", prefix: "", suffix: "", start: 0, end: 7 }
         : {},
     );
-    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
-    await execute(registry, "annotate", { text: "Example", color: "yellow" });
+    const registry = createRegistry(database, { send });
+    await execute(registry, "manage_annotations", {
+      action: "apply_batch",
+      requestKey: "test-create-annotation",
+      changes: [createAnnotationChangeForToolTest()],
+    });
     const listedAnnotations = JSON.parse(
       (await execute(registry, "manage_annotations", { action: "list" })).observation,
     ) as { items: Array<{ id: string; revision: number }> };
@@ -2320,27 +2261,6 @@ describe("complete browser Agent tools", () => {
     ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
   });
 
-  it("advertises only annotation colors the store can keep to the model", () => {
-    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
-    databases.push(database);
-    const registry = createRegistry(database, { legacyAnnotationTools: true });
-    const definition = registry.definitions().find(({ name }) => name === "annotate");
-    if (!definition) throw new Error("annotate tool is not registered");
-    const parameters = z
-      .object({
-        properties: z
-          .object({ color: z.object({ enum: z.array(z.string()) }).passthrough() })
-          .passthrough(),
-      })
-      .passthrough()
-      .parse(definition.parameters);
-
-    // The schema is what the model reads before it acts: offering "red" there makes every attempt
-    // fail at the write edge, so the excluded value has to disappear from the contract too.
-    expect(parameters.properties.color.enum).toEqual(["yellow", "pink", "blue", "green"]);
-    expect(parameters.properties.color.enum).not.toContain("red");
-  });
-
   it("refuses to update or delete an annotation from another page", async () => {
     const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
@@ -2351,8 +2271,12 @@ describe("complete browser Agent tools", () => {
       start: 0,
       end: 7,
     }));
-    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
-    await execute(registry, "annotate", { text: "Example" });
+    const registry = createRegistry(database, { send });
+    await execute(registry, "manage_annotations", {
+      action: "apply_batch",
+      requestKey: "test-create-annotation-page-guard",
+      changes: [createAnnotationChangeForToolTest()],
+    });
     const annotations = JSON.parse(
       (await execute(registry, "manage_annotations", { action: "list" })).observation,
     ) as { items: Array<{ id: string; revision: number }> };
@@ -2578,11 +2502,17 @@ describe("complete browser Agent tools", () => {
       }
       return {};
     });
-    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
-    await execute(registry, "annotate", {
-      text: "Example",
-      color: "yellow",
-      note: "重点",
+    const registry = createRegistry(database, { send });
+    await execute(registry, "manage_annotations", {
+      action: "apply_batch",
+      requestKey: "test-persist-annotation",
+      changes: [
+        {
+          ...createAnnotationChangeForToolTest(),
+          presentation: { style: "note", color: "yellow" },
+          content: { sections: [{ markdown: "重点" }] },
+        },
+      ],
     });
     await execute(registry, "memorize", {
       scope: "site",
@@ -2593,10 +2523,6 @@ describe("complete browser Agent tools", () => {
 
     const annotations = await execute(registry, "manage_annotations", { action: "list" });
     const memories = await execute(registry, "manage_memory", { action: "list", scope: "site" });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ documentId: "document-1" }), {
-      type: "resolveTextQuote",
-      text: "Example",
-    });
     expect(annotations.observation).toContain('"markdown":"重点"');
     expect(memories.observation).toContain('"site":"example.test"');
   });

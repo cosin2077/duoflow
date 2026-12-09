@@ -485,106 +485,6 @@ export class FileSystemService {
     this.makeId = options.makeId ?? idFactory;
   }
 
-  /**
-   * 0.97.68 及以前版本中 `new URL("about:blank").origin` 返回字符串 `"null"`，
-   * 导致纯对话工作区键为 `origin:null:conversation:<id>`；0.97.69 统一为
-   * `origin:about:blank:conversation:<id>`。访问同一会话的 `about:blank`
-   * 工作区时自动把旧键记录幂等迁入新键，遇到同名活跃文件时保留新文件同时保留旧版本 `fileRef`。
-   */
-  private async migrateLegacyAboutBlankWorkspaceIfNeeded(workspaceId: string): Promise<void> {
-    const prefix = "origin:about:blank:conversation:";
-    if (!workspaceId.startsWith(prefix)) return;
-    const conversationId = workspaceId.slice(prefix.length);
-    if (!conversationId) return;
-    const legacyWorkspaceId = `origin:null:conversation:${conversationId}`;
-    const [legacyVersionCount, legacyEntryCount] = await Promise.all([
-      this.database.fileSystemVersions.where("workspaceId").equals(legacyWorkspaceId).count(),
-      this.database.fileSystemEntries.where("workspaceId").equals(legacyWorkspaceId).count(),
-    ]);
-    if (legacyVersionCount === 0 && legacyEntryCount === 0) return;
-
-    await this.database.transaction(
-      "rw",
-      this.database.fileSystemEntries,
-      this.database.fileSystemVersions,
-      this.database.fileSystemChunks,
-      this.database.fileSystemOperations,
-      async () => {
-        const [legacyEntries, legacyVersions, legacyChunks, legacyOps] = await Promise.all([
-          this.database.fileSystemEntries.where("workspaceId").equals(legacyWorkspaceId).toArray(),
-          this.database.fileSystemVersions.where("workspaceId").equals(legacyWorkspaceId).toArray(),
-          this.database.fileSystemChunks.where("workspaceId").equals(legacyWorkspaceId).toArray(),
-          this.database.fileSystemOperations
-            .where("workspaceId")
-            .equals(legacyWorkspaceId)
-            .toArray(),
-        ]);
-        if (legacyEntries.length === 0 && legacyVersions.length === 0) return;
-
-        const existingEntries = await this.database.fileSystemEntries
-          .where("workspaceId")
-          .equals(workspaceId)
-          .toArray();
-        const existingEntryByPath = new Map(existingEntries.map((entry) => [entry.path, entry]));
-        const existingVersionIds = new Set(
-          (
-            await this.database.fileSystemVersions
-              .where("workspaceId")
-              .equals(workspaceId)
-              .toArray()
-          ).map((version) => version.versionId),
-        );
-        const existingOpIds = new Set(
-          (
-            await this.database.fileSystemOperations
-              .where("workspaceId")
-              .equals(workspaceId)
-              .toArray()
-          ).map((op) => op.operationId),
-        );
-
-        const versionsToPut = legacyVersions
-          .filter((version) => !existingVersionIds.has(version.versionId))
-          .map((version) => ({ ...version, workspaceId }));
-        if (versionsToPut.length > 0) {
-          await this.database.fileSystemVersions.bulkPut(versionsToPut);
-        }
-        const chunksToPut = legacyChunks
-          .filter((chunk) => !existingVersionIds.has(chunk.versionId))
-          .map((chunk) => ({ ...chunk, workspaceId }));
-        if (chunksToPut.length > 0) {
-          await this.database.fileSystemChunks.bulkPut(chunksToPut);
-        }
-        const entriesToPut: FileSystemEntryRecord[] = [];
-        for (const entry of legacyEntries) {
-          const existing = existingEntryByPath.get(entry.path);
-          if (!existing || (existing.deletedAt !== undefined && entry.deletedAt === undefined)) {
-            entriesToPut.push({ ...entry, workspaceId });
-          }
-        }
-        if (entriesToPut.length > 0) {
-          await this.database.fileSystemEntries.bulkPut(entriesToPut);
-        }
-        const opsToPut = legacyOps
-          .filter((op) => !existingOpIds.has(op.operationId))
-          .map((op) => ({ ...op, workspaceId }));
-        if (opsToPut.length > 0) {
-          await this.database.fileSystemOperations.bulkPut(opsToPut);
-        }
-
-        await Promise.all([
-          this.database.fileSystemEntries.where("workspaceId").equals(legacyWorkspaceId).delete(),
-          this.database.fileSystemVersions.where("workspaceId").equals(legacyWorkspaceId).delete(),
-          this.database.fileSystemChunks.where("workspaceId").equals(legacyWorkspaceId).delete(),
-          this.database.fileSystemOperations
-            .where("workspaceId")
-            .equals(legacyWorkspaceId)
-            .delete(),
-        ]);
-      },
-    );
-  }
-
   async copyReferencedFiles(
     sourceWorkspaceId: string,
     targetWorkspaceId: string,
@@ -593,7 +493,6 @@ export class FileSystemService {
     const source = contextValue({ workspaceId: sourceWorkspaceId }).workspaceId;
     const target = contextValue({ workspaceId: targetWorkspaceId }).workspaceId;
     if (source === target) throw fsError("file_scope_denied", "分支工作区必须与来源工作区不同");
-    await this.migrateLegacyAboutBlankWorkspaceIfNeeded(source);
     const requestedRefs = [...new Set(fileRefs.map((value) => value.trim()).filter(Boolean))];
     if (requestedRefs.length === 0) return { copiedVersionCount: 0, fileRefAliases: {} };
 
@@ -961,7 +860,6 @@ export class FileSystemService {
 
   async info(context: FileContext) {
     const ctx = contextValue(context);
-    await this.migrateLegacyAboutBlankWorkspaceIfNeeded(ctx.workspaceId);
     const versions = await this.database.fileSystemVersions
       .where("workspaceId")
       .equals(ctx.workspaceId)
@@ -1122,7 +1020,6 @@ export class FileSystemService {
     const ctx = contextValue(context);
     await this.options.assertWritable?.(ctx);
     assertSignal(ctx.signal);
-    await this.migrateLegacyAboutBlankWorkspaceIfNeeded(ctx.workspaceId);
     let entryCount = 0;
     let versionCount = 0;
     let totalBytes = 0;
@@ -1346,7 +1243,6 @@ export class FileSystemService {
   async execute(raw: FileAction, context: FileContext = {}): Promise<unknown> {
     const ctx = contextValue(context);
     assertSignal(ctx.signal);
-    await this.migrateLegacyAboutBlankWorkspaceIfNeeded(ctx.workspaceId);
     const fingerprint = ctx.operationId === undefined ? undefined : await actionFingerprint(raw);
     const previous = await this.completedOperation(ctx, fingerprint);
     if (previous) return structuredClone(previous.result);
@@ -2501,7 +2397,6 @@ export class FileSystemService {
 
   async readOriginal(target: { fileRef?: string; path?: string }, context: FileContext) {
     const ctx = contextValue(context);
-    await this.migrateLegacyAboutBlankWorkspaceIfNeeded(ctx.workspaceId);
     const version = await this.versionFor(target, ctx);
     assertSignal(context.signal);
     const bytes = await this.readBytes(version, context);

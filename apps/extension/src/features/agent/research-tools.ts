@@ -1,5 +1,4 @@
 import {
-  AnnotationColorSchema,
   domainError,
   ManagePageAnnotationsInputSchema,
   type ModelBindingTarget,
@@ -8,7 +7,6 @@ import {
   type PageTarget,
   type ReasoningEffort,
   ReasoningEffortSchema,
-  TextQuoteAnchorSchema,
 } from "@duoflow/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
 import { z } from "zod";
@@ -18,7 +16,6 @@ import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
 import type { PageAnnotationService } from "../research/annotation-v3";
-import type { AnnotationService } from "../research/annotations";
 import {
   BatchSearchInputSchema,
   ExtractRequestSchema,
@@ -37,7 +34,6 @@ import { assertPublicUrl, fetchBrowserPublicUrl, isPrivateOrLocalUrl } from "./u
 
 export interface ResearchToolDependencies {
   search: SearchProvider;
-  annotations: Pick<AnnotationService, "create" | "list" | "remove" | "update">;
   pageAnnotations: Pick<
     PageAnnotationService,
     "previewBatch" | "applyBatch" | "list" | "get" | "verify" | "reconcile" | "reveal" | "undo"
@@ -92,8 +88,6 @@ export interface ResearchToolDependencies {
     signal: AbortSignal,
     context: ToolExecutionContext,
   ): Promise<string>;
-  /** 旧版 annotate 仅供迁移/测试；生产注册集关闭。 */
-  legacyAnnotationTools?: boolean;
 }
 
 async function renderCurrentPageAnnotations(
@@ -167,14 +161,6 @@ const screenshotRead = {
   runtime: { outputTrust: "page", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
 
-const AnnotateSchema = z
-  .object({
-    text: z.string().trim().min(1).max(20_000),
-    type: z.enum(["highlight", "note"]).default("highlight"),
-    color: AnnotationColorSchema.default("yellow"),
-    note: z.string().max(10_000).optional(),
-  })
-  .strict();
 const FetchSchema = z
   .object({
     url: z.url(),
@@ -482,46 +468,7 @@ export function registerResearchTools(
   send: PageCommandSender,
   dependencies: ResearchToolDependencies,
 ): ToolRegistry {
-  let target = registry;
-  if (dependencies.legacyAnnotationTools === true) {
-    target = target.register(
-      defineTool(
-        "annotate",
-        "在当前页面创建持久化文本批注",
-        objectParameters(
-          {
-            text: { type: "string", maxLength: 20_000 },
-            type: { type: "string", enum: ["highlight", "note"], default: "highlight" },
-            color: {
-              type: "string",
-              enum: ["yellow", "pink", "blue", "green"],
-              default: "yellow",
-            },
-            note: { type: "string", maxLength: 10_000 },
-          },
-          ["text"],
-        ),
-        annotationWrite,
-      ),
-      async (call, context) => {
-        const input = AnnotateSchema.parse(call.arguments);
-        if (!context.target?.documentId) {
-          throw domainError("STALE_TARGET", "The target page is not bound");
-        }
-        const anchor = TextQuoteAnchorSchema.parse(
-          await send(context.target, { type: "resolveTextQuote", text: input.text }),
-        );
-        const annotation = await dependencies.annotations.create({
-          pageUrl: context.site,
-          anchor,
-          color: input.color,
-          ...(input.note === undefined ? {} : { note: input.note }),
-        });
-        return { observation: JSON.stringify(annotation) };
-      },
-    );
-  }
-  return target
+  return registry
     .register(
       defineTool(
         "manage_annotations",

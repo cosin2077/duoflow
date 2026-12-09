@@ -101,7 +101,7 @@ import {
 } from "../supervisor/conversation-lease";
 import { finalizeRunStorageWithin } from "../supervisor/run-finalization";
 import { KeyedRunLease } from "../supervisor/run-lease";
-import { type AgentSupervisor, LEGACY_DYNAMIC_REPLAY_TOOL_NAMES } from "../supervisor/supervisor";
+import type { AgentSupervisor } from "../supervisor/supervisor";
 import type { ApprovalSelection } from "../tools/approval-scope";
 import {
   createToolFileReadBudgetState,
@@ -2989,7 +2989,7 @@ export class AgentWorkflow {
             : Number.NaN;
       return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : undefined;
     };
-    if (call.name === BROWSER_TABS_CLOSE_TOOL_NAME || call.name === "browser_tab_close") {
+    if (call.name === BROWSER_TABS_CLOSE_TOOL_NAME) {
       const closeTabIds = new Set<number>();
       const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
       const singleId = parseTabId(args.tab_id);
@@ -7738,13 +7738,7 @@ export class AgentWorkflow {
   }
 
   private recoveryReplayPolicy(call: ToolCall): ToolCapability["replay"] {
-    if (call.effectiveCapability !== undefined) {
-      return call.effectiveCapability.replay;
-    }
-    if (LEGACY_DYNAMIC_REPLAY_TOOL_NAMES.has(call.name) && call.capability.replay === "safe") {
-      return "reconcile";
-    }
-    return call.capability.replay;
+    return call.effectiveCapability?.replay ?? call.capability.replay;
   }
 
   private async currentToolDefinitionMatches(call: ToolCall): Promise<boolean> {

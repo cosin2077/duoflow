@@ -80,7 +80,6 @@ function browserDependencies(
     flushConsoleLogs: vi.fn(async () => undefined),
     artifacts: overrides.artifacts ?? { create: vi.fn(), get: vi.fn() },
     runSubAgent: vi.fn(async () => ""),
-    legacyAnnotationTools: true,
     requestCompaction: vi.fn(async () => ({ throughMessageId: createId("message") })),
     isPageModificationEnabled: vi.fn(async () => true),
     ...(overrides.interpretScreenshot === undefined
@@ -887,7 +886,6 @@ describe("page tool registry", () => {
       [
         "add_element",
         "analyze_image",
-        "annotate",
         "ask_user",
         "call_tool",
         "check_element",
@@ -921,7 +919,6 @@ describe("page tool registry", () => {
         "manage_annotations",
         "manage_memory",
         "manage_page_automations",
-        "manage_reading_aids",
         "manage_skill_recording",
         "manage_skills",
         "memo",
