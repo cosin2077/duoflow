@@ -35,7 +35,11 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
     const declared = new Set(["action", "maxChars", "limit"]);
 
     expect(
-      parseDiscriminatedActionInput(schema, { action: "list", limit: 10, maxChars: 2000 }, declared),
+      parseDiscriminatedActionInput(
+        schema,
+        { action: "list", limit: 10, maxChars: 2000 },
+        declared,
+      ),
     ).toEqual({ action: "list", limit: 10 });
 
     expect(
@@ -157,10 +161,8 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
         for (const key of list) storageValues.delete(key);
       },
     };
-    const dispatcher = new ToolDispatcher(
-      registry,
-      new GrantService(memoryStorage),
-      async (name) => companionTools.find(({ definition }) => definition.name === name),
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage), async (name) =>
+      companionTools.find(({ definition }) => definition.name === name),
     );
 
     const sourceTarget: PageTarget = {
@@ -198,9 +200,7 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
         conversationId: "conv-dispatcher-contract",
         source: "user",
         surface: "agent",
-        ...(options.target === null
-          ? {}
-          : { target: options.target ?? sourceTarget }),
+        ...(options.target === null ? {} : { target: options.target ?? sourceTarget }),
       });
     };
 
@@ -351,9 +351,10 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
       error: { message: "conversation_not_found", retryable: false },
       observation: expect.any(String),
     });
-    expect(
-      JSON.parse((missingConvId as { observation: string }).observation),
-    ).toMatchObject({ ok: false, error: "conversation_not_found" });
+    expect(JSON.parse((missingConvId as { observation: string }).observation)).toMatchObject({
+      ok: false,
+      error: "conversation_not_found",
+    });
 
     await dispatch("cross_page", {
       action: "send",
@@ -407,8 +408,8 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
 
     const companionTts = companionTools.find(({ definition }) => definition.name === "tts");
     expect(companionTts?.definition.capability).toMatchObject({
-      effect: "read",
-      replay: "safe",
+      effect: "reversible-write",
+      replay: "never",
     });
   });
 });

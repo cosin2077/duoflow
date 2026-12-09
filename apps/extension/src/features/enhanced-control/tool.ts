@@ -1,7 +1,7 @@
 import { domainError, type PageTarget, ToolDefinitionSchema } from "@duoflow/contracts";
 import { z } from "zod";
 
-import type { FileSystemService } from "../agent/file-system";
+import { conversationFileSystemWorkspaceId, type FileSystemService } from "../agent/file-system";
 import type { ToolRegistry } from "../tools/registry";
 import type { UserScriptExecutor } from "./user-scripts";
 
@@ -93,7 +93,7 @@ function workspaceIdFor(site: string, conversationId: string | undefined): strin
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
       throw new Error("invalid origin");
     }
-    return `origin:${url.origin}:conversation:${convId}`;
+    return conversationFileSystemWorkspaceId(convId, url.origin, { strict: true });
   } catch {
     throw domainError("PERMISSION_DENIED", "写入工作区文件必须绑定 HTTP(S) 站点");
   }
@@ -104,14 +104,8 @@ export function registerEnhancedControlTool(
   executor: UserScriptExecutor,
   fileSystem?: FileSystemService,
   options?: {
-    onBeforeExecute?: (
-      target: PageTarget,
-      meta: { purpose: string },
-    ) => Promise<void> | void;
-    onAfterExecute?: (
-      target: PageTarget,
-      meta: { purpose: string },
-    ) => Promise<void> | void;
+    onBeforeExecute?: (target: PageTarget, meta: { purpose: string }) => Promise<void> | void;
+    onAfterExecute?: (target: PageTarget, meta: { purpose: string }) => Promise<void> | void;
   },
 ): ToolRegistry {
   return registry.register(runJavaScript, async (call, context) => {

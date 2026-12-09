@@ -59,4 +59,40 @@ describe("FilesystemCapability", () => {
       filesystem.read({ rootId: "workspace", path: "escape/secret.txt", encoding: "utf8" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
+
+  it("streams UTF-8 range reads across > 500 KiB mixed CJK/ASCII files without calling full readFile", async () => {
+    const root = await temporaryDirectory();
+    const filesystem = await FilesystemCapability.create([{ id: "workspace", path: root }]);
+    const chunkUnit = "DuoFlow工具审查-跨页续读😀-ASCII-1234567890\n";
+    const fullContent = chunkUnit.repeat(12_000);
+    const fullBytes = Buffer.from(fullContent, "utf8");
+    expect(fullBytes.byteLength).toBeGreaterThan(500 * 1024);
+    await writeFile(join(root, "mixed-large.txt"), fullBytes);
+
+    let offset = 0;
+    const pieces: string[] = [];
+    let rounds = 0;
+    while (true) {
+      rounds += 1;
+      const page = await filesystem.read({
+        rootId: "workspace",
+        path: "mixed-large.txt",
+        encoding: "utf8",
+        offset,
+        maxBytes: 65_537,
+        maxChars: 19_999,
+      });
+      expect(page.offset).toBe(offset);
+      expect(page.data.includes("\uFFFD")).toBe(false);
+      pieces.push(page.data);
+      if (page.nextOffset === null || page.nextOffset === undefined) {
+        break;
+      }
+      expect(page.nextOffset).toBeGreaterThan(offset);
+      offset = page.nextOffset;
+    }
+    expect(rounds).toBeGreaterThan(8);
+    const reconstructed = pieces.join("");
+    expect(Buffer.compare(Buffer.from(reconstructed, "utf8"), fullBytes)).toBe(0);
+  });
 });

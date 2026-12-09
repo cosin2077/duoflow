@@ -21,6 +21,104 @@ import {
 import type { RegisteredTool } from "../tools/registry";
 
 const MAX_OBSERVATION_CHARS = 200_000;
+const SERVER_FS_MAX_PAGE_BYTES = 500 * 1024;
+const SERVER_FS_TRUNCATION_SUFFIX = "\n…(已截断，可分段读取)";
+const SERVER_FS_SAFE_JSON_CONTENT_CHARS = 160_000;
+
+function trimToCodePointPrefix(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  let cut = maxChars;
+  const prev = text.charCodeAt(cut - 1);
+  const curr = text.charCodeAt(cut);
+  if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
+    cut = Math.max(2, cut - 1);
+  }
+  return text.slice(0, cut);
+}
+
+function formatServerFsReadObservation(
+  payload: unknown,
+  options: { requestedOffset?: number; requestedLength?: number; requestedMaxChars?: number },
+): { observation: string } {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    typeof (payload as { content?: unknown }).content !== "string"
+  ) {
+    return observation(payload);
+  }
+  const record = payload as Record<string, unknown> & { content: string };
+  const serverTruncated = record.truncated === true;
+  let rawContent = record.content;
+  let serverNote: string | undefined;
+  if (serverTruncated && rawContent.endsWith(SERVER_FS_TRUNCATION_SUFFIX)) {
+    rawContent = rawContent.slice(0, -SERVER_FS_TRUNCATION_SUFFIX.length);
+    serverNote = "已截断，可传入 nextOffset 继续分段读取";
+  }
+  const startByte =
+    typeof record.offset === "number" && Number.isSafeInteger(record.offset) && record.offset >= 0
+      ? record.offset
+      : (options.requestedOffset ?? 0);
+  const encoder = new TextEncoder();
+  const rawBytes = encoder.encode(rawContent).byteLength;
+  const totalBytes =
+    typeof record.size === "number" && Number.isSafeInteger(record.size) && record.size >= 0
+      ? record.size
+      : typeof record.nextOffset === "number" &&
+          Number.isSafeInteger(record.nextOffset) &&
+          !serverTruncated
+        ? record.nextOffset
+        : startByte + rawBytes + (serverTruncated ? 1 : 0);
+
+  const initialCap = Math.min(
+    options.requestedMaxChars ?? SERVER_FS_SAFE_JSON_CONTENT_CHARS,
+    SERVER_FS_SAFE_JSON_CONTENT_CHARS,
+  );
+  let content = trimToCodePointPrefix(rawContent, initialCap);
+
+  const buildEnvelope = (slice: string) => {
+    const consumedBytes = encoder.encode(slice).byteLength;
+    const endByte = startByte + consumedBytes;
+    const hasMore = endByte < totalBytes || (serverTruncated && slice.length < rawContent.length);
+    const nextOffset = hasMore ? endByte : null;
+    const truncated = startByte > 0 || hasMore;
+    const note = hasMore
+      ? (serverNote ?? "已按单次返回上限分段，可传入 nextOffset（UTF-8 字节偏移）继续读取")
+      : undefined;
+    return {
+      ...record,
+      content: slice,
+      offset: startByte,
+      offsetUnit: "utf8_bytes" as const,
+      returnedBytes: consumedBytes,
+      returnedChars: slice.length,
+      nextOffset,
+      truncated,
+      ...(note === undefined ? {} : { truncationNote: note }),
+    };
+  };
+
+  let envelope = buildEnvelope(content);
+  let serialized = JSON.stringify(envelope);
+  if (serialized.length > MAX_OBSERVATION_CHARS) {
+    let low = 1;
+    let high = content.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const candidate = trimToCodePointPrefix(rawContent, mid);
+      if (JSON.stringify(buildEnvelope(candidate)).length <= MAX_OBSERVATION_CHARS) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    content = trimToCodePointPrefix(rawContent, low);
+    envelope = buildEnvelope(content);
+    serialized = JSON.stringify(envelope);
+  }
+  return { observation: serialized };
+}
 
 export interface ServerToolClient {
   json(
@@ -50,6 +148,14 @@ const networkReadCapability: ToolDefinition["capability"] = {
 const localReadCapability: ToolDefinition["capability"] = {
   ...networkReadCapability,
   scope: "local",
+};
+const ttsPlayCapability: ToolDefinition["capability"] = {
+  scope: "page",
+  effect: "reversible-write",
+  risk: "low",
+  executor: "server",
+  replay: "never",
+  permissions: ["server"],
 };
 const writeCapability: ToolDefinition["capability"] = {
   scope: "local",
@@ -101,7 +207,7 @@ const serverToolPolicies = {
   },
   tts: {
     metadata: SERVER_TOOL_METADATA_BY_NAME.tts,
-    capability: networkReadCapability,
+    capability: ttsPlayCapability,
     runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
     enabled: true,
   },
@@ -163,12 +269,24 @@ function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefin
             typeof envelope.function.parameters.properties === "object"
               ? envelope.function.parameters.properties
               : {}) as Record<string, unknown>),
-            offset: { type: "integer", minimum: 0, description: "可选字符起始偏移量（默认 0）" },
+            offset: {
+              type: "integer",
+              minimum: 0,
+              description:
+                "可选起始 UTF-8 字节偏移量（默认 0；续读时直接传入上一次返回的 nextOffset）",
+            },
+            length: {
+              type: "integer",
+              minimum: 1,
+              maximum: SERVER_FS_MAX_PAGE_BYTES,
+              description: "可选单次读取最大 UTF-8 字节数（上限 512000）",
+            },
             maxChars: {
               type: "integer",
               minimum: 1,
               maximum: MAX_OBSERVATION_CHARS,
-              description: "可选单次读取最大字符数（默认 200000）",
+              description:
+                "可选单次返回最大字符数（默认不超过单条观测上限，与字节游标 nextOffset 配合续读）",
             },
           },
         }
@@ -248,12 +366,6 @@ export function createServerTools(
             ),
           );
         case "server_fs_read": {
-          const payload = await client.json(
-            settings,
-            "/fs/read",
-            { path: String(args.path ?? "") },
-            context.signal,
-          );
           const rawOffset =
             typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 0
               ? args.offset
@@ -268,25 +380,34 @@ export function createServerTools(
                   args.max_chars >= 1
                 ? Math.min(MAX_OBSERVATION_CHARS, args.max_chars)
                 : undefined;
-          if (
-            (rawOffset !== undefined || rawMaxChars !== undefined) &&
-            payload &&
-            typeof payload === "object" &&
-            !Array.isArray(payload) &&
-            typeof (payload as { content?: unknown }).content === "string"
-          ) {
-            const full = (payload as { content: string }).content;
-            const start = Math.min(rawOffset ?? 0, full.length);
-            const end = Math.min(start + (rawMaxChars ?? MAX_OBSERVATION_CHARS), full.length);
-            return observation({
-              ...(payload as Record<string, unknown>),
-              content: full.slice(start, end),
-              offset: start,
-              nextOffset: end < full.length ? end : null,
-              truncated: start > 0 || end < full.length,
-            });
-          }
-          return observation(payload);
+          const explicitLength =
+            typeof args.length === "number" && Number.isInteger(args.length) && args.length >= 1
+              ? Math.min(SERVER_FS_MAX_PAGE_BYTES, args.length)
+              : undefined;
+          // Bound server byte read so multi-byte characters have enough headroom for maxChars
+          // without pulling a redundant 500 KiB chunk when only a small slice was requested.
+          const derivedByteLength =
+            explicitLength ??
+            (rawMaxChars !== undefined
+              ? Math.min(SERVER_FS_MAX_PAGE_BYTES, Math.max(4, rawMaxChars * 4))
+              : SERVER_FS_MAX_PAGE_BYTES);
+          const payload = await client.json(
+            settings,
+            "/fs/read",
+            {
+              path: String(args.path ?? ""),
+              ...(rawOffset === undefined ? {} : { offset: rawOffset }),
+              ...(explicitLength !== undefined || rawMaxChars !== undefined
+                ? { length: derivedByteLength }
+                : {}),
+            },
+            context.signal,
+          );
+          return formatServerFsReadObservation(payload, {
+            ...(rawOffset === undefined ? {} : { requestedOffset: rawOffset }),
+            ...(explicitLength === undefined ? {} : { requestedLength: explicitLength }),
+            ...(rawMaxChars === undefined ? {} : { requestedMaxChars: rawMaxChars }),
+          });
         }
         case "server_fs_write":
           return observation(
@@ -416,8 +537,27 @@ export function createServerTools(
                 if (next.maxChars === undefined) next.maxChars = next.max_chars;
                 delete next.max_chars;
               }
+              if (next.byte_offset !== undefined) {
+                if (next.offset === undefined) next.offset = next.byte_offset;
+                delete next.byte_offset;
+              }
+              if (next.byteOffset !== undefined) {
+                if (next.offset === undefined) next.offset = next.byteOffset;
+                delete next.byteOffset;
+              }
+              if (next.max_bytes !== undefined) {
+                if (next.length === undefined) next.length = next.max_bytes;
+                delete next.max_bytes;
+              }
+              if (next.maxBytes !== undefined) {
+                if (next.length === undefined) next.length = next.maxBytes;
+                delete next.maxBytes;
+              }
               if (typeof next.maxChars === "number" && next.maxChars > MAX_OBSERVATION_CHARS) {
                 next.maxChars = MAX_OBSERVATION_CHARS;
+              }
+              if (typeof next.length === "number" && next.length > SERVER_FS_MAX_PAGE_BYTES) {
+                next.length = SERVER_FS_MAX_PAGE_BYTES;
               }
               return next;
             },

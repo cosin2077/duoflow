@@ -325,6 +325,15 @@ export const GetPageTextCommandSchema = z
     if (value.textRef !== undefined && value.elementRef !== undefined) {
       context.addIssue({ code: "custom", message: "textRef 与 elementRef 不能同时提供" });
     }
+    if (
+      (value.textRef !== undefined || value.elementRef !== undefined) &&
+      (value.cursor !== undefined || value.idx !== undefined || value.selector !== undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "textRef/elementRef 不能与 cursor/idx/selector 同时提供",
+      });
+    }
     if (value.scope === "element" && (value.idx === undefined) === (value.selector === undefined)) {
       context.addIssue({ code: "custom", message: "scope=element 时 idx 与 selector 必须二选一" });
     }

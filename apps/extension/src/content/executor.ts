@@ -455,6 +455,70 @@ function pageHtml(
   };
 }
 
+function isClickableTargetReady(document: Document, element: Element): boolean {
+  if (!isVisible(element)) return false;
+  const control = element.closest(
+    "button,a,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=menuitem],[role=tab],[role=option]",
+  );
+  if (
+    !control ||
+    !isVisible(control) ||
+    ("disabled" in control && Boolean((control as HTMLButtonElement).disabled)) ||
+    control.matches(":disabled") ||
+    control.getAttribute("aria-disabled") === "true"
+  ) {
+    return false;
+  }
+  const view = document.defaultView;
+  for (let current: Element | null = control; current; current = current.parentElement) {
+    if (current.hasAttribute("inert")) return false;
+    if (view?.getComputedStyle(current).pointerEvents === "none") return false;
+  }
+  const rect = control.getBoundingClientRect();
+  const docRect = document.documentElement?.getBoundingClientRect?.();
+  const hasLayoutGeometry =
+    (docRect !== undefined && (docRect.width > 0 || docRect.height > 0)) ||
+    rect.width > 0 ||
+    rect.height > 0 ||
+    rect.left !== 0 ||
+    rect.top !== 0 ||
+    typeof document.elementFromPoint === "function";
+  if (hasLayoutGeometry && (rect.width <= 0 || rect.height <= 0)) {
+    return false;
+  }
+  if (typeof document.elementFromPoint === "function") {
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    if (
+      view &&
+      typeof view.innerWidth === "number" &&
+      view.innerWidth > 0 &&
+      view.innerHeight > 0
+    ) {
+      if (centerX < 0 || centerY < 0 || centerX > view.innerWidth || centerY > view.innerHeight) {
+        return false;
+      }
+    }
+    let hit = document.elementFromPoint(centerX, centerY);
+    while (hit?.shadowRoot?.elementFromPoint) {
+      const inner = hit.shadowRoot.elementFromPoint(centerX, centerY);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    if (!hit) return false;
+    if (
+      hit !== control &&
+      !control.contains(hit) &&
+      hit !== element &&
+      !element.contains(hit) &&
+      !isExtensionMutationTarget(hit)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isVisible(element: Element): boolean {
   if (!(element instanceof HTMLElement) || !element.isConnected || element.hidden) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
@@ -1080,7 +1144,12 @@ export class ContentPageExecutor {
       lastScrollY = currentY;
       const scrollLabel = effect === "scroll-up" ? "↑ 脚本上滚" : "↓ 脚本下滚";
       const target = event.target;
-      if (target instanceof Element && target !== doc.documentElement && target !== doc.body && isVisiblePageTarget(target)) {
+      if (
+        target instanceof Element &&
+        target !== doc.documentElement &&
+        target !== doc.body &&
+        isVisiblePageTarget(target)
+      ) {
         pointer.showForElement(target, scrollLabel, { effect });
       } else if (view) {
         pointer.moveTo(Math.round(view.innerWidth * 0.52), Math.round(view.innerHeight * 0.6), {
@@ -1141,7 +1210,10 @@ export class ContentPageExecutor {
 
       if (!observedInteraction) {
         if (lastMutatedElement && isVisiblePageTarget(lastMutatedElement)) {
-          pointer.showForElement(lastMutatedElement, action, { effect: "script", detail: "已更新" });
+          pointer.showForElement(lastMutatedElement, action, {
+            effect: "script",
+            detail: "已更新",
+          });
         } else {
           pointer.triggerScanSweep(action);
         }
@@ -1322,11 +1394,7 @@ export class ContentPageExecutor {
           ? "double-click"
           : "click";
     const clickAction =
-      clickEffect === "right-click"
-        ? "右键点击"
-        : clickEffect === "double-click"
-          ? "双击"
-          : "点击";
+      clickEffect === "right-click" ? "右键点击" : clickEffect === "double-click" ? "双击" : "点击";
     this.showOperationPointer(target, clickAction, true, undefined, clickEffect);
     await this.dwellForDemoPointer(operationSignal);
     try {
@@ -1605,9 +1673,7 @@ export class ContentPageExecutor {
           const view = this.document.defaultView;
           const docEl = this.document.documentElement;
           const docScrollable =
-            view !== null &&
-            view !== undefined &&
-            docEl.scrollHeight > (view.innerHeight || 0) + 4;
+            view !== null && view !== undefined && docEl.scrollHeight > (view.innerHeight || 0) + 4;
           const findInnerScrollable = (): HTMLElement | undefined => {
             if (!view) return undefined;
             let best: HTMLElement | undefined;
@@ -1659,7 +1725,8 @@ export class ContentPageExecutor {
               }
             } else if (command.direction) {
               const amount =
-                explicitStepY ?? Math.round((scrollTarget.clientHeight || view?.innerHeight || 400) * 0.8);
+                explicitStepY ??
+                Math.round((scrollTarget.clientHeight || view?.innerHeight || 400) * 0.8);
               const delta = command.direction === "up" ? -amount : amount;
               if (typeof scrollTarget.scrollBy === "function") {
                 scrollTarget.scrollBy({ top: delta, behavior: scrollBehavior });
@@ -1693,7 +1760,8 @@ export class ContentPageExecutor {
               ? "scroll-top"
               : command.direction === "bottom"
                 ? "scroll-bottom"
-                : command.direction === "up" || (command.direction === undefined && (command.y ?? 0) < 0)
+                : command.direction === "up" ||
+                    (command.direction === undefined && (command.y ?? 0) < 0)
                   ? "scroll-up"
                   : "scroll-down";
           const scrollLabel =
@@ -1909,8 +1977,10 @@ export class ContentPageExecutor {
           textEditable(focused) &&
           !focused.matches(":disabled") &&
           focused.getAttribute("aria-disabled") !== "true" &&
-          !((focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
-            focused.readOnly);
+          !(
+            (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
+            focused.readOnly
+          );
         if (focused !== element && !withinEditor && !comboboxRedirected)
           throw new PageControlError("STALE_TARGET", "输入焦点已变化，请重新读取页面");
         if (
@@ -2137,14 +2207,7 @@ export class ContentPageExecutor {
           if (command.state === "gone") return element === null;
           if (command.state === "visible") return element !== null && isVisible(element);
           if (command.state === "hidden") return element !== null && !isVisible(element);
-          if (!element || !isVisible(element)) return false;
-          const control = element.closest("button,a,input,select,textarea,[role=button]");
-          return (
-            control !== null &&
-            isVisible(control) &&
-            !("disabled" in control && Boolean(control.disabled)) &&
-            control.getAttribute("aria-disabled") !== "true"
-          );
+          return element !== null && isClickableTargetReady(this.document, element);
         };
         while (!matches() && Date.now() - started < command.timeout) {
           await abortableDelay(

@@ -810,9 +810,7 @@ export default defineBackground(() => {
     let resolvedUrl = url;
     const resolveFrameIdentity = async () => {
       if (resolvedChromeDocumentId !== undefined && resolvedUrl !== undefined) return;
-      const frame = await chrome.webNavigation
-        .getFrame({ tabId, frameId })
-        .catch(() => undefined);
+      const frame = await chrome.webNavigation.getFrame({ tabId, frameId }).catch(() => undefined);
       if (resolvedChromeDocumentId === undefined && frame?.documentId) {
         resolvedChromeDocumentId = frame.documentId;
       }
@@ -3021,6 +3019,7 @@ export default defineBackground(() => {
           }
         },
         preflightTool: (call, context) => toolDispatcher.preflight(call, context),
+        classifyToolCapability: (call, context) => toolDispatcher.classifyCapability(call, context),
         reconcileTool: async (call, context) => {
           if (!fileSystem) return undefined;
           const reconciled =
@@ -3095,9 +3094,7 @@ export default defineBackground(() => {
             enhancedControl.cleanupRun(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(pageCommandSender, run?.target, runId),
-            backgroundTabTasks
-              .cancel(runId, { appendOutcome: false })
-              .catch(() => undefined),
+            backgroundTabTasks.cancel(runId, { appendOutcome: false }).catch(() => undefined),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
         },
@@ -3518,7 +3515,10 @@ export default defineBackground(() => {
               z.object({}).strict(),
               async (_input, sender) => {
                 if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
-                  throw domainError("PERMISSION_DENIED", "Background tab tasks require extension UI");
+                  throw domainError(
+                    "PERMISSION_DENIED",
+                    "Background tab tasks require extension UI",
+                  );
                 }
                 return backgroundTabTasks.listActive();
               },
@@ -3528,9 +3528,14 @@ export default defineBackground(() => {
               z.object({ id: z.string().min(1) }).strict(),
               async (input, sender) => {
                 if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
-                  throw domainError("PERMISSION_DENIED", "Background tab tasks require extension UI");
+                  throw domainError(
+                    "PERMISSION_DENIED",
+                    "Background tab tasks require extension UI",
+                  );
                 }
-                return { stopped: await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }) };
+                return {
+                  stopped: await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
+                };
               },
             )
             .register(

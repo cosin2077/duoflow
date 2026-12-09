@@ -40,7 +40,11 @@ import type { DocumentBinding } from "../supervisor/document-registry";
 import type { ApprovalSelection } from "../tools/approval-scope";
 import type { ConversationApprovalView } from "../tools/conversation-manager-approval";
 import { LatestRequestError } from "../trajectory/recorder";
-import type { FileRange, FileSystemService } from "./file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  type FileRange,
+  type FileSystemService,
+} from "./file-system";
 import { TaskCriteriaSchema, type TaskOutcomeService } from "./task-outcome";
 import type { StartAgentInput } from "./workflow";
 
@@ -322,13 +326,7 @@ const FilesRemoveSchema = z
 const FilesClearSchema = z.object({ runId: RunIdSchema, confirmed: z.literal(true) }).strict();
 
 function fileWorkspaceId(ownerConversationId: string, site: string | undefined): string {
-  let origin = site || "about:blank";
-  try {
-    origin = new URL(origin).origin;
-  } catch {
-    // Opaque sender URLs remain isolated by their literal site key.
-  }
-  return `origin:${origin}:conversation:${ownerConversationId}`;
+  return conversationFileSystemWorkspaceId(ownerConversationId, site);
 }
 
 function fileAccessOrigin(value: string | undefined): string | undefined {
@@ -1084,7 +1082,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             request.method === "agent.history.rename"
               ? RenameSchema.parse(request.params)
               : request.method === "agent.history.pin"
-                ? z.object({ runId: RunIdSchema, pinned: z.boolean() }).strict().parse(request.params)
+                ? z
+                    .object({ runId: RunIdSchema, pinned: z.boolean() })
+                    .strict()
+                    .parse(request.params)
                 : RunSchema.parse(request.params);
           if (request.method === "agent.history.delete") {
             let deleteSnapshot: AgentSessionSnapshot | undefined;
@@ -1111,8 +1112,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (!snapshot || snapshot.conversation.ephemeralTask)
             throw domainError("NOT_FOUND", "Conversation not found");
           if (request.method === "agent.history.pin") {
-            if (!workflow.pinConversation)
-              throw domainError("NOT_FOUND", "会话置顶服务未启动");
+            if (!workflow.pinConversation) throw domainError("NOT_FOUND", "会话置顶服务未启动");
             const { pinned } = z
               .object({ runId: RunIdSchema, pinned: z.boolean() })
               .strict()
@@ -1294,19 +1294,22 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                       .strict()
                       .parse(request.params)
                   : request.method === "agent.rename"
-                  ? RenameSchema.parse(request.params)
-                  : request.method === "agent.pin"
-                    ? z.object({ runId: RunIdSchema, pinned: z.boolean() }).strict().parse(request.params)
-                  : request.method === "agent.message.collapse"
-                    ? MessageCollapsedSchema.parse(request.params)
-                    : request.method === "agent.auto-steering-prompt.get" ||
-                        request.method === "agent.auto-steering-prompt.set"
-                      ? AutoSteeringPromptSchema.parse(request.params)
-                      : request.method === "agent.restart"
-                        ? RestartSchema.parse(request.params)
-                        : request.method === "agent.fork"
-                          ? MessageActionSchema.parse(request.params)
-                          : RunSchema.parse(request.params);
+                    ? RenameSchema.parse(request.params)
+                    : request.method === "agent.pin"
+                      ? z
+                          .object({ runId: RunIdSchema, pinned: z.boolean() })
+                          .strict()
+                          .parse(request.params)
+                      : request.method === "agent.message.collapse"
+                        ? MessageCollapsedSchema.parse(request.params)
+                        : request.method === "agent.auto-steering-prompt.get" ||
+                            request.method === "agent.auto-steering-prompt.set"
+                          ? AutoSteeringPromptSchema.parse(request.params)
+                          : request.method === "agent.restart"
+                            ? RestartSchema.parse(request.params)
+                            : request.method === "agent.fork"
+                              ? MessageActionSchema.parse(request.params)
+                              : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const nonTrustedTarget = trustedPage ? undefined : await resolveOptionalTarget();
@@ -1318,8 +1321,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
           }
           if (request.method === "agent.pin") {
-            if (!workflow.pinConversation)
-              throw domainError("NOT_FOUND", "会话置顶服务未启动");
+            if (!workflow.pinConversation) throw domainError("NOT_FOUND", "会话置顶服务未启动");
             const { pinned } = z
               .object({ runId: RunIdSchema, pinned: z.boolean() })
               .strict()
@@ -1521,7 +1523,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               (savedTabId === undefined ||
                 savedTabId === (pageBinding.previousTabId ?? target?.tabId));
             const explicitUnbound =
-              unboundExtensionRequest && target === undefined && !snapshot.conversation.ephemeralTask;
+              unboundExtensionRequest &&
+              target === undefined &&
+              !snapshot.conversation.ephemeralTask;
             if (!explicitUnbound && !explicitRetarget && savedTabId !== target?.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }

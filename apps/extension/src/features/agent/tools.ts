@@ -28,7 +28,11 @@ import {
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
 import { registerExtensionManagementTools } from "./extension-management-tools";
-import { FileSystemService, MAX_FILE_BYTES } from "./file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  FileSystemService,
+  MAX_FILE_BYTES,
+} from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
 import { registerAgentLibraryTool } from "./library-tools";
@@ -68,7 +72,10 @@ function createUploadAttachmentResolver(
       const original = await filesystem.readOriginal(
         { fileRef },
         {
-          workspaceId: `origin:${new URL(context.site).origin}:conversation:${context.conversationId}`,
+          workspaceId: conversationFileSystemWorkspaceId(
+            context.conversationId,
+            context.workspaceOrigin ?? context.site,
+          ),
           ownerConvId: context.conversationId,
           ...(context.signal ? { signal: context.signal } : {}),
         },

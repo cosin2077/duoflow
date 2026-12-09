@@ -1,5 +1,5 @@
 import { estimateTextTokens } from "@duoflow/agent-core";
-import type { PageTarget } from "@duoflow/contracts";
+import { domainError, type PageTarget } from "@duoflow/contracts";
 import Dexie from "dexie";
 import type {
   DuoFlowDatabase,
@@ -351,14 +351,42 @@ function archiveOrigin(workspaceId: string): string | undefined {
   return match?.[1];
 }
 
-export function conversationFileSystemWorkspaceId(conversationId: string, site?: string): string {
-  let origin = site ?? "about:blank";
+export function normalizeFileSystemSiteOrigin(
+  site?: string,
+  options?: { strict?: boolean },
+): string {
+  const raw = (site ?? "").trim();
+  if (!raw || raw === "about:blank") return "about:blank";
   try {
-    origin = new URL(origin).origin;
+    const url = new URL(raw);
+    if (url.username || url.password) {
+      throw new Error("invalid origin");
+    }
+    if (["http:", "https:", "chrome-extension:"].includes(url.protocol)) {
+      return url.origin;
+    }
+    if (url.protocol === "file:") return "file:";
+    if (url.protocol === "about:") return "about:blank";
+    throw new Error("unsupported protocol");
   } catch {
-    // Keep opaque site identifiers isolated as supplied by the host.
+    if (options?.strict) {
+      throw domainError("PERMISSION_DENIED", "FileSystem 站点标识无效");
+    }
+    return raw;
   }
-  return `origin:${origin}:conversation:${conversationId}`;
+}
+
+export function conversationFileSystemWorkspaceId(
+  conversationId: string | undefined,
+  site?: string,
+  options?: { strict?: boolean },
+): string {
+  const normalizedConversationId = conversationId?.trim();
+  if (!normalizedConversationId) {
+    throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
+  }
+  const origin = normalizeFileSystemSiteOrigin(site, options);
+  return `origin:${origin}:conversation:${normalizedConversationId}`;
 }
 
 function assertArchiveRestoreQuota(
@@ -791,7 +819,8 @@ export class FileSystemService {
     }
     return {
       ...payload,
-      content: range.limit !== undefined ? text.slice(offset, offset + range.limit) : text.slice(offset),
+      content:
+        range.limit !== undefined ? text.slice(offset, offset + range.limit) : text.slice(offset),
     };
   }
 

@@ -18,7 +18,7 @@ import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/docu
 
 const MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 const terminalRunStatuses = new Set<AgentRun["status"]>(["completed", "failed", "aborted"]);
-const ActionSchema = z.discriminatedUnion("action", [
+export const CrossTabActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("peers") }).strict(),
   z.object({ action: z.literal("inbox") }).strict(),
   z.object({ action: z.literal("mark_read"), id: z.string().min(1) }).strict(),
@@ -55,7 +55,7 @@ const CROSS_TAB_DECLARED_KEYS = new Set([
   "id",
 ]);
 
-type CrossTabAction = z.infer<typeof ActionSchema>;
+type CrossTabAction = z.infer<typeof CrossTabActionSchema>;
 
 interface CrossTabWorkflow {
   listForTab(tabId: number): Promise<CrossTabSnapshot[]>;
@@ -112,7 +112,7 @@ export class CrossTabAgentService {
 
   async execute(runId: string, raw: unknown, context: ExecuteContext = {}): Promise<unknown> {
     await this.sweep();
-    const input = parseDiscriminatedActionInput(ActionSchema, raw, CROSS_TAB_DECLARED_KEYS);
+    const input = parseDiscriminatedActionInput(CrossTabActionSchema, raw, CROSS_TAB_DECLARED_KEYS);
     if (input.action === "peers") return this.peers();
     if (!context.source) {
       throw domainError(

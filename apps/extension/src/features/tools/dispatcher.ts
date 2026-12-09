@@ -78,6 +78,8 @@ function assetConnectOriginsFor(definition: ToolDefinition, site: string): Asset
 export interface DispatchContext {
   mode: RunMode;
   site: string;
+  /** Frozen origin owning the conversation's FileSystem workspace across cross-site navigation. */
+  workspaceOrigin?: string;
   /** Full access is scoped to a frozen user initiated main run. */
   fullAccessEnabled?: boolean;
   surface?: "agent" | "subagent" | "translation" | "page-ui";
@@ -359,6 +361,22 @@ export class ToolDispatcher {
   async preflight(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined> {
     const result = await this.prepare(call, context, false);
     return result.ok ? undefined : result.error;
+  }
+
+  async classifyCapability(
+    call: ToolCall,
+    context: DispatchContext,
+  ): Promise<ToolCapability | undefined> {
+    const effectiveContext = executionContext(context);
+    const registered =
+      this.registry.get(call.name) ?? (await this.resolveTool?.(call.name, effectiveContext));
+    if (!registered) return undefined;
+    const normalizedArguments = registered.normalizeArguments
+      ? registered.normalizeArguments(call.arguments)
+      : call.arguments;
+    const normalizedCall =
+      normalizedArguments === call.arguments ? call : { ...call, arguments: normalizedArguments };
+    return registered.classifyCapability?.(normalizedCall) ?? registered.definition.capability;
   }
 
   async prepare(
@@ -655,6 +673,9 @@ export class ToolDispatcher {
           ? {}
           : { approvalContext: call.approvalContext ?? context.approvalContext }),
         site: context.site,
+        ...(context.workspaceOrigin === undefined
+          ? {}
+          : { workspaceOrigin: context.workspaceOrigin }),
         readOnly: context.mode === "read_only",
         ...(context.surface === undefined ? {} : { surface: context.surface }),
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
@@ -813,9 +834,7 @@ export class ToolDispatcher {
       }
       if (error instanceof RpcClientError) {
         const transportUnresponsive =
-          error.code === "INTERNAL" ||
-          error.code === "TOOL_TIMEOUT" ||
-          !error.message.trim();
+          error.code === "INTERNAL" || error.code === "TOOL_TIMEOUT" || !error.message.trim();
         return {
           ok: false,
           error: domainError(

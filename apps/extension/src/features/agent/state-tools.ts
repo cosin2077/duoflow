@@ -10,7 +10,14 @@ import {
 import Dexie from "dexie";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import { CrossTabActionSchema } from "../runtime/cross-tab-agent";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import {
+  describeDiscriminatedActionRequirements,
+  parseDiscriminatedActionInput,
+  schemaPropertyKeySet,
+  stripInactiveActionKeys,
+} from "./action-schema";
 import { ConversationStateStore } from "./conversation-state";
 import {
   assertManagementContext,
@@ -40,11 +47,6 @@ import {
   validateSkillGuide,
   validateSkillGuideParameters,
 } from "./skill-guides";
-import {
-  parseDiscriminatedActionInput,
-  schemaPropertyKeySet,
-  stripInactiveActionKeys,
-} from "./action-schema";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const KeySchema = z
@@ -1620,11 +1622,15 @@ const browserWrite = {
   runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 
+const globalStoreRequirementsDescription =
+  describeDiscriminatedActionRequirements(SharedStoreActionSchema);
+
 const globalStoreParameters = objectParameters(
   {
     action: {
       type: "string",
       enum: ["info", "list", "search", "get", "set", "delete", "link_task"],
+      description: `操作类型（${globalStoreRequirementsDescription}）`,
     },
     namespace: { type: "string", maxLength: 256 },
     key: { type: "string" },
@@ -1637,7 +1643,8 @@ const globalStoreParameters = objectParameters(
       type: "integer",
       minimum: 1,
       maximum: 20000,
-      description: "list/search 返回条数上限（最多 100）；get 范围读取上限（字符串最多 20000，数组最多 1000）",
+      description:
+        "list/search 返回条数上限（最多 100）；get 范围读取上限（字符串最多 20000，数组最多 1000）",
     },
     query: { type: "string", maxLength: 160 },
     confirmed: { type: "boolean" },
@@ -1652,16 +1659,21 @@ function normalizeGlobalStoreArguments(raw: Record<string, unknown>): Record<str
   } else if (next.action === "get" && typeof next.limit === "number" && next.limit > 20_000) {
     next.limit = 20_000;
   }
-  return stripInactiveActionKeys(
-    next,
-    SharedStoreActionSchema,
-    globalStoreDeclaredKeys,
-  ) as Record<string, unknown>;
+  return stripInactiveActionKeys(next, SharedStoreActionSchema, globalStoreDeclaredKeys) as Record<
+    string,
+    unknown
+  >;
 }
+
+const memoRequirementsDescription = describeDiscriminatedActionRequirements(SharedMemoActionSchema);
 
 const memoParameters = objectParameters(
   {
-    action: { type: "string", enum: ["list", "search", "save", "get", "delete"] },
+    action: {
+      type: "string",
+      enum: ["list", "search", "save", "get", "delete"],
+      description: `操作类型（${memoRequirementsDescription}）`,
+    },
     namespace: { type: "string", maxLength: 256 },
     title: { type: "string", maxLength: 160 },
     description: { type: "string", maxLength: 500 },
@@ -1687,16 +1699,22 @@ function normalizeMemoArguments(raw: Record<string, unknown>): Record<string, un
   } else if (next.action === "get" && typeof next.limit === "number" && next.limit > 20_000) {
     next.limit = 20_000;
   }
-  return stripInactiveActionKeys(
-    next,
-    SharedMemoActionSchema,
-    memoDeclaredKeys,
-  ) as Record<string, unknown>;
+  return stripInactiveActionKeys(next, SharedMemoActionSchema, memoDeclaredKeys) as Record<
+    string,
+    unknown
+  >;
 }
+
+const crossPageRequirementsDescription =
+  describeDiscriminatedActionRequirements(CrossTabActionSchema);
 
 const crossPageParameters = objectParameters(
   {
-    action: { type: "string", enum: ["send", "inbox", "mark_read", "clear", "peers"] },
+    action: {
+      type: "string",
+      enum: ["send", "inbox", "mark_read", "clear", "peers"],
+      description: `操作类型（${crossPageRequirementsDescription}）`,
+    },
     to: { type: "string", description: "目标站点 hostname（广播通知可传 '*'）" },
     payload: { type: "string", maxLength: 2_000 },
     mode: { type: "string", enum: ["notify", "run", "steer"] },
@@ -1711,6 +1729,14 @@ const crossPageParameters = objectParameters(
   },
   ["action"],
 );
+
+const crossPageDeclaredKeys = schemaPropertyKeySet(crossPageParameters);
+function normalizeCrossPageArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  return stripInactiveActionKeys(raw, CrossTabActionSchema, crossPageDeclaredKeys) as Record<
+    string,
+    unknown
+  >;
+}
 
 export function registerStateTools(
   registry: ToolRegistry,
@@ -1805,7 +1831,13 @@ export function registerStateTools(
       }),
       (call) => sharedStoreToolCapability(call),
       undefined,
-      undefined,
+      (call) => {
+        parseDiscriminatedActionInput(
+          SharedStoreActionSchema,
+          normalizeGlobalStoreArguments(call.arguments),
+          globalStoreDeclaredKeys,
+        );
+      },
       undefined,
       normalizeGlobalStoreArguments,
     )
@@ -1830,7 +1862,13 @@ export function registerStateTools(
       }),
       (call) => sharedStoreToolCapability(call),
       undefined,
-      undefined,
+      (call) => {
+        parseDiscriminatedActionInput(
+          SharedMemoActionSchema,
+          normalizeMemoArguments(call.arguments),
+          memoDeclaredKeys,
+        );
+      },
       undefined,
       normalizeMemoArguments,
     )
@@ -1873,6 +1911,16 @@ export function registerStateTools(
           permissions: ["storage"],
         };
       },
+      undefined,
+      (call) => {
+        parseDiscriminatedActionInput(
+          CrossTabActionSchema,
+          normalizeCrossPageArguments(call.arguments),
+          crossPageDeclaredKeys,
+        );
+      },
+      undefined,
+      normalizeCrossPageArguments,
     )
     .register(
       defineTool(

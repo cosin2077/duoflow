@@ -80,3 +80,44 @@ export function schemaPropertyKeySet(parameters: {
 }): ReadonlySet<string> {
   return new Set(Object.keys(parameters.properties ?? {}));
 }
+
+function isBranchFieldRequired(fieldSchema: unknown): boolean {
+  if (!fieldSchema || typeof fieldSchema !== "object") return false;
+  const candidate = fieldSchema as {
+    isOptional?: () => boolean;
+    def?: { type?: string };
+    _def?: { typeName?: string };
+  };
+  if (typeof candidate.isOptional === "function") {
+    return !candidate.isOptional();
+  }
+  const typeName = candidate.def?.type ?? candidate._def?.typeName ?? "";
+  return !["optional", "default", "ZodOptional", "ZodDefault"].includes(typeName);
+}
+
+/**
+ * Generates a human- and LLM-readable summary of required parameter groups for
+ * each action branch directly from the Zod discriminated union contract.
+ */
+export function describeDiscriminatedActionRequirements(
+  unionSchema: { options: readonly DiscriminatedActionBranch[] },
+  aliases?: Readonly<Record<string, string>>,
+): string {
+  const parts: string[] = [];
+  for (const option of unionSchema.options) {
+    const shape = option.shape;
+    if (!shape) continue;
+    const actions = branchActionValues(shape.action);
+    if (actions.length === 0) continue;
+    const requiredKeys = Object.entries(shape)
+      .filter(([key, fieldSchema]) => key !== "action" && isBranchFieldRequired(fieldSchema))
+      .map(([key]) => aliases?.[key] ?? key);
+    const label = actions.join("/");
+    parts.push(
+      requiredKeys.length > 0
+        ? `${label} 需 ${requiredKeys.join(" + ")}`
+        : `${label} 无额外必填参数`,
+    );
+  }
+  return parts.join("；");
+}

@@ -16,7 +16,14 @@ import {
   schemaPropertyKeySet,
   stripInactiveActionKeys,
 } from "./action-schema";
-import type { FileAction, FileContext, FileRange, FileSystemService } from "./file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  type FileAction,
+  type FileContext,
+  type FileRange,
+  type FileSystemService,
+  normalizeFileSystemSiteOrigin,
+} from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -338,7 +345,8 @@ const fileSystemParameters = objectParameters(
       type: "integer",
       minimum: 1,
       maximum: 100,
-      description: "仅 list/search/workspaces 返回条数上限（1-100）；read 字符上限请传 maxChars 或 range.limit",
+      description:
+        "仅 list/search/workspaces 返回条数上限（1-100）；read 字符上限请传 maxChars 或 range.limit",
     },
     caseSensitive: { type: "boolean", description: "仅 action=search 时生效" },
     content: { type: "string", maxLength: 30 * 1024 * 1024 },
@@ -406,29 +414,15 @@ const fileSystemParameters = objectParameters(
 const fileSystemDeclaredKeys = schemaPropertyKeySet(fileSystemParameters);
 
 function workspaceId(context: ToolExecutionContext): string {
-  const conversationId = context.conversationId?.trim();
-  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  const origin = siteOrigin(context);
-  return `origin:${origin}:conversation:${conversationId}`;
+  return conversationFileSystemWorkspaceId(
+    context.conversationId,
+    context.workspaceOrigin ?? context.site,
+    { strict: true },
+  );
 }
 
 function siteOrigin(context: ToolExecutionContext): string {
-  const raw = (context.workspaceOrigin ?? context.site ?? "").trim();
-  if (!raw || raw === "about:blank") return "about:blank";
-  try {
-    const url = new URL(raw);
-    if (url.username || url.password) {
-      throw new Error("invalid origin");
-    }
-    if (["http:", "https:", "chrome-extension:"].includes(url.protocol)) {
-      return url.origin;
-    }
-    if (url.protocol === "file:") return "file:";
-    if (url.protocol === "about:") return "about:blank";
-    throw new Error("unsupported protocol");
-  } catch {
-    throw domainError("PERMISSION_DENIED", "FileSystem 站点标识无效");
-  }
+  return normalizeFileSystemSiteOrigin(context.workspaceOrigin ?? context.site, { strict: true });
 }
 
 const SHARED_WORKSPACE_ID = "shared:global";
@@ -695,11 +689,10 @@ function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<stri
       });
     }
   }
-  return stripInactiveActionKeys(
-    next,
-    fileSystemInputSchema,
-    fileSystemActionStripKeys,
-  ) as Record<string, unknown>;
+  return stripInactiveActionKeys(next, fileSystemInputSchema, fileSystemActionStripKeys) as Record<
+    string,
+    unknown
+  >;
 }
 
 export async function reconcileFileSystemCall(
@@ -733,6 +726,39 @@ export async function reconcileFileSystemCall(
   });
 }
 
+function parseFileSystemToolInput(
+  rawInput: Record<string, unknown>,
+  context?: Pick<ToolExecutionContext, "source" | "lifecycleFileWrite">,
+) {
+  if (rawInput.scope !== undefined && rawInput.scope !== "conversation") {
+    throw domainError(
+      "INVALID_MESSAGE",
+      "file_system 仅管理 conversation 工作区；共享资料请使用 global_store 或 memo",
+    );
+  }
+  if (["namespace", "key", "value", "source"].some((key) => Object.hasOwn(rawInput, key))) {
+    throw domainError("INVALID_MESSAGE", "共享资料请使用 global_store / memo");
+  }
+  if (rawInput.action === "verify_research" && rawInput.workspaceId !== undefined) {
+    throw domainError("INVALID_MESSAGE", "verify_research 只能核验当前会话文件");
+  }
+  const localArguments = normalizeFileSystemArguments(
+    Object.fromEntries(
+      Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
+    ),
+  );
+  return parseDiscriminatedActionInput(
+    fileSystemInputSchema,
+    {
+      ...localArguments,
+      ...(context?.source === "runtime" && rawInput.action === "write"
+        ? context.lifecycleFileWrite
+        : {}),
+    },
+    fileSystemDeclaredKeys,
+  );
+}
+
 export function registerFileSystemTool(
   registry: ToolRegistry,
   service: FileSystemService | undefined,
@@ -746,34 +772,8 @@ export function registerFileSystemTool(
     ),
     async (call, context) => {
       const rawInput = call.arguments as Record<string, unknown>;
-      if (rawInput.scope !== undefined && rawInput.scope !== "conversation") {
-        throw domainError(
-          "INVALID_MESSAGE",
-          "file_system 仅管理 conversation 工作区；共享资料请使用 global_store 或 memo",
-        );
-      }
-      if (["namespace", "key", "value", "source"].some((key) => Object.hasOwn(rawInput, key))) {
-        throw domainError("INVALID_MESSAGE", "共享资料请使用 global_store / memo");
-      }
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
-      if (rawInput.action === "verify_research" && rawInput.workspaceId !== undefined) {
-        throw domainError("INVALID_MESSAGE", "verify_research 只能核验当前会话文件");
-      }
-      const localArguments = normalizeFileSystemArguments(
-        Object.fromEntries(
-          Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
-        ),
-      );
-      const parsedInput = parseDiscriminatedActionInput(
-        fileSystemInputSchema,
-        {
-          ...localArguments,
-          ...(context.source === "runtime" && rawInput.action === "write"
-            ? context.lifecycleFileWrite
-            : {}),
-        },
-        fileSystemDeclaredKeys,
-      );
+      const parsedInput = parseFileSystemToolInput(rawInput, context);
       if (parsedInput.action === "workspaces") {
         if (context.surface === "subagent") {
           return {
@@ -897,7 +897,13 @@ export function registerFileSystemTool(
       return fileSystemCapabilityFor(String(raw.action));
     },
     undefined,
-    undefined,
+    (call, context) => {
+      const rawInput = call.arguments as Record<string, unknown>;
+      if (rawInput.workspaceId !== undefined) {
+        selectedWorkspaceId(rawInput.workspaceId, context);
+      }
+      parseFileSystemToolInput(rawInput, context);
+    },
     undefined,
     normalizeFileSystemArguments,
   );

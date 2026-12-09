@@ -20,6 +20,10 @@ const FilesystemReadResultSchema = z
     data: z.string(),
     encoding: z.enum(["utf8", "base64"]),
     bytes: z.number().int().nonnegative(),
+    totalBytes: z.number().int().nonnegative().optional(),
+    offset: z.number().int().nonnegative().optional(),
+    nextOffset: z.number().int().nonnegative().nullable().optional(),
+    truncated: z.boolean().optional(),
   })
   .strict();
 const FilesystemWriteResultSchema = z.object({ bytes: z.number().int().nonnegative() }).strict();
@@ -133,18 +137,28 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
     {
       definition: defineTool(
         "filesystem_read",
-        "读取 Native Companion 已授权根目录内的文件；可选 offset 与 maxChars 分段读取（单次最多返回 200000 字符）",
+        "读取 Native Companion 已授权根目录内的文件；offset 为 UTF-8 字节偏移（续读时直接传入上一次返回的 nextOffset），可选 maxBytes 或 maxChars 限制单次返回长度",
         objectParameters(
           {
             rootId: { type: "string" },
             path: { type: "string" },
             encoding: { type: "string", enum: ["utf8", "base64"], default: "utf8" },
-            offset: { type: "integer", minimum: 0, description: "可选字符起始偏移量（默认 0）" },
+            offset: {
+              type: "integer",
+              minimum: 0,
+              description: "可选起始 UTF-8 字节偏移量（默认 0；续读直接传上一次的 nextOffset）",
+            },
+            maxBytes: {
+              type: "integer",
+              minimum: 1,
+              maximum: 32 * 1024 * 1024,
+              description: "可选单次读取最大字节数",
+            },
             maxChars: {
               type: "integer",
               minimum: 1,
               maximum: MAX_OBSERVATION_CHARS,
-              description: "可选单次读取最大字符数（默认 200000）",
+              description: "可选单次读取最大字符数（默认 180000，上限 200000）",
             },
           },
           ["rootId", "path"],
@@ -157,6 +171,10 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
           if (next.maxChars === undefined) next.maxChars = next.max_chars;
           delete next.max_chars;
         }
+        if (next.max_bytes !== undefined) {
+          if (next.maxBytes === undefined) next.maxBytes = next.max_bytes;
+          delete next.max_bytes;
+        }
         if (typeof next.maxChars === "number" && next.maxChars > MAX_OBSERVATION_CHARS) {
           next.maxChars = MAX_OBSERVATION_CHARS;
         }
@@ -165,9 +183,21 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
       execute: async (call, context) => {
         const rawArgs = call.arguments as Record<string, unknown>;
         const rawOffset =
-          typeof rawArgs.offset === "number" && Number.isInteger(rawArgs.offset) && rawArgs.offset >= 0
+          typeof rawArgs.offset === "number" &&
+          Number.isInteger(rawArgs.offset) &&
+          rawArgs.offset >= 0
             ? rawArgs.offset
             : undefined;
+        const rawMaxBytes =
+          typeof rawArgs.maxBytes === "number" &&
+          Number.isInteger(rawArgs.maxBytes) &&
+          rawArgs.maxBytes >= 1
+            ? rawArgs.maxBytes
+            : typeof rawArgs.max_bytes === "number" &&
+                Number.isInteger(rawArgs.max_bytes) &&
+                rawArgs.max_bytes >= 1
+              ? rawArgs.max_bytes
+              : undefined;
         const rawMaxChars =
           typeof rawArgs.maxChars === "number" &&
           Number.isInteger(rawArgs.maxChars) &&
@@ -178,9 +208,22 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
                 rawArgs.max_chars >= 1
               ? Math.min(MAX_OBSERVATION_CHARS, rawArgs.max_chars)
               : undefined;
-        const { offset: _offset, maxChars: _maxChars, max_chars: _snakeMaxChars, ...protocolArgs } =
-          rawArgs;
-        const input = NativeFilesystemReadParamsSchema.parse(protocolArgs);
+        const {
+          offset: _offset,
+          maxBytes: _maxBytes,
+          max_bytes: _snakeMaxBytes,
+          maxChars: _maxChars,
+          max_chars: _snakeMaxChars,
+          ...baseProtocolArgs
+        } = rawArgs;
+        const hasExplicitPagination =
+          rawOffset !== undefined || rawMaxBytes !== undefined || rawMaxChars !== undefined;
+        const input = NativeFilesystemReadParamsSchema.parse({
+          ...baseProtocolArgs,
+          ...(rawOffset === undefined ? {} : { offset: rawOffset }),
+          ...(rawMaxBytes === undefined ? {} : { maxBytes: rawMaxBytes }),
+          ...(rawMaxChars === undefined ? {} : { maxChars: rawMaxChars }),
+        });
         const result = FilesystemReadResultSchema.parse(
           await client.call(
             "filesystem.read",
@@ -188,21 +231,83 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
             callOptions(context.signal, companionRead.runtime.timeoutMs),
           ),
         );
-        const start = Math.min(rawOffset ?? 0, result.data.length);
-        const limit = rawMaxChars ?? MAX_OBSERVATION_CHARS;
-        const end = Math.min(start + limit, result.data.length);
-        const truncated = start > 0 || end < result.data.length;
+        if (result.offset !== undefined || result.nextOffset !== undefined) {
+          const safeCharCap = Math.min(rawMaxChars ?? 180_000, 180_000);
+          let data = result.data;
+          let nextOffset = result.nextOffset ?? null;
+          let bytes = result.bytes;
+          let truncated = result.truncated ?? nextOffset !== null;
+          if (data.length > safeCharCap) {
+            let cut = safeCharCap;
+            const prev = data.charCodeAt(cut - 1);
+            const curr = data.charCodeAt(cut);
+            if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
+              cut = Math.max(2, cut - 1);
+            }
+            data = data.slice(0, cut);
+            if (result.encoding === "utf8") {
+              bytes = new TextEncoder().encode(data).byteLength;
+              const startOffset = result.offset ?? rawOffset ?? 0;
+              const total = result.totalBytes ?? startOffset + result.bytes;
+              nextOffset = startOffset + bytes < total ? startOffset + bytes : null;
+            }
+            truncated = true;
+          }
+          return {
+            observation: JSON.stringify({
+              ...result,
+              data,
+              bytes,
+              offset: result.offset ?? rawOffset ?? 0,
+              nextOffset,
+              truncated,
+            }),
+          };
+        }
+        // Fallback when talking to an older Companion host that returned the full file without range fields:
+        const fullBytes =
+          result.encoding === "utf8" ? new TextEncoder().encode(result.data) : undefined;
+        if (fullBytes && (hasExplicitPagination || result.data.length > 180_000)) {
+          const startByte = Math.min(rawOffset ?? 0, fullBytes.byteLength);
+          const byteEnd = Math.min(
+            fullBytes.byteLength,
+            startByte + (rawMaxBytes ?? fullBytes.byteLength - startByte),
+          );
+          let decoded = new TextDecoder("utf8", { fatal: false }).decode(
+            fullBytes.subarray(startByte, byteEnd),
+          );
+          if (decoded.endsWith("\uFFFD") && byteEnd < fullBytes.byteLength) {
+            decoded = decoded.slice(0, -1);
+          }
+          const charCap = Math.min(rawMaxChars ?? 180_000, 180_000);
+          if (decoded.length > charCap) {
+            let cut = charCap;
+            const prev = decoded.charCodeAt(cut - 1);
+            const curr = decoded.charCodeAt(cut);
+            if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
+              cut = Math.max(2, cut - 1);
+            }
+            decoded = decoded.slice(0, cut);
+          }
+          const consumed = new TextEncoder().encode(decoded).byteLength;
+          const nextOffset =
+            startByte + consumed < fullBytes.byteLength ? startByte + consumed : null;
+          return {
+            observation: JSON.stringify({
+              ...result,
+              data: decoded,
+              bytes: consumed,
+              totalBytes: fullBytes.byteLength,
+              offset: startByte,
+              nextOffset,
+              truncated: startByte > 0 || nextOffset !== null,
+            }),
+          };
+        }
         return {
           observation: JSON.stringify({
             ...result,
-            data: result.data.slice(start, end),
-            truncated,
-            ...(rawOffset !== undefined || rawMaxChars !== undefined
-              ? {
-                  offset: start,
-                  nextOffset: end < result.data.length ? end : null,
-                }
-              : {}),
+            truncated: result.truncated ?? false,
           }),
         };
       },
@@ -249,6 +354,8 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         {
           ...companionRead,
+          effect: "reversible-write",
+          replay: "never",
           runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
         },
       ),

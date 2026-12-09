@@ -384,14 +384,14 @@ export function ApprovalPrompt({
           <>
             <strong className="wa-approval-action">{approvalTitle(call, t)}</strong>
             <p className="wa-approval-scope">
-              {t(`approval.scope.${call.capability.scope}`)} ·{" "}
-              {t(`approval.risk.${call.capability.risk}`)}
+              {t(`approval.scope.${(call.effectiveCapability ?? call.capability).scope}`)} ·{" "}
+              {t(`approval.risk.${(call.effectiveCapability ?? call.capability).risk}`)}
             </p>
             <p>
               {t(
-                call.capability.effect === "read"
+                (call.effectiveCapability ?? call.capability).effect === "read"
                   ? "approval.effect.read"
-                  : call.capability.effect === "reversible-write"
+                  : (call.effectiveCapability ?? call.capability).effect === "reversible-write"
                     ? "approval.effect.reversibleWrite"
                     : "approval.effect.externalWrite",
               )}
