@@ -40,6 +40,7 @@ import {
   validateSkillGuide,
   validateSkillGuideParameters,
 } from "./skill-guides";
+import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "./action-schema";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const KeySchema = z
@@ -1615,6 +1616,43 @@ const browserWrite = {
   runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 
+const globalStoreParameters = objectParameters(
+  {
+    action: {
+      type: "string",
+      enum: ["info", "list", "search", "get", "set", "delete", "link_task"],
+    },
+    namespace: { type: "string", maxLength: 256 },
+    key: { type: "string" },
+    value: {},
+    description: { type: "string", maxLength: 500 },
+    expectedRevision: { type: ["string", "null"] },
+    pointer: { type: "string", maxLength: 4096 },
+    offset: { type: "integer", minimum: 0 },
+    limit: { type: "integer", minimum: 1, maximum: 20000 },
+    query: { type: "string", maxLength: 160 },
+    confirmed: { type: "boolean" },
+  },
+  ["action"],
+);
+const globalStoreDeclaredKeys = schemaPropertyKeySet(globalStoreParameters);
+const memoParameters = objectParameters(
+  {
+    action: { type: "string", enum: ["list", "search", "save", "get", "delete"] },
+    namespace: { type: "string", maxLength: 256 },
+    title: { type: "string", maxLength: 160 },
+    description: { type: "string", maxLength: 500 },
+    content: { type: "string", maxLength: 600_000 },
+    expectedRevision: { type: ["string", "null"] },
+    offset: { type: "integer", minimum: 0 },
+    limit: { type: "integer", minimum: 1, maximum: 20000 },
+    query: { type: "string", maxLength: 160 },
+    confirmed: { type: "boolean" },
+  },
+  ["action"],
+);
+const memoDeclaredKeys = schemaPropertyKeySet(memoParameters);
+
 export function registerStateTools(
   registry: ToolRegistry,
   state: ToolStateService,
@@ -1690,31 +1728,20 @@ export function registerStateTools(
       defineTool(
         "global_store",
         "读写跨站结构化共享资料；get 返回实际 JSON，set/delete 使用 expectedRevision，写入需 confirmed:true",
-        objectParameters(
-          {
-            action: {
-              type: "string",
-              enum: ["info", "list", "search", "get", "set", "delete", "link_task"],
-            },
-            namespace: { type: "string", maxLength: 256 },
-            key: { type: "string" },
-            value: {},
-            description: { type: "string", maxLength: 500 },
-            expectedRevision: { type: ["string", "null"] },
-            pointer: { type: "string", maxLength: 4096 },
-            offset: { type: "integer", minimum: 0 },
-            limit: { type: "integer", minimum: 1, maximum: 20000 },
-            query: { type: "string", maxLength: 160 },
-            confirmed: { type: "boolean" },
-          },
-          ["action"],
-        ),
+        globalStoreParameters,
         localWrite,
       ),
       async (call, context) => ({
         observation:
           JSON.stringify(
-            await state.global(SharedStoreActionSchema.parse(call.arguments), context),
+            await state.global(
+              parseDiscriminatedActionInput(
+                SharedStoreActionSchema,
+                call.arguments,
+                globalStoreDeclaredKeys,
+              ),
+              context,
+            ),
           ) ?? "null",
       }),
       (call) => sharedStoreToolCapability(call),
@@ -1723,26 +1750,19 @@ export function registerStateTools(
       defineTool(
         "memo",
         "按标题保存和检索跨站共享的交接说明；正文仅按需读取，与长期记忆分开",
-        objectParameters(
-          {
-            action: { type: "string", enum: ["list", "search", "save", "get", "delete"] },
-            namespace: { type: "string", maxLength: 256 },
-            title: { type: "string", maxLength: 160 },
-            description: { type: "string", maxLength: 500 },
-            content: { type: "string", maxLength: 600_000 },
-            expectedRevision: { type: ["string", "null"] },
-            offset: { type: "integer", minimum: 0 },
-            limit: { type: "integer", minimum: 1, maximum: 20000 },
-            query: { type: "string", maxLength: 160 },
-            confirmed: { type: "boolean" },
-          },
-          ["action"],
-        ),
+        memoParameters,
         localWrite,
       ),
       async (call, context) => ({
         observation: JSON.stringify(
-          await state.memo(SharedMemoActionSchema.parse(call.arguments), context),
+          await state.memo(
+            parseDiscriminatedActionInput(
+              SharedMemoActionSchema,
+              call.arguments,
+              memoDeclaredKeys,
+            ),
+            context,
+          ),
         ),
       }),
       (call) => sharedStoreToolCapability(call),

@@ -1,5 +1,6 @@
 import { type BrowserTabSummary, domainError } from "@duoflow/contracts";
 import { z } from "zod";
+import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "../agent/action-schema";
 import { defineTool, objectParameters } from "../agent/tool-definition";
 import type { ToolRegistry } from "../tools/registry";
 import { assertOpenableUrl } from "./controller";
@@ -75,6 +76,41 @@ const GroupSchema = z.discriminatedUnion("action", [
 const CloseSchema = z.object({ tab_ids: TabIdsSchema }).strict();
 const CaptureSchema = z.object({ window_id: TabIdSchema }).strict();
 
+const updateParameters = objectParameters(
+  {
+    action: {
+      type: "string",
+      enum: ["activate", "reload", "duplicate", "discard", "pin", "mute", "move"],
+    },
+    tab_id: { type: "integer", minimum: 0 },
+    tab_ids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 50 },
+    value: { type: "boolean" },
+    bypass_cache: { type: "boolean", default: false },
+    window_id: { type: "integer", minimum: 0 },
+    index: { type: "integer", minimum: -1 },
+  },
+  ["action"],
+);
+const updateDeclaredKeys = schemaPropertyKeySet(updateParameters);
+const groupParameters = objectParameters(
+  {
+    action: { type: "string", enum: ["group", "ungroup"] },
+    tab_ids: {
+      type: "array",
+      items: { type: "integer", minimum: 0 },
+      minItems: 1,
+      maxItems: 50,
+    },
+    title: { type: "string", maxLength: 128 },
+    color: {
+      type: "string",
+      enum: ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"],
+    },
+  },
+  ["action", "tab_ids"],
+);
+const groupDeclaredKeys = schemaPropertyKeySet(groupParameters);
+
 const browserRead = {
   scope: "browser",
   effect: "read",
@@ -143,25 +179,15 @@ export function registerBrowserControlTools(
       defineTool(
         "browser_tab_update",
         "激活、刷新、复制、移动、固定、静音或丢弃精确标签页",
-        objectParameters(
-          {
-            action: {
-              type: "string",
-              enum: ["activate", "reload", "duplicate", "discard", "pin", "mute", "move"],
-            },
-            tab_id: { type: "integer", minimum: 0 },
-            tab_ids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 50 },
-            value: { type: "boolean" },
-            bypass_cache: { type: "boolean", default: false },
-            window_id: { type: "integer", minimum: 0 },
-            index: { type: "integer", minimum: -1 },
-          },
-          ["action"],
-        ),
+        updateParameters,
         browserWrite,
       ),
       async (call) => {
-        const input = UpdateSchema.parse(call.arguments);
+        const input = parseDiscriminatedActionInput(
+          UpdateSchema,
+          call.arguments,
+          updateDeclaredKeys,
+        );
         switch (input.action) {
           case "activate":
             return {
@@ -204,27 +230,15 @@ export function registerBrowserControlTools(
       defineTool(
         "browser_tab_group",
         "创建、命名、着色或取消浏览器标签页分组",
-        objectParameters(
-          {
-            action: { type: "string", enum: ["group", "ungroup"] },
-            tab_ids: {
-              type: "array",
-              items: { type: "integer", minimum: 0 },
-              minItems: 1,
-              maxItems: 50,
-            },
-            title: { type: "string", maxLength: 128 },
-            color: {
-              type: "string",
-              enum: ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"],
-            },
-          },
-          ["action", "tab_ids"],
-        ),
+        groupParameters,
         browserWrite,
       ),
       async (call) => {
-        const input = GroupSchema.parse(call.arguments);
+        const input = parseDiscriminatedActionInput(
+          GroupSchema,
+          call.arguments,
+          groupDeclaredKeys,
+        );
         if (input.action === "ungroup") {
           await controller.ungroup(input.tab_ids);
           return { observation: JSON.stringify({ ungrouped: input.tab_ids }) };
