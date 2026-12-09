@@ -67,7 +67,7 @@
   border-bottom-color: var(--wa-line-subtle);
 }
 .wa-chat-shell.is-sidepanel
-  .wa-chat-composer-slot:has(.wa-message-queue, .wa-pending-steer-tray, .wa-compact-starters)
+  .wa-chat-composer-slot:has(.wa-message-queue, .wa-pending-steer-tray)
   .wa-r9-page-context {
   margin-bottom: var(--wa-xs);
   border-bottom: 1px solid var(--wa-line);
@@ -75,10 +75,10 @@
 }
 .wa-chat-shell.is-sidepanel
   .wa-chat-composer-slot:has(.wa-r9-page-context):not(
-    :has(.wa-message-queue, .wa-pending-steer-tray, .wa-compact-starters)
+    :has(.wa-message-queue, .wa-pending-steer-tray)
   )
   .wa-composer-card {
-  border-top: 0;
+  border-top-width: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
@@ -2546,6 +2546,20 @@
       overscroll-behavior-inline: contain;
       scrollbar-width: none;
       padding: 0 0 9px;
+    }
+    .wa-chat-shell.is-sidepanel.has-compact-starters
+      .wa-chat-composer-slot:has(.wa-compact-starters)
+      .wa-r9-page-context {
+      margin-bottom: var(--wa-xs);
+      border-bottom: 1px solid var(--wa-line);
+      border-radius: var(--wa-radius-md);
+    }
+    .wa-chat-shell.is-sidepanel.has-compact-starters
+      .wa-chat-composer-slot:has(.wa-r9-page-context):has(.wa-compact-starters)
+      .wa-composer-card {
+      border-top-width: 1px;
+      border-top-left-radius: var(--wa-radius-lg);
+      border-top-right-radius: var(--wa-radius-lg);
     }
     .wa-chat-shell.has-compact-starters .wa-compact-starters::-webkit-scrollbar {
       display: none;

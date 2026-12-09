@@ -644,6 +644,75 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
       }
     });
   }
+
+  it("keeps page context docked to the composer at normal height even when hidden compact starters exist, and splits only at compact height", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const markup = `
+      <main class="wa-root wa-extension-shell is-chat" style="height:100vh">
+        <div class="wa-extension-chat" style="height:100%">
+          <section class="wa-sidepanel-chat" style="height:100%">
+            <section class="wa-chat-shell is-sidepanel has-compact-starters" style="height:100%">
+              <div class="wa-message-scroll"></div>
+              <div class="wa-chat-composer-slot">
+                <div>
+                  <div class="wa-r9-page-context">
+                    <div class="wa-target-chips-row">
+                      <button type="button" class="wa-target-chip"><span class="wa-target-label">当前页面 · 示例</span></button>
+                    </div>
+                  </div>
+                  <div class="wa-chat-composer-content">
+                    <div class="wa-compact-starters">
+                      <button type="button"><span>精炼总结当前页面</span></button>
+                    </div>
+                    <form class="wa-composer">
+                      <div class="wa-composer-card">
+                        <div class="wa-composer-input-wrap"><textarea rows="1" placeholder="询问当前页面"></textarea></div>
+                        <div class="wa-composer-toolbar"><div class="wa-composer-toolbar-spacer"></div></div>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>`;
+
+    const measure = async (height: number) => {
+      const page = await browser!.newPage({ viewport: { width: 420, height } });
+      try {
+        await page.setContent(
+          `<!doctype html><html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${markup}</body></html>`,
+        );
+        return await page.evaluate(() => {
+          const ctx = document.querySelector<HTMLElement>(".wa-r9-page-context")!;
+          const starters = document.querySelector<HTMLElement>(".wa-compact-starters")!;
+          const card = document.querySelector<HTMLElement>(".wa-composer-card")!;
+          return {
+            startersDisplay: getComputedStyle(starters).display,
+            cardBorderTopWidth: getComputedStyle(card).borderTopWidth,
+            cardTopLeftRadius: getComputedStyle(card).borderTopLeftRadius,
+            ctxBottom: Math.round(ctx.getBoundingClientRect().bottom),
+            cardTop: Math.round(card.getBoundingClientRect().top),
+          };
+        });
+      } finally {
+        await page.close();
+      }
+    };
+
+    const normal = await measure(760);
+    expect(normal.startersDisplay).toBe("none");
+    expect(normal.cardBorderTopWidth).toBe("0px");
+    expect(normal.cardTopLeftRadius).toBe("0px");
+    expect(normal.cardTop).toBe(normal.ctxBottom);
+
+    const compact = await measure(600);
+    expect(compact.startersDisplay).toBe("flex");
+    expect(compact.cardBorderTopWidth).toBe("1px");
+    expect(compact.cardTopLeftRadius).not.toBe("0px");
+    expect(compact.cardTop).toBeGreaterThan(compact.ctxBottom);
+  });
 });
 
 describe("in-page panel composer labels (tokens.css only, real Chromium)", () => {
