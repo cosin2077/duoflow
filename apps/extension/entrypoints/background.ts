@@ -36,7 +36,10 @@ import {
   evaluateCoordinateClickApproval,
 } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
-import { FileSystemService } from "../src/features/agent/file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  FileSystemService,
+} from "../src/features/agent/file-system";
 import { reconcileFileSystemCall } from "../src/features/agent/file-system-tools";
 import { reconcileCreatedFileCall } from "../src/features/agent/file-tools";
 import {
@@ -546,14 +549,7 @@ function mergeVersionedRecords(
 }
 
 function fileSystemWorkspaceId(ownerConvId?: string, site?: string): string {
-  if (!ownerConvId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  let origin = site ?? "about:blank";
-  try {
-    origin = new URL(origin).origin;
-  } catch {
-    // Keep the opaque site key when the caller is not bound to a URL.
-  }
-  return `origin:${origin}:conversation:${ownerConvId}`;
+  return conversationFileSystemWorkspaceId(ownerConvId, site);
 }
 
 export default defineBackground(() => {
@@ -1545,7 +1541,10 @@ export default defineBackground(() => {
     },
     readFileSource: async (fileRef, range, context) => {
       const fileContext = {
-        workspaceId: fileSystemWorkspaceId(context.ownerConvId, context.site),
+        workspaceId: fileSystemWorkspaceId(
+          context.ownerConvId,
+          context.workspaceOrigin ?? context.site,
+        ),
         ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
         ...(context.signal === undefined ? {} : { signal: context.signal }),
         ...(context.allowedFileRefs === undefined
@@ -1591,7 +1590,10 @@ export default defineBackground(() => {
           ...(expectedRevision === undefined ? {} : { expectedRevision }),
         },
         {
-          workspaceId: fileSystemWorkspaceId(context.ownerConvId, context.site),
+          workspaceId: fileSystemWorkspaceId(
+            context.ownerConvId,
+            context.workspaceOrigin ?? context.site,
+          ),
           ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
           ...(context.signal === undefined ? {} : { signal: context.signal }),
           ...(context.operationId === undefined ? {} : { operationId: context.operationId }),

@@ -320,6 +320,7 @@ function modelContext(context: ToolExecutionContext) {
     ...(context.target?.documentId ? { documentId: context.target.documentId } : {}),
     ...(context.target?.url ? { pageKey: context.target.url } : {}),
     site: context.site,
+    ...(context.workspaceOrigin === undefined ? {} : { workspaceOrigin: context.workspaceOrigin }),
     ...(context.signal ? { signal: context.signal } : {}),
     ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
     ...(context.target ? { target: context.target } : {}),

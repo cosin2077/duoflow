@@ -2430,6 +2430,41 @@ describe("ContentPageExecutor", () => {
     ).resolves.toMatchObject({ matched: true, state: "clickable" });
   });
 
+  it("treats a pointer-events:auto button inside a pointer-events:none wrapper as clickable unless occluded", async () => {
+    document.body.innerHTML =
+      '<div id="wrapper" style="pointer-events: none"><button id="inner-btn" style="pointer-events: auto">确认</button></div><div id="blocker">遮罩</div>';
+    const button = document.getElementById("inner-btn") as HTMLButtonElement;
+    const blocker = document.getElementById("blocker") as HTMLDivElement;
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 50, 100, 36));
+    let covered = false;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => (covered ? blocker : button)),
+    });
+
+    const executor = new ContentPageExecutor(document, "wait-pointer-events-doc");
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "#inner-btn",
+        state: "clickable",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: true, state: "clickable" });
+
+    covered = true;
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "#inner-btn",
+        state: "clickable",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: false, state: "clickable" });
+  });
+
   it("reads and writes page storage through structured commands", async () => {
     const executor = new ContentPageExecutor(document, "document-1");
 

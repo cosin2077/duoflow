@@ -61,7 +61,7 @@ export class CompanionRouter {
 
   constructor(
     private readonly capabilities: CompanionCapabilities,
-    private readonly hostVersion = "0.1.1",
+    private readonly hostVersion = "0.1.2",
   ) {}
 
   async dispatch(message: unknown): Promise<NativeResponse> {

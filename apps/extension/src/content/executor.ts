@@ -472,7 +472,12 @@ function isClickableTargetReady(document: Document, element: Element): boolean {
   const view = document.defaultView;
   for (let current: Element | null = control; current; current = current.parentElement) {
     if (current.hasAttribute("inert")) return false;
-    if (view?.getComputedStyle(current).pointerEvents === "none") return false;
+  }
+  if (
+    view?.getComputedStyle(control).pointerEvents === "none" ||
+    (element !== control && view?.getComputedStyle(element).pointerEvents === "none")
+  ) {
+    return false;
   }
   const rect = control.getBoundingClientRect();
   const docRect = document.documentElement?.getBoundingClientRect?.();

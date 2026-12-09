@@ -31,7 +31,7 @@ function trimToCodePointPrefix(text: string, maxChars: number): string {
   const prev = text.charCodeAt(cut - 1);
   const curr = text.charCodeAt(cut);
   if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
-    cut = Math.max(2, cut - 1);
+    cut = cut > 1 ? cut - 1 : Math.min(text.length, 2);
   }
   return text.slice(0, cut);
 }

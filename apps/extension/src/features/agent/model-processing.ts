@@ -26,6 +26,7 @@ export type ProcessingContext = {
   documentId?: string | undefined;
   pageKey?: string | undefined;
   site?: string;
+  workspaceOrigin?: string;
   signal?: AbortSignal;
   target?: PageTarget;
   operationId?: string;
