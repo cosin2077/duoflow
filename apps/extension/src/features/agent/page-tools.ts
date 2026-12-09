@@ -17,7 +17,7 @@ import {
   uploadFileSizeViolation,
 } from "../page-control/upload-policy";
 import { isSubagentContext, type ToolExecutionContext, type ToolRegistry } from "../tools/registry";
-import type { FileSystemService } from "./file-system";
+import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
 import {
   ManagePageAutomationsCommandSchema,
   PAGE_AUTOMATION_RULE_JSON_SCHEMA,
@@ -33,7 +33,12 @@ export type PageCommandSender = (
 
 export type UploadAttachmentResolver = (
   input: { fileRef: string; name?: string; maxBytes?: number },
-  context: { conversationId?: string; site: string; signal?: AbortSignal },
+  context: {
+    conversationId?: string;
+    site: string;
+    workspaceOrigin?: string;
+    signal?: AbortSignal;
+  },
 ) => Promise<{
   name: string;
   mimeType: string;
@@ -261,25 +266,141 @@ const ScrollSchema = z.object({
   x: z.number().finite().default(0),
   y: z.number().finite().default(0),
 });
-const PageTextSchema = z.object({
-  scope: z.enum(["main", "selection", "element", "page"]).default("main"),
-  segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
-  idx: z.number().int().positive().optional(),
-  selector: z.string().trim().min(1).max(4_000).optional(),
-  snapshotRef: z.string().min(1).optional(),
-  cursor: z.string().min(1).optional(),
-  textRef: z.string().min(1).optional(),
-  elementRef: z.string().min(1).optional(),
-  maxChars: z.number().int().min(1).max(32_000).optional(),
-  includeBlocks: z.boolean().default(false),
-  output: z
-    .object({
-      path: z.string().trim().min(1).max(1_024),
-      mode: z.enum(["create", "replace"]).default("create"),
-      expectedRevision: z.string().trim().min(1).max(1_024).optional(),
-    })
-    .optional(),
-});
+const PageTextSchema = z
+  .object({
+    scope: z.enum(["main", "selection", "element", "page"]).optional(),
+    segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
+    idx: z.number().int().positive().optional(),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    snapshotRef: z.string().min(1).optional(),
+    cursor: z.string().min(1).optional(),
+    textRef: z.string().min(1).optional(),
+    elementRef: z.string().min(1).optional(),
+    maxChars: z.number().int().min(1).max(32_000).optional(),
+    includeBlocks: z.boolean().default(false),
+    output: z
+      .object({
+        path: z.string().trim().min(1).max(1_024),
+        mode: z.enum(["create", "replace"]).default("create"),
+        expectedRevision: z.string().trim().min(1).max(1_024).optional(),
+      })
+      .optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.snapshotRef !== undefined) {
+      if (
+        value.cursor !== undefined ||
+        (value.scope !== undefined && value.scope !== "main") ||
+        value.idx !== undefined ||
+        value.selector !== undefined ||
+        value.textRef !== undefined ||
+        value.elementRef !== undefined
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "snapshotRef 续读不能混用 scope/idx/selector/cursor/textRef/elementRef",
+        });
+      }
+    }
+    if (value.textRef !== undefined && value.elementRef !== undefined) {
+      context.addIssue({ code: "custom", message: "textRef 与 elementRef 不能同时提供" });
+    }
+    if (
+      (value.textRef !== undefined || value.elementRef !== undefined) &&
+      (value.cursor !== undefined ||
+        value.idx !== undefined ||
+        value.selector !== undefined ||
+        (value.scope !== undefined && value.scope !== "main"))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "textRef/elementRef 不能与 scope/cursor/idx/selector 混用",
+      });
+    }
+    const effectiveScope =
+      value.scope ?? (value.idx !== undefined || value.selector !== undefined ? "element" : "main");
+    if (
+      effectiveScope === "element" &&
+      (value.idx === undefined) === (value.selector === undefined)
+    ) {
+      context.addIssue({ code: "custom", message: "scope=element 时 idx 与 selector 必须二选一" });
+    }
+    if (effectiveScope !== "element" && (value.idx !== undefined || value.selector !== undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: `scope=${effectiveScope} 不能同时提供 idx 或 selector（局部元素读取请使用 scope=element 或省略 scope）`,
+      });
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    scope:
+      value.scope ??
+      (value.idx !== undefined || value.selector !== undefined
+        ? ("element" as const)
+        : ("main" as const)),
+  }));
+
+function normalizePageTextArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...raw };
+  if (
+    next.scope === undefined &&
+    (next.selector !== undefined || next.idx !== undefined) &&
+    next.snapshotRef === undefined &&
+    next.cursor === undefined &&
+    next.textRef === undefined &&
+    next.elementRef === undefined
+  ) {
+    next.scope = "element";
+  }
+  return next;
+}
+
+function joinArchivedPageText(
+  pages: readonly Record<string, unknown>[],
+  options: { isRawTextSlice: boolean },
+): string {
+  if (pages.length === 0) return "";
+  if (options.isRawTextSlice) {
+    return pages.map((page) => String(page.text ?? "")).join("");
+  }
+  const hasStructuredBlocks = pages.every((page) => Array.isArray(page.blocks));
+  if (!hasStructuredBlocks) {
+    return pages.map((page) => String(page.text ?? "")).join("");
+  }
+  const paragraphs: string[] = [];
+  let activeContinuationParentId: string | undefined;
+  for (const page of pages) {
+    const blocks = page.blocks as Array<{
+      id?: unknown;
+      text?: unknown;
+      continuation?: { parentBlockId?: unknown; part?: unknown } | undefined;
+    }>;
+    for (const block of blocks) {
+      const piece = typeof block.text === "string" ? block.text : "";
+      const continuation =
+        block.continuation && typeof block.continuation === "object"
+          ? block.continuation
+          : undefined;
+      const part = typeof continuation?.part === "number" ? continuation.part : undefined;
+      const parentId =
+        typeof continuation?.parentBlockId === "string" ? continuation.parentBlockId : undefined;
+      if (
+        part !== undefined &&
+        part > 1 &&
+        paragraphs.length > 0 &&
+        parentId !== undefined &&
+        activeContinuationParentId === parentId
+      ) {
+        paragraphs[paragraphs.length - 1] += piece;
+      } else {
+        paragraphs.push(piece);
+        activeContinuationParentId = parentId;
+      }
+    }
+  }
+  return paragraphs.join("\n\n");
+}
 const ResolveTextSchema = z.object({
   snapshotRef: z.string().min(1),
   queries: z.array(PageContentResolveQuerySchema).min(1).max(100),
@@ -466,16 +587,10 @@ function pageFileSystemWorkspaceId(context: {
   workspaceOrigin?: string;
   conversationId?: string;
 }): string {
-  const conversationId = context.conversationId?.trim();
-  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  const sourceSite = context.workspaceOrigin ?? context.site;
-  let origin = sourceSite;
-  try {
-    origin = new URL(sourceSite).origin;
-  } catch {
-    // Keep non-URL site identifiers isolated as provided by the host.
-  }
-  return `origin:${origin}:conversation:${conversationId}`;
+  return conversationFileSystemWorkspaceId(
+    context.conversationId,
+    context.workspaceOrigin ?? context.site,
+  );
 }
 
 export function registerPageTools(
@@ -1389,6 +1504,9 @@ export function registerPageTools(
                 },
                 {
                   site: context.site,
+                  ...(context.workspaceOrigin === undefined
+                    ? {}
+                    : { workspaceOrigin: context.workspaceOrigin }),
                   ...(context.conversationId === undefined
                     ? {}
                     : { conversationId: context.conversationId }),
@@ -1501,16 +1619,37 @@ export function registerPageTools(
             type: "string",
             enum: ["main", "selection", "element", "page"],
             default: "main",
+            description: "读取范围；传入 selector 或 idx 且省略 scope 时自动推断为 element",
           },
           segment: {
             type: "string",
             enum: ["block", "paragraph", "sentence"],
             default: "paragraph",
           },
-          idx: { type: "integer", minimum: 1 },
-          selector: { type: "string", minLength: 1, maxLength: 4_000 },
+          idx: {
+            type: "integer",
+            minimum: 1,
+            description:
+              "来自 page_snapshot 的元素序号（与 selector 二选一，自动或显式对应 scope=element）",
+          },
+          selector: {
+            type: "string",
+            minLength: 1,
+            maxLength: 4_000,
+            description: "局部元素 CSS 选择器（与 idx 二选一，自动或显式对应 scope=element）",
+          },
           snapshotRef: { type: "string", minLength: 1 },
-          textRef: { type: "string", minLength: 1 },
+          textRef: {
+            type: "string",
+            minLength: 1,
+            description:
+              "来自 get_page_text(includeBlocks=true) 或 resolve_text 返回的文本分块引用",
+          },
+          elementRef: {
+            type: "string",
+            minLength: 1,
+            description: "来自 resolve_text 返回的已定位 DOM 元素引用（可直接重读该元素正文）",
+          },
           cursor: { type: "string", minLength: 1 },
           maxChars: { type: "integer", minimum: 1, maximum: 32_000, default: 12_000 },
           includeBlocks: {
@@ -1542,6 +1681,7 @@ export function registerPageTools(
           const command = {
             type: "getPageText",
             ...pageInput,
+            ...(output === undefined ? {} : { includeBlocks: true }),
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
             ...(isSubagentContext(context)
@@ -1600,12 +1740,25 @@ export function registerPageTools(
               type: "getPageText",
               scope: "main",
               segment: "paragraph",
+              includeBlocks: true,
               ownerConvId: context.conversationId ?? "",
+              ...(isSubagentContext(context)
+                ? { authorizedResourceRefs: [...delegatedRefs(context)] }
+                : {}),
               cursor,
             };
           }
-          const text = pages.map((page) => page.text).join("");
-          const first = pages[0] ?? {};
+          const text = joinArchivedPageText(pages, {
+            isRawTextSlice: pageInput.textRef !== undefined || pageInput.elementRef !== undefined,
+          });
+          if (new TextEncoder().encode(text).byteLength > 30 * 1024 * 1024) {
+            throw domainError("QUOTA_EXCEEDED", "页面正文超过FileSystem单文件上限");
+          }
+          const rawFirst = pages[0] ?? {};
+          const first =
+            pageInput.includeBlocks === false && Object.hasOwn(rawFirst, "blocks")
+              ? Object.fromEntries(Object.entries(rawFirst).filter(([key]) => key !== "blocks"))
+              : rawFirst;
           const finalPage = pages.at(-1) ?? first;
           const coverage =
             finalPage.coverage && typeof finalPage.coverage === "object"
@@ -1671,6 +1824,12 @@ export function registerPageTools(
               replay: "never",
               permissions: [],
             },
+      undefined,
+      (call) => {
+        PageTextSchema.parse(call.arguments);
+      },
+      undefined,
+      normalizePageTextArguments,
     )
     .register(
       defineTool(

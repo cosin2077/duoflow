@@ -485,7 +485,7 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "console_logs",
-        "读取或清空当前页面最近的结构化控制台日志",
+        "读取或清空当前页面最近的结构化控制台日志（clear=true 会清空日志缓存，只读模式下不可用且不会自动重放）",
         objectParameters({
           level: {
             type: "string",
@@ -516,6 +516,28 @@ export function registerBrowserRuntimeTools(
         } finally {
           lease.release();
         }
+      },
+      (call) =>
+        call.arguments.clear === true
+          ? {
+              scope: "page",
+              effect: "reversible-write",
+              risk: "low",
+              executor: "cdp",
+              replay: "never",
+              permissions: ["debugger"],
+            }
+          : {
+              scope: "page",
+              effect: "read",
+              risk: "medium",
+              executor: "cdp",
+              replay: "safe",
+              permissions: ["debugger"],
+            },
+      undefined,
+      (call) => {
+        ConsoleLogsSchema.parse(call.arguments);
       },
     );
 }

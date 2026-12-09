@@ -15,7 +15,7 @@ import { settingsSiteKey } from "../settings/model";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
 import { ExtensionSourceProtection, extensionRevision } from "./extension-source-protection";
-import type { FileSystemService } from "./file-system";
+import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import { defineTool, objectParameters } from "./tool-definition";
 import { toolValidationReport } from "./tool-validation";
@@ -158,7 +158,11 @@ export async function boundedExtensionBody(
           contentType: "application/json",
         },
         {
-          workspaceId: `origin:${new URL(context.site).origin}:conversation:${context.conversationId}`,
+          workspaceId: conversationFileSystemWorkspaceId(
+            context.conversationId,
+            context.workspaceOrigin ?? context.site,
+            { strict: true },
+          ),
           ownerConvId: context.conversationId,
           ...(context.signal === undefined ? {} : { signal: context.signal }),
         },

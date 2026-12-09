@@ -13,12 +13,25 @@ export const NativeFilesystemReadParamsSchema = z
     rootId: z.string().min(1),
     path: z.string().min(1),
     encoding: z.enum(["utf8", "base64"]).default("utf8"),
+    offset: z.number().int().min(0).optional(),
+    maxBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(32 * 1024 * 1024)
+      .optional(),
+    maxChars: z.number().int().positive().max(200_000).optional(),
   })
   .strict();
-export const NativeFilesystemWriteParamsSchema = NativeFilesystemReadParamsSchema.extend({
-  data: z.string(),
-  overwrite: z.boolean().default(false),
-}).strict();
+export const NativeFilesystemWriteParamsSchema = z
+  .object({
+    rootId: z.string().min(1),
+    path: z.string().min(1),
+    encoding: z.enum(["utf8", "base64"]).default("utf8"),
+    data: z.string(),
+    overwrite: z.boolean().default(false),
+  })
+  .strict();
 export const NativeFilesystemListParamsSchema = z
   .object({ rootId: z.string().min(1), path: z.string().default(".") })
   .strict();

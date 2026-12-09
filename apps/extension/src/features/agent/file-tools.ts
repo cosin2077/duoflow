@@ -7,7 +7,11 @@ import type { CdpLease } from "../page-control/cdp/controller";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import { fileContentType } from "./file-content-type";
-import type { FileContext, FileSystemService } from "./file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  type FileContext,
+  type FileSystemService,
+} from "./file-system";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -428,15 +432,10 @@ function fileSystemWorkspaceId(context: {
   workspaceOrigin?: string;
   conversationId?: string;
 }): string {
-  const conversationId = context.conversationId?.trim();
-  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  let origin = context.workspaceOrigin ?? context.site;
-  try {
-    origin = new URL(origin).origin;
-  } catch {
-    // Keep non-URL site identifiers isolated as provided by the host.
-  }
-  return `origin:${origin}:conversation:${conversationId}`;
+  return conversationFileSystemWorkspaceId(
+    context.conversationId,
+    context.workspaceOrigin ?? context.site,
+  );
 }
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {

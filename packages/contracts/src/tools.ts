@@ -193,6 +193,7 @@ export const ToolCallSchema = z
     name: z.string().min(1),
     arguments: z.record(z.string(), z.unknown()),
     capability: ToolCapabilitySchema,
+    effectiveCapability: ToolCapabilitySchema.optional(),
     definitionDigest: Sha256DigestSchema,
     status: ToolCallStatusSchema,
     idempotencyKey: z.string().min(1),

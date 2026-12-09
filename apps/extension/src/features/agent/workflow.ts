@@ -79,6 +79,7 @@ import {
   ToolCallIdSchema,
   ToolCallSchema,
   type ToolCallStatus,
+  type ToolCapability,
   type ToolDefinition,
   toolDefinitionDigest,
   type UserInputCommand,
@@ -92,6 +93,7 @@ import {
   ConversationRepository,
   ToolCallRepository,
 } from "../../platform/storage/repositories";
+import { BROWSER_TABS_CLOSE_TOOL_NAME } from "../browser-control/tools";
 import { pageIdentity } from "../sidepanel/target-identity";
 import {
   ConversationLeaseCoordinator,
@@ -99,7 +101,7 @@ import {
 } from "../supervisor/conversation-lease";
 import { finalizeRunStorageWithin } from "../supervisor/run-finalization";
 import { KeyedRunLease } from "../supervisor/run-lease";
-import type { AgentSupervisor } from "../supervisor/supervisor";
+import { type AgentSupervisor, LEGACY_DYNAMIC_REPLAY_TOOL_NAMES } from "../supervisor/supervisor";
 import type { ApprovalSelection } from "../tools/approval-scope";
 import {
   createToolFileReadBudgetState,
@@ -708,6 +710,10 @@ export interface AgentWorkflowOptions {
   tools: ToolDefinition[];
   dispatchTool(call: ToolCall, context: DispatchContext): Promise<DispatchResult>;
   preflightTool?(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined>;
+  classifyToolCapability?(
+    call: ToolCall,
+    context: DispatchContext,
+  ): ToolCapability | undefined | Promise<ToolCapability | undefined>;
   requiresToolApproval?(
     call: ToolCall,
     context: DispatchContext,
@@ -1833,9 +1839,7 @@ export class AgentWorkflow {
         (snapshot): snapshot is AgentSessionSnapshot =>
           snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
       )
-      .sort((left, right) =>
-        compareConversationsForHistory(left.conversation, right.conversation),
-      );
+      .sort((left, right) => compareConversationsForHistory(left.conversation, right.conversation));
   }
 
   async searchConversationHistory(
@@ -1976,10 +1980,7 @@ export class AgentWorkflow {
 
   private pinOperationChain: Promise<unknown> = Promise.resolve();
 
-  async pinConversation(
-    runId: AgentRun["id"],
-    pinned: boolean,
-  ): Promise<AgentSessionSnapshot> {
+  async pinConversation(runId: AgentRun["id"], pinned: boolean): Promise<AgentSessionSnapshot> {
     const task = this.pinOperationChain.then(async () => {
       const snapshot = await this.requireSnapshot(runId);
       return this.conversationLease.run(snapshot.conversation.id, async () => {
@@ -2175,10 +2176,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     effortInput: import("@duoflow/contracts").ReasoningEffort | undefined,
   ): Promise<AgentSessionSnapshot> {
-    const effort =
-      effortInput === undefined
-        ? undefined
-        : ReasoningEffortSchema.parse(effortInput);
+    const effort = effortInput === undefined ? undefined : ReasoningEffortSchema.parse(effortInput);
     const run = await this.options.supervisor.getRun(runId);
     if (!run) throw domainError("NOT_FOUND", "Run not found");
     return this.conversationLease.run(run.conversationId, async () => {
@@ -2982,18 +2980,39 @@ export class AgentWorkflow {
     run: AgentRun,
     context: DispatchContext,
   ): Promise<DispatchResult | undefined> {
-    if (call.name === "browser_tab_close") {
+    const parseTabId = (value: unknown): number | undefined => {
+      const numeric =
+        typeof value === "number"
+          ? value
+          : typeof value === "string" && /^\d+$/u.test(value.trim())
+            ? Number(value.trim())
+            : Number.NaN;
+      return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : undefined;
+    };
+    if (call.name === BROWSER_TABS_CLOSE_TOOL_NAME || call.name === "browser_tab_close") {
       const closeTabIds = new Set<number>();
       const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
-      if (typeof args.tab_id === "number" && Number.isSafeInteger(args.tab_id)) {
-        closeTabIds.add(args.tab_id);
-      }
+      const singleId = parseTabId(args.tab_id);
+      if (singleId !== undefined) closeTabIds.add(singleId);
       if (Array.isArray(args.tab_ids)) {
-        for (const id of args.tab_ids) {
-          if (typeof id === "number" && Number.isSafeInteger(id)) closeTabIds.add(id);
+        for (const item of args.tab_ids) {
+          const parsedId = parseTabId(item);
+          if (parsedId !== undefined) closeTabIds.add(parsedId);
         }
       }
       for (const tabId of closeTabIds) {
+        const owner = this.tabWriteOwners.get(tabId);
+        if (owner && !this.active.has(owner.runId)) {
+          this.tabWriteOwners.delete(tabId);
+        } else if (owner && owner.conversationId !== run.conversationId) {
+          return {
+            ok: false,
+            error: domainError(
+              "CONVERSATION_BUSY",
+              `标签页 ${tabId} 正被另一个运行中的任务占用，禁止关闭；请等待其完成。`,
+            ),
+          };
+        }
         const occupying = await this.findActiveRunOnTab(tabId, run.conversationId);
         if (occupying) {
           return {
@@ -3011,15 +3030,18 @@ export class AgentWorkflow {
     const writeTabIds = new Set<number>();
     if (call.name === "browser_tab_update") {
       const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
-      if (typeof args.tab_id === "number" && Number.isSafeInteger(args.tab_id)) {
-        writeTabIds.add(args.tab_id);
-      }
+      const singleId = parseTabId(args.tab_id);
+      if (singleId !== undefined) writeTabIds.add(singleId);
       if (Array.isArray(args.tab_ids)) {
-        for (const id of args.tab_ids) {
-          if (typeof id === "number" && Number.isSafeInteger(id)) writeTabIds.add(id);
+        for (const item of args.tab_ids) {
+          const parsedId = parseTabId(item);
+          if (parsedId !== undefined) writeTabIds.add(parsedId);
         }
       }
-    } else if (call.capability.effect !== "read" && context.target?.tabId !== undefined) {
+    } else if (
+      (call.effectiveCapability ?? call.capability).effect !== "read" &&
+      context.target?.tabId !== undefined
+    ) {
       writeTabIds.add(context.target.tabId);
     }
 
@@ -3345,8 +3367,7 @@ export class AgentWorkflow {
     const messageCount = Array.isArray(body.messages)
       ? body.messages.length
       : Array.isArray(body.input)
-        ? body.input.length +
-          (typeof body.instructions === "string" && body.instructions ? 1 : 0)
+        ? body.input.length + (typeof body.instructions === "string" && body.instructions ? 1 : 0)
         : 0;
     return {
       conversationId,
@@ -4369,13 +4390,29 @@ export class AgentWorkflow {
         if (!this.options.authorizeTool) {
           throw domainError("INVALID_CONFIGURATION", "Tool authorization is unavailable");
         }
-        const executionPending =
-          (await this.options.toolCallProtection?.restore(pending)) ?? pending;
+        const executionPending = await this.withEffectiveCapability(
+          (await this.options.toolCallProtection?.restore(pending)) ?? pending,
+          context,
+        );
         const invalid = await this.options.preflightTool?.(executionPending, context);
         if (invalid && !invalid.ok) preflightFailure = invalid;
         if (!preflightFailure) {
+          const occupied = await this.checkTabOccupancyForTool(
+            executionPending,
+            snapshot.run,
+            context,
+          );
+          if (occupied && !occupied.ok) preflightFailure = occupied;
+        }
+        if (!preflightFailure) {
           approvalController.signal.throwIfAborted();
-          call = ToolCallSchema.parse(await this.options.authorizeTool(pending, context));
+          const authorized = await this.options.authorizeTool(pending, context);
+          call = ToolCallSchema.parse({
+            ...authorized,
+            ...(executionPending.effectiveCapability === undefined
+              ? {}
+              : { effectiveCapability: executionPending.effectiveCapability }),
+          });
           if (call.id !== pending.id || call.runId !== pending.runId || !call.approvalGrantId) {
             throw domainError("INVALID_MESSAGE", "Tool authorization changed the pending call");
           }
@@ -4439,7 +4476,7 @@ export class AgentWorkflow {
         try {
           executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
           approvalController.signal.throwIfAborted();
-          result = await this.options.dispatchTool(executionCall, {
+          const executionContext: DispatchContext = {
             ...context,
             mode: dispatchedRun.mode,
             site: dispatchedRun.target?.url ?? "about:blank",
@@ -4448,7 +4485,13 @@ export class AgentWorkflow {
             ...(executionCall.approvalContext === undefined
               ? {}
               : { approvalContext: executionCall.approvalContext }),
-          });
+          };
+          const occupied = await this.checkTabOccupancyForTool(
+            executionCall,
+            dispatchedRun,
+            executionContext,
+          );
+          result = occupied ?? (await this.options.dispatchTool(executionCall, executionContext));
         } catch (error) {
           await this.finalizeUncertainToolFailure(
             snapshot,
@@ -4696,7 +4739,8 @@ export class AgentWorkflow {
       if (snapshot.run.activeToolCallId !== undefined) {
         const call = await this.toolCalls.get(snapshot.run.activeToolCallId);
         if (
-          call?.capability.replay === "reconcile" &&
+          call &&
+          this.recoveryReplayPolicy(call) === "reconcile" &&
           (await this.currentToolDefinitionMatches(call)) &&
           (call.name === "navigate" || call.name === "go_back") &&
           snapshot.run.status === "running" &&
@@ -5673,6 +5717,7 @@ export class AgentWorkflow {
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
+      call = await this.withEffectiveCapability(call, context);
       const invalid = await this.options.preflightTool?.(call, context);
       if (invalid) return invalid;
       const tabOccupied = await this.checkTabOccupancyForTool(call, run, context);
@@ -5704,16 +5749,16 @@ export class AgentWorkflow {
       }
       if (approvalRequirement) {
         await this.options.supervisor.setActivity(run.id, "approval", call.name);
-        if (typeof approvalRequirement === "object") {
-          const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
-          await this.toolCalls.save(
-            ToolCallSchema.parse({
-              ...storedCall,
-              approvalContext: approvalRequirement.context,
-              updatedAt: this.now(),
-            }),
-          );
-        }
+        const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
+        await this.toolCalls.save(
+          ToolCallSchema.parse({
+            ...storedCall,
+            ...(typeof approvalRequirement === "object"
+              ? { approvalContext: approvalRequirement.context }
+              : {}),
+            updatedAt: this.now(),
+          }),
+        );
         await this.options.supervisor.transition(run.id, "paused", {
           reason: "approval-required",
           toolCallId: call.id,
@@ -7267,9 +7312,30 @@ export class AgentWorkflow {
       case "notice":
         await saveMessage(checkpoint.message);
         return;
-      case "tool-planned":
+      case "tool-planned": {
+        const snapshot = this.options.classifyToolCapability
+          ? await this.requireSnapshot(runId)
+          : undefined;
+        const plannedCall = snapshot
+          ? await this.withEffectiveCapability(checkpoint.call, {
+              mode: snapshot.run.mode,
+              site: snapshot.run.target?.url ?? "about:blank",
+              ...(snapshot.conversation.siteOrigin === undefined
+                ? {}
+                : { workspaceOrigin: snapshot.conversation.siteOrigin }),
+              ...(snapshot.run.fullAccessEnabled === undefined
+                ? {}
+                : { fullAccessEnabled: snapshot.run.fullAccessEnabled }),
+              source: snapshot.run.source ?? "user",
+              surface: "agent",
+              conversationId: snapshot.run.conversationId,
+              sessionId: snapshot.run.conversationId,
+              researchMode: snapshot.run.researchMode === true,
+              ...(snapshot.run.target === undefined ? {} : { target: snapshot.run.target }),
+            })
+          : checkpoint.call;
         await this.toolCalls.save(
-          (await this.options.toolCallProtection?.protect(checkpoint.call)) ?? checkpoint.call,
+          (await this.options.toolCallProtection?.protect(plannedCall)) ?? plannedCall,
         );
         await this.options.supervisor.transitionWith(
           runId,
@@ -7279,20 +7345,24 @@ export class AgentWorkflow {
         );
         await this.options.supervisor.setActivity(runId, "tool", checkpoint.call.name);
         return;
+      }
       case "tool-result": {
         const result = checkpoint.result;
         const storedCall =
           (await this.options.toolCallProtection?.protect(checkpoint.call)) ?? checkpoint.call;
         const executionRecord = await this.toolCalls.get(checkpoint.call.id);
-        const grantId =
+        const sameExecutionIdentity =
           executionRecord?.runId === checkpoint.call.runId &&
           executionRecord.name === checkpoint.call.name &&
-          executionRecord.definitionDigest === checkpoint.call.definitionDigest
-            ? executionRecord.approvalGrantId
-            : undefined;
+          executionRecord.definitionDigest === checkpoint.call.definitionDigest;
+        const grantId = sameExecutionIdentity ? executionRecord?.approvalGrantId : undefined;
+        const effectiveCapability =
+          storedCall.effectiveCapability ??
+          (sameExecutionIdentity ? executionRecord?.effectiveCapability : undefined);
         await this.toolCalls.save(
           ToolCallSchema.parse({
             ...storedCall,
+            ...(effectiveCapability === undefined ? {} : { effectiveCapability }),
             ...(grantId === undefined ? {} : { approvalGrantId: grantId }),
             status: result.ok ? "committed" : "failed",
             ...(result.observation === undefined ? {} : { observation: result.observation }),
@@ -7406,10 +7476,8 @@ export class AgentWorkflow {
       if (followup) this.launch(followup, provider, "continue");
       return;
     }
-    if (
-      call?.capability.replay === "reconcile" &&
-      (await this.currentToolDefinitionMatches(call))
-    ) {
+    const replayPolicy = call ? this.recoveryReplayPolicy(call) : undefined;
+    if (call && replayPolicy === "reconcile" && (await this.currentToolDefinitionMatches(call))) {
       const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
       const taskCycleId = currentTaskCycleId(snapshot.messages);
       let result: DispatchResult | undefined;
@@ -7417,6 +7485,9 @@ export class AgentWorkflow {
         result = await this.options.reconcileTool?.(executionCall, {
           mode: snapshot.run.mode,
           site: snapshot.run.target?.url ?? "about:blank",
+          ...(snapshot.conversation.siteOrigin === undefined
+            ? {}
+            : { workspaceOrigin: snapshot.conversation.siteOrigin }),
           conversationId: snapshot.conversation.id,
           source: "system",
           surface: "agent",
@@ -7440,7 +7511,7 @@ export class AgentWorkflow {
         return;
       }
     }
-    if (call?.capability.replay !== "safe" || !(await this.currentToolDefinitionMatches(call))) {
+    if (!call || replayPolicy !== "safe" || !(await this.currentToolDefinitionMatches(call))) {
       await this.options.supervisor.transition(snapshot.run.id, "uncertain", {
         recovery: true,
         ...(callId === undefined ? {} : { toolCallId: callId }),
@@ -7492,6 +7563,9 @@ export class AgentWorkflow {
       result = await this.options.dispatchTool(executionCall, {
         mode: dispatchedRun.mode,
         site: dispatchedRun.target?.url ?? "about:blank",
+        ...(snapshot.conversation.siteOrigin === undefined
+          ? {}
+          : { workspaceOrigin: snapshot.conversation.siteOrigin }),
         conversationId: snapshot.run.conversationId,
         fileReadBudgetState: createToolFileReadBudgetState(),
         fullAccessEnabled: false,
@@ -7535,7 +7609,7 @@ export class AgentWorkflow {
       calls.some(
         (call) =>
           call === undefined ||
-          call.capability.replay !== "safe" ||
+          this.recoveryReplayPolicy(call) !== "safe" ||
           !PARALLEL_TOOL_NAMES.has(call.name),
       ) ||
       !(
@@ -7603,6 +7677,9 @@ export class AgentWorkflow {
             const result = await this.options.dispatchTool(executionCall, {
               mode: dispatchedRun.mode,
               site: dispatchedRun.target?.url ?? "about:blank",
+              ...(snapshot.conversation.siteOrigin === undefined
+                ? {}
+                : { workspaceOrigin: snapshot.conversation.siteOrigin }),
               conversationId: snapshot.run.conversationId,
               fileReadBudgetState,
               fullAccessEnabled: false,
@@ -7642,6 +7719,32 @@ export class AgentWorkflow {
     }
     const recovered = await this.requireSnapshot(snapshot.run.id);
     this.launch(recovered, provider, "continue");
+  }
+
+  private async withEffectiveCapability(
+    call: ToolCall,
+    context: DispatchContext,
+  ): Promise<ToolCall> {
+    if (call.effectiveCapability !== undefined || !this.options.classifyToolCapability) {
+      return call;
+    }
+    try {
+      const effectiveCapability = await this.options.classifyToolCapability(call, context);
+      if (effectiveCapability === undefined) return call;
+      return ToolCallSchema.parse({ ...call, effectiveCapability });
+    } catch {
+      return call;
+    }
+  }
+
+  private recoveryReplayPolicy(call: ToolCall): ToolCapability["replay"] {
+    if (call.effectiveCapability !== undefined) {
+      return call.effectiveCapability.replay;
+    }
+    if (LEGACY_DYNAMIC_REPLAY_TOOL_NAMES.has(call.name) && call.capability.replay === "safe") {
+      return "reconcile";
+    }
+    return call.capability.replay;
   }
 
   private async currentToolDefinitionMatches(call: ToolCall): Promise<boolean> {

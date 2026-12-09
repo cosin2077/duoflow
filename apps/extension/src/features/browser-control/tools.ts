@@ -1,6 +1,7 @@
 import { type BrowserTabSummary, domainError } from "@duoflow/contracts";
 import { z } from "zod";
 import {
+  describeDiscriminatedActionRequirements,
   parseDiscriminatedActionInput,
   schemaPropertyKeySet,
   stripInactiveActionKeys,
@@ -80,35 +81,74 @@ const GroupSchema = z.discriminatedUnion("action", [
 const CloseSchema = z.object({ tab_ids: TabIdsSchema }).strict();
 const CaptureSchema = z.object({ window_id: TabIdSchema }).strict();
 
+const updateActionRequirementsDescription = describeDiscriminatedActionRequirements(UpdateSchema, {
+  tab_ids: "tab_ids（或单标签别名 tab_id）",
+});
+
 const updateParameters = objectParameters(
   {
     action: {
       type: "string",
       enum: ["activate", "reload", "duplicate", "discard", "pin", "mute", "move"],
+      description: `操作类型（必填参数组：${updateActionRequirementsDescription}）`,
     },
-    tab_id: { type: "integer", minimum: 0 },
-    tab_ids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 50 },
-    value: { type: "boolean" },
-    bypass_cache: { type: "boolean", default: false },
-    window_id: { type: "integer", minimum: 0 },
-    index: { type: "integer", minimum: -1 },
-  },
-  ["action"],
-);
-const updateDeclaredKeys = schemaPropertyKeySet(updateParameters);
-const groupParameters = objectParameters(
-  {
-    action: { type: "string", enum: ["group", "ungroup"] },
+    tab_id: {
+      type: "integer",
+      minimum: 0,
+      description:
+        "目标单标签页 ID（activate/reload/duplicate/discard/pin/mute 必填；move 也可作为单标签别名）",
+    },
     tab_ids: {
       type: "array",
       items: { type: "integer", minimum: 0 },
       minItems: 1,
       maxItems: 50,
+      description:
+        "目标标签页 ID 列表（move 必填，也可传 tab_id；其他单标签动作传单元素数组时自动归一为 tab_id）",
     },
-    title: { type: "string", maxLength: 128 },
+    value: { type: "boolean", description: "pin/mute 的目标布尔状态（pin/mute 必填）" },
+    bypass_cache: {
+      type: "boolean",
+      default: false,
+      description: "仅 reload 可选：是否跳过缓存强制刷新",
+    },
+    window_id: {
+      type: "integer",
+      minimum: 0,
+      description: "仅 move 可选：目标窗口 ID",
+    },
+    index: {
+      type: "integer",
+      minimum: -1,
+      description: "move 必填：目标标签位置索引（-1 表示移至窗口末尾）",
+    },
+  },
+  ["action"],
+);
+const updateDeclaredKeys = schemaPropertyKeySet(updateParameters);
+const groupActionRequirementsDescription = describeDiscriminatedActionRequirements(GroupSchema, {
+  tab_ids: "tab_ids（或单标签别名 tab_id）",
+});
+
+const groupParameters = objectParameters(
+  {
+    action: {
+      type: "string",
+      enum: ["group", "ungroup"],
+      description: `分组操作（${groupActionRequirementsDescription}）`,
+    },
+    tab_ids: {
+      type: "array",
+      items: { type: "integer", minimum: 0 },
+      minItems: 1,
+      maxItems: 50,
+      description: "要分组或取消分组的标签页 ID 列表",
+    },
+    title: { type: "string", maxLength: 128, description: "仅 group 可选：分组标题" },
     color: {
       type: "string",
       enum: ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"],
+      description: "仅 group 可选：分组颜色",
     },
   },
   ["action", "tab_ids"],
@@ -142,6 +182,8 @@ function normalizeGroupArguments(raw: Record<string, unknown>): Record<string, u
   }
   return stripInactiveActionKeys(next, GroupSchema, groupDeclaredKeys) as Record<string, unknown>;
 }
+
+export const BROWSER_TABS_CLOSE_TOOL_NAME = "browser_tabs_close" as const;
 
 const browserRead = {
   scope: "browser",
@@ -210,7 +252,7 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         "browser_tab_update",
-        "激活、刷新、复制、移动、固定、静音或丢弃精确标签页",
+        `激活、刷新、复制、移动、固定、静音或丢弃精确标签页（${updateActionRequirementsDescription}）`,
         updateParameters,
         browserWrite,
       ),
@@ -259,7 +301,13 @@ export function registerBrowserControlTools(
       },
       undefined,
       undefined,
-      undefined,
+      (call) => {
+        parseDiscriminatedActionInput(
+          UpdateSchema,
+          normalizeUpdateArguments(call.arguments),
+          updateDeclaredKeys,
+        );
+      },
       undefined,
       normalizeUpdateArguments,
     )
@@ -288,13 +336,19 @@ export function registerBrowserControlTools(
       },
       undefined,
       undefined,
-      undefined,
+      (call) => {
+        parseDiscriminatedActionInput(
+          GroupSchema,
+          normalizeGroupArguments(call.arguments),
+          groupDeclaredKeys,
+        );
+      },
       undefined,
       normalizeGroupArguments,
     )
     .register(
       defineTool(
-        "browser_tabs_close",
+        BROWSER_TABS_CLOSE_TOOL_NAME,
         "关闭预先解析出的精确标签页 ID 集合；返回已关闭和执行前已消失的 ID",
         objectParameters(
           {

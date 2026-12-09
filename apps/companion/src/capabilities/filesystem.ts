@@ -1,6 +1,7 @@
 import {
   link,
   lstat,
+  open,
   readdir,
   readFile,
   realpath,
@@ -10,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 import {
   domainError,
@@ -22,6 +24,7 @@ import { z } from "zod";
 import { decodeBase64Strict } from "./base64.js";
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
+const READ_CHUNK_BYTES = 64 * 1024;
 
 const RootConfigurationSchema = z
   .object({
@@ -61,7 +64,15 @@ export class FilesystemCapability {
   async read(
     input: unknown,
     signal?: AbortSignal,
-  ): Promise<{ data: string; encoding: "utf8" | "base64"; bytes: number }> {
+  ): Promise<{
+    data: string;
+    encoding: "utf8" | "base64";
+    bytes: number;
+    totalBytes?: number;
+    offset?: number;
+    nextOffset?: number | null;
+    truncated?: boolean;
+  }> {
     const request = NativeFilesystemReadParamsSchema.parse(input);
     signal?.throwIfAborted();
     const target = await this.resolveExisting(request.rootId, request.path);
@@ -69,13 +80,110 @@ export class FilesystemCapability {
     if (!metadata.isFile() || metadata.size > MAX_FILE_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "File is not readable within the Companion size limit");
     }
-    const data = await readFile(target);
-    signal?.throwIfAborted();
-    return {
-      data: data.toString(request.encoding),
-      encoding: request.encoding,
-      bytes: data.byteLength,
-    };
+    const hasRange =
+      request.offset !== undefined ||
+      request.maxBytes !== undefined ||
+      request.maxChars !== undefined;
+    if (!hasRange) {
+      const data = await readFile(target);
+      signal?.throwIfAborted();
+      return {
+        data: data.toString(request.encoding),
+        encoding: request.encoding,
+        bytes: data.byteLength,
+      };
+    }
+
+    const handle = await open(target, "r");
+    try {
+      const totalBytes = metadata.size;
+      const offset = Math.min(request.offset ?? 0, totalBytes);
+      if (request.encoding === "base64") {
+        let byteBudget = request.maxBytes ?? totalBytes - offset;
+        if (request.maxChars !== undefined) {
+          byteBudget = Math.min(byteBudget, Math.max(1, Math.floor(request.maxChars / 4) * 3));
+        }
+        const length = Math.max(0, Math.min(totalBytes - offset, byteBudget));
+        const buffer = Buffer.allocUnsafe(length);
+        let readTotal = 0;
+        while (readTotal < length) {
+          signal?.throwIfAborted();
+          const { bytesRead } = await handle.read(
+            buffer,
+            readTotal,
+            Math.min(READ_CHUNK_BYTES, length - readTotal),
+            offset + readTotal,
+          );
+          if (bytesRead === 0) break;
+          readTotal += bytesRead;
+        }
+        const slice = buffer.subarray(0, readTotal);
+        const nextOffset =
+          offset + slice.byteLength < totalBytes ? offset + slice.byteLength : null;
+        return {
+          data: slice.toString("base64"),
+          encoding: "base64",
+          bytes: slice.byteLength,
+          totalBytes,
+          offset,
+          nextOffset,
+          truncated: offset > 0 || nextOffset !== null,
+        };
+      }
+
+      const maxChars = request.maxChars;
+      const byteBudget = Math.min(
+        totalBytes - offset,
+        request.maxBytes ?? (maxChars !== undefined ? maxChars * 4 : totalBytes - offset),
+      );
+      const decoder = new StringDecoder("utf8");
+      const chunks: string[] = [];
+      let decodedChars = 0;
+      let position = offset;
+      const end = offset + byteBudget;
+      while (position < end && (maxChars === undefined || decodedChars < maxChars)) {
+        signal?.throwIfAborted();
+        const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, end - position));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+        if (bytesRead === 0) break;
+        position += bytesRead;
+        const piece = decoder.write(buffer.subarray(0, bytesRead));
+        chunks.push(piece);
+        decodedChars += piece.length;
+      }
+      const reachedEof = position >= totalBytes;
+      let decoded = chunks.join("") + (reachedEof ? decoder.end() : "");
+      if (decoded === "" && offset < totalBytes && byteBudget > 0) {
+        const need = Math.min(4, totalBytes - offset);
+        const whole = Buffer.allocUnsafe(need);
+        const { bytesRead } = await handle.read(whole, 0, need, offset);
+        let width = 1;
+        while (width < bytesRead && ((whole[width] ?? 0) & 0b1100_0000) === 0b1000_0000) width += 1;
+        decoded = whole.subarray(0, Math.max(1, width)).toString("utf8");
+      }
+      if (maxChars !== undefined && decoded.length > maxChars) {
+        let cut = maxChars;
+        const prev = decoded.charCodeAt(cut - 1);
+        const curr = decoded.charCodeAt(cut);
+        if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
+          cut = Math.max(2, cut - 1);
+        }
+        decoded = decoded.slice(0, cut);
+      }
+      const consumedBytes = Buffer.byteLength(decoded, "utf8");
+      const nextOffset = offset + consumedBytes < totalBytes ? offset + consumedBytes : null;
+      return {
+        data: decoded,
+        encoding: "utf8",
+        bytes: consumedBytes,
+        totalBytes,
+        offset,
+        nextOffset,
+        truncated: offset > 0 || nextOffset !== null,
+      };
+    } finally {
+      await handle.close();
+    }
   }
 
   async write(input: unknown, signal?: AbortSignal): Promise<{ bytes: number }> {

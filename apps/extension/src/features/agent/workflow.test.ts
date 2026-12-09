@@ -5301,7 +5301,7 @@ describe("AgentWorkflow", () => {
     const dispatchedTools: string[] = [];
     const browserTabClose = ToolDefinitionSchema.parse({
       ...pageSnapshot,
-      name: "browser_tab_close",
+      name: "browser_tabs_close",
       capability: {
         ...pageSnapshot.capability,
         scope: "browser",
@@ -5344,7 +5344,7 @@ describe("AgentWorkflow", () => {
             yield {
               type: "tool-call" as const,
               id: "close-a",
-              name: "browser_tab_close",
+              name: "browser_tabs_close",
               arguments: { tab_ids: [10] },
             };
             yield { type: "finish" as const, reason: "tool_calls" };

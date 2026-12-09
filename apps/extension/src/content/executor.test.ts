@@ -1751,7 +1751,10 @@ describe("ContentPageExecutor", () => {
     await executor.execute({ type: "scroll", direction: "top", x: 0, y: 0 });
 
     expect(switchElement.getAttribute("aria-checked")).toBe("true");
-    expect(scrollBy).toHaveBeenCalledWith({ top: Math.round(window.innerHeight * 0.8), behavior: "smooth" });
+    expect(scrollBy).toHaveBeenCalledWith({
+      top: Math.round(window.innerHeight * 0.8),
+      behavior: "smooth",
+    });
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
 
     // Explicit y distance combined with direction must be honored instead of ignored.
@@ -2369,6 +2372,62 @@ describe("ContentPageExecutor", () => {
     const assertion = expect(result).rejects.toMatchObject({ code: "STALE_TARGET" });
     executor.dispose();
     await assertion;
+  });
+
+  it("waits for clickable only after an occluding overlay is removed while preserving visible semantics", async () => {
+    document.body.innerHTML =
+      '<div id="overlay">遮罩层</div><button id="submit-btn">立即提交</button>';
+    const overlay = document.getElementById("overlay") as HTMLDivElement;
+    const button = document.getElementById("submit-btn") as HTMLButtonElement;
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 60, 120, 40));
+    vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    let occluded = true;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn((x: number, y: number) => {
+        expect(x).toBe(100);
+        expect(y).toBe(80);
+        return occluded ? overlay : button;
+      }),
+    });
+
+    const executor = new ContentPageExecutor(document, "wait-occlusion-doc");
+    // Pure `visible` remains true even while covered by an overlay:
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "#submit-btn",
+        state: "visible",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: true, state: "visible" });
+
+    // `clickable` fails while covered:
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "#submit-btn",
+        state: "clickable",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: false, state: "clickable" });
+
+    // Once the overlay is removed in flight, `clickable` resolves:
+    window.setTimeout(() => {
+      occluded = false;
+      overlay.remove();
+    }, 25);
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "#submit-btn",
+        state: "clickable",
+        timeout: 300,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: true, state: "clickable" });
   });
 
   it("reads and writes page storage through structured commands", async () => {

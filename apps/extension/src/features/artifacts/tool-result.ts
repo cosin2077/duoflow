@@ -5,7 +5,11 @@ import {
   MAX_IMAGE_OBSERVATION_BYTES,
   ScreenshotToolMetadataSchema,
 } from "@duoflow/contracts";
-import type { FileContext, FileSystemService } from "../agent/file-system";
+import {
+  conversationFileSystemWorkspaceId,
+  type FileContext,
+  type FileSystemService,
+} from "../agent/file-system";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
 import { assetOriginAllowed } from "../tools/registry";
 import type { ArtifactService } from "./service";
@@ -392,7 +396,7 @@ async function externalizeOrdinaryToolResult(
   if (dependencies.fileSystem && callId && conversationId && runId && origin) {
     try {
       const fileContext: FileContext = {
-        workspaceId: `origin:${origin}:conversation:${conversationId}`,
+        workspaceId: conversationFileSystemWorkspaceId(conversationId, origin),
         ownerConvId: conversationId,
         operationId: `tool-result:${safeCallId}`,
         provenance: {
