@@ -1,14 +1,23 @@
 import "fake-indexeddb/auto";
-import { createId, type ToolCall } from "@duoflow/contracts";
+import {
+  createId,
+  type PageTarget,
+  type RunMode,
+  ToolCallSchema,
+  toolDefinitionDigest,
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { registerBrowserControlTools } from "../browser-control/tools";
 import { CrossTabAgentService } from "../runtime/cross-tab-agent";
+import { ToolDispatcher } from "../tools/dispatcher";
+import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { parseDiscriminatedActionInput, stripInactiveActionKeys } from "./action-schema";
+import { createCompanionTools } from "./companion-tools";
 import { FileSystemService } from "./file-system";
-import { registerFileSystemTool } from "./file-system-tools";
+import { reconcileFileSystemCall, registerFileSystemTool } from "./file-system-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
 
 const databases: DuoFlowDatabase[] = [];
@@ -17,7 +26,7 @@ afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
-describe("action-schema contract", () => {
+describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
   it("strips declared sibling-action keys while still rejecting genuinely unknown keys", () => {
     const schema = z.discriminatedUnion("action", [
       z.object({ action: z.literal("read"), maxChars: z.number().optional() }).strict(),
@@ -41,43 +50,57 @@ describe("action-schema contract", () => {
       ),
     ).toThrow(/Unrecognized key/iu);
 
-    // Non-object or unknown action passes through unchanged for Zod to produce standard errors.
     expect(stripInactiveActionKeys({ action: "unknown", maxChars: 1 }, schema, declared)).toEqual({
       action: "unknown",
       maxChars: 1,
     });
   });
 
-  it("tolerates cross-action declared keys across all discriminated-union built-in tools", async () => {
-    const database = new DuoFlowDatabase(`action-schema-contract-${crypto.randomUUID()}`);
+  it("normalizes arguments before ToolDispatcher preflight validation and enforces honest capabilities", async () => {
+    const database = new DuoFlowDatabase(`dispatcher-contract-${crypto.randomUUID()}`);
     databases.push(database);
 
     const fileSystem = new FileSystemService(database);
     const state = new ToolStateService(database);
+    const targetDoc = {
+      tabId: 12,
+      windowId: 1,
+      frameId: 0,
+      documentId: `document_${crypto.randomUUID()}`,
+      url: "https://target.example/page",
+      navigationEpoch: 1,
+      registeredAt: 10,
+    };
+    const siblingDoc = {
+      ...targetDoc,
+      tabId: 15,
+      documentId: `document_${crypto.randomUUID()}`,
+    };
     const crossTab = new CrossTabAgentService({
       database,
-      documents: { list: () => [] },
+      documents: { list: () => [targetDoc, siblingDoc] },
       workflow: {
         listForTab: async () => [],
-        createDraft: async () => {
-          throw new Error("unused");
-        },
-        continueDraft: async () => {
-          throw new Error("unused");
-        },
+        createDraft: async () => ({
+          run: { id: createId("run"), status: "created" as const },
+          conversation: { id: createId("conversation") },
+          messages: [],
+        }),
+        continueDraft: async () => ({ run: { id: createId("run") } }),
         enqueueInstruction: async () => undefined,
         steer: () => undefined,
         waitForIdle: async () => undefined,
         getSnapshot: async () => undefined,
       },
-      loadSettings: async () => ({
-        executionMode: "guarded",
-        autoSteering: false,
-        autoSteeringMax: 0,
-        autoSteerOnComplete: false,
-        fullAccessEnabled: false,
-        allowCrossTabRun: false,
-      }) as never,
+      loadSettings: async () =>
+        ({
+          executionMode: "autonomous",
+          autoSteering: false,
+          autoSteeringMax: 0,
+          autoSteerOnComplete: false,
+          fullAccessEnabled: false,
+          crossTabAutoRun: true,
+        }) as never,
       notify: async () => undefined,
     });
 
@@ -88,7 +111,7 @@ describe("action-schema contract", () => {
       update: vi.fn(async () => ({ id: 1 })),
       reload: vi.fn(async () => undefined),
       duplicate: vi.fn(async () => ({ id: 2 })),
-      move: vi.fn(async () => [{ id: 1 }]),
+      move: vi.fn(async (ids: number[]) => ids.map((id) => ({ id }))),
       group: vi.fn(async () => 7),
       ungroup: vi.fn(async () => undefined),
       discard: vi.fn(async () => ({ id: 1 })),
@@ -96,78 +119,296 @@ describe("action-schema contract", () => {
       captureVisible: vi.fn(async () => ({ dataUrl: "data:image/png;base64,AAAA" })),
     };
 
+    const companionTools = createCompanionTools({
+      health: async () => ({
+        protocolVersion: 1,
+        hostVersion: "0.3.0",
+        capabilities: { filesystem: 1, tts: 1 },
+      }),
+      call: async (method) => {
+        if (method === "filesystem.read") {
+          return { data: "0123456789abcdef", encoding: "utf8", bytes: 16 };
+        }
+        if (method === "tts.speak") {
+          return { spoken: true };
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    });
+
     const registry = new ToolRegistry();
     registerFileSystemTool(registry, fileSystem);
     registerBrowserControlTools(registry, browserController);
     registerStateTools(registry, state, crossTab, fileSystem);
 
-    const context = {
+    const storageValues = new Map<string, unknown>();
+    const memoryStorage = {
+      get: async (keys?: string | string[] | object | null) => {
+        if (typeof keys === "string") return { [keys]: storageValues.get(keys) };
+        if (Array.isArray(keys))
+          return Object.fromEntries(keys.map((key) => [key, storageValues.get(key)]));
+        return Object.fromEntries(storageValues.entries());
+      },
+      set: async (items: Record<string, unknown>) => {
+        for (const [key, value] of Object.entries(items)) storageValues.set(key, value);
+      },
+      remove: async (keys: string | string[]) => {
+        const list = typeof keys === "string" ? [keys] : keys;
+        for (const key of list) storageValues.delete(key);
+      },
+    };
+    const dispatcher = new ToolDispatcher(
+      registry,
+      new GrantService(memoryStorage),
+      async (name) => companionTools.find(({ definition }) => definition.name === name),
+    );
+
+    const sourceTarget: PageTarget = {
+      tabId: 7,
+      windowId: 1,
+      frameId: 0,
+      documentId: `document_${crypto.randomUUID()}`,
+      url: "https://contract.example/",
+      navigationEpoch: 1,
+    };
+
+    const dispatch = async (
+      name: string,
+      args: Record<string, unknown>,
+      options: { mode?: RunMode; target?: PageTarget | null } = {},
+    ) => {
+      const registered =
+        registry.get(name) ?? companionTools.find(({ definition }) => definition.name === name);
+      if (!registered) throw new Error(`Missing tool ${name}`);
+      const call = ToolCallSchema.parse({
+        id: createId("tool"),
+        runId: createId("run"),
+        name,
+        arguments: args,
+        capability: registered.definition.capability,
+        definitionDigest: await toolDefinitionDigest(registered.definition),
+        status: "dispatched",
+        idempotencyKey: `idem-${crypto.randomUUID()}`,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      return dispatcher.dispatch(call, {
+        mode: options.mode ?? "autonomous",
+        site: "https://contract.example/",
+        conversationId: "conv-dispatcher-contract",
+        source: "user",
+        surface: "agent",
+        ...(options.target === null
+          ? {}
+          : { target: options.target ?? sourceTarget }),
+      });
+    };
+
+    // 1. file_system through full ToolDispatcher preflight:
+    const written = await dispatch("file_system", {
+      action: "write",
+      path: "notes/lines.txt",
+      content: "line1-alpha\nline2-beta\nline3-gamma",
+      maxChars: 2000,
+    });
+    expect(written.ok).toBe(true);
+    const rev1 = (
+      JSON.parse((written as { ok: true; observation: string }).observation) as {
+        file: { revision: string };
+      }
+    ).file.revision;
+
+    const edited = await dispatch("file_system", {
+      action: "edit",
+      path: "notes/lines.txt",
+      expectedRevision: rev1,
+      edits: [{ oldText: "line2-beta", newText: "line2-BETA" }],
+    });
+    expect(edited.ok).toBe(true);
+
+    const copiedSlice = await dispatch("file_system", {
+      action: "write",
+      path: "notes/slice.txt",
+      sourceRef: {
+        kind: "local_file",
+        path: "notes/lines.txt",
+        range: { startLine: 2, endLine: 2 },
+      },
+    });
+    expect(copiedSlice.ok).toBe(true);
+
+    const readTopLevelRange = await dispatch("file_system", {
+      action: "read",
+      path: "notes/slice.txt",
+      limit: 5000,
+      maxChars: 120_000,
+    });
+    expect(readTopLevelRange.ok).toBe(true);
+    expect(
+      JSON.parse((readTopLevelRange as { ok: true; observation: string }).observation),
+    ).toMatchObject({ content: "line2-BETA" });
+
+    const readRangeMaxChars = await dispatch("file_system", {
+      action: "read",
+      path: "notes/slice.txt",
+      range: { maxChars: 5 },
+    });
+    expect(readRangeMaxChars.ok).toBe(true);
+    expect(
+      JSON.parse((readRangeMaxChars as { ok: true; observation: string }).observation),
+    ).toMatchObject({ content: "line2" });
+
+    // Shared workspace write reconciles after worker restart even on another origin
+    const sharedTool = registry.get("file_system");
+    if (!sharedTool) throw new Error("file_system missing");
+    const sharedCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "file_system",
+      arguments: {
+        action: "write",
+        workspaceId: "shared",
+        path: "shared-note.txt",
+        content: "shared-ok",
+      },
+      capability: sharedTool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(sharedTool.definition),
+      status: "dispatched",
+      idempotencyKey: "idem-shared",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await dispatcher.dispatch(sharedCall, {
+      mode: "autonomous",
       site: "https://contract.example/",
-      conversationId: "conv-contract",
-    };
+      conversationId: "conv-dispatcher-contract",
+      source: "user",
+      surface: "agent",
+    });
+    const reconciledShared = await reconcileFileSystemCall(fileSystem, sharedCall, {
+      site: "https://other-origin.example/",
+      conversationId: "conv-dispatcher-contract",
+    });
+    expect(reconciledShared).toBeDefined();
 
-    const exec = async (name: string, args: Record<string, unknown>) => {
-      const tool = registry.get(name);
-      if (!tool) throw new Error(`Missing tool ${name}`);
-      return tool.execute(
-        {
-          id: createId("tool"),
-          runId: createId("run"),
-          name,
-          arguments: args,
-        } as unknown as ToolCall,
-        context,
-      );
-    };
+    // 2. global_store & memo through ToolDispatcher:
+    const savedGlobal = await dispatch("global_store", {
+      action: "set",
+      key: "cfg",
+      value: { ok: 1 },
+      expectedRevision: null,
+    });
+    expect(savedGlobal.ok).toBe(true);
+    expect(
+      JSON.parse((savedGlobal as { ok: true; observation: string }).observation),
+    ).toMatchObject({ ok: true, key: "cfg" });
 
-    // 1. file_system: non-read actions tolerate read/search/write flat-schema knobs
-    await expect(
-      exec("file_system", { action: "list", maxChars: 4000, encoding: "utf-8", maxOutputTokens: 500 }),
-    ).resolves.toMatchObject({ observation: expect.any(String) });
-    await expect(
-      exec("file_system", { action: "info", recursive: true, maxBytes: 1024 }),
-    ).resolves.toMatchObject({ observation: expect.any(String) });
-    await expect(
-      exec("file_system", { action: "list", completelyUnknownFlag: 1 }),
-    ).rejects.toThrow(/Unrecognized key/iu);
+    const listedGlobal = await dispatch("global_store", {
+      action: "list",
+      limit: 500,
+      pointer: "/ignored",
+    });
+    expect(listedGlobal.ok).toBe(true);
+    expect(
+      JSON.parse((listedGlobal as { ok: true; observation: string }).observation),
+    ).toMatchObject({ ok: true, total: 1 });
 
-    // 2. browser_tab_update: activate tolerates bypass_cache / index from reload/move
-    await expect(
-      exec("browser_tab_update", { action: "activate", tab_id: 1, bypass_cache: false }),
-    ).resolves.toMatchObject({ observation: expect.stringContaining('"id":1') });
-    await expect(
-      exec("browser_tab_update", { action: "activate", tab_id: 1, bogusKey: true }),
-    ).rejects.toThrow(/Unrecognized key/iu);
+    // 3. cross_page through ToolDispatcher:
+    const peersReadOnly = await dispatch("cross_page", { action: "peers" }, { mode: "read_only" });
+    expect(peersReadOnly.ok).toBe(true);
 
-    // 3. browser_tab_group: ungroup tolerates title / color from group
-    await expect(
-      exec("browser_tab_group", { action: "ungroup", tab_ids: [1], title: "Work", color: "blue" }),
-    ).resolves.toMatchObject({ observation: expect.stringContaining("ungrouped") });
+    const sendReadOnly = await dispatch(
+      "cross_page",
+      { action: "send", to: "target.example", payload: "hi" },
+      { mode: "read_only" },
+    );
+    expect(sendReadOnly).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
 
-    // 4. global_store: info tolerates limit / offset / pointer from list/get
-    await expect(
-      exec("global_store", { action: "info", limit: 20, offset: 0, pointer: "/a" }),
-    ).resolves.toMatchObject({ observation: expect.any(String) });
-    await expect(
-      exec("global_store", { action: "info", bogusField: "x" }),
-    ).rejects.toThrow(/Unrecognized key/iu);
+    const unboundInbox = await dispatch(
+      "cross_page",
+      { action: "inbox" },
+      { mode: "read_only", target: null },
+    );
+    expect(unboundInbox).toMatchObject({
+      ok: false,
+      error: { code: "UNSUPPORTED_PAGE", retryable: false },
+    });
 
-    // 5. memo: list tolerates confirmed / content from save
-    await expect(
-      exec("memo", { action: "list", confirmed: false, description: "ignored" }),
-    ).resolves.toMatchObject({ observation: expect.any(String) });
+    const missingConvId = await dispatch("cross_page", {
+      action: "send",
+      to: "target.example",
+      target_tab_id: 12,
+      mode: "run",
+      conversation_mode: "id",
+      target_conv_id: "conv_nonexistent",
+      payload: "run on specific conv",
+    });
+    expect(missingConvId).toMatchObject({
+      ok: false,
+      error: { message: "conversation_not_found", retryable: false },
+      observation: expect.any(String),
+    });
+    expect(
+      JSON.parse((missingConvId as { observation: string }).observation),
+    ).toMatchObject({ ok: false, error: "conversation_not_found" });
 
-    // 6. cross_page: peers tolerates wait / mode / conversation_mode from send
-    await expect(
-      exec("cross_page", {
-        action: "peers",
-        wait: false,
-        mode: "notify",
-        conversation_mode: "last",
-      }),
-    ).resolves.toMatchObject({ observation: expect.any(String) });
-    await expect(
-      exec("cross_page", { action: "peers", bogusField: 123 }),
-    ).rejects.toThrow(/Unrecognized key/iu);
+    await dispatch("cross_page", {
+      action: "send",
+      to: "target.example",
+      mode: "notify",
+      payload: "host-wide notice",
+    });
+    const inbox12 = await dispatch(
+      "cross_page",
+      { action: "inbox" },
+      { mode: "read_only", target: targetDoc },
+    );
+    const inbox15 = await dispatch(
+      "cross_page",
+      { action: "inbox" },
+      { mode: "read_only", target: siblingDoc },
+    );
+    expect(JSON.parse((inbox12 as { ok: true; observation: string }).observation)).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ payload: "host-wide notice" })]),
+    });
+    expect(JSON.parse((inbox15 as { ok: true; observation: string }).observation)).toMatchObject({
+      unread: 1,
+      items: [expect.objectContaining({ payload: "host-wide notice" })],
+    });
+
+    // 4. browser_tab_update & companion filesystem_read / tts:
+    expect(registry.get("browser_tab_update")?.definition.capability.replay).toBe("never");
+    const movedSingle = await dispatch("browser_tab_update", {
+      action: "move",
+      tab_id: 9,
+      index: 0,
+    });
+    expect(movedSingle.ok).toBe(true);
+    expect(browserController.move).toHaveBeenCalledWith([9], { index: 0 });
+
+    const companionReadSlice = await dispatch("filesystem_read", {
+      rootId: "workspace",
+      path: "demo.txt",
+      offset: 4,
+      maxChars: 6,
+    });
+    expect(companionReadSlice.ok).toBe(true);
+    expect(
+      JSON.parse((companionReadSlice as { ok: true; observation: string }).observation),
+    ).toMatchObject({
+      data: "456789",
+      offset: 4,
+      nextOffset: 10,
+      truncated: true,
+    });
+
+    const companionTts = companionTools.find(({ definition }) => definition.name === "tts");
+    expect(companionTts?.definition.capability).toMatchObject({
+      effect: "read",
+      replay: "safe",
+    });
   });
 });

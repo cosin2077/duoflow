@@ -760,7 +760,7 @@ export class SharedStoreService {
         ? (input as Extract<SharedStoreAction, { action: "set" | "delete" }>).key
         : (input as Extract<SharedMemoAction, { action: "save" | "delete" }>).title;
     const expectedRevision = input.expectedRevision;
-    if (input.confirmed !== true)
+    if (input.confirmed !== true && context.approvalGranted !== true)
       return confirmation(action, {
         namespace,
         ...(kind === "data" ? { key: name } : { title: name }),
@@ -888,7 +888,7 @@ export class SharedStoreService {
   ) {
     if (context.readOnly) return error("policy_denied", "只读执行不能关联共享任务");
     if (context.approvalGranted === false) return error("policy_denied", "共享任务关联尚未获批");
-    if (!confirmed) return confirmation("link_task", { namespace });
+    if (!confirmed && context.approvalGranted !== true) return confirmation("link_task", { namespace });
     if (!namespace.startsWith("task:"))
       return error("invalid_arguments", "link_task 只接受 task:<taskId>");
     try {

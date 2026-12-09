@@ -429,6 +429,21 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+function normalizeMaxCharsArgument(
+  raw: Record<string, unknown>,
+  maxAllowed: number,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if (next.maxChars !== undefined) {
+    if (next.max_chars === undefined) next.max_chars = next.maxChars;
+    delete next.maxChars;
+  }
+  if (typeof next.max_chars === "number" && next.max_chars > maxAllowed) {
+    next.max_chars = maxAllowed;
+  }
+  return next;
+}
+
 async function readBoundedResponseText(
   response: Response,
   maxChars: number,
@@ -926,7 +941,8 @@ export function registerResearchTools(
         backgroundRead,
       ),
       async (call, context) => {
-        const input = WebExtractSchema.parse(call.arguments);
+        const normalized = normalizeMaxCharsArgument(call.arguments, 50_000);
+        const input = WebExtractSchema.parse(normalized);
         assertPublicUrl(input.url);
         const request = ExtractRequestSchema.parse({ url: input.url });
         return {
@@ -935,6 +951,11 @@ export function registerResearchTools(
           ).text.slice(0, input.max_chars),
         };
       },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (raw) => normalizeMaxCharsArgument(raw, 50_000),
     )
     .register(
       defineTool(
@@ -972,7 +993,7 @@ export function registerResearchTools(
           headers: rawHeaders,
           body,
           max_chars,
-        } = FetchSchema.parse(call.arguments);
+        } = FetchSchema.parse(normalizeMaxCharsArgument(call.arguments, 200_000));
         if (body !== undefined && (method === "GET" || method === "HEAD")) {
           throw domainError("INVALID_MESSAGE", `${method} requests cannot include a request body`);
         }
@@ -1022,6 +1043,9 @@ export function registerResearchTools(
       },
       undefined,
       requiresFetchApproval,
+      undefined,
+      undefined,
+      (raw) => normalizeMaxCharsArgument(raw, 200_000),
     )
     .register(
       defineTool(

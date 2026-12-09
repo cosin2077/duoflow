@@ -11,7 +11,11 @@ import type {
   ToolFileReadBudgetState,
   ToolRegistry,
 } from "../tools/registry";
-import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "./action-schema";
+import {
+  parseDiscriminatedActionInput,
+  schemaPropertyKeySet,
+  stripInactiveActionKeys,
+} from "./action-schema";
 import type { FileAction, FileContext, FileRange, FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -257,6 +261,26 @@ function fileSystemCapabilityFor(action: string): ToolCapability {
   return ToolCapabilitySchema.parse(capability);
 }
 
+const fileRangeParameterSchema = {
+  type: "object",
+  properties: {
+    offset: { type: "integer", minimum: 0, description: "UTF-16 字符偏移量（非行号）" },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      description: "UTF-16 字符数上限（不是行数）；按行读取请使用 startLine/endLine",
+    },
+    startLine: { type: "integer", minimum: 1, description: "起始行号（从 1 开始）" },
+    endLine: { type: "integer", minimum: 1, description: "结束行号（含）" },
+    tailLines: {
+      type: "integer",
+      minimum: 1,
+      description: "读取文件末尾 N 行（适合 JSONL/日志断点续传核对最新记录）",
+    },
+  },
+  additionalProperties: false,
+} as const;
+
 const fileSystemParameters = objectParameters(
   {
     action: {
@@ -264,6 +288,7 @@ const fileSystemParameters = objectParameters(
       enum: [
         "info",
         "workspaces",
+        "verify_research",
         "list",
         "stat",
         "read",
@@ -279,7 +304,7 @@ const fileSystemParameters = objectParameters(
       type: "string",
       minLength: 1,
       maxLength: 512,
-      description: "conversation 只读操作可指定 workspaces 返回的同源工作区",
+      description: "conversation 只读操作可指定 workspaces 返回的同源工作区，跨站共享可传 shared",
     },
     path: { type: "string", maxLength: 1_024, description: "相对路径（不含前导 / 或 ..）" },
     paths: {
@@ -290,27 +315,9 @@ const fileSystemParameters = objectParameters(
       description: "仅 action=remove 批量删除临时文件时使用，无需逐一提供 expectedRevision",
     },
     fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
-    range: {
-      type: "object",
-      properties: {
-        offset: { type: "integer", minimum: 0, description: "UTF-16 字符偏移量（非行号）" },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          description: "UTF-16 字符数上限（不是行数）；按行读取请使用 startLine/endLine",
-        },
-        startLine: { type: "integer", minimum: 1, description: "起始行号（从 1 开始）" },
-        endLine: { type: "integer", minimum: 1, description: "结束行号（含）" },
-        tailLines: {
-          type: "integer",
-          minimum: 1,
-          description: "读取文件末尾 N 行（适合 JSONL/日志断点续传核对最新记录）",
-        },
-      },
-      additionalProperties: false,
-    },
+    range: fileRangeParameterSchema,
     cursor: { type: "string", maxLength: 65_536 },
-    recursive: { type: "boolean" },
+    recursive: { type: "boolean", description: "仅 action=list 时生效，递归列出子目录" },
     maxBytes: { type: "integer", minimum: 1, maximum: 8 * 1024 * 1024 },
     maxMs: { type: "integer", minimum: 1, maximum: 1_000 },
     maxOutputTokens: { type: "integer", minimum: 1, maximum: 16_000 },
@@ -321,9 +328,19 @@ const fileSystemParameters = objectParameters(
       maximum: 64_000,
       description: "仅 action=read 时生效，单次读取最大字符数",
     },
-    query: { type: "string", minLength: 1, maxLength: 8_192 },
-    limit: { type: "integer", minimum: 1, maximum: 100 },
-    caseSensitive: { type: "boolean" },
+    query: {
+      type: "string",
+      minLength: 1,
+      maxLength: 8_192,
+      description: "仅 action=search 必填，搜索关键词",
+    },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 100,
+      description: "仅 list/search/workspaces 返回条数上限（1-100）；read 字符上限请传 maxChars 或 range.limit",
+    },
+    caseSensitive: { type: "boolean", description: "仅 action=search 时生效" },
     content: { type: "string", maxLength: 30 * 1024 * 1024 },
     contentType: { type: "string", maxLength: 256 },
     mode: {
@@ -341,16 +358,21 @@ const fileSystemParameters = objectParameters(
     sourceRef: {
       type: "object",
       description:
-        "从已有文件或工具产物直接复制/追加正文：kind=local_file/file 时提供 path 或 fileRef；kind=page_text/model_result/attachment 时提供 ref 或 id",
+        "从已有文件或工具产物直接复制/追加正文：kind=local_file/file 时提供 path 或 fileRef（可选 range 截取片段）；kind=page_text/model_result/attachment 时提供 ref 或 id",
       properties: {
         kind: {
           type: "string",
           enum: [
+            "local",
             "local_file",
             "file",
+            "file_version",
             "page_text",
             "model_result",
+            "upload",
+            "upload_attachment",
             "attachment",
+            "text",
             "result",
             "capture",
           ],
@@ -359,6 +381,7 @@ const fileSystemParameters = objectParameters(
         ref: { type: "string", minLength: 1, maxLength: 4_096 },
         id: { type: "string", minLength: 1, maxLength: 4_096 },
         path: { type: "string", minLength: 1, maxLength: 1_024 },
+        range: fileRangeParameterSchema,
       },
       required: ["kind"],
       additionalProperties: false,
@@ -587,6 +610,10 @@ async function executeBudgetedFileRead(
   }
 }
 
+const fileSystemActionStripKeys = new Set(
+  [...fileSystemDeclaredKeys].filter((key) => key !== "scope" && key !== "workspaceId"),
+);
+
 function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<string, unknown> {
   const next: Record<string, unknown> = { ...raw };
   const action = next.action;
@@ -624,6 +651,12 @@ function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<stri
     if (typeof next.maxOutputTokens === "number" && next.maxOutputTokens > 16_000) {
       next.maxOutputTokens = 16_000;
     }
+    if (typeof next.maxBytes === "number" && next.maxBytes > 8 * 1024 * 1024) {
+      next.maxBytes = 8 * 1024 * 1024;
+    }
+    if (typeof next.maxMs === "number" && next.maxMs > 1_000) {
+      next.maxMs = 1_000;
+    }
   } else {
     delete next.maxChars;
     if (action === "list" || action === "search" || action === "workspaces") {
@@ -631,8 +664,42 @@ function normalizeFileSystemArguments(raw: Record<string, unknown>): Record<stri
         next.limit = 100;
       }
     }
+    if (action === "search") {
+      if (typeof next.maxOutputTokens === "number" && next.maxOutputTokens > 16_000) {
+        next.maxOutputTokens = 16_000;
+      }
+      if (typeof next.maxBytes === "number" && next.maxBytes > 8 * 1024 * 1024) {
+        next.maxBytes = 8 * 1024 * 1024;
+      }
+      if (typeof next.maxMs === "number" && next.maxMs > 1_000) {
+        next.maxMs = 1_000;
+      }
+    }
+    if (action === "edit" && Array.isArray(next.edits)) {
+      next.edits = next.edits.map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+        const entry = { ...(item as Record<string, unknown>) };
+        if (entry.oldText !== undefined) {
+          if (entry.find === undefined) entry.find = entry.oldText;
+          delete entry.oldText;
+        }
+        if (entry.newText !== undefined) {
+          if (entry.replacement === undefined) entry.replacement = entry.newText;
+          delete entry.newText;
+        }
+        if (entry.text !== undefined) {
+          if (entry.replacement === undefined) entry.replacement = entry.text;
+          delete entry.text;
+        }
+        return entry;
+      });
+    }
   }
-  return next;
+  return stripInactiveActionKeys(
+    next,
+    fileSystemInputSchema,
+    fileSystemActionStripKeys,
+  ) as Record<string, unknown>;
 }
 
 export async function reconcileFileSystemCall(
@@ -642,18 +709,28 @@ export async function reconcileFileSystemCall(
 ) {
   if (call.name !== "file_system" || !context.conversationId) return undefined;
   const { scope: _scope, workspaceId: requestedWorkspace, ...raw } = call.arguments;
-  if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context))
-    return undefined;
+  const currentWorkspaceId = workspaceId(context);
+  let targetWorkspaceId = currentWorkspaceId;
+  if (requestedWorkspace !== undefined) {
+    try {
+      targetWorkspaceId = selectedWorkspaceId(requestedWorkspace, context);
+    } catch {
+      return undefined;
+    }
+    if (targetWorkspaceId !== currentWorkspaceId && targetWorkspaceId !== SHARED_WORKSPACE_ID) {
+      return undefined;
+    }
+  }
   const input = parseDiscriminatedActionInput(
     fileSystemInputSchema,
     normalizeFileSystemArguments(raw),
     fileSystemDeclaredKeys,
   );
   if (!isWrite(input.action)) return undefined;
-  return service.reconcileOperation(
-    fileAction(input),
-    fileContext(context, call, input.action === "write" ? input.operationId : undefined),
-  );
+  return service.reconcileOperation(fileAction(input), {
+    ...fileContext(context, call, input.action === "write" ? input.operationId : undefined),
+    workspaceId: targetWorkspaceId,
+  });
 }
 
 export function registerFileSystemTool(
@@ -819,6 +896,10 @@ export function registerFileSystemTool(
       const raw = call.arguments as Record<string, unknown>;
       return fileSystemCapabilityFor(String(raw.action));
     },
+    undefined,
+    undefined,
+    undefined,
+    normalizeFileSystemArguments,
   );
   registry.register(
     defineTool(

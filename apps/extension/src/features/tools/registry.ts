@@ -94,6 +94,7 @@ export type ToolExecutor = (
 export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
+  normalizeArguments?: (raw: Record<string, unknown>) => Record<string, unknown>;
   validateInput?: (call: ToolCall, context: ToolExecutionContext) => void | Promise<void>;
   prepareApproval?: (call: ToolCall, context: ToolExecutionContext) => Promise<ToolApprovalContext>;
   classifyCapability?: (call: ToolCall) => ToolCapability;
@@ -130,6 +131,7 @@ export class ToolRegistry {
     requiresApproval?: RegisteredTool["requiresApproval"],
     validateInput?: RegisteredTool["validateInput"],
     isPreAuthorized?: RegisteredTool["isPreAuthorized"],
+    normalizeArguments?: RegisteredTool["normalizeArguments"],
   ): this {
     if (this.tools.has(definition.name))
       throw new Error(`Tool already registered: ${definition.name}`);
@@ -140,6 +142,7 @@ export class ToolRegistry {
       ...(requiresApproval === undefined ? {} : { requiresApproval }),
       ...(validateInput === undefined ? {} : { validateInput }),
       ...(isPreAuthorized === undefined ? {} : { isPreAuthorized }),
+      ...(normalizeArguments === undefined ? {} : { normalizeArguments }),
     });
     return this;
   }

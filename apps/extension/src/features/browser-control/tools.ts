@@ -1,6 +1,10 @@
 import { type BrowserTabSummary, domainError } from "@duoflow/contracts";
 import { z } from "zod";
-import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "../agent/action-schema";
+import {
+  parseDiscriminatedActionInput,
+  schemaPropertyKeySet,
+  stripInactiveActionKeys,
+} from "../agent/action-schema";
 import { defineTool, objectParameters } from "../agent/tool-definition";
 import type { ToolRegistry } from "../tools/registry";
 import { assertOpenableUrl } from "./controller";
@@ -111,6 +115,34 @@ const groupParameters = objectParameters(
 );
 const groupDeclaredKeys = schemaPropertyKeySet(groupParameters);
 
+function normalizeUpdateArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if (next.action === "move") {
+    if (next.tab_ids === undefined && typeof next.tab_id === "number") {
+      next.tab_ids = [next.tab_id];
+      delete next.tab_id;
+    }
+  } else if (
+    next.tab_id === undefined &&
+    Array.isArray(next.tab_ids) &&
+    next.tab_ids.length === 1 &&
+    typeof next.tab_ids[0] === "number"
+  ) {
+    next.tab_id = next.tab_ids[0];
+    delete next.tab_ids;
+  }
+  return stripInactiveActionKeys(next, UpdateSchema, updateDeclaredKeys) as Record<string, unknown>;
+}
+
+function normalizeGroupArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if (next.tab_ids === undefined && typeof next.tab_id === "number") {
+    next.tab_ids = [next.tab_id];
+    delete next.tab_id;
+  }
+  return stripInactiveActionKeys(next, GroupSchema, groupDeclaredKeys) as Record<string, unknown>;
+}
+
 const browserRead = {
   scope: "browser",
   effect: "read",
@@ -125,7 +157,7 @@ const browserWrite = {
   effect: "reversible-write",
   risk: "medium",
   executor: "background",
-  replay: "reconcile",
+  replay: "never",
   permissions: ["tabs"],
   runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
 } as const;
@@ -185,7 +217,7 @@ export function registerBrowserControlTools(
       async (call) => {
         const input = parseDiscriminatedActionInput(
           UpdateSchema,
-          call.arguments,
+          normalizeUpdateArguments(call.arguments),
           updateDeclaredKeys,
         );
         switch (input.action) {
@@ -225,6 +257,11 @@ export function registerBrowserControlTools(
             };
         }
       },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      normalizeUpdateArguments,
     )
     .register(
       defineTool(
@@ -236,7 +273,7 @@ export function registerBrowserControlTools(
       async (call) => {
         const input = parseDiscriminatedActionInput(
           GroupSchema,
-          call.arguments,
+          normalizeGroupArguments(call.arguments),
           groupDeclaredKeys,
         );
         if (input.action === "ungroup") {
@@ -249,6 +286,11 @@ export function registerBrowserControlTools(
         });
         return { observation: JSON.stringify({ groupId, tabIds: input.tab_ids }) };
       },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      normalizeGroupArguments,
     )
     .register(
       defineTool(

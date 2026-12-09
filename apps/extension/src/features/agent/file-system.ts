@@ -732,6 +732,69 @@ export class FileSystemService {
     return new TextDecoder().decode(await this.readBytes(version, context));
   }
 
+  private applySourceRange(
+    payload: { content: string | Uint8Array | ArrayBuffer | Blob; contentType?: string },
+    range: FileRange | undefined,
+  ): { content: string | Uint8Array | ArrayBuffer | Blob; contentType?: string } {
+    if (!range) return payload;
+    const hasRangeConstraint =
+      range.tailLines !== undefined ||
+      range.startLine !== undefined ||
+      range.endLine !== undefined ||
+      range.offset !== undefined ||
+      range.limit !== undefined;
+    if (!hasRangeConstraint) return payload;
+    if (typeof payload.content !== "string") {
+      throw fsError("file_not_text", "sourceRef.range 仅支持 UTF-8 文本来源");
+    }
+    const text = payload.content;
+    if (range.tailLines !== undefined) {
+      if (!Number.isSafeInteger(range.tailLines) || range.tailLines < 1) {
+        throw fsError("range_invalid", "tailLines 必须为正整数");
+      }
+      const rawLines = text.split("\n");
+      const hasTrailingNewline = text.endsWith("\n");
+      const logicalLines = hasTrailingNewline ? rawLines.slice(0, -1) : rawLines;
+      const sliceStart = Math.max(0, logicalLines.length - range.tailLines);
+      const tail = logicalLines.slice(sliceStart).join("\n") + (hasTrailingNewline ? "\n" : "");
+      return {
+        ...payload,
+        content: range.limit !== undefined ? tail.slice(0, range.limit) : tail,
+      };
+    }
+    if (range.startLine !== undefined || range.endLine !== undefined) {
+      const startLine = range.startLine ?? 1;
+      const endLine =
+        range.endLine ??
+        (range.limit !== undefined && Number.isSafeInteger(range.limit) && range.limit >= 1
+          ? startLine + range.limit - 1
+          : startLine);
+      if (
+        !Number.isSafeInteger(startLine) ||
+        startLine < 1 ||
+        !Number.isSafeInteger(endLine) ||
+        endLine < startLine
+      ) {
+        throw fsError("range_invalid", "行范围无效");
+      }
+      const lines = text.split("\n");
+      if (startLine > lines.length) throw fsError("range_invalid", "startLine 超出文件行数");
+      const requestedEnd = Math.min(endLine, lines.length);
+      return {
+        ...payload,
+        content: lines.slice(startLine - 1, requestedEnd).join("\n"),
+      };
+    }
+    const offset = range.offset ?? 0;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length) {
+      throw fsError("range_invalid", "UTF-16 offset 无效");
+    }
+    return {
+      ...payload,
+      content: range.limit !== undefined ? text.slice(offset, offset + range.limit) : text.slice(offset),
+    };
+  }
+
   private async sourcePayload(
     sourceRef: FileSourceRef,
     context: FileContext,
@@ -748,14 +811,22 @@ export class FileSystemService {
         context,
       );
       const bytes = await this.readBytes(version, context);
-      return {
-        content: version.encoding === "utf-8" ? new TextDecoder().decode(bytes) : bytes,
-        contentType: version.contentType,
-      };
+      return this.applySourceRange(
+        {
+          content: version.encoding === "utf-8" ? new TextDecoder().decode(bytes) : bytes,
+          contentType: version.contentType,
+        },
+        sourceRef.range,
+      );
     }
     if (!this.options.resolveSource)
       throw fsError("file_source_denied", "sourceRef 未被宿主授权解析");
-    return this.options.resolveSource(sourceRef, context);
+    const resolved = await this.options.resolveSource(sourceRef, context);
+    if (sourceRef.range && resolved.content instanceof Blob) {
+      const decoded = new TextDecoder().decode(await resolved.content.arrayBuffer());
+      return this.applySourceRange({ ...resolved, content: decoded }, sourceRef.range);
+    }
+    return this.applySourceRange(resolved, sourceRef.range);
   }
 
   async info(context: FileContext) {
