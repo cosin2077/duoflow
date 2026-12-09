@@ -1,9 +1,10 @@
-import type {
-  AgentBehaviorSettings,
-  AgentRun,
-  CanonicalMessage,
-  Conversation,
-  PageTarget,
+import {
+  type AgentBehaviorSettings,
+  type AgentRun,
+  type CanonicalMessage,
+  type Conversation,
+  domainError,
+  type PageTarget,
 } from "@duoflow/contracts";
 import { z } from "zod";
 
@@ -28,7 +29,13 @@ const ActionSchema = z.discriminatedUnion("action", [
       to: z.string().trim().min(1),
       payload: z.string().trim().min(1).max(2_000),
       mode: z.enum(["notify", "run", "steer"]).default("notify"),
-      target_tab_id: z.string().trim().optional(),
+      target_tab_id: z
+        .union([
+          z.number().int().nonnegative(),
+          z.string().trim().regex(/^\d+$/u, "target_tab_id 必须是非负整数"),
+        ])
+        .transform((value) => Number(value))
+        .optional(),
       conversation_mode: z.enum(["last", "active", "new", "id"]).default("last"),
       target_conv_id: z.string().trim().optional(),
       wait: z.boolean().default(false),
@@ -107,7 +114,13 @@ export class CrossTabAgentService {
     await this.sweep();
     const input = parseDiscriminatedActionInput(ActionSchema, raw, CROSS_TAB_DECLARED_KEYS);
     if (input.action === "peers") return this.peers();
-    if (!context.source) throw new Error("Cross-tab mailbox requires a bound source tab");
+    if (!context.source) {
+      throw domainError(
+        "UNSUPPORTED_PAGE",
+        '跨标签页邮箱需要当前会话绑定具体网页标签页（纯对话模式下仅支持 action: "peers"）',
+        false,
+      );
+    }
     if (input.action === "inbox") return this.inbox(context.source.tabId);
     if (input.action === "mark_read") return this.markRead(input.id, context.source.tabId);
     if (input.action === "clear") return this.clear(context.source.tabId);
@@ -145,8 +158,8 @@ export class CrossTabAgentService {
     if (input.to === "*" && input.mode !== "notify") {
       return { ok: false, error: "broadcast_only_supports_notify" };
     }
-    const targetTabId = input.target_tab_id ? Number.parseInt(input.target_tab_id, 10) : undefined;
-    if (input.mode !== "notify" && !Number.isInteger(targetTabId)) {
+    const targetTabId = input.target_tab_id;
+    if (input.mode !== "notify" && targetTabId === undefined) {
       return { ok: false, error: "target_tab_required" };
     }
     const targets = this.dependencies.documents.list().filter((binding) => {
@@ -155,13 +168,12 @@ export class CrossTabAgentService {
       return targetTabId === undefined || binding.tabId === targetTabId;
     });
     if (input.mode === "notify") {
-      const target = targets[0];
       const envelope = await this.persist(
         sourceRunId,
         source,
         {
           targetHost: input.to,
-          ...(target === undefined ? {} : { targetTabId: target.tabId }),
+          ...(targetTabId === undefined ? {} : { targetTabId }),
         },
         input,
         "pending",
@@ -241,7 +253,15 @@ export class CrossTabAgentService {
     } else if (input.conversation_mode === "active") {
       selected = active;
     } else if (input.conversation_mode === "id") {
+      if (!input.target_conv_id) {
+        await this.update(envelope, { status: "rejected", error: "target_conversation_required" });
+        return { ok: false, error: "target_conversation_required" };
+      }
       selected = snapshots.find(({ conversation }) => conversation.id === input.target_conv_id);
+      if (!selected) {
+        await this.update(envelope, { status: "rejected", error: "conversation_not_found" });
+        return { ok: false, error: "conversation_not_found" };
+      }
     } else {
       selected = active ?? snapshots[0];
     }

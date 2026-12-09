@@ -133,19 +133,54 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
     {
       definition: defineTool(
         "filesystem_read",
-        "读取 Native Companion 已授权根目录内的文件；超长内容只返回前 200000 字符",
+        "读取 Native Companion 已授权根目录内的文件；可选 offset 与 maxChars 分段读取（单次最多返回 200000 字符）",
         objectParameters(
           {
             rootId: { type: "string" },
             path: { type: "string" },
             encoding: { type: "string", enum: ["utf8", "base64"], default: "utf8" },
+            offset: { type: "integer", minimum: 0, description: "可选字符起始偏移量（默认 0）" },
+            maxChars: {
+              type: "integer",
+              minimum: 1,
+              maximum: MAX_OBSERVATION_CHARS,
+              description: "可选单次读取最大字符数（默认 200000）",
+            },
           },
           ["rootId", "path"],
         ),
         companionRead,
       ),
+      normalizeArguments: (raw) => {
+        const next = { ...raw };
+        if (next.max_chars !== undefined) {
+          if (next.maxChars === undefined) next.maxChars = next.max_chars;
+          delete next.max_chars;
+        }
+        if (typeof next.maxChars === "number" && next.maxChars > MAX_OBSERVATION_CHARS) {
+          next.maxChars = MAX_OBSERVATION_CHARS;
+        }
+        return next;
+      },
       execute: async (call, context) => {
-        const input = NativeFilesystemReadParamsSchema.parse(call.arguments);
+        const rawArgs = call.arguments as Record<string, unknown>;
+        const rawOffset =
+          typeof rawArgs.offset === "number" && Number.isInteger(rawArgs.offset) && rawArgs.offset >= 0
+            ? rawArgs.offset
+            : undefined;
+        const rawMaxChars =
+          typeof rawArgs.maxChars === "number" &&
+          Number.isInteger(rawArgs.maxChars) &&
+          rawArgs.maxChars >= 1
+            ? Math.min(MAX_OBSERVATION_CHARS, rawArgs.maxChars)
+            : typeof rawArgs.max_chars === "number" &&
+                Number.isInteger(rawArgs.max_chars) &&
+                rawArgs.max_chars >= 1
+              ? Math.min(MAX_OBSERVATION_CHARS, rawArgs.max_chars)
+              : undefined;
+        const { offset: _offset, maxChars: _maxChars, max_chars: _snakeMaxChars, ...protocolArgs } =
+          rawArgs;
+        const input = NativeFilesystemReadParamsSchema.parse(protocolArgs);
         const result = FilesystemReadResultSchema.parse(
           await client.call(
             "filesystem.read",
@@ -153,12 +188,21 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
             callOptions(context.signal, companionRead.runtime.timeoutMs),
           ),
         );
-        const truncated = result.data.length > MAX_OBSERVATION_CHARS;
+        const start = Math.min(rawOffset ?? 0, result.data.length);
+        const limit = rawMaxChars ?? MAX_OBSERVATION_CHARS;
+        const end = Math.min(start + limit, result.data.length);
+        const truncated = start > 0 || end < result.data.length;
         return {
           observation: JSON.stringify({
             ...result,
-            data: result.data.slice(0, MAX_OBSERVATION_CHARS),
+            data: result.data.slice(start, end),
             truncated,
+            ...(rawOffset !== undefined || rawMaxChars !== undefined
+              ? {
+                  offset: start,
+                  nextOffset: end < result.data.length ? end : null,
+                }
+              : {}),
           }),
         };
       },
@@ -203,7 +247,10 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
           },
           ["text"],
         ),
-        companionWrite,
+        {
+          ...companionRead,
+          runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
+        },
       ),
       execute: async (call, context) => {
         const input = NativeTtsSpeakParamsSchema.parse(call.arguments);

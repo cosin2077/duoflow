@@ -152,10 +152,31 @@ function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefin
   ) {
     return undefined;
   }
+  const parameters =
+    envelope.function.name === "server_fs_read" &&
+    envelope.function.parameters &&
+    typeof envelope.function.parameters === "object"
+      ? {
+          ...envelope.function.parameters,
+          properties: {
+            ...((envelope.function.parameters.properties &&
+            typeof envelope.function.parameters.properties === "object"
+              ? envelope.function.parameters.properties
+              : {}) as Record<string, unknown>),
+            offset: { type: "integer", minimum: 0, description: "可选字符起始偏移量（默认 0）" },
+            maxChars: {
+              type: "integer",
+              minimum: 1,
+              maximum: MAX_OBSERVATION_CHARS,
+              description: "可选单次读取最大字符数（默认 200000）",
+            },
+          },
+        }
+      : envelope.function.parameters;
   return ToolDefinitionSchema.parse({
     name: envelope.function.name,
     description: envelope.function.description,
-    parameters: envelope.function.parameters,
+    parameters,
     capability: policy.capability,
     runtime: policy.runtime,
   });
@@ -226,15 +247,47 @@ export function createServerTools(
               context.signal,
             ),
           );
-        case "server_fs_read":
-          return observation(
-            await client.json(
-              settings,
-              "/fs/read",
-              { path: String(args.path ?? "") },
-              context.signal,
-            ),
+        case "server_fs_read": {
+          const payload = await client.json(
+            settings,
+            "/fs/read",
+            { path: String(args.path ?? "") },
+            context.signal,
           );
+          const rawOffset =
+            typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 0
+              ? args.offset
+              : undefined;
+          const rawMaxChars =
+            typeof args.maxChars === "number" &&
+            Number.isInteger(args.maxChars) &&
+            args.maxChars >= 1
+              ? Math.min(MAX_OBSERVATION_CHARS, args.maxChars)
+              : typeof args.max_chars === "number" &&
+                  Number.isInteger(args.max_chars) &&
+                  args.max_chars >= 1
+                ? Math.min(MAX_OBSERVATION_CHARS, args.max_chars)
+                : undefined;
+          if (
+            (rawOffset !== undefined || rawMaxChars !== undefined) &&
+            payload &&
+            typeof payload === "object" &&
+            !Array.isArray(payload) &&
+            typeof (payload as { content?: unknown }).content === "string"
+          ) {
+            const full = (payload as { content: string }).content;
+            const start = Math.min(rawOffset ?? 0, full.length);
+            const end = Math.min(start + (rawMaxChars ?? MAX_OBSERVATION_CHARS), full.length);
+            return observation({
+              ...(payload as Record<string, unknown>),
+              content: full.slice(start, end),
+              offset: start,
+              nextOffset: end < full.length ? end : null,
+              truncated: start > 0 || end < full.length,
+            });
+          }
+          return observation(payload);
+        }
         case "server_fs_write":
           return observation(
             await client.json(
@@ -355,6 +408,21 @@ export function createServerTools(
     built.push({
       definition,
       execute,
+      ...(definition.name === "server_fs_read"
+        ? {
+            normalizeArguments: (raw) => {
+              const next = { ...raw };
+              if (next.max_chars !== undefined) {
+                if (next.maxChars === undefined) next.maxChars = next.max_chars;
+                delete next.max_chars;
+              }
+              if (typeof next.maxChars === "number" && next.maxChars > MAX_OBSERVATION_CHARS) {
+                next.maxChars = MAX_OBSERVATION_CHARS;
+              }
+              return next;
+            },
+          }
+        : {}),
       ...(definition.name === "server_shell"
         ? {
             requiresApproval: (_call, context) =>

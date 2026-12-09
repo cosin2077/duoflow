@@ -40,7 +40,11 @@ import {
   validateSkillGuide,
   validateSkillGuideParameters,
 } from "./skill-guides";
-import { parseDiscriminatedActionInput, schemaPropertyKeySet } from "./action-schema";
+import {
+  parseDiscriminatedActionInput,
+  schemaPropertyKeySet,
+  stripInactiveActionKeys,
+} from "./action-schema";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const KeySchema = z
@@ -1629,13 +1633,32 @@ const globalStoreParameters = objectParameters(
     expectedRevision: { type: ["string", "null"] },
     pointer: { type: "string", maxLength: 4096 },
     offset: { type: "integer", minimum: 0 },
-    limit: { type: "integer", minimum: 1, maximum: 20000 },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 20000,
+      description: "list/search 返回条数上限（最多 100）；get 范围读取上限（字符串最多 20000，数组最多 1000）",
+    },
     query: { type: "string", maxLength: 160 },
     confirmed: { type: "boolean" },
   },
   ["action"],
 );
 const globalStoreDeclaredKeys = schemaPropertyKeySet(globalStoreParameters);
+function normalizeGlobalStoreArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if ((next.action === "list" || next.action === "search") && typeof next.limit === "number") {
+    if (next.limit > 100) next.limit = 100;
+  } else if (next.action === "get" && typeof next.limit === "number" && next.limit > 20_000) {
+    next.limit = 20_000;
+  }
+  return stripInactiveActionKeys(
+    next,
+    SharedStoreActionSchema,
+    globalStoreDeclaredKeys,
+  ) as Record<string, unknown>;
+}
+
 const memoParameters = objectParameters(
   {
     action: { type: "string", enum: ["list", "search", "save", "get", "delete"] },
@@ -1645,13 +1668,49 @@ const memoParameters = objectParameters(
     content: { type: "string", maxLength: 600_000 },
     expectedRevision: { type: ["string", "null"] },
     offset: { type: "integer", minimum: 0 },
-    limit: { type: "integer", minimum: 1, maximum: 20000 },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 20000,
+      description: "list/search 返回条数上限（最多 100）；get 正文分段字符上限（最多 20000）",
+    },
     query: { type: "string", maxLength: 160 },
     confirmed: { type: "boolean" },
   },
   ["action"],
 );
 const memoDeclaredKeys = schemaPropertyKeySet(memoParameters);
+function normalizeMemoArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if ((next.action === "list" || next.action === "search") && typeof next.limit === "number") {
+    if (next.limit > 100) next.limit = 100;
+  } else if (next.action === "get" && typeof next.limit === "number" && next.limit > 20_000) {
+    next.limit = 20_000;
+  }
+  return stripInactiveActionKeys(
+    next,
+    SharedMemoActionSchema,
+    memoDeclaredKeys,
+  ) as Record<string, unknown>;
+}
+
+const crossPageParameters = objectParameters(
+  {
+    action: { type: "string", enum: ["send", "inbox", "mark_read", "clear", "peers"] },
+    to: { type: "string", description: "目标站点 hostname（广播通知可传 '*'）" },
+    payload: { type: "string", maxLength: 2_000 },
+    mode: { type: "string", enum: ["notify", "run", "steer"] },
+    target_tab_id: {
+      type: ["integer", "string"],
+      description: "精确目标标签页 ID（整数或数字字符串，来自 browser_tabs_list 或 peers）",
+    },
+    conversation_mode: { type: "string", enum: ["last", "active", "new", "id"] },
+    target_conv_id: { type: "string" },
+    wait: { type: "boolean" },
+    id: { type: "string" },
+  },
+  ["action"],
+);
 
 export function registerStateTools(
   registry: ToolRegistry,
@@ -1727,9 +1786,9 @@ export function registerStateTools(
     .register(
       defineTool(
         "global_store",
-        "读写跨站结构化共享资料；get 返回实际 JSON，set/delete 使用 expectedRevision，写入需 confirmed:true",
+        "读写跨站结构化共享资料；get 返回实际 JSON，set/delete 使用 expectedRevision",
         globalStoreParameters,
-        localWrite,
+        { ...localWrite, effect: "read", risk: "low", replay: "safe" },
       ),
       async (call, context) => ({
         observation:
@@ -1737,7 +1796,7 @@ export function registerStateTools(
             await state.global(
               parseDiscriminatedActionInput(
                 SharedStoreActionSchema,
-                call.arguments,
+                normalizeGlobalStoreArguments(call.arguments),
                 globalStoreDeclaredKeys,
               ),
               context,
@@ -1745,20 +1804,24 @@ export function registerStateTools(
           ) ?? "null",
       }),
       (call) => sharedStoreToolCapability(call),
+      undefined,
+      undefined,
+      undefined,
+      normalizeGlobalStoreArguments,
     )
     .register(
       defineTool(
         "memo",
         "按标题保存和检索跨站共享的交接说明；正文仅按需读取，与长期记忆分开",
         memoParameters,
-        localWrite,
+        { ...localWrite, effect: "read", risk: "low", replay: "safe" },
       ),
       async (call, context) => ({
         observation: JSON.stringify(
           await state.memo(
             parseDiscriminatedActionInput(
               SharedMemoActionSchema,
-              call.arguments,
+              normalizeMemoArguments(call.arguments),
               memoDeclaredKeys,
             ),
             context,
@@ -1766,25 +1829,16 @@ export function registerStateTools(
         ),
       }),
       (call) => sharedStoreToolCapability(call),
+      undefined,
+      undefined,
+      undefined,
+      normalizeMemoArguments,
     )
     .register(
       defineTool(
         "cross_page",
         "发现在线页面，并通过持久邮箱向精确 Tab 发送通知、Agent 任务或 Steering",
-        objectParameters(
-          {
-            action: { type: "string", enum: ["send", "inbox", "mark_read", "clear", "peers"] },
-            to: { type: "string" },
-            payload: { type: "string", maxLength: 2_000 },
-            mode: { type: "string", enum: ["notify", "run", "steer"] },
-            target_tab_id: { type: "string" },
-            conversation_mode: { type: "string", enum: ["last", "active", "new", "id"] },
-            target_conv_id: { type: "string" },
-            wait: { type: "boolean" },
-            id: { type: "string" },
-          },
-          ["action"],
-        ),
+        crossPageParameters,
         {
           ...browserWrite,
           replay: "never",
@@ -1798,6 +1852,27 @@ export function registerStateTools(
           }),
         ),
       }),
+      (call) => {
+        const action = String(call.arguments.action ?? "");
+        if (action === "peers" || action === "inbox") {
+          return {
+            scope: "browser",
+            effect: "read",
+            risk: "low",
+            executor: "background",
+            replay: "safe",
+            permissions: ["storage"],
+          };
+        }
+        return {
+          scope: "browser",
+          effect: "reversible-write",
+          risk: "medium",
+          executor: "background",
+          replay: "never",
+          permissions: ["storage"],
+        };
+      },
     )
     .register(
       defineTool(

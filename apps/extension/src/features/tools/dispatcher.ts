@@ -26,6 +26,7 @@ import type {
 
 interface PreparedToolExecution {
   registered: RegisteredTool;
+  normalizedCall: ToolCall;
   approvalGranted: boolean;
   approvalRequired: boolean;
   approvalContext?: ToolApprovalContext;
@@ -459,9 +460,17 @@ export class ToolDispatcher {
         },
       };
     }
-    const capability = registered.classifyCapability?.(call) ?? call.capability;
+    const normalizedArguments = registered.normalizeArguments
+      ? registered.normalizeArguments(call.arguments)
+      : call.arguments;
+    const normalizedCall =
+      normalizedArguments === call.arguments ? call : { ...call, arguments: normalizedArguments };
+    const capability = registered.classifyCapability?.(normalizedCall) ?? call.capability;
 
-    if (context.researchMode === true && !isResearchToolAllowed(call, capability, context)) {
+    if (
+      context.researchMode === true &&
+      !isResearchToolAllowed(normalizedCall, capability, context)
+    ) {
       return {
         ok: false,
         error: {
@@ -491,10 +500,10 @@ export class ToolDispatcher {
     if (
       context.mode === "read_only" &&
       capability.effect !== "read" &&
-      !isReadOnlyInternalAgentStatus(call, capability) &&
+      !isReadOnlyInternalAgentStatus(normalizedCall, capability) &&
       !(
         (context.surface === "subagent" || context.source === "subagent") &&
-        isSubagentAllowedLocalWrite(call, capability)
+        isSubagentAllowedLocalWrite(normalizedCall, capability)
       )
     ) {
       return {
@@ -508,8 +517,8 @@ export class ToolDispatcher {
 
     try {
       context.signal?.throwIfAborted();
-      validateToolArguments(call.arguments, registered.definition.parameters);
-      await registered.validateInput?.(call, {
+      validateToolArguments(normalizedCall.arguments, registered.definition.parameters);
+      await registered.validateInput?.(normalizedCall, {
         ...context,
         readOnly: context.mode === "read_only",
         parentRunId: call.runId,
@@ -533,20 +542,21 @@ export class ToolDispatcher {
       };
     }
 
-    const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call, context);
+    const fullAccess =
+      isFullAccessContext(context) && !requiresExplicitConfirmation(normalizedCall, context);
     let approvedGrantId: ToolCall["approvalGrantId"];
     let approvalGranted =
       context.mode === "autonomous" &&
       (capability.effect !== "read" ||
         capability.risk === "high" ||
         capability.risk === "critical");
-    const preAuthorized = registered.isPreAuthorized?.(call, context) === true;
+    const preAuthorized = registered.isPreAuthorized?.(normalizedCall, context) === true;
     if ((fullAccess || preAuthorized) && capability.effect !== "read") approvalGranted = true;
     const approvalRequired =
       !preAuthorized &&
       ((!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
-        requiresExplicitConfirmation(call, context) ||
-        registered.requiresApproval?.(call, context) === true);
+        requiresExplicitConfirmation(normalizedCall, context) ||
+        registered.requiresApproval?.(normalizedCall, context) === true);
     if (checkApproval && approvalRequired) {
       if (
         registered.prepareApproval &&
@@ -587,7 +597,7 @@ export class ToolDispatcher {
     }
     const approvalContext =
       !checkApproval && approvalRequired && registered.prepareApproval
-        ? await registered.prepareApproval(call, {
+        ? await registered.prepareApproval(normalizedCall, {
             ...context,
             readOnly: context.mode === "read_only",
             parentRunId: call.runId,
@@ -598,6 +608,7 @@ export class ToolDispatcher {
       ok: true,
       value: {
         registered,
+        normalizedCall,
         approvalGranted,
         approvalRequired,
         ...(approvedGrantId === undefined ? {} : { approvedGrantId }),
@@ -610,7 +621,7 @@ export class ToolDispatcher {
     context = executionContext(context);
     const prepared = await this.prepare(call, context);
     if (!prepared.ok) return prepared.error;
-    const { registered, approvalGranted, approvedGrantId } = prepared.value;
+    const { registered, normalizedCall, approvalGranted, approvedGrantId } = prepared.value;
     // 一次性授权在真正开始执行时消费；verify 只是判定，会被多处按谓词重复调用。
     if (approvedGrantId !== undefined && !(await this.grants.consume(approvedGrantId))) {
       return {
@@ -656,7 +667,9 @@ export class ToolDispatcher {
           ? {}
           : { fileReadBudgetState: context.fileReadBudgetState }),
         toolName: call.name,
-        ...(typeof call.arguments.action === "string" ? { toolAction: call.arguments.action } : {}),
+        ...(typeof normalizedCall.arguments.action === "string"
+          ? { toolAction: normalizedCall.arguments.action }
+          : {}),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
         registerAbortConfirmation: (confirmation) => {
@@ -679,7 +692,7 @@ export class ToolDispatcher {
           ? {}
           : { subagentResourceRefs: context.subagentResourceRefs }),
       };
-      const execution = registered.execute(call, toolContext).then((result) => {
+      const execution = registered.execute(normalizedCall, toolContext).then((result) => {
         toolReturned = true;
         return this.normalizeResult ? this.normalizeResult(result, toolContext) : result;
       });
