@@ -129,9 +129,25 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
         hostVersion: "0.3.0",
         capabilities: { filesystem: 1, tts: 1 },
       }),
-      call: async (method) => {
+      call: async (method, params) => {
         if (method === "filesystem.read") {
-          return { data: "0123456789abcdef", encoding: "utf8", bytes: 16 };
+          const full = "0123456789abcdef";
+          const { offset = 0, maxChars } = (params ?? {}) as {
+            offset?: number;
+            maxChars?: number;
+          };
+          const sliced =
+            maxChars === undefined ? full.slice(offset) : full.slice(offset, offset + maxChars);
+          const nextOffset = offset + sliced.length < full.length ? offset + sliced.length : null;
+          return {
+            data: sliced,
+            encoding: "utf8",
+            bytes: sliced.length,
+            totalBytes: full.length,
+            offset,
+            nextOffset,
+            truncated: offset > 0 || nextOffset !== null,
+          };
         }
         if (method === "tts.speak") {
           return { spoken: true };

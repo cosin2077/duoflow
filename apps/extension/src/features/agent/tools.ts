@@ -15,7 +15,6 @@ import { MAX_UPLOAD_FILE_BYTES } from "../page-control/upload-policy";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import { registerPageSourceTools } from "../page-source/tools";
 import { PageAnnotationRepository, PageAnnotationService } from "../research/annotation-v3";
-import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import { PageMonitorService, registerMonitorTool } from "../runtime/monitor";
 import type { SearchProvider } from "../search/provider";
@@ -47,7 +46,6 @@ import {
   registerPageTools,
   type UploadAttachmentResolver,
 } from "./page-tools";
-import { registerReadingAidTools } from "./reading-aid-tools";
 import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
@@ -161,8 +159,6 @@ export interface BrowserToolDependencies {
   onAnnotationsChanged?: (pageUrl: string, documentId?: string) => Promise<unknown>;
   agentConfig?: AgentConfigSettingsAdapter;
   scripts?: ScriptToolDependencies;
-  /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
-  legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
   captureVisibleViewport?: ResearchToolDependencies["captureVisibleViewport"];
@@ -465,7 +461,6 @@ export function createBrowserToolRegistry(
   navigation: BrowserNavigationExecutor,
   dependencies: BrowserToolDependencies,
 ): ToolRegistry {
-  const annotations = new AnnotationService(dependencies.database);
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(dependencies.database),
     Date.now,
@@ -499,7 +494,6 @@ export function createBrowserToolRegistry(
   );
   registerResearchTools(registry, send, {
     search: dependencies.search,
-    annotations,
     pageAnnotations,
     fetch: dependencies.fetch,
     cdp: dependencies.cdp,
@@ -517,9 +511,6 @@ export function createBrowserToolRegistry(
     ...(dependencies.renderAnnotations === undefined
       ? {}
       : { renderAnnotations: dependencies.renderAnnotations }),
-    ...(dependencies.legacyAnnotationTools === undefined
-      ? {}
-      : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
     ...(dependencies.captureVisibleViewport
       ? { captureVisibleViewport: dependencies.captureVisibleViewport }
       : {}),
@@ -565,8 +556,6 @@ export function createBrowserToolRegistry(
     dependencies.fileSystem,
     dependencies.database,
   );
-  if (dependencies.legacyAnnotationTools === true)
-    registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {
     cdp: dependencies.cdp,
     downloads: dependencies.downloads,

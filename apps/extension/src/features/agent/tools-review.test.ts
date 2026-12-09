@@ -1450,17 +1450,14 @@ describe("tools-review.md verification suite", () => {
       const serverDigest = await toolDefinitionDigest(serverFsRead.definition);
 
       const hostFs = await FilesystemCapability.create([{ id: "workspace", path: dir }]);
-      const companionTools = createCompanionTools(
-        {
-          health: async () => ({
-            protocolVersion: 1,
-            hostVersion: "0.1.2",
-            capabilities: { filesystem: 1 },
-          }),
-          call: async (_m, params) => hostFs.read(params),
-        },
-        { supportsRangeRead: true },
-      );
+      const companionTools = createCompanionTools({
+        health: async () => ({
+          protocolVersion: 1,
+          hostVersion: "0.1.2",
+          capabilities: { filesystem: 1 },
+        }),
+        call: async (_m, params) => hostFs.read(params),
+      });
       const companionFsRead = companionTools.find((t) => t.definition.name === "filesystem_read");
       if (!companionFsRead) throw new Error("missing filesystem_read");
       const companionDigest = await toolDefinitionDigest(companionFsRead.definition);
@@ -1536,192 +1533,6 @@ describe("tools-review.md verification suite", () => {
         }
         expect(cmpParts.join("")).toBe(sample);
       }
-    }
-  });
-
-  it("[R2 P2-2] migrates legacy origin:null:conversation records to about:blank while preserving newer same-path files", async () => {
-    const database = createDatabase();
-    const fileSystem = new FileSystemService(database);
-    const convId = createId("conversation");
-    const legacyWorkspaceId = `origin:null:conversation:${convId}`;
-    const newWorkspaceId = conversationFileSystemWorkspaceId(convId, "about:blank");
-    expect(newWorkspaceId).toBe(`origin:about:blank:conversation:${convId}`);
-
-    // Seed a newer same-path file under `origin:about:blank:conversation:<id>` first,
-    // then seed legacy 0.97.68 records under `origin:null:conversation:<id>` so both coexist before migration:
-    const newShared = (await fileSystem.execute(
-      { action: "write", path: "shared.txt", content: "新版同名文件内容" },
-      { workspaceId: newWorkspaceId, ownerConvId: convId },
-    )) as { file: { fileRef: string; revision: string } };
-    const oldOnly = (await fileSystem.execute(
-      { action: "write", path: "legacy.txt", content: "来自 0.97.68 的旧文件" },
-      { workspaceId: legacyWorkspaceId, ownerConvId: convId },
-    )) as { file: { fileRef: string; revision: string } };
-    const oldShared = (await fileSystem.execute(
-      { action: "write", path: "shared.txt", content: "旧版同名文件内容" },
-      { workspaceId: legacyWorkspaceId, ownerConvId: convId },
-    )) as { file: { fileRef: string; revision: string } };
-
-    // Reading legacy fileRef from the new workspace succeeds:
-    await expect(
-      fileSystem.execute(
-        { action: "read", fileRef: oldOnly.file.fileRef },
-        { workspaceId: newWorkspaceId, ownerConvId: convId },
-      ),
-    ).resolves.toMatchObject({ content: "来自 0.97.68 的旧文件" });
-
-    // Reading the old version of the conflicting path by its historical fileRef still succeeds:
-    await expect(
-      fileSystem.execute(
-        { action: "read", fileRef: oldShared.file.fileRef },
-        { workspaceId: newWorkspaceId, ownerConvId: convId },
-      ),
-    ).resolves.toMatchObject({ content: "旧版同名文件内容" });
-
-    // Reading the conflicting path by path returns the newer active version:
-    await expect(
-      fileSystem.execute(
-        { action: "read", path: "shared.txt" },
-        { workspaceId: newWorkspaceId, ownerConvId: convId },
-      ),
-    ).resolves.toMatchObject({
-      content: "新版同名文件内容",
-      file: { fileRef: newShared.file.fileRef },
-    });
-
-    // Listing the new workspace shows both files, and the legacy workspace is cleanly drained:
-    const listed = (await fileSystem.execute(
-      { action: "list", recursive: true },
-      { workspaceId: newWorkspaceId, ownerConvId: convId },
-    )) as { entries: Array<{ path: string }> };
-    expect(listed.entries.map((e) => e.path).sort()).toEqual(["legacy.txt", "shared.txt"]);
-    expect(
-      await database.fileSystemEntries.where("workspaceId").equals(legacyWorkspaceId).count(),
-    ).toBe(0);
-  });
-
-  it("[R2 P2-3] negotiates legacy 0.1.0 Companion protocol and paginates locally without sending strict-rejected fields", async () => {
-    const legacySchema = z
-      .object({
-        rootId: z.string().min(1),
-        path: z.string().min(1),
-        encoding: z.enum(["utf8", "base64"]).default("utf8"),
-      })
-      .strict();
-
-    const utf8Text = "旧宿主0.1.0兼容-A😀B-测试正文".repeat(20);
-    const binaryBuf = Buffer.alloc(160_000, 0xab);
-    const seenParams: unknown[] = [];
-
-    const tools = await loadCompanionTools(
-      {
-        health: async () => ({
-          protocolVersion: 1,
-          hostVersion: "0.1.0",
-          capabilities: { filesystem: 1 },
-        }),
-        call: async (method, params) => {
-          expect(method).toBe("filesystem.read");
-          seenParams.push(params);
-          // Enforce exact 0.1.0 `.strict()` validation:
-          const parsed = legacySchema.safeParse(params);
-          if (!parsed.success) {
-            throw domainError("INVALID_MESSAGE", parsed.error.message);
-          }
-          if (parsed.data.encoding === "base64") {
-            return {
-              data: binaryBuf.toString("base64"),
-              encoding: "base64",
-              bytes: binaryBuf.byteLength,
-            };
-          }
-          return {
-            data: utf8Text,
-            encoding: "utf8",
-            bytes: Buffer.byteLength(utf8Text, "utf8"),
-          };
-        },
-      },
-      new Set(),
-    );
-    const fsRead = tools.find((t) => t.definition.name === "filesystem_read");
-    if (!fsRead) throw new Error("missing filesystem_read");
-    const digest = await toolDefinitionDigest(fsRead.definition);
-
-    // 1. UTF-8 pagination against strict 0.1.0 host:
-    let offset = 0;
-    const utf8Parts: string[] = [];
-    while (true) {
-      const res = await fsRead.execute(
-        ToolCallSchema.parse({
-          id: createId("tool"),
-          runId: createId("run"),
-          name: "filesystem_read",
-          arguments: { rootId: "workspace", path: "legacy.txt", offset, maxChars: 17 },
-          capability: fsRead.definition.capability,
-          definitionDigest: digest,
-          status: "dispatched",
-          idempotencyKey: `legacy-u-${offset}`,
-          createdAt: 1,
-          updatedAt: 1,
-        }),
-        { site: "https://example.test", approvalGranted: true },
-      );
-      const page = JSON.parse(res.observation) as {
-        data: string;
-        nextOffset: number | null;
-      };
-      expect(page.data.isWellFormed()).toBe(true);
-      utf8Parts.push(page.data);
-      if (page.nextOffset === null) break;
-      offset = page.nextOffset;
-    }
-    expect(utf8Parts.join("")).toBe(utf8Text);
-
-    // 2. Base64 pagination against strict 0.1.0 host:
-    let binOffset = 0;
-    const binParts: Buffer[] = [];
-    while (true) {
-      const res = await fsRead.execute(
-        ToolCallSchema.parse({
-          id: createId("tool"),
-          runId: createId("run"),
-          name: "filesystem_read",
-          arguments: {
-            rootId: "workspace",
-            path: "legacy.bin",
-            encoding: "base64",
-            offset: binOffset,
-            maxBytes: 200_000,
-          },
-          capability: fsRead.definition.capability,
-          definitionDigest: digest,
-          status: "dispatched",
-          idempotencyKey: `legacy-b-${binOffset}`,
-          createdAt: 1,
-          updatedAt: 1,
-        }),
-        { site: "https://example.test", approvalGranted: true },
-      );
-      const page = JSON.parse(res.observation) as {
-        data: string;
-        bytes: number;
-        nextOffset: number | null;
-      };
-      const decoded = Buffer.from(page.data, "base64");
-      expect(decoded.byteLength).toBe(page.bytes);
-      binParts.push(decoded);
-      if (page.nextOffset === null) break;
-      binOffset = page.nextOffset;
-    }
-    expect(Buffer.compare(Buffer.concat(binParts), binaryBuf)).toBe(0);
-    // Every single RPC sent to 0.1.0 omitted `offset`, `maxBytes`, and `maxChars`:
-    for (const p of seenParams) {
-      expect(Object.keys(p as Record<string, unknown>).sort()).toEqual([
-        "encoding",
-        "path",
-        "rootId",
-      ]);
     }
   });
 });

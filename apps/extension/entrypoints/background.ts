@@ -2367,7 +2367,6 @@ export default defineBackground(() => {
           updateSnapshot: (update, beforeCommit) =>
             settings.updateSnapshotForAgentConfig(update, beforeCommit),
         },
-        legacyAnnotationTools: false,
         captureVisibleViewport,
         withScreenshotUiHidden,
         interpretScreenshot,

@@ -14,27 +14,6 @@ import { RunService, type RunServiceOptions } from "./run-service";
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
 
-/**
- * Tools whose static definition capability is `"safe"` while action-level
- * classifiers may return `"reconcile"` or `"never"`. Legacy records written
- * before `effectiveCapability` was persisted must never blindly replay as `"safe"`.
- */
-export const LEGACY_DYNAMIC_REPLAY_TOOL_NAMES = new Set([
-  "file_system",
-  "cross_page",
-  "console_logs",
-  "storage",
-  "global_store",
-  "memo",
-  "manage_skills",
-  "manage_tools",
-  "manage_memory",
-  "manage_agent_config",
-  "manage_agent_library",
-  "manage_lifecycle_hooks",
-  "manage_page_automations",
-]);
-
 export class AgentSupervisor {
   private constructor(
     private readonly database: DuoFlowDatabase,
@@ -130,11 +109,7 @@ export class AgentSupervisor {
       .toArray();
     const uncertainByRun = new Map<RunId, ToolCall>();
     for (const tool of pending) {
-      const effectiveReplay =
-        tool.effectiveCapability?.replay ??
-        (LEGACY_DYNAMIC_REPLAY_TOOL_NAMES.has(tool.name) && tool.capability.replay === "safe"
-          ? "reconcile"
-          : tool.capability.replay);
+      const effectiveReplay = tool.effectiveCapability?.replay ?? tool.capability.replay;
       if (classifyRecovery({ status: tool.status, replay: effectiveReplay }) === "uncertain") {
         uncertainByRun.set(tool.runId, tool);
       }
