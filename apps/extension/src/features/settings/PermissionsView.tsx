@@ -380,7 +380,7 @@ export function PermissionsView({
                 !enhancedControlAvailability.available
                   ? t("settings.permissions.runJsUnavailable", {
                       reason:
-                        enhancedControlAvailability.reason ??
+                        enhancedControlAvailability.reason ||
                         t("settings.permissions.runJsDefaultReason"),
                     })
                   : t("settings.permissions.runJsDesc")

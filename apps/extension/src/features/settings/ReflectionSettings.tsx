@@ -87,8 +87,10 @@ export function ReflectionSettings() {
       >
         <p>{t("settings.reflection.desc1")}</p>
         <p>{t("settings.reflection.desc2")}</p>
-        <span role="status">{countLabel}</span>
-        {exportButton}
+        <div className="wa-reflection-footer">
+          <span role="status">{countLabel}</span>
+          {exportButton}
+        </div>
         {error ? <p role="alert">{error}</p> : null}
       </SettingsSection>
     );

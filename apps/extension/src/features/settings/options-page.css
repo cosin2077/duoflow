@@ -3202,13 +3202,26 @@
 .wa-settings-view.wa-settings-options[data-settings-reference] {
   color-scheme: light dark;
   --wa-options-canvas: light-dark(#fafafa, #09090b);
+  --wa-options-rail: light-dark(#fafafa, #121216);
+  --wa-options-content: light-dark(#ffffff, #18181b);
   --wa-options-border: light-dark(#e4e4e7, #27272a);
   --wa-settings-bg: var(--wa-options-canvas);
   --wa-settings-surface: light-dark(#fff, #18181b);
+  --wa-settings-surface-soft: light-dark(#f4f4f5, #27272a);
   --wa-settings-line: var(--wa-options-border);
   --wa-settings-text: light-dark(#18181b, #fafafa);
   --wa-settings-muted: light-dark(#71717a, #a1a1aa);
   --wa-settings-accent: light-dark(#4338ca, #a5b4fc);
+  --wa-settings-accent-soft: light-dark(#eef2ff, #262443);
+  --wa-settings-code: light-dark(#52525b, #d4d4d8);
+  --wa-settings-warning: light-dark(#b45309, #fbbf24);
+  --wa-settings-warning-soft: light-dark(#fef9ee, rgba(245, 158, 11, 0.14));
+  --wa-settings-warning-line: light-dark(#f0d9ad, rgba(245, 158, 11, 0.34));
+  --wa-settings-success: light-dark(#15803d, #4ade80);
+  --wa-settings-success-soft: light-dark(#ecfdf5, rgba(34, 197, 94, 0.16));
+  --wa-settings-danger: light-dark(#b91c1c, #f87171);
+  --wa-settings-danger-soft: light-dark(#fef2f2, rgba(239, 68, 68, 0.14));
+  --wa-warning: light-dark(#fef9ee, rgba(245, 158, 11, 0.14));
   --wa-surface: light-dark(#ffffff, #18181b);
   --wa-paper: var(--wa-options-canvas);
   --wa-paper-raised: light-dark(#ffffff, #18181b);
@@ -3668,6 +3681,7 @@
 }
 .wa-settings-options .wa-opt-header-status .wa-save-dot {
   background: currentColor;
+  box-shadow: none;
 }
 .wa-settings-options .wa-opt-header-status .wa-save-footer:is(.is-pending, .is-saving) {
   border-color: light-dark(#c7d2fe, #37336a);

@@ -380,15 +380,22 @@ export function DriveView({
       <div className="wa-service-box">
         <div className="wa-service-head">
           <div>
-            <div className="wa-service-title">Google Drive 备份</div>
+            <div className="wa-service-title-row">
+              <div className="wa-service-title">Google Drive 备份</div>
+              <span
+                className={
+                  connected ? "wa-service-status-inline is-ready" : "wa-service-status-inline"
+                }
+                role="status"
+                aria-label={statusLabel(connection)}
+                title={statusLabel(connection)}
+              >
+                <span className="wa-service-status-dot" aria-hidden="true" />
+                <span>{statusLabel(connection)}</span>
+              </span>
+            </div>
             <div className="wa-service-meta">OAuth 授权后可手动或自动备份配置与会话。</div>
           </div>
-          <span
-            className={connected ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
-            role="status"
-            aria-label={statusLabel(connection)}
-            title={statusLabel(connection)}
-          />
         </div>
         <SettingsField
           label="OAuth Client ID"

@@ -1108,7 +1108,7 @@ export const zhCN = {
   "settings.permissions.scopeBypassDesc":
     "修改生命周期 Hook 始终需要确认。自动执行可以免去部分扩展管理和 Agent 配置写入的确认。",
   "settings.permissions.scopeNote":
-    "当前没有域名白名单/黑名单的持久化与执行能力，因此这里不提供域名规则。页面自动化仍只在 Chrome 允许注入的 http/https 页面内运行；chrome://、扩展商店与其它扩展页不会被注入。",
+    "如需让特定站点完全不注入悬浮球、内容脚本与网络/控制台钩子，可在「通用与数据管理 → 敏感网站排除名单」中配置域名规则；chrome://、扩展商店与扩展页始终由 Chrome 拒绝注入。",
   "settings.permissions.nativeTitle": "Chrome 原生授权",
   "settings.permissions.enhancedControl": "增强页面控制",
   "settings.permissions.enhancedControlDesc": "允许 Agent 通过 Chrome User Scripts 执行页面脚本。",
