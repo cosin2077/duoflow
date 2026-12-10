@@ -31,6 +31,7 @@ type ResolvedDomMatch = {
 
 const DOM_SEARCH_ITEM_SELECTOR = [
   ".wa-set-row",
+  ".wa-set-field",
   ".wa-capability-row",
   ".wa-switch-line",
   ".wa-field",
@@ -41,7 +42,7 @@ const DOM_SEARCH_ITEM_SELECTOR = [
 
 function extractItemTitle(element: HTMLElement): string {
   const titleNode = element.querySelector<HTMLElement>(
-    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-set-row-copy > strong, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
+    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-set-row-copy > strong, :scope > .wa-set-row-main > .wa-set-row-title, :scope > .wa-set-field-head > label, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
   );
   const raw = titleNode?.textContent?.replace(/\s+/gu, " ").trim() ?? "";
   return raw.slice(0, 80);

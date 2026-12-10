@@ -351,9 +351,24 @@
 .wa-settings-view[data-settings-reference]
   .wa-ref-general
   .wa-set-group-box
-  > .wa-set-row
-  + .wa-set-row {
+  > :is(.wa-set-row, .wa-set-field)
+  + :is(.wa-set-row, .wa-set-field) {
   border-top: 1px solid var(--wa-ref-content-line);
+}
+.wa-settings-view[data-settings-reference] .wa-ref-general .wa-set-group-box > .wa-set-field {
+  padding: 12px 14px;
+  gap: 8px;
+  color: var(--wa-ref-content-ink);
+}
+.wa-settings-view[data-settings-reference]
+  .wa-ref-general
+  .wa-set-group-box
+  > .wa-set-field
+  .wa-set-field-head
+  > label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wa-ref-content-ink);
 }
 .wa-settings-view[data-settings-reference] .wa-ref-general .wa-set-row-main {
   min-width: 0;

@@ -3391,6 +3391,14 @@
   outline: none;
   transition: border-color 140ms ease;
 }
+.wa-opt-search-input::-webkit-search-decoration,
+.wa-opt-search-input::-webkit-search-cancel-button,
+.wa-opt-search-input::-webkit-search-results-button,
+.wa-opt-search-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 .wa-opt-search-input:focus {
   border-color: var(--wa-settings-accent);
 }
