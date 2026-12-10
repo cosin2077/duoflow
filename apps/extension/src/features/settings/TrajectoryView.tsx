@@ -380,7 +380,15 @@ export function TrajectoryView({
             </label>
           </div>
           <div className="wa-form-row wa-trajectory-footer">
-            <span className="wa-field-label">当前占用</span>
+            <span className="wa-field-label wa-trajectory-storage-label">
+              当前占用
+              <SettingsHelp label="存储与备份说明">
+                <p>
+                  按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
+                </p>
+                <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
+              </SettingsHelp>
+            </span>
             <div className="wa-field-control wa-trajectory-storage">
               <span role="status" aria-live="polite">
                 {formatBytes(totalBytes)} · {records.length} 条记录
@@ -404,12 +412,6 @@ export function TrajectoryView({
               </button>
             </div>
           </div>
-          <SettingsHelp label="存储与备份说明">
-            <p>
-              按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
-            </p>
-            <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
-          </SettingsHelp>
         </>
       )}
       {managerOpen ? (

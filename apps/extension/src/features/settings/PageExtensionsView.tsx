@@ -32,7 +32,14 @@ export function PageExtensionsView({
         label={t("settings.pageExtensions.title")}
         description={t("settings.pageExtensions.desc")}
         permission={permission}
-        availability={availability}
+        availability={
+          availability.available
+            ? availability
+            : {
+                available: false,
+                reason: availability.reason || t("settings.permissions.runJsDefaultReason"),
+              }
+        }
         showLabel={false}
         onChange={onChange}
       />

@@ -82,19 +82,12 @@ export const chromeSettingsSource: SettingsSource = {
     return () => chrome.storage.onChanged.removeListener(handleChange);
   },
   loadPermissionAvailability: async () => {
-    let userScripts = { available: true, reason: "" };
+    let userScripts: { available: boolean; reason?: string } = { available: true };
     try {
       await chrome.userScripts.getScripts();
     } catch {
-      const isZh =
-        typeof chrome !== "undefined" &&
-        typeof chrome.i18n?.getUILanguage === "function" &&
-        chrome.i18n.getUILanguage().toLowerCase().startsWith("zh");
       userScripts = {
         available: false,
-        reason: isZh
-          ? "请在 Chrome 扩展详情中开启“允许用户脚本”，然后返回此处。"
-          : 'Enable "Allow user scripts" in Chrome extension details, then return here.',
       };
     }
     return { ...availablePermissions, enhancedControl: userScripts, pageExtensions: userScripts };

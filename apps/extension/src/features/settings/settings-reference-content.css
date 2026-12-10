@@ -46,6 +46,10 @@
   margin: 8px 0;
   border: 0;
 }
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-ref-protocols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
 .wa-settings-view[data-settings-reference] .wa-ref-protocols label {
   display: grid;
   align-content: center;
@@ -449,6 +453,7 @@
   :is(
     input:where(:not([type="radio"], [type="checkbox"])),
     textarea,
+    .wa-custom-select,
     .wa-field-control,
     .wa-secret-input,
     .wa-secret-textarea
@@ -750,7 +755,7 @@
 
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-general
-  :is(.wa-set-group-box > .wa-set-row, .wa-ref-general-shortcuts > summary) {
+  :is(.wa-set-group-box > .wa-set-row, .wa-set-group-box > .wa-set-field, .wa-ref-general-shortcuts > summary) {
   padding-inline: 0;
 }
 
@@ -793,11 +798,73 @@
   padding: 0;
   border-bottom: 0;
 }
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-status-section > h2 {
+  border-bottom: 0;
+  padding-inline: 0;
+}
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-status-section .wa-status-grid {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-trajectory-storage-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-reflection-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-ref-backup
+  .wa-data-service
+  > header {
+  display: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-service-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-service-status-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--wa-ref-content-muted);
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-status-inline.is-ready {
+  color: var(--wa-settings-success);
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-service-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-data-service
+  .wa-data-actions,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  :is(
+    .wa-drive-code-row,
+    .wa-drive-actions,
+    .wa-service-actions,
+    .wa-server-remote-row,
+    .wa-drive-auto-row
+  ) {
+  margin-inline-start: 0;
+  max-width: none;
 }
 @media (max-width: 640px) {
   .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -805,6 +872,120 @@
     .wa-status-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-starter-settings-actions
+  button.wa-starter-add {
+  width: auto;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-more-commands, .wa-ref-general-shortcuts, .wa-ref-backup > details)
+  > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-more-commands, .wa-ref-general-shortcuts, .wa-ref-backup > details)
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-more-commands, .wa-ref-general-shortcuts, .wa-ref-backup > details)
+  > summary::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+  flex: none;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  :is(.wa-ref-more-commands[open], .wa-ref-general-shortcuts[open], .wa-ref-backup > details[open])
+  > summary::before {
+  transform: rotate(45deg);
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-check-line {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-check-line
+  > input[type="checkbox"],
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
+  input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  min-width: 34px;
+  margin: 0;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: 999px;
+  background: var(--wa-fill-strong);
+  cursor: pointer;
+  flex: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-check-line
+  > input[type="checkbox"]::after,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
+  input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  transition: transform 140ms ease;
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-check-line
+  > input[type="checkbox"]:checked,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
+  input[type="checkbox"]:checked {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+}
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  [data-settings-section="conversation-export"]
+  .wa-check-line
+  > input[type="checkbox"]:checked::after,
+.wa-settings-view.wa-settings-options[data-settings-reference]
+  .wa-service-stack
+  :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
+  input[type="checkbox"]:checked::after {
+  transform: translateX(14px);
+}
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-opt-content small {
+  font-size: 11px;
 }
 
 @media (max-width: 639px) {

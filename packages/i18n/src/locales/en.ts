@@ -1166,7 +1166,7 @@ export const en = {
   "settings.permissions.scopeBypassDesc":
     "Lifecycle Hook edits always require approval. Autonomous mode can waive some extension management and Agent config approvals.",
   "settings.permissions.scopeNote":
-    "Domain allowlist/denylist rules are not persisted or enforced yet, so no domain rules are shown here. Page automation runs only on Chrome-injectable http/https pages.",
+    "To skip page script, FAB, and network/console hook injection on specific domains, configure Excluded sites under General & Data. Chrome always blocks chrome://, Web Store, and extension pages.",
   "settings.permissions.nativeTitle": "Chrome native permissions",
   "settings.permissions.enhancedControl": "Enhanced page control",
   "settings.permissions.enhancedControlDesc":
