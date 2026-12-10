@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { selectOption } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
@@ -2818,5 +2820,42 @@ describe("Options overview shortcuts", () => {
       });
     });
     expect(preview?.textContent).toContain("750,000");
+  });
+
+  it("renders excluded sites in desktop options layout and finds it via settings search", async () => {
+    const source = sourceFor(snapshot());
+    const user = userEvent.setup();
+    render(<SettingsView desktopOptionsLayout initialCategory="model" settingsSource={source} />);
+
+    const searchInput = await screen.findByRole("searchbox", { name: "搜索设置" });
+    await user.type(searchInput, "排除站点");
+
+    const results = screen.getByRole("region", { name: "搜索设置" });
+    const matchButton = within(results).getByRole("button", {
+      name: /敏感网站排除名单（不注入页面脚本）/u,
+    });
+    await user.click(matchButton);
+
+    const excludedInput = await screen.findByLabelText("敏感网站排除名单（不注入页面脚本）");
+    expect(excludedInput).toBeVisible();
+    await user.type(excludedInput, "exam.example.com");
+    await user.click(screen.getByRole("button", { name: "添加" }));
+    await waitFor(() => {
+      expect(source.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          excludedSitePatterns: expect.arrayContaining(["exam.example.com"]),
+        }),
+      );
+    });
+  });
+
+  it("hides the native WebKit search cancel button so the options search box has a single clear button", () => {
+    const optionsPageCss = readFileSync(
+      resolve(process.cwd(), "src/features/settings/options-page.css"),
+      "utf8",
+    );
+    expect(optionsPageCss).toMatch(
+      /\.wa-opt-search-input::-webkit-search-cancel-button[\s\S]*?display:\s*none;/u,
+    );
   });
 });

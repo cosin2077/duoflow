@@ -1079,6 +1079,145 @@ export function SettingsView({
       />
     </>
   );
+  const pageContextAndExclusionSettings = (
+    <>
+      <SettingsSwitchRow
+        label={t("settings.general.attachPage")}
+        description={t("settings.general.attachPageDesc")}
+        checked={settings.agent.attachActivePageByDefault}
+        disabled={!settingsLoaded}
+        onChange={(attachActivePageByDefault) => saveChatPreference({ attachActivePageByDefault })}
+      />
+      <SettingsSwitchRow
+        label={
+          isZh
+            ? "捕获页面接口正文（Hook fetch / XHR）"
+            : "Capture page fetch / XHR bodies (MAIN-world hook)"
+        }
+        description={
+          isZh
+            ? "默认开启（已自动跳过下方排除名单），供 network_log 读取接口请求与响应正文。关闭后浏览网页时不劫持原生 fetch/XHR（后台仍零痕迹记录 URL 与状态码），刷新页面后生效。"
+            : "On by default (excluded sites are skipped automatically) so network_log can read request/response bodies. Turn off to keep host-page fetch/XHR untouched (background webRequest still observes HTTP metadata invisibly; reload page to apply)."
+        }
+        checked={settings.agent.pageNetworkHookEnabled}
+        disabled={!settingsLoaded}
+        onChange={(pageNetworkHookEnabled) => saveChatPreference({ pageNetworkHookEnabled })}
+      />
+      <SettingsField
+        id="wa-excluded-site-input"
+        label={
+          isZh
+            ? "敏感网站排除名单（不注入页面脚本）"
+            : "Excluded sites (no page script injection)"
+        }
+        help={
+          isZh
+            ? "命中名单的域名不会注入悬浮球、内容脚本或网络/控制台钩子。支持精确域名（example.com）或通配子域（*.example.com）。"
+            : "Matching domains receive no FAB, content scripts, or MAIN-world hooks. Supports exact hosts (example.com) or wildcard subdomains (*.example.com)."
+        }
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <input
+              id="wa-excluded-site-input"
+              type="text"
+              className="wa-input"
+              style={{ flex: "1 1 180px", minWidth: "160px" }}
+              value={excludedSiteInput}
+              disabled={!settingsLoaded}
+              placeholder={isZh ? "如 *.bank.com 或 exam.example.com" : "e.g. *.bank.com"}
+              onChange={(event) => setExcludedSiteInput(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const normalized = normalizeExcludedSitePattern(excludedSiteInput);
+                if (!normalized) return;
+                if (!settings.agent.excludedSitePatterns.includes(normalized)) {
+                  saveChatPreference({
+                    excludedSitePatterns: [...settings.agent.excludedSitePatterns, normalized],
+                  });
+                }
+                setExcludedSiteInput("");
+              }}
+            />
+            <button
+              type="button"
+              className="wa-btn wa-btn-secondary"
+              disabled={!settingsLoaded || !normalizeExcludedSitePattern(excludedSiteInput)}
+              onClick={() => {
+                const normalized = normalizeExcludedSitePattern(excludedSiteInput);
+                if (!normalized) return;
+                if (!settings.agent.excludedSitePatterns.includes(normalized)) {
+                  saveChatPreference({
+                    excludedSitePatterns: [...settings.agent.excludedSitePatterns, normalized],
+                  });
+                }
+                setExcludedSiteInput("");
+              }}
+            >
+              {isZh ? "添加" : "Add"}
+            </button>
+            <button
+              type="button"
+              className="wa-btn wa-btn-ghost"
+              disabled={!settingsLoaded}
+              onClick={() =>
+                saveChatPreference({
+                  excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
+                })
+              }
+            >
+              {isZh ? "恢复默认" : "Reset defaults"}
+            </button>
+          </div>
+          {settings.agent.excludedSitePatterns.length > 0 ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+              {settings.agent.excludedSitePatterns.map((pattern) => (
+                <span
+                  key={pattern}
+                  className="wa-status-pill"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontFamily: "var(--wa-font-mono)",
+                  }}
+                >
+                  <span>{pattern}</span>
+                  <button
+                    type="button"
+                    aria-label={isZh ? `移除 ${pattern}` : `Remove ${pattern}`}
+                    disabled={!settingsLoaded}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "inherit",
+                      cursor: "pointer",
+                      padding: "0 2px",
+                      lineHeight: 1,
+                    }}
+                    onClick={() =>
+                      saveChatPreference({
+                        excludedSitePatterns: settings.agent.excludedSitePatterns.filter(
+                          (item) => item !== pattern,
+                        ),
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span style={{ fontSize: "12px", color: "var(--wa-ink-soft)" }}>
+              {isZh ? "当前未配置排除站点。" : "No excluded sites configured."}
+            </span>
+          )}
+        </div>
+      </SettingsField>
+    </>
+  );
   const fullSettingsFocus: OptionsFocus =
     activeCategory === "model" || activeCategory === "agent"
       ? activeCategory
@@ -1573,6 +1712,7 @@ export function SettingsView({
         <section data-settings-section="extension-state" className="wa-ref-general">
           <SettingsGroup title={t("settings.general.title")}>
             {generalPreferenceSwitches}
+            {pageContextAndExclusionSettings}
             <SettingsRow
               title={t("settings.general.panelShortcut")}
               description={t("settings.general.panelShortcutDesc", { product: PRODUCT_NAME })}
@@ -1677,147 +1817,7 @@ export function SettingsView({
               disabled={!settingsLoaded || !settings.agent.extensionEnabled}
               onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
             />
-            <SettingsSwitchRow
-              label={t("settings.general.attachPage")}
-              description={t("settings.general.attachPageDesc")}
-              checked={settings.agent.attachActivePageByDefault}
-              disabled={!settingsLoaded}
-              onChange={(attachActivePageByDefault) =>
-                saveChatPreference({ attachActivePageByDefault })
-              }
-            />
-            <SettingsSwitchRow
-              label={
-                isZh
-                  ? "捕获页面接口正文（Hook fetch / XHR）"
-                  : "Capture page fetch / XHR bodies (MAIN-world hook)"
-              }
-              description={
-                isZh
-                  ? "默认开启（已自动跳过下方排除名单），供 network_log 读取接口请求与响应正文。关闭后浏览网页时不劫持原生 fetch/XHR（后台仍零痕迹记录 URL 与状态码），刷新页面后生效。"
-                  : "On by default (excluded sites are skipped automatically) so network_log can read request/response bodies. Turn off to keep host-page fetch/XHR untouched (background webRequest still observes HTTP metadata invisibly; reload page to apply)."
-              }
-              checked={settings.agent.pageNetworkHookEnabled}
-              disabled={!settingsLoaded}
-              onChange={(pageNetworkHookEnabled) => saveChatPreference({ pageNetworkHookEnabled })}
-            />
-            <SettingsField
-              label={
-                isZh
-                  ? "敏感网站排除名单（不注入页面脚本）"
-                  : "Excluded sites (no page script injection)"
-              }
-              help={
-                isZh
-                  ? "命中名单的域名不会注入悬浮球、内容脚本或网络/控制台钩子。支持精确域名（example.com）或通配子域（*.example.com）。"
-                  : "Matching domains receive no FAB, content scripts, or MAIN-world hooks. Supports exact hosts (example.com) or wildcard subdomains (*.example.com)."
-              }
-            >
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                  <input
-                    type="text"
-                    className="wa-input"
-                    style={{ flex: "1 1 180px", minWidth: "160px" }}
-                    value={excludedSiteInput}
-                    disabled={!settingsLoaded}
-                    placeholder={isZh ? "如 *.bank.com 或 exam.example.com" : "e.g. *.bank.com"}
-                    onChange={(event) => setExcludedSiteInput(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter") return;
-                      event.preventDefault();
-                      const normalized = normalizeExcludedSitePattern(excludedSiteInput);
-                      if (!normalized) return;
-                      if (!settings.agent.excludedSitePatterns.includes(normalized)) {
-                        saveChatPreference({
-                          excludedSitePatterns: [
-                            ...settings.agent.excludedSitePatterns,
-                            normalized,
-                          ],
-                        });
-                      }
-                      setExcludedSiteInput("");
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="wa-btn wa-btn-secondary"
-                    disabled={!settingsLoaded || !normalizeExcludedSitePattern(excludedSiteInput)}
-                    onClick={() => {
-                      const normalized = normalizeExcludedSitePattern(excludedSiteInput);
-                      if (!normalized) return;
-                      if (!settings.agent.excludedSitePatterns.includes(normalized)) {
-                        saveChatPreference({
-                          excludedSitePatterns: [
-                            ...settings.agent.excludedSitePatterns,
-                            normalized,
-                          ],
-                        });
-                      }
-                      setExcludedSiteInput("");
-                    }}
-                  >
-                    {isZh ? "添加" : "Add"}
-                  </button>
-                  <button
-                    type="button"
-                    className="wa-btn wa-btn-ghost"
-                    disabled={!settingsLoaded}
-                    onClick={() =>
-                      saveChatPreference({
-                        excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
-                      })
-                    }
-                  >
-                    {isZh ? "恢复默认" : "Reset defaults"}
-                  </button>
-                </div>
-                {settings.agent.excludedSitePatterns.length > 0 ? (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                    {settings.agent.excludedSitePatterns.map((pattern) => (
-                      <span
-                        key={pattern}
-                        className="wa-status-pill"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          fontFamily: "var(--wa-font-mono)",
-                        }}
-                      >
-                        <span>{pattern}</span>
-                        <button
-                          type="button"
-                          aria-label={isZh ? `移除 ${pattern}` : `Remove ${pattern}`}
-                          disabled={!settingsLoaded}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "inherit",
-                            cursor: "pointer",
-                            padding: "0 2px",
-                            lineHeight: 1,
-                          }}
-                          onClick={() =>
-                            saveChatPreference({
-                              excludedSitePatterns: settings.agent.excludedSitePatterns.filter(
-                                (item) => item !== pattern,
-                              ),
-                            })
-                          }
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span style={{ fontSize: "12px", color: "var(--wa-ink-soft)" }}>
-                    {isZh ? "当前未配置排除站点。" : "No excluded sites configured."}
-                  </span>
-                )}
-              </div>
-            </SettingsField>
+            {pageContextAndExclusionSettings}
           </SettingsGroup>
         </div>
       )}
@@ -2510,6 +2510,54 @@ export function SettingsView({
                     "悬浮按钮",
                     "状态按钮",
                     "附带当前页",
+                  ],
+                  onSelect: () => jumpToSettingsSection("services", "extension-state"),
+                },
+                {
+                  id: "page-network-hook",
+                  label: isZh
+                    ? "捕获页面接口正文（Hook fetch / XHR）"
+                    : "Capture page fetch / XHR bodies",
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: [
+                    "fetch",
+                    "xhr",
+                    "hook",
+                    "network",
+                    "network_log",
+                    "body",
+                    "main world",
+                    "捕获",
+                    "接口正文",
+                    "网络钩子",
+                    "劫持",
+                  ],
+                  onSelect: () => jumpToSettingsSection("services", "extension-state"),
+                },
+                {
+                  id: "excluded-sites",
+                  label: isZh
+                    ? "敏感网站排除名单（不注入页面脚本）"
+                    : "Excluded sites (no page script injection)",
+                  categoryLabel: t("settings.cat.services"),
+                  keywords: [
+                    "excluded",
+                    "exclude",
+                    "excluded sites",
+                    "site",
+                    "domain",
+                    "blocklist",
+                    "blacklist",
+                    "whitelist",
+                    "sensitive",
+                    "injection",
+                    "排除站点",
+                    "排除名单",
+                    "敏感网站",
+                    "排除域名",
+                    "黑名单",
+                    "白名单",
+                    "不注入",
                   ],
                   onSelect: () => jumpToSettingsSection("services", "extension-state"),
                 },
