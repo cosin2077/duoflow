@@ -55,36 +55,6 @@ import {
 } from "./index";
 
 describe("shared contracts", () => {
-  it("normalizes legacy task scope to the shared store contract", () => {
-    const conversation = ConversationSchema.parse({
-      id: createId("conversation"),
-      title: "旧会话",
-      globalJsonTaskId: "legacy_task-1",
-      globalJsonDirectoryBaseline: {
-        version: 1,
-        capturedAt: 12,
-        namespaces: [],
-        siteNamespaceCount: 0,
-        taskNamespaceCount: 0,
-      },
-      messageIds: [],
-      createdAt: 10,
-      updatedAt: 12,
-      revision: 1,
-    });
-
-    expect(conversation.sharedTaskId).toBe("legacy_task-1");
-    expect(conversation).not.toHaveProperty("globalJsonTaskId");
-    expect(conversation).not.toHaveProperty("globalJsonDirectoryBaseline");
-
-    const currentScopeWins = ConversationSchema.parse({
-      ...conversation,
-      globalJsonTaskId: "stale_task",
-      sharedTaskId: "current_task",
-    });
-    expect(currentScopeWins.sharedTaskId).toBe("current_task");
-  });
-
   it("preserves explicit research mode in queued instructions", () => {
     const instruction = QueuedInstructionSchema.parse({
       id: createId("queue"),

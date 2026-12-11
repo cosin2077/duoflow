@@ -30,7 +30,6 @@ import {
   MarkAnnotationRenderer,
   ResearchAnchorRenderer,
 } from "./annotation-renderer";
-import { AnnotationService } from "./annotations";
 import { completeResearchRequest } from "./completion";
 import {
   avoidFloatingOverlap,
@@ -246,65 +245,6 @@ describe("text quote anchors", () => {
 });
 
 describe("research persistence", () => {
-  it("projects the current site's records across pages without exposing another origin", async () => {
-    const database = createDatabase();
-    const annotations = new AnnotationService(database, () => 10);
-    const anchors = new ResearchAnchorService(database, () => 20);
-    const quote = { exact: "证据", prefix: "", suffix: "", start: 0, end: 2 };
-    const firstAnnotation = await annotations.create({
-      pageUrl: "https://example.test/first",
-      anchor: quote,
-      color: "yellow",
-    });
-    const secondAnnotation = await annotations.create({
-      pageUrl: "https://example.test/second",
-      anchor: quote,
-      color: "blue",
-    });
-    await annotations.create({
-      pageUrl: "https://other.test/private",
-      anchor: quote,
-      color: "pink",
-    });
-    const translation = await anchors.create({
-      kind: "translation",
-      pageUrl: "https://example.test/second",
-      anchor: quote,
-      content: "译文",
-      model: "test-model",
-      targetLanguage: "zh-CN",
-    });
-    await anchors.create({
-      kind: "agent",
-      pageUrl: "https://other.test/private",
-      anchor: quote,
-      conversationId: createId("conversation"),
-    });
-
-    const siteAnnotations = await annotations.listSite("https://example.test/first#section");
-    expect(siteAnnotations).toHaveLength(2);
-    expect(siteAnnotations).toEqual(expect.arrayContaining([firstAnnotation, secondAnnotation]));
-    await expect(anchors.listSite("https://example.test/first#section")).resolves.toEqual([
-      translation,
-    ]);
-  });
-
-  it("stores validated annotations and lists only the normalized page", async () => {
-    const service = new AnnotationService(createDatabase(), () => 10);
-    const anchor = { exact: "目标", prefix: "之前", suffix: "之后", start: 3, end: 5 };
-
-    const annotation = await service.create({
-      pageUrl: "https://example.test/article#section",
-      anchor,
-      color: "yellow",
-      note: "回来看",
-    });
-
-    expect(annotation.pageKey).toBe("https://example.test/article");
-    await expect(service.list("https://example.test/article#other")).resolves.toEqual([annotation]);
-    await expect(service.list("https://example.test/other")).resolves.toEqual([]);
-  });
-
   it("creates and lists annotations through validated background RPC routes", async () => {
     const database = createDatabase();
     const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
@@ -344,14 +284,17 @@ describe("research persistence", () => {
 
   it("returns the canonical same-site library through one validated RPC call", async () => {
     const database = createDatabase();
-    const annotations = new AnnotationService(database, () => 30);
+    const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
     const anchors = new ResearchAnchorService(database, () => 40);
     const quote = { exact: "资料", prefix: "", suffix: "", start: 0, end: 2 };
-    const annotation = await annotations.create({
-      pageUrl: "https://example.test/one",
-      anchor: quote,
-      color: "green",
+    const created = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.create",
+      params: { pageUrl: "https://example.test/one", anchor: quote, color: "green" },
     });
+    if (!created.ok) throw new Error("expected created annotation");
+    const annotation = created.value;
     const translation = await anchors.create({
       kind: "translation",
       pageUrl: "https://example.test/two",
@@ -360,12 +303,12 @@ describe("research persistence", () => {
       model: "test-model",
       targetLanguage: "en",
     });
-    await annotations.create({
-      pageUrl: "https://other.test/private",
-      anchor: quote,
-      color: "pink",
+    await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.create",
+      params: { pageUrl: "https://other.test/private", anchor: quote, color: "pink" },
     });
-    const router = registerResearchRoutes(new RpcRouter(), database);
 
     const result = await router.dispatch({
       version: 1,
@@ -386,12 +329,18 @@ describe("research persistence", () => {
   it("updates and deletes persisted annotations through background RPC routes", async () => {
     const database = createDatabase();
     const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
-    const service = new AnnotationService(database, () => 20);
-    const annotation = await service.create({
-      pageUrl: "https://example.test/article",
-      anchor: { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 },
-      color: "yellow",
+    const created = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.create",
+      params: {
+        pageUrl: "https://example.test/article",
+        anchor: { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 },
+        color: "yellow",
+      },
     });
+    if (!created.ok) throw new Error("expected created annotation");
+    const annotation = AnnotationRecordSchema.parse(created.value);
 
     const updated = await router.dispatch({
       version: 1,
@@ -427,7 +376,13 @@ describe("research persistence", () => {
     });
 
     expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
-    await expect(service.list("https://example.test/article")).resolves.toEqual([]);
+    const listed = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.list",
+      params: { pageUrl: "https://example.test/article" },
+    });
+    expect(listed).toMatchObject({ ok: true, value: [] });
   });
 
   it("keeps every selectable annotation color unchanged across a store and read round trip", async () => {
@@ -506,30 +461,6 @@ describe("research persistence", () => {
       params: { pageUrl: params.pageUrl },
     });
     expect(stored).toMatchObject({ ok: true, value: [expect.objectContaining({ color: "blue" })] });
-  });
-
-  it("refuses a red write through the legacy service and reports the surviving colors", async () => {
-    const database = createDatabase();
-    const service = new AnnotationService(database, () => 10);
-    const anchor = { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 };
-
-    await expect(
-      service.create({ pageUrl: "https://example.test/legacy", anchor, color: "red" }),
-    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
-
-    const created = await service.create({
-      pageUrl: "https://example.test/legacy",
-      anchor,
-      color: "pink",
-    });
-    expect(created.color).toBe("pink");
-    await expect(
-      service.update(created.id, { color: "red" }, "https://example.test/legacy"),
-    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
-    // Note-only edits must not rewrite a color the caller never mentioned.
-    const noted = await service.update(created.id, { note: "备注" }, "https://example.test/legacy");
-    expect(noted.color).toBe("pink");
-    expect((await database.pageAnnotations.get(created.id))?.presentation.color).toBe("pink");
   });
 
   it("retries V3 reading aids with revision checks and preserves stored content on failure", async () => {

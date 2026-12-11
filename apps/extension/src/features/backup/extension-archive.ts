@@ -22,7 +22,6 @@ import type { FileSystemArchive, FileSystemService } from "../agent/file-system"
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import {
-  mergeLegacyMemoRows,
   parseSharedStoreSnapshot,
   SHARED_STORE_DATABASE_KEY,
 } from "../agent/shared-store";
@@ -580,43 +579,6 @@ function agentStorageCatalogForArchive(validated: ValidatedExtensionArchive): un
   return globalStore?.agentStorageCatalog;
 }
 
-function parseUpstreamMemoRecords(
-  value: unknown,
-  now: number,
-): Array<{
-  key: string;
-  value: { title: string; description: string; content: string; updatedAt: number };
-  updatedAt: number;
-}> {
-  const source = plainRecord(value);
-  if (!source) return [];
-  return Object.entries(source).map(([title, raw]) => {
-    const record = plainRecord(raw);
-    const parsed = {
-      title: typeof record?.title === "string" ? record.title : title,
-      description: typeof record?.description === "string" ? record.description : "",
-      content: typeof record?.content === "string" ? record.content : "",
-      updatedAt:
-        typeof record?.updatedAt === "number" && Number.isSafeInteger(record.updatedAt)
-          ? record.updatedAt
-          : now,
-    };
-    if (
-      !parsed.title.trim() ||
-      parsed.title.length > 160 ||
-      parsed.description.length > 500 ||
-      parsed.content.length > 20_000
-    ) {
-      throw domainError("INVALID_CONFIGURATION", `上游归档备忘录 ${title} 格式无效`);
-    }
-    return {
-      key: `memo:${encodeURIComponent(parsed.title)}`,
-      value: parsed,
-      updatedAt: parsed.updatedAt,
-    };
-  });
-}
-
 async function restoreUpstreamArchiveGlobals(
   database: DuoFlowDatabase,
   settings: {
@@ -642,19 +604,12 @@ async function restoreUpstreamArchiveGlobals(
     }
     return { key, value, updatedAt: now };
   });
-  const memoEntries = parseUpstreamMemoRecords(globals.memo, now);
-  const archivedSharedStore =
-    globals.sharedStore === undefined ? undefined : parseSharedStoreSnapshot(globals.sharedStore);
   const sharedStore =
-    archivedSharedStore === undefined && memoEntries.length === 0
-      ? undefined
-      : mergeLegacyMemoRows(archivedSharedStore, memoEntries);
+    globals.sharedStore === undefined ? undefined : parseSharedStoreSnapshot(globals.sharedStore);
   await database.transaction("rw", database.globalState, async () => {
     const existing = await database.globalState.toArray();
     await database.globalState.bulkDelete(
-      existing
-        .filter(({ key }) => key.startsWith("memo:") || !key.startsWith("agent-home:"))
-        .map(({ key }) => key),
+      existing.filter(({ key }) => !key.startsWith("agent-home:")).map(({ key }) => key),
     );
     await database.globalState.bulkPut([
       ...globalEntries,

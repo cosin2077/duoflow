@@ -60,7 +60,7 @@ import {
   createBrowserAnnotationRenderer,
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
-import { legacyColorOf } from "../features/research/annotations";
+import { resolveAnnotationColor } from "../features/research/annotations";
 import {
   positionResearchPopover,
   type ResearchPopoverPosition,
@@ -214,7 +214,7 @@ function viewport() {
   };
 }
 
-function pageAnnotationToLegacy(record: PageAnnotationRecord): AnnotationRecord | undefined {
+function toAnnotationRecord(record: PageAnnotationRecord): AnnotationRecord | undefined {
   if (record.target.kind !== "text") return undefined;
   const anchor = record.target.anchor;
   const note = record.content?.sections?.map((s) => s.markdown).join("\n\n");
@@ -228,7 +228,7 @@ function pageAnnotationToLegacy(record: PageAnnotationRecord): AnnotationRecord 
       start: anchor.startHint ?? 0,
       end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
     },
-    color: legacyColorOf(record.presentation.color),
+    color: resolveAnnotationColor(record.presentation.color),
     ...(note ? { note } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -754,18 +754,18 @@ export function PageOverlayApp({
               color: shortcuts.highlightColor,
             },
           });
-          const legacy = pageAnnotationToLegacy(updated);
-          if (legacy) {
+          const mapped = toAnnotationRecord(updated);
+          if (mapped) {
             setAnnotations((list) =>
-              list.some((item) => item.id === legacy.id)
-                ? list.map((item) => (item.id === legacy.id ? legacy : item))
-                : [...list, legacy],
+              list.some((item) => item.id === mapped.id)
+                ? list.map((item) => (item.id === mapped.id ? mapped : item))
+                : [...list, mapped],
             );
           }
           return;
         }
         const candidates = matches
-          .map(pageAnnotationToLegacy)
+          .map(toAnnotationRecord)
           .filter((item): item is AnnotationRecord => item !== undefined);
         if (candidates.length > 0) {
           setManagingAnnotationCandidates(candidates);

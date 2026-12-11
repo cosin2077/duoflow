@@ -175,7 +175,7 @@ describe("SkillRecordingBackgroundService", () => {
 
   it("builds a clean synthesis prompt without leaking sensitive sample values", () => {
     const prompt = buildSkillSynthesisPrompt({
-      schemaVersion: 2,
+      schemaVersion: 4,
       id: "demo_1",
       goal: "登录并导出",
       conversationId: "c1",

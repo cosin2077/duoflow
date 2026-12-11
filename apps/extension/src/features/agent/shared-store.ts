@@ -166,18 +166,8 @@ const StoreSchema = z
   .strict();
 
 export const SHARED_STORE_DATABASE_KEY = "duoflow:shared-store";
-const LEGACY_MEMO_KEY_PREFIX = "memo:";
 const MAX_ITEM_BYTES = 512 * 1024;
 const MAX_STORE_BYTES = 3 * 1024 * 1024;
-const LegacyMemoRecordSchema = z
-  .object({
-    title: TitleSchema,
-    content: z.string(),
-    description: z.string().max(500),
-    revision: RevisionSchema.optional(),
-    updatedAt: z.number().int().nonnegative().safe(),
-  })
-  .strict();
 
 type RecordKind = "data" | "memos";
 interface DataRecord {
@@ -258,13 +248,6 @@ function emptyStore(): SharedStore {
   };
 }
 
-function legacyRevision(identity: string, updatedAt: number): string {
-  let hash = 2_166_136_261;
-  for (const character of `${identity}:${updatedAt}`)
-    hash = Math.imul(hash ^ character.charCodeAt(0), 16_777_619);
-  return `shared_legacy_${updatedAt.toString(36)}_${(hash >>> 0).toString(36)}`;
-}
-
 function normalizeStore(value: unknown): SharedStore {
   if (value === undefined) return emptyStore();
   const parsed = StoreSchema.safeParse(value);
@@ -299,48 +282,6 @@ function normalizeStore(value: unknown): SharedStore {
 
 export function parseSharedStoreSnapshot(value: unknown): SharedStoreSnapshot {
   return normalizeStore(value);
-}
-
-export function mergeLegacyMemoRows(
-  value: unknown,
-  rows: Array<{ key: string; value: unknown }>,
-): SharedStoreSnapshot {
-  const store = structuredClone(normalizeStore(value)) as SharedStore;
-  for (const row of rows) {
-    if (!row.key.startsWith(LEGACY_MEMO_KEY_PREFIX)) continue;
-    let title: string;
-    try {
-      title = decodeURIComponent(row.key.slice(LEGACY_MEMO_KEY_PREFIX.length));
-    } catch {
-      throw domainError("INVALID_CONFIGURATION", "归档备忘录名称编码无效");
-    }
-    const parsed = LegacyMemoRecordSchema.safeParse(row.value);
-    if (
-      !parsed.success ||
-      parsed.data.title !== title ||
-      row.key !== `${LEGACY_MEMO_KEY_PREFIX}${encodeURIComponent(title)}`
-    ) {
-      throw domainError("INVALID_CONFIGURATION", `归档备忘录 ${title} 格式无效`);
-    }
-    store.memos.global ??= Object.create(null) as Record<string, MemoRecord>;
-    if (Object.hasOwn(store.memos.global, title)) continue;
-    const migrated = {
-      content: parsed.data.content,
-      description: parsed.data.description,
-      revision: parsed.data.revision ?? legacyRevision(`memo:${title}`, parsed.data.updatedAt),
-      updatedAt: parsed.data.updatedAt,
-    };
-    if (byteLength(migrated) > MAX_ITEM_BYTES) {
-      throw domainError("INVALID_CONFIGURATION", `归档备忘录 ${title} 超过共享条目上限`);
-    }
-    Object.defineProperty(store.memos.global, title, {
-      value: migrated,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
-  }
-  return normalizeStore(store);
 }
 
 function hasCredentialField(key: string, value: unknown, depth = 0): boolean {

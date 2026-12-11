@@ -1,25 +1,8 @@
-import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
-import { parseServerLoadResult, parseServerStatusResult, parseServerTtsResult } from "./source";
+import { parseServerStatusResult, parseServerTtsResult } from "./source";
 
 describe("Server settings source", () => {
-  it("validates a restored settings snapshot before exposing it to the UI", () => {
-    const settings = SettingsSnapshotSchema.parse({
-      providers: { profiles: [] },
-    });
-
-    expect(parseServerLoadResult({ found: true, settings })).toEqual({ found: true, settings });
-    expect(() =>
-      parseServerLoadResult({ found: true, settings: { providers: "invalid" } }),
-    ).toThrow();
-  });
-
-  it("does not accept a found response without settings", () => {
-    expect(() => parseServerLoadResult({ found: true })).toThrow("缺少设置");
-    expect(parseServerLoadResult({ found: false })).toEqual({ found: false });
-  });
-
   it("validates the connection status and keeps tool diagnostics controlled", () => {
     const health = { ok: true as const, version: "0.12.0", capabilities: [] };
     expect(

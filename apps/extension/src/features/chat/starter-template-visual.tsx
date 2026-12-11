@@ -51,8 +51,6 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
       badgeKey?: StaticMessageKey;
       desc: string;
       badge?: string;
-      /** 视觉改版前既有可访问名称，中文下保留以兼容既有测试。 */
-      legacyName?: string;
     }
   >
 > = {
@@ -135,36 +133,6 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
       desc: "多源深挖核验，每条结论都能点回原文",
       badge: "需搜索 Key",
     },
-  // Legacy built-in templates preserved for users who saved older defaults.
-  "总结这个页面|总结当前页面": {
-    icon: FileText,
-    labelKey: "starter.builtin.summarize.label",
-    descKey: "starter.builtin.summarize.desc",
-    promptKey: "starter.builtin.summarize.prompt",
-    desc: "提炼要点与结论",
-    legacyName: "总结当前页",
-  },
-  "帮我填写表单|帮我填写表单": {
-    icon: FormTemplateIcon,
-    labelKey: "starter.builtin.fillForm.label",
-    descKey: "starter.builtin.fillForm.desc",
-    promptKey: "starter.builtin.fillForm.prompt",
-    desc: "根据你提供的信息自动填写",
-  },
-  "翻译成中文|把页面内容翻译成中文": {
-    icon: Languages,
-    labelKey: "starter.builtin.translate.label",
-    descKey: "starter.builtin.translate.desc",
-    promptKey: "starter.builtin.translate.prompt",
-    desc: "按你的语言设置，保留原有排版",
-  },
-  "提取页面数据|提取页面数据": {
-    icon: Table2,
-    labelKey: "starter.builtin.extract.label",
-    descKey: "starter.builtin.extract.desc",
-    promptKey: "starter.builtin.extract.prompt",
-    desc: "表格、列表导出为 CSV",
-  },
 };
 
 /** 非默认模板的图标按 label 关键词近似，不匹配则按序回退基础集合。 */
@@ -191,7 +159,7 @@ export function starterTemplateVisual(
   prompt: string,
   index: number,
   t?: TranslateFn,
-  locale?: LocaleCode,
+  _locale?: LocaleCode,
 ): {
   icon: TemplateIcon;
   displayLabel: string;
@@ -206,15 +174,13 @@ export function starterTemplateVisual(
     const displayPrompt = t ? t(known.promptKey) : prompt;
     const desc = t ? t(known.descKey) : known.desc;
     const badge = known.badgeKey ? (t ? t(known.badgeKey) : known.badge) : undefined;
-    const accessibleName =
-      known.legacyName && (!locale || locale === "zh-CN") ? known.legacyName : displayLabel;
     return {
       icon: known.icon,
       displayLabel,
       displayPrompt,
       desc,
       ...(badge !== undefined ? { badge } : {}),
-      accessibleName,
+      accessibleName: displayLabel,
     };
   }
   return {

@@ -31,7 +31,6 @@ export interface SettingsRouteStore {
   >(
     domain: K,
     value: SettingsSnapshot[K],
-    expectedMemoryRevision?: string,
     agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
   ): Promise<unknown>;
 }
@@ -89,7 +88,7 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       async ({ settings: value, fields }) => {
         const previous = await settings.getSnapshot();
         const snapshot = fields
-          ? await settings.saveDomain("agent", value, undefined, fields)
+          ? await settings.saveDomain("agent", value, fields)
           : await settings.saveDomain("agent", value);
         // Ordinary appearance/behavior saves must not depend on the Agent
         // workflow or prune conversations. Cleanup is only needed on a decrease.
@@ -123,17 +122,8 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     )
     .register(
       "settings.extensions.save",
-      z
-        .object({
-          settings: ExtensionSettingsSchema,
-          expectedMemoryRevision: z
-            .string()
-            .regex(/^[a-f0-9]{64}$/u)
-            .optional(),
-        })
-        .strict(),
-      ({ settings: value, expectedMemoryRevision }) =>
-        settings.saveDomain("extensions", value, expectedMemoryRevision),
+      z.object({ settings: ExtensionSettingsSchema }).strict(),
+      ({ settings: value }) => settings.saveDomain("extensions", value),
     )
     .register(
       "settings.services.save",

@@ -6,10 +6,8 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 
-import { LegacyMemoryManager } from "../research/legacy-memory-manager";
 import { MEMORY_SCOPE_MAX_CHARS, type MemoryService } from "../research/memory";
 import type { ToolRegistry } from "../tools/registry";
-import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
 import {
   assertManagementContext,
   assertManagementWrite,
@@ -155,10 +153,8 @@ function confirmationRequired(action: string, details: Record<string, unknown>) 
 export function registerMemoryTools(
   registry: ToolRegistry,
   memories: MemoryService,
-  settings?: AgentConfigSettingsAdapter,
   filesystem?: FileSystemService,
 ): ToolRegistry {
-  const legacy = settings ? new LegacyMemoryManager(settings) : undefined;
   return registry
     .register(
       defineTool(
@@ -214,7 +210,7 @@ export function registerMemoryTools(
     .register(
       defineTool(
         "manage_memory",
-        "管理当前页面的全局/本站记忆，包括历史文本。list/search分页读取目录，get读取正文与revision；create/update/delete/enable/disable需要运行时审批，修改先get并提供expected_revision；停用项可get，search设includeInactive查看。",
+        "管理当前页面的全局/本站记忆。list/search分页读取目录，get读取正文与revision；create/update/delete/enable/disable需要运行时审批，修改先get并提供expected_revision；停用项可get，search设includeInactive查看。",
         objectParameters(
           {
             action: {
@@ -246,48 +242,9 @@ export function registerMemoryTools(
       async (call, context) => {
         assertManagementContext(context);
         const input = ManageMemorySchema.parse(call.arguments);
-        const legacyList = (await legacy?.list(context.site)) ?? [];
         if (!["list", "search", "get"].includes(input.action)) {
           // Model-supplied confirmed never replaces the runtime approval grant.
           await assertManagementWrite(context);
-        }
-        if (input.action === "get") {
-          const record = legacyList.find(
-            (record) => record.id === input.id && scopeContains(input.scope, record.scope),
-          );
-          if (record)
-            return {
-              observation: JSON.stringify({
-                ok: true,
-                ...(await boundedExtensionBody({ record }, context, "manage_memory", filesystem)),
-              }),
-            };
-        }
-        if (
-          (input.action === "update" ||
-            input.action === "enable" ||
-            input.action === "disable" ||
-            (input.action === "delete" && input.id !== undefined)) &&
-          legacyList.some((record) => record.id === input.id)
-        ) {
-          await assertManagementWrite(context);
-          if (input.expected_revision === undefined)
-            throw new Error("旧Memory修改需要expected_revision");
-          const result = await legacy?.mutate(input.id ?? "", context, {
-            action: input.action,
-            expectedRevision: input.expected_revision,
-            scope: input.scope,
-            ...(input.action === "update" && input.content !== undefined
-              ? { content: input.content }
-              : {}),
-            ...(input.action === "update" && input.title !== undefined
-              ? { title: input.title }
-              : {}),
-            ...(input.action === "update" && input.active !== undefined
-              ? { active: input.active }
-              : {}),
-          });
-          return { observation: JSON.stringify(result) };
         }
         if (
           input.action === "create" ||
@@ -298,7 +255,6 @@ export function registerMemoryTools(
         ) {
           await assertManagementWrite(context);
           if (input.action === "create") {
-            if (legacy) return { observation: JSON.stringify(await legacy.create(context, input)) };
             const memory = await memories.remember(
               input.scope === "site"
                 ? {
@@ -342,7 +298,7 @@ export function registerMemoryTools(
           return { observation: JSON.stringify(result) };
         }
         if (input.action === "list") {
-          const relevant = [...(await memories.listRecords(context.site)), ...legacyList];
+          const relevant = await memories.listRecords(context.site);
           const selected = relevant.filter((record) => scopeContains(input.scope, record.scope));
           return {
             observation: JSON.stringify({
@@ -371,7 +327,7 @@ export function registerMemoryTools(
           };
         }
         if (input.action === "search") {
-          const records = [...(await memories.listRecords(context.site)), ...legacyList]
+          const records = (await memories.listRecords(context.site))
             .filter((record) => scopeContains(input.scope, record.scope))
             .filter((record) => input.includeInactive || record.active !== false);
           const query = input.query.toLocaleLowerCase();
@@ -462,36 +418,16 @@ export function registerMemoryTools(
           input.scope === "all" || input.scope === "both"
             ? (["global", "site"] as const)
             : [input.scope];
-        const legacyRemoved =
-          (await legacy?.removeMatching(context, scopes, input.contains ?? "")) ?? [];
-        try {
-          const removed = await memories.removeMatching(
-            context.site,
-            scopes,
-            input.contains ?? "",
-            () => assertManagementWrite(context),
-          );
-          removed.push(...legacyRemoved);
-          const deleted = removed.reduce((total, item) => total + item.removed, 0);
-          return {
-            observation: JSON.stringify({ ok: true, deleted, contains: input.contains, removed }),
-          };
-        } catch (error) {
-          // Chrome storage and IndexedDB cannot commit one shared transaction.
-          // Preserve the committed receipt, rather than losing it as a generic failure.
-          if (!legacyRemoved.some(({ removed }) => removed > 0)) throw error;
-          return {
-            observation: JSON.stringify({
-              ok: false,
-              code: "memory_partial_delete",
-              deleted: legacyRemoved.reduce((sum, item) => sum + item.removed, 0),
-              removed: legacyRemoved,
-              committedStore: "legacy-settings",
-              pendingStore: "structured-memory",
-              error: "旧文本记忆已删除；结构化记忆未提交，请重新list核对后处理剩余记录",
-            }),
-          };
-        }
+        const removed = await memories.removeMatching(
+          context.site,
+          scopes,
+          input.contains ?? "",
+          () => assertManagementWrite(context),
+        );
+        const deleted = removed.reduce((total, item) => total + item.removed, 0);
+        return {
+          observation: JSON.stringify({ ok: true, deleted, contains: input.contains, removed }),
+        };
       },
       classifyManageMemoryCapability,
       (call) =>

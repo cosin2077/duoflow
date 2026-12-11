@@ -317,20 +317,6 @@ export const CanonicalMessageSchema = z
     }
   });
 
-function normalizeLegacyConversation(value: unknown): unknown {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  const source = value as Record<string, unknown>;
-  const {
-    globalJsonTaskId,
-    globalJsonDirectoryBaseline: _discardedBaseline,
-    ...conversation
-  } = source;
-  if (conversation.sharedTaskId === undefined && typeof globalJsonTaskId === "string") {
-    return { ...conversation, sharedTaskId: globalJsonTaskId };
-  }
-  return conversation;
-}
-
 export const TaskUsageSchema = z
   .object({
     taskCycleId: MessageIdSchema,
@@ -368,10 +354,8 @@ export const ConversationModelSchema = z
 export const ReasoningEffortSchema = z.enum(["off", "low", "medium", "high"]);
 export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
-export const ConversationSchema = z.preprocess(
-  normalizeLegacyConversation,
-  z
-    .object({
+export const ConversationSchema = z
+  .object({
       id: ConversationIdSchema,
       /**
        * Authoritative pointer to the conversation's latest/active `AgentRun`.
@@ -414,8 +398,7 @@ export const ConversationSchema = z.preprocess(
         .strict()
         .optional(),
     })
-    .strict(),
-);
+    .strict();
 
 export const ConversationDraftSchema = z
   .object({

@@ -550,12 +550,7 @@ export function createBrowserToolRegistry(
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);
-  registerExtensionManagementTools(
-    registry,
-    dependencies.agentConfig,
-    dependencies.fileSystem,
-    dependencies.database,
-  );
+  registerExtensionManagementTools(registry, dependencies.agentConfig, dependencies.fileSystem);
   registerBrowserRuntimeTools(registry, {
     cdp: dependencies.cdp,
     downloads: dependencies.downloads,
@@ -584,7 +579,7 @@ export function createBrowserToolRegistry(
   );
   registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
-  registerMemoryTools(registry, memories, dependencies.agentConfig, dependencies.fileSystem);
+  registerMemoryTools(registry, memories, dependencies.fileSystem);
   registerConversationTools(registry, dependencies.database, {
     artifacts: dependencies.artifacts,
     downloads: dependencies.downloads,

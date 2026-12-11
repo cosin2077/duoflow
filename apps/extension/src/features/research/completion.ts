@@ -113,7 +113,7 @@ function formatReadingAidText(result: StructuredReadingAid): string {
     .join("\n\n");
 }
 
-function parseLegacyReadingAidSources(text: string): ReadingAidSource[] {
+function parsePlainTextReadingAidSources(text: string): ReadingAidSource[] {
   const sources = new Map<string, ReadingAidSource>();
   let inSources = false;
   for (let line of text.split(/\r?\n/u)) {
@@ -190,19 +190,19 @@ function parseReadingAidResult(raw: string, fallbackKind: ReadingAidKind): Struc
   const preview = translationPreview(normalized);
   const translation = preview?.translation;
   const explanation = preview?.explanation;
-  const sources = parseLegacyReadingAidSources(normalized);
-  const legacyBody = normalized.split(/\n\s*(?:来源|sources?)\s*[:：]/iu, 1)[0]?.trim();
+  const sources = parsePlainTextReadingAidSources(normalized);
+  const plainTextBody = normalized.split(/\n\s*(?:来源|sources?)\s*[:：]/iu, 1)[0]?.trim();
   return {
     kind: fallbackKind,
     ...(translation
       ? { translation: translation.slice(0, 8_000) }
       : fallbackKind === "translation" &&
           !explanation &&
-          !isPlaceholderTranslation(legacyBody || normalized)
-        ? { translation: (legacyBody || normalized).slice(0, 8_000) }
+          !isPlaceholderTranslation(plainTextBody || normalized)
+        ? { translation: (plainTextBody || normalized).slice(0, 8_000) }
         : {}),
-    ...(explanation || (fallbackKind === "explanation" ? legacyBody : undefined)
-      ? { explanation: (explanation || legacyBody || normalized).slice(0, 12_000) }
+    ...(explanation || (fallbackKind === "explanation" ? plainTextBody : undefined)
+      ? { explanation: (explanation || plainTextBody || normalized).slice(0, 12_000) }
       : {}),
     sources,
   };

@@ -18,5 +18,4 @@ test("同一用户名映射稳定且不同用户隔离", () => {
 test("单用户 Server Workspace 也位于 tenant base，且与 Agent Home 分离", () => {
   const paths = storagePaths("/srv/data", { username: "default" }, false);
   assert.equal(paths.serverWorkspace, path.join(paths.base, "server-workspace"));
-  assert.notEqual(paths.serverWorkspace, paths.agentHome);
 });

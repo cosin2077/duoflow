@@ -16,18 +16,18 @@ import { z } from "zod";
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
-import { legacyColorOf, requireV3Color } from "./annotations";
+import { requireV3Color, resolveAnnotationColor } from "./annotations";
 import type { ResearchCompletionInput } from "./completion";
 import { MemoryService } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
 
 const PageUrlSchema = z.string().url();
 
-function legacyAnnotation(
+function toAnnotationRecord(
   record: import("@duoflow/contracts").PageAnnotationRecord,
 ): AnnotationRecord {
   if (record.target.kind !== "text") {
-    throw domainError("UNSUPPORTED_PAGE", "Element annotation is not exposed by the legacy UI");
+    throw domainError("UNSUPPORTED_PAGE", "Element annotation is not supported in text view");
   }
   const anchor = record.target.anchor;
   return AnnotationRecordSchema.parse({
@@ -40,7 +40,7 @@ function legacyAnnotation(
       start: anchor.startHint ?? 0,
       end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
     },
-    color: legacyColorOf(record.presentation.color),
+    color: resolveAnnotationColor(record.presentation.color),
     ...(record.content?.sections?.length
       ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
       : {}),
@@ -106,13 +106,13 @@ export function registerResearchRoutes<T extends RpcRouter>(
         });
         const record = result.items[0]?.after;
         if (!record) throw domainError("INTERNAL", "Annotation create did not return a record");
-        return legacyAnnotation(record);
+        return toAnnotationRecord(record);
       },
     )
     .register(
       "research.annotation.list",
       z.object({ pageUrl: PageUrlSchema }).strict(),
-      async ({ pageUrl }) => (await pageAnnotations.list({ pageUrl })).items.map(legacyAnnotation),
+      async ({ pageUrl }) => (await pageAnnotations.list({ pageUrl })).items.map(toAnnotationRecord),
     )
     .register(
       "research.annotation.update",
@@ -166,7 +166,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
         });
         const updated = result.items[0]?.after;
         if (!updated) throw domainError("INTERNAL", "Annotation update did not return a record");
-        return legacyAnnotation(updated);
+        return toAnnotationRecord(updated);
       },
     )
     .register(
@@ -377,7 +377,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z.object({ pageUrl: PageUrlSchema }).strict(),
       async ({ pageUrl }) => {
         const [siteAnnotations, siteResearchAnchors] = await Promise.all([
-          pageAnnotations.listSite(pageUrl).then((items) => items.map(legacyAnnotation)),
+          pageAnnotations.listSite(pageUrl).then((items) => items.map(toAnnotationRecord)),
           researchAnchors.listSite(pageUrl),
         ]);
         return {
