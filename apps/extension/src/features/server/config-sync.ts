@@ -29,7 +29,6 @@ export const ConfigSyncSummarySchema = z
   .object({
     providerCount: z.number().int().nonnegative(),
     memoryCount: z.number().int().nonnegative(),
-    skillCount: z.number().int().nonnegative().default(0),
     skillGuideCount: z.number().int().nonnegative().default(0),
     hookCount: z.number().int().nonnegative().default(0),
     automationCount: z.number().int().nonnegative().default(0),
@@ -586,7 +585,6 @@ export class ServerConfigSyncService {
     const summary = ConfigSyncSummarySchema.parse({
       providerCount: snapshot.providers.profiles.length,
       memoryCount: memories.length,
-      skillCount: 0,
       skillGuideCount,
       hookCount: lifecycleHooks.length,
       automationCount: pageAutomations.length,

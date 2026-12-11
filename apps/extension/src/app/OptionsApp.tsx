@@ -44,7 +44,6 @@ export function OptionsApp({
   settingsSource,
   serverSource,
   surface = "options",
-  desktopOptionsLayout = surface === "options",
   onClose,
   onAskAgentConfig,
   focus,
@@ -52,7 +51,6 @@ export function OptionsApp({
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
   surface?: "options" | "sidepanel";
-  desktopOptionsLayout?: boolean;
   onClose?: () => void;
   onAskAgentConfig?: (prompt: string) => void;
   focus?: "model" | "page-source";
@@ -72,7 +70,6 @@ export function OptionsApp({
       {surface === "options" ? <OptionsTitleSync /> : null}
       <SettingsView
         surface={surface}
-        desktopOptionsLayout={desktopOptionsLayout}
         {...(surface === "sidepanel" && typeof chrome !== "undefined"
           ? {
               onOpenFullSettings: (destination: OptionsFocus) =>

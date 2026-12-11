@@ -3,14 +3,12 @@ import {
   type AgentStorageCatalogFile,
   AgentStorageCatalogSchema,
   type CanonicalMessage,
-  CanonicalMessageSchema,
   type Conversation,
-  ConversationSchema,
-  createId,
   domainError,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
   type SettingsSnapshot,
+  SettingsSnapshotSchema,
 } from "@duoflow/contracts";
 
 import type { DuoFlowDatabase, FileSystemOperationRecord } from "../../platform/storage/database";
@@ -22,7 +20,6 @@ import type { FileSystemArchive, FileSystemService } from "../agent/file-system"
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import { parseSharedStoreSnapshot, SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
-import { applyServerConfigPayloadReport, buildServerConfigPayload } from "../server/config";
 import {
   ARCHIVE_CATALOG_MAX_BYTES,
   ARCHIVE_GLOBAL_MAX_BYTES,
@@ -329,73 +326,84 @@ async function restoreLocalAgentStorageCatalog(
   });
 }
 
-async function importSiteConversations(
-  database: DuoFlowDatabase,
-  sites: Array<{
-    data: {
-      origin: string;
-      convData: {
-        conversations: Record<
-          string,
-          {
-            id: string;
-            title?: string;
-            sharedTaskId?: string;
-            messages: Array<Record<string, unknown>>;
-          }
-        >;
-      };
-    };
-  }>,
-): Promise<void> {
-  const conversations: Conversation[] = [];
-  const messages: CanonicalMessage[] = [];
-  const now = Date.now();
-  for (const site of sites) {
-    for (const source of Object.values(site.data.convData.conversations)) {
-      const conversationId = createId("conversation");
-      const sourceMessages: CanonicalMessage[] = [];
-      for (const raw of source.messages) {
-        const role =
-          raw.role === "assistant" || raw.role === "system" || raw.role === "tool"
-            ? raw.role
-            : "user";
-        const message = CanonicalMessageSchema.parse({
-          id: createId("message"),
-          conversationId,
-          role,
-          content:
-            typeof raw.content === "string" ? raw.content : JSON.stringify(raw.content ?? ""),
-          createdAt: now,
-          updatedAt: now,
-        });
-        sourceMessages.push(message);
-      }
-      const conversation = ConversationSchema.parse({
-        id: conversationId,
-        title:
-          typeof source.title === "string" && source.title.trim()
-            ? source.title.slice(0, 200)
-            : "Imported conversation",
-        ...(typeof source.sharedTaskId === "string" &&
-        /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u.test(source.sharedTaskId)
-          ? { sharedTaskId: source.sharedTaskId }
-          : {}),
-        siteOrigin: site.data.origin,
-        messageIds: sourceMessages.map((message) => message.id),
-        createdAt: now,
-        updatedAt: now,
-        revision: 1,
-      });
-      conversations.push(conversation);
-      messages.push(...sourceMessages);
+function sanitizeUntrustedArchiveSettings(
+  current: SettingsSnapshot,
+  incoming: SettingsSnapshot,
+): { settings: SettingsSnapshot; skipped: string[] } {
+  const skipped: string[] = [];
+  if (incoming.extensions.globalToolsRaw !== current.extensions.globalToolsRaw) {
+    skipped.push("globalToolsRaw");
+  }
+  for (const [site, tools] of Object.entries(incoming.extensions.siteToolsRaw)) {
+    if (tools !== (current.extensions.siteToolsRaw[site] ?? "")) {
+      skipped.push(`siteToolsRaw:${site}`);
     }
   }
-  if (conversations.length === 0) return;
-  await database.transaction("rw", database.conversations, database.messages, async () => {
-    await database.conversations.bulkPut(conversations);
-    await database.messages.bulkPut(messages);
-  });
+  if (incoming.agent.executionMode !== current.agent.executionMode) {
+    skipped.push("executionMode");
+  }
+  if (incoming.agent.fullAccessEnabled !== current.agent.fullAccessEnabled) {
+    skipped.push("fullAccessEnabled");
+  }
+  const hasProviderTrustDiff =
+    incoming.providers.profiles.some(
+      (profile) =>
+        profile.baseUrl !== current.providers.profiles.find(({ id }) => id === profile.id)?.baseUrl,
+    ) ||
+    incoming.providers.activeProfileId !== current.providers.activeProfileId ||
+    Object.entries(incoming.providers.siteOverrides).some(
+      ([site, override]) => override.baseUrl !== current.providers.siteOverrides[site]?.baseUrl,
+    );
+  if (hasProviderTrustDiff) {
+    skipped.push("providerProfiles");
+  }
+  const safeProviders = {
+    ...current.providers,
+    profiles: current.providers.profiles.map((local) => {
+      const matched = incoming.providers.profiles.find(({ id }) => id === local.id);
+      if (!matched) return local;
+      return {
+        ...matched,
+        baseUrl: local.baseUrl,
+        ...(local.apiKey === undefined ? {} : { apiKey: local.apiKey }),
+        ...(local.customHeaders === undefined ? {} : { customHeaders: local.customHeaders }),
+      };
+    }),
+    siteOverrides: Object.fromEntries(
+      [
+        ...new Set([
+          ...Object.keys(current.providers.siteOverrides),
+          ...Object.keys(incoming.providers.siteOverrides),
+        ]),
+      ].map((site) => {
+        const localOverride = current.providers.siteOverrides[site];
+        const {
+          baseUrl: _baseUrl,
+          apiKey: _apiKey,
+          customHeaders: _customHeaders,
+          ...safeMetadata
+        } = incoming.providers.siteOverrides[site] ?? {};
+        return [site, { ...localOverride, ...safeMetadata }];
+      }),
+    ),
+  };
+  return {
+    settings: SettingsSnapshotSchema.parse({
+      ...incoming,
+      providers: safeProviders,
+      extensions: {
+        ...incoming.extensions,
+        globalToolsRaw: current.extensions.globalToolsRaw,
+        siteToolsRaw: current.extensions.siteToolsRaw,
+      },
+      agent: {
+        ...incoming.agent,
+        executionMode: current.agent.executionMode,
+        fullAccessEnabled: current.agent.fullAccessEnabled,
+      },
+    }),
+    skipped,
+  };
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | undefined {
@@ -576,49 +584,6 @@ function agentStorageCatalogForArchive(validated: ValidatedExtensionArchive): un
   return globalStore?.agentStorageCatalog;
 }
 
-async function restoreUpstreamArchiveGlobals(
-  database: DuoFlowDatabase,
-  settings: {
-    getSnapshot(): Promise<SettingsSnapshot>;
-    replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
-  },
-  globals: Record<string, unknown>,
-): Promise<string[]> {
-  const chatSettings = plainRecord(globals.settings) ?? {};
-  const siteData = plainRecord(globals.siteData) ?? {};
-  const currentSettings = await settings.getSnapshot();
-  const restored = applyServerConfigPayloadReport(currentSettings, {
-    app: "duoflow",
-    chatSettings,
-    siteData,
-  });
-  const restoredSettings = restored.settings;
-  const now = Date.now();
-  const globalStore = plainRecord(globals.globalStore);
-  const globalEntries = Object.entries(globalStore ?? {}).map(([key, value]) => {
-    if (!/^[a-zA-Z0-9_.:-]{1,200}$/u.test(key) || key.startsWith("agent-home:")) {
-      throw domainError("INVALID_CONFIGURATION", `上游归档全局键名无效：${key}`);
-    }
-    return { key, value, updatedAt: now };
-  });
-  const sharedStore =
-    globals.sharedStore === undefined ? undefined : parseSharedStoreSnapshot(globals.sharedStore);
-  await database.transaction("rw", database.globalState, async () => {
-    const existing = await database.globalState.toArray();
-    await database.globalState.bulkDelete(
-      existing.filter(({ key }) => !key.startsWith("agent-home:")).map(({ key }) => key),
-    );
-    await database.globalState.bulkPut([
-      ...globalEntries,
-      ...(sharedStore === undefined
-        ? []
-        : [{ key: SHARED_STORE_DATABASE_KEY, value: sharedStore, updatedAt: now }]),
-    ]);
-  });
-  await settings.replaceSnapshot(restoredSettings);
-  return restored.skipped;
-}
-
 export async function createExtensionArchive(
   database: DuoFlowDatabase,
   settings: SettingsSnapshot,
@@ -728,7 +693,6 @@ export async function createExtensionArchive(
         "生命周期 Hook",
       )
     : undefined;
-  const upstreamConfig = buildServerConfigPayload(backup.settings);
   const sharedStoreRow = await database.globalState.get(SHARED_STORE_DATABASE_KEY);
   const sharedStore = parseSharedStoreSnapshot(sharedStoreRow?.value);
   const privateGlobalStore = {
@@ -739,11 +703,8 @@ export async function createExtensionArchive(
   };
   const globals = await createArchivePart(
     {
-      // Archive v5 uses the userscript's flat settings/siteData contract. Keep
-      // the complete extension backup in a private nested field so an
-      // extension-to-extension restore remains lossless.
-      settings: upstreamConfig.chatSettings,
-      siteData: upstreamConfig.siteData,
+      settings: {},
+      siteData: {},
       sharedStore,
       globalStore: privateGlobalStore,
       ...(pageAutomations === undefined ? {} : { pageAutomations }),
@@ -879,45 +840,17 @@ async function restoreExtensionArchiveUnlocked(
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
       ? (globalStore as Record<string, unknown>).portableBackup
       : undefined;
-  let agentStorageCatalog: unknown;
-  if (portable) {
-    const restored = PortableBackupSchema.parse(portable);
-    const current = await settings.getSnapshot();
-    const report = applyServerConfigPayloadReport(
-      current,
-      buildServerConfigPayload(restored.settings),
-    );
-    skipped.push(...report.skipped);
-    restored.settings = {
-      ...restored.settings,
-      providers: report.settings.providers,
-      extensions: {
-        ...restored.settings.extensions,
-        globalToolsRaw: current.extensions.globalToolsRaw,
-        siteToolsRaw: current.extensions.siteToolsRaw,
-      },
-      agent: {
-        ...restored.settings.agent,
-        executionMode: current.agent.executionMode,
-        fullAccessEnabled: current.agent.fullAccessEnabled,
-      },
-    };
-    await restorePortableBackupUnlocked(database, restored);
-    await settings.replaceSnapshot(restored.settings);
-    if (agentStorageCatalog === undefined) {
-      const embedded = plainRecord(globalStore)?.agentStorageCatalog;
-      if (embedded !== undefined) agentStorageCatalog = embedded;
-    }
-  } else {
-    skipped.push(
-      ...(await restoreUpstreamArchiveGlobals(
-        database,
-        settings,
-        validated.globals as unknown as Record<string, unknown>,
-      )),
-    );
-    await importSiteConversations(database, validated.sites);
+  if (!portable) {
+    throw domainError("INVALID_CONFIGURATION", "此归档缺少扩展 portableBackup 数据");
   }
+  const restored = PortableBackupSchema.parse(portable);
+  const current = await settings.getSnapshot();
+  const sanitized = sanitizeUntrustedArchiveSettings(current, restored.settings);
+  skipped.push(...sanitized.skipped);
+  restored.settings = sanitized.settings;
+  await restorePortableBackupUnlocked(database, restored);
+  await settings.replaceSnapshot(restored.settings);
+  const agentStorageCatalog = plainRecord(globalStore)?.agentStorageCatalog;
   if (restoredPageAutomations !== undefined && runtimeState?.savePageAutomations) {
     await runtimeState.savePageAutomations(restoredPageAutomations);
   }

@@ -38,9 +38,8 @@ export interface RegisterPageToolsInput {
 }
 
 /**
- * Compatibility shape used by the upstream userscript's public page bridge.
- * The extension keeps its stricter manifest based API (`duoflowAgent`) and
- * adapts this shape to the same permissioned page-tool registry.
+ * Public `window.duoflowBridge` registration shape for page-provided tools.
+ * Adapts to the same permissioned manifest-based registry used by `duoflowAgent`.
  */
 export interface DuoFlowBridgeRegistration {
   name: string;
@@ -62,7 +61,7 @@ export interface DuoFlowBridgeRegistrationInput {
   tools: DuoFlowBridgeRegistration[];
   context?: Record<string, unknown>;
   replace?: boolean;
-  /** Kept for upstream source compatibility; page registrations are document scoped. */
+  /** Optional hint; page registrations remain document scoped unless approved. */
   persist?: boolean;
 }
 
@@ -607,10 +606,8 @@ export function installPageToolApi(target: PageApiWindow = window): {
     writable: false,
   });
 
-  // Upstream 0.62.0 renamed the public userscript bridge to
-  // `duoflowBridge.registerTools`. Keep the extension's richer
-  // `duoflowAgent` contract while accepting the upstream registration shape
-  // and compiling string implementations in the page world.
+  // Public `window.duoflowBridge.registerTools` API that accepts simplified
+  // page tool registrations and compiles string implementations in the page world.
   {
     const bridge: DuoFlowBridgePageApi = Object.freeze({
       version: DUOFLOW_VERSION,

@@ -18,7 +18,6 @@ export const ConfigSyncSummarySchema = z
   .object({
     providerCount: z.number().int().nonnegative(),
     memoryCount: z.number().int().nonnegative(),
-    skillCount: z.number().int().nonnegative().default(0),
     skillGuideCount: z.number().int().nonnegative().default(0),
     hookCount: z.number().int().nonnegative().default(0),
     automationCount: z.number().int().nonnegative().default(0),

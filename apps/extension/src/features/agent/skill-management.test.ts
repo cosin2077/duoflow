@@ -78,10 +78,10 @@ describe("independent guide management", () => {
     expect(JSON.stringify(records)).not.toContain("private-parameter-value");
     expect(records[0]?.value).not.toHaveProperty("status", "success");
   });
-  it("creates drafts, gets exact guides, publishes and disables guides cleanly", async () => {
+  it("creates and auto-publishes approved guides, gets exact guides, and disables guides cleanly", async () => {
     const { run, state } = setup();
     const created = await run({ action: "create", scope: "global", skill: guide() });
-    expect(created).toMatchObject({ type: "guide", status: "draft" });
+    expect(created).toMatchObject({ type: "guide", status: "published" });
     await expect(run({ action: "test", scope: "global", name: "missing_guide" })).rejects.toThrow(
       "manage_tools",
     );
@@ -354,7 +354,7 @@ describe("settings guide collection", () => {
     expect(created).toMatchObject({
       ok: true,
       name: "scrapecreators-social-research",
-      status: "draft",
+      status: "published",
     });
 
     const fetched = (await state.manageSkillGuides(
@@ -414,22 +414,42 @@ describe("settings guide collection", () => {
       { ...context, site: siteUrl },
     )) as { ok: boolean; status: string; stepCount: number };
 
-    expect(created).toMatchObject({ ok: true, status: "draft", stepCount: 3 });
+    expect(created).toMatchObject({ ok: true, status: "published", stepCount: 3 });
 
-    // Draft skills are rejected by default, but can be trial-run with allowDraft: true without publishing.
+    // Draft skills saved via saveSkillDraft are rejected by default, and can be trial-run with allowDraft: true.
+    await state.saveSkillDraft(
+      {
+        name: "ai-pose-character-draft",
+        description: "草稿试跑技能",
+        steps: [
+          {
+            action: "scroll",
+            instruction: "向下滚动浏览图库",
+            target: { region: "图库列表" },
+          },
+        ],
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        preconditions: [],
+        successCriteria: [],
+        sourceKind: "manual",
+        scope: "site",
+        confirmed: true,
+      },
+      siteUrl,
+    );
     await expect(
       state.useSkillGuide(
-        { name: "ai-pose-character-composite", scope: "site", parameters: {} },
+        { name: "ai-pose-character-draft", scope: "site", parameters: {} },
         siteUrl,
       ),
     ).rejects.toThrow("草稿指南尚未发布");
 
     const draftTrial = await state.useSkillGuide(
-      { name: "ai-pose-character-composite", scope: "site", parameters: {}, allowDraft: true },
+      { name: "ai-pose-character-draft", scope: "site", parameters: {}, allowDraft: true },
       siteUrl,
     );
     expect(draftTrial).toContain("草稿试跑模式");
-    expect(draftTrial).toContain("ai-pose-character-composite");
+    expect(draftTrial).toContain("ai-pose-character-draft");
 
     const published = await state.publishSkillGuide({
       name: "ai-pose-character-composite",

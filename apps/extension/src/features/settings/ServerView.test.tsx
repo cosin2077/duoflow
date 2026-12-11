@@ -258,8 +258,7 @@ describe("ServerView probe failure", () => {
     const baseSummary = {
       providerCount: 1,
       memoryCount: 1,
-      skillCount: 4,
-      skillGuideCount: 0,
+      skillGuideCount: 4,
       hookCount: 8,
       automationCount: 0,
     };

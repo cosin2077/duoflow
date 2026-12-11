@@ -18,15 +18,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompanionView } from "../features/settings/CompanionView";
 import { DataSettingsView } from "../features/settings/DataSettingsView";
 import { ProviderForm } from "../features/settings/ProviderForm";
-import { OptionsApp as OptionsAppComponent } from "./OptionsApp";
+import { OptionsApp } from "./OptionsApp";
 import { RunsView, SidePanelApp } from "./SidePanelApp";
 
 afterEach(cleanup);
-
-// These tests verify settings data flows, not the standalone page navigation.
-function OptionsApp(props: Parameters<typeof OptionsAppComponent>[0]) {
-  return <OptionsAppComponent {...props} desktopOptionsLayout={false} />;
-}
 
 function run(status: "running" | "paused" | "uncertain" | "failed" | "completed", tabId: number) {
   return AgentRunSchema.parse({
@@ -453,7 +448,7 @@ describe("OptionsApp", () => {
       saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
-    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    await user.click(screen.getByRole("button", { name: "Agent 安全护栏" }));
     const enable = await screen.findByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
     await waitFor(() =>
@@ -466,10 +461,16 @@ describe("OptionsApp", () => {
   });
 
   it("offers complete provider, data, and Companion settings sections", async () => {
+    const user = userEvent.setup();
     render(<OptionsApp />);
 
-    expect(screen.getByRole("heading", { name: "模型与 API" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "数据与备份" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "模型与 API 引擎" }));
+    expect(screen.getByRole("heading", { name: "模型与 API 推理引擎" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "通用与数据管理" }));
+    expect(screen.getByRole("heading", { name: "配置备份与恢复" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "服务与集成" }));
     expect(screen.getAllByText("Native Companion")).not.toHaveLength(0);
   });
 
@@ -508,10 +509,11 @@ describe("OptionsApp", () => {
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
+    await user.click(screen.getByRole("button", { name: "模型与 API 引擎" }));
     expect(await screen.findByDisplayValue("已加载模型")).toBeInTheDocument();
     expect(
       within(screen.getByRole("group", { name: "Provider 协议" })).getByRole("radio", {
-        name: "Anthropic",
+        name: /Anthropic/u,
       }),
     ).toBeChecked();
     expect(screen.queryByDisplayValue("stored-secret")).not.toBeInTheDocument();
@@ -525,7 +527,7 @@ describe("OptionsApp", () => {
       ),
     );
 
-    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    await user.click(screen.getByRole("button", { name: "Agent 安全护栏" }));
     await user.click(await screen.findByRole("switch", { name: "启用 run_js 工具" }));
 
     await waitFor(() =>
@@ -563,7 +565,7 @@ describe("OptionsApp", () => {
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
-    await user.click(screen.getByRole("button", { name: "Agent 与安全" }));
+    await user.click(screen.getByRole("button", { name: "Agent 安全护栏" }));
     const enable = await screen.findByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
 

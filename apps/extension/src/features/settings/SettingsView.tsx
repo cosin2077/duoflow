@@ -92,48 +92,6 @@ const emptySettings = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
 });
 
-const settingsCategories = [
-  ["overview", "概览"],
-  ["model", "模型"],
-  ["agent", "Agent 与安全"],
-  ["interaction", "交互"],
-  ["extensions", "自定义扩展"],
-  ["tasks", "任务"],
-  ["services", "服务与备份"],
-] as const;
-
-const optionsCategoryDescriptions: Record<string, string> = {
-  overview: "查看运行状态与关键配置，快速找到下一步。",
-  model: "连接模型服务，管理搜索来源与默认能力。",
-  agent: "控制页面访问、执行权限与安全边界。",
-  interaction: "调整对话界面、快捷键与交互习惯。",
-  extensions: "管理脚本、工具与页面扩展能力。",
-  tasks: "查看任务设置与运行安排。",
-  services: "连接本地服务，管理数据与备份。",
-};
-
-const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> = {
-  status: "overview",
-  about: "overview",
-  provider: "model",
-  "starter-templates": "model",
-  "native-provider": "model",
-  capabilities: "agent",
-  "native-permissions": "agent",
-  "browser-control": "agent",
-  appearance: "interaction",
-  shortcuts: "interaction",
-  "conversation-export": "interaction",
-  trajectory: "interaction",
-  reflections: "interaction",
-  extensions: "extensions",
-  "page-extensions": "extensions",
-  "page-source-control": "extensions",
-  runtime: "tasks",
-  services: "services",
-  "native-services": "services",
-};
-
 const referenceOptionsHeadings: Record<string, readonly [string, string]> = {
   agent: ["Agent 安全护栏与权限边界", "管理 Agent 的执行权限、工具能力和操作确认方式。"],
   model: ["模型与 API 推理引擎", "配置默认模型、API 密钥、自定义端点和推理参数。"],
@@ -145,9 +103,16 @@ const referenceOptionsHeadings: Record<string, readonly [string, string]> = {
 };
 
 const referenceCategoryBySection: Record<string, string> = {
-  ...categoryBySection,
   status: "services",
   about: "services",
+  provider: "model",
+  "native-provider": "model",
+  capabilities: "agent",
+  "native-permissions": "agent",
+  "browser-control": "agent",
+  extensions: "extensions",
+  "page-extensions": "extensions",
+  "page-source-control": "extensions",
   "starter-templates": "extensions",
   "slash-commands": "extensions",
   "local-backup": "services",
@@ -239,7 +204,6 @@ export function SettingsView({
   serverSource,
   runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
-  desktopOptionsLayout = false,
   initialCategory,
   initialSection,
   initialSiteContext,
@@ -254,7 +218,6 @@ export function SettingsView({
   serverSource?: ServerSource;
   runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
-  desktopOptionsLayout?: boolean;
   initialCategory?: string;
   initialSection?: string;
   initialSiteContext?: SettingsContext;
@@ -296,16 +259,13 @@ export function SettingsView({
   const [loadedSiteContext, setLoadedSiteContext] = useState<SettingsContext>();
   const { siteKey, siteOrigin } = initialSiteContext ?? loadedSiteContext ?? {};
   const [companionOpen, setCompanionOpen] = useState(false);
-  const referenceLayout = surface === "sidepanel" || desktopOptionsLayout;
   const openAdvancedOnEntry =
     Boolean(initialTrajectoryManagerOpen) ||
     Boolean(initialExtensionSection) ||
     (initialSection !== undefined && referenceAdvancedSections.has(initialSection));
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
-  const [activeCategory, setActiveCategory] = useState(
-    referenceLayout ? referenceCategory(initialCategory, surface) : (initialCategory ?? "overview"),
-  );
+  const [activeCategory, setActiveCategory] = useState(referenceCategory(initialCategory, surface));
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -384,7 +344,7 @@ export function SettingsView({
           if (!showAdvancedDirty.current && !openAdvancedOnEntry)
             setShowAdvanced(loaded.agent.showAdvancedSettings);
           if (
-            desktopOptionsLayout &&
+            surface === "options" &&
             initialCategory === undefined &&
             initialSection === undefined &&
             !userNavigatedRef.current &&
@@ -411,7 +371,7 @@ export function SettingsView({
   }, [
     settingsSource,
     initialSiteContext,
-    desktopOptionsLayout,
+    surface,
     initialCategory,
     initialSection,
     openAdvancedOnEntry,
@@ -479,13 +439,10 @@ export function SettingsView({
     if (!flow) return;
     for (const section of flow.querySelectorAll<HTMLElement>("[data-settings-section]")) {
       const sectionKey = section.dataset.settingsSection ?? "";
-      const category = referenceLayout
-        ? (referenceCategoryBySection[sectionKey] ?? "services")
-        : (categoryBySection[sectionKey] ?? "services");
+      const category = referenceCategoryBySection[sectionKey] ?? "services";
       section.dataset.settingsCategory = category;
       const advancedSection =
-        section.dataset.settingsLevel === "advanced" ||
-        (referenceLayout && referenceAdvancedSections.has(sectionKey));
+        section.dataset.settingsLevel === "advanced" || referenceAdvancedSections.has(sectionKey);
       const units = [
         ...section.querySelectorAll<HTMLElement>(
           '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
@@ -504,14 +461,15 @@ export function SettingsView({
       // sections that still have visible content (e.g. shortcuts).
       const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
       section.hidden =
-        (referenceLayout && (category !== activeCategory || (advancedSection && !showAdvanced))) ||
+        category !== activeCategory ||
+        (advancedSection && !showAdvanced) ||
         (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
     }
     // Category navigation owns the options hierarchy; legacy group labels would duplicate it.
     for (const group of flow.querySelectorAll<HTMLElement>("[data-settings-group]")) {
-      group.hidden = referenceLayout;
+      group.hidden = true;
     }
-  }, [activeCategory, formResetRevision, referenceLayout, settingsLoaded, showAdvanced, surface]);
+  }, [activeCategory, formResetRevision, settingsLoaded, showAdvanced, surface]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (
@@ -897,20 +855,13 @@ export function SettingsView({
   ) : null;
   const navigateToCategory = (category: string) => {
     userNavigatedRef.current = true;
-    setActiveCategory(referenceLayout ? referenceCategory(category, surface) : category);
-    if (referenceLayout) {
-      window.scrollTo({ top: 0, behavior: "instant" });
-    } else {
-      const section = settingsFlow.current?.querySelector<HTMLElement>(
-        `[data-settings-category="${category}"]`,
-      );
-      section?.scrollIntoView?.({ block: "start", behavior: "instant" });
-    }
+    setActiveCategory(referenceCategory(category, surface));
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
   const jumpToSettingsSection = (category: string, sectionId: string) => {
     userNavigatedRef.current = true;
-    setActiveCategory(referenceLayout ? referenceCategory(category, surface) : category);
-    if (referenceLayout && referenceAdvancedSections.has(sectionId) && !showAdvanced) {
+    setActiveCategory(referenceCategory(category, surface));
+    if (referenceAdvancedSections.has(sectionId) && !showAdvanced) {
       showAdvancedDirty.current = true;
       setShowAdvanced(true);
     }
@@ -1631,22 +1582,11 @@ export function SettingsView({
       ) : null}
       <section
         className="wa-settings-section"
-        aria-labelledby={referenceLayout ? undefined : "provider-title"}
-        aria-label={referenceLayout ? "推理服务商" : undefined}
+        aria-label="推理服务商"
         data-settings-section="provider"
       >
-        {!referenceLayout && (
-          <header className="wa-section-heading">
-            <DuoFlowIcon name="cube" aria-hidden="true" />
-            <h2 id="provider-title">模型与 API</h2>
-            <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
-              {profile ? "已配置" : "未配置"}
-            </span>
-          </header>
-        )}
         {settingsLoaded ? (
           <ProviderForm
-            referenceLayout={referenceLayout}
             {...(profile === undefined ? {} : { profile })}
             agent={settings.agent}
             onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
@@ -1674,22 +1614,20 @@ export function SettingsView({
           <p className="wa-settings-loading">正在读取模型配置…</p>
         )}
       </section>
-      {referenceLayout && <ReferenceCommandsView />}
-      {referenceLayout ? (
-        <StarterTemplatesSettings
-          key={`${settingsLoaded}-${formResetRevision}`}
-          templates={settings.agent.starterTemplates ?? DEFAULT_STARTER_TEMPLATES}
-          onSave={(templates) => {
-            const agent = AgentBehaviorSettingsSchema.parse({
-              ...settingsRef.current.agent,
-              starterTemplates: templates,
-            });
-            const operation = persistAgent(agent);
-            save({ ...settingsRef.current, agent }, operation);
-            return operation.then(() => undefined);
-          }}
-        />
-      ) : null}
+      <ReferenceCommandsView />
+      <StarterTemplatesSettings
+        key={`${settingsLoaded}-${formResetRevision}`}
+        templates={settings.agent.starterTemplates ?? DEFAULT_STARTER_TEMPLATES}
+        onSave={(templates) => {
+          const agent = AgentBehaviorSettingsSchema.parse({
+            ...settingsRef.current.agent,
+            starterTemplates: templates,
+          });
+          const operation = persistAgent(agent);
+          save({ ...settingsRef.current, agent }, operation);
+          return operation.then(() => undefined);
+        }}
+      />
       <header className="wa-settings-group" data-settings-group="behavior">
         <h2>行为</h2>
         <small>权限、快捷键与任务执行方式。</small>
@@ -1708,120 +1646,31 @@ export function SettingsView({
           save({ ...settings, agent: next }, persistAgent(next));
         }}
       />
-      {referenceLayout ? (
-        <section data-settings-section="extension-state" className="wa-ref-general">
-          <SettingsGroup title={t("settings.general.title")}>
-            {generalPreferenceSwitches}
-            {pageContextAndExclusionSettings}
-            <SettingsRow
-              title={t("settings.general.panelShortcut")}
-              description={t("settings.general.panelShortcutDesc", { product: PRODUCT_NAME })}
-            >
-              <kbd>
-                {settings.shortcuts.panel
-                  ? (settings.shortcuts.panel.includes("+")
-                      ? settings.shortcuts.panel.split("+")
-                      : ["Alt", settings.shortcuts.panel]
-                    )
-                      .map((part) => (part.toLowerCase() === "alt" ? "Alt" : part.toUpperCase()))
-                      .join(" + ")
-                  : "—"}
-              </kbd>
-            </SettingsRow>
-            <details className="wa-ref-general-shortcuts">
-              <summary>{t("settings.general.editShortcuts")}</summary>
-              {shortcutsContent}
-            </details>
-          </SettingsGroup>
-        </section>
-      ) : (
-        <div className="wa-general-preferences" data-settings-category="interaction">
-          <SettingsGroup title={t("settings.general.title")}>
-            <SettingsRow
-              title={t("settings.language.label")}
-              description={t("settings.language.description")}
-            >
-              <SettingsSelect
-                id="wa-ui-locale-compact"
-                ariaLabel={t("settings.language.label")}
-                triggerClassName="wa-set-select"
-                value={settings.agent.uiLocale}
-                disabled={!settingsLoaded}
-                onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
-                options={[
-                  { value: "system", label: t("settings.language.system") },
-                  ...SUPPORTED_LOCALES.map((code) => ({
-                    value: code,
-                    label: LOCALE_METADATA[code].nativeLabel,
-                  })),
-                ]}
-              />
-            </SettingsRow>
-            <SettingsSwitchRow
-              id="wa-desktop-notifications"
-              label={t("settings.general.desktopNotifications")}
-              description={t("settings.general.desktopNotificationsDesc")}
-              checked={settings.agent.desktopNotifications}
-              disabled={!settingsLoaded}
-              onChange={(desktopNotifications) => saveChatPreference({ desktopNotifications })}
-            />
-            <SettingsRow
-              title={t("settings.general.notificationSound")}
-              description={t("settings.general.notificationSoundDesc")}
-            >
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <SettingsSelect
-                  id="wa-notification-sound-full"
-                  ariaLabel={t("settings.general.notificationSound")}
-                  value={settings.agent.notificationSound}
-                  disabled={!settingsLoaded}
-                  onChange={(value) =>
-                    saveChatPreference({ notificationSound: value as NotificationSoundMode })
-                  }
-                  options={[
-                    { value: "off", label: t("settings.general.notificationSoundOff") },
-                    {
-                      value: "background_only",
-                      label: t("settings.general.notificationSoundBackground"),
-                    },
-                    { value: "always", label: t("settings.general.notificationSoundAlways") },
-                  ]}
-                />
-                <button
-                  type="button"
-                  className="wa-btn wa-btn-secondary wa-btn-sm"
-                  style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-                  disabled={!settingsLoaded || settings.agent.notificationSound === "off"}
-                  onClick={() => void playNotificationChime("completed")}
-                >
-                  {t("settings.general.notificationSoundTest")}
-                </button>
-              </div>
-            </SettingsRow>
-            <SettingsSwitchRow
-              id="wa-auto-tab-group-full"
-              label={t("settings.general.autoTabGroup")}
-              description={t("settings.general.autoTabGroupDesc", { product: PRODUCT_NAME })}
-              checked={settings.agent.autoTabGroup}
-              disabled={!settingsLoaded}
-              onChange={(autoTabGroup) => saveChatPreference({ autoTabGroup })}
-            />
-            <SettingsSwitchRow
-              label={t("settings.general.fab")}
-              description={
-                settings.agent.extensionEnabled
-                  ? t("settings.general.fabDesc")
-                  : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
-              }
-              checked={settings.agent.extensionEnabled && settings.agent.fabEnabled}
-              disabled={!settingsLoaded || !settings.agent.extensionEnabled}
-              onChange={(fabEnabled) => saveChatPreference({ fabEnabled })}
-            />
-            {pageContextAndExclusionSettings}
-          </SettingsGroup>
-        </div>
-      )}
-      {!referenceLayout && shortcutsContent}
+      <section data-settings-section="extension-state" className="wa-ref-general">
+        <SettingsGroup title={t("settings.general.title")}>
+          {generalPreferenceSwitches}
+          {pageContextAndExclusionSettings}
+          <SettingsRow
+            title={t("settings.general.panelShortcut")}
+            description={t("settings.general.panelShortcutDesc", { product: PRODUCT_NAME })}
+          >
+            <kbd>
+              {settings.shortcuts.panel
+                ? (settings.shortcuts.panel.includes("+")
+                    ? settings.shortcuts.panel.split("+")
+                    : ["Alt", settings.shortcuts.panel]
+                  )
+                    .map((part) => (part.toLowerCase() === "alt" ? "Alt" : part.toUpperCase()))
+                    .join(" + ")
+                : "—"}
+            </kbd>
+          </SettingsRow>
+          <details className="wa-ref-general-shortcuts">
+            <summary>{t("settings.general.editShortcuts")}</summary>
+            {shortcutsContent}
+          </details>
+        </SettingsGroup>
+      </section>
       <ConversationExportView
         agent={settings.agent}
         onAgentChange={(agent) => {
@@ -1934,7 +1783,7 @@ export function SettingsView({
               <DuoFlowIcon name="server" aria-hidden="true" />
               <h2 id="services-title">{isZh ? "服务与备份" : "Services & Backup"}</h2>
             </header>
-            {desktopOptionsLayout ? (
+            {surface === "options" ? (
               <p className="wa-section-description">
                 {isZh
                   ? "管理 Server、Drive 与本地备份。"
@@ -2029,69 +1878,63 @@ export function SettingsView({
               resetSignal={formResetRevision}
               onSave={(drive) => saveServices({ drive })}
             />
-            {!referenceLayout && <DataSettingsView />}
           </>
         ) : (
-          <>
-            <details
-              className="wa-service-block wa-service-disclosure"
-              open={companionOpen}
-              onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
-            >
-              <summary>
-                <span>
-                  <strong>Native Companion</strong>
-                  <small>{t("settings.permissions.companionDesc")}</small>
-                </span>
-                <span className="wa-status-pill">
-                  {settings.permissions.companion.enabled
-                    ? isZh
-                      ? "已授权"
-                      : "Authorized"
-                    : isZh
-                      ? "未授权"
-                      : "Not authorized"}
-                </span>
-              </summary>
-              <div className="wa-service-body">
-                <PermissionSwitch
-                  label={t("settings.companion.enableLabel")}
-                  description={t("settings.companion.enableDesc")}
-                  permission={settings.permissions.companion}
-                  availability={permissionAvailability.companion}
-                  onChange={(enabled) => savePermission("companion", enabled)}
+          <details
+            className="wa-service-block wa-service-disclosure"
+            open={companionOpen}
+            onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+          >
+            <summary>
+              <span>
+                <strong>Native Companion</strong>
+                <small>{t("settings.permissions.companionDesc")}</small>
+              </span>
+              <span className="wa-status-pill">
+                {settings.permissions.companion.enabled
+                  ? isZh
+                    ? "已授权"
+                    : "Authorized"
+                  : isZh
+                    ? "未授权"
+                    : "Not authorized"}
+              </span>
+            </summary>
+            <div className="wa-service-body">
+              <PermissionSwitch
+                label={t("settings.companion.enableLabel")}
+                description={t("settings.companion.enableDesc")}
+                permission={settings.permissions.companion}
+                availability={permissionAvailability.companion}
+                onChange={(enabled) => savePermission("companion", enabled)}
+              />
+              <div className="wa-service-companion-grid">
+                <CompanionHostField
+                  settings={settings.services.companion}
+                  resetSignal={formResetRevision}
+                  onSave={(companion) => saveServices({ companion })}
                 />
-                <div className="wa-service-companion-grid">
-                  <CompanionHostField
-                    settings={settings.services.companion}
-                    resetSignal={formResetRevision}
-                    onSave={(companion) => saveServices({ companion })}
-                  />
-                  <CompanionView
-                    hostName={settings.services.companion.hostName}
-                    enabled={settings.permissions.companion.enabled}
-                  />
-                </div>
+                <CompanionView
+                  hostName={settings.services.companion.hostName}
+                  enabled={settings.permissions.companion.enabled}
+                />
               </div>
-            </details>
-            {!referenceLayout && <DataSettingsView />}
-          </>
+            </div>
+          </details>
         )}
       </SettingsSection>
-      {referenceLayout && (
-        <section className="wa-ref-backup" data-settings-section="local-backup">
-          <h2>{isZh ? "配置备份与恢复" : "Backup & Restore"}</h2>
-          <p>
-            {isZh
-              ? "使用加密备份导入或导出本机配置与会话。"
-              : "Import or export local settings and conversations with encrypted backups."}
-          </p>
-          <details>
-            <summary>{isZh ? "管理备份与诊断" : "Manage backups & diagnostics"}</summary>
-            <DataSettingsView />
-          </details>
-        </section>
-      )}
+      <section className="wa-ref-backup" data-settings-section="local-backup">
+        <h2>{isZh ? "配置备份与恢复" : "Backup & Restore"}</h2>
+        <p>
+          {isZh
+            ? "使用加密备份导入或导出本机配置与会话。"
+            : "Import or export local settings and conversations with encrypted backups."}
+        </p>
+        <details>
+          <summary>{isZh ? "管理备份与诊断" : "Manage backups & diagnostics"}</summary>
+          <DataSettingsView />
+        </details>
+      </section>
       {surface !== "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
     </div>
   );
@@ -2099,9 +1942,9 @@ export function SettingsView({
     <SettingsDesignContext value={surface === "sidepanel"}>
       <main
         ref={closeDialogRef}
-        className={`wa-surface wa-settings-view wa-settings-${surface === "options" && !desktopOptionsLayout ? "full" : surface}${desktopOptionsLayout ? " wa-settings-options" : ""}`}
+        className={`wa-surface wa-settings-view wa-settings-${surface}`}
         data-settings-density="medium"
-        data-settings-reference={referenceLayout ? "" : undefined}
+        data-settings-reference=""
         onFocusCapture={(event) => {
           if (isSettingsEditor(event.target)) editing.current = true;
         }}
@@ -2151,20 +1994,18 @@ export function SettingsView({
             canRemember={!hasInvalidSettings && error === undefined && saveState !== "error"}
           />
         ) : null}
-        {referenceLayout && <style>{referenceContentStyles}</style>}
+        <style>{referenceContentStyles}</style>
         <div className="wa-settings-card">
           <SettingsHeader
-            reference={desktopOptionsLayout}
             theme={settingsLoaded ? settings.agent.uiTheme : undefined}
             onThemeChange={(uiTheme) => saveChatPreference({ uiTheme })}
             version={extensionVersion()}
             surface={surface}
-            {...(desktopOptionsLayout
-              ? { onClose: requestClose }
+            {...(surface === "options"
+              ? { onClose: requestClose, saveStatus }
               : onClose === undefined
                 ? {}
                 : { onClose })}
-            {...(surface === "options" ? { saveStatus } : {})}
           />
           <ToastViewport
             toasts={toasts}
@@ -2189,7 +2030,7 @@ export function SettingsView({
             >
               {quickSettingsContent}
             </SidePanelSettingsLayout>
-          ) : desktopOptionsLayout ? (
+          ) : (
             <OptionsSettingsLayout
               categories={localizedCategories}
               category={activeCategory}
@@ -2216,13 +2057,11 @@ export function SettingsView({
                 const categoryKey = referenceCategoryBySection[sectionId] ?? "services";
                 if (sectionId === "native-services") setCompanionOpen(true);
                 userNavigatedRef.current = true;
-                setActiveCategory(
-                  referenceLayout ? referenceCategory(categoryKey, surface) : categoryKey,
-                );
+                setActiveCategory(referenceCategory(categoryKey, surface));
                 const needsAdvanced =
                   referenceAdvancedSections.has(sectionId) ||
                   element.closest('[data-settings-level="advanced"]') !== null;
-                if (referenceLayout && needsAdvanced && !showAdvanced) {
+                if (needsAdvanced && !showAdvanced) {
                   showAdvancedDirty.current = true;
                   setShowAdvanced(true);
                 }
@@ -2882,121 +2721,6 @@ export function SettingsView({
             >
               {settingsContent}
             </OptionsSettingsLayout>
-          ) : (
-            <div className="wa-settings-body">
-              <div className="wa-options-layout">
-                <aside className="wa-settings-discovery" aria-label="设置导航">
-                  <div className="wa-options-nav-heading" aria-hidden="true">
-                    <span>设置中心</span>
-                    <small>按类别浏览</small>
-                  </div>
-                  <nav className="wa-settings-category-nav" aria-label="设置分类">
-                    {settingsCategories.map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-current={activeCategory === key ? "true" : "false"}
-                        onClick={() => navigateToCategory(key)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </nav>
-                  <section className="wa-options-nav-summary" aria-label="当前配置摘要">
-                    <strong>当前配置</strong>
-                    <div>
-                      <span>执行模式</span>
-                      <span>
-                        {settings.agent.executionMode === "read_only"
-                          ? "只读"
-                          : settings.agent.executionMode === "autonomous"
-                            ? "自动执行"
-                            : "按需确认"}
-                      </span>
-                    </div>
-                    <div>
-                      <span>默认模型</span>
-                      <span title={profile?.model ?? "未配置"}>{profile?.model ?? "未配置"}</span>
-                    </div>
-                    <div>
-                      <span>扩展状态</span>
-                      <span>{settings.agent.extensionEnabled ? "运行中" : "已暂停"}</span>
-                    </div>
-                  </section>
-                  <small className="wa-options-nav-hint" aria-hidden="true">
-                    左右滑动查看更多分类
-                  </small>
-                </aside>
-                <div className="wa-options-content">
-                  <header className="wa-options-page-heading">
-                    <span className="wa-options-page-eyebrow">
-                      {PRODUCT_NAME.toUpperCase()} / SETTINGS
-                    </span>
-                    <h2>{settingsCategories.find(([key]) => key === activeCategory)?.[1]}</h2>
-                    <p>{optionsCategoryDescriptions[activeCategory]}</p>
-                  </header>
-                  <div className="wa-settings-toolbar">
-                    <label className="wa-settings-advanced-control">
-                      <input
-                        type="checkbox"
-                        aria-label="显示高级选项"
-                        checked={showAdvanced}
-                        onChange={(event) => updateAdvanced(event.currentTarget.checked)}
-                      />
-                      <span>显示高级</span>
-                    </label>
-                  </div>
-                  <section
-                    className="wa-settings-card wa-extension-master-card"
-                    aria-label={`${PRODUCT_NAME} 运行状态`}
-                    data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
-                  >
-                    <div
-                      className="wa-capability-row wa-extension-master"
-                      data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
-                    >
-                      <span className="wa-extension-master-mark" aria-hidden="true">
-                        <DuoFlowIcon name="sparkles" />
-                      </span>
-                      <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
-                        <strong>
-                          {settings.agent.extensionEnabled
-                            ? `${PRODUCT_NAME} 已启用`
-                            : `${PRODUCT_NAME} 已暂停`}
-                          <span className="wa-extension-master-status" aria-hidden="true">
-                            {settings.agent.extensionEnabled ? "运行中" : "已暂停"}
-                          </span>
-                        </strong>
-                        <span>
-                          {settings.agent.extensionEnabled
-                            ? "页面助手与快捷键已开启。"
-                            : "已暂停：不注入页面、不响应快捷键。"}
-                        </span>
-                      </label>
-                      <label className="wa-switch" htmlFor="wa-extension-enabled">
-                        <input
-                          id="wa-extension-enabled"
-                          type="checkbox"
-                          role="switch"
-                          aria-label={`启用 ${PRODUCT_NAME}`}
-                          aria-checked={settings.agent.extensionEnabled}
-                          checked={settings.agent.extensionEnabled}
-                          onChange={(event) => {
-                            const agent = AgentBehaviorSettingsSchema.parse({
-                              ...settingsRef.current.agent,
-                              extensionEnabled: event.currentTarget.checked,
-                            });
-                            save({ ...settingsRef.current, agent }, persistAgent(agent));
-                          }}
-                        />
-                        <span className="wa-switch-track" aria-hidden="true" />
-                      </label>
-                    </div>
-                  </section>
-                  {settingsContent}
-                </div>
-              </div>
-            </div>
           )}
         </div>
       </main>
