@@ -185,16 +185,14 @@ describe("manage_agent_config", () => {
         arguments: {
           action: "set",
           scope: "site",
-          changes: { holdToExplainEnabled: false, llmRequestMode: "gm" },
+          changes: { holdToExplainEnabled: false },
         },
       } as never,
       { site: "https://example.test", source: "user", approvalGranted: true },
     );
     expect(current.agent.holdToExplainEnabled).toBe(true);
-    expect(current.agent.llmRequestMode).toBe("auto");
     expect(current.extensions.siteAgentOverrides["example.test"]).toEqual({
       holdToExplainEnabled: false,
-      llmRequestMode: "gm",
     });
   });
 
@@ -342,16 +340,12 @@ describe("manage_agent_config", () => {
           action: "set",
           scope: "global",
           changes: {
-            llmRequestMode: "fetch",
             archiveBackupProvider: "server",
             archiveAutoBackup: true,
           },
         },
       } as never,
       { site: "https://example.test", source: "user", approvalGranted: true },
-    );
-    expect(adapter.saveAgent).toHaveBeenLastCalledWith(
-      expect.objectContaining({ llmRequestMode: "fetch" }),
     );
     expect(adapter.saveServices).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -378,7 +372,7 @@ describe("manage_agent_config", () => {
     );
   });
 
-  it("keeps request and hold-to-explain overrides scoped to the current site", async () => {
+  it("keeps hold-to-explain overrides scoped to the current site", async () => {
     const { adapter, tool } = setup();
     await tool.execute(
       {
@@ -386,7 +380,7 @@ describe("manage_agent_config", () => {
         arguments: {
           action: "set",
           scope: "site",
-          changes: { llmRequestMode: "gm", holdToExplainEnabled: false },
+          changes: { holdToExplainEnabled: false },
         },
       } as never,
       { site: "https://example.test/path", source: "user", approvalGranted: true },
@@ -394,7 +388,7 @@ describe("manage_agent_config", () => {
     expect(adapter.saveExtensions).toHaveBeenCalledWith(
       expect.objectContaining({
         siteAgentOverrides: {
-          "example.test": { llmRequestMode: "gm", holdToExplainEnabled: false },
+          "example.test": { holdToExplainEnabled: false },
         },
       }),
     );

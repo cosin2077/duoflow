@@ -1,7 +1,7 @@
 import { sanitizeSkillRecordingUrl } from "../../content/skill-recording";
 import { compactRecordingEpisode, type DemonstrationEpisode } from "./compactor";
 import type { OpfsRecordingStore, RecordingBundleManifest } from "./opfs-store";
-import { buildSkillSynthesisPromptV2 } from "./synthesis-prompt";
+import { buildSkillSynthesisPrompt } from "./synthesis-prompt";
 import {
   type DomSetSnapshot,
   type PointerTraceEvent,
@@ -85,16 +85,7 @@ function sameTarget(
   );
 }
 
-export function buildSkillSynthesisPrompt(
-  session: SkillRecordingSession,
-  options?: {
-    mode?: SkillRecordingFinishMode | undefined;
-    refinement?: SkillRecordingIntentRefinement | undefined;
-    episode?: DemonstrationEpisode | undefined;
-  },
-): string {
-  return buildSkillSynthesisPromptV2(session, options);
-}
+export { buildSkillSynthesisPrompt };
 
 export function createChromeSessionStorageAdapter(): SkillRecordingSessionStorage {
   const memory = new Map<string, unknown>();
@@ -900,7 +891,7 @@ export class SkillRecordingBackgroundService {
       }
     }
 
-    const synthesisPrompt = buildSkillSynthesisPromptV2(finished, {
+    const synthesisPrompt = buildSkillSynthesisPrompt(finished, {
       mode,
       ...(input?.refinement ? { refinement: input.refinement } : {}),
       episode,

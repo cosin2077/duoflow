@@ -25,7 +25,7 @@ function resolveGoalLabel(
   return "网页操作流程";
 }
 
-export function buildSkillSynthesisPromptV2(
+export function buildSkillSynthesisPrompt(
   session: SkillRecordingSession,
   options?: {
     mode?: SkillRecordingFinishMode | undefined;

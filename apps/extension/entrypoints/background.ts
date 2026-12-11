@@ -3262,8 +3262,6 @@ export default defineBackground(() => {
       if (scope === "global") return snapshot.extensions.systemPrompt;
       const key = settingsSiteKey(url);
       if (!key) throw domainError("STALE_TARGET", "站点Prompt缺少有效站点");
-      if (Object.hasOwn(snapshot.extensions.systemPromptOverrides, key))
-        throw domainError("UNCERTAIN_SIDE_EFFECT", "旧Prompt覆盖尚未迁移，不能只凭新字段核验");
       return snapshot.extensions.sitePrompts[key] ?? "";
     },
     readPage: async (snapshot, signal) => {
@@ -4721,7 +4719,6 @@ export default defineBackground(() => {
         compactTimeoutSec: snapshot.agent.compactTimeoutSec,
         shortcuts: snapshot.shortcuts,
         pageLayout: snapshot.pageLayout,
-        llmRequestMode: siteOverride?.llmRequestMode ?? snapshot.agent.llmRequestMode,
       };
     },
     trustedRoutes: {

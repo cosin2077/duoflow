@@ -1,7 +1,4 @@
 import {
-  createId,
-  MemoryEntrySchema,
-  MemoryIdSchema,
   ProviderProfileSchema,
   ProviderSettingsSchema,
   ProviderSiteOverrideSchema,
@@ -52,15 +49,12 @@ interface ServerSiteSettings {
   model?: string;
   xlateModel?: string;
   visionModel?: string;
-  customSystemPrompt?: string;
   holdToExplainEnabled?: boolean | undefined;
-  llmRequestMode?: "auto" | "fetch" | "gm" | undefined;
 }
 
 interface ServerSiteData {
   tools: string;
   memory?: string;
-  memoryRecordsRaw?: string;
   customPrompt: string;
   settings?: ServerSiteSettings;
 }
@@ -139,15 +133,12 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     ...Object.keys(settings.extensions.sitePrompts),
     ...Object.keys(settings.extensions.siteToolsRaw),
     ...Object.keys(settings.extensions.siteMemory),
-    ...Object.keys(settings.extensions.siteMemoryRecords),
-    ...Object.keys(settings.extensions.systemPromptOverrides),
     ...Object.keys(settings.providers.siteOverrides),
     ...Object.keys(settings.extensions.siteAgentOverrides),
   ]);
   const siteData = Object.fromEntries(
     [...siteKeys].map((site) => {
       const override = settings.providers.siteOverrides[site];
-      const systemPromptOverride = settings.extensions.systemPromptOverrides[site];
       const siteSettings: ServerSiteSettings = {
         ...(override?.baseUrl !== undefined ? { apiBase: override.baseUrl } : {}),
         ...(override?.model !== undefined ? { model: override.model } : {}),
@@ -155,7 +146,6 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
           ? { xlateModel: override.translationModel }
           : {}),
         ...(override?.visionModel !== undefined ? { visionModel: override.visionModel } : {}),
-        ...(systemPromptOverride === undefined ? {} : { customSystemPrompt: systemPromptOverride }),
         ...(settings.extensions.siteAgentOverrides[site] === undefined
           ? {}
           : settings.extensions.siteAgentOverrides[site]),
@@ -164,12 +154,8 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
         site,
         {
           tools: settings.extensions.siteToolsRaw[site] ?? "",
-          ...(Object.hasOwn(settings.extensions.siteMemory, site) ||
-          Object.hasOwn(settings.extensions.siteMemoryRecords, site)
-            ? {
-                memory: settings.extensions.siteMemory[site] ?? "",
-                memoryRecordsRaw: JSON.stringify(settings.extensions.siteMemoryRecords[site] ?? []),
-              }
+          ...(Object.hasOwn(settings.extensions.siteMemory, site)
+            ? { memory: settings.extensions.siteMemory[site] ?? "" }
             : {}),
           customPrompt: settings.extensions.sitePrompts[site] ?? "",
           ...(Object.keys(siteSettings).length === 0 ? {} : { settings: siteSettings }),
@@ -196,14 +182,12 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       maxOutputTokens: profile?.maxOutputTokens ?? 131_072,
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
-      memoryRecordsRaw: JSON.stringify(settings.extensions.globalMemoryRecords),
       showAdvancedSettings: settings.agent.showAdvancedSettings,
       skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,
       showUsageStats: settings.capabilities.showUsageStats,
       maxConversations: settings.agent.maxConversations,
       historyDisplayMode: settings.agent.historyDisplayMode,
       holdToExplainEnabled: settings.agent.holdToExplainEnabled,
-      llmRequestMode: settings.agent.llmRequestMode,
       shortcutKey: settings.shortcuts.panel,
       domToolsEnabled: settings.capabilities.domToolsEnabled,
       executionMode: settings.agent.executionMode,
@@ -257,46 +241,6 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
 
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
-}
-
-function memoryRecordsFromConfig(raw: unknown, scope: "global" | "site", site?: string) {
-  if (typeof raw !== "string") throw new Error("Memory索引必须为JSON文本");
-  const rows: unknown = JSON.parse(raw);
-  if (!Array.isArray(rows)) throw new Error("Memory索引必须为数组");
-  return rows.map((row: unknown) => {
-    if (!row || typeof row !== "object" || Array.isArray(row))
-      throw new Error("Memory索引记录无效");
-    const value = row as Record<string, unknown>;
-    // Userscript ids are opaque; retain valid extension ids and mint a local id
-    // when importing an upstream record. Never interpret them as an IDB target.
-    const id = MemoryIdSchema.safeParse(value.id);
-    if (id.success) {
-      const normalized = { ...value };
-      for (const key of ["verifiedAt", "sourceConversationId", "sourceRefs"])
-        if (normalized[key] === null) delete normalized[key];
-      const native = MemoryEntrySchema.strip().safeParse(normalized);
-      if (native.success)
-        return MemoryEntrySchema.parse({
-          ...native.data,
-          scope,
-          ...(scope === "site" ? { site } : {}),
-        });
-    }
-    return MemoryEntrySchema.parse({
-      id: id.success ? id.data : createId("memory"),
-      scope,
-      ...(scope === "site" ? { site } : {}),
-      title: typeof value.title === "string" ? value.title.slice(0, 100) : "",
-      content: value.content,
-      active: value.active !== false,
-      revision: typeof value.revision === "number" ? value.revision : 1,
-      provenance: typeof value.provenance === "string" ? value.provenance : "upstream-memory-index",
-      createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
-      updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
-      ...(typeof value.verifiedAt === "number" ? { verifiedAt: value.verifiedAt } : {}),
-      ...(Array.isArray(value.sourceRefs) ? { sourceRefs: value.sourceRefs } : {}),
-    });
-  });
 }
 
 /** 外部 payload 可借此授予全站/单站脚本执行或放开审批，导入时一律丢弃。 */
@@ -444,15 +388,7 @@ export function applyServerConfigPayloadReport(
       ...(typeof chat.customSystemPrompt === "string"
         ? { systemPrompt: chat.customSystemPrompt }
         : {}),
-      ...(typeof chat.memoryRaw === "string"
-        ? {
-            globalMemory: chat.memoryRaw,
-            globalMemoryRecords:
-              chat.memoryRecordsRaw === undefined
-                ? []
-                : memoryRecordsFromConfig(chat.memoryRecordsRaw, "global"),
-          }
-        : {}),
+      ...(typeof chat.memoryRaw === "string" ? { globalMemory: chat.memoryRaw } : {}),
     },
     agent: {
       ...current.agent,
@@ -470,11 +406,6 @@ export function applyServerConfigPayloadReport(
         : {}),
       ...(typeof chat.showAdvancedSettings === "boolean"
         ? { showAdvancedSettings: chat.showAdvancedSettings }
-        : {}),
-      ...(chat.llmRequestMode === "auto" ||
-      chat.llmRequestMode === "fetch" ||
-      chat.llmRequestMode === "gm"
-        ? { llmRequestMode: chat.llmRequestMode }
         : {}),
       ...(typeof chat.autoSteering === "boolean" ? { autoSteering: chat.autoSteering } : {}),
       ...(typeof chat.autoSteerOnComplete === "boolean"
@@ -571,8 +502,6 @@ export function applyServerConfigPayloadReport(
     const siteData = payload.siteData as Record<string, unknown>;
     const sitePrompts = { ...next.extensions.sitePrompts };
     const siteMemory = { ...next.extensions.siteMemory };
-    const siteMemoryRecords = { ...next.extensions.siteMemoryRecords };
-    const systemPromptOverrides = { ...next.extensions.systemPromptOverrides };
     const providerSiteOverrides = { ...next.providers.siteOverrides };
     const siteAgentOverrides = { ...next.extensions.siteAgentOverrides };
     const memoryImports = new Map<string, string>();
@@ -597,16 +526,12 @@ export function applyServerConfigPayloadReport(
         skipped.push(`siteToolsRaw:${site}`);
       }
       if (Object.hasOwn(value, "memory")) {
-        const signature = JSON.stringify({ content: value.memory, index: value.memoryRecordsRaw });
+        const signature = JSON.stringify({ content: value.memory });
         const previousImport = memoryImports.get(memorySite);
         if (previousImport !== undefined && previousImport !== signature)
           throw new Error("多个站点的Memory映射到同一hostname且内容不同，请分开导入并核对");
         memoryImports.set(memorySite, signature);
         siteMemory[memorySite] = stringValue(value.memory, siteMemory[memorySite] ?? "");
-        siteMemoryRecords[memorySite] =
-          value.memoryRecordsRaw === undefined
-            ? []
-            : memoryRecordsFromConfig(value.memoryRecordsRaw, "site", memorySite);
       }
       if (!value.settings || typeof value.settings !== "object" || Array.isArray(value.settings)) {
         continue;
@@ -638,19 +563,9 @@ export function applyServerConfigPayloadReport(
       }
       if (Object.keys(providerOverride).length === 0) delete providerSiteOverrides[settingsSite];
       else providerSiteOverrides[settingsSite] = providerOverride;
-      if (typeof remoteSettings.customSystemPrompt === "string") {
-        systemPromptOverrides[settingsSite] = remoteSettings.customSystemPrompt;
-      }
-      const agentPatch: Record<string, "auto" | "fetch" | "gm" | boolean> = {};
+      const agentPatch: Record<string, boolean> = {};
       if (typeof remoteSettings.holdToExplainEnabled === "boolean") {
         agentPatch.holdToExplainEnabled = remoteSettings.holdToExplainEnabled;
-      }
-      if (
-        remoteSettings.llmRequestMode === "auto" ||
-        remoteSettings.llmRequestMode === "fetch" ||
-        remoteSettings.llmRequestMode === "gm"
-      ) {
-        agentPatch.llmRequestMode = remoteSettings.llmRequestMode;
       }
       if (Object.keys(agentPatch).length > 0) siteAgentOverrides[settingsSite] = agentPatch;
     }
@@ -660,10 +575,8 @@ export function applyServerConfigPayloadReport(
         providers: { ...next.providers, siteOverrides: providerSiteOverrides },
         extensions: {
           ...next.extensions,
-          systemPromptOverrides,
           sitePrompts,
           siteMemory,
-          siteMemoryRecords,
           siteAgentOverrides,
         },
       }),

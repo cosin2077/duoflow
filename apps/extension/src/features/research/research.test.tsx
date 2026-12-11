@@ -278,7 +278,6 @@ describe("research persistence", () => {
       ok: true,
       value: [expect.objectContaining({ note: "检查定义" })],
     });
-    await expect(database.annotations.count()).resolves.toBe(0);
     await expect(database.pageAnnotations.count()).resolves.toBe(1);
   });
 

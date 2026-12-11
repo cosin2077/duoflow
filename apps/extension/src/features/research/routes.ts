@@ -187,7 +187,6 @@ export function registerResearchRoutes<T extends RpcRouter>(
           requestKey,
           context: { pageUrl, ownerConvId: "page-ui", source: "user" },
         });
-        await database.annotations.delete(id);
         return { deleted: true };
       },
     )

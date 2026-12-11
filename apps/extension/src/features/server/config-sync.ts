@@ -391,26 +391,6 @@ function mergeById(existing: unknown[], incoming: unknown[]): unknown[] {
   return [...byId.values(), ...anonymous];
 }
 
-function mergeMemoryRecords(existing: MemoryEntry[], incoming: MemoryEntry[]): MemoryEntry[] {
-  const byId = new Map<string, MemoryEntry>();
-  for (const entry of existing) byId.set(entry.id, entry);
-  for (const entry of incoming) byId.set(entry.id, entry);
-  return [...byId.values()];
-}
-
-function mergeSiteMemoryRecords(
-  existing: Record<string, MemoryEntry[]>,
-  incoming: Record<string, MemoryEntry[]>,
-): Record<string, MemoryEntry[]> {
-  const sites = new Set([...Object.keys(existing), ...Object.keys(incoming)]);
-  return Object.fromEntries(
-    [...sites].map((site) => [
-      site,
-      mergeMemoryRecords(existing[site] ?? [], incoming[site] ?? []),
-    ]),
-  );
-}
-
 function mergePermissionDomain<T extends { enabled: boolean }>(current: T, incoming: T): T {
   return current.enabled ? current : incoming.enabled ? incoming : current;
 }
@@ -524,10 +504,6 @@ function buildRestoredSettings(
       systemPrompt: incoming.extensions.systemPrompt || current.extensions.systemPrompt,
       globalMemory: incoming.extensions.globalMemory || current.extensions.globalMemory,
       globalToolsRaw: incoming.extensions.globalToolsRaw || current.extensions.globalToolsRaw,
-      systemPromptOverrides: {
-        ...current.extensions.systemPromptOverrides,
-        ...incoming.extensions.systemPromptOverrides,
-      },
       sitePrompts: {
         ...current.extensions.sitePrompts,
         ...incoming.extensions.sitePrompts,
@@ -540,14 +516,6 @@ function buildRestoredSettings(
         ...current.extensions.siteMemory,
         ...incoming.extensions.siteMemory,
       },
-      globalMemoryRecords: mergeMemoryRecords(
-        current.extensions.globalMemoryRecords,
-        incoming.extensions.globalMemoryRecords,
-      ),
-      siteMemoryRecords: mergeSiteMemoryRecords(
-        current.extensions.siteMemoryRecords,
-        incoming.extensions.siteMemoryRecords,
-      ),
       siteAgentOverrides: {
         ...current.extensions.siteAgentOverrides,
         ...incoming.extensions.siteAgentOverrides,

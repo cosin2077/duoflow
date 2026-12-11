@@ -985,45 +985,4 @@ describe("extension archive", () => {
     expect(await database.skills.toArray()).toEqual([]);
     expect(result.skipped).toContain("siteToolsRaw:https://archive.example");
   });
-
-  it("preserves disabled Memory body, index and metadata in both portable and shared archive globals", async () => {
-    const database = new DuoFlowDatabase(`archive-memory-${crypto.randomUUID()}`);
-    const destination = new DuoFlowDatabase(`archive-memory-dest-${crypto.randomUUID()}`);
-    databases.push(database, destination);
-    const memory = {
-      id: createId("memory"),
-      scope: "global" as const,
-      title: "Disabled",
-      content: "inactive archive fact",
-      active: false,
-      revision: 2,
-      provenance: "fixture",
-      sourceConversationId: createId("conversation"),
-      createdAt: 1,
-      updatedAt: 2,
-    };
-    const exported = SettingsSnapshotSchema.parse({
-      ...settings,
-      extensions: { ...settings.extensions, globalMemoryRecords: [memory] },
-    });
-    const bundle = await createExtensionArchive(database, exported);
-    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
-      bundle.chunks.get(hash),
-    );
-    expect(JSON.parse(String(validated.globals.settings.memoryRecordsRaw))).toEqual([memory]);
-    let restored = settings;
-    await restoreExtensionArchive(
-      destination,
-      {
-        getSnapshot: async () => settings,
-        replaceSnapshot: async (value) => {
-          restored = value;
-          return value;
-        },
-      },
-      bundle,
-    );
-    expect(restored.extensions.globalMemory).toBe("");
-    expect(restored.extensions.globalMemoryRecords).toEqual([memory]);
-  });
 });

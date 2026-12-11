@@ -117,7 +117,6 @@ export function ServerView({
   remoteClientName?: string;
   onRemoteControlChange?(enabled: boolean): void;
   onRemoteClientNameChange?(value: string): void;
-  /** @deprecated Use the unified archive center instead. */
   onRestore?(settings: SettingsSnapshot): void;
 }) {
   const sidepanel = useSettingsDesign();

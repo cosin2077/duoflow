@@ -36,7 +36,6 @@ function setup(withDatabase = false) {
       globalToolsRaw: JSON.stringify([sample()]),
       systemPrompt: "global prompt",
       sitePrompts: { "example.test": "site prompt" },
-      systemPromptOverrides: { "example.test": "legacy prompt" },
     },
   });
   let fail = false;
@@ -360,7 +359,6 @@ describe("independent extension managers", () => {
       expectedVersion: site.version,
     });
     expect(current().extensions.systemPrompt).toBe("global prompt");
-    expect(current().extensions.systemPromptOverrides).toEqual({});
     const prompt = buildAgentRuntimeCustomization(
       current(),
       "https://example.test",

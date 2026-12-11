@@ -184,7 +184,6 @@ export async function restorePortableBackupUnlocked(
     database.approvalGrants,
     database.artifacts,
     database.artifactBlobs,
-    database.annotations,
     database.pageAnnotations,
     database.annotationOperations,
     database.researchAnchors,
@@ -246,7 +245,6 @@ export async function restorePortableBackupUnlocked(
         blob: new Blob([base64ToBytes(record.data)], { type: record.mimeType }),
       })),
     );
-    await database.annotations.bulkPut(backup.records.annotations);
     await database.pageAnnotations.bulkPut(backup.records.pageAnnotations);
     await database.annotationOperations.bulkPut(backup.records.annotationOperations);
     await database.researchAnchors.bulkPut(backup.records.researchAnchors);

@@ -29,7 +29,6 @@ const ReadinessSchema = z
     starterTemplates: StarterTemplatesSchema.optional(),
     extensionEnabled: z.boolean().optional(),
     holdToExplainEnabled: z.boolean().optional(),
-    llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),
     showUsageStats: z.boolean(),
     agentOperationPointerPace: z.enum(["normal", "demo"]).optional(),
     maxTurns: z.number().int().positive(),

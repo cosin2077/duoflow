@@ -33,7 +33,6 @@ const SITE_KEYS = new Set([
   "visionModel",
   "customSystemPrompt",
   "holdToExplainEnabled",
-  "llmRequestMode",
 ]);
 const SAFE_KEYS = new Set([
   "uiLocale",
@@ -75,7 +74,6 @@ const SAFE_KEYS = new Set([
   "defaultStorageProvider",
   "archiveBackupProvider",
   "archiveAutoBackup",
-  "llmRequestMode",
   "holdToExplainEnabled",
   "hlColor",
   "noteColor",
@@ -109,7 +107,6 @@ const CONFIG_ENUM_VALUES: Record<string, readonly string[]> = {
   settingsDensity: ["compact", "medium", "spacious"],
   executionMode: ["guarded", "read_only", "autonomous"],
   defaultConversationExecutionMode: ["inherit", "guarded", "read_only", "autonomous"],
-  llmRequestMode: ["auto", "fetch", "gm"],
   defaultStorageProvider: ["", "drive", "server"],
   archiveBackupProvider: ["", "drive", "server"],
   hlColor: ["yellow", "green", "blue", "pink"],
@@ -197,7 +194,6 @@ function valueForScope(snapshot: SettingsSnapshot, scope: "site" | "global", sit
           defaultStorageProvider: snapshot.services.server.defaultStorageProvider ?? "",
           archiveBackupProvider: snapshot.services.archive.backupProvider,
           archiveAutoBackup: snapshot.services.archive.autoBackup,
-          llmRequestMode: snapshot.agent.llmRequestMode,
           holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
           hlColor: snapshot.shortcuts.highlightColor,
           noteColor: snapshot.shortcuts.noteColor,
@@ -367,9 +363,7 @@ async function applyChanges(
                 },
               }
             : {}),
-          ...(scope === "site" &&
-          siteKey !== undefined &&
-          ("holdToExplainEnabled" in changes || "llmRequestMode" in changes)
+          ...(scope === "site" && siteKey !== undefined && "holdToExplainEnabled" in changes
             ? {
                 siteAgentOverrides: {
                   ...current.extensions.siteAgentOverrides,
@@ -378,9 +372,6 @@ async function applyChanges(
                     ...(changes.holdToExplainEnabled === undefined
                       ? {}
                       : { holdToExplainEnabled: changes.holdToExplainEnabled }),
-                    ...(changes.llmRequestMode === undefined
-                      ? {}
-                      : { llmRequestMode: changes.llmRequestMode }),
                   },
                 },
               }
@@ -471,7 +462,7 @@ async function applyChanges(
         }),
       );
     }
-    if ("holdToExplainEnabled" in changes || "llmRequestMode" in changes) {
+    if ("holdToExplainEnabled" in changes) {
       next = await adapter.saveExtensions(
         ExtensionSettingsSchema.parse({
           ...next.extensions,
@@ -482,9 +473,6 @@ async function applyChanges(
               ...(changes.holdToExplainEnabled === undefined
                 ? {}
                 : { holdToExplainEnabled: changes.holdToExplainEnabled }),
-              ...(changes.llmRequestMode === undefined
-                ? {}
-                : { llmRequestMode: changes.llmRequestMode }),
             },
           },
         }),

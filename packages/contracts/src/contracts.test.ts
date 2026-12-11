@@ -847,7 +847,6 @@ describe("shared contracts", () => {
       noteColor: "blue",
     });
     expect(settings.extensions.globalToolsRaw).toBe("");
-    expect(settings.extensions.systemPromptOverrides).toEqual({});
     expect(settings.providers.siteOverrides).toEqual({});
     expect(settings.services.drive.autoBackup).toBe(false);
     expect(settings.pageLayout).toEqual({});
@@ -913,11 +912,9 @@ describe("shared contracts", () => {
       showAdvancedSettings: false,
       skipSettingsCloseConfirmation: true,
       holdToExplainEnabled: true,
-      llmRequestMode: "auto",
       reasoningBankEnabled: false,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
-      trajectoryDetailedSse: false,
       trajectoryMaxMiB: 128,
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",
@@ -961,7 +958,7 @@ describe("shared contracts", () => {
         },
       },
       extensions: {
-        systemPromptOverrides: { "docs.example.com": "仅在文档站引用原文" },
+        sitePrompts: { "docs.example.com": "仅在文档站引用原文" },
       },
     });
 
@@ -972,9 +969,7 @@ describe("shared contracts", () => {
       translationModel: "site-translate",
       visionModel: "site-vision",
     });
-    expect(settings.extensions.systemPromptOverrides["docs.example.com"]).toBe(
-      "仅在文档站引用原文",
-    );
+    expect(settings.extensions.sitePrompts["docs.example.com"]).toBe("仅在文档站引用原文");
     expect(
       ProviderSettingsSchema.safeParse({
         profiles: [],
@@ -1046,30 +1041,6 @@ describe("shared contracts", () => {
       SettingsSnapshotSchema.safeParse({
         providers: { profiles: [] },
         services: { companion: { enabled: true } },
-      }).success,
-    ).toBe(false);
-  });
-
-  it("retires panelOpacity on read while keeping the rest of the saved agent settings", () => {
-    const legacy = SettingsSnapshotSchema.parse({
-      providers: { profiles: [] },
-      agent: {
-        panelOpacity: 60,
-        uiMode: "mini",
-        autoSteeringMax: 9,
-        settingsDensity: "compact",
-      },
-    });
-
-    expect(legacy.agent).not.toHaveProperty("panelOpacity");
-    expect(legacy.agent.uiMode).toBe("mini");
-    expect(legacy.agent.autoSteeringMax).toBe(9);
-    expect(legacy.agent.settingsDensity).toBe("compact");
-    // Only the retired key is tolerated; other unknown agent fields still fail closed.
-    expect(
-      SettingsSnapshotSchema.safeParse({
-        providers: { profiles: [] },
-        agent: { panelOpacity: 60, unknownAgentField: true },
       }).success,
     ).toBe(false);
   });

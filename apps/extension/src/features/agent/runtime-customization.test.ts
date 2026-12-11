@@ -168,14 +168,11 @@ describe("Agent runtime customization", () => {
     ]);
   });
 
-  it("replaces the global System Prompt only for a configured site before appending its site prompt", () => {
+  it("appends site System Prompt after global System Prompt for a configured site", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
       extensions: {
         systemPrompt: "全局要求：使用简洁格式。",
-        systemPromptOverrides: {
-          "docs.example.test": "本站覆盖：回答必须附带引用。",
-        },
         sitePrompts: {
           "docs.example.test": "本站追加：先读取页面目录。",
         },
@@ -187,9 +184,8 @@ describe("Agent runtime customization", () => {
       "https://docs.example.test/guide",
       new Set(),
     );
-    expect(siteRuntime.systemPrompt).toContain("本站覆盖：回答必须附带引用。");
+    expect(siteRuntime.systemPrompt).toContain("全局要求：使用简洁格式。");
     expect(siteRuntime.systemPrompt).toContain("本站追加：先读取页面目录。");
-    expect(siteRuntime.systemPrompt).not.toContain("全局要求：使用简洁格式。");
 
     const globalRuntime = buildAgentRuntimeCustomization(
       settings,
@@ -197,7 +193,7 @@ describe("Agent runtime customization", () => {
       new Set(),
     );
     expect(globalRuntime.systemPrompt).toContain("全局要求：使用简洁格式。");
-    expect(globalRuntime.systemPrompt).not.toContain("本站覆盖：回答必须附带引用。");
+    expect(globalRuntime.systemPrompt).not.toContain("本站追加：先读取页面目录。");
   });
 
   it("keeps combined configured and structured memory under the per-scope injection budget", () => {
@@ -844,43 +840,6 @@ describe("Agent runtime customization", () => {
     );
     dom.window.close();
   });
-});
-
-it("projects active indexed legacy ids once and keeps disabled bodies out of runtime context", () => {
-  const record = MemoryEntrySchema.parse({
-    id: createId("memory"),
-    scope: "global",
-    content: "visible fact",
-    title: "Custom title",
-    active: true,
-    revision: 1,
-    provenance: "fixture",
-    createdAt: 0,
-    updatedAt: 0,
-  });
-  const disabled = { ...record, id: createId("memory"), content: "disabled fact", active: false };
-  const settings = SettingsSnapshotSchema.parse({
-    providers: { profiles: [] },
-    extensions: {
-      globalMemory: "visible fact\ndisabled fact\nunindexed fact",
-      globalMemoryRecords: [record, disabled],
-    },
-  });
-  const customization = buildAgentRuntimeCustomization(
-    settings,
-    "https://example.test",
-    new Set(),
-    { memories: [disabled], skills: [] },
-  );
-  const contextPayload = JSON.parse(
-    parsePromptEnvelopeXml(customization.contextMessages[0] ?? "")?.payload ?? "null",
-  );
-  expect(contextPayload.global.directory).toEqual([{ id: record.id, title: "Custom title" }]);
-  expect(
-    contextPayload.global.overview.filter((value: string) => value === "visible fact"),
-  ).toHaveLength(1);
-  expect(customization.contextMessages.join("\n")).not.toContain("disabled fact");
-  expect(customization.contextMessages.join("\n")).toContain("unindexed fact");
 });
 
 it("validates custom arguments before executor injection or privileged grants", () => {
