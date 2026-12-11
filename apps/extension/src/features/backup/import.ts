@@ -1,11 +1,5 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
-import {
-  domainError,
-  PageAnnotationOperationSchema,
-  PageAnnotationRecordSchema,
-  type SettingsSnapshot,
-  SettingsSnapshotSchema,
-} from "@duoflow/contracts";
+import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@duoflow/contracts";
 import type { z } from "zod";
 
 import { type DuoFlowDatabase, RestoreSnapshotRecordSchema } from "../../platform/storage/database";
@@ -287,30 +281,6 @@ export async function restorePortableBackupUnlocked(
   return backup.settings;
 }
 
-export async function restoreAnnotationSnapshot(
-  database: DuoFlowDatabase,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  // A rollback snapshot always names both tables, even when they were empty, so an
-  // early return here would leave the replaced database's annotations in place.
-  if (payload.pageAnnotations === undefined && payload.annotationOperations === undefined) return;
-  const pageAnnotations = PageAnnotationRecordSchema.array().parse(payload.pageAnnotations ?? []);
-  const annotationOperations = PageAnnotationOperationSchema.array().parse(
-    payload.annotationOperations ?? [],
-  );
-  await database.transaction(
-    "rw",
-    database.pageAnnotations,
-    database.annotationOperations,
-    async () => {
-      await database.pageAnnotations.clear();
-      await database.annotationOperations.clear();
-      await database.pageAnnotations.bulkPut(pageAnnotations);
-      await database.annotationOperations.bulkPut(annotationOperations);
-    },
-  );
-}
-
 export function restorePortableBackup(
   database: DuoFlowDatabase,
   input: PortableBackup,
@@ -399,7 +369,6 @@ export function recoverPendingRestore(
     const previousSettings = SettingsSnapshotSchema.parse(record.settings);
     const previousDatabase = PortableBackupSchema.parse(record.backup);
     await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
-    await restoreAnnotationSnapshot(database, record);
     await settings.replaceSnapshot(previousSettings);
     if (record.archiveRollback !== undefined) {
       if (!options.restoreArchiveSideEffects) {

@@ -305,16 +305,25 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
     host.dataset.agentPhase = "requesting";
     host.style.setProperty("opacity", "1", "important");
     host.style.setProperty("visibility", "visible", "important");
-    const text = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status-text");
+    const text = host.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status-text",
+    );
     if (text) text.textContent = "Agent · 模型正在思考";
-    const pause = host.shadowRoot?.querySelector<HTMLButtonElement>(".wa-agent-operation-pointer__pause");
+    const pause = host.shadowRoot?.querySelector<HTMLButtonElement>(
+      ".wa-agent-operation-pointer__pause",
+    );
     if (pause) pause.hidden = false;
-    const badgeEl = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge");
-    const cursorEl = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+    const badgeEl = host.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__badge",
+    );
+    const cursorEl = host.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__cursor",
+    );
     if (badgeEl && cursorEl) {
       const rect = cursorEl.getBoundingClientRect();
       badgeEl.dataset.kind = "thinking";
-      badgeEl.innerHTML = '<span class="wa-agent-operation-pointer__badge-dot"></span><span>思考中…</span>';
+      badgeEl.innerHTML =
+        '<span class="wa-agent-operation-pointer__badge-dot"></span><span>思考中…</span>';
       badgeEl.style.setProperty("left", `${Math.round(rect.left + 44)}px`, "important");
       badgeEl.style.setProperty("top", `${Math.round(rect.top + 42)}px`, "important");
       badgeEl.classList.add("is-shown");

@@ -5,8 +5,6 @@ import {
   type CanonicalMessage,
   type Conversation,
   domainError,
-  type PageAnnotationRecord,
-  PageAnnotationRecordSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
@@ -248,27 +246,6 @@ function decodeArtifactText(data: string): string {
   }
 }
 
-function activeAnnotationsForSite(
-  data: Record<string, unknown>,
-  origin: string,
-): PageAnnotationRecord[] {
-  if (
-    !data.annotationsV3 ||
-    typeof data.annotationsV3 !== "object" ||
-    Array.isArray(data.annotationsV3)
-  ) {
-    throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
-  }
-  const input = data.annotationsV3 as { schemaVersion?: unknown; annotations?: unknown };
-  if (input.schemaVersion !== 3 || !Array.isArray(input.annotations)) {
-    throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
-  }
-  return input.annotations
-    .map((annotation) => PageAnnotationRecordSchema.parse(annotation))
-    .filter((annotation) => !annotation.tombstone)
-    .filter((annotation) => originOf(annotation.pageKey) === origin);
-}
-
 function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
   const parsed = AgentStorageCatalogSchema.safeParse(value);
   if (!parsed.success || parsed.data.files.length > 10_000) {
@@ -345,6 +322,30 @@ function sanitizeUntrustedArchiveSettings(
   if (incoming.agent.fullAccessEnabled !== current.agent.fullAccessEnabled) {
     skipped.push("fullAccessEnabled");
   }
+  if (
+    incoming.agent.defaultConversationExecutionMode !==
+    current.agent.defaultConversationExecutionMode
+  ) {
+    skipped.push("defaultConversationExecutionMode");
+  }
+  if (
+    JSON.stringify(incoming.agent.excludedSitePatterns) !==
+    JSON.stringify(current.agent.excludedSitePatterns)
+  ) {
+    skipped.push("excludedSitePatterns");
+  }
+  if (incoming.agent.crossTabAutoRun !== current.agent.crossTabAutoRun) {
+    skipped.push("crossTabAutoRun");
+  }
+  if (incoming.agent.autoSteering !== current.agent.autoSteering) {
+    skipped.push("autoSteering");
+  }
+  if (incoming.agent.autoSteerOnComplete !== current.agent.autoSteerOnComplete) {
+    skipped.push("autoSteerOnComplete");
+  }
+  if (incoming.services.companion.hostName !== current.services.companion.hostName) {
+    skipped.push("companion");
+  }
   const hasProviderTrustDiff =
     incoming.providers.profiles.some(
       (profile) =>
@@ -391,6 +392,10 @@ function sanitizeUntrustedArchiveSettings(
     settings: SettingsSnapshotSchema.parse({
       ...incoming,
       providers: safeProviders,
+      services: {
+        ...incoming.services,
+        companion: current.services.companion,
+      },
       extensions: {
         ...incoming.extensions,
         globalToolsRaw: current.extensions.globalToolsRaw,
@@ -400,6 +405,11 @@ function sanitizeUntrustedArchiveSettings(
         ...incoming.agent,
         executionMode: current.agent.executionMode,
         fullAccessEnabled: current.agent.fullAccessEnabled,
+        defaultConversationExecutionMode: current.agent.defaultConversationExecutionMode,
+        excludedSitePatterns: current.agent.excludedSitePatterns,
+        crossTabAutoRun: current.agent.crossTabAutoRun,
+        autoSteering: current.agent.autoSteering,
+        autoSteerOnComplete: current.agent.autoSteerOnComplete,
       },
     }),
     skipped,
@@ -882,21 +892,6 @@ async function restoreExtensionArchiveUnlocked(
       }
       await restoreLocalAgentStorageCatalog(database, files);
     }
-  }
-  const restoredAnnotations = validated.sites.flatMap(({ data }) =>
-    activeAnnotationsForSite(data as unknown as Record<string, unknown>, data.origin),
-  );
-  if (restoredAnnotations.length > 0) {
-    await database.transaction(
-      "rw",
-      database.pageAnnotations,
-      database.annotationOperations,
-      async () => {
-        await database.pageAnnotations.clear();
-        await database.annotationOperations.clear();
-        await database.pageAnnotations.bulkPut(restoredAnnotations);
-      },
-    );
   }
   return { restored: true, skipped };
 }

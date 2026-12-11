@@ -280,7 +280,7 @@ export function ServerView({
     if (!cloudStatus) return [];
     const list: Array<{
       key: string;
-      version: string | number;
+      version: string | undefined;
       shortHash?: string | undefined;
       updatedAt: number;
       sizeBytes: number;
@@ -293,10 +293,9 @@ export function ServerView({
       return idx >= 0 ? id.slice(idx + 1) : undefined;
     };
     if (cloudStatus.found) {
-      const version = cloudStatus.id ?? cloudStatus.updatedAt;
       list.push({
-        key: `latest:${String(version)}`,
-        version,
+        key: `latest:${cloudStatus.id ?? String(cloudStatus.updatedAt)}`,
+        version: cloudStatus.id,
         shortHash: extractHash(cloudStatus.id),
         updatedAt: cloudStatus.updatedAt,
         sizeBytes: cloudStatus.sizeBytes,
@@ -305,10 +304,9 @@ export function ServerView({
       });
     }
     for (const item of cloudStatus.history) {
-      const version = item.id ?? item.updatedAt;
       list.push({
-        key: `hist:${String(version)}`,
-        version,
+        key: `hist:${item.id ?? String(item.updatedAt)}`,
+        version: item.id,
         shortHash: extractHash(item.id),
         updatedAt: item.updatedAt,
         sizeBytes: item.sizeBytes,
@@ -400,10 +398,7 @@ export function ServerView({
       }
       setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能指南与规则）");
     });
-  const handleCloudConfigPull = (
-    mode: ConfigSyncPullMode = "replace",
-    version?: string | number,
-  ) => {
+  const handleCloudConfigPull = (mode: ConfigSyncPullMode = "replace", version?: string) => {
     const confirmText =
       version !== undefined
         ? mode === "merge"
@@ -475,9 +470,9 @@ export function ServerView({
       ? cloudStatus.history
       : cloudStatus.history.slice(1)
     : [];
-  const handleCloudConfigDelete = (version: string | number, isLatest: boolean) => {
+  const handleCloudConfigDelete = (version: string | undefined, isLatest: boolean) => {
     if (!source.configSyncDelete) return;
-    if (!supportsVersionedDelete) {
+    if (!supportsVersionedDelete || !version) {
       setError("当前 Server 版本不支持按版本删除备份，请先更新并重启 duoflow-server");
       return;
     }
@@ -526,7 +521,10 @@ export function ServerView({
     }
     const count = pruneTargets.length;
     if (!window.confirm(`确认删除除最新外的 ${count} 份历史备份？删除后不可恢复。`)) return;
-    const targets = pruneTargets.map((item) => item.id ?? item.updatedAt);
+    const targets = pruneTargets
+      .map((item) => item.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (targets.length === 0) return;
     run("config-sync-delete", async (isCurrent) => {
       await flushBeforeAction();
       if (!isCurrent()) return;

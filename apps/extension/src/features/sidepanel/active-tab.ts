@@ -23,9 +23,7 @@ function toFollowed(tab: chrome.tabs.Tab | undefined): FollowedTab | undefined {
   };
 }
 
-export async function queryCurrentActiveTab(
-  windowId?: number,
-): Promise<FollowedTab | undefined> {
+export async function queryCurrentActiveTab(windowId?: number): Promise<FollowedTab | undefined> {
   if (typeof chrome === "undefined" || !chrome.tabs?.query) return undefined;
   try {
     const query: chrome.tabs.QueryInfo =

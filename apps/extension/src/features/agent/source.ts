@@ -340,9 +340,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
       );
     },
     async pin(runId, pinned) {
-      return AgentSessionSnapshotSchema.parse(
-        await client().call("agent.pin", { runId, pinned }),
-      );
+      return AgentSessionSnapshotSchema.parse(await client().call("agent.pin", { runId, pinned }));
     },
     async setMessageCollapsed(runId, messageId, collapsed) {
       return AgentSessionSnapshotSchema.parse(

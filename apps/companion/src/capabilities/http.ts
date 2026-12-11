@@ -70,6 +70,7 @@ function parseIpv6(
 const PRIVATE_SLASH_24_BLOCKS: ReadonlyArray<readonly [number, number, number]> = [
   [192, 0, 0], // 192.0.0.0/24 IETF 协议分配
   [192, 0, 2], // 192.0.2.0/24 TEST-NET-1
+  [192, 88, 99], // 192.88.99.0/24 6to4 中继任播（已废弃）
   [198, 51, 100], // 198.51.100.0/24 TEST-NET-2
   [203, 0, 113], // 203.0.113.0/24 TEST-NET-3
 ];
@@ -112,6 +113,10 @@ function isPrivateAddress(address: string): boolean {
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local（已废弃，仍是内网语义）
   if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 组播
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && (g3 === 0 || g3 === 1)) return true; // 100::/64 丢弃段 / 100:0:0:1::/64
+  if (g0 === 0x2001 && g1 === 0x0db8) return true; // 2001:db8::/32 文档保留段
+  if (g0 === 0x3fff && g1 < 0x1000) return true; // 3fff::/20 文档保留段
+  if (g0 === 0x5f00) return true; // 5f00::/16 SRv6 保留段
   // ::ffff:0:0/96 IPv4-mapped
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
     return isPrivateIpv4(embeddedIpv4(g6, g7));
@@ -170,7 +175,10 @@ async function assertPublicUrl(
   if (url.username || url.password) {
     throw domainError("PERMISSION_DENIED", "HTTP URL credentials are not allowed");
   }
-  const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const hostname = url.hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/u, "")
+    .toLowerCase();
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost")) {
     throw domainError("PERMISSION_DENIED", "Private HTTP targets are not allowed");
   }

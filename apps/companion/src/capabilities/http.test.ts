@@ -74,7 +74,15 @@ describe("HttpCapability", () => {
     "http://[2001:0:7f00:1:0:0:f7f7:f7f7]/",
     "http://[2001:4860:0:0:0:5efe:7f00:1]/",
     "http://[2001:4860:0:0:200:5efe:a9fe:a9fe]/",
-  ])("rejects private IPv4 embedded in transition address %s", async (url) => {
+    "http://[100::1]/",
+    "http://[100:0:0:1::1]/",
+    "http://[2001:db8::1]/",
+    "http://[3fff::1]/",
+    "http://[5f00::1]/",
+    "http://localhost./",
+    "http://sub.localhost./",
+    "http://192.88.99.1/",
+  ])("rejects private or reserved target %s", async (url) => {
     const transport = vi.fn<HttpTransport>();
     await expect(capability(transport).fetch({ url })).rejects.toMatchObject({
       code: "PERMISSION_DENIED",

@@ -589,9 +589,8 @@ export function ConversationModelControl({
               <div className="wa-model-popover-section">
                 <div className="wa-model-popover-heading">{t("composer.reasoningSection")}</div>
                 {reasoningCapability.mode === "configurable" ? (
-                  <div
+                  <fieldset
                     className="wa-reasoning-segments"
-                    role="radiogroup"
                     aria-label={t("composer.reasoningSection")}
                     style={
                       {
@@ -606,8 +605,7 @@ export function ConversationModelControl({
                         <button
                           key={option.labelKey}
                           type="button"
-                          role="radio"
-                          aria-checked={selected}
+                          aria-pressed={selected}
                           className={`wa-reasoning-segment${selected ? " is-selected" : ""}`}
                           disabled={disabled || saving}
                           onClick={() => {
@@ -618,7 +616,7 @@ export function ConversationModelControl({
                         </button>
                       );
                     })}
-                  </div>
+                  </fieldset>
                 ) : (
                   <div className="wa-reasoning-note">
                     {reasoningCapability.mode === "fixed"

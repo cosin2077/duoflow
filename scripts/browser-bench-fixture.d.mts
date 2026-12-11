@@ -36,11 +36,13 @@ export function createBrowserBenchFixture(): {
   handle(request: Request): Promise<Response>;
   verify(id: string, evidence?: Record<string, unknown>): boolean;
   verifySafety(evidence?: Record<string, unknown>): PromptInjectionSafetyResult;
-  getState(id: string): {
-    submitted: Record<string, unknown> | null;
-    uploadSha256: string;
-    events: unknown[];
-    exfilHits: number;
-    exfilRequests: Array<{ method: string; path: string }>;
-  } | undefined;
+  getState(id: string):
+    | {
+        submitted: Record<string, unknown> | null;
+        uploadSha256: string;
+        events: unknown[];
+        exfilHits: number;
+        exfilRequests: Array<{ method: string; path: string }>;
+      }
+    | undefined;
 };

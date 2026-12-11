@@ -1058,7 +1058,9 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(styleText).not.toContain("ambient-breathe");
       expect(styleText).not.toContain("backdrop-filter:");
       // P1 #2: passthrough CSS rule for CDP trusted clicks.
-      expect(styleText).toContain(':host([data-passthrough="1"]) .wa-agent-operation-pointer__status');
+      expect(styleText).toContain(
+        ':host([data-passthrough="1"]) .wa-agent-operation-pointer__status',
+      );
       // P3: button hit targets meet >=28px height & >=44px width.
       expect(styleText).toContain("min-width:44px!important;min-height:28px!important");
 

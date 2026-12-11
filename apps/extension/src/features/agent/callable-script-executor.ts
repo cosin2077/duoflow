@@ -36,7 +36,6 @@ interface CallableScriptExecutorOptions {
     args: Record<string, unknown>,
     context: ToolExecutionContext,
   ): Promise<LifecycleHook>;
-  readResources(source: string): Promise<string | undefined>;
   cancel?(input: {
     code: string;
     world: "MAIN" | "USER_SCRIPT";
@@ -72,8 +71,6 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
       signal.throwIfAborted();
       const runId = RunIdSchema.parse(context.parentRunId);
       const executionId = `callable_${crypto.randomUUID()}`;
-      const resourceText = await awaitSignal(options.readResources(hook.source), signal);
-      signal.throwIfAborted();
       const capabilityTarget = {
         tabId: target.tabId,
         frameId: target.frameId,
@@ -128,7 +125,6 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
         runtimeGrant && fetchGrant
           ? { token: runtimeGrant.token, fetchToken: fetchGrant.token }
           : undefined,
-        resourceText,
         args,
       );
       const abort = new Promise<never>((_resolve, reject) => {

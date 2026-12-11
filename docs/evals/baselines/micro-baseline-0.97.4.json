@@ -57,14 +57,8 @@
       "metrics": {
         "directToolCount": 57,
         "estimatedToolSchemaTokens": 7695,
-        "mismatchedBrowserControlNames": [
-          "browser_tab_open",
-          "browser_tabs_close"
-        ],
-        "staleCoreAliases": [
-          "browser_tab_create",
-          "browser_tab_close"
-        ]
+        "mismatchedBrowserControlNames": ["browser_tab_open", "browser_tabs_close"],
+        "staleCoreAliases": ["browser_tab_create", "browser_tab_close"]
       }
     },
     {

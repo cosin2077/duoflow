@@ -12,9 +12,10 @@ export function RequestPreview({ value, onClose }: { value: unknown; onClose(): 
   const trigger = useRef(deepActiveElement(document));
   const ref = useManagedDialog<HTMLDivElement>(onClose, "button");
   const dialog = (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Backdrop click closes modal; keyboard Escape is handled by useManagedDialog.
     <div
       className="wa-dialog-backdrop"
-      onClick={(event) => {
+      onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >

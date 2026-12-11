@@ -431,8 +431,7 @@ export function registerExtensionManagementTools(
                   !(candidateScope === scope && tool.name === stored?.name),
               ),
             );
-          if (conflict)
-            throw domainError("INVALID_CONFIGURATION", "名称与内置或已配置Tool冲突");
+          if (conflict) throw domainError("INVALID_CONFIGURATION", "名称与内置或已配置Tool冲突");
           if (input.action === "create") next = { ...next, version: 1 };
           if (input.action === "create" || index < 0) own.push(next);
           else own[index] = next;

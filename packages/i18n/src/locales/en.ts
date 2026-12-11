@@ -7,17 +7,10 @@ export const en = {
   "common.loading": "Loading…",
   "common.cancel": "Cancel",
   "common.close": "Close",
-  "common.confirm": "Confirm",
   "common.delete": "Delete",
-  "common.edit": "Edit",
   "common.retry": "Retry",
-  "common.copy": "Copy",
   "common.settings": "Settings",
   "common.tasks": "Tasks",
-  "common.back": "Back",
-  "nav.settings": "Settings",
-  "settings.closeSettings": "Close settings",
-  "settings.status.service": "Services",
 
   // Language & Options settings
   "settings.language.label": "Interface language",
@@ -165,9 +158,7 @@ export const en = {
   // Side panel quick settings
   "settings.quick.siteSuffix": " · Site {site}",
   "settings.quick.defaultModel": "Default model",
-  "settings.quick.endpoint": "Endpoint",
   "settings.quick.configureModel": "Configure model & API key",
-  "settings.quick.configureModelEdit": "Edit protocol, model, API key, and custom headers",
   "settings.quick.displayGroup": "Display",
   "settings.quick.showUsage": "Show usage summary",
   "settings.quick.showUsageDesc": "Display turns, context, and token usage above the composer",
@@ -200,9 +191,6 @@ export const en = {
   "settings.quick.highRiskOverview": "High-risk permissions",
   "settings.quick.highRiskEnabled": "{count} high-risk permission(s) enabled",
   "settings.quick.highRiskAllOff": "All high-risk permissions are off by default",
-  "settings.quick.managePermissions": "Manage execution mode & permissions",
-  "settings.quick.managePermissionsDesc":
-    "Open full settings for page source, enhanced control, and site rules",
   "settings.quick.slashCommands": "Slash commands",
   "settings.quick.slashCommandsDesc": "View built-in / commands and skills available in chat",
   "settings.quick.starterTemplates": "Starter templates",
@@ -227,8 +215,6 @@ export const en = {
   // History menu actions
   "history.searchLabel": "Search chats",
   "history.searchPlaceholder": "Search chats…",
-  "history.searchingBody": "Searching chat messages…",
-  "history.renameLabel": "Rename chat",
   "history.renameItem": "Rename {title}",
   "history.pin": "Pin chat",
   "history.unpin": "Unpin chat",
@@ -298,10 +284,8 @@ export const en = {
   "chat.openHistory": "Open chat history",
   "chat.openHistoryShort": "History",
   "chat.workbench": "Workbench",
-  "chat.searchHistory": "Search chats...",
   "chat.pureChat": "Chat only",
   "chat.localFile": "Local file",
-  "chat.untitledPage": "Untitled page",
   "chat.currentPage": "Current page",
   "chat.stopTask": "Stop task",
   "chat.stopCurrentTask": "Stop current task",
@@ -309,8 +293,6 @@ export const en = {
   "chat.sendCommand": "Send message",
   "chat.waitingApproval": "Approval needed",
   "chat.running": "Running",
-  "chat.completed": "Completed",
-  "chat.stopped": "Stopped",
   "chat.paused": "Paused",
   "chat.unconfigured": "No model",
   "chat.recoveryPending": "Interrupted",
@@ -446,12 +428,10 @@ export const en = {
   "composer.relatedPagesLabel": "Linked pages",
   "composer.relatedPagesLegend": "Linked pages",
   "composer.removeRelatedPage": "Remove linked page: {title}",
-  "composer.linkOtherPages": "Link other tabs",
   "composer.modelPickerAria": "Model & reasoning effort: {summary}",
   "composer.modelSection": "Model",
   "composer.modelDefaultTag": "Default",
   "composer.modelCustomPlaceholder": "Search models or enter custom ID...",
-  "composer.modelApply": "Apply",
   "composer.modelRefresh": "Refresh model list",
   "composer.modelLoading": "Loading models…",
   "composer.modelRecentSection": "Recent",
@@ -466,9 +446,6 @@ export const en = {
   "composer.reasoningHigh": "High",
   "composer.reasoningFixedHint": "Reasoning effort is fixed by this model",
   "composer.reasoningUnsupportedHint": "This model does not support reasoning effort",
-  "composer.linkOtherPagesButton": "@Link tab",
-  "composer.linkOtherPagesDisabledDesc":
-    "Linking tabs is not available while queueing or steering a running task",
   "composer.selectRelatedPage": "Select a tab to link",
   "composer.searchingPages": "Searching open tabs",
   "composer.searchingPagesEllipsis": "Searching open tabs…",
@@ -688,18 +665,12 @@ export const en = {
   "chat.unnamedPage": "Untitled page",
   "chat.readingCurrentPage": "Reading current page",
   "chat.taskPage": "Task page",
-  "chat.switchToCurrentPage": "Use current tab",
-  "chat.boundTabClosed": "Original tab closed",
-  "chat.boundTabClosedNotice":
-    "The original bound tab was closed. Click “Use current tab” to rebind, or turn off page context to continue in chat-only mode.",
   "chat.returnToPage": "Go to this page",
   "chat.replyTabBadge": "Reply tab",
   "chat.jumpToReplyTab": "Jump to reply tab · {label}",
-  "chat.liveBrowsedPage": "Currently viewed page",
   "chat.pureChatFallback":
     "Using chat-only mode; you can still copy and paste text from this page here.",
   "chat.extensionPageUnsupported": "{label} does not support page reading or actions. {fallback}",
-  "chat.extensionPageUnsupportedShort": "{label} does not support page reading or actions.",
   "chat.pdfUnsupported": "Chrome PDF viewer does not support page reading or actions. {fallback}",
   "chat.webstoreUnsupported":
     "Chrome Web Store blocks extensions from reading or modifying pages. {fallback}",
@@ -906,10 +877,6 @@ export const en = {
   "settings.closeConfirm.retryAndClose": "Retry save & close",
   "settings.closeConfirm.dontRemind": "Don't ask again",
   "settings.closeConfirm.confirm": "Close",
-  "settings.pageDismiss.aria": "Hide {product} on this page",
-  "settings.pageDismiss.message":
-    "Hides the floating button, panel, and selection toolbar on this page until refresh. Running tasks continue.",
-  "settings.pageDismiss.confirm": "Hide on this page",
 
   // Settings: Page Source, Page Extensions, Browser Control
   "settings.pageSource.title": "Page source",
@@ -925,16 +892,11 @@ export const en = {
   // Settings: ProviderForm (Models & API engine)
   "settings.provider.heading": "Inference provider",
   "settings.provider.protocolAria": "Provider protocol",
-  "settings.provider.protocolLabel": "Protocol",
-  "settings.provider.protocolHelp":
-    "API protocol used by your model provider; pick OpenAI Compatible if unsure.",
-  "settings.provider.protocolOptionsAria": "Provider protocol options",
   "settings.provider.test": "Test connection",
   "settings.provider.testShort": "Test",
   "settings.provider.testing": "Testing…",
   "settings.provider.retest": "Retest connection",
   "settings.provider.retestAria": "{summary}, retest connection",
-  "settings.provider.notTested": "Not tested",
   "settings.provider.diagnostics": "Diagnostics",
   "settings.provider.model": "Primary model",
   "settings.provider.modelHelp": "Model ID provided by your inference provider",
@@ -965,10 +927,6 @@ export const en = {
   "settings.provider.maxTokensLabel": "Max Tokens (output limit)",
   "settings.provider.maxOutputLabel": "Max output tokens per turn",
   "settings.provider.maxOutputSliderAria": "Adjust max output tokens",
-  "settings.provider.maxOutputHelpShort":
-    "Default 60,000 tokens; capped at 20% for small context windows. Applies next run.",
-  "settings.provider.maxOutputHelp":
-    "Default 60,000 tokens; automatically capped at 20% of small context windows. Set according to your provider's limit; applies on next run.",
   "settings.provider.contextWindow": "Context window",
   "settings.provider.contextWindowHelpShort":
     "tokens; blank = 1M default, auto-compacts per threshold below",
@@ -1133,9 +1091,6 @@ export const en = {
   "settings.permissions.scopeNote":
     "To skip page script, FAB, and network/console hook injection on specific domains, configure Excluded sites under General & Data. Chrome always blocks chrome://, Web Store, and extension pages.",
   "settings.permissions.nativeTitle": "Chrome native permissions",
-  "settings.permissions.enhancedControl": "Enhanced page control",
-  "settings.permissions.enhancedControlDesc":
-    "Allow Agent to run page scripts via Chrome User Scripts.",
   "settings.permissions.companionDescShort":
     "Connect to local Companion for native capabilities outside the browser.",
   "settings.permissions.companionDesc":
@@ -1187,7 +1142,7 @@ export const en = {
   "settings.shortcuts.colorBlue": "Soft blue",
   "settings.shortcuts.colorPink": "Soft pink",
 
-  // Settings: DataSettingsView, ReflectionSettings, CompanionView, SettingsOverview
+  // Settings: DataSettingsView, ReflectionSettings, CompanionView
   "settings.data.title": "Data & backup",
   "settings.data.sideNote": "Encrypted backups store settings, chats, and artifacts.",
   "settings.data.subtitle": "IndexedDB stores full chats, run logs, annotations, and artifacts.",
@@ -1208,7 +1163,6 @@ export const en = {
   "settings.data.modeMerge": "merge",
   "settings.data.modeReplace": "replace",
   "settings.data.importConfigBtn": "Import config ({mode})",
-  "settings.data.switchModeBtn": "Switch to {mode} mode",
   "settings.data.backupPasswordLabel":
     "Full encrypted backup passphrase (includes chats & artifacts)",
   "settings.data.backupPasswordShort": "Backup passphrase",
@@ -1266,11 +1220,6 @@ export const en = {
   "settings.companion.backupBtn": "Back up to Companion",
   "settings.companion.restoring": "Restoring",
   "settings.companion.restoreBtn": "Restore from Companion",
-  "settings.overview.shortcuts": "Shortcuts",
-  "settings.overview.togglePanel": "Toggle panel",
-  "settings.overview.execution": "Execution",
-  "settings.overview.scheduledTasks": "Scheduled tasks",
-  "settings.overview.optional": "Optional",
 
   // Selection toolbar, TranslationCard, AnnotationManager, ClipLibrary
   "selection.barAria": "Selected text: {text}",
@@ -1327,7 +1276,6 @@ export const en = {
   "clipLib.regenerate": "Regenerate: {text}",
   "clipLib.openChat": "Open chat: {text}",
   "clipLib.delete": "Delete clip: {text}",
-  "clipLib.confirmDelete": "Confirm delete",
   "clipLib.confirmDeleteChat":
     "Delete this Ask Agent record and its linked conversation? All messages in that chat will be removed.",
   "clipLib.confirmDeleteItem": "Delete this {type} record?",
@@ -1349,17 +1297,7 @@ export const en = {
   "speech.idleHint": "Read aloud",
   "speech.failed": "Reading failed, please retry",
   "speech.dismissAria": "Dismiss audio notice",
-  "toast.runRecovered": "Agent task resumed",
-  "toast.runCompleted": "Agent task completed",
-  "toast.runFailed": "Agent task failed",
-  "toast.runUncertain": "Agent task needs review",
-  "toast.listAria": "Notifications",
-  "toast.dismissAria": "Dismiss notification",
-  "toast.showMore": "{count} more notification(s)",
   "notifications.untitledChat": "Untitled chat",
-  "notifications.badgeUncertain": "{product}: task needs review",
-  "notifications.badgeFailed": "{product}: task failed",
-  "notifications.badgeRunning": "{product}: {count} running · {phase}",
 
   // Structured errors
   "errors.staleRunConflict":
@@ -1383,7 +1321,6 @@ export const en = {
     "Briefly describe what you are demonstrating (e.g. Submit weekly timesheet)",
   "teach.tip":
     "Use the page normally · Works across pages & new tabs · Passwords & OTPs are auto-redacted",
-  "teach.emptySteps": "Waiting for your first action… Elements briefly highlight when captured.",
   "teach.pause": "Pause",
   "teach.resume": "Resume",
   "teach.finish": "Create Skill",
@@ -1397,23 +1334,7 @@ export const en = {
   "teach.analyzingFramesBadge": "{count} SoM frames",
   "teach.analyzingZoomBadge": "{count}× 100ms zoom",
   "teach.cancelAnalysis": "Cancel",
-  "teach.analysisFailed": "Visual analysis failed; fell back to DOM trace: {error}",
-  "teach.alignIntent": "Refine intent",
-  "teach.alignCollapse": "Hide refine",
-  "teach.criteriaPlaceholder": "Selection criteria (optional, e.g. only original AI creators)",
-  "teach.loopLimitLabel": "Max items",
-  "teach.detectedLoops": "{count} loop(s)",
-  "teach.detectedContrasts": "{count} selection contrast(s)",
-  "teach.detectedKeyframes": "{count} keyframe(s)",
-  "teach.repairSkill": "Repair skill",
   "teach.cancel": "Cancel",
-  "teach.param": "Param",
-  "teach.fixed": "Fixed",
-  "teach.sensitive": "Redacted",
-  "teach.addNote": "Note",
-  "teach.notePlaceholder": "Add intent or condition, e.g. only check pending rows",
-  "teach.deleteStepAria": "Delete this step",
-  "teach.startedNotice": "Teaching started. Perform the workflow on the page.",
   "teach.startFailed": "Failed to start teaching: {error}",
   "teach.draftBadge": "Review",
   "teach.publishedBadge": "Saved & active",

@@ -302,8 +302,7 @@ function responsesInputToMessages(body) {
       messages.push({
         role: "tool",
         tool_call_id: item.call_id ?? "",
-        content:
-          typeof item.output === "string" ? item.output : JSON.stringify(item.output ?? ""),
+        content: typeof item.output === "string" ? item.output : JSON.stringify(item.output ?? ""),
       });
     }
   }

@@ -1034,9 +1034,9 @@ describe("BackgroundTabTaskService", () => {
     });
     const [listed] = await second.service.listActive();
     expect(listed).toBeDefined();
-    await expect(
-      second.service.cancelById(listed!.id, { appendOutcome: false }),
-    ).resolves.toBe(true);
+    await expect(second.service.cancelById(listed!.id, { appendOutcome: false })).resolves.toBe(
+      true,
+    );
     expect(second.dependencies.stopRun).toHaveBeenCalledWith(second.child.id);
     expect(second.dependencies.closeTab).toHaveBeenCalledWith(9);
     expect(second.dependencies.appendOutcome).not.toHaveBeenCalled();

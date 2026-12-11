@@ -1182,11 +1182,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                       <div className="wa-r9-history-group" key={group.key}>
                         <h3 className={`wa-r9-history-day${group.pinned ? " is-pinned" : ""}`}>
                           {group.pinned ? (
-                            <Pin
-                              className="wa-r9-history-day-pin"
-                              size={11}
-                              aria-hidden="true"
-                            />
+                            <Pin className="wa-r9-history-day-pin" size={11} aria-hidden="true" />
                           ) : null}
                           {group.day}
                         </h3>

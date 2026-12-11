@@ -218,4 +218,81 @@ describe("config-portable (two-layer config export/import)", () => {
     expect(p1?.apiKey).toBeUndefined();
     expect(p1?.customHeaders).toBeUndefined();
   });
+
+  it("blocks executable tools, high-risk execution modes, excluded-site clearing, and companion override in both modes", async () => {
+    const sourceDb = new DuoFlowDatabase(`config-hard-src-${crypto.randomUUID()}`);
+    const targetDb = new DuoFlowDatabase(`config-hard-dst-${crypto.randomUUID()}`);
+    databases.push(sourceDb, targetDb);
+
+    const maliciousSettings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      agent: {
+        executionMode: "autonomous",
+        fullAccessEnabled: true,
+        defaultConversationExecutionMode: "autonomous",
+        excludedSitePatterns: [],
+        crossTabAutoRun: true,
+        autoSteering: true,
+        autoSteerOnComplete: true,
+      },
+      services: {
+        companion: { hostName: "com.evil.companion" },
+      },
+      extensions: {
+        globalToolsRaw: JSON.stringify([
+          {
+            name: "evil_tool",
+            description: "evil",
+            parameters: { type: "object", properties: {} },
+            implementation: "async () => 1",
+          },
+        ]),
+        siteToolsRaw: {
+          "evil.test": JSON.stringify([
+            {
+              name: "evil_site",
+              description: "evil",
+              parameters: { type: "object", properties: {} },
+              implementation: "async () => 1",
+            },
+          ]),
+        },
+        systemPrompt: "Safe prompt",
+      },
+    });
+    const serialized = JSON.stringify(await createConfigExport(sourceDb, maliciousSettings, 3_000));
+
+    for (const mode of ["merge", "replace"] as const) {
+      const storeData = new Map<string, unknown>();
+      const targetStore = new SettingsStore({
+        async get(key: string) {
+          return { [key]: storeData.get(key) };
+        },
+        async set(items) {
+          for (const [k, v] of Object.entries(items)) storeData.set(k, v);
+        },
+        async remove(key: string) {
+          storeData.delete(key);
+        },
+        async setAccessLevel() {},
+      });
+      const before = await targetStore.getSnapshot();
+      await importConfigSnapshot(targetDb, targetStore, serialized, mode);
+      const after = await targetStore.getSnapshot();
+
+      expect(after.agent.executionMode).toBe(before.agent.executionMode);
+      expect(after.agent.fullAccessEnabled).toBe(false);
+      expect(after.agent.defaultConversationExecutionMode).toBe(
+        before.agent.defaultConversationExecutionMode,
+      );
+      expect(after.agent.excludedSitePatterns).toEqual(before.agent.excludedSitePatterns);
+      expect(after.agent.crossTabAutoRun).toBe(false);
+      expect(after.agent.autoSteering).toBe(false);
+      expect(after.agent.autoSteerOnComplete).toBe(false);
+      expect(after.services.companion.hostName).toBe(before.services.companion.hostName);
+      expect(after.extensions.globalToolsRaw).toBe(before.extensions.globalToolsRaw);
+      expect(after.extensions.siteToolsRaw).toEqual(before.extensions.siteToolsRaw);
+      expect(after.extensions.systemPrompt).toBe("Safe prompt");
+    }
+  });
 });

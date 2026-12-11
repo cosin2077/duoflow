@@ -386,7 +386,9 @@ export function TrajectoryView({
                 <p>
                   按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
                 </p>
-                <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
+                <p>
+                  保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。
+                </p>
               </SettingsHelp>
             </span>
             <div className="wa-field-control wa-trajectory-storage">

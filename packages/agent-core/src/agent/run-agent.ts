@@ -302,7 +302,8 @@ function incompleteNotice(
     unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
     empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
     no_progress: "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
-    noop_loop: "检测到连续多轮重复空转（相同工具调用与页面状态无变化），已自动中止。请调整操作策略后再继续。",
+    noop_loop:
+      "检测到连续多轮重复空转（相同工具调用与页面状态无变化），已自动中止。请调整操作策略后再继续。",
   };
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -783,8 +784,7 @@ function suggestSimilarTools(requestedName: string, tools: readonly ToolDefiniti
 function buildUnknownToolMessage(requestedName: string, tools: readonly ToolDefinition[]): string {
   const suggestions = suggestSimilarTools(requestedName, tools);
   const hasSearchTools = tools.some((tool) => tool.name === "search_tools");
-  const suggestionText =
-    suggestions.length > 0 ? `相近可用工具：${suggestions.join("、")}。` : "";
+  const suggestionText = suggestions.length > 0 ? `相近可用工具：${suggestions.join("、")}。` : "";
   const searchHint = hasSearchTools ? "也可先调用 search_tools 查找可用工具。" : "";
   return `工具 "${requestedName}" 未注册或当前不可用，请仅调用已提供的工具名称。${suggestionText}${searchHint}`;
 }

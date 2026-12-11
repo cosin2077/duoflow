@@ -166,10 +166,10 @@ test("sidepanel model & reasoning picker fetches /models, stays anchored in a lo
     await expect(popover.getByText("最近使用")).toBeVisible();
     await expect(trigger).toContainText("claude-sonnet-4");
 
-    // Select reasoning effort = high, verify radio state & badge.
-    const highRadio = popover.getByRole("radio", { name: "高" });
+    // Select reasoning effort = high, verify pressed state & badge.
+    const highRadio = popover.getByRole("button", { name: "高" });
     await highRadio.click();
-    await expect(highRadio).toHaveAttribute("aria-checked", "true");
+    await expect(highRadio).toHaveAttribute("aria-pressed", "true");
     await expect(trigger).toContainText("高");
 
     // Verify trigger internals at both 400px and narrow 360px:
@@ -188,7 +188,9 @@ test("sidepanel model & reasoning picker fetches /models, stays anchored in a lo
         const lr = label?.getBoundingClientRect();
         const cr = chevron?.getBoundingClientRect();
         return {
-          trigger: tr ? { left: tr.left, right: tr.right, width: tr.width, height: tr.height } : null,
+          trigger: tr
+            ? { left: tr.left, right: tr.right, width: tr.width, height: tr.height }
+            : null,
           labelWidth: lr?.width ?? 0,
           chevronRight: cr?.right ?? 0,
         };
@@ -224,9 +226,9 @@ test("sidepanel model & reasoning picker fetches /models, stays anchored in a lo
     // Re-open, switch reasoning effort to off, and verify thinking.type === "disabled".
     await trigger.click();
     await expect(popover).toBeVisible();
-    const offRadio = popover.getByRole("radio", { name: "关闭" });
+    const offRadio = popover.getByRole("button", { name: "关闭" });
     await offRadio.click();
-    await expect(offRadio).toHaveAttribute("aria-checked", "true");
+    await expect(offRadio).toHaveAttribute("aria-pressed", "true");
     await panel.keyboard.press("Escape");
 
     await sendTurn("EFFORT_OFF");

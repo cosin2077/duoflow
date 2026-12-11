@@ -755,7 +755,11 @@
 
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-ref-general
-  :is(.wa-set-group-box > .wa-set-row, .wa-set-group-box > .wa-set-field, .wa-ref-general-shortcuts > summary) {
+  :is(
+    .wa-set-group-box > .wa-set-row,
+    .wa-set-group-box > .wa-set-field,
+    .wa-ref-general-shortcuts > summary
+  ) {
   padding-inline: 0;
 }
 
@@ -840,8 +844,7 @@
   font-weight: 500;
   color: var(--wa-ref-content-muted);
 }
-.wa-settings-view.wa-settings-options[data-settings-reference]
-  .wa-service-status-inline.is-ready {
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-service-status-inline.is-ready {
   color: var(--wa-settings-success);
 }
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-service-status-dot {
@@ -851,9 +854,7 @@
   background: currentColor;
   flex: none;
 }
-.wa-settings-view.wa-settings-options[data-settings-reference]
-  .wa-data-service
-  .wa-data-actions,
+.wa-settings-view.wa-settings-options[data-settings-reference] .wa-data-service .wa-data-actions,
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-service-stack
   :is(

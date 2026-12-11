@@ -343,8 +343,7 @@ for (const scenario of LIVE_BROWSER_BENCH_SCENARIOS) {
                       !beforeRunIds.has(candidate.id) &&
                       typeof candidate.target?.url === "string" &&
                       candidate.target.url.startsWith(url),
-                  ) ??
-                  runs.find((candidate) => !beforeRunIds.has(candidate.id));
+                  ) ?? runs.find((candidate) => !beforeRunIds.has(candidate.id));
                 if (run) matchedRunId = run.id;
               }
               return run !== undefined && finishedStatuses.has(run.status);

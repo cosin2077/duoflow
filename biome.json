@@ -22,10 +22,9 @@
       "!docs/qa-live-*",
       "!.playwright-cli",
       "!deploy/browser-node/data",
+      "!output",
       "!apps/extension/output",
-      "!apps/website/src/legal/terms.html",
-      "!apps/server/test/fixtures",
-      "!apps/extension/public/vendor"
+      "!apps/website/src/legal/terms.html"
     ]
   },
   "overrides": [

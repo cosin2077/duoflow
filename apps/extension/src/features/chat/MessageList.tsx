@@ -916,7 +916,7 @@ export const MessageList = memo(function MessageList({
       setAnimatedMessageIds(new Set());
       arrivalTimer.current = undefined;
     }, 280);
-  }, [conversationKey, messages, streamingAssistantId]);
+  }, [conversationKey, messages, scrollStatesMap, streamingAssistantId]);
 
   useEffect(() => () => window.clearTimeout(arrivalTimer.current), []);
   const configuredVisibleCount =
@@ -1104,7 +1104,7 @@ export const MessageList = memo(function MessageList({
     setScrollButtonVisible(
       boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight > 120,
     );
-  }, [conversationKey, messages.length, scrollStatesMap, transcriptKey]);
+  }, [conversationKey, messages.length, scrollStatesMap]);
 
   useEffect(() => {
     if (!editingId) return;
@@ -1122,7 +1122,7 @@ export const MessageList = memo(function MessageList({
     } catch {
       // Ignore selection errors on detached elements.
     }
-  }, [conversationKey, editingId]);
+  }, [conversationKey, editingId, scrollStatesMap]);
 
   const wasStreamingRef = useRef(streaming);
   const hasFooter = Boolean(footer);
