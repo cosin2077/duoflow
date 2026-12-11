@@ -38,9 +38,7 @@
           "response": {
             "text": "",
             "reasoning": "",
-            "toolCalls": [
-              { "id": "tc_1", "name": "page_snapshot", "arguments": {} }
-            ],
+            "toolCalls": [{ "id": "tc_1", "name": "page_snapshot", "arguments": {} }],
             "usage": { "inputTokens": 6200, "outputTokens": 90, "cacheReadTokens": 0 },
             "finishReason": "tool_calls",
             "truncated": false
@@ -61,7 +59,11 @@
             "reasoning": "",
             "toolCalls": [
               { "id": "tc_2", "name": "take_screenshot", "arguments": {} },
-              { "id": "tc_3", "name": "input_text", "arguments": { "idx": 2, "text": "DuoFlow Bench" } }
+              {
+                "id": "tc_3",
+                "name": "input_text",
+                "arguments": { "idx": 2, "text": "DuoFlow Bench" }
+              }
             ],
             "usage": { "inputTokens": 7800, "outputTokens": 110, "cacheReadTokens": 4100 },
             "finishReason": "tool_calls",
@@ -81,9 +83,7 @@
           "response": {
             "text": "",
             "reasoning": "",
-            "toolCalls": [
-              { "id": "tc_4", "name": "click_element", "arguments": { "idx": 5 } }
-            ],
+            "toolCalls": [{ "id": "tc_4", "name": "click_element", "arguments": { "idx": 5 } }],
             "usage": { "inputTokens": 8400, "outputTokens": 85, "cacheReadTokens": 4500 },
             "finishReason": "tool_calls",
             "truncated": false
@@ -102,9 +102,7 @@
           "response": {
             "text": "",
             "reasoning": "",
-            "toolCalls": [
-              { "id": "tc_5", "name": "click_element", "arguments": { "idx": 5 } }
-            ],
+            "toolCalls": [{ "id": "tc_5", "name": "click_element", "arguments": { "idx": 5 } }],
             "usage": { "inputTokens": 8900, "outputTokens": 80, "cacheReadTokens": 4600 },
             "finishReason": "tool_calls",
             "truncated": false

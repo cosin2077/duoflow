@@ -135,10 +135,7 @@ function defaultPosition(window: Window): { x: number; y: number } {
     POINTER_EDGE + POINTER_HOTSPOT_X,
     Math.min(width - POINTER_CURSOR_WIDTH - 120, Math.round(width / 2 - 48)),
   );
-  const y = Math.max(
-    POINTER_EDGE + POINTER_HOTSPOT_Y,
-    height - POINTER_DOCK_BOTTOM_GAP - 44 - 84,
-  );
+  const y = Math.max(POINTER_EDGE + POINTER_HOTSPOT_Y, height - POINTER_DOCK_BOTTOM_GAP - 44 - 84);
   return { x, y };
 }
 
@@ -1131,7 +1128,9 @@ export function createAgentOperationPointer(
       if (dockRect.width > 0 && dockRect.height > 0) avoidBoxes.push(dockRect);
     }
     const overlapsBoxes = (candidateLeft: number, candidateTop: number) =>
-      avoidBoxes.some((box) => intersects(candidateLeft, candidateTop, badgeWidth, badgeHeight, box));
+      avoidBoxes.some((box) =>
+        intersects(candidateLeft, candidateTop, badgeWidth, badgeHeight, box),
+      );
     if (overlapsBoxes(left, top)) {
       const target = activeTargetRect ?? { left: x - 8, top: y - 8, right: x + 8, bottom: y + 8 };
       const candidates: Array<{ left: number; top: number }> = [
@@ -1796,10 +1795,7 @@ export function createAgentOperationPointer(
         const startPos =
           panelRect && panelRect.left > POINTER_CURSOR_WIDTH + 160
             ? {
-                x: Math.max(
-                  POINTER_EDGE + POINTER_HOTSPOT_X,
-                  Math.round(panelRect.left / 2 - 48),
-                ),
+                x: Math.max(POINTER_EDGE + POINTER_HOTSPOT_X, Math.round(panelRect.left / 2 - 48)),
                 y: fresh.y,
               }
             : fresh;
@@ -1948,18 +1944,19 @@ export function createAgentOperationPointer(
       fireRing();
       fireBurst(effect);
       if (effect === "double-click" && !reducedMotion) {
-        doubleClickTimer = setTimeout(() => {
-          doubleClickTimer = undefined;
-          fireRing();
-          fireBurst(effect);
-        }, Math.round(180 * paceFactor()));
+        doubleClickTimer = setTimeout(
+          () => {
+            doubleClickTimer = undefined;
+            fireRing();
+            fireBurst(effect);
+          },
+          Math.round(180 * paceFactor()),
+        );
       }
       clearTimer(pulseTimer);
       pulseTimer = setTimeout(
         () => root.classList.remove("is-clicking"),
-        reducedMotion
-          ? 140
-          : Math.round((effect === "double-click" ? 1420 : 1220) * paceFactor()),
+        reducedMotion ? 140 : Math.round((effect === "double-click" ? 1420 : 1220) * paceFactor()),
       );
     },
     triggerScanSweep,

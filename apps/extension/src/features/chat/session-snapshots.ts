@@ -1,7 +1,4 @@
-import {
-  type AgentSessionSnapshot,
-  compareConversationsForHistory,
-} from "@duoflow/contracts";
+import { type AgentSessionSnapshot, compareConversationsForHistory } from "@duoflow/contracts";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
 
 /**

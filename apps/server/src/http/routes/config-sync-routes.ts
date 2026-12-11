@@ -260,8 +260,7 @@ export async function registerConfigSyncRoutes(
         const currentLoaded = await readEnvelopeFile(configSyncFilePath(tenant.paths.base));
         if (
           currentLoaded &&
-          (configSyncSnapshotId(currentLoaded.envelope) === request.query.version ||
-            String(currentLoaded.envelope.updatedAt) === request.query.version)
+          configSyncSnapshotId(currentLoaded.envelope) === request.query.version
         ) {
           loaded = currentLoaded;
         } else {
@@ -386,49 +385,49 @@ export async function registerConfigSyncRoutes(
         return { ok: true as const, deleted };
       }
 
-      const current = await readEnvelopeFile(targetPath).catch(() => undefined);
-      const matchesCurrent =
-        current !== undefined &&
-        (configSyncSnapshotId(current.envelope) === version ||
-          String(current.envelope.updatedAt) === version);
-
-      if (matchesCurrent) {
-        const historyFiles = await listHistoryFiles(tenant.paths.base);
-        const promoteFilename = historyFiles[0];
-        const promotePath = promoteFilename
-          ? path.join(configSyncHistoryDir(tenant.paths.base), promoteFilename)
-          : undefined;
-        await tenant.storagePolicy.withWrites([{ target: targetPath, nextBytes: 0 }], async () => {
-          if (promotePath) {
-            const promoted = await readEnvelopeFile(promotePath).catch(() => undefined);
-            if (promoted) {
-              await atomicWriteUtf8(targetPath, promoted.raw);
-              await fs.promises.unlink(promotePath).catch(() => undefined);
+      const expectedHistPath = configSyncHistoryFilePath(tenant.paths.base, version);
+      await tenant.storagePolicy.withWrites(
+        [
+          { target: targetPath, nextBytes: 0 },
+          { target: expectedHistPath, nextBytes: 0 },
+        ],
+        async () => {
+          const current = await readEnvelopeFile(targetPath).catch(() => undefined);
+          if (current !== undefined && configSyncSnapshotId(current.envelope) === version) {
+            const historyFiles = await listHistoryFiles(tenant.paths.base);
+            const promoteFilename = historyFiles[0];
+            const promotePath = promoteFilename
+              ? path.join(configSyncHistoryDir(tenant.paths.base), promoteFilename)
+              : undefined;
+            if (promotePath) {
+              const promoted = await readEnvelopeFile(promotePath).catch(() => undefined);
+              if (promoted) {
+                await atomicWriteUtf8(targetPath, promoted.raw);
+                await fs.promises.unlink(promotePath).catch(() => undefined);
+                deleted = true;
+                return;
+              }
+            }
+            try {
+              await fs.promises.unlink(targetPath);
               deleted = true;
-              return;
+            } catch (error) {
+              if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
+            }
+            return;
+          }
+
+          const histPath = await resolveHistoryFilePath(tenant.paths.base, version);
+          if (histPath) {
+            try {
+              await fs.promises.unlink(histPath);
+              deleted = true;
+            } catch (error) {
+              if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
             }
           }
-          try {
-            await fs.promises.unlink(targetPath);
-            deleted = true;
-          } catch (error) {
-            if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
-          }
-        });
-        return { ok: true as const, deleted };
-      }
-
-      const histPath = await resolveHistoryFilePath(tenant.paths.base, version);
-      if (histPath) {
-        await tenant.storagePolicy.withWrites([{ target: histPath, nextBytes: 0 }], async () => {
-          try {
-            await fs.promises.unlink(histPath);
-            deleted = true;
-          } catch (error) {
-            if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
-          }
-        });
-      }
+        },
+      );
       return { ok: true as const, deleted };
     },
   );

@@ -78,10 +78,10 @@ describe("ConversationModelControl", () => {
       await waitFor(() => expect(onLoadModels).toHaveBeenCalledWith({ refresh: true }));
 
       // Switch reasoning effort to high and back to default (stays open).
-      await user.click(screen.getByRole("radio", { name: "高" }));
+      await user.click(screen.getByRole("button", { name: "高" }));
       expect(onChangeReasoningEffort).toHaveBeenCalledWith("high");
 
-      await user.click(screen.getByRole("radio", { name: "默认" }));
+      await user.click(screen.getByRole("button", { name: "默认" }));
       expect(onChangeReasoningEffort).toHaveBeenCalledWith(undefined);
     } finally {
       portalHost.remove();
@@ -154,8 +154,8 @@ describe("ConversationModelControl", () => {
         </UiRootProvider>,
       );
       await user.click(screen.getByRole("button", { name: /选择模型与思考强度/u }));
-      expect(screen.queryByRole("radio", { name: "关闭" })).toBeNull();
-      expect(screen.getByRole("radio", { name: "高" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
+      expect(screen.getByRole("button", { name: "高" })).toBeTruthy();
 
       // Re-render with fixed-effort model -> shows fixed hint instead of radiogroup.
       rerender(

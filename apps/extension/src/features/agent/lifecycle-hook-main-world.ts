@@ -46,7 +46,6 @@ export function lifecycleHookMainWorldCode(
   executionId: string,
   hook: LifecycleHookMainWorldDescriptor,
   bridge?: LifecycleHookRuntimeBridge,
-  resourceText?: string,
   args?: Record<string, unknown>,
 ): string {
   const eventJson = JSON.stringify(event);
@@ -55,19 +54,11 @@ export function lifecycleHookMainWorldCode(
   const executionIdJson = JSON.stringify(executionId);
   const registryKeyJson = JSON.stringify(LIFECYCLE_HOOK_EXECUTION_REGISTRY);
   const bridgeJson = JSON.stringify(bridge ?? null);
-  const resourceTextJson = JSON.stringify(resourceText ?? null);
   const storageWatchPortNameJson = JSON.stringify(LIFECYCLE_HOOK_STORAGE_WATCH_PORT);
   return `(() => {
     const onPortDisconnect = ${onPortDisconnect.toString()};
     const event = ${eventJson};
     const callableArgs = ${JSON.stringify(args ?? {})};
-    const bundledHtml2canvasResource = ${resourceTextJson};
-    const getResourceText = (name) => {
-      if (name !== "html2canvasPro") throw new Error("Unsupported GM_getResourceText resource: " + name);
-      if (typeof bundledHtml2canvasResource !== "string") throw new Error("GM_getResourceText resource is unavailable: " + name);
-      return bundledHtml2canvasResource;
-    };
-    const GM_getResourceText = getResourceText;
     const hook = (${source}\n);
     const hookMeta = Object.freeze(${hookJson});
     const executionId = ${executionIdJson};
@@ -814,8 +805,8 @@ export function lifecycleHookMainWorldCode(
       version: 1,
       kind: hookMeta.type === "callable" ? "duoflow-callable-script" : "duoflow-lifecycle-hook",
       capabilities: bridge
-        ? ["page", "lifecycle", "log", "sleep", "fetch", "gm", "notify", "storage", "tools", "files", "state", "progress", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])]
-        : ["page", "lifecycle", "log", "sleep", "fetch", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])],
+        ? ["page", "lifecycle", "log", "sleep", "fetch", "gm", "notify", "storage", "tools", "files", "state", "progress", "wait"]
+        : ["page", "lifecycle", "log", "sleep", "fetch", "wait"],
       hook: hookMeta,
       page: Object.freeze({ document, window, pageWindow: window, location: window.location, waitFor }),
       lifecycle,
@@ -839,7 +830,6 @@ export function lifecycleHookMainWorldCode(
         setClipboard: bridge ? gmSetClipboard : unavailable("gm.setClipboard"),
         cookie: bridge ? gmCookie : undefined,
         xmlHttpRequest: bridge ? xmlHttpRequest : unavailable("gm.xmlHttpRequest"),
-        getResourceText,
       }),
       notify,
       storage: storageApi,

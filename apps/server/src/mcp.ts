@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline";
+import { SERVER_VERSION } from "./version.js";
 
 export interface DuoFlowMcpConfig {
   baseUrl: string;
@@ -601,7 +602,7 @@ export async function handleJsonRpcMessage(
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: "duoflow-mcp", version: "0.1.0" },
+        serverInfo: { name: "duoflow-mcp", version: SERVER_VERSION },
       },
     };
   }

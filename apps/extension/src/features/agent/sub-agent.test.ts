@@ -610,10 +610,12 @@ describe("createSubAgentRunner", () => {
 
   it("passes requested model and reasoningEffort to provider and runAgent, falling back to parent reasoningEffort", async () => {
     const receivedRequests: Array<{ reasoningEffort?: string }> = [];
-    const loadProvider = vi.fn(async (_site: string, options?: { model?: string; conversationId?: string }) => ({
-      ...profile,
-      model: options?.model ?? profile.model,
-    }));
+    const loadProvider = vi.fn(
+      async (_site: string, options?: { model?: string; conversationId?: string }) => ({
+        ...profile,
+        model: options?.model ?? profile.model,
+      }),
+    );
     const resolveReasoningEffort = vi.fn(async () => "medium" as const);
     const runner = createSubAgentRunner({
       loadProvider,

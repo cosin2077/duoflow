@@ -826,7 +826,9 @@ function ComposerSession({
                 return (
                   <span className="wa-composer-context-chip" key={refItem.id}>
                     <Icon size={12} aria-hidden="true" />
-                    <span title={refItem.text ?? refItem.url ?? refItem.label}>{refItem.label}</span>
+                    <span title={refItem.text ?? refItem.url ?? refItem.label}>
+                      {refItem.label}
+                    </span>
                     {onRemoveContextReference ? (
                       <button
                         type="button"

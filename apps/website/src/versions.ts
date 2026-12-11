@@ -5,7 +5,6 @@ const extensionPackage = JSON.parse(
 ) as { version: string };
 
 export const DISTRIBUTION_VERSION = extensionPackage.version;
-export const UPSTREAM_CLIENT_VERSION = "0.83.0";
 
 export function versionSentence(locale: "zh" | "en", releaseVersion?: string): string {
   const version = releaseVersion ?? DISTRIBUTION_VERSION;

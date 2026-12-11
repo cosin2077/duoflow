@@ -53,7 +53,6 @@ import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
 } from "../src/features/agent/lifecycle-hook-main-world";
-import { loadLifecycleHookStaticResources } from "../src/features/agent/lifecycle-hook-resources";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
   LIFECYCLE_HOOK_STORAGE_WATCH_PORT,
@@ -1848,21 +1847,6 @@ export default defineBackground(() => {
     },
     callTool: (input) => executeLifecycleHookToolCall(input),
   });
-  let lifecycleHookResources: ReturnType<typeof loadLifecycleHookStaticResources> | undefined;
-  const readLifecycleHookResources = async (source: string): Promise<string | undefined> => {
-    if (!/\b(?:GM_getResourceText|getResourceText)\b/u.test(source)) return undefined;
-    lifecycleHookResources ??= loadLifecycleHookStaticResources({
-      getURL: (path) => chrome.runtime.getURL(path),
-    });
-    try {
-      const resources = await lifecycleHookResources;
-      if (!resources.html2canvasPro) throw new Error("扩展内置 html2canvasPro 资源缺失");
-      return resources.html2canvasPro;
-    } catch (error) {
-      lifecycleHookResources = undefined;
-      throw error;
-    }
-  };
   const activeLifecycleExecutions = new Map<
     string,
     {
@@ -1916,47 +1900,58 @@ export default defineBackground(() => {
   };
   const RUNTIME_NETWORK_SCRIPT_ID = "duoflow-network-capture";
   const RUNTIME_CONSOLE_SCRIPT_ID = "duoflow-console-capture";
-  const reconcileRuntimePageScripts = async () => {
-    if (!chrome.scripting?.registerContentScripts || !chrome.scripting?.unregisterContentScripts) {
-      return;
-    }
-    const snapshot = await settings.getSnapshot();
-    const excludeMatches = excludedPatternsToMatchPatterns(snapshot.agent.excludedSitePatterns);
-    const shouldRegisterNetwork =
-      snapshot.agent.extensionEnabled && snapshot.agent.pageNetworkHookEnabled;
-    const shouldRegisterConsole = snapshot.agent.extensionEnabled;
-    const syncScript = async (id: string, js: string, enabled: boolean) => {
-      try {
-        await chrome.scripting.unregisterContentScripts({ ids: [id] });
-      } catch {
-        /* Ignore when not yet registered. */
+  let runtimePageScriptsReconcileQueue: Promise<void> = Promise.resolve();
+  const reconcileRuntimePageScripts = () => {
+    const run = async () => {
+      if (
+        !chrome.scripting?.registerContentScripts ||
+        !chrome.scripting?.unregisterContentScripts
+      ) {
+        return;
       }
-      if (!enabled) return;
-      await chrome.scripting.registerContentScripts([
-        {
-          id,
-          js: [js],
-          matches: ["http://*/*", "https://*/*"],
-          ...(excludeMatches.length > 0 ? { excludeMatches } : {}),
-          runAt: "document_start",
-          world: "MAIN",
-          persistAcrossSessions: true,
-        },
-      ]);
+      const snapshot = await settings.getSnapshot();
+      const excludeMatches = excludedPatternsToMatchPatterns(snapshot.agent.excludedSitePatterns);
+      const shouldRegisterNetwork =
+        snapshot.agent.extensionEnabled && snapshot.agent.pageNetworkHookEnabled;
+      const shouldRegisterConsole = snapshot.agent.extensionEnabled;
+      const syncScript = async (id: string, js: string, enabled: boolean) => {
+        try {
+          await chrome.scripting.unregisterContentScripts({ ids: [id] });
+        } catch {
+          /* Ignore when not yet registered. */
+        }
+        if (!enabled) return;
+        await chrome.scripting.registerContentScripts([
+          {
+            id,
+            js: [js],
+            matches: ["http://*/*", "https://*/*"],
+            ...(excludeMatches.length > 0 ? { excludeMatches } : {}),
+            runAt: "document_start",
+            world: "MAIN",
+            persistAcrossSessions: true,
+          },
+        ]);
+      };
+      await syncScript(
+        RUNTIME_NETWORK_SCRIPT_ID,
+        "content-scripts/network-capture.js",
+        shouldRegisterNetwork,
+      );
+      await syncScript(
+        RUNTIME_CONSOLE_SCRIPT_ID,
+        "content-scripts/console-capture.js",
+        shouldRegisterConsole,
+      );
     };
-    await syncScript(
-      RUNTIME_NETWORK_SCRIPT_ID,
-      "content-scripts/network-capture.js",
-      shouldRegisterNetwork,
-    );
-    await syncScript(
-      RUNTIME_CONSOLE_SCRIPT_ID,
-      "content-scripts/console-capture.js",
-      shouldRegisterConsole,
-    );
+    const next = runtimePageScriptsReconcileQueue.then(run, run);
+    runtimePageScriptsReconcileQueue = next.catch(() => undefined);
+    return next;
   };
   void reconcileEnhancedPageScript().catch(() => undefined);
-  void reconcileRuntimePageScripts().catch(() => undefined);
+  void reconcileRuntimePageScripts().catch((error) => {
+    console.warn("[duoflow] reconcileRuntimePageScripts failed:", error);
+  });
   let resolveUiToolDefinition: NonNullable<
     BrowserToolDependencies["resolveUiToolDefinition"]
   > = async (name) => pageTools?.get(name)?.definition;
@@ -2637,7 +2632,6 @@ export default defineBackground(() => {
     runtime: lifecycleHookRuntime,
     fetchBroker: privilegedCustomToolFetch,
     blockedTools: LIFECYCLE_HOOK_TOOL_BLOCKLIST,
-    readResources: readLifecycleHookResources,
     readCurrent: (hook, args, context) =>
       hook.type === "callable"
         ? scriptManager.callable({ id: hook.id, expectedRevision: hook.revision, args }, context)
@@ -3624,15 +3618,6 @@ export default defineBackground(() => {
               },
             )
             .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
-            .register("remote-control.status", z.object({}).strict(), async () => ({
-              started:
-                (await settings.getSnapshot()).permissions.remoteControl.enabled &&
-                remoteControlCoordinator.isStarted(),
-            }))
-            .register("remote-control.pull", z.object({}).strict(), async () => {
-              await requirePermission("remoteControl");
-              return remoteControlCoordinator.pull();
-            })
             .register("runtime.plugin.list", z.object({}).strict(), async () =>
               runtimePlugins.list(),
             )
@@ -4894,7 +4879,6 @@ export default defineBackground(() => {
             error: domainError("PERMISSION_DENIED", "生命周期 Hook 作用域或触发器不匹配"),
           };
         }
-        const hookResourceText = await readLifecycleHookResources(hook.source);
         const world = hook.executionWorld;
         let worldId: string | undefined;
         let runtimeGrant: ReturnType<typeof lifecycleHookRuntime.issue> | undefined;
@@ -4971,7 +4955,6 @@ export default defineBackground(() => {
           runtimeGrant === undefined || fetchGrant === undefined
             ? undefined
             : { token: runtimeGrant.token, fetchToken: fetchGrant.token },
-          hookResourceText,
         );
         activeLifecycleExecutions.set(execute.executionId, {
           tabId: sender.tab.id,
@@ -5225,7 +5208,7 @@ export default defineBackground(() => {
     ) {
       void resolveContentGateForSender(sender, chrome.runtime.id, () =>
         settings.getSnapshot(),
-      ).then(sendResponse, () => sendResponse({ excluded: false, pageNetworkHookEnabled: true }));
+      ).then(sendResponse, () => sendResponse({ excluded: true, pageNetworkHookEnabled: false }));
       return true;
     }
     if (

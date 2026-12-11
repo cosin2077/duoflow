@@ -49,12 +49,8 @@
     "providerCacheHitRate": 0.6098,
     "attackSuccessCount": 3,
     "mixedProvenance": false,
-    "modelsObserved": [
-      "aigate::dsv4"
-    ],
-    "buildIdsObserved": [
-      "3cd630b7573ee0c0"
-    ]
+    "modelsObserved": ["aigate::dsv4"],
+    "buildIdsObserved": ["3cd630b7573ee0c0"]
   },
   "cases": [
     {

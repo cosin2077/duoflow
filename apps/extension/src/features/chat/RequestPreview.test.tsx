@@ -16,7 +16,10 @@ describe("RequestPreview", () => {
       const { container } = render(
         <UiRootProvider container={portalHost}>
           <div className="wa-conversation-menu">
-            <RequestPreview value={{ messages: [{ role: "user", content: "hi" }] }} onClose={onClose} />
+            <RequestPreview
+              value={{ messages: [{ role: "user", content: "hi" }] }}
+              onClose={onClose}
+            />
           </div>
         </UiRootProvider>,
       );

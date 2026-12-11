@@ -173,8 +173,37 @@ describe("ServerConfigSyncService", () => {
 
     const dbA = new DuoFlowDatabase(`config-sync-a-${Date.now()}`);
     const storageA = createMemoryStorageArea({
-      [LIFECYCLE_HOOK_STORAGE_KEY]: [{ id: "hook-1", name: "Test Hook" }],
-      [PAGE_AUTOMATION_STORAGE_KEY]: [{ id: "auto-1", name: "Auto Rule" }],
+      [LIFECYCLE_HOOK_STORAGE_KEY]: [
+        {
+          schemaVersion: 1,
+          id: "hook-1",
+          name: "Test Hook",
+          scope: "global",
+          triggers: ["dom_ready"],
+          source: "() => document.title",
+          options: { debounceMs: 200, timeoutMs: 5000, maxRunsPerDocument: 10 },
+          enabled: true,
+          revision: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+      [PAGE_AUTOMATION_STORAGE_KEY]: [
+        {
+          schemaVersion: 1,
+          id: "auto-1",
+          name: "Auto Rule",
+          scope: { origins: ["https://example.test"], paths: ["/*"] },
+          triggers: ["dom_ready"],
+          match: { selectors: [".banner"] },
+          action: { type: "hide" },
+          options: { maxMatches: 100, debounceMs: 200, oncePerDocument: false },
+          enabled: true,
+          revision: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
     });
     let settingsA = SettingsSnapshotSchema.parse({
       providers: {
@@ -247,7 +276,21 @@ describe("ServerConfigSyncService", () => {
     // Device B: already has its own device name + a local-only Ollama profile
     const dbB = new DuoFlowDatabase(`config-sync-b-${Date.now()}`);
     const storageB = createMemoryStorageArea({
-      [LIFECYCLE_HOOK_STORAGE_KEY]: [{ id: "hook-local", name: "Local Hook" }],
+      [LIFECYCLE_HOOK_STORAGE_KEY]: [
+        {
+          schemaVersion: 1,
+          id: "hook-local",
+          name: "Local Hook",
+          scope: "global",
+          triggers: ["dom_ready"],
+          source: "() => true",
+          options: { debounceMs: 200, timeoutMs: 5000, maxRunsPerDocument: 10 },
+          enabled: true,
+          revision: 1,
+          createdAt: 900,
+          updatedAt: 900,
+        },
+      ],
     });
     let settingsB = SettingsSnapshotSchema.parse({
       providers: {

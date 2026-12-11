@@ -13,7 +13,9 @@ import {
   GlobalStateRecordSchema,
 } from "../../platform/storage/database";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
+import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import type { ServerClient } from "./client";
 import type { ServerRouteSettings } from "./routes";
@@ -39,10 +41,7 @@ export const ConfigSyncSummarySchema = z
 
 export type ConfigSyncSummary = z.infer<typeof ConfigSyncSummarySchema>;
 
-export const ConfigSyncVersionIdSchema = z.union([
-  z.string().regex(/^\d{1,16}(?:-[a-f0-9]{8})?$/),
-  z.number().int().positive(),
-]);
+export const ConfigSyncVersionIdSchema = z.string().regex(/^\d{1,16}-[a-f0-9]{8}$/);
 
 export const ConfigSyncHistoryItemSchema = z
   .object({
@@ -79,8 +78,8 @@ export const ConfigSyncPayloadSchema = z
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
     globalState: z.array(GlobalStateRecordSchema).default([]),
-    lifecycleHooks: z.array(z.unknown()).default([]),
-    pageAutomations: z.array(z.unknown()).default([]),
+    lifecycleHooks: z.array(LifecycleHookInputSchema).default([]),
+    pageAutomations: z.array(PageAutomationRuleInputSchema).default([]),
   })
   .strict();
 
@@ -194,11 +193,11 @@ export interface ConfigSyncPushOptions {
 
 export interface ConfigSyncPullOptions {
   readonly mode?: ConfigSyncPullMode | undefined;
-  readonly version?: string | number | undefined;
+  readonly version?: string | undefined;
 }
 
 export interface ConfigSyncDeleteOptions {
-  readonly version?: string | number | undefined;
+  readonly version?: string | undefined;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -566,8 +565,8 @@ export class ServerConfigSyncService {
   private async collectLocalState(snapshot: SettingsSnapshot): Promise<{
     memories: MemoryEntry[];
     globalState: GlobalStateRecord[];
-    lifecycleHooks: unknown[];
-    pageAutomations: unknown[];
+    lifecycleHooks: ConfigSyncPayload["lifecycleHooks"];
+    pageAutomations: ConfigSyncPayload["pageAutomations"];
     summary: ConfigSyncSummary;
   }> {
     const [memories, allGlobalState, storedRuntime] = await Promise.all([
@@ -579,8 +578,18 @@ export class ServerConfigSyncService {
     const skillGuideCount = globalState.filter((row) =>
       row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
     ).length;
-    const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]);
-    const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]);
+    const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]).flatMap(
+      (item) => {
+        const parsed = LifecycleHookInputSchema.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      },
+    );
+    const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]).flatMap(
+      (item) => {
+        const parsed = PageAutomationRuleInputSchema.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      },
+    );
     const deviceName = snapshot.permissions.remoteControl.clientName?.trim();
     const summary = ConfigSyncSummarySchema.parse({
       providerCount: snapshot.providers.profiles.length,

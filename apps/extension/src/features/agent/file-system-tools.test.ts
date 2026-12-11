@@ -567,7 +567,12 @@ describe("registerFileSystemTool", () => {
     };
     const workspaceId = "origin:https://files.example:conversation:conversation-norm-maxchars";
     await service.execute(
-      { action: "write", path: "notes/demo.txt", content: "alpha beta gamma delta", mode: "create" },
+      {
+        action: "write",
+        path: "notes/demo.txt",
+        content: "alpha beta gamma delta",
+        mode: "create",
+      },
       { workspaceId, operationId: "seed-norm" },
     );
 

@@ -400,7 +400,9 @@
   display: grid;
   grid-template-columns: repeat(var(--wa-effort-cols, 5), minmax(0, 1fr));
   gap: 2px;
+  margin: 0;
   padding: 2px;
+  border: 0;
   border-radius: var(--wa-radius-sm);
   background: var(--wa-fill);
 }

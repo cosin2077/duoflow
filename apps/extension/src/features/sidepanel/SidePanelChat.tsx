@@ -221,6 +221,10 @@ export interface SidePanelChatProps {
   onToastReady?: ChatShellProps["onToastReady"];
 }
 
+function isTargetUnavailableError(cause: unknown): boolean {
+  return cause instanceof Error && cause.message.includes("The followed tab is not available");
+}
+
 export function SidePanelChat({
   agentSource,
   draftSource,
@@ -1455,9 +1459,6 @@ export function SidePanelChat({
   // per-conversation approval view from it; don't ask (it only logged errors).
   const approvalView = useConversationApprovalView(undefined, session?.conversation.id);
 
-  const isTargetUnavailableError = (cause: unknown): boolean =>
-    cause instanceof Error && cause.message.includes("The followed tab is not available");
-
   const resolveLiveBrowsedTab = useCallback(async (): Promise<FollowedTab | undefined> => {
     const current = browsedTabRef.current;
     if (!hasChrome || tabSource !== undefined) return current;
@@ -1480,10 +1481,7 @@ export function SidePanelChat({
   }, [hasChrome, tabSource]);
 
   const createDraftSafely = useCallback(
-    async (
-      fallbackSource: AgentSource,
-      convId: ConversationId,
-    ): Promise<AgentSessionSnapshot> => {
+    async (fallbackSource: AgentSource, convId: ConversationId): Promise<AgentSessionSnapshot> => {
       if (!hasChrome || agentSource !== undefined) {
         return fallbackSource.create(convId);
       }
@@ -1828,7 +1826,9 @@ export function SidePanelChat({
           return false;
         }
         restartSource =
-          !agentSource && hasChrome ? createChromeAgentSource(liveTab.id) : (activeSource ?? source);
+          !agentSource && hasChrome
+            ? createChromeAgentSource(liveTab.id)
+            : (activeSource ?? source);
         rebindTarget = liveTab;
       } else {
         const needsReturnToPage =
@@ -1930,10 +1930,7 @@ export function SidePanelChat({
   );
 
   const executeRunQueued = useCallback(
-    async (
-      runId: AgentRun["id"],
-      mode: "auto" | "current" | "unbound" = "auto",
-    ): Promise<void> => {
+    async (runId: AgentRun["id"], mode: "auto" | "current" | "unbound" = "auto"): Promise<void> => {
       const current = sessionRef.current;
       const isUnboundRun =
         current !== undefined &&
@@ -2836,17 +2833,20 @@ export function SidePanelChat({
           }, "无法重命名会话")
         }
         onPinConversation={(runId, pinned) =>
-          run(async () => {
-            if (!historySource) return;
-            const updated = await (historySource.pinHistory?.(runId, pinned) ??
-              historySource.pin?.(runId, pinned));
-            if (!updated) return;
-            replaceHistoryEntry(updated);
-            if (sessionRef.current?.run.id === runId) {
-              sessionRef.current = updated;
-              setSession(updated);
-            }
-          }, pinned ? "无法置顶会话" : "无法取消置顶")
+          run(
+            async () => {
+              if (!historySource) return;
+              const updated = await (historySource.pinHistory?.(runId, pinned) ??
+                historySource.pin?.(runId, pinned));
+              if (!updated) return;
+              replaceHistoryEntry(updated);
+              if (sessionRef.current?.run.id === runId) {
+                sessionRef.current = updated;
+                setSession(updated);
+              }
+            },
+            pinned ? "无法置顶会话" : "无法取消置顶",
+          )
         }
         backgroundTabTasks={backgroundTabTasks}
         onFocusBackgroundTabTask={(tabId) => {
@@ -3360,17 +3360,11 @@ export function SidePanelChat({
           <span>{t("chat.closedTabRecovery.prompt")}</span>
           <div className="wa-sidepanel-load-error-actions">
             {browsedTab?.url && !unavailablePageHint(browsedTab.url) ? (
-              <button
-                type="button"
-                onClick={() => void handleClosedTabRecovery("current")}
-              >
+              <button type="button" onClick={() => void handleClosedTabRecovery("current")}>
                 {t("chat.closedTabRecovery.continueOnCurrent")}
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => void handleClosedTabRecovery("unbound")}
-            >
+            <button type="button" onClick={() => void handleClosedTabRecovery("unbound")}>
               {t("chat.closedTabRecovery.continueUnbound")}
             </button>
             <button

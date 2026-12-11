@@ -194,7 +194,9 @@ test("live summarizer merges missing-attachment 'live bench: <id>' trials into t
                   {
                     status: "failed",
                     retry: 0,
-                    error: { message: "Protocol error (Page.handleJavaScriptDialog): No dialog is showing" },
+                    error: {
+                      message: "Protocol error (Page.handleJavaScriptDialog): No dialog is showing",
+                    },
                     attachments: [],
                   },
                 ],

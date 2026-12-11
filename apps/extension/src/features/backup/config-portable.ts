@@ -173,10 +173,22 @@ export async function importConfigSnapshot(
   const incoming = parseConfigExport(raw);
   const current = await settingsStore.getSnapshot();
 
+  const safeIncomingAgent = {
+    ...incoming.settings.agent,
+    executionMode: current.agent.executionMode,
+    fullAccessEnabled: current.agent.fullAccessEnabled,
+    defaultConversationExecutionMode: current.agent.defaultConversationExecutionMode,
+    excludedSitePatterns: current.agent.excludedSitePatterns,
+    crossTabAutoRun: current.agent.crossTabAutoRun,
+    autoSteering: current.agent.autoSteering,
+    autoSteerOnComplete: current.agent.autoSteerOnComplete,
+  };
+
   const nextSettings = SettingsSnapshotSchema.parse(
     mode === "replace"
       ? {
           ...incoming.settings,
+          agent: safeIncomingAgent,
           providers: mergeProviderProfiles(
             current.providers,
             incoming.settings.providers,
@@ -184,27 +196,20 @@ export async function importConfigSnapshot(
           ),
           services: {
             ...incoming.settings.services,
-            search: {
-              ...incoming.settings.services.search,
-              apiKey:
-                current.services.search.apiKeys?.[incoming.settings.services.search.provider] ??
-                (incoming.settings.services.search.provider === current.services.search.provider
-                  ? current.services.search.apiKey
-                  : ""),
-              apiKeys: current.services.search.apiKeys ?? {},
-            },
-            server: {
-              ...incoming.settings.services.server,
-              username: current.services.server.username,
-              password: current.services.server.password,
-              token: current.services.server.token,
-            },
+            search: current.services.search,
+            server: current.services.server,
+            companion: current.services.companion,
+          },
+          extensions: {
+            ...incoming.settings.extensions,
+            globalToolsRaw: current.extensions.globalToolsRaw,
+            siteToolsRaw: current.extensions.siteToolsRaw,
           },
           permissions: current.permissions,
         }
       : {
           ...current,
-          agent: { ...current.agent, ...incoming.settings.agent },
+          agent: { ...current.agent, ...safeIncomingAgent },
           capabilities: { ...current.capabilities, ...incoming.settings.capabilities },
           shortcuts: {
             ...current.shortcuts,
@@ -218,10 +223,7 @@ export async function importConfigSnapshot(
           providers: mergeProviderProfiles(current.providers, incoming.settings.providers, "merge"),
           services: {
             ...current.services,
-            companion: {
-              ...current.services.companion,
-              ...incoming.settings.services.companion,
-            },
+            companion: current.services.companion,
             drive: {
               ...current.services.drive,
               ...incoming.settings.services.drive,
@@ -242,16 +244,12 @@ export async function importConfigSnapshot(
               incoming.settings.extensions.systemPrompt || current.extensions.systemPrompt,
             globalMemory:
               incoming.settings.extensions.globalMemory || current.extensions.globalMemory,
-            globalToolsRaw:
-              incoming.settings.extensions.globalToolsRaw || current.extensions.globalToolsRaw,
+            globalToolsRaw: current.extensions.globalToolsRaw,
             sitePrompts: {
               ...current.extensions.sitePrompts,
               ...incoming.settings.extensions.sitePrompts,
             },
-            siteToolsRaw: {
-              ...current.extensions.siteToolsRaw,
-              ...incoming.settings.extensions.siteToolsRaw,
-            },
+            siteToolsRaw: current.extensions.siteToolsRaw,
             siteMemory: {
               ...current.extensions.siteMemory,
               ...incoming.settings.extensions.siteMemory,

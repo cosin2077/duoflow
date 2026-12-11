@@ -43,7 +43,6 @@ import { SelectionToolbar } from "./selection-toolbar";
 import type { ResearchSource } from "./source";
 import { TranslationCard } from "./TranslationCard";
 import { createTextQuote, normalizePageKey, resolveTextQuote } from "./text-quote";
-import { TranslationService } from "./translation";
 
 const databases: DuoFlowDatabase[] = [];
 const NativePointerEvent = globalThis.PointerEvent;
@@ -1408,27 +1407,19 @@ describe("translation and reading aid card", () => {
     expect(search.search).toHaveBeenCalledTimes(2);
   });
 
-  it("allows translating ordinary non-form documentation even when labelled with token/api-key terms, while still blocking sensitive editable inputs", async () => {
+  it("allows quoting ordinary non-form documentation even when labelled with token/api-key terms, while still blocking sensitive editable inputs", () => {
     document.body.innerHTML = '<div aria-label="API key">docs-value</div>';
     const text = document.querySelector("div")?.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
-    const adapter = { translate: vi.fn(async () => "文档值") };
-    const service = new TranslationService(adapter);
 
-    await expect(
-      service.translate(selectText(text), { targetLanguage: "zh-CN", pageUrl: location.href }),
-    ).resolves.toBe("文档值");
-    expect(adapter.translate).toHaveBeenCalledOnce();
+    expect(createTextQuote(selectText(text), document.body).exact).toBe("docs-value");
 
     document.body.innerHTML = '<div contenteditable="true" aria-label="API key">secret-value</div>';
     const editableText = document.querySelector("div")?.firstChild;
     if (!(editableText instanceof Text)) throw new Error("fixture");
-    await expect(
-      service.translate(selectText(editableText), {
-        targetLanguage: "zh-CN",
-        pageUrl: location.href,
-      }),
-    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(() => createTextQuote(selectText(editableText), document.body)).toThrow(
+      "Sensitive selections cannot enter research tools",
+    );
   });
 
   it("rejects a range that crosses a sensitive editable descendant", () => {

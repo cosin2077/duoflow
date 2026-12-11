@@ -4,7 +4,7 @@ import { createCallableScriptExecutor } from "./callable-script-executor";
 import { normalizeLifecycleHook } from "./lifecycle-hooks";
 
 describe("callable preparation budget", () => {
-  it.each(["target", "resources", "runtime"] as const)(
+  it.each(["target", "runtime"] as const)(
     "settles timeout during %s preparation, releases grants and fences late preparation",
     async (stage) => {
       vi.useFakeTimers();
@@ -44,10 +44,6 @@ describe("callable preparation budget", () => {
         validateTarget: async () => {
           if (stage === "target") await pending;
           return target;
-        },
-        readResources: async () => {
-          if (stage === "resources") await pending;
-          return undefined;
         },
         runtime: {
           issue: vi.fn(() => ({
@@ -116,7 +112,6 @@ it("allows successful lifecycle void results while callable functions require JS
     blockedTools: new Set(),
     validateTarget,
     readCurrent: async () => hook,
-    readResources: async () => undefined,
   });
   const context = {
     site: "https://example.test/",
@@ -142,7 +137,6 @@ it("allows successful lifecycle void results while callable functions require JS
     blockedTools: new Set(),
     validateTarget,
     readCurrent: async () => callable,
-    readResources: async () => undefined,
   });
   await expect(callableExecutor(callable, {}, context)).rejects.toThrow();
 });

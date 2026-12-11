@@ -619,9 +619,7 @@ export class BackgroundTabTaskService {
     const envelopes = await this.dependencies.listRecoverableEnvelopes();
     return envelopes
       .filter(
-        (
-          envelope,
-        ): envelope is BackgroundTabTaskEnvelope & { status: "preparing" | "active" } =>
+        (envelope): envelope is BackgroundTabTaskEnvelope & { status: "preparing" | "active" } =>
           envelope.status === "preparing" || envelope.status === "active",
       )
       .map((envelope) => {
@@ -658,10 +656,7 @@ export class BackgroundTabTaskService {
     );
   }
 
-  async cancelById(
-    envelopeId: string,
-    options?: { appendOutcome?: boolean },
-  ): Promise<boolean> {
+  async cancelById(envelopeId: string, options?: { appendOutcome?: boolean }): Promise<boolean> {
     const envelope = await this.dependencies.getEnvelope(envelopeId);
     if (!envelope || !["preparing", "active"].includes(envelope.status)) return false;
     await this.cancelEnvelope(envelope, options);
