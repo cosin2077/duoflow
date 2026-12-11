@@ -283,7 +283,7 @@ function validateArchiveHistoryIndex(
   history: ArchiveHistory | undefined,
   data?: ArchiveSiteData,
 ): void {
-  if (history === undefined) invalid("archive v3 缺少历史索引");
+  if (history === undefined) invalid("归档缺少历史索引");
   let url: URL;
   try {
     url = new URL(history.url);

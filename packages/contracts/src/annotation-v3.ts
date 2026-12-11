@@ -99,8 +99,7 @@ export const PageAnnotationTargetSchema = z.discriminatedUnion("kind", [
 
 /**
  * The V3 store's palette. "auto" means "render with the theme default" and is a presentation mode
- * rather than a user-chosen color; it exists because the legacy palette advertised "red", which V3
- * has no slot for, so the import path has to park an unusable color somewhere.
+ * rather than a user-chosen swatch.
  *
  * This is the single source of truth: settings derives its pickable set from it, so a color added
  * here cannot silently be missing from the picker (or vice versa).

@@ -1348,7 +1348,7 @@ describe("model provider adapters", () => {
   it("maps reasoningEffort to provider-specific request payloads", async () => {
     const captureBody = async (
       providerFactory: (fetchFn: ProviderFetch) => ModelProvider,
-      reasoningEffort: ModelRequest["reasoningEffort"],
+      reasoningEffort: NonNullable<ModelRequest["reasoningEffort"]>,
       ssePayload: string,
     ): Promise<Record<string, unknown>> => {
       let body: Record<string, unknown> = {};
@@ -1360,7 +1360,10 @@ describe("model provider adapters", () => {
         });
       });
       const provider = providerFactory(fetchFn);
-      for await (const _event of provider.stream({ ...request(), reasoningEffort })) {
+      for await (const _event of provider.stream(
+        { ...request(), reasoningEffort },
+        new AbortController().signal,
+      )) {
         // drain
       }
       return body;
@@ -1423,13 +1426,19 @@ describe("model provider adapters", () => {
         protectedArguments: true,
       },
     };
-    const history: ProviderRequest["messages"] = [
+    const history: ModelRequest["messages"] = [
       { role: "user", content: "list skills" },
       { role: "assistant", content: "", toolCalls: [toolCall] },
       {
         role: "tool",
         content: '{"ok":true,"skills":[]}',
-        toolResult: { toolCallId: "call_prot_1", toolName: "call_tool", isError: false },
+        toolResult: {
+          toolCallId: "call_prot_1",
+          name: "call_tool",
+          result: '{"ok":true,"skills":[]}',
+          outputTrust: "trusted-status",
+          status: "completed",
+        },
       },
     ];
     const okSse = (payload: string) =>

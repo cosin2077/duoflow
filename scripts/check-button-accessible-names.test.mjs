@@ -56,8 +56,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.91–0.95 adds Welcome showcase, Quick Start presets, settings search, and teaching controls (+33); 402 now.
     // 0.95.x adds queue/steer interrupt actions, completed-task origin chip button, and recent sidepanel controls (+9); 411 now.
     // 0.95.94–0.95.95 replaces duplicate top buttons with a modal manager + prune/close actions in ServerView (+5); 416 now.
-    416,
-    "Expected exactly 416 buttons across src and entrypoints",
+    // 0.96–0.97.80 adds recent settings/chat controls (+24) and removes dead non-reference Options layout buttons (-9); 431 now.
+    431,
+    "Expected exactly 431 buttons across src and entrypoints",
   );
 });
 

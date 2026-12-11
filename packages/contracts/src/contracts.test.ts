@@ -746,13 +746,17 @@ describe("shared contracts", () => {
     expect(DEFAULT_COMPACT_THRESHOLD_TOKENS).toBe(500_000);
     expect(DEFAULT_COMPACT_THRESHOLD_RATIO).toBe(0.8);
 
-    // 1M window with defaults: min(1_000_000 * 0.8, 500_000) - 8_192 = 491_808
-    expect(resolveProviderContextCompactionThreshold(1_000_000)).toBe(491_808);
-    // 200k window with defaults: min(200_000 * 0.8, 500_000) - 8_192 = 151_808
-    expect(resolveProviderContextCompactionThreshold(200_000)).toBe(151_808);
+    // 1M window with defaults: min(1_000_000 * 0.8, 500_000) - 131_072 = 368_928
+    expect(resolveProviderContextCompactionThreshold(1_000_000)).toBe(368_928);
+    // Explicit 8k output reserve: min(1_000_000 * 0.8, 500_000) - 8_192 = 491_808
+    expect(resolveProviderContextCompactionThreshold(1_000_000, 8_192)).toBe(491_808);
+    // 200k window with default output reserve (40k): min(200_000 * 0.8, 500_000) - 40_000 = 120_000
+    expect(resolveProviderContextCompactionThreshold(200_000)).toBe(120_000);
+    // 200k window with explicit 8k reserve: min(200_000 * 0.8, 500_000) - 8_192 = 151_808
+    expect(resolveProviderContextCompactionThreshold(200_000, 8_192)).toBe(151_808);
     // compactThresholdTokens: 0 disables the fixed token cap and uses ratio only
     expect(
-      resolveProviderContextCompactionThreshold(1_000_000, undefined, {
+      resolveProviderContextCompactionThreshold(1_000_000, 8_192, {
         compactThresholdTokens: 0,
         compactThresholdRatio: 0.8,
       }),

@@ -90,7 +90,6 @@ describe("ServerConfigSyncService", () => {
       {
         providerCount: 1,
         memoryCount: 0,
-        skillCount: 0,
         skillGuideCount: 0,
         hookCount: 0,
         automationCount: 0,

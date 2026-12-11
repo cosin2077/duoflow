@@ -199,7 +199,6 @@ function updateSearchApiKey(
 }
 
 export function ProviderForm({
-  referenceLayout = false,
   profile,
   agent,
   onSave,
@@ -214,7 +213,6 @@ export function ProviderForm({
   onSiteOverrideChange,
   onPendingSiteDraftChange,
 }: {
-  referenceLayout?: boolean;
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
   onSave(profile: ProviderProfile, options?: { clearApiKey?: boolean }): unknown;
@@ -798,31 +796,6 @@ export function ProviderForm({
           </div>
         );
       })()}
-      {!referenceLayout && (
-        <SettingsField
-          label={t("settings.provider.maxOutputLabel")}
-          id="wa-output-limit"
-          optionsTag="label"
-          optionsClassName="wa-field"
-          advanced
-          help={
-            sidepanel
-              ? t("settings.provider.maxOutputHelpShort")
-              : t("settings.provider.maxOutputHelp")
-          }
-        >
-          <NumberInput
-            id="wa-output-limit"
-            aria-label={t("settings.provider.maxOutputLabel")}
-            aria-invalid={Boolean(errors.maxOutputTokens)}
-            data-provider-field="true"
-            type="number"
-            min={1}
-            max={MAX_OUTPUT_TOKENS}
-            {...register("maxOutputTokens", { valueAsNumber: true })}
-          />
-        </SettingsField>
-      )}
       <SettingsField
         label={t("settings.provider.compactTimeout")}
         id="wa-compact-timeout"
@@ -1218,7 +1191,7 @@ export function ProviderForm({
   return (
     <form
       ref={formRef}
-      className={`wa-provider-form${referenceLayout ? " wa-ref-provider" : ""}`}
+      className="wa-provider-form wa-ref-provider"
       onSubmit={submit}
       onInput={autoSave}
       onBlur={(event) => {
@@ -1232,33 +1205,8 @@ export function ProviderForm({
       {sidepanel ? (
         <>
           <SettingsGroup title="">
-            {referenceLayout ? (
-              <>
-                {referenceConnection}
-                {referenceProtocols}
-              </>
-            ) : (
-              <SettingsRow title={t("settings.provider.protocolLabel")}>
-                <SettingsSelect
-                  ariaLabel={t("settings.provider.protocolAria")}
-                  triggerClassName="wa-set-select"
-                  value={kind}
-                  options={[
-                    { value: "openai-compatible", label: t("settings.protocol.openaiCompatible") },
-                    { value: "openai-responses", label: t("settings.protocol.openaiResponses") },
-                    { value: "anthropic", label: "Anthropic" },
-                    { value: "gemini", label: "Gemini" },
-                  ]}
-                  onChange={(value) => {
-                    setValue("kind", value as ProviderProfile["kind"], {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    });
-                    scheduleAutoSave();
-                  }}
-                />
-              </SettingsRow>
-            )}
+            {referenceConnection}
+            {referenceProtocols}
             <SettingsField
               label={t("settings.provider.model")}
               id="wa-provider-model"
@@ -1280,10 +1228,7 @@ export function ProviderForm({
             <SettingsField
               label="API Key"
               id="wa-provider-api-key"
-              configured={
-                !referenceLayout &&
-                Boolean(!clearApiKey && (profile?.apiKey || getValues("apiKey")))
-              }
+              configured={false}
               actions={
                 <>
                   {siteToggle("apiKey", "API Key")}
@@ -1343,47 +1288,12 @@ export function ProviderForm({
                 {...register("baseUrl", { required: true })}
               />
             </SettingsField>
-            {!referenceLayout && optionalModels}
-            {!referenceLayout && (
-              <SettingsRow
-                title={t("settings.provider.test")}
-                description={
-                  testStatus ? (
-                    <output
-                      role={testStatus.kind === "success" ? "status" : "alert"}
-                      title={testStatus.summary}
-                      className={testStatus.kind === "success" ? "is-ok" : "is-error"}
-                    >
-                      {testStatus.summary}
-                    </output>
-                  ) : undefined
-                }
-              >
-                <button
-                  type="button"
-                  className="wa-set-btn"
-                  disabled={testing}
-                  aria-busy={testing}
-                  aria-label={t("settings.provider.test")}
-                  onClick={() => void test()}
-                >
-                  {testing ? t("settings.provider.testing") : t("settings.provider.testShort")}
-                </button>
-              </SettingsRow>
-            )}
-            {!referenceLayout && testStatus?.kind === "error" ? (
-              <SettingsHelp label={t("settings.provider.diagnostics")}>
-                <pre>{testStatus.detail}</pre>
-              </SettingsHelp>
-            ) : null}
           </SettingsGroup>
-          {referenceLayout && referenceOutput}
-          {referenceLayout && (
-            <SettingsGroup title={t("settings.provider.otherModels")} advanced>
-              {optionalModels}
-            </SettingsGroup>
-          )}
-          <SettingsGroup title={t("settings.provider.webSearch")} advanced={referenceLayout}>
+          {referenceOutput}
+          <SettingsGroup title={t("settings.provider.otherModels")} advanced>
+            {optionalModels}
+          </SettingsGroup>
+          <SettingsGroup title={t("settings.provider.webSearch")} advanced>
             <SettingsRow
               title={
                 <span className="wa-set-search-title">
@@ -1539,44 +1449,8 @@ export function ProviderForm({
         </>
       ) : (
         <>
-          {referenceLayout ? (
-            <>
-              {referenceConnection}
-              {referenceProtocols}
-            </>
-          ) : (
-            <fieldset
-              className="wa-field wa-provider-protocol"
-              aria-label={t("settings.provider.protocolAria")}
-            >
-              <legend className="wa-field-label">{t("settings.provider.protocolAria")}</legend>
-              <small>{t("settings.provider.protocolHelp")}</small>
-              <div
-                className="wa-provider-protocol-options"
-                role="radiogroup"
-                aria-label={t("settings.provider.protocolOptionsAria")}
-              >
-                {(
-                  [
-                    ["openai-compatible", t("settings.protocol.openaiCompatible")],
-                    ["openai-responses", t("settings.protocol.openaiResponses")],
-                    ["anthropic", "Anthropic"],
-                    ["gemini", "Gemini"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      data-provider-field="true"
-                      value={value}
-                      {...register("kind")}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
+          {referenceConnection}
+          {referenceProtocols}
           <div className="wa-form-grid">
             <div className="wa-field wa-span-two">
               <label className="wa-field-label" htmlFor="wa-provider-model">
@@ -1594,39 +1468,6 @@ export function ProviderForm({
                   {...register("model", { required: true })}
                 />
                 {siteToggle("model", t("settings.provider.model"))}
-                {!referenceLayout && (
-                  <div className="wa-provider-actions">
-                    <button
-                      type="button"
-                      className="wa-outline-command"
-                      disabled={testing}
-                      aria-busy={testing}
-                      data-busy-label=""
-                      onClick={() => void test()}
-                    >
-                      {testing ? t("settings.provider.testing") : t("settings.provider.test")}
-                    </button>
-                    {testStatus ? (
-                      <output
-                        className={`wa-provider-test-result ${
-                          testStatus.kind === "success" ? "is-ok" : "is-error"
-                        }`}
-                        role={testStatus.kind === "success" ? "status" : "alert"}
-                      >
-                        {testStatus.summary}
-                      </output>
-                    ) : (
-                      <span className="wa-provider-test-result">
-                        {t("settings.provider.notTested")}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {!referenceLayout && testStatus?.kind === "error" ? (
-                  <SettingsHelp label={t("settings.provider.diagnostics")}>
-                    <pre>{testStatus.detail}</pre>
-                  </SettingsHelp>
-                ) : null}
               </div>
               <small>{t("settings.provider.modelExampleHelp")}</small>
             </div>
@@ -1752,7 +1593,7 @@ export function ProviderForm({
             <fieldset
               className="wa-field wa-span-two wa-search-settings"
               aria-label={t("settings.provider.webSearch")}
-              data-settings-level={referenceLayout ? "advanced" : undefined}
+              data-settings-level="advanced"
             >
               <legend className="wa-field-label">{t("settings.provider.webSearchOpt")}</legend>
               <small className="wa-search-description">{t("settings.provider.searchDesc")}</small>
@@ -1864,7 +1705,7 @@ export function ProviderForm({
             </fieldset>
             {advancedFields}
           </div>
-          {referenceLayout && referenceOutput}
+          {referenceOutput}
         </>
       )}
       {errors.root ? (
@@ -1883,7 +1724,7 @@ export function NativeProviderSettings({
   profile?: ProviderProfile;
   onSave(profile: ProviderProfile): void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const sidepanel = useSettingsDesign();
   const {
     draft: profileName,

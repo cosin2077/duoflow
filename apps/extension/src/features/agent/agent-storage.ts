@@ -138,7 +138,7 @@ export class AgentStorageService {
     }
   }
 
-  /** Export the complete contents of one provider for archive v3. */
+  /** Export the complete contents of one provider for Archive v5. */
   async exportCatalog(provider: "default" | "drive" | "server"): Promise<AgentStorageCatalog> {
     const files: AgentStorageCatalogFile[] = [];
     if (provider === "default") {

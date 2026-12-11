@@ -92,7 +92,6 @@ export function SettingsHeader({
   onClose,
   surface = "options",
   saveStatus,
-  reference = false,
   theme,
   onThemeChange,
 }: {
@@ -100,47 +99,19 @@ export function SettingsHeader({
   onClose?: (() => void) | undefined;
   surface?: "options" | "sidepanel" | undefined;
   saveStatus?: ReactNode;
-  /** Options 参考稿顶栏：品牌标题 + 版本胶囊 + 状态胶囊 + 明暗切换。 */
-  reference?: boolean | undefined;
   theme?: UiThemePreference | undefined;
   onThemeChange?: ((theme: UiThemePreference) => void) | undefined;
 }) {
-  const { t } = useI18n();
   if (surface === "sidepanel") return null;
-  if (reference) {
-    return (
-      <header className="wa-settings-header wa-opt-header">
-        <ReferenceHeaderContent
-          version={version}
-          saveStatus={saveStatus}
-          onClose={onClose}
-          theme={theme}
-          onThemeChange={onThemeChange}
-        />
-      </header>
-    );
-  }
   return (
-    <header className="wa-settings-header">
-      {
-        <>
-          <div className="wa-brand-mark" aria-hidden="true">
-            <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />
-          </div>
-          <h1>{PRODUCT_NAME}</h1>
-        </>
-      }
-      <span className="wa-settings-page-name">{t("nav.settings")}</span>
-      <span className="wa-version">v{version}</span>
-      {saveStatus}
-      <button
-        type="button"
-        className="wa-icon-command"
-        aria-label={t("settings.closeSettings")}
-        onClick={onClose ?? (() => window.close())}
-      >
-        <DuoFlowIcon name="x" aria-hidden="true" />
-      </button>
+    <header className="wa-settings-header wa-opt-header">
+      <ReferenceHeaderContent
+        version={version}
+        saveStatus={saveStatus}
+        onClose={onClose}
+        theme={theme}
+        onThemeChange={onThemeChange}
+      />
     </header>
   );
 }

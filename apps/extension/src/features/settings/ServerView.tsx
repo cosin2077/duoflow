@@ -46,8 +46,7 @@ function connectionErrorMessage(cause: unknown, allowDetailMessage = false): str
 function formatSummaryCounts(summary: ConfigSyncSummary): string {
   const parts = [`${summary.providerCount} 个模型`];
   if (summary.memoryCount > 0) parts.push(`${summary.memoryCount} 条记忆`);
-  const totalSkills = summary.skillCount + summary.skillGuideCount;
-  if (totalSkills > 0) parts.push(`${totalSkills} 个技能`);
+  if (summary.skillGuideCount > 0) parts.push(`${summary.skillGuideCount} 个技能`);
   const rulesCount = summary.hookCount + summary.automationCount;
   if (rulesCount > 0) parts.push(`${rulesCount} 条规则`);
   return parts.join(" · ");
@@ -358,10 +357,8 @@ export function ServerView({
       if (latestStatus?.found) {
         const local = latestStatus.localSummary;
         const remote = latestStatus.summary;
-        const localTotal =
-          local.providerCount + local.memoryCount + local.skillCount + local.skillGuideCount;
-        const remoteTotal =
-          remote.providerCount + remote.memoryCount + remote.skillCount + remote.skillGuideCount;
+        const localTotal = local.providerCount + local.memoryCount + local.skillGuideCount;
+        const remoteTotal = remote.providerCount + remote.memoryCount + remote.skillGuideCount;
         if (local.providerCount === 0 && remote.providerCount > 0) {
           if (
             !window.confirm(
@@ -431,7 +428,6 @@ export function ServerView({
           localSummary: prev?.localSummary ?? {
             providerCount: 0,
             memoryCount: 0,
-            skillCount: 0,
             skillGuideCount: 0,
             hookCount: 0,
             automationCount: 0,

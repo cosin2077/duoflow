@@ -19,7 +19,6 @@ function sampleEnvelope(overrides: Partial<Record<string, unknown>> = {}) {
     summary: {
       providerCount: 3,
       memoryCount: 12,
-      skillCount: 4,
       skillGuideCount: 2,
       hookCount: 2,
       automationCount: 1,
