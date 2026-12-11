@@ -27,6 +27,10 @@ import {
   validateToolArguments,
 } from "@duoflow/contracts";
 import { z } from "zod";
+import {
+  CONTENT_GATE_MESSAGE,
+  resolveContentGateForSender,
+} from "../src/content/content-gate";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
@@ -3862,16 +3866,6 @@ export default defineBackground(() => {
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings, serverConfigSync);
   const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive, restoreRecovery);
 
-  // The Apps runtime (Google Drive agent tools) was removed in 0.90.0. Its keys are never read
-  // again; sweep them so stale OAuth credentials do not linger in chrome.storage.local.
-  void chrome.storage.local
-    .get(null)
-    .then((stored) => {
-      const stale = Object.keys(stored).filter((key) => key.startsWith("wa_apps:v1:"));
-      if (stale.length > 0) void chrome.storage.local.remove(stale).catch(() => undefined);
-    })
-    .catch(() => undefined);
-
   void settings.restrictToTrustedContexts().catch(() => undefined);
   void chrome.storage.session
     ?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
@@ -5230,6 +5224,18 @@ export default defineBackground(() => {
   });
   const sidePanelNotifications = createSidePanelNotificationRouter(chrome.runtime.id);
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      message.type === CONTENT_GATE_MESSAGE
+    ) {
+      void resolveContentGateForSender(sender, chrome.runtime.id, () => settings.getSnapshot()).then(
+        sendResponse,
+        () => sendResponse({ excluded: false, pageNetworkHookEnabled: true }),
+      );
+      return true;
+    }
     if (
       message &&
       typeof message === "object" &&

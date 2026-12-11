@@ -3210,7 +3210,7 @@
   --wa-settings-surface-soft: light-dark(#f4f4f5, #27272a);
   --wa-settings-line: var(--wa-options-border);
   --wa-settings-text: light-dark(#18181b, #fafafa);
-  --wa-settings-muted: light-dark(#71717a, #a1a1aa);
+  --wa-settings-muted: light-dark(#63636e, #a1a1aa);
   --wa-settings-accent: light-dark(#4338ca, #a5b4fc);
   --wa-settings-accent-soft: light-dark(#eef2ff, #262443);
   --wa-settings-code: light-dark(#52525b, #d4d4d8);
@@ -3234,8 +3234,8 @@
   --wa-ink: light-dark(#18181b, #fafafa);
   --wa-ink-soft: light-dark(#52525b, #a1a1aa);
   --wa-ink-faint: light-dark(#71717a, #71717a);
-  --wa-accent: light-dark(#4338ca, #6366f1);
-  --wa-accent-strong: light-dark(#3730a3, #4f46e5);
+  --wa-accent: light-dark(#4338ca, #4f46e5);
+  --wa-accent-strong: light-dark(#3730a3, #4338ca);
   --wa-accent-soft: light-dark(#eef2ff, #312e81);
   --wa-on-accent: #ffffff;
   color: var(--wa-settings-text);
