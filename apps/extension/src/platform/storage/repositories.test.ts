@@ -812,7 +812,7 @@ describe("storage repositories", () => {
     });
   });
 
-  it("ignores setMessageCollapsed on user messages and self-heals legacy poisoned user collapsed rows", async () => {
+  it("ignores setMessageCollapsed on user messages", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database, () => 100);
     const conversationId = createId("conversation");
@@ -834,17 +834,10 @@ describe("storage repositories", () => {
     });
 
     await repository.save(conversation, [userMessage]);
-    // 1. Calling setMessageCollapsed on a user message must not poison the DB.
     await repository.setMessageCollapsed(userMessage.id, false);
     await expect(repository.get(conversationId)).resolves.toMatchObject({
       messages: [{ id: userMessage.id, role: "user" }],
     });
-
-    // 2. Simulate an already-poisoned row written by an older version and verify self-healing read.
-    await database.messages.put({ ...userMessage, collapsed: false });
-    const healed = await repository.get(conversationId);
-    expect(healed?.messages[0]?.id).toBe(userMessage.id);
-    expect(healed?.messages[0]?.collapsed).toBeUndefined();
   });
 
   it("rejects an aggregate write after its matching conversation lease expires", async () => {
@@ -1280,25 +1273,6 @@ describe("SettingsStore", () => {
     });
     await expect(settings.getSnapshot()).resolves.toMatchObject({
       providers: { siteOverrides: {} },
-    });
-  });
-
-  it("repairs an enabled permission that was stored without an acknowledgement", async () => {
-    const storage = createStorageArea();
-    const settings = new SettingsStore(storage);
-    const current = await settings.getSnapshot();
-    await storage.set({
-      [SETTINGS_STORAGE_KEY]: {
-        ...current,
-        permissions: {
-          ...current.permissions,
-          browserControl: { enabled: true },
-        },
-      },
-    });
-
-    await expect(settings.getSnapshot()).resolves.toMatchObject({
-      permissions: { browserControl: { enabled: true, acknowledgedAt: 0 } },
     });
   });
 

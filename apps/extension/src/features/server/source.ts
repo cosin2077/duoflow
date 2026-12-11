@@ -1,8 +1,4 @@
-import {
-  type ServerSettings,
-  type SettingsSnapshot,
-  SettingsSnapshotSchema,
-} from "@duoflow/contracts";
+import type { ServerSettings } from "@duoflow/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
@@ -32,24 +28,7 @@ export interface ServerSource {
   configSyncPush?(options?: ConfigSyncPushOptions): Promise<ConfigSyncPushResult>;
   configSyncPull?(options?: ConfigSyncPullOptions): Promise<ConfigSyncPullResult>;
   configSyncDelete?(options?: ConfigSyncDeleteOptions): Promise<ConfigSyncDeleteResult>;
-  /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
-  dump?(): Promise<unknown>;
-  /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
-  load?(): Promise<{ found: boolean; settings?: SettingsSnapshot }>;
   tts?(input: { text: string; voice?: string; rate?: number }): Promise<string>;
-}
-
-/** @deprecated Server /config routes were retired; retained only for importing legacy fixtures. */
-export function parseServerLoadResult(value: unknown): {
-  found: boolean;
-  settings?: SettingsSnapshot;
-} {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Server 配置响应无效");
-  const result = value as { found?: unknown; settings?: unknown };
-  if (result.found !== true) return { found: false };
-  if (result.settings === undefined) throw new Error("Server 配置响应缺少设置");
-  return { found: true, settings: SettingsSnapshotSchema.parse(result.settings) };
 }
 
 export function parseServerStatusResult(value: unknown): ServerConnectionStatus {

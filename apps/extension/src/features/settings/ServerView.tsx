@@ -963,52 +963,6 @@ export function ServerView({
             />
           </SettingsField>
         </SettingsGroup>
-        {source.dump !== undefined && source.load !== undefined ? (
-          <SettingsGroup title="旧版配置迁移" note="仅用于迁移，归档中心不使用旧版配置同步。">
-            <div data-legacy-server-config>
-              <SettingsRow title="同步配置">
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!health || busy !== undefined}
-                  onClick={() =>
-                    run("dump", async (isCurrent) => {
-                      await flushBeforeAction();
-                      if (!isCurrent()) return;
-                      await source.dump?.();
-                      if (isCurrent()) setMessage("旧版配置同步仅用于迁移");
-                    })
-                  }
-                >
-                  {busy === "dump" ? "同步中" : "同步配置到 Server"}
-                </button>
-              </SettingsRow>
-              <SettingsRow title="恢复配置">
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!health || busy !== undefined}
-                  onClick={() =>
-                    run("load", async (isCurrent) => {
-                      await flushBeforeAction();
-                      if (!isCurrent()) return;
-                      const result = await source.load?.();
-                      if (!isCurrent() || result === undefined) return;
-                      if (result.settings) onRestore?.(result.settings);
-                      setMessage(
-                        result.found
-                          ? "旧版配置已读取，请迁移到归档中心"
-                          : "Server 尚无旧版配置备份",
-                      );
-                    })
-                  }
-                >
-                  {busy === "load" ? "恢复中" : "从 Server 恢复配置"}
-                </button>
-              </SettingsRow>
-            </div>
-          </SettingsGroup>
-        ) : null}
       </>
     );
   return (
@@ -1308,45 +1262,6 @@ export function ServerView({
           </div>
         </div>
       </div>
-      {source.dump !== undefined && source.load !== undefined ? (
-        <div className="wa-drive-actions wa-server-actions" data-legacy-server-config>
-          <button
-            className="wa-settings-button wa-primary-command"
-            type="button"
-            disabled={!health || busy !== undefined}
-            onClick={() =>
-              run("dump", async (isCurrent) => {
-                await flushBeforeAction();
-                if (!isCurrent()) return;
-                await source.dump?.();
-                if (isCurrent())
-                  setMessage("旧版配置同步仅用于迁移，新的归档中心不会调用 /config 路由");
-              })
-            }
-          >
-            {busy === "dump" ? "同步中" : "同步配置到 Server"}
-          </button>
-          <button
-            className="wa-settings-button"
-            type="button"
-            disabled={!health || busy !== undefined}
-            onClick={() =>
-              run("load", async (isCurrent) => {
-                await flushBeforeAction();
-                if (!isCurrent()) return;
-                const result = await source.load?.();
-                if (!isCurrent() || result === undefined) return;
-                if (result.settings) onRestore?.(result.settings);
-                setMessage(
-                  result.found ? "旧版配置已读取，请迁移到归档中心" : "Server 尚无旧版配置备份",
-                );
-              })
-            }
-          >
-            {busy === "load" ? "恢复中" : "从 Server 恢复配置"}
-          </button>
-        </div>
-      ) : null}
       {message ? <p role="status">{message}</p> : null}
     </div>
   );

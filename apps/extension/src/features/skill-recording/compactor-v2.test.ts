@@ -10,7 +10,7 @@ import type { SkillRecordingSession } from "./types";
 
 function makeTwitterLoopSession(): SkillRecordingSession {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: "skill_demo_x_loop",
     goal: "",
     conversationId: "conv-x",
@@ -165,7 +165,7 @@ function makeTwitterLoopSession(): SkillRecordingSession {
 
 function makeCanvasSession(): SkillRecordingSession {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: "skill_demo_canvas",
     goal: "在白板上画流程图矩形并右键复制",
     conversationId: "conv-canvas",

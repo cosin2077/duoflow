@@ -53,17 +53,6 @@ export function followsDefaultPanelWidth(width: number, viewport: ViewportSize):
   return Math.abs(width - defaultPanelWidth(viewport)) <= 1;
 }
 
-/**
- * The historic fixed-width window: 420px docked to the right edge. Only that untouched layout is
- * migrated to the responsive default; a 420px window the user dragged somewhere else is kept.
- */
-export function isLegacyDefaultPanel(panel: PanelGeometry, viewport: ViewportSize): boolean {
-  return (
-    Math.abs(panel.width - DEFAULT_WIDTH) <= 1 &&
-    Math.abs(panel.x + panel.width - (viewport.width - EDGE_GAP)) <= 1
-  );
-}
-
 /** Re-applies the default width while keeping the docked right and bottom edges fixed. */
 export function withDefaultPanelWidth(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
   const width = defaultPanelWidth(viewport);

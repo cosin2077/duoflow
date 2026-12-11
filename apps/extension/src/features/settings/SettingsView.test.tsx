@@ -168,7 +168,7 @@ function sourceFor(initial: SettingsSnapshot): SettingsSource {
   };
 }
 
-function serverSourceFor(restored: SettingsSnapshot): ServerSource {
+function serverSourceFor(_restored?: SettingsSnapshot): ServerSource {
   const health: ServerHealth = {
     ok: true,
     version: "0.5.0",
@@ -176,8 +176,6 @@ function serverSourceFor(restored: SettingsSnapshot): ServerSource {
   };
   return {
     health: vi.fn(async () => health),
-    dump: vi.fn(async () => ({ ok: true })),
-    load: vi.fn(async () => ({ found: true, settings: restored })),
   };
 }
 
@@ -1647,39 +1645,6 @@ describe("SettingsView", () => {
     expect(within(extensions).getByText("docs.example.com")).toBeInTheDocument();
   });
 
-  it("keeps restored AnySearch credentials masked and available to reveal", async () => {
-    const base = snapshot();
-    const initial = snapshot({
-      services: {
-        ...base.services,
-        search: { provider: "anysearch", apiKey: "before-secret", endpoint: "" },
-        server: { ...base.services.server, url: "http://127.0.0.1:8787" },
-      },
-    });
-    const restored = snapshot({
-      services: {
-        ...initial.services,
-        search: { provider: "anysearch", apiKey: "restored-secret", endpoint: "" },
-      },
-    });
-    const source = sourceFor(initial);
-    const serverSource = serverSourceFor(restored);
-    render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
-
-    const input = await screen.findByLabelText("搜索 API Key");
-    expect(input).toHaveValue("before-secret");
-    expect(input).toHaveClass("wa-secret-textarea-masked");
-    await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
-    );
-    await userEvent.setup().click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
-
-    await waitFor(() => expect(screen.getByText("旧版配置已读取，请迁移到归档中心")).toBeVisible());
-    expect(input).toHaveValue("restored-secret");
-    expect(input).toHaveClass("wa-secret-textarea-masked");
-  });
-
   it("rolls back AnySearch state when saving fails", async () => {
     const source = sourceFor(snapshot());
     source.saveServices = vi.fn().mockRejectedValue(new Error("storage unavailable"));
@@ -2452,98 +2417,6 @@ describe("SettingsView", () => {
     expect(within(nativeServices).queryByText("OAuth Client ID")).toBeNull();
   });
 
-  it("refreshes the complete settings snapshot after restoring from Server", async () => {
-    const initial = snapshot({
-      services: {
-        ...snapshot().services,
-        server: {
-          ...snapshot().services.server,
-          url: "http://127.0.0.1:8787/remote/assist",
-        },
-      },
-    });
-    const restored = snapshot({
-      providers: {
-        profiles: [
-          {
-            id: "remote-profile",
-            name: "Remote Provider",
-            kind: "openai-compatible",
-            baseUrl: "https://remote.example/v1",
-            apiKey: "remote-key",
-            model: "remote-model",
-            translationModel: "",
-            visionModel: "",
-            contextWindow: 80_000,
-            maxTurns: 30,
-          },
-        ],
-        activeProfileId: "remote-profile",
-        siteOverrides: {},
-      },
-      shortcuts: { ...initial.shortcuts, panel: "alt+shift+r" },
-      services: {
-        ...initial.services,
-        server: {
-          ...initial.services.server,
-          url: "http://127.0.0.1:8787/remote/assist",
-        },
-      },
-    });
-    const source = sourceFor(initial);
-    const serverSource = serverSourceFor(restored);
-    const user = userEvent.setup();
-    render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
-
-    await user.click(await screen.findByRole("button", { name: "检测连接" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
-    );
-    await user.click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
-
-    expect(await screen.findByDisplayValue("https://remote.example/v1")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("remote-model")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument();
-    expect(serverSource.load).toHaveBeenCalledOnce();
-    expect(source.saveServices).not.toHaveBeenCalled();
-  });
-
-  it("cancels pending field drafts when a complete Server snapshot is restored", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const initial = snapshot({
-      services: {
-        ...snapshot().services,
-        server: { ...snapshot().services.server, url: "http://127.0.0.1:8787/remote/assist" },
-      },
-    });
-    const restored = snapshot({
-      shortcuts: { ...initial.shortcuts, panel: "alt+shift+r" },
-      services: {
-        ...initial.services,
-        server: { ...initial.services.server, url: "http://127.0.0.1:8787/remote/assist" },
-      },
-    });
-    const source = sourceFor(initial);
-    const serverSource = serverSourceFor(restored);
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
-
-    const shortcut = await screen.findByLabelText("打开侧栏快捷键");
-    await user.clear(shortcut);
-    await user.type(shortcut, "alt+shift+stale");
-    await user.click(screen.getByRole("button", { name: "检测连接" }));
-    await user.click(await screen.findByRole("button", { name: "从 Server 恢复配置" }));
-    await vi.advanceTimersByTimeAsync(600);
-
-    // The restore chain is several async hops; wait for it instead of racing it (was flaky).
-    await vi.waitFor(() => expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument(), {
-      timeout: 3_000,
-    });
-    await vi.advanceTimersByTimeAsync(600);
-    expect(source.saveShortcuts).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-
   it("shows only the credentials required by the selected Server auth mode", async () => {
     const initial = snapshot({
       services: {
@@ -2587,13 +2460,11 @@ describe("SettingsView", () => {
     expect(
       await screen.findByText("已连接 · 0.5.0", { selector: ".wa-server-test-status" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
 
     await user.type(screen.getByLabelText("Server 地址"), "/next");
     await waitFor(() =>
       expect(document.querySelector(".wa-service-status")).toHaveTextContent("未检测"),
     );
-    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeDisabled();
   });
 
   it("keeps the Server connection test available when the URL is empty", async () => {
@@ -2623,7 +2494,6 @@ describe("SettingsView", () => {
 
     expect(await screen.findByText("已连接 · 0.12.0 · 可用工具 6")).toBeVisible();
     expect(screen.getByText(/Server 工具 server_shell 尚未支持/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
     expect(screen.queryByText(/secret|description/i)).toBeNull();
   });
 });

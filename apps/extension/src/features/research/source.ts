@@ -14,11 +14,11 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { legacyColorOf, requireV3Color } from "./annotations";
+import { requireV3Color, resolveAnnotationColor } from "./annotations";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 import { streamTranslation } from "./translation-stream";
 
-function legacyPageAnnotation(record: PageAnnotationRecord): AnnotationRecord {
+function toAnnotationRecord(record: PageAnnotationRecord): AnnotationRecord {
   if (record.target.kind !== "text") throw new Error("Element annotations are not exposed here");
   const anchor = record.target.anchor;
   return AnnotationRecordSchema.parse({
@@ -31,7 +31,7 @@ function legacyPageAnnotation(record: PageAnnotationRecord): AnnotationRecord {
       start: anchor.startHint ?? 0,
       end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
     },
-    color: legacyColorOf(record.presentation.color),
+    color: resolveAnnotationColor(record.presentation.color),
     ...(record.content?.sections?.length
       ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
       : {}),
@@ -204,7 +204,7 @@ export const chromeResearchSource: ResearchSource = {
       );
     return result.items.map(({ after }) => {
       if (!after) throw new Error("Annotation batch did not return a saved record");
-      return legacyPageAnnotation(after);
+      return toAnnotationRecord(after);
     });
   },
   async listResearchAnchors(pageUrl) {

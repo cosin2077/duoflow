@@ -314,7 +314,7 @@ export type SkillRecordingFinishMode = z.infer<typeof SkillRecordingFinishModeSc
 
 export const SkillRecordingSessionSchema = z
   .object({
-    schemaVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+    schemaVersion: z.literal(4),
     id: z.string().min(1).max(120),
     goal: z.string().max(500),
     conversationId: z.string().min(1).max(200),

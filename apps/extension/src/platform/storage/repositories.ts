@@ -81,20 +81,7 @@ export class RunRepository {
 }
 
 export function parseStoredCanonicalMessage(raw: unknown): CanonicalMessage {
-  const direct = CanonicalMessageSchema.safeParse(raw);
-  if (direct.success) return direct.data;
-  // Self-heal legacy poisoned records that stored `collapsed` on a non-assistant message
-  // (e.g. a long user prompt expanded before setMessageCollapsed validated against schema).
-  if (
-    typeof raw === "object" &&
-    raw !== null &&
-    "collapsed" in raw &&
-    (raw as { role?: unknown }).role !== "assistant"
-  ) {
-    const { collapsed: _dropped, ...cleaned } = raw as Record<string, unknown>;
-    return CanonicalMessageSchema.parse(cleaned);
-  }
-  throw direct.error;
+  return CanonicalMessageSchema.parse(raw);
 }
 
 export interface ConversationAggregate {

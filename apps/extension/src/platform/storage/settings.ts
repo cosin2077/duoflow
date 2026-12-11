@@ -4,7 +4,6 @@ import {
   domainError,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
-  type PermissionDomain,
   type PermissionSettings,
   PermissionSettingsSchema,
   type ProviderProfile,
@@ -20,10 +19,6 @@ import {
 } from "@duoflow/contracts";
 import type { z } from "zod";
 import {
-  legacyMemoryRevision,
-  reconcileLegacyMemorySettings,
-} from "../../features/research/legacy-memory";
-import {
   applyPublicSettingsPatch,
   PublicSettingsPatchSchema,
   type PublicSettingsSnapshot,
@@ -33,31 +28,6 @@ import { preserveLocalProviderSecrets, sameProviderOrigin } from "./provider-sec
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
 
-function withPermissionAcknowledgement(domain: PermissionDomain): PermissionDomain {
-  return domain.enabled && domain.acknowledgedAt === undefined
-    ? { ...domain, acknowledgedAt: 0 }
-    : domain;
-}
-
-/** Old imports can store an enabled permission without the acknowledgement the schema now requires. */
-export function repairPermissionAcknowledgements(snapshot: SettingsSnapshot): SettingsSnapshot {
-  const permissions = snapshot.permissions;
-  return {
-    ...snapshot,
-    permissions: {
-      ...permissions,
-      remoteControl: {
-        ...withPermissionAcknowledgement(permissions.remoteControl),
-        clientName: permissions.remoteControl.clientName,
-      },
-      browserControl: withPermissionAcknowledgement(permissions.browserControl),
-      pageSource: withPermissionAcknowledgement(permissions.pageSource),
-      enhancedControl: withPermissionAcknowledgement(permissions.enhancedControl),
-      pageExtensions: withPermissionAcknowledgement(permissions.pageExtensions),
-      companion: withPermissionAcknowledgement(permissions.companion),
-    },
-  };
-}
 const domainSchemas = {
   agent: AgentBehaviorSettingsSchema,
   capabilities: CapabilitySettingsSchema,
@@ -148,16 +118,7 @@ export class SettingsStore {
     const stored = await this.storage.get(SETTINGS_STORAGE_KEY);
     const value = stored[SETTINGS_STORAGE_KEY];
     if (value === undefined) return defaultSettings();
-    const parsed = SettingsSnapshotSchema.safeParse(value);
-    if (parsed.success) return parsed.data;
-    const repaired = SettingsSnapshotSchema.safeParse(
-      repairPermissionAcknowledgements(value as SettingsSnapshot),
-    );
-    if (!repaired.success) throw parsed.error;
-    // Persist the repaired copy so later strict reads do not throw again.
-    // acknowledgedAt 0 marks a legacy enable, distinct from a UI acknowledgement.
-    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, repaired.data);
-    return repaired.data;
+    return SettingsSnapshotSchema.parse(value);
   }
 
   private updateSnapshot(
@@ -166,15 +127,7 @@ export class SettingsStore {
   ): Promise<SettingsSnapshot> {
     const operation = this.snapshotWrites.then(async () => {
       const current = await this.getSnapshot();
-      const proposed = SettingsSnapshotSchema.parse(await update(current));
-      const next = SettingsSnapshotSchema.parse({
-        ...proposed,
-        extensions:
-          (await legacyMemoryRevision(current.extensions)) ===
-          (await legacyMemoryRevision(proposed.extensions))
-            ? proposed.extensions
-            : await reconcileLegacyMemorySettings(proposed.extensions),
-      });
+      const next = SettingsSnapshotSchema.parse(await update(current));
       await beforeCommit?.();
       await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
       return next;
@@ -264,18 +217,10 @@ export class SettingsStore {
   async saveDomain<K extends SettingsDomain>(
     domain: K,
     input: SettingsSnapshot[K],
-    expectedMemoryRevision?: string,
     agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
     return this.updateSnapshot(async (current) => {
-      if (
-        domain === "extensions" &&
-        expectedMemoryRevision !== undefined &&
-        (await legacyMemoryRevision(current.extensions)) !== expectedMemoryRevision
-      ) {
-        throw domainError("STALE_TARGET", "记忆已被其他页面修改，请重新读取后保存");
-      }
       // The last conversation selection is a remembered UI preference, not an
       // editable agent form field. A stale settings form must not reset it.
       if (domain === "agent") {

@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 function makeSession(overrides: Partial<SkillRecordingSession> = {}): SkillRecordingSession {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: "skill_demo_ui",
     goal: "",
     conversationId: "conv-1",

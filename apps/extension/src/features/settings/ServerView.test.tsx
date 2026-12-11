@@ -19,8 +19,6 @@ function setup(sidepanel = false) {
   const source: ServerSource = {
     status: vi.fn(() => pending),
     health: vi.fn(async () => ({ ok: true as const, version: "old", capabilities: [] })),
-    dump: vi.fn(async () => ({})),
-    load: vi.fn(async () => ({ found: false })),
   };
   render(
     <SettingsDesignContext value={sidepanel}>

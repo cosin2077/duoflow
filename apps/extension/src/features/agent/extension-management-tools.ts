@@ -3,14 +3,11 @@ import {
   CustomToolSchema,
   domainError,
   type SettingsSnapshot,
-  StoredSkillSchema,
   type ToolCall,
   type ToolCapability,
   validateToolParameterSchema,
 } from "@duoflow/contracts";
-import Dexie from "dexie";
 import { z } from "zod";
-import type { DuoFlowDatabase } from "../../platform/storage/database";
 import { settingsSiteKey } from "../settings/model";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
@@ -182,49 +179,12 @@ export function registerExtensionManagementTools(
   registry: ToolRegistry,
   adapter: AgentConfigSettingsAdapter | undefined,
   filesystem?: FileSystemService,
-  database?: DuoFlowDatabase,
 ): ToolRegistry {
   if (!adapter) return registry;
   const protection = new ExtensionSourceProtection();
-  const revisionFor = (value: unknown) =>
-    Dexie.currentTransaction ? Dexie.waitFor(extensionRevision(value)) : extensionRevision(value);
-  const checkWrite = (context: ToolExecutionContext) =>
-    Dexie.currentTransaction
-      ? Dexie.waitFor(Dexie.ignoreTransaction(() => assertManagementWrite(context)))
-      : assertManagementWrite(context);
+  const revisionFor = (value: unknown) => extensionRevision(value);
+  const checkWrite = (context: ToolExecutionContext) => assertManagementWrite(context);
   const update = adapter.updateSnapshot;
-  const legacyRows = async (scope: "global" | "site", site: string): Promise<CustomTool[]> => {
-    if (!database) return [];
-    const legacy = await database.skills.toArray();
-    return legacy
-      .filter(
-        (tool) =>
-          tool.scope === scope &&
-          (scope === "global" || tool.site === new URL(`https://${site}`).hostname),
-      )
-      .map(
-        ({
-          name,
-          description,
-          parameters,
-          implementation,
-          runtime,
-          connectOrigins,
-          enabled,
-          version,
-        }) =>
-          CustomToolSchema.parse({
-            name,
-            description,
-            parameters,
-            implementation,
-            runtime,
-            connectOrigins,
-            enabled,
-            version,
-          }),
-      );
-  };
   const projectedTool = async (
     tool: CustomTool,
     scope: "global" | "site",
@@ -344,11 +304,7 @@ export function registerExtensionManagementTools(
     if (!scope) throw domainError("INVALID_CONFIGURATION", "缺少scope");
     const site = siteKey(context);
     const snapshot = await adapter.load();
-    const configured = rows(snapshot, scope, site);
-    const own =
-      configured.some((tool) => tool.name === input.name) || input.action === "create"
-        ? configured
-        : await legacyRows(scope, site);
+    const own = rows(snapshot, scope, site);
     await mutationCandidate(input, own, scope, site);
     context.signal?.throwIfAborted();
   };
@@ -390,16 +346,13 @@ export function registerExtensionManagementTools(
       if (input.action === "list") {
         const tools = (
           await Promise.all(
-            selected.map(async (scope) => {
-              const configured = rows(snapshot, scope, site);
-              const legacy = await legacyRows(scope, site);
-              return Promise.all(
-                [
-                  ...configured,
-                  ...legacy.filter((tool) => !configured.some(({ name }) => name === tool.name)),
-                ].map(async (tool) => (await projectedTool(tool, scope, site, true)).summary),
-              );
-            }),
+            selected.map(async (scope) =>
+              Promise.all(
+                rows(snapshot, scope, site).map(
+                  async (tool) => (await projectedTool(tool, scope, site, true)).summary,
+                ),
+              ),
+            ),
           )
         ).flat();
         return {
@@ -414,9 +367,7 @@ export function registerExtensionManagementTools(
       }
       const scope = selected[0];
       if (!scope) throw domainError("INVALID_CONFIGURATION", "缺少scope");
-      const configured = rows(snapshot, scope, site).find(({ name }) => name === input.name);
-      const legacy = (await legacyRows(scope, site)).find(({ name }) => name === input.name);
-      const current = configured ?? legacy;
+      const current = rows(snapshot, scope, site).find(({ name }) => name === input.name);
       if (["validate", "test"].includes(input.action)) {
         let report: ReturnType<typeof toolValidationReport> | undefined;
         try {
@@ -480,17 +431,7 @@ export function registerExtensionManagementTools(
                   !(candidateScope === scope && tool.name === stored?.name),
               ),
             );
-          const legacyConflict = (
-            await Promise.all(
-              scopes("all", true).map((candidateScope) => legacyRows(candidateScope, site)),
-            )
-          )
-            .flat()
-            .some(
-              (tool) =>
-                tool.name === next?.name && !(legacy && !configured && tool.name === stored?.name),
-            );
-          if (conflict || legacyConflict)
+          if (conflict)
             throw domainError("INVALID_CONFIGURATION", "名称与内置或已配置Tool冲突");
           if (input.action === "create") next = { ...next, version: 1 };
           if (input.action === "create" || index < 0) own.push(next);
@@ -511,47 +452,18 @@ export function registerExtensionManagementTools(
         await checkWrite(context);
         return raw;
       };
-      if (legacy && !configured && input.action !== "create" && database) {
-        await database.transaction("rw", database.skills, async () => {
-          const latest = await Dexie.waitFor(adapter.load());
-          if (rows(latest, scope, site).some(({ name }) => name === input.name))
-            throw domainError("STALE_TARGET", "Tool存储来源已变化，请重新get");
-          const own = await legacyRows(scope, site);
-          const raw = await mutate(latest, own);
-          const next = CustomToolSchema.array()
-            .parse(JSON.parse(raw))
-            .find((tool) => tool.name === receipt.name);
-          const id =
-            scope === "global"
-              ? `global:${input.name}`
-              : `site:${new URL(context.site).hostname}:${input.name}`;
-          const stored = await database.skills.get(id);
-          if (!stored) throw domainError("STALE_TARGET", "旧Tool已删除");
-          if (next) {
-            const nextId =
-              scope === "global"
-                ? `global:${next.name}`
-                : `site:${new URL(context.site).hostname}:${next.name}`;
-            await database.skills.put(
-              StoredSkillSchema.parse({ ...stored, ...next, id: nextId, updatedAt: Date.now() }),
-            );
-            if (id !== nextId) await database.skills.delete(id);
-          } else await database.skills.delete(id);
-        });
-      } else {
-        await update(async (latest) => {
-          const raw = await mutate(latest, rows(latest, scope, site));
-          return {
-            ...latest,
-            extensions: {
-              ...latest.extensions,
-              ...(scope === "global"
-                ? { globalToolsRaw: raw }
-                : { siteToolsRaw: { ...latest.extensions.siteToolsRaw, [site]: raw } }),
-            },
-          };
-        });
-      }
+      await update(async (latest) => {
+        const raw = await mutate(latest, rows(latest, scope, site));
+        return {
+          ...latest,
+          extensions: {
+            ...latest.extensions,
+            ...(scope === "global"
+              ? { globalToolsRaw: raw }
+              : { siteToolsRaw: { ...latest.extensions.siteToolsRaw, [site]: raw } }),
+          },
+        };
+      });
       return { observation: JSON.stringify(receipt) };
     },
     (call) =>
@@ -567,24 +479,19 @@ export function registerExtensionManagementTools(
     scope: "global" | "site",
     site: string,
   ) => {
-    const { systemPrompt, sitePrompts, systemPromptOverrides } = snapshot.extensions;
+    const { systemPrompt, sitePrompts } = snapshot.extensions;
     const content = scope === "global" ? systemPrompt : (sitePrompts[site] ?? "");
-    const legacy =
-      scope === "site" && Object.hasOwn(systemPromptOverrides, site)
-        ? systemPromptOverrides[site]
-        : undefined;
     return {
       scope,
       content,
-      enabled: !!content || (legacy !== undefined && !!legacy),
-      ...(legacy === undefined ? {} : { legacyContent: legacy, legacyOverride: true }),
-      version: await revisionFor({ scope, content, ...(legacy === undefined ? {} : { legacy }) }),
+      enabled: !!content,
+      version: await revisionFor({ scope, content }),
     };
   };
   return registry.register(
     defineTool(
       "manage_system_prompt",
-      "独立管理用户System Prompt。global与site叠加于内置指令；list→get读取正文和版本。create/update/set/delete携带expectedVersion并逐次审批；本站写入迁移旧override，保留全局指令。",
+      "独立管理用户System Prompt。global与site叠加于内置指令；list→get读取正文和版本。create/update/set/delete携带expectedVersion并逐次审批。",
       objectParameters(
         {
           action: { type: "string", enum: promptCommandSchema.shape.action.options },
@@ -613,10 +520,9 @@ export function registerExtensionManagementTools(
         const body =
           input.action === "list"
             ? {
-                prompts: prompts.map(({ content, legacyContent, ...meta }) => ({
+                prompts: prompts.map(({ content, ...meta }) => ({
                   ...meta,
                   chars: content.length,
-                  legacyChars: legacyContent?.length ?? 0,
                 })),
               }
             : prompts.length === 1

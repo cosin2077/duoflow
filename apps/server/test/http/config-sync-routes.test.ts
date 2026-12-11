@@ -228,61 +228,6 @@ test("config-sync routes support encrypted blob put, history snapshots, conflict
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
     assert.equal(afterDelRes.json().found, false);
-
-    // Legacy numeric-only history file (`<ts>.json`) can be fetched and deleted by its `<ts>-<hash>` id
-    const legacyEnvelope = sampleEnvelope({
-      updatedAt: 1700000009000,
-      ciphertext: "bGVnYWN5LWVudmVsb3BlLWNpcGhlcnRleHQ=",
-    });
-    const findHistoryDir = (dir: string): string | undefined => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        const full = path.join(dir, entry.name);
-        if (entry.name === "history" && path.basename(dir) === "config-sync") return full;
-        const found = findHistoryDir(full);
-        if (found) return found;
-      }
-      return undefined;
-    };
-    const aliceHistoryDir = findHistoryDir(root);
-    assert.ok(aliceHistoryDir, "alice history dir should exist");
-    fs.writeFileSync(
-      path.join(aliceHistoryDir, `${legacyEnvelope.updatedAt}.json`),
-      JSON.stringify(legacyEnvelope),
-      "utf8",
-    );
-    const legacyMeta = (
-      await app.inject({
-        method: "GET",
-        url: "/duoflow/api/config-sync?metaOnly=1",
-        headers: { authorization: "Bearer token-alice-1234567890" },
-      })
-    ).json();
-    assert.equal(legacyMeta.history.length, 1);
-    const legacyId = legacyMeta.history[0].id as string;
-    assert.match(legacyId, /^1700000009000-[a-f0-9]{8}$/);
-    const legacyFetchRes = await app.inject({
-      method: "GET",
-      url: `/duoflow/api/config-sync?version=${encodeURIComponent(legacyId)}`,
-      headers: { authorization: "Bearer token-alice-1234567890" },
-    });
-    assert.equal(legacyFetchRes.statusCode, 200);
-    assert.equal(legacyFetchRes.json().found, true);
-    const legacyDeleteRes = await app.inject({
-      method: "DELETE",
-      url: `/duoflow/api/config-sync?version=${encodeURIComponent(legacyId)}`,
-      headers: { authorization: "Bearer token-alice-1234567890" },
-    });
-    assert.equal(legacyDeleteRes.statusCode, 200);
-    assert.deepEqual(legacyDeleteRes.json(), { ok: true, deleted: true });
-    const afterLegacyDeleteMeta = (
-      await app.inject({
-        method: "GET",
-        url: "/duoflow/api/config-sync?metaOnly=1",
-        headers: { authorization: "Bearer token-alice-1234567890" },
-      })
-    ).json();
-    assert.equal(afterLegacyDeleteMeta.history.length, 0);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

@@ -871,7 +871,6 @@ describe("extension archive", () => {
       value: {
         data: { global: { progress: { value: { done: ["a"] } } } },
         memos: {
-          global: { handoff: { content: "next step", description: "continue" } },
           "task:batch_1": { next: { content: "continue" } },
         },
       },
@@ -987,49 +986,6 @@ describe("extension archive", () => {
     expect(result.skipped).toContain("siteToolsRaw:https://archive.example");
   });
 
-  it("rejects legacy memo titles outside the upstream contract before replacing globals", async () => {
-    const database = new DuoFlowDatabase(`archive-${crypto.randomUUID()}`);
-    databases.push(database);
-    await database.globalState.put({ key: "existing", value: "keep", updatedAt: 1 });
-    const chunks = new Map<string, string>();
-    const title = "x".repeat(161);
-    const globals = await createArchivePart(
-      {
-        settings: {},
-        siteData: {},
-        memo: {
-          [title]: { title, description: "", content: "legacy", updatedAt: 2 },
-        },
-        globalStore: {},
-      },
-      chunks,
-    );
-    const manifest = {
-      app: "duoflow-archive" as const,
-      version: 5 as const,
-      id: `snapshot_${"2".repeat(32)}`,
-      createdAt: 2,
-      device: { id: `device_${"2".repeat(32)}`, name: "Userscript" },
-      globals,
-      sites: [],
-      coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
-    };
-
-    await expect(
-      restoreExtensionArchive(
-        database,
-        {
-          getSnapshot: async () => settings,
-          replaceSnapshot: async (value) => value,
-        },
-        { manifest, chunks },
-      ),
-    ).rejects.toThrow("格式无效");
-
-    await expect(database.globalState.get("existing")).resolves.toMatchObject({ value: "keep" });
-    await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toBeUndefined();
-    await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
-  });
   it("preserves disabled Memory body, index and metadata in both portable and shared archive globals", async () => {
     const database = new DuoFlowDatabase(`archive-memory-${crypto.randomUUID()}`);
     const destination = new DuoFlowDatabase(`archive-memory-dest-${crypto.randomUUID()}`);

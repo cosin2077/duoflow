@@ -228,25 +228,14 @@ export function buildAgentRuntimeCustomization(
   const siteEntries = orderedMemories.filter(
     ({ scope, site: memorySite }) => scope === "site" && key !== undefined && memorySite === key,
   );
-  const projectMemory = (
-    entries: typeof orderedMemories,
-    legacyText: string,
-    indexed: typeof orderedMemories,
-  ) => {
-    const rawBody = `\n${legacyText.trim()}\n`;
-    const stored = indexed.filter(
-      (entry) => entry.active !== false && rawBody.includes(`\n${entry.content.trim()}\n`),
-    );
-    const covered = new Set(
-      indexed.flatMap((entry) => entry.content.split("\n").map((line) => line.trim())),
-    );
-    const active = [...stored, ...entries].sort(compareMemoryOrder);
-    const legacyLines = boundedMemory(legacyText)
+  const projectMemory = (entries: typeof orderedMemories, staticText: string) => {
+    const active = [...entries].sort(compareMemoryOrder);
+    const staticLines = boundedMemory(staticText)
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => Boolean(line) && !covered.has(line));
+      .filter(Boolean);
     const overview = [
-      ...legacyLines
+      ...staticLines
         .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
         .map((content) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
       ...active
@@ -264,16 +253,8 @@ export function buildAgentRuntimeCustomization(
       ...(remaining === 0 ? {} : { more: remaining }),
     };
   };
-  const globalMemory = projectMemory(
-    globalEntries,
-    settings.extensions.globalMemory,
-    settings.extensions.globalMemoryRecords,
-  );
-  const siteMemory = projectMemory(
-    siteEntries,
-    key ? (settings.extensions.siteMemory[key] ?? "") : "",
-    key ? (settings.extensions.siteMemoryRecords[key] ?? []) : [],
-  );
+  const globalMemory = projectMemory(globalEntries, settings.extensions.globalMemory);
+  const siteMemory = projectMemory(siteEntries, key ? (settings.extensions.siteMemory[key] ?? "") : "");
   const globalPrompt =
     settingsKey !== undefined &&
     Object.hasOwn(settings.extensions.systemPromptOverrides, settingsKey)

@@ -52,7 +52,6 @@ export const DRIVE_AUTH_STORAGE_KEY = "drive.auth.v1";
  * encrypt the automatic backup but cannot be read back as the user's passphrase.
  */
 const DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v2";
-const LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v1";
 const DRIVE_PASSPHRASE_KDF_ITERATIONS = 310_000;
 const DRIVE_PASSPHRASE_SALT_BYTES = 16;
 const DRIVE_PENDING_AUTH_STORAGE_KEY = "drive.auth.pending.v1";
@@ -87,26 +86,14 @@ async function storePassphraseKey(storage: StorageArea, passphrase: string): Pro
 async function loadStoredPassphraseKey(
   storage: StorageArea,
 ): Promise<{ key: CryptoKey; salt: Uint8Array<ArrayBuffer>; iterations: number } | undefined> {
-  let value = (await storage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[DRIVE_PASSPHRASE_STORAGE_KEY];
-  let migrated = false;
-  if (value === undefined) {
-    const legacy = (await storage.get(LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY))[
-      LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY
-    ];
-    if (legacy === undefined) return undefined;
-    await storePassphraseKey(storage, z.string().min(8).max(1_024).parse(legacy));
-    // Read back and import before removing the only usable copy of the secret.
-    value = (await storage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[DRIVE_PASSPHRASE_STORAGE_KEY];
-    migrated = true;
-  }
+  const value = (await storage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[DRIVE_PASSPHRASE_STORAGE_KEY];
+  if (value === undefined) return undefined;
   const parsed = StoredPassphraseKeySchema.parse(value);
-  const stored = {
+  return {
     key: await importBackupWrapKey(base64ToBytes(parsed.key)),
     salt: base64ToBytes(parsed.salt),
     iterations: parsed.iterations,
   };
-  if (migrated) await storage.remove(LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY);
-  return stored;
 }
 
 export interface DriveBackupDependencies {
@@ -403,11 +390,9 @@ export function createChromeDriveBackupService(
     },
     async savePassphrase(passphrase) {
       await storePassphraseKey(sessionStorage, passphrase);
-      await sessionStorage.remove(LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY);
     },
     async clearPassphrase() {
       await sessionStorage.remove(DRIVE_PASSPHRASE_STORAGE_KEY);
-      await sessionStorage.remove(LEGACY_DRIVE_PASSPHRASE_STORAGE_KEY);
     },
     async createEncryptedBackupWithStoredKey() {
       const stored = await loadStoredPassphraseKey(sessionStorage);

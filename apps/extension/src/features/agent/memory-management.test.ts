@@ -34,23 +34,7 @@ function setup(legacy = false) {
     setAccessLevel: async () => undefined,
   });
   const filesystem = new FileSystemService(database);
-  const registry = registerMemoryTools(
-    new ToolRegistry(),
-    memories,
-    legacy
-      ? {
-          load: () => store.getSnapshot(),
-          updateSnapshot: (update, beforeCommit) =>
-            store.updateSnapshotForAgentConfig(update, beforeCommit),
-          saveAgent: async () => snapshot,
-          saveProvider: async () => snapshot,
-          saveCapabilities: async () => snapshot,
-          saveExtensions: async () => snapshot,
-          saveServices: async () => snapshot,
-        }
-      : undefined,
-    filesystem,
-  );
+  const registry = registerMemoryTools(new ToolRegistry(), memories, filesystem);
   const context = {
     site: "https://example.test:8443/page",
     source: "user" as const,
@@ -202,36 +186,7 @@ describe("structured Memory management", () => {
     ).not.toContain("disabled fact");
     expect((await database.memories.get(secret.record.id))?.active).toBe(false);
   });
-  it("uses the visible raw/index store for new Memory and paginates a combined directory", async () => {
-    const { run, snapshot, memories } = setup(true);
-    const raw = await run({ action: "list", limit: 1 });
-    expect(raw.records).toHaveLength(1);
-    const created = await run({ action: "create", scope: "global", content: "new visible fact" });
-    expect(snapshot().extensions.globalMemory).toContain("new visible fact");
-    await memories.remember({ scope: "global", content: "structured fact", provenance: "fixture" });
-    const first = await run({ action: "list", limit: 1 });
-    expect(first).toMatchObject({ count: 3, nextOffset: 1 });
-    const second = await run({ action: "list", limit: 1, offset: first.nextOffset });
-    expect(second.records[0].id).not.toBe(first.records[0].id);
-    const hits = await run({ action: "search", query: "fact", limit: 1, offset: 1 });
-    expect(hits).toMatchObject({ count: 3, nextOffset: 2 });
-    expect(hits.items).toHaveLength(1);
-    await run({ action: "disable", id: created.record.id, expected_revision: 1 });
-    expect(snapshot().extensions.globalMemory).not.toContain("new visible fact");
-    expect(await run({ action: "get", id: created.record.id })).toMatchObject({
-      record: { active: false },
-    });
-    expect((await run({ action: "search", query: "new visible fact" })).items).not.toContainEqual(
-      expect.objectContaining({ id: created.record.id }),
-    );
-    expect(
-      (await run({ action: "search", query: "new visible fact", includeInactive: true })).items,
-    ).toContainEqual(expect.objectContaining({ id: created.record.id, active: false }));
-    await run({ action: "delete", contains: "fact" });
-    expect(snapshot().extensions.globalMemory).toBe("");
-    expect((await run({ action: "list" })).records).toEqual([]);
-  });
-  it("guards the legacy metadata and contains-delete paths with runtime approval and live lease", async () => {
+  it("guards metadata update and contains-delete paths with runtime approval and live lease", async () => {
     const { run, memories } = setup();
     const memory = await memories.remember({
       scope: "global",
@@ -251,26 +206,6 @@ describe("structured Memory management", () => {
       ).rejects.toThrow("租约");
       expect((await memories.get(memory.id, "https://example.test"))?.revision).toBe(1);
     }
-  });
-
-  it("reports committed legacy deletions if the second store fails without leaking the error", async () => {
-    const { run, memories, snapshot } = setup(true);
-    await memories.remember({ scope: "global", content: "structured fact", provenance: "fixture" });
-    const removal = vi
-      .spyOn(memories, "removeMatching")
-      .mockRejectedValueOnce(new Error("private storage details"));
-    const result = await run({ action: "delete", scope: "global", contains: "fact" });
-    expect(result).toMatchObject({
-      ok: false,
-      code: "memory_partial_delete",
-      deleted: 1,
-      committedStore: "legacy-settings",
-      pendingStore: "structured-memory",
-    });
-    expect(JSON.stringify(result)).not.toContain("private storage details");
-    expect(snapshot().extensions.globalMemory).toBe("");
-    expect((await memories.relevantTo("https://example.test"))[0]?.content).toBe("structured fact");
-    removal.mockRestore();
   });
   it("keeps long Memory bodies in a complete conversation FileSystem artifact", async () => {
     const { run, database, filesystem } = setup();

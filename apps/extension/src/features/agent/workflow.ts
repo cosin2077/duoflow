@@ -3702,27 +3702,6 @@ export class AgentWorkflow {
         budgetRatio: 1,
         outputReserveTokens: 0,
       });
-      const previousSummary = inheritablePreviousSummary;
-      const previousThroughIndex = previousSummary?.contextSummary
-        ? boundedMessages.findIndex(
-            (message) => message.id === previousSummary.contextSummary?.throughMessageId,
-          )
-        : -1;
-      const previousUserIds = new Set(
-        boundedMessages
-          .slice(0, previousThroughIndex + 1)
-          .filter((message) => message.role === "user")
-          .map((message) => message.id),
-      );
-      const legacyUserHistory =
-        userHistory.overflow &&
-        previousSummary?.contextSummary?.userHistoryVersion !== 1 &&
-        previousSummary !== undefined
-          ? userHistory.entries.filter((_, index) => {
-              const id = userMessages[index]?.id;
-              return id !== undefined && previousUserIds.has(id);
-            })
-          : [];
       const rawAgentStatus = snapshot.conversation.agentStatus;
       const agentStatusAnchor =
         rawAgentStatus &&
@@ -3823,7 +3802,6 @@ export class AgentWorkflow {
       }
       const summarySource = JSON.stringify({
         messages: serializedSummaryMessages,
-        ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
         ...(agentStatusAnchor ? { agentStatusAnchor } : {}),
         ...(workspaceFilesAnchor.length ? { workspaceFilesAnchor } : {}),
       });

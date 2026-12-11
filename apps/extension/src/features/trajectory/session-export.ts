@@ -3,7 +3,6 @@ import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from 
 import { encodeRequestBody, type InputDefinition } from "./input-codec";
 import { OFFLINE_EXPAND_SCRIPT, RECORDING_FORMAT } from "./offline-expand";
 import type { TrajectorySnapshot } from "./recorder";
-import { createResponseAccumulator } from "./response";
 import { textChunks, type ZipInput } from "./zip";
 
 type Category = "session" | "tools" | "dom" | "mouse" | "network";
@@ -157,23 +156,6 @@ export async function* sessionZipFiles(
         .filter((e) => ["model.response", "model.failure"].includes(e.type))
         .map((e) => String(decoded(e).requestId ?? "")),
     );
-    const latestLegacyFrames = new Map<string, ReturnType<typeof createResponseAccumulator>>();
-    for (const event of events)
-      if (event.type === "model.sse") {
-        const data = decoded(event),
-          id = String(data.requestId ?? "");
-        let accumulator = latestLegacyFrames.get(id);
-        if (!accumulator) {
-          accumulator = createResponseAccumulator("openai-compatible");
-          latestLegacyFrames.set(id, accumulator);
-        }
-        try {
-          if (typeof data.data === "string" && data.data.trim() !== "[DONE]")
-            accumulator.add(JSON.parse(data.data));
-        } catch {
-          missing = true;
-        }
-      }
     // project 对同一事件会被调用两次（冻结引用阶段 + 各 stream 输出阶段），按 event.id 记忆化。
     const projectedByEvent = new Map<string, Row | undefined>();
     const project = (event: (typeof events)[number]): Row | undefined => {
@@ -215,15 +197,6 @@ export async function* sessionZipFiles(
           ...(event.missing ? { incomplete: true } : {}),
         };
       }
-      if (event.type === "model.request")
-        return {
-          ...base,
-          type: "legacy_model_request",
-          id: data.requestId,
-          data: data.request,
-          legacy: true,
-          actualBodyAvailable: false,
-        };
       if (event.type === "model.http_request_missing")
         return {
           ...base,
@@ -270,14 +243,13 @@ export async function* sessionZipFiles(
           status,
           ...(captureIncomplete ? { incomplete: true } : {}),
           durationMs: data.durationMs,
-          data: data.response ??
-            latestLegacyFrames.get(String(data.requestId))?.snapshot() ?? {
-              text: data.text,
-              reasoning: data.reasoning,
-              toolCalls: data.toolCalls,
-              usage: data.usage,
-              finishReason: data.finishReason,
-            },
+          data: data.response ?? {
+            text: data.text,
+            reasoning: data.reasoning,
+            toolCalls: data.toolCalls,
+            usage: data.usage,
+            finishReason: data.finishReason,
+          },
           ...(data.error ? { error: data.error } : {}),
         };
       }
@@ -380,18 +352,6 @@ export async function* sessionZipFiles(
                 observedAt: outcome.updatedAt,
               })}\n`,
             );
-          for (const [requestId, accumulator] of latestLegacyFrames)
-            if (!terminalRequests.has(requestId))
-              yield* textChunks(
-                `${JSON.stringify({
-                  type: "response",
-                  sessionId,
-                  requestId,
-                  status: "interrupted",
-                  legacy: true,
-                  data: await assetize(accumulator.snapshot()),
-                })}\n`,
-              );
           const responded = new Set(
             events
               .filter(

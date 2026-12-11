@@ -134,21 +134,7 @@ export function decodeTrajectoryValue(
     }
     try {
       const parsed = JSON.parse(chunks.join("") as string) as unknown;
-      const legacy = (value: unknown): unknown => {
-        if (Array.isArray(value)) return value.map(legacy);
-        if (!value || typeof value !== "object") return value;
-        const row = value as Record<string, unknown>;
-        if (
-          Array.isArray(row.$payloadText) &&
-          row.$payloadText.every((chunk) => typeof chunk === "string")
-        )
-          return row.$payloadText.join("");
-        return decodeTrajectoryValue(
-          Object.fromEntries(Object.entries(row).map(([key, child]) => [key, legacy(child)])),
-          payloads,
-        );
-      };
-      return legacy(parsed);
+      return decodeTrajectoryValue(parsed, payloads);
     } catch {
       return { $missing: true, reason: "invalid_payload_json" };
     }

@@ -165,7 +165,7 @@ export const PageAnnotationContentSchema = z
 
 export const PageAnnotationProvenanceSchema = z
   .object({
-    source: z.enum(["user", "translation", "agent", "legacy"]),
+    source: z.enum(["user", "translation", "agent"]),
     sourceConvId: z.string().trim().min(1).max(512).optional(),
     model: z.string().trim().min(1).max(500).optional(),
     importedFrom: z.string().trim().min(1).max(200).optional(),
@@ -228,39 +228,6 @@ export const PageAnnotationRecordSchema = PageAnnotationRecordObjectSchema.super
     }
   },
 );
-
-export function convertLegacyAnnotationRecord(annotation: AnnotationRecord): PageAnnotationRecord {
-  return PageAnnotationRecordSchema.parse({
-    schemaVersion: ANNOTATION_SCHEMA_VERSION,
-    id: annotation.id,
-    pageKey: annotation.pageKey,
-    target: {
-      kind: "text",
-      anchor: {
-        exact: annotation.anchor.exact,
-        prefix: annotation.anchor.prefix,
-        suffix: annotation.anchor.suffix,
-        startHint: annotation.anchor.start,
-        endHint: annotation.anchor.end,
-      },
-    },
-    presentation: {
-      style: annotation.note ? "note" : "highlight",
-      color: annotation.color === "red" ? "auto" : annotation.color,
-    },
-    ...(annotation.note ? { content: { sections: [{ markdown: annotation.note }] } } : {}),
-    purpose: annotation.note ? "note" : "highlight",
-    revision: 1,
-    createdAt: annotation.createdAt,
-    updatedAt: annotation.updatedAt,
-    provenance: {
-      source: "legacy",
-      importedFrom: "annotations",
-      importedId: annotation.id,
-    },
-    tombstone: false,
-  });
-}
 
 const MutablePatchFields = {
   presentation: PageAnnotationPresentationSchema.optional(),

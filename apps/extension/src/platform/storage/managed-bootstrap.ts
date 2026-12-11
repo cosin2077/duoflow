@@ -199,7 +199,7 @@ export async function applyManagedBootstrap(
       agentFields.push("fullAccessEnabled");
     }
     if (agentFields.length > 0) {
-      await settings.saveDomain("agent", nextAgent, undefined, agentFields);
+      await settings.saveDomain("agent", nextAgent, agentFields);
     }
   }
 

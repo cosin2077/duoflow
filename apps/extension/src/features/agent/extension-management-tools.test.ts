@@ -63,12 +63,7 @@ function setup(withDatabase = false) {
     : undefined;
   if (database) databases.push(database);
   const filesystem = database ? new FileSystemService(database) : undefined;
-  const registry = registerExtensionManagementTools(
-    new ToolRegistry(),
-    adapter,
-    filesystem,
-    database,
-  );
+  const registry = registerExtensionManagementTools(new ToolRegistry(), adapter, filesystem);
   const context: ToolExecutionContext = {
     site: "https://example.test/path",
     source: "user",
@@ -229,82 +224,6 @@ describe("independent extension managers", () => {
       buildAgentRuntimeCustomization(snapshot, "https://example.test", new Set()).tools,
     ).toHaveLength(0);
   });
-  it("reads and updates legacy stored Tools in their original transaction without treating them as guides", async () => {
-    const { run, database } = setup(true);
-    if (!database) throw new Error("missing database");
-    await database.skills.put(
-      StoredSkillSchema.parse({
-        ...sample(),
-        name: "legacy_tool",
-        id: "global:legacy_tool",
-        scope: "global",
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-    );
-    expect(JSON.stringify(await run("manage_tools", { action: "list" }))).toContain("legacy_tool");
-    const got = await run("manage_tools", {
-      action: "get",
-      scope: "global",
-      name: "legacy_tool",
-      view: "source",
-    });
-    const request = {
-      action: "update",
-      scope: "global",
-      name: "legacy_tool",
-      expectedVersion: got.version,
-      expectedRevision: got.revision,
-      sourceEditToken: got.sourceEditToken,
-      changes: { implementation: got.implementation.replace("args.value", "args.value + 3") },
-    };
-    const result = await Promise.allSettled([
-      run("manage_tools", request),
-      run("manage_tools", request),
-    ]);
-    expect(result.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
-    const stored = await database.skills.get("global:legacy_tool");
-    expect(stored?.implementation).toContain(secret);
-    expect(stored?.implementation).toContain("args.value + 3");
-  });
-  it("manages historical hostname records from a site URL containing a port", async () => {
-    const { run, database } = setup(true);
-    if (!database) throw new Error("missing database");
-    await database.skills.put(
-      StoredSkillSchema.parse({
-        ...sample(),
-        name: "port_tool",
-        id: "site:example.test:port_tool",
-        scope: "site",
-        site: "example.test",
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-    );
-    const got = await run(
-      "manage_tools",
-      { action: "get", scope: "site", name: "port_tool", view: "metadata" },
-      { site: "https://example.test:8443/path" },
-    );
-    await run(
-      "manage_tools",
-      {
-        action: "disable",
-        scope: "site",
-        name: "port_tool",
-        expectedVersion: got.version,
-        expectedRevision: got.revision,
-      },
-      {
-        site: "https://example.test:8443/path",
-        verifyLease: async () => {
-          await database.conversationLeases.toArray();
-          return true;
-        },
-      },
-    );
-    expect((await database.skills.get("site:example.test:port_tool"))?.enabled).toBe(false);
-  });
   it("returns large protected source as a complete paged FileSystem artifact with edit token", async () => {
     const { run, filesystem } = setup(true);
     if (!filesystem) throw new Error("missing filesystem");
@@ -428,13 +347,12 @@ describe("independent extension managers", () => {
       ),
     ).toMatchObject({ ok: false, error: { error: { code: "PERMISSION_DENIED" } } });
   });
-  it("keeps global/site Prompt paths independent, migrates legacy overrides, and prevents stale writes", async () => {
+  it("keeps global/site Prompt paths independent and prevents stale writes", async () => {
     const { run, current } = setup();
     const listed = await run("manage_system_prompt", { action: "list" });
     expect(listed.prompts).toHaveLength(2);
     expect(JSON.stringify(listed)).not.toContain("global prompt");
     const site = await run("manage_system_prompt", { action: "get", scope: "site" });
-    expect(site.legacyContent).toBe("legacy prompt");
     const saved = await run("manage_system_prompt", {
       action: "update",
       scope: "site",
