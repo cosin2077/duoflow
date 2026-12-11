@@ -4080,7 +4080,8 @@ label.wa-attach-button:focus-within {
   max-height: min(28dvh, 200px);
   margin: 0 var(--wa-md) var(--wa-xs);
   padding: 0 var(--wa-xs) var(--wa-xs);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-width: thin;
   z-index: 1;
 }
@@ -4100,7 +4101,8 @@ label.wa-attach-button:focus-within {
   left: 0;
   margin: 0;
   padding: 0 var(--wa-sm);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   pointer-events: none;
   z-index: var(--wa-z-overlay);
 }
@@ -4294,7 +4296,8 @@ label.wa-attach-button:focus-within {
 .wa-page-toast-older {
   display: grid;
   max-height: min(40vh, 240px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   gap: 2px;
   padding: var(--wa-xs) 0 2px;
   margin: 0;
@@ -4353,7 +4356,7 @@ label.wa-attach-button:focus-within {
 @keyframes wa-toast-exit {
   to {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateX(16px);
   }
 }
 @keyframes wa-toast-fade-in {
