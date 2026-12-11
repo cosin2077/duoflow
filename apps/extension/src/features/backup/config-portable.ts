@@ -244,10 +244,6 @@ export async function importConfigSnapshot(
               incoming.settings.extensions.globalMemory || current.extensions.globalMemory,
             globalToolsRaw:
               incoming.settings.extensions.globalToolsRaw || current.extensions.globalToolsRaw,
-            systemPromptOverrides: {
-              ...current.extensions.systemPromptOverrides,
-              ...incoming.settings.extensions.systemPromptOverrides,
-            },
             sitePrompts: {
               ...current.extensions.sitePrompts,
               ...incoming.settings.extensions.sitePrompts,

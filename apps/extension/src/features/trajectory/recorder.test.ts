@@ -40,7 +40,6 @@ function settings(enabled: boolean, scope: "site" | "global" = "site") {
     },
     agent: {
       trajectoryEnabled: enabled,
-      trajectoryDetailedSse: false,
       trajectoryScope: scope,
     },
   });

@@ -65,7 +65,6 @@ export async function createPortableBackup(
     approvalGrants,
     artifacts,
     blobs,
-    annotations,
     pageAnnotations,
     annotationOperations,
     researchAnchors,
@@ -99,7 +98,6 @@ export async function createPortableBackup(
       database.approvalGrants.toArray(),
       database.artifacts.toArray(),
       database.artifactBlobs.toArray(),
-      database.annotations.toArray(),
       database.pageAnnotations.toArray(),
       database.annotationOperations.toArray(),
       database.researchAnchors.toArray(),
@@ -208,7 +206,6 @@ export async function createPortableBackup(
       approvalGrants: approvalGrants.filter(({ runId }) => visibleRunIds.has(runId)),
       artifacts: visibleArtifacts,
       artifactBlobs,
-      annotations,
       pageAnnotations,
       annotationOperations,
       researchAnchors: researchAnchors.filter(

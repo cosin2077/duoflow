@@ -1,6 +1,5 @@
 import type {
   AgentRun,
-  AnnotationRecord,
   ApprovalGrant,
   CanonicalMessage,
   Conversation,
@@ -441,7 +440,6 @@ export class DuoFlowDatabase extends Dexie {
   artifacts!: EntityTable<StoredArtifact, "id">;
   artifactBlobs!: EntityTable<ArtifactBlobRecord, "sha256">;
   pendingDownloads!: EntityTable<PendingDownloadRecord, "id">;
-  annotations!: EntityTable<AnnotationRecord, "id">;
   pageAnnotations!: EntityTable<PageAnnotationRecord, "id">;
   annotationOperations!: EntityTable<PageAnnotationOperation, "operationId">;
   researchAnchors!: EntityTable<ResearchAnchorRecord, "id">;
@@ -489,7 +487,6 @@ export class DuoFlowDatabase extends Dexie {
       approvalGrants: "id,runId,expiresAt",
       artifacts: "id,sha256,kind,createdAt",
       artifactBlobs: "sha256,size",
-      annotations: "id,pageKey,updatedAt",
       memories: "id,scope,site,updatedAt",
       toolVariables: "id,conversationId,[conversationId+key],updatedAt",
       globalState: "key,updatedAt",

@@ -962,11 +962,9 @@ async function restoreExtensionArchiveUnlocked(
   if (restoredAnnotations.length > 0) {
     await database.transaction(
       "rw",
-      database.annotations,
       database.pageAnnotations,
       database.annotationOperations,
       async () => {
-        await database.annotations.clear();
         await database.pageAnnotations.clear();
         await database.annotationOperations.clear();
         await database.pageAnnotations.bulkPut(restoredAnnotations);

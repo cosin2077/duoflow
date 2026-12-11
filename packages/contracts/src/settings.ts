@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { ANNOTATION_V3_PICKABLE_COLORS } from "./annotation-v3";
 import { LlmHeadersSchema, ProviderProfileSchema } from "./providers";
-import { MemoryEntrySchema } from "./research";
 import { RunModeSchema } from "./runs";
 import { CustomToolSchema } from "./tools";
 
@@ -168,10 +167,6 @@ export const AgentBehaviorSettingsSchema = z
     fullAccessEnabled: z.boolean().default(false),
     resumeInterruptedRuns: z.boolean().default(false),
     holdToExplainEnabled: z.boolean().default(true),
-    // Kept for upstream compatibility. Native Chrome always executes through
-    // the extension background fetch; `gm` is accepted for imported settings
-    // but is normalized to the same native transport at runtime.
-    llmRequestMode: z.enum(["auto", "fetch", "gm"]).default("auto"),
     compactTimeoutSec: z
       .number()
       .default(300)
@@ -181,11 +176,6 @@ export const AgentBehaviorSettingsSchema = z
     conversationExportIncludeAttachments: z.boolean().default(false),
     trajectoryEnabled: z.boolean().default(false),
     llmRequestRecordingEnabled: z.boolean().default(false),
-    // Read old saved preferences while retiring frame capture.
-    trajectoryDetailedSse: z
-      .boolean()
-      .default(false)
-      .transform(() => false),
     trajectoryScope: z.enum(["site", "global"]).default("site"),
     trajectoryRetentionDays: z.number().int().min(1).max(365).default(7),
     trajectoryMaxMiB: z.number().int().min(8).max(128).default(128),
@@ -226,26 +216,6 @@ export const AgentBehaviorSettingsSchema = z
   })
   .strict();
 
-const RETIRED_AGENT_KEYS = ["panelOpacity"] as const;
-
-function withoutRetiredAgentKeys(value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const record = { ...(value as Record<string, unknown>) };
-  for (const key of RETIRED_AGENT_KEYS) delete record[key];
-  return record;
-}
-
-/**
- * Stored snapshots and full imports written while the panel opacity control
- * existed still carry `panelOpacity`. Drop that single key on the read path so
- * the rest of the saved agent settings survive a strict parse; every other
- * unknown agent key is still rejected.
- */
-const StoredAgentBehaviorSettingsSchema = z.preprocess(
-  withoutRetiredAgentKeys,
-  AgentBehaviorSettingsSchema,
-);
-
 export const ShortcutSettingsSchema = z
   .object({
     panel: ShortcutSchema.default("x"),
@@ -277,27 +247,10 @@ const JsonArrayTextSchema = z.string().superRefine((value, context) => {
 export const ExtensionSettingsSchema = z
   .object({
     systemPrompt: z.string().default(""),
-    systemPromptOverrides: z.record(z.string().min(1), z.string()).default({}),
     sitePrompts: z.record(z.string(), z.string()).default({}),
     globalToolsRaw: JsonArrayTextSchema.default(""),
     siteToolsRaw: z.record(z.string(), JsonArrayTextSchema).default({}),
     globalMemory: z.string().default(""),
-    globalMemoryRecords: MemoryEntrySchema.array()
-      .refine(
-        (rows) => rows.every((row) => row.scope === "global"),
-        "Global memory index requires global records",
-      )
-      .default([]),
-    siteMemoryRecords: z
-      .record(z.string(), MemoryEntrySchema.array())
-      .refine(
-        (sites) =>
-          Object.entries(sites).every(([site, rows]) =>
-            rows.every((row) => row.scope === "site" && row.site === site),
-          ),
-        "Site memory index requires matching scoped records",
-      )
-      .default({}),
     siteMemory: z.record(z.string(), z.string()).default({}),
     siteAgentOverrides: z
       .record(
@@ -305,7 +258,6 @@ export const ExtensionSettingsSchema = z
         z
           .object({
             holdToExplainEnabled: z.boolean().optional(),
-            llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),
           })
           .strict(),
       )
@@ -479,13 +431,10 @@ export const SettingsSnapshotSchema = z
     }),
     extensions: ExtensionSettingsSchema.default({
       systemPrompt: "",
-      systemPromptOverrides: {},
       sitePrompts: {},
       globalToolsRaw: "",
       siteToolsRaw: {},
       globalMemory: "",
-      globalMemoryRecords: [],
-      siteMemoryRecords: {},
       siteMemory: {},
       siteAgentOverrides: {},
     }),
@@ -497,7 +446,7 @@ export const SettingsSnapshotSchema = z
       archive: { backupProvider: "", autoBackup: false },
     }),
     pageLayout: PageLayoutSettingsSchema.default({}),
-    agent: StoredAgentBehaviorSettingsSchema.default({
+    agent: AgentBehaviorSettingsSchema.default({
       uiLocale: "system",
       uiTheme: "system",
       executionMode: "guarded",
@@ -505,14 +454,12 @@ export const SettingsSnapshotSchema = z
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,
       holdToExplainEnabled: true,
-      llmRequestMode: "auto",
       compactTimeoutSec: 300,
       conversationExportFormat: "json",
       conversationExportIncludeExecution: false,
       conversationExportIncludeAttachments: false,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
-      trajectoryDetailedSse: false,
       trajectoryScope: "site",
       trajectoryRetentionDays: 7,
       trajectoryMaxMiB: 128,

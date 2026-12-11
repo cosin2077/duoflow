@@ -5,7 +5,7 @@ import {
   formatEpisodeForPrompt,
   normalizeUrlPattern,
 } from "./compactor";
-import { buildSkillRepairPrompt, buildSkillSynthesisPromptV2 } from "./synthesis-prompt";
+import { buildSkillRepairPrompt, buildSkillSynthesisPrompt } from "./synthesis-prompt";
 import type { SkillRecordingSession } from "./types";
 
 function makeTwitterLoopSession(): SkillRecordingSession {
@@ -260,7 +260,7 @@ describe("Skill Recording V2 compactor & intent synthesis", () => {
     expect(episode.candidateContrasts[0]?.selected[0]).toContain("Andrej Karpathy");
     expect(episode.candidateContrasts[0]?.skipped[0]).toContain("Crypto Promo Bot");
 
-    const skillPrompt = buildSkillSynthesisPromptV2(session, {
+    const skillPrompt = buildSkillSynthesisPrompt(session, {
       mode: "skill",
       refinement: { criteria: "只关注一手 AI 研究者与工具作者", loopLimit: 8 },
       episode,
@@ -271,7 +271,7 @@ describe("Skill Recording V2 compactor & intent synthesis", () => {
     expect(skillPrompt).toContain("目标处理数量上限：8");
     expect(skillPrompt).toContain("manage_skills");
 
-    const continuePrompt = buildSkillSynthesisPromptV2(session, {
+    const continuePrompt = buildSkillSynthesisPrompt(session, {
       mode: "continue",
       refinement: { loopLimit: 6 },
       episode,

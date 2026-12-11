@@ -41,7 +41,6 @@ function snapshot() {
     },
     extensions: {
       systemPrompt: "global prompt",
-      systemPromptOverrides: { "example.com": "site global prompt" },
       sitePrompts: { "example.com": "site prompt" },
       globalToolsRaw: "[]",
       siteToolsRaw: { "example.com": "[]" },
@@ -100,11 +99,9 @@ describe("Server config sync", () => {
     expect(payload.siteData["example.com"]).toEqual({
       tools: "[]",
       memory: "site memory",
-      memoryRecordsRaw: "[]",
       customPrompt: "site prompt",
       settings: {
         model: "site-agent-model",
-        customSystemPrompt: "site global prompt",
       },
     });
   });
@@ -331,7 +328,6 @@ describe("Server config sync", () => {
       translationModel: "remote-translation-model",
       visionModel: "remote-vision-model",
     });
-    expect(next.extensions.systemPromptOverrides["example.com"]).toBe("remote site system prompt");
     expect(JSON.stringify(next)).not.toContain("remote-site-secret");
   });
 
@@ -396,11 +392,10 @@ describe("Server config sync", () => {
     ).toBe(true);
   });
 
-  it("round-trips request transport, archive target, and site agent overrides", () => {
+  it("round-trips archive target and site agent overrides", () => {
     const current = snapshot();
     const exported = SettingsSnapshotSchema.parse({
       ...current,
-      agent: { ...current.agent, llmRequestMode: "fetch" },
       services: {
         ...current.services,
         archive: { backupProvider: "server", autoBackup: true },
@@ -408,94 +403,27 @@ describe("Server config sync", () => {
       extensions: {
         ...current.extensions,
         siteAgentOverrides: {
-          "example.com": { holdToExplainEnabled: false, llmRequestMode: "gm" },
+          "example.com": { holdToExplainEnabled: false },
         },
       },
     });
     const payload = buildServerConfigPayload(exported);
     expect(payload.chatSettings).toMatchObject({
-      llmRequestMode: "fetch",
       archiveBackupProvider: "server",
       archiveAutoBackup: true,
     });
     expect(payload.siteData["example.com"]?.settings).toMatchObject({
       holdToExplainEnabled: false,
-      llmRequestMode: "gm",
     });
     const restored = applyServerConfigPayload(current, payload);
-    expect(restored.agent.llmRequestMode).toBe("fetch");
     expect(restored.services.archive).toEqual({ backupProvider: "server", autoBackup: true });
     expect(restored.extensions.siteAgentOverrides["example.com"]).toEqual({
       holdToExplainEnabled: false,
-      llmRequestMode: "gm",
     });
   });
 });
 
-it("roundtrips inactive Memory indexes in the userscript config wire format", () => {
-  const memory = {
-    id: createId("memory"),
-    scope: "global",
-    title: "Inactive",
-    content: "disabled content",
-    active: false,
-    revision: 3,
-    provenance: "fixture",
-    createdAt: 1,
-    updatedAt: 2,
-  };
-  const settings = SettingsSnapshotSchema.parse({
-    providers: { profiles: [] },
-    extensions: {
-      globalMemory: "",
-      globalMemoryRecords: [memory],
-      siteMemoryRecords: {
-        "example.test": [
-          { ...memory, id: createId("memory"), scope: "site", site: "example.test" },
-        ],
-      },
-    },
-  });
-  const payload = buildServerConfigPayload(settings);
-  expect(JSON.parse(String(payload.chatSettings.memoryRecordsRaw))).toMatchObject([memory]);
-  expect(JSON.parse(payload.siteData["example.test"]?.memoryRecordsRaw ?? "null")[0]).toMatchObject(
-    { active: false, site: "example.test" },
-  );
-  const restored = applyServerConfigPayload(
-    SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
-    payload,
-  );
-  expect(restored.extensions.globalMemoryRecords).toEqual(settings.extensions.globalMemoryRecords);
-  expect(restored.extensions.siteMemoryRecords).toEqual(settings.extensions.siteMemoryRecords);
-  const upstream = applyServerConfigPayload(settings, {
-    app: "duoflow",
-    chatSettings: {
-      memoryRaw: "",
-      memoryRecordsRaw: JSON.stringify([
-        {
-          id: "mem_upstream",
-          content: "upstream disabled",
-          active: false,
-          title: "Old",
-          revision: 2,
-          verifiedAt: null,
-        },
-      ]),
-    },
-  });
-  expect(upstream.extensions.globalMemoryRecords[0]).toMatchObject({
-    content: "upstream disabled",
-    active: false,
-    revision: 2,
-  });
-  const old = applyServerConfigPayload(settings, {
-    app: "duoflow",
-    chatSettings: { memoryRaw: "manual replacement" },
-  });
-  expect(old.extensions.globalMemoryRecords).toEqual([]);
-});
-
-it("restores port-scoped userscript Memory under hostname without changing Tools or Prompt hosts", () => {
+it("restores port-scoped Memory under hostname without changing Tools or Prompt hosts", () => {
   const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const imported = applyServerConfigPayload(base, {
     app: "duoflow",
@@ -503,16 +431,12 @@ it("restores port-scoped userscript Memory under hostname without changing Tools
     siteData: {
       "example.test:8443": {
         memory: "port memory",
-        memoryRecordsRaw: JSON.stringify([
-          { id: "mem_port", content: "port memory", active: true, revision: 1 },
-        ]),
         tools: "[]",
         customPrompt: "port prompt",
       },
     },
   });
   expect(imported.extensions.siteMemory["example.test"]).toBe("port memory");
-  expect(imported.extensions.siteMemoryRecords["example.test"]?.[0]?.site).toBe("example.test");
   expect(imported.extensions.sitePrompts["example.test:8443"]).toBe("port prompt");
   // 站点 Tools 是高危字段：导入时丢弃，本地保持空。
   expect(imported.extensions.siteToolsRaw["example.test:8443"]).toBeUndefined();
@@ -533,14 +457,12 @@ it("imports a full-URL site key into the same host keys the runtime queries", ()
       "https://example.test/docs/page": {
         memory: "url memory",
         customPrompt: "url prompt",
-        settings: { customSystemPrompt: "url system prompt" },
       },
     },
   });
-  // Memory 按 hostname 查，Prompt/覆盖按 host 查；两种键都必须命中运行时真正使用的形式。
+  // Memory 按 hostname 查，Prompt 按 host 查；两种键都必须命中运行时真正使用的形式。
   expect(imported.extensions.siteMemory["example.test"]).toBe("url memory");
   expect(imported.extensions.sitePrompts["example.test"]).toBe("url prompt");
-  expect(imported.extensions.systemPromptOverrides["example.test"]).toBe("url system prompt");
 });
 
 it("keeps the rest of an import alive when only the panel size is malformed", () => {
@@ -566,32 +488,6 @@ it("keeps a valid panel layout from the same payload shape", () => {
     chatSettings: { panelPos: { x: 30, y: 40 }, panelSize: { w: 460, h: 660 } },
   });
   expect(restored.pageLayout.panel).toEqual({ x: 30, y: 40, width: 460, height: 660 });
-});
-
-it("keeps native provenance when an upstream-edited record contains nullable fields and unknown metadata", () => {
-  const original = {
-    id: createId("memory"),
-    scope: "global",
-    content: "retained",
-    active: false,
-    revision: 2,
-    sourceConversationId: createId("conversation"),
-    compactedProvenance: ["older source"],
-    provenance: "fixture",
-    createdAt: 1,
-    updatedAt: 2,
-  };
-  const restored = applyServerConfigPayload(
-    SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
-    {
-      app: "duoflow",
-      chatSettings: {
-        memoryRaw: "",
-        memoryRecordsRaw: JSON.stringify([{ ...original, verifiedAt: null, legacy: false }]),
-      },
-    },
-  );
-  expect(restored.extensions.globalMemoryRecords[0]).toEqual(original);
 });
 
 it("roundtrips independent port Tools and hostname Memory without manufacturing an empty conflicting memory source", () => {

@@ -255,13 +255,8 @@ export function buildAgentRuntimeCustomization(
   };
   const globalMemory = projectMemory(globalEntries, settings.extensions.globalMemory);
   const siteMemory = projectMemory(siteEntries, key ? (settings.extensions.siteMemory[key] ?? "") : "");
-  const globalPrompt =
-    settingsKey !== undefined &&
-    Object.hasOwn(settings.extensions.systemPromptOverrides, settingsKey)
-      ? (settings.extensions.systemPromptOverrides[settingsKey] ?? "")
-      : settings.extensions.systemPrompt;
   const customPrompts = [
-    globalPrompt.trim(),
+    settings.extensions.systemPrompt.trim(),
     settingsKey ? (settings.extensions.sitePrompts[settingsKey] ?? "").trim() : "",
   ].filter(Boolean);
   const hasPageTarget = options.hasPageTarget ?? true;

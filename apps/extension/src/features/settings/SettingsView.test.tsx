@@ -1933,14 +1933,13 @@ describe("SettingsView", () => {
     );
   }, 15_000);
 
-  it("keeps global and site Prompt edits independent and migrates legacy site overrides", async () => {
+  it("keeps global and site Prompt edits independent", async () => {
     const base = snapshot();
     const initial = snapshot({
       extensions: {
         ...base.extensions,
         systemPrompt: "全局要求",
         sitePrompts: { "docs.example.com": "本站要求" },
-        systemPromptOverrides: { "docs.example.com": "旧本站替代" },
       },
     });
     const source = sourceFor(initial);
@@ -1965,7 +1964,7 @@ describe("SettingsView", () => {
       ),
     );
     const site = screen.getByLabelText("站点配置 · docs.example.com");
-    expect(site).toHaveValue("旧本站替代\n\n本站要求");
+    expect(site).toHaveValue("本站要求");
     fireEvent.change(site, { target: { value: "新的本站要求" } });
     fireEvent.blur(site);
     await waitFor(() =>
@@ -1973,7 +1972,6 @@ describe("SettingsView", () => {
         expect.objectContaining({
           systemPrompt: "新的全局要求",
           sitePrompts: { "docs.example.com": "新的本站要求" },
-          systemPromptOverrides: {},
         }),
 
         expect.any(Object),

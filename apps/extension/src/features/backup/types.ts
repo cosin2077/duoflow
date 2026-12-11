@@ -1,6 +1,5 @@
 import {
   AgentRunSchema,
-  AnnotationRecordSchema,
   ApprovalGrantSchema,
   CanonicalMessageSchema,
   ConversationAutomationStateSchema,
@@ -57,7 +56,6 @@ const PortableBackupRecordShape = {
   approvalGrants: z.array(ApprovalGrantSchema).default([]),
   artifacts: z.array(StoredArtifactSchema),
   artifactBlobs: z.array(PortableArtifactBlobSchema),
-  annotations: z.array(AnnotationRecordSchema),
   pageAnnotations: z.array(PageAnnotationRecordSchema),
   annotationOperations: z.array(PageAnnotationOperationSchema),
   researchAnchors: z.array(ResearchAnchorRecordSchema),

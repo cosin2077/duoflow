@@ -204,7 +204,6 @@ function settingsSaveScope(previous: SettingsSnapshot, next: SettingsSnapshot): 
   const globalProjection = (settings: SettingsSnapshot) => {
     const { siteOverrides: _providerSites, ...providers } = settings.providers;
     const {
-      systemPromptOverrides: _promptOverrides,
       sitePrompts: _sitePrompts,
       siteToolsRaw: _siteTools,
       siteMemory: _siteMemory,
@@ -215,7 +214,6 @@ function settingsSaveScope(previous: SettingsSnapshot, next: SettingsSnapshot): 
   };
   const siteProjection = (settings: SettingsSnapshot) => ({
     providerOverrides: settings.providers.siteOverrides,
-    promptOverrides: settings.extensions.systemPromptOverrides,
     prompts: settings.extensions.sitePrompts,
     tools: settings.extensions.siteToolsRaw,
     memory: settings.extensions.siteMemory,
@@ -1298,14 +1296,9 @@ export function SettingsView({
   })();
   const quickPromptSummary = (() => {
     const hasGlobal = settings.extensions.systemPrompt.trim().length > 0;
-    const siteCount = new Set([
-      ...Object.entries(settings.extensions.systemPromptOverrides)
-        .filter(([, value]) => value.trim().length > 0)
-        .map(([key]) => key),
-      ...Object.entries(settings.extensions.sitePrompts)
-        .filter(([, value]) => value.trim().length > 0)
-        .map(([key]) => key),
-    ]).size;
+    const siteCount = Object.entries(settings.extensions.sitePrompts).filter(
+      ([, value]) => value.trim().length > 0,
+    ).length;
     if (hasGlobal && siteCount > 0) return `已配置全局提示词 · ${siteCount} 个站点覆盖`;
     if (hasGlobal) return "已配置全局系统提示词";
     if (siteCount > 0) return `已配置 ${siteCount} 个站点系统提示词`;

@@ -548,14 +548,11 @@ export function registerExtensionManagementTools(
         if (input.action === "create" && record.enabled)
           throw domainError("INVALID_CONFIGURATION", "该scope已有Prompt，请update");
         const content = input.action === "delete" ? "" : (input.content ?? "");
-        const systemPromptOverrides = { ...latest.extensions.systemPromptOverrides };
-        if (scope === "site") delete systemPromptOverrides[site];
         await checkWrite(context);
         return {
           ...latest,
           extensions: {
             ...latest.extensions,
-            systemPromptOverrides,
             ...(scope === "global"
               ? { systemPrompt: content }
               : { sitePrompts: { ...latest.extensions.sitePrompts, [site]: content } }),

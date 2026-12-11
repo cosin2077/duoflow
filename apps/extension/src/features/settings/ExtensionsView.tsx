@@ -202,9 +202,6 @@ export function ExtensionsView({
     for (const [host, value] of Object.entries(draft.sitePrompts)) {
       if (value.trim()) sites.add(host);
     }
-    for (const [host, value] of Object.entries(draft.systemPromptOverrides)) {
-      if (value.trim()) sites.add(host);
-    }
     for (const [host, value] of Object.entries(draft.siteToolsRaw)) {
       if (value.trim() && value.trim() !== "[]") sites.add(host);
     }
@@ -225,7 +222,6 @@ export function ExtensionsView({
     draft.siteMemory,
     draft.sitePrompts,
     draft.siteToolsRaw,
-    draft.systemPromptOverrides,
     hookSites,
     memorySites,
     propSiteKey,
@@ -255,8 +251,7 @@ export function ExtensionsView({
     if (draft.siteToolsRaw[host]?.trim() && draft.siteToolsRaw[host]?.trim() !== "[]")
       tags.push("Tools");
     if (hookSites.includes(host)) tags.push("脚本");
-    if (draft.sitePrompts[host]?.trim() || draft.systemPromptOverrides[host]?.trim())
-      tags.push("指令");
+    if (draft.sitePrompts[host]?.trim()) tags.push("指令");
     return tags;
   };
 
@@ -301,11 +296,8 @@ export function ExtensionsView({
   };
   const updateSitePrompt = (value: string) => {
     if (!siteKey) return;
-    const systemPromptOverrides = { ...draft.systemPromptOverrides };
-    delete systemPromptOverrides[siteKey];
     setDraft({
       ...draft,
-      systemPromptOverrides,
       sitePrompts: { ...draft.sitePrompts, [siteKey]: value },
     });
   };
@@ -513,12 +505,6 @@ export function ExtensionsView({
               <span className="wa-extension-count">全局与站点叠加</span>
             </div>
           ) : null}
-          {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
-            <div className="wa-hint" role="note">
-              历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
-              。编辑本站指令将迁移为全局与本站叠加。
-            </div>
-          ) : null}
           <div className="wa-extension-grid">
             <label className="wa-extension-field">
               <span>全局用户指令</span>
@@ -540,13 +526,7 @@ export function ExtensionsView({
                 <textarea
                   className="wa-input-f wa-textarea"
                   disabled={!siteKey}
-                  value={
-                    siteKey
-                      ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
-                          .filter((value) => value !== undefined && value !== "")
-                          .join("\n\n")
-                      : ""
-                  }
+                  value={siteKey ? (draft.sitePrompts[siteKey] ?? "") : ""}
                   placeholder="例如：本站回答必须引用页面内数据…"
                   spellCheck={false}
                   onChange={(event) => updateSitePrompt(event.currentTarget.value)}

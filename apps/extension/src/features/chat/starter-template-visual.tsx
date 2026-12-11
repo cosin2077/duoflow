@@ -84,55 +84,6 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
       promptKey: "starter.builtin.extractKeyInfo.prompt",
       desc: "整理表格、清单或重点数据，方便复用",
     },
-  // Previous built-in showcase templates preserved for users who saved older defaults.
-  "教我做一遍|/record": {
-    icon: CircleDot,
-    labelKey: "starter.builtin.teach.label",
-    descKey: "starter.builtin.teach.desc",
-    promptKey: "starter.builtin.teach.prompt",
-    badgeKey: "starter.builtin.teach.badge",
-    desc: "演示一次重复流程，自动沉淀为专属技能",
-    badge: "需页面权限",
-  },
-  "改造当前页面|帮我改造当前页面：隐藏侧边干扰元素、优化正文阅读排版，并按需添加一个实用小按钮。": {
-    icon: Wand2,
-    labelKey: "starter.builtin.restyle.label",
-    descKey: "starter.builtin.restyle.desc",
-    promptKey: "starter.builtin.restyle.prompt",
-    badgeKey: "starter.builtin.restyle.badge",
-    desc: "隐藏干扰元素、优化排版或加小按钮",
-    badge: "需页面源码",
-  },
-  "跨页生成对比看板|读取我关联的标签页，统一提取核心信息、优缺点和原链接，生成一个可筛选、可排序的交互式对比看板给我预览。":
-    {
-      icon: LayoutGrid,
-      labelKey: "starter.builtin.compareBoard.label",
-      descKey: "starter.builtin.compareBoard.desc",
-      promptKey: "starter.builtin.compareBoard.prompt",
-      badgeKey: "starter.builtin.compareBoard.badge",
-      desc: "多个关联标签页聚合成交互式对比看板",
-      badge: "开箱即用",
-    },
-  "自动翻页导出 CSV|帮我自动翻阅当前列表的前 5 页，提取每条记录的关键字段并自动去重，导出成可直接用 Excel 打开的 CSV 文件供我下载。":
-    {
-      icon: Table2,
-      labelKey: "starter.builtin.paginateCsv.label",
-      descKey: "starter.builtin.paginateCsv.desc",
-      promptKey: "starter.builtin.paginateCsv.prompt",
-      badgeKey: "starter.builtin.paginateCsv.badge",
-      desc: "自动翻页去重采集，生成 Excel 可用 CSV",
-      badge: "需页面权限",
-    },
-  "深度可溯源调研|/research 针对当前页面主题进行多源深度调研，输出每条结论都能点回原始来源的结构化对比报告。":
-    {
-      icon: Compass,
-      labelKey: "starter.builtin.deepResearch.label",
-      descKey: "starter.builtin.deepResearch.desc",
-      promptKey: "starter.builtin.deepResearch.prompt",
-      badgeKey: "starter.builtin.deepResearch.badge",
-      desc: "多源深挖核验，每条结论都能点回原文",
-      badge: "需搜索 Key",
-    },
 };
 
 /** 非默认模板的图标按 label 关键词近似，不匹配则按序回退基础集合。 */
