@@ -1,4 +1,5 @@
 import {
+  domainError,
   type MemoryEntry,
   MemoryEntrySchema,
   type ServerSettings,
@@ -336,17 +337,20 @@ export async function decryptConfigSyncEnvelope(
       base64ToBytes(envelope.ciphertext) as BufferSource,
     );
   } catch {
-    throw new Error("解密失败：当前 Server Token 或域名与云端配置加密时使用的凭据不一致");
+    throw domainError(
+      "PERMISSION_DENIED",
+      "解密失败：当前 Server Token 或域名与云端配置加密时使用的凭据不一致",
+    );
   }
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(textDecoder.decode(decrypted));
   } catch {
-    throw new Error("云端配置解密后格式无效");
+    throw domainError("INVALID_MESSAGE", "云端配置解密后格式无效");
   }
   const parsed = ConfigSyncPayloadSchema.safeParse(parsedJson);
   if (!parsed.success) {
-    throw new Error("云端配置数据结构不兼容");
+    throw domainError("INVALID_MESSAGE", "云端配置数据结构不兼容");
   }
   return parsed.data;
 }

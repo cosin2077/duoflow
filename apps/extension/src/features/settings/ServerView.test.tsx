@@ -1,7 +1,7 @@
 import { changeSelect } from "../../../tests/select-option";
 import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerSource } from "../server/source";
 import type { ServerConnectionStatus } from "../server/types";
@@ -336,5 +336,43 @@ describe("ServerView probe failure", () => {
     await waitFor(() => expect(configSyncStatus).toHaveBeenCalledTimes(3));
     expect(await screen.findByText(/Device C/)).toBeInTheDocument();
     expect(screen.getByText(/共 1 份备份/)).toBeInTheDocument();
+  });
+
+  it("keeps the cloud backup modal open and shows errors when initial status fetch failed", async () => {
+    const configSyncStatus = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The RPC handler failed"))
+      .mockRejectedValueOnce(new Error("The RPC handler failed"));
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.25.18", capabilities: [] })),
+      configSyncStatus,
+      configSyncPush: vi.fn(),
+      configSyncPull: vi.fn(),
+    };
+
+    render(
+      <SettingsDesignContext value={true}>
+        <ServerView
+          settings={{
+            url: "https://server.example/duoflow",
+            authMode: "token",
+            token: "tok-secret-123456",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    const manageBtn = await screen.findByRole("button", { name: "管理备份" });
+    fireEvent.click(manageBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: "管理云端备份" });
+    expect(dialog).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("云端同步服务返回异常，请确认 Server 已更新并重试"),
+    ).toBeInTheDocument();
   });
 });

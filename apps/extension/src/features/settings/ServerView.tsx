@@ -38,6 +38,9 @@ function connectionErrorMessage(cause: unknown, allowDetailMessage = false): str
     cause.message &&
     !cause.message.startsWith("Server HTTP ")
   ) {
+    if (cause.message === "The RPC handler failed") {
+      return "云端同步服务返回异常，请确认 Server 已更新并重试";
+    }
     return cause.message;
   }
   return "Server 连接失败";
@@ -143,6 +146,7 @@ export function ServerView({
   const [cloudStatus, setCloudStatus] = useState<ConfigSyncStatusResult>();
   const [cloudSnapshotsOpen, setCloudSnapshotsOpen] = useState(false);
   const [cloudRefreshing, setCloudRefreshing] = useState(false);
+  const [cloudError, setCloudError] = useState<string>();
   const cloudRefreshGeneration = useRef(0);
   useEffect(
     () => () => {
@@ -208,6 +212,7 @@ export function ServerView({
     setHealth(undefined);
     setCloudStatus(undefined);
     setCloudRefreshing(false);
+    setCloudError(undefined);
     cloudRefreshGeneration.current += 1;
     setToolCount(undefined);
     setToolDiagnostics([]);
@@ -499,10 +504,6 @@ export function ServerView({
   const totalCloudBytes = cloudSnapshots.reduce((sum, item) => sum + item.sizeBytes, 0);
   useEffect(() => {
     if (!cloudSnapshotsOpen) return;
-    if (cloudSnapshots.length === 0) {
-      setCloudSnapshotsOpen(false);
-      return;
-    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -512,7 +513,7 @@ export function ServerView({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [cloudSnapshotsOpen, cloudSnapshots.length]);
+  }, [cloudSnapshotsOpen]);
   const handleCloudConfigPruneHistory = () => {
     if (!source.configSyncDelete || pruneTargets.length === 0) return;
     if (!supportsVersionedDelete) {
@@ -549,14 +550,18 @@ export function ServerView({
     if (!hasServerCredentials || source.configSyncStatus === undefined) return;
     const generation = ++cloudRefreshGeneration.current;
     setCloudRefreshing(true);
+    if (reportError) setCloudError(undefined);
     try {
       const latest = await source.configSyncStatus();
       if (generation === cloudRefreshGeneration.current) {
         setCloudStatus(latest);
+        setCloudError(undefined);
       }
     } catch (cause: unknown) {
       if (reportError && generation === cloudRefreshGeneration.current) {
-        setError(connectionErrorMessage(cause, true));
+        const message = connectionErrorMessage(cause, true);
+        setCloudError(message);
+        setError(message);
       }
     } finally {
       if (generation === cloudRefreshGeneration.current) {
@@ -635,7 +640,15 @@ export function ServerView({
               </button>
             ) : null}
           </div>
-          {cloudSnapshots.length === 0 ? (
+          {cloudError ? (
+            <div
+              className="wa-hint is-error"
+              style={{ padding: "14px", textAlign: "center" }}
+              role="alert"
+            >
+              {cloudError}
+            </div>
+          ) : cloudSnapshots.length === 0 ? (
             <div
               className="wa-hint"
               style={{ padding: "18px 14px", textAlign: "center" }}
