@@ -98,11 +98,18 @@
   background: var(--wa-settings-bg);
 }
 
-.wa-settings-options .wa-toast-placement-settings {
-  right: var(--wa-lg);
-  bottom: var(--wa-lg);
+.wa-settings-options .wa-page-toasts.wa-toast-placement-settings {
+  position: fixed;
+  top: auto;
+  right: 24px;
+  bottom: 24px;
   left: auto;
-  width: min(22.5rem, calc(100vw - 2rem));
+  z-index: var(--wa-z-max);
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(40dvh, 280px);
+  margin: 0;
+  padding: 0;
+  overflow: visible;
 }
 
 .wa-settings-options .wa-settings-category-nav {
@@ -469,13 +476,6 @@
 .wa-settings-options [data-settings-section="shortcuts"] .wa-select-field label {
   color: var(--wa-settings-text);
   font-size: 14px;
-}
-
-.wa-settings-options .wa-page-toasts {
-  right: 16px;
-  bottom: 16px;
-  left: auto;
-  width: min(360px, calc(100vw - 32px));
 }
 
 /* Options-only control system: align the 3 switch implementations with R11's
@@ -2642,6 +2642,23 @@
   backdrop-filter: blur(12px);
   box-shadow: none;
 }
+.wa-settings-options[data-settings-reference] > .wa-settings-card > .wa-save-error-detail {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(100% - 48px), 976px);
+  margin: 16px auto 0;
+  padding: 10px 14px;
+  border: 1px solid light-dark(#fecaca, #7f1d1d);
+  border-radius: 10px;
+  background: light-dark(#fef2f2, #2b1416);
+  color: light-dark(#b91c1c, #fca5a5);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .wa-settings-options[data-settings-reference] :is(.wa-opt-header-inner, .wa-opt-body) {
   box-sizing: border-box;
   width: 100%;
@@ -3031,6 +3048,11 @@
   }
 }
 @media (max-width: 639px) {
+  .wa-settings-options[data-settings-reference] > .wa-settings-card > .wa-save-error-detail {
+    width: calc(100% - 32px);
+    margin: 12px auto 0;
+    padding: 10px 12px;
+  }
   .wa-settings-options[data-settings-reference] :is(.wa-opt-header-inner, .wa-opt-body) {
     padding-inline: 16px;
   }

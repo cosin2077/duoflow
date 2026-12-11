@@ -546,7 +546,11 @@ export function SettingsView({
         saving.current = pendingSaves.current.size > 0;
         saveFailureEpoch.current += 1;
         setSaveState("error");
-        const failureMessage = cause instanceof Error ? cause.message : "设置保存失败";
+        const rawFailureMessage = cause instanceof Error ? cause.message : "设置保存失败";
+        const failureMessage =
+          rawFailureMessage === "The RPC handler failed"
+            ? "后台服务处理失败，请重试或重新加载扩展"
+            : rawFailureMessage;
         setError(failureMessage);
         if (cause instanceof RpcClientError && cause.details?.settingsPersisted === true) {
           const persisted = await settingsSource
