@@ -1,13 +1,7 @@
 import "fake-indexeddb/auto";
-import {
-  createId,
-  MemoryEntrySchema,
-  SettingsSnapshotSchema,
-  ToolCallSchema,
-} from "@duoflow/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { createId, MemoryEntrySchema, ToolCallSchema } from "@duoflow/contracts";
+import { afterEach, describe, expect, it } from "vitest";
 import { DuoFlowDatabase } from "../../platform/storage/database";
-import { SettingsStore } from "../../platform/storage/settings";
 import { MemoryService } from "../research/memory";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
@@ -17,22 +11,10 @@ const databases: DuoFlowDatabase[] = [];
 afterEach(async () => {
   for (const database of databases.splice(0)) await database.delete();
 });
-function setup(legacy = false) {
+function setup() {
   const database = new DuoFlowDatabase(`memory-manager-${crypto.randomUUID()}`);
   databases.push(database);
   const memories = new MemoryService(database);
-  let snapshot = SettingsSnapshotSchema.parse({
-    providers: { profiles: [] },
-    extensions: { globalMemory: "old raw fact" },
-  });
-  const store = new SettingsStore({
-    get: async (key) => ({ [key]: snapshot }),
-    set: async (items) => {
-      snapshot = SettingsSnapshotSchema.parse(Object.values(items)[0]);
-    },
-    remove: async () => undefined,
-    setAccessLevel: async () => undefined,
-  });
   const filesystem = new FileSystemService(database);
   const registry = registerMemoryTools(new ToolRegistry(), memories, filesystem);
   const context = {
@@ -58,7 +40,7 @@ function setup(legacy = false) {
     });
     return JSON.parse((await tool.execute(call, { ...context, ...override })).observation);
   };
-  return { database, memories, run, context, filesystem, snapshot: () => snapshot };
+  return { database, memories, run, context, filesystem };
 }
 describe("structured Memory management", () => {
   it("creates, edits content, disables/re-enables and deletes with revision checks", async () => {

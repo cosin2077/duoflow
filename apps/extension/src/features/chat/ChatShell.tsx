@@ -626,7 +626,7 @@ export function ChatShell({
   selectionText,
   onClearSelection,
 }: ChatShellProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
   const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
@@ -1675,13 +1675,7 @@ export function ChatShell({
             {showCompactStarters ? (
               <div className="wa-compact-starters">
                 {welcomeTemplates.map((template, index) => {
-                  const visual = starterTemplateVisual(
-                    template.label,
-                    template.prompt,
-                    index,
-                    t,
-                    locale,
-                  );
+                  const visual = starterTemplateVisual(template.label, template.prompt, index, t);
                   const TemplateIcon = visual.icon;
                   const identity = JSON.stringify([template.label, template.prompt]);
                   const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;

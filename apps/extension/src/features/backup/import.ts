@@ -188,7 +188,6 @@ export async function restorePortableBackupUnlocked(
     database.annotationOperations,
     database.researchAnchors,
     database.memories,
-    database.skills,
     database.toolVariables,
     database.globalState,
     database.crossPageMailbox,
@@ -249,7 +248,6 @@ export async function restorePortableBackupUnlocked(
     await database.annotationOperations.bulkPut(backup.records.annotationOperations);
     await database.researchAnchors.bulkPut(backup.records.researchAnchors);
     await database.memories.bulkPut(backup.records.memories);
-    await database.skills.bulkPut(backup.records.skills);
     await database.toolVariables.bulkPut(backup.records.toolVariables);
     await database.globalState.bulkPut(
       backup.records.globalState.filter((row) => !row.key.startsWith("model-result-cache:v1:")),

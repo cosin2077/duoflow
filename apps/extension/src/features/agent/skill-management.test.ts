@@ -78,25 +78,11 @@ describe("independent guide management", () => {
     expect(JSON.stringify(records)).not.toContain("private-parameter-value");
     expect(records[0]?.value).not.toHaveProperty("status", "success");
   });
-  it("creates drafts, gets exact guides, publishes and disables without exposing executable Tools", async () => {
+  it("creates drafts, gets exact guides, publishes and disables guides cleanly", async () => {
     const { run, state } = setup();
-    await state.saveSkill(
-      {
-        name: "legacy_tool",
-        description: "Legacy",
-        parameters: {},
-        implementation: "async()=>1",
-        scope: "global",
-        connect_origins: [],
-        confirmed: true,
-      },
-      "https://example.test",
-    );
     const created = await run({ action: "create", scope: "global", skill: guide() });
     expect(created).toMatchObject({ type: "guide", status: "draft" });
-    const listed = await run({ action: "list" });
-    expect(JSON.stringify(listed)).not.toContain("legacy_tool");
-    await expect(run({ action: "test", scope: "global", name: "legacy_tool" })).rejects.toThrow(
+    await expect(run({ action: "test", scope: "global", name: "missing_guide" })).rejects.toThrow(
       "manage_tools",
     );
     const got = await run({ action: "get", scope: "global", name: "check_page" });
@@ -154,24 +140,9 @@ describe("independent guide management", () => {
       run({ ...update, expectedVersion: fresh.version, expectedRevision: fresh.revision }),
     ).rejects.toThrow("版本");
   });
-  it("guide delete retains same-name historical Tools, and rename uses guide CAS", async () => {
-    const { run, database } = setup();
+  it("deletes guides and renames guides using guide CAS", async () => {
+    const { run } = setup();
     const created = await run({ action: "create", scope: "global", skill: guide() });
-    const tool = {
-      id: "global:check_page",
-      name: "check_page",
-      description: "Tool",
-      parameters: {},
-      implementation: "async()=>1",
-      runtime: "page" as const,
-      connectOrigins: [],
-      enabled: true,
-      version: 1,
-      scope: "global" as const,
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    await database.skills.put(tool);
     await run({
       action: "delete",
       scope: "global",
@@ -179,8 +150,6 @@ describe("independent guide management", () => {
       expectedVersion: created.version,
       expectedRevision: created.revision,
     });
-    expect(await database.skills.get(tool.id)).toEqual(tool);
-    await database.skills.delete(tool.id);
     const fresh = await run({ action: "create", scope: "global", skill: guide() });
     const renamed = await run({
       action: "update",
@@ -234,20 +203,8 @@ describe("independent guide management", () => {
 
 describe("settings guide collection", () => {
   it("replaces only the selected guide scope and rejects stale JSON editors", async () => {
-    const { state, run, database } = setup();
+    const { state, run } = setup();
     await run({ action: "create", scope: "site", skill: { ...guide(), name: "site_guide" } });
-    await state.saveSkill(
-      {
-        name: "old_tool",
-        description: "Tool",
-        parameters: {},
-        implementation: "async()=>1",
-        scope: "global",
-        connect_origins: [],
-        confirmed: true,
-      },
-      "https://example.test",
-    );
     const initial = await state.skillGuideCollection("global");
     const saved = await state.replaceSkillGuideCollection({
       scope: "global",
@@ -255,7 +212,6 @@ describe("settings guide collection", () => {
       expectedRevision: initial.revision,
     });
     expect(JSON.parse(saved.raw)[0]).toMatchObject({ type: "guide", status: "draft", version: 1 });
-    expect(await database.skills.get("global:old_tool")).toBeDefined();
     expect((await state.skillGuideCollection("site", "example.test")).raw).toContain("site_guide");
     await expect(
       state.replaceSkillGuideCollection({

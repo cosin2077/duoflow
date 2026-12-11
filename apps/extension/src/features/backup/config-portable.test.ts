@@ -4,7 +4,6 @@ import {
   MemoryEntrySchema,
   ProviderProfileSchema,
   SettingsSnapshotSchema,
-  StoredSkillSchema,
 } from "@duoflow/contracts";
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
@@ -64,20 +63,29 @@ describe("config-portable (two-layer config export/import)", () => {
       createdAt: 10,
       updatedAt: 10,
     });
-    const skill = StoredSkillSchema.parse({
-      id: `skill_${crypto.randomUUID()}`,
-      name: "demo_skill",
-      description: "Demo",
-      scope: "global",
-      implementation: "async () => 1",
-      runtime: "page",
-      enabled: true,
-      version: 1,
-      createdAt: 10,
+    const skillGuideKey = "skill-guide:global::demo_skill";
+    await sourceDb.memories.put(mem);
+    await sourceDb.globalState.put({
+      key: skillGuideKey,
+      value: {
+        schemaVersion: 1,
+        name: "demo_skill",
+        description: "Demo",
+        scope: "global",
+        status: "published",
+        version: 1,
+        enabled: true,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        preconditions: [],
+        successCriteria: [],
+        steps: [{ action: "verify", instruction: "检查页面" }],
+        sourceKind: "manual",
+        validation: { status: "valid", level: "structure_only", errors: [], warnings: [] },
+        createdAt: 10,
+        updatedAt: 10,
+      },
       updatedAt: 10,
     });
-    await sourceDb.memories.put(mem);
-    await sourceDb.skills.put(skill);
 
     const exported = await createConfigExport(sourceDb, sourceSettings, 1_000);
     const serialized = JSON.stringify(exported);
@@ -134,7 +142,10 @@ describe("config-portable (two-layer config export/import)", () => {
     expect(updatedSettings.providers.profiles.find((p) => p.id === "p2")?.model).toBe("dsv4");
     expect(updatedSettings.extensions.sitePrompts["x.com"]).toBe("关注运营指标");
     expect(await targetDb.memories.get(mem.id)).toMatchObject({ title: "写作偏好" });
-    expect(await targetDb.skills.get(skill.id)).toMatchObject({ name: "demo_skill" });
+    expect(await targetDb.globalState.get(skillGuideKey)).toMatchObject({
+      key: skillGuideKey,
+      value: expect.objectContaining({ name: "demo_skill" }),
+    });
   });
 
   it("strips search.apiKeys from portable export and drops local secrets on origin change", async () => {

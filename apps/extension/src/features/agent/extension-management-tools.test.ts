@@ -2,7 +2,6 @@ import "fake-indexeddb/auto";
 import {
   CustomToolSchema,
   SettingsSnapshotSchema,
-  StoredSkillSchema,
   ToolCallSchema,
   toolDefinitionDigest,
 } from "@duoflow/contracts";

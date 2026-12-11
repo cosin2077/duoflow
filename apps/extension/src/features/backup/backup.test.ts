@@ -14,7 +14,6 @@ import {
   RuntimePluginSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
-  StoredSkillSchema,
 } from "@duoflow/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +42,6 @@ import {
   deriveBackupKey,
   deriveBackupWrapKey,
   importBackupWrapKey,
-  PortableBackupSchema,
 } from "./types";
 
 const databases: DuoFlowDatabase[] = [];
@@ -472,7 +470,7 @@ describe("encrypted backup", () => {
     await source.conversations.add(conversation);
 
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(7);
+    expect(payload.schemaVersion).toBe(8);
     expect(payload.records.conversations).toContainEqual(conversation);
     await restorePortableBackup(destination, payload);
     await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
@@ -494,7 +492,7 @@ describe("encrypted backup", () => {
     });
 
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(7);
+    expect(payload.schemaVersion).toBe(8);
     expect(payload.records.pageAnnotations).toEqual([record]);
     expect(payload.records.annotationOperations).toEqual([operation]);
     await restorePortableBackup(destination, payload);
@@ -549,7 +547,7 @@ describe("encrypted backup", () => {
     await source.subAgentRuns.add(run);
 
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(7);
+    expect(payload.schemaVersion).toBe(8);
     expect(payload.records.subAgentRuns).toEqual([{ ...run, status: "interrupted" }]);
     await restorePortableBackup(destination, payload);
     await expect(destination.subAgentRuns.get(run.id)).resolves.toEqual({
@@ -583,7 +581,7 @@ describe("encrypted backup", () => {
     await source.toolVariables.add(variable);
 
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(7);
+    expect(payload.schemaVersion).toBe(8);
     expect(payload.records.toolVariables).toEqual([variable]);
     await restorePortableBackup(destination, payload);
     await expect(destination.toolVariables.toArray()).resolves.toEqual([variable]);
@@ -617,7 +615,7 @@ describe("encrypted backup", () => {
     });
 
     await expect(importEncryptedBackup(encoded, "long-passphrase")).resolves.toMatchObject({
-      schemaVersion: 7,
+      schemaVersion: 8,
     });
     await expect(importEncryptedBackup(encoded, "wrong-passphrase")).rejects.toMatchObject({
       message: `无法解密备份：请核对备份密码，并确认文件完整且由 ${PRODUCT_NAME} 导出。`,
@@ -711,18 +709,6 @@ describe("encrypted backup", () => {
         conversationId,
         createdAt: 2,
         updatedAt: 2,
-      }),
-    );
-    await source.skills.add(
-      StoredSkillSchema.parse({
-        id: "global:extract_article",
-        name: "extract_article",
-        description: "Extract an article",
-        implementation: "async () => ({ ok: true })",
-        parameters: { type: "object", properties: {} },
-        scope: "global",
-        createdAt: 3,
-        updatedAt: 3,
       }),
     );
     await source.toolVariables.add({
@@ -878,7 +864,7 @@ describe("encrypted backup", () => {
       text: "stale",
     });
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(7);
+    expect(payload.schemaVersion).toBe(8);
     expect(payload.records.toolVariables).toHaveLength(2);
     expect(payload.records).not.toHaveProperty("lifecycleHookStates");
 
@@ -889,9 +875,6 @@ describe("encrypted backup", () => {
     ]);
     await expect(destination.researchAnchors.toArray()).resolves.toEqual([
       expect.objectContaining({ kind: "agent", conversationId }),
-    ]);
-    await expect(destination.skills.toArray()).resolves.toEqual([
-      expect.objectContaining({ name: "extract_article" }),
     ]);
     await expect(destination.toolVariables.toArray()).resolves.toEqual([
       expect.objectContaining({

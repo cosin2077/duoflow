@@ -2,6 +2,7 @@ import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   domainError,
+  type ExtensionSettings,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
   type PermissionSettings,
@@ -27,6 +28,24 @@ import {
 import { preserveLocalProviderSecrets, sameProviderOrigin } from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeJson);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((key) => [key, canonicalizeJson((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+export async function extensionsRevision(extensions: ExtensionSettings): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(canonicalizeJson(extensions)));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 const domainSchemas = {
   agent: AgentBehaviorSettingsSchema,
@@ -218,9 +237,17 @@ export class SettingsStore {
     domain: K,
     input: SettingsSnapshot[K],
     agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
+    expectedExtensionsRevision?: string,
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
     return this.updateSnapshot(async (current) => {
+      if (
+        domain === "extensions" &&
+        expectedExtensionsRevision !== undefined &&
+        (await extensionsRevision(current.extensions)) !== expectedExtensionsRevision
+      ) {
+        throw domainError("STALE_TARGET", "扩展配置已被其他页面修改，请重新读取后保存");
+      }
       // The last conversation selection is a remembered UI preference, not an
       // editable agent form field. A stale settings form must not reset it.
       if (domain === "agent") {

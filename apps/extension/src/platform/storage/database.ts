@@ -18,7 +18,6 @@ import type {
   RuntimeEventEnvelope,
   RuntimePlugin,
   RuntimeTask,
-  StoredSkill,
   ToolCall,
 } from "@duoflow/contracts";
 import {
@@ -451,7 +450,6 @@ export class DuoFlowDatabase extends Dexie {
   fileSystemVersions!: Table<FileSystemVersionRecord, [string, string]>;
   fileSystemChunks!: Table<FileSystemChunkRecord, [string, string, number]>;
   fileSystemOperations!: Table<FileSystemOperationRecord, [string, string]>;
-  skills!: EntityTable<StoredSkill, "id">;
   queuedInstructions!: EntityTable<QueuedInstruction, "id">;
   queueClaims!: EntityTable<QueueClaimRecord, "conversationId">;
   runtimeTasks!: EntityTable<RuntimeTask, "id">;
@@ -491,7 +489,6 @@ export class DuoFlowDatabase extends Dexie {
       toolVariables: "id,conversationId,[conversationId+key],updatedAt",
       globalState: "key,updatedAt",
       crossPageMailbox: "id,sourceRunId,targetTabId,targetHost,status,createdAt,expiresAt",
-      skills: "id,name,scope,site,updatedAt",
       queuedInstructions: "id,conversationId,[conversationId+position],updatedAt",
       researchAnchors: "id,pageKey,kind,conversationId,updatedAt",
       queueClaims: "conversationId,instructionId,claimId,ownerRunId,claimedAt",

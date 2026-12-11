@@ -24,7 +24,7 @@ export function StarterTemplatesSettings({
   templates: readonly StarterTemplate[];
   onSave(value: StarterTemplate[]): Promise<void>;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
     templates.map((template, id) => ({ ...template, id })),
   );
@@ -116,7 +116,7 @@ export function StarterTemplatesSettings({
       ) : (
         <div className="wa-starter-settings-list">
           {draft.map((template, index) => {
-            const visual = starterTemplateVisual(template.label, template.prompt, index, t, locale);
+            const visual = starterTemplateVisual(template.label, template.prompt, index, t);
             return (
               <SettingsRow
                 key={template.id}

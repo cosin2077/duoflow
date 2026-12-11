@@ -127,15 +127,7 @@ test("config-sync routes support encrypted blob put, history snapshots, conflict
     assert.equal(metaBody.history[0].updatedAt, v1.updatedAt);
     assert.match(metaBody.history[0].id, new RegExp(`^${v1.updatedAt}-[a-f0-9]{8}$`));
 
-    // Fetch historical v1 via both legacy timestamp and full timestamp-hash id
-    const histRes = await app.inject({
-      method: "GET",
-      url: `/duoflow/api/config-sync?version=${v1.updatedAt}`,
-      headers: { authorization: "Bearer token-alice-1234567890" },
-    });
-    assert.equal(histRes.statusCode, 200);
-    assert.deepEqual(histRes.json().envelope, v1);
-
+    // Fetch historical v1 via its full timestamp-hash id
     const histByIdRes = await app.inject({
       method: "GET",
       url: `/duoflow/api/config-sync?version=${encodeURIComponent(metaBody.history[0].id)}`,

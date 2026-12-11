@@ -27,10 +27,7 @@ import {
   validateToolArguments,
 } from "@duoflow/contracts";
 import { z } from "zod";
-import {
-  CONTENT_GATE_MESSAGE,
-  resolveContentGateForSender,
-} from "../src/content/content-gate";
+import { CONTENT_GATE_MESSAGE, resolveContentGateForSender } from "../src/content/content-gate";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
@@ -2438,7 +2435,6 @@ export default defineBackground(() => {
     pageExtensions,
     loadSettings: () => settings.getSnapshot(),
     loadMemories: (site) => runtimeMemories.relevantTo(site),
-    loadSkills: (site) => runtimeState.relevantSkills(site),
     loadSkillGuides: (site) => runtimeState.relevantSkillGuides(site),
     loadPageSiteTools: async (origin, target) => [
       ...(await siteToolRegistrations.listPersistentWithContext(origin)),
@@ -5227,10 +5223,9 @@ export default defineBackground(() => {
       "type" in message &&
       message.type === CONTENT_GATE_MESSAGE
     ) {
-      void resolveContentGateForSender(sender, chrome.runtime.id, () => settings.getSnapshot()).then(
-        sendResponse,
-        () => sendResponse({ excluded: false, pageNetworkHookEnabled: true }),
-      );
+      void resolveContentGateForSender(sender, chrome.runtime.id, () =>
+        settings.getSnapshot(),
+      ).then(sendResponse, () => sendResponse({ excluded: false, pageNetworkHookEnabled: true }));
       return true;
     }
     if (

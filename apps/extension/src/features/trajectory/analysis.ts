@@ -210,11 +210,7 @@ export function buildTrajectoryReport(
               errors: [],
             });
           }
-        } else if (
-          event.type === "model.response" ||
-          event.type === "model.failure" ||
-          event.type === "model.checkpoint"
-        ) {
+        } else if (event.type === "model.response" || event.type === "model.failure") {
           const requestId = asString(data.requestId) ?? `request-${calls.size + 1}`;
           let call = calls.get(requestId);
           if (!call) {
@@ -232,12 +228,10 @@ export function buildTrajectoryReport(
             };
             calls.set(requestId, call);
           }
-          if (event.type !== "model.checkpoint") {
-            call.endedAt = event.timestamp;
-            call.durationMs =
-              asFiniteNumber(data.durationMs) ??
-              (call.startedAt === null ? null : Math.max(0, event.timestamp - call.startedAt));
-          }
+          call.endedAt = event.timestamp;
+          call.durationMs =
+            asFiniteNumber(data.durationMs) ??
+            (call.startedAt === null ? null : Math.max(0, event.timestamp - call.startedAt));
           call.response = {
             text: asString(data.text) ?? "",
             reasoning: asString(data.reasoning) ?? "",
@@ -248,13 +242,11 @@ export function buildTrajectoryReport(
           };
           const error = asRecord(data.error);
           call.status =
-            event.type === "model.checkpoint"
-              ? "pending"
-              : event.type === "model.failure"
-                ? error.name === "AbortError"
-                  ? "interrupted"
-                  : "error"
-                : "completed";
+            event.type === "model.failure"
+              ? error.name === "AbortError"
+                ? "interrupted"
+                : "error"
+              : "completed";
           if (event.type === "model.failure") {
             const failure = data.error ?? { message: "模型请求失败" };
             call.errors.push(failure);

@@ -119,7 +119,7 @@ function unwrapMark(mark: HTMLElement): void {
   mark.replaceWith(...mark.childNodes);
 }
 
-const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
+const colors: AnnotationColor[] = ["yellow", "pink", "blue", "green"];
 
 type HighlightEngine = "mark" | "highlight";
 

@@ -5187,7 +5187,6 @@ describe("AgentWorkflow", () => {
         sourceLastMessageId: before.messages.at(-1)?.id,
         historyProjectionBudget: expect.any(Number),
         originalMessageCount: before.messages.length,
-        userHistoryVersion: 1,
       },
     });
     expect(compacted.messages.at(-1)?.content).toContain('"text":"读取页面标题"');
@@ -5707,7 +5706,7 @@ describe("AgentWorkflow", () => {
     expect(savedSummary?.content).toContain("用户要求简述（模型生成）");
     expect(savedSummary?.content).toContain("HEAD_REQUIREMENT");
     expect(savedSummary?.content).toContain("TAIL_CORRECTION");
-    expect(savedSummary?.contextSummary?.userHistoryVersion).toBe(1);
+    expect(savedSummary?.contextSummary?.throughMessageId).toBeDefined();
     expect(savedSummary?.content?.match(/6\. 所有用户消息/g)).toHaveLength(1);
   });
 

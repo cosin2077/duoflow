@@ -8,11 +8,6 @@
   background: oklch(84% 0.11 354 / 0.34);
 }
 
-::highlight(duoflow-red) {
-  color: inherit;
-  background: oklch(76% 0.14 25 / 0.32);
-}
-
 ::highlight(duoflow-blue) {
   color: inherit;
   background: oklch(78% 0.12 245 / 0.32);
@@ -37,10 +32,6 @@ mark[data-duoflow-highlight="pink"] {
   background: oklch(84% 0.11 354 / 0.34);
 }
 
-mark[data-duoflow-highlight="red"] {
-  background: oklch(76% 0.14 25 / 0.32);
-}
-
 mark[data-duoflow-highlight="blue"] {
   background: oklch(78% 0.12 245 / 0.32);
 }
@@ -56,9 +47,6 @@ mark[data-duoflow-highlight="green"] {
   ::highlight(duoflow-pink) {
     background: oklch(76% 0.12 354 / 0.28);
   }
-  ::highlight(duoflow-red) {
-    background: oklch(70% 0.14 25 / 0.28);
-  }
   ::highlight(duoflow-blue) {
     background: oklch(72% 0.12 245 / 0.28);
   }
@@ -70,9 +58,6 @@ mark[data-duoflow-highlight="green"] {
   }
   mark[data-duoflow-highlight="pink"] {
     background: oklch(76% 0.12 354 / 0.28);
-  }
-  mark[data-duoflow-highlight="red"] {
-    background: oklch(70% 0.14 25 / 0.28);
   }
   mark[data-duoflow-highlight="blue"] {
     background: oklch(72% 0.12 245 / 0.28);

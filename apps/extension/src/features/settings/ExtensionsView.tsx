@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@duoflow/brand";
 import {
   CustomToolSchema,
   type ExtensionSettings,
@@ -561,7 +560,9 @@ export function ExtensionsView({
           {!sidepanel ? (
             <div className="wa-extension-block-title">
               <strong>手动补充长期记忆</strong>
-              <span className="wa-extension-count">静态偏好文本</span>
+              <span className="wa-extension-count">
+                静态只读偏好（Agent 无法经 manage_memory 修改）
+              </span>
             </div>
           ) : null}
           <div className="wa-extension-grid">

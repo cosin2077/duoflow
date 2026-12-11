@@ -25,7 +25,7 @@ import {
   RuntimeTaskRepository,
   SubAgentRunRepository,
 } from "./repositories";
-import { SETTINGS_STORAGE_KEY, SettingsStore, type TrustedStorageArea } from "./settings";
+import { extensionsRevision, SettingsStore, type TrustedStorageArea } from "./settings";
 
 const databases: DuoFlowDatabase[] = [];
 
@@ -1626,5 +1626,26 @@ describe("SettingsStore", () => {
       enabled: false,
       clientName: `${PRODUCT_NAME} Browser`,
     });
+  });
+
+  it("rejects stale extensions saves when another tab already updated extensions", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const initial = await settings.getSnapshot();
+    const staleRevision = await extensionsRevision(initial.extensions);
+    await settings.saveDomain(
+      "extensions",
+      { ...initial.extensions, globalMemory: "authoritative" },
+      undefined,
+      staleRevision,
+    );
+    await expect(
+      settings.saveDomain(
+        "extensions",
+        { ...initial.extensions, globalMemory: "stale overwrite" },
+        undefined,
+        staleRevision,
+      ),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect((await settings.getSnapshot()).extensions.globalMemory).toBe("authoritative");
   });
 });

@@ -12,13 +12,13 @@ export const MAX_CONFIG_SYNC_HISTORY = 20;
 const CONFIG_SYNC_DIRNAME = "config-sync";
 const CONFIG_SYNC_HISTORY_DIRNAME = "history";
 const CONFIG_SYNC_FILENAME = "config-sync.v1.json";
-const CONFIG_SYNC_VERSION_ID_REGEX = /^\d{1,16}(?:-[a-f0-9]{8})?$/;
+const CONFIG_SYNC_VERSION_ID_REGEX = /^\d{1,16}-[a-f0-9]{8}$/;
 
 export const ConfigSyncSummarySchema = z
   .object({
     providerCount: z.number().int().nonnegative(),
     memoryCount: z.number().int().nonnegative(),
-    skillCount: z.number().int().nonnegative(),
+    skillCount: z.number().int().nonnegative().default(0),
     skillGuideCount: z.number().int().nonnegative().default(0),
     hookCount: z.number().int().nonnegative().default(0),
     automationCount: z.number().int().nonnegative().default(0),
@@ -162,17 +162,8 @@ async function resolveHistoryFilePath(
     await fs.promises.access(exactPath);
     return exactPath;
   } catch {
-    // Fall back to matching numeric timestamp prefix (`<ts>-<hash>.json`).
+    return undefined;
   }
-  const files = await listHistoryFiles(tenantBase);
-  const directMatch = files.find((name) => {
-    const stem = name.slice(0, -5);
-    return stem === version || stem.startsWith(`${version}-`);
-  });
-  if (directMatch) {
-    return path.join(configSyncHistoryDir(tenantBase), directMatch);
-  }
-  return undefined;
 }
 
 async function atomicWriteUtf8(targetPath: string, content: string): Promise<void> {

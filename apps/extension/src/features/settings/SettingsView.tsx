@@ -268,7 +268,10 @@ export function SettingsView({
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [quickTestState, setQuickTestState] = useState<
-    { kind: "idle" } | { kind: "testing" } | { kind: "ok"; latencyMs: number } | { kind: "error"; message: string }
+    | { kind: "idle" }
+    | { kind: "testing" }
+    | { kind: "ok"; latencyMs: number }
+    | { kind: "error"; message: string }
   >({ kind: "idle" });
   const [closeConfirmation, setCloseConfirmation] = useState(false);
   const [closePreferenceError, setClosePreferenceError] = useState<string>();
@@ -691,7 +694,8 @@ export function SettingsView({
             key: "settings-save",
             kind: "error",
             title:
-              cause instanceof RpcClientError && cause.code === "INVALID_CONFIGURATION"
+              cause instanceof RpcClientError &&
+              (cause.code === "INVALID_CONFIGURATION" || cause.code === "STALE_TARGET")
                 ? cause.message
                 : `${scope}配置保存失败，请重试`,
             action: {
@@ -1104,9 +1108,7 @@ export function SettingsView({
       <SettingsField
         id="wa-excluded-site-input"
         label={
-          isZh
-            ? "敏感网站排除名单（不注入页面脚本）"
-            : "Excluded sites (no page script injection)"
+          isZh ? "敏感网站排除名单（不注入页面脚本）" : "Excluded sites (no page script injection)"
         }
         help={
           isZh
@@ -1266,7 +1268,8 @@ export function SettingsView({
       const result = await settingsSource.testProvider(profile);
       setQuickTestState({ kind: "ok", latencyMs: result.latencyMs });
     } catch (cause: unknown) {
-      const reason = cause instanceof Error && cause.message.trim() ? cause.message.trim() : "请求失败";
+      const reason =
+        cause instanceof Error && cause.message.trim() ? cause.message.trim() : "请求失败";
       setQuickTestState({ kind: "error", message: reason });
     }
   };
@@ -1386,15 +1389,19 @@ export function SettingsView({
                   onClick={() => {
                     if (isActive || !settingsLoaded) return;
                     setQuickTestState({ kind: "idle" });
-                    const providers = { ...settingsRef.current.providers, activeProfileId: item.id };
-                    save(
-                      { ...settingsRef.current, providers },
-                      settingsSource.saveProvider(item),
-                    );
+                    const providers = {
+                      ...settingsRef.current.providers,
+                      activeProfileId: item.id,
+                    };
+                    save({ ...settingsRef.current, providers }, settingsSource.saveProvider(item));
                   }}
                 >
                   {isActive ? (
-                    <span className="wa-quick-profile-check" aria-label={t("composer.modelDefaultTag")}>
+                    <span
+                      className="wa-quick-profile-check"
+                      role="img"
+                      aria-label={t("composer.modelDefaultTag")}
+                    >
                       <Check size={12} strokeWidth={2.5} aria-hidden="true" />
                     </span>
                   ) : null}
