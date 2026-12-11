@@ -21,10 +21,7 @@ import type {
 import type { FileSystemArchive, FileSystemService } from "../agent/file-system";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
-import {
-  parseSharedStoreSnapshot,
-  SHARED_STORE_DATABASE_KEY,
-} from "../agent/shared-store";
+import { parseSharedStoreSnapshot, SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { applyServerConfigPayloadReport, buildServerConfigPayload } from "../server/config";
 import {
   ARCHIVE_CATALOG_MAX_BYTES,
@@ -891,9 +888,6 @@ async function restoreExtensionArchiveUnlocked(
       buildServerConfigPayload(restored.settings),
     );
     skipped.push(...report.skipped);
-    // 内嵌原生备份也属于不可信归档；不能借另一条格式恢复可执行脚本。
-    if (restored.records.skills.length > 0) skipped.push("skills");
-    restored.records.skills = await database.skills.toArray();
     restored.settings = {
       ...restored.settings,
       providers: report.settings.providers,

@@ -162,7 +162,6 @@ export const ContextSummaryBoundarySchema = z
     estimatedTokens: z.number().int().nonnegative(),
     sourceTokens: z.number().int().nonnegative().optional(),
     summaryTokens: z.number().int().nonnegative().optional(),
-    userHistoryVersion: z.literal(1).optional(),
   })
   .strict();
 export const CanonicalToolCallSchema = z
@@ -356,49 +355,49 @@ export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
 export const ConversationSchema = z
   .object({
-      id: ConversationIdSchema,
-      /**
-       * Authoritative pointer to the conversation's latest/active `AgentRun`.
-       * Updated atomically whenever a new run is created for this conversation.
-       * Older records may omit it and fall back to canonical run selection.
-       */
-      currentRunId: RunIdSchema.optional(),
-      title: z.string().min(1).max(200),
-      // Keeps automatic naming from overwriting an explicit user/system title.
-      // Older archives omit this field and are normalized from the title value.
-      titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
-      siteOrigin: z.string().url().optional(),
-      sharedTaskId: z
-        .string()
-        .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
-        .optional(),
-      sharedStoreDirectoryBaseline: SharedStoreDirectoryBaselineSchema.optional(),
-      messageIds: z.array(MessageIdSchema).default([]),
-      createdAt: TimestampSchema,
-      updatedAt: TimestampSchema,
-      lastUserMessageAt: TimestampSchema.optional(),
-      pinnedAt: TimestampSchema.optional(),
-      revision: z.number().int().nonnegative(),
-      ephemeralTask: z.boolean().optional(),
-      autoSteerPrompt: z.string().trim().max(4_000).optional(),
-      modelOverride: ConversationModelSchema.optional(),
-      reasoningEffort: ReasoningEffortSchema.optional(),
-      executionMode: RunModeSchema.optional(),
-      agentStatus: AgentStatusNotebookSchema.optional(),
-      stats: z
-        .object({
-          turns: z.number().int().nonnegative().default(0),
-          totalTokens: z.number().int().nonnegative().default(0),
-          lastPromptTokens: z.number().int().nonnegative().optional(),
-          lastLatencyMs: z.number().int().nonnegative().optional(),
-          taskUsage: TaskUsageSchema.optional(),
-          usageContext: UsageContextSchema.optional(),
-          contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
-        })
-        .strict()
-        .optional(),
-    })
-    .strict();
+    id: ConversationIdSchema,
+    /**
+     * Authoritative pointer to the conversation's latest/active `AgentRun`.
+     * Updated atomically whenever a new run is created for this conversation.
+     * Older records may omit it and fall back to canonical run selection.
+     */
+    currentRunId: RunIdSchema.optional(),
+    title: z.string().min(1).max(200),
+    // Keeps automatic naming from overwriting an explicit user/system title.
+    // Older archives omit this field and are normalized from the title value.
+    titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
+    siteOrigin: z.string().url().optional(),
+    sharedTaskId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
+      .optional(),
+    sharedStoreDirectoryBaseline: SharedStoreDirectoryBaselineSchema.optional(),
+    messageIds: z.array(MessageIdSchema).default([]),
+    createdAt: TimestampSchema,
+    updatedAt: TimestampSchema,
+    lastUserMessageAt: TimestampSchema.optional(),
+    pinnedAt: TimestampSchema.optional(),
+    revision: z.number().int().nonnegative(),
+    ephemeralTask: z.boolean().optional(),
+    autoSteerPrompt: z.string().trim().max(4_000).optional(),
+    modelOverride: ConversationModelSchema.optional(),
+    reasoningEffort: ReasoningEffortSchema.optional(),
+    executionMode: RunModeSchema.optional(),
+    agentStatus: AgentStatusNotebookSchema.optional(),
+    stats: z
+      .object({
+        turns: z.number().int().nonnegative().default(0),
+        totalTokens: z.number().int().nonnegative().default(0),
+        lastPromptTokens: z.number().int().nonnegative().optional(),
+        lastLatencyMs: z.number().int().nonnegative().optional(),
+        taskUsage: TaskUsageSchema.optional(),
+        usageContext: UsageContextSchema.optional(),
+        contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 export const ConversationDraftSchema = z
   .object({

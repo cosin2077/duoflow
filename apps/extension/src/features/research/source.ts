@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { requireV3Color, resolveAnnotationColor } from "./annotations";
+import { resolveAnnotationColor } from "./annotations";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 import { streamTranslation } from "./translation-stream";
 
@@ -176,7 +176,7 @@ export const chromeResearchSource: ResearchSource = {
       },
       presentation: {
         style: item.note === undefined ? "highlight" : "note",
-        color: requireV3Color(item.color),
+        color: item.color,
       },
       ...(item.note === undefined
         ? {}

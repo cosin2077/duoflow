@@ -69,7 +69,6 @@ export async function createPortableBackup(
     annotationOperations,
     researchAnchors,
     memories,
-    skills,
     toolVariables,
     globalState,
     crossPageMailbox,
@@ -102,7 +101,6 @@ export async function createPortableBackup(
       database.annotationOperations.toArray(),
       database.researchAnchors.toArray(),
       database.memories.toArray(),
-      database.skills.toArray(),
       database.toolVariables.toArray(),
       database.globalState.toArray(),
       database.crossPageMailbox.toArray(),
@@ -189,7 +187,7 @@ export async function createPortableBackup(
     });
   }
   return PortableBackupSchema.parse({
-    schemaVersion: 7,
+    schemaVersion: 8,
     createdAt,
     settings: portableSettings(settings, options),
     records: {
@@ -213,7 +211,6 @@ export async function createPortableBackup(
           !("conversationId" in anchor) || !ephemeralConversationIds.has(anchor.conversationId),
       ),
       memories,
-      skills,
       toolVariables: toolVariables.filter(
         ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
       ),

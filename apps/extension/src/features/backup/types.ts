@@ -18,7 +18,6 @@ import {
   RuntimePluginSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
-  StoredSkillSchema,
   ToolCallSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
@@ -60,7 +59,6 @@ const PortableBackupRecordShape = {
   annotationOperations: z.array(PageAnnotationOperationSchema),
   researchAnchors: z.array(ResearchAnchorRecordSchema),
   memories: z.array(MemoryEntrySchema),
-  skills: z.array(StoredSkillSchema),
   globalState: z.array(GlobalStateRecordSchema),
   crossPageMailbox: z.array(CrossPageEnvelopeSchema),
   queuedInstructions: z.array(QueuedInstructionSchema),
@@ -79,7 +77,7 @@ const PortableBackupRecordShape = {
 
 export const PortableBackupSchema = z
   .object({
-    schemaVersion: z.literal(7),
+    schemaVersion: z.literal(8),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     records: z

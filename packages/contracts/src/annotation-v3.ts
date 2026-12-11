@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { AnnotationIdSchema } from "./ids";
-import type { AnnotationRecord } from "./research";
 
 export const ANNOTATION_SCHEMA_VERSION = 3 as const;
 export const ANNOTATION_MAX_BATCH_ITEMS = 500;

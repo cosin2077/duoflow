@@ -1,18 +1,17 @@
 import {
-  type MemoryEntry,
   MemoryEntrySchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-  type StoredSkill,
-  StoredSkillSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
-import type { DuoFlowDatabase } from "../../platform/storage/database";
+import { type DuoFlowDatabase, GlobalStateRecordSchema } from "../../platform/storage/database";
 import {
   sameProviderOrigin,
   withoutProviderSecrets,
 } from "../../platform/storage/provider-secrets";
 import type { SettingsStore } from "../../platform/storage/settings";
+
+const SKILL_GUIDE_KEY_PREFIX = "skill-guide:";
 
 export const ConfigPortableSchema = z
   .object({
@@ -21,7 +20,7 @@ export const ConfigPortableSchema = z
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
-    skills: z.array(StoredSkillSchema).default([]),
+    skillGuides: z.array(GlobalStateRecordSchema).default([]),
   })
   .strict();
 
@@ -63,17 +62,18 @@ export async function createConfigExport(
   settings: SettingsSnapshot,
   createdAt = Date.now(),
 ): Promise<ConfigPortable> {
-  const [memories, skills] = await Promise.all([
+  const [memories, allGlobalState] = await Promise.all([
     database.memories.toArray(),
-    database.skills.toArray(),
+    database.globalState.toArray(),
   ]);
+  const skillGuides = allGlobalState.filter((row) => row.key.startsWith(SKILL_GUIDE_KEY_PREFIX));
   return ConfigPortableSchema.parse({
     schemaVersion: 1,
     kind: "duoflow-config",
     createdAt,
     settings: desensitizedSettings(settings),
     memories,
-    skills,
+    skillGuides,
   });
 }
 
@@ -266,16 +266,24 @@ export async function importConfigSnapshot(
 
   await settingsStore.replaceSnapshot(nextSettings);
 
-  await database.transaction("rw", database.memories, database.skills, async () => {
+  const incomingSkillGuides = incoming.skillGuides.filter((row) =>
+    row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
+  );
+  await database.transaction("rw", database.memories, database.globalState, async () => {
     if (mode === "replace") {
       await database.memories.clear();
-      await database.skills.clear();
+      const existingGuideKeys = (await database.globalState.toArray())
+        .filter((row) => row.key.startsWith(SKILL_GUIDE_KEY_PREFIX))
+        .map((row) => row.key);
+      if (existingGuideKeys.length > 0) {
+        await database.globalState.bulkDelete(existingGuideKeys);
+      }
     }
     if (incoming.memories.length > 0) {
       await database.memories.bulkPut(incoming.memories);
     }
-    if (incoming.skills.length > 0) {
-      await database.skills.bulkPut(incoming.skills);
+    if (incomingSkillGuides.length > 0) {
+      await database.globalState.bulkPut(incomingSkillGuides);
     }
   });
 
@@ -283,6 +291,6 @@ export async function importConfigSnapshot(
     mode,
     profiles: incoming.settings.providers.profiles.length,
     memories: incoming.memories.length,
-    skills: incoming.skills.length,
+    skills: incomingSkillGuides.length,
   };
 }

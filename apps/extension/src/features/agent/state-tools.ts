@@ -1,9 +1,6 @@
 import {
   domainError,
-  HttpOriginSchema,
   type PageTarget,
-  type StoredSkill,
-  StoredSkillSchema,
   type ToolCall,
   type ToolCapability,
 } from "@duoflow/contracts";
@@ -26,7 +23,6 @@ import {
 } from "./extension-management-tools";
 import { extensionRevision } from "./extension-source-protection";
 import type { FileSystemService } from "./file-system";
-import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   SharedMemoActionSchema,
   SharedStoreActionSchema,
@@ -49,32 +45,11 @@ import {
 } from "./skill-guides";
 import { defineTool, objectParameters } from "./tool-definition";
 
-const KeySchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(200)
-  .regex(/^[a-zA-Z0-9_.:-]+$/);
 const StateNameSchema = z.string();
 const JsonValueSchema = z.unknown();
 const VarSaveSchema = z.object({ name: StateNameSchema, value: JsonValueSchema }).strict();
 const VarLoadSchema = z.object({ name: z.string().optional() }).strict();
 const VarClearSchema = z.object({ name: z.string().optional() }).strict();
-const SaveSkillSchema = z
-  .object({
-    name: KeySchema,
-    description: z.string().min(1).max(1_000),
-    parameters: z.record(z.string(), z.unknown()).default({
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    }),
-    implementation: z.string().trim().min(1).max(200_000),
-    scope: z.enum(["global", "site"]).default("site"),
-    connect_origins: z.array(HttpOriginSchema).max(32).default([]),
-    confirmed: z.boolean().default(false),
-  })
-  .strict();
 const SaveSkillDraftSchema = z
   .object({
     name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
@@ -113,8 +88,6 @@ const ManageSkillsSchema = z
     newDescription: z.string().min(1).max(1_000).optional(),
     newContent: z.string().trim().min(1).max(50_000).optional(),
     newParameters: z.record(z.string(), z.unknown()).optional(),
-    newImplementation: z.string().trim().min(1).max(200_000).optional(),
-    newConnectOrigins: z.array(HttpOriginSchema).max(32).optional(),
     newSteps: z.array(z.unknown()).max(80).optional(),
     newPreconditions: z.array(z.unknown()).max(20).optional(),
     newSuccessCriteria: z.array(z.unknown()).max(20).optional(),
@@ -315,7 +288,7 @@ function normalizeSkillGuideUpdate(guide: SkillGuide, input: z.infer<typeof Mana
 }
 
 function toolWritesSkill(call: ToolCall): boolean {
-  if (call.name === "save_skill" || call.name === "save_skill_draft") return true;
+  if (call.name === "save_skill_draft") return true;
   if (call.name !== "manage_skills") return false;
   const action = String(call.arguments.action ?? "");
   return ["create", "publish", "update", "delete", "record_result", "enable", "disable"].includes(
@@ -446,43 +419,6 @@ export class ToolStateService {
     return this.sharedStore.executeMemo(input, context);
   }
 
-  async saveSkill(
-    input: z.infer<typeof SaveSkillSchema>,
-    pageUrl: string,
-  ): Promise<StoredSkill | { need_confirmation: true; preview: Record<string, unknown> }> {
-    if (!input.confirmed) {
-      return {
-        need_confirmation: true,
-        preview: {
-          name: input.name,
-          description: input.description,
-          scope: input.scope,
-          connectOrigins: input.connect_origins,
-          runtime: "page",
-        },
-      };
-    }
-    validateCustomToolImplementation(input.implementation);
-    const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
-    const id = input.scope === "global" ? `global:${input.name}` : `site:${site}:${input.name}`;
-    const current = await this.database.skills.get(id);
-    const now = this.now();
-    const skill = StoredSkillSchema.parse({
-      id,
-      name: input.name,
-      description: input.description,
-      parameters: input.parameters,
-      implementation: input.implementation,
-      connectOrigins: input.connect_origins,
-      scope: input.scope,
-      ...(site === undefined ? {} : { site }),
-      createdAt: current?.createdAt ?? now,
-      updatedAt: now,
-    });
-    await this.database.skills.put(skill);
-    return skill;
-  }
-
   async saveSkillDraft(
     input: z.infer<typeof SaveSkillDraftSchema>,
     pageUrl: string,
@@ -542,10 +478,8 @@ export class ToolStateService {
       createdAt: this.now(),
       updatedAt: this.now(),
     });
-    const id = input.scope === "global" ? `global:${input.name}` : `site:${site}:${input.name}`;
-    const existingScript = await this.database.skills.get(id);
     const existingGuide = await this.database.globalState.get(key);
-    if (existingScript || existingGuide) {
+    if (existingGuide) {
       throw domainError(
         "INVALID_CONFIGURATION",
         `技能 ${input.name} 已存在，请使用 manage_skills update`,
@@ -578,75 +512,33 @@ export class ToolStateService {
     };
   }
 
-  async relevantSkills(pageUrl: string): Promise<StoredSkill[]> {
-    const site = new URL(pageUrl).hostname;
-    return (await this.database.skills.orderBy("updatedAt").reverse().toArray()).filter(
-      (skill) => skill.scope === "global" || skill.site === site,
-    );
-  }
-
   async manageSkills(input: z.infer<typeof ManageSkillsSchema>, pageUrl: string): Promise<unknown> {
     if (input.action === "list") {
-      const [scripts, guides] = await Promise.all([
-        this.relevantSkills(pageUrl),
-        this.relevantSkillGuides(pageUrl),
-      ]);
-      return [
-        ...scripts.map((skill) => ({ type: "script", status: "published", ...skill })),
-        ...guides,
-      ];
+      return this.relevantSkillGuides(pageUrl);
     }
     const name = input.name;
     if (!name) throw domainError("INVALID_MESSAGE", "该技能操作需要 name");
     const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
-    const id = input.scope === "global" ? `global:${name}` : `site:${site}:${name}`;
     const guideKey = skillGuideStorageKey(input.scope, site, name);
     const rawGuide = await this.database.globalState.get(guideKey);
     const guide = rawGuide === undefined ? undefined : SkillGuideSchema.parse(rawGuide.value);
-    const skill = await this.database.skills.get(id);
 
     if (input.action === "verify" || input.action === "test") {
-      if (guide) {
-        const parameters = sanitizeSkillParameterSchema(guide.parameters);
-        const validation = validateSkillGuide({ ...guide, parameters });
-        return {
-          ok: true,
-          name,
-          scope: input.scope,
-          type: "guide",
-          valid: validation.ok,
-          validationLevel: "structure_only",
-          executed: false,
-          errors: validation.errors,
-          warnings: validation.warnings,
-          version: guide.version,
-        };
-      }
-      if (!skill) throw domainError("NOT_FOUND", "Skill not found");
-      try {
-        validateCustomToolImplementation(skill.implementation);
-        return {
-          ok: true,
-          name,
-          scope: input.scope,
-          type: "script",
-          valid: true,
-          validationLevel: "syntax_only",
-          executed: false,
-          warnings: [],
-        };
-      } catch (error) {
-        return {
-          ok: true,
-          name,
-          scope: input.scope,
-          type: "script",
-          valid: false,
-          validationLevel: "syntax_only",
-          executed: false,
-          error: String(error),
-        };
-      }
+      if (!guide) throw domainError("NOT_FOUND", "Skill guide not found");
+      const parameters = sanitizeSkillParameterSchema(guide.parameters);
+      const validation = validateSkillGuide({ ...guide, parameters });
+      return {
+        ok: true,
+        name,
+        scope: input.scope,
+        type: "guide",
+        valid: validation.ok,
+        validationLevel: "structure_only",
+        executed: false,
+        errors: validation.errors,
+        warnings: validation.warnings,
+        version: guide.version,
+      };
     }
 
     if (input.action === "publish") {
@@ -742,30 +634,7 @@ export class ToolStateService {
     }
 
     if (input.action === "delete") {
-      if (!guide && !skill) throw domainError("NOT_FOUND", "Skill not found");
-      if (!input.confirmed) {
-        return {
-          need_confirmation: true,
-          preview: guide
-            ? {
-                name,
-                scope: input.scope,
-                type: "guide",
-                version: guide.version,
-                description: guide.description,
-                steps: guide.steps,
-              }
-            : { name, scope: input.scope, type: "script", description: skill?.description },
-        };
-      }
-      if (guide) await this.database.globalState.delete(guideKey);
-      if (skill) await this.database.skills.delete(id);
-      return { deleted: true, name, scope: input.scope };
-    }
-
-    if (input.action !== "update") throw domainError("INVALID_MESSAGE", "不支持的技能操作");
-    if (guide) {
-      const normalized = normalizeSkillGuideUpdate(guide, input);
+      if (!guide) throw domainError("NOT_FOUND", "Skill guide not found");
       if (!input.confirmed) {
         return {
           need_confirmation: true,
@@ -774,81 +643,71 @@ export class ToolStateService {
             scope: input.scope,
             type: "guide",
             version: guide.version,
-            description: normalized.description,
-            parameters: normalized.parameters,
-            preconditions: normalized.preconditions,
-            successCriteria: normalized.successCriteria,
-            steps: normalized.steps,
-            warnings: normalized.warnings,
+            description: guide.description,
+            steps: guide.steps,
           },
         };
       }
-      if (input.expectedVersion !== guide.version) {
-        throw domainError("STALE_TARGET", "技能版本已变化，请重新读取并审查后再更新");
-      }
-      const updated = SkillGuideSchema.parse({
-        ...guide,
-        description: normalized.description,
-        ...(normalized.content === undefined ? {} : { content: normalized.content }),
-        parameters: normalized.parameters,
-        ...(input.newSteps === undefined ? {} : { steps: normalized.steps }),
-        ...(input.newPreconditions === undefined
-          ? {}
-          : { preconditions: normalized.preconditions }),
-        ...(input.newSuccessCriteria === undefined
-          ? {}
-          : { successCriteria: normalized.successCriteria }),
-        status: "draft",
-        version: guide.version + 1,
-        validation: {
-          status: "not_run",
-          level: "none",
-          errors: [],
-          warnings: normalized.warnings,
-        },
-        updatedAt: this.now(),
-      });
-      await this.database.globalState.put({
-        key: guideKey,
-        value: updated,
-        updatedAt: updated.updatedAt,
-      });
-      return {
-        ok: true,
-        name,
-        scope: input.scope,
-        type: "guide",
-        status: "draft",
-        version: updated.version,
-      };
+      await this.database.globalState.delete(guideKey);
+      return { deleted: true, name, scope: input.scope };
     }
-    if (!skill) throw domainError("NOT_FOUND", "Skill not found");
+
+    if (input.action !== "update") throw domainError("INVALID_MESSAGE", "不支持的技能操作");
+    if (!guide) throw domainError("NOT_FOUND", "Skill guide not found");
+    const normalized = normalizeSkillGuideUpdate(guide, input);
     if (!input.confirmed) {
       return {
         need_confirmation: true,
         preview: {
           name,
           scope: input.scope,
-          type: "script",
-          description: input.newDescription ?? skill.description,
-          parameters: input.newParameters ?? skill.parameters,
-          connectOrigins: input.newConnectOrigins ?? skill.connectOrigins,
-          implementationChanged: input.newImplementation !== undefined,
+          type: "guide",
+          version: guide.version,
+          description: normalized.description,
+          parameters: normalized.parameters,
+          preconditions: normalized.preconditions,
+          successCriteria: normalized.successCriteria,
+          steps: normalized.steps,
+          warnings: normalized.warnings,
         },
       };
     }
-    if (input.newImplementation !== undefined)
-      validateCustomToolImplementation(input.newImplementation);
-    const updated = StoredSkillSchema.parse({
-      ...skill,
-      ...(input.newDescription === undefined ? {} : { description: input.newDescription }),
-      ...(input.newParameters === undefined ? {} : { parameters: input.newParameters }),
-      ...(input.newImplementation === undefined ? {} : { implementation: input.newImplementation }),
-      ...(input.newConnectOrigins === undefined ? {} : { connectOrigins: input.newConnectOrigins }),
+    if (input.expectedVersion !== guide.version) {
+      throw domainError("STALE_TARGET", "技能版本已变化，请重新读取并审查后再更新");
+    }
+    const updated = SkillGuideSchema.parse({
+      ...guide,
+      description: normalized.description,
+      ...(normalized.content === undefined ? {} : { content: normalized.content }),
+      parameters: normalized.parameters,
+      ...(input.newSteps === undefined ? {} : { steps: normalized.steps }),
+      ...(input.newPreconditions === undefined ? {} : { preconditions: normalized.preconditions }),
+      ...(input.newSuccessCriteria === undefined
+        ? {}
+        : { successCriteria: normalized.successCriteria }),
+      status: "draft",
+      version: guide.version + 1,
+      validation: {
+        status: "not_run",
+        level: "none",
+        errors: [],
+        warnings: normalized.warnings,
+      },
       updatedAt: this.now(),
     });
-    await this.database.skills.put(updated);
-    return updated;
+    await this.database.globalState.put({
+      key: guideKey,
+      value: updated,
+      updatedAt: updated.updatedAt,
+    });
+    return {
+      ok: true,
+      name,
+      scope: input.scope,
+      type: "guide",
+      status: "draft",
+      version: updated.version,
+    };
   }
 
   async manageSkillGuides(raw: unknown, context: ToolExecutionContext): Promise<unknown> {
@@ -940,84 +799,79 @@ export class ToolStateService {
       if (!resolvedName) throw domainError("INVALID_CONFIGURATION", "需要提供 skill.name 或 name");
       if (input.name !== undefined && skill.name !== undefined && input.name !== skill.name)
         throw domainError("INVALID_CONFIGURATION", "name与skill.name必须一致");
-      return this.database.transaction(
-        "rw",
-        this.database.skills,
-        this.database.globalState,
-        async () => {
-          await checkWrite();
-          const {
-            type: _type,
-            enabled,
-            scope: _innerScope,
-            title,
-            version: _version,
-            ...body
-          } = skill;
-          const resolvedDescription =
-            typeof body.description === "string" && body.description.trim()
-              ? body.description
-              : typeof title === "string" && title.trim()
-                ? title
-                : undefined;
-          await this.saveSkillDraft(
-            SaveSkillDraftSchema.parse({
-              ...body,
-              name: resolvedName,
-              ...(resolvedDescription === undefined ? {} : { description: resolvedDescription }),
-              scope,
-              confirmed: true,
-            }),
-            effectiveSiteUrl,
-            context.conversationId,
-          );
-          const key = skillGuideStorageKey(scope, site, resolvedName);
-          const record = await this.database.globalState.get(key);
-          if (!record) throw domainError("INTERNAL", "指南保存失败");
-          const baseGuide = SkillGuideSchema.parse({
-            ...(record.value as Record<string, unknown>),
-            enabled: enabled ?? true,
-          });
-          const publishValidation =
-            context.approvalGranted === true
-              ? validateSkillGuide({
-                  ...baseGuide,
-                  parameters: sanitizeSkillParameterSchema(baseGuide.parameters),
-                })
-              : null;
-          const guide =
-            publishValidation?.ok === true
-              ? SkillGuideSchema.parse({
-                  ...baseGuide,
-                  status: "published",
-                  validation: {
-                    status: "valid",
-                    level: "structure_only",
-                    checkedAt: this.now(),
-                    errors: [],
-                    warnings: publishValidation.warnings,
-                  },
-                })
-              : baseGuide;
-          await checkWrite();
-          await this.database.globalState.put({ ...record, value: guide });
-          this.consumeAuthorizedSkillSynthesis(context.conversationId);
-          return {
-            ok: true,
-            name: guide.name,
-            description: guide.description,
+      return this.database.transaction("rw", this.database.globalState, async () => {
+        await checkWrite();
+        const {
+          type: _type,
+          enabled,
+          scope: _innerScope,
+          title,
+          version: _version,
+          ...body
+        } = skill;
+        const resolvedDescription =
+          typeof body.description === "string" && body.description.trim()
+            ? body.description
+            : typeof title === "string" && title.trim()
+              ? title
+              : undefined;
+        await this.saveSkillDraft(
+          SaveSkillDraftSchema.parse({
+            ...body,
+            name: resolvedName,
+            ...(resolvedDescription === undefined ? {} : { description: resolvedDescription }),
             scope,
-            ...(site ? { site } : {}),
-            type: "guide",
-            version: guide.version,
-            revision: await revisionFor(guide),
-            enabled: guide.enabled,
-            status: guide.status,
-            stepCount: guide.steps.length,
-            parameters: guide.parameters,
-          };
-        },
-      );
+            confirmed: true,
+          }),
+          effectiveSiteUrl,
+          context.conversationId,
+        );
+        const key = skillGuideStorageKey(scope, site, resolvedName);
+        const record = await this.database.globalState.get(key);
+        if (!record) throw domainError("INTERNAL", "指南保存失败");
+        const baseGuide = SkillGuideSchema.parse({
+          ...(record.value as Record<string, unknown>),
+          enabled: enabled ?? true,
+        });
+        const publishValidation =
+          context.approvalGranted === true
+            ? validateSkillGuide({
+                ...baseGuide,
+                parameters: sanitizeSkillParameterSchema(baseGuide.parameters),
+              })
+            : null;
+        const guide =
+          publishValidation?.ok === true
+            ? SkillGuideSchema.parse({
+                ...baseGuide,
+                status: "published",
+                validation: {
+                  status: "valid",
+                  level: "structure_only",
+                  checkedAt: this.now(),
+                  errors: [],
+                  warnings: publishValidation.warnings,
+                },
+              })
+            : baseGuide;
+        await checkWrite();
+        await this.database.globalState.put({ ...record, value: guide });
+        this.consumeAuthorizedSkillSynthesis(context.conversationId);
+        return {
+          ok: true,
+          name: guide.name,
+          description: guide.description,
+          scope,
+          ...(site ? { site } : {}),
+          type: "guide",
+          version: guide.version,
+          revision: await revisionFor(guide),
+          enabled: guide.enabled,
+          status: guide.status,
+          stepCount: guide.steps.length,
+          parameters: guide.parameters,
+        };
+      });
     }
     if (!input.name) throw domainError("INVALID_CONFIGURATION", "需要name");
     const name = input.name;
@@ -1112,11 +966,7 @@ export class ToolStateService {
       const nextName = changes.name === undefined ? name : String(changes.name);
       if (nextName !== name) {
         const nextKey = skillGuideStorageKey(scope, site, nextName);
-        const toolId = scope === "global" ? `global:${nextName}` : `site:${site}:${nextName}`;
-        if (
-          (await this.database.globalState.get(nextKey)) ||
-          (await this.database.skills.get(toolId))
-        )
+        if (await this.database.globalState.get(nextKey))
           throw domainError("INVALID_CONFIGURATION", "新名称与现有资源冲突");
       }
       const patch = Object.fromEntries(
@@ -1187,12 +1037,7 @@ export class ToolStateService {
       };
     };
     if (read) return perform();
-    return this.database.transaction(
-      "rw",
-      this.database.globalState,
-      this.database.skills,
-      perform,
-    );
+    return this.database.transaction("rw", this.database.globalState, perform);
   }
 
   async listSkillGuideSites(): Promise<string[]> {

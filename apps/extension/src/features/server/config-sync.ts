@@ -4,8 +4,6 @@ import {
   type ServerSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
-  type StoredSkill,
-  StoredSkillSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
 
@@ -31,7 +29,7 @@ export const ConfigSyncSummarySchema = z
   .object({
     providerCount: z.number().int().nonnegative(),
     memoryCount: z.number().int().nonnegative(),
-    skillCount: z.number().int().nonnegative(),
+    skillCount: z.number().int().nonnegative().default(0),
     skillGuideCount: z.number().int().nonnegative().default(0),
     hookCount: z.number().int().nonnegative().default(0),
     automationCount: z.number().int().nonnegative().default(0),
@@ -81,7 +79,6 @@ export const ConfigSyncPayloadSchema = z
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
-    skills: z.array(StoredSkillSchema).default([]),
     globalState: z.array(GlobalStateRecordSchema).default([]),
     lifecycleHooks: z.array(z.unknown()).default([]),
     pageAutomations: z.array(z.unknown()).default([]),
@@ -186,7 +183,7 @@ export interface ConfigSyncStorageArea {
 export interface ServerConfigSyncDeps {
   readonly client: ServerClient;
   readonly settings: ServerRouteSettings;
-  readonly database: Pick<DuoFlowDatabase, "memories" | "skills" | "globalState" | "transaction">;
+  readonly database: Pick<DuoFlowDatabase, "memories" | "globalState" | "transaction">;
   readonly storageArea: ConfigSyncStorageArea;
   readonly extensionVersion?: string;
   readonly iterations?: number;
@@ -553,10 +550,7 @@ function buildRestoredSettings(
 export class ServerConfigSyncService {
   private readonly client: ServerClient;
   private readonly settings: ServerRouteSettings;
-  private readonly database: Pick<
-    DuoFlowDatabase,
-    "memories" | "skills" | "globalState" | "transaction"
-  >;
+  private readonly database: Pick<DuoFlowDatabase, "memories" | "globalState" | "transaction">;
   private readonly storageArea: ConfigSyncStorageArea;
   private readonly extensionVersion: string | undefined;
   private readonly iterations: number;
@@ -572,15 +566,13 @@ export class ServerConfigSyncService {
 
   private async collectLocalState(snapshot: SettingsSnapshot): Promise<{
     memories: MemoryEntry[];
-    skills: StoredSkill[];
     globalState: GlobalStateRecord[];
     lifecycleHooks: unknown[];
     pageAutomations: unknown[];
     summary: ConfigSyncSummary;
   }> {
-    const [memories, skills, allGlobalState, storedRuntime] = await Promise.all([
+    const [memories, allGlobalState, storedRuntime] = await Promise.all([
       this.database.memories.toArray(),
-      this.database.skills.toArray(),
       this.database.globalState.toArray(),
       this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
     ]);
@@ -594,14 +586,14 @@ export class ServerConfigSyncService {
     const summary = ConfigSyncSummarySchema.parse({
       providerCount: snapshot.providers.profiles.length,
       memoryCount: memories.length,
-      skillCount: skills.length,
+      skillCount: 0,
       skillGuideCount,
       hookCount: lifecycleHooks.length,
       automationCount: pageAutomations.length,
       ...(deviceName ? { deviceName } : {}),
       ...(this.extensionVersion ? { extensionVersion: this.extensionVersion } : {}),
     });
-    return { memories, skills, globalState, lifecycleHooks, pageAutomations, summary };
+    return { memories, globalState, lifecycleHooks, pageAutomations, summary };
   }
 
   async status(): Promise<ConfigSyncStatusResult> {
@@ -635,7 +627,6 @@ export class ServerConfigSyncService {
       createdAt: now,
       settings: scrubServerConnection(snapshot),
       memories: local.memories,
-      skills: local.skills,
       globalState: local.globalState,
       lifecycleHooks: local.lifecycleHooks,
       pageAutomations: local.pageAutomations,
@@ -688,9 +679,8 @@ export class ServerConfigSyncService {
     const payload = await decryptConfigSyncEnvelope(parsed.envelope, current.services.server);
     const nextSettings = buildRestoredSettings(current, payload.settings, mode);
 
-    const [prevMemories, prevSkills, allPrevGlobalState, prevRuntime] = await Promise.all([
+    const [prevMemories, allPrevGlobalState, prevRuntime] = await Promise.all([
       this.database.memories.toArray(),
-      this.database.skills.toArray(),
       this.database.globalState.toArray(),
       this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
     ]);
@@ -713,21 +703,16 @@ export class ServerConfigSyncService {
       await this.database.transaction(
         "rw",
         this.database.memories,
-        this.database.skills,
         this.database.globalState,
         async () => {
           if (mode === "replace") {
             await this.database.memories.clear();
-            await this.database.skills.clear();
             if (prevGlobalState.length > 0) {
               await this.database.globalState.bulkDelete(prevGlobalState.map((row) => row.key));
             }
           }
           if (payload.memories.length > 0) {
             await this.database.memories.bulkPut(payload.memories as MemoryEntry[]);
-          }
-          if (payload.skills.length > 0) {
-            await this.database.skills.bulkPut(payload.skills as StoredSkill[]);
           }
           const syncedRows = payload.globalState.filter((row) => isSyncedGlobalStateKey(row.key));
           if (syncedRows.length > 0) {
@@ -738,7 +723,7 @@ export class ServerConfigSyncService {
       await this.restoreStorageList(LIFECYCLE_HOOK_STORAGE_KEY, nextHooks);
       await this.restoreStorageList(PAGE_AUTOMATION_STORAGE_KEY, nextAutomations);
     } catch (error) {
-      await this.rollback(current, prevMemories, prevSkills, prevGlobalState, prevRuntime).catch(
+      await this.rollback(current, prevMemories, prevGlobalState, prevRuntime).catch(
         () => undefined,
       );
       throw error;
@@ -783,7 +768,6 @@ export class ServerConfigSyncService {
   private async rollback(
     prevSettings: SettingsSnapshot,
     prevMemories: MemoryEntry[],
-    prevSkills: StoredSkill[],
     prevGlobalState: GlobalStateRecord[],
     prevRuntime: Record<string, unknown>,
   ): Promise<void> {
@@ -793,11 +777,9 @@ export class ServerConfigSyncService {
     await this.database.transaction(
       "rw",
       this.database.memories,
-      this.database.skills,
       this.database.globalState,
       async () => {
         await this.database.memories.clear();
-        await this.database.skills.clear();
         const currentSyncedKeys = (await this.database.globalState.toArray())
           .filter((row) => isSyncedGlobalStateKey(row.key))
           .map((row) => row.key);
@@ -805,7 +787,6 @@ export class ServerConfigSyncService {
           await this.database.globalState.bulkDelete(currentSyncedKeys);
         }
         if (prevMemories.length > 0) await this.database.memories.bulkPut(prevMemories);
-        if (prevSkills.length > 0) await this.database.skills.bulkPut(prevSkills);
         if (prevGlobalState.length > 0) await this.database.globalState.bulkPut(prevGlobalState);
       },
     );

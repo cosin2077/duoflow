@@ -43,31 +43,20 @@ async function executeLegacySkillState(
 ) {
   const state = new ToolStateService(database);
   const result =
-    name === "save_skill"
-      ? await state.saveSkill(
-          {
-            parameters: {},
-            scope: "site",
-            connect_origins: [],
-            confirmed: false,
-            ...arguments_,
-          } as never,
+    name === "save_skill_draft"
+      ? await state.saveSkillDraft(
+          { scope: "site", sourceKind: "manual", confirmed: false, ...arguments_ } as never,
           site,
+          conversationId,
         )
-      : name === "save_skill_draft"
-        ? await state.saveSkillDraft(
-            { scope: "site", sourceKind: "manual", confirmed: false, ...arguments_ } as never,
+      : name === "manage_skills"
+        ? await state.manageSkills(
+            { scope: "global", confirmed: false, ...arguments_ } as never,
             site,
-            conversationId,
           )
-        : name === "manage_skills"
-          ? await state.manageSkills(
-              { scope: "global", confirmed: false, ...arguments_ } as never,
-              site,
-            )
-          : (() => {
-              throw new Error(`unexpected legacy service ${name}`);
-            })();
+        : (() => {
+            throw new Error(`unexpected legacy service ${name}`);
+          })();
   return { observation: JSON.stringify(result) };
 }
 const databases: DuoFlowDatabase[] = [];
@@ -1667,19 +1656,12 @@ describe("complete browser Agent tools", () => {
     );
     await executeLegacySkillState(
       database,
-      "save_skill",
+      "save_skill_draft",
       {
         name: "summarize",
         description: "摘要",
-        parameters: {
-          type: "object",
-          properties: { text: { type: "string" } },
-          required: ["text"],
-          additionalProperties: false,
-        },
-        implementation: "async ({ text }) => text.slice(0, 20)",
+        steps: [{ action: "verify", instruction: "提取前 20 字摘要" }],
         scope: "site",
-        connect_origins: ["https://api.example.test"],
         confirmed: true,
       },
       runId,
@@ -1742,10 +1724,7 @@ describe("complete browser Agent tools", () => {
     );
     expect(skills.observation).toContain('"name":"summarize"');
     expect(skills.observation).toContain('"scope":"site"');
-    expect(skills.observation).toContain(
-      '"implementation":"async ({ text }) => text.slice(0, 20)"',
-    );
-    expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
+    expect(skills.observation).toContain("提取前 20 字摘要");
   });
 
   it("updates annotations, memory, and skills with upstream management fields", async () => {
@@ -1843,10 +1822,10 @@ describe("complete browser Agent tools", () => {
     const afterCombinedDelete = await execute(registry, "manage_memory", { action: "list" });
     expect(afterCombinedDelete.observation).not.toContain("keyword");
 
-    await executeLegacySkillState(database, "save_skill", {
+    await executeLegacySkillState(database, "save_skill_draft", {
       name: "summarize",
       description: "old",
-      implementation: "async () => 'old'",
+      steps: [{ action: "verify", instruction: "旧步骤" }],
       confirmed: true,
     });
     await executeLegacySkillState(database, "manage_skills", {
@@ -1854,14 +1833,14 @@ describe("complete browser Agent tools", () => {
       name: "summarize",
       scope: "site",
       newDescription: "new",
-      newImplementation: "async () => 'new'",
-      newConnectOrigins: ["https://api.example.test"],
+      newSteps: [{ action: "verify", instruction: "新步骤" }],
+      expectedVersion: 1,
       confirmed: true,
     });
     const skills = await executeLegacySkillState(database, "manage_skills", { action: "list" });
     expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain('"description":"new"');
-    expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
+    expect(skills.observation).toContain("新步骤");
   });
 
   it("keeps skill guides inert until confirmed and published, then returns sanitized steps", async () => {

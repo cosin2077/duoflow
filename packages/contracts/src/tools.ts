@@ -105,28 +105,6 @@ export const PageProvidedToolSchema = CustomToolSchema.omit({
   .extend({ manifest: PageToolCapabilityManifestSchema })
   .strict();
 
-export const StoredSkillSchema = CustomToolSchema.extend({
-  id: z.string().min(1).max(800),
-  scope: z.enum(["global", "site"]),
-  site: z.string().min(1).max(500).optional(),
-  connectOrigins: z.array(HttpOriginSchema).max(32).default([]),
-  createdAt: TimestampSchema,
-  updatedAt: TimestampSchema,
-})
-  .strict()
-  .superRefine((skill, context) => {
-    if (skill.scope === "site" && skill.site === undefined) {
-      context.addIssue({ code: "custom", path: ["site"], message: "Site skill requires a site" });
-    }
-    if (skill.scope === "global" && skill.site !== undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["site"],
-        message: "Global skill cannot have a site",
-      });
-    }
-  });
-
 export const ToolCallStatusSchema = z.enum([
   "planned",
   "approved",
@@ -230,7 +208,6 @@ export type ToolDefinition = z.infer<typeof ToolDefinitionSchema>;
 export type CustomTool = z.infer<typeof CustomToolSchema>;
 export type PageToolCapabilityManifest = z.infer<typeof PageToolCapabilityManifestSchema>;
 export type PageProvidedTool = z.infer<typeof PageProvidedToolSchema>;
-export type StoredSkill = z.infer<typeof StoredSkillSchema>;
 export type ToolCallStatus = z.infer<typeof ToolCallStatusSchema>;
 export type ToolApprovalContext = z.infer<typeof ToolApprovalContextSchema>;
 export type ToolCall = z.infer<typeof ToolCallSchema>;

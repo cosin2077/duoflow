@@ -177,7 +177,7 @@ export async function* sessionZipFiles(
         ["model.response", "model.failure"].includes(event.type) && modelCaptureIncomplete(data);
       if (event.missing || data.incomplete === true || captureIncomplete || hasMissingMarker(data))
         missing = true;
-      if (["model.sse", "model.checkpoint", "model.start"].includes(event.type)) return undefined;
+      if (event.type === "model.start") return undefined;
       if (event.type === "model.http_request") {
         let body: unknown;
         try {
@@ -317,9 +317,7 @@ export async function* sessionZipFiles(
     yield { path: `${prefix}/expand-requests.mjs`, chunks: textChunks(OFFLINE_EXPAND_SCRIPT) };
     for (const stream of ["session", "tools", "dom", "mouse", "network"] as const) {
       const rows = events.filter(
-        (event) =>
-          category(event.type) === stream &&
-          !["model.sse", "model.checkpoint", "model.start"].includes(event.type),
+        (event) => category(event.type) === stream && event.type !== "model.start",
       );
       if (stream !== "session" && !rows.length) continue;
       const chunks = async function* () {

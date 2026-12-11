@@ -5,7 +5,6 @@ const NAMES = new Set([
   "manage_tools",
   "manage_scripts",
   "call_script",
-  "save_skill",
   "manage_lifecycle_hooks",
 ]);
 const SECRET_KEY = /(?:token|secret|password|passwd|credential|authorization|api[_-]?key)/iu;

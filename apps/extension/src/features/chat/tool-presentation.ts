@@ -459,8 +459,6 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
       return "注入全局样式";
     case "create_ui":
       return "创建 UI 组件";
-    case "save_skill":
-      return `固化 skill「${String(args.name ?? "")}」`;
     case "manage_skills":
       return `管理 skill（${String(args.action ?? "")}）`;
     case "spawn_sub_agent":
@@ -734,7 +732,7 @@ export function toolApprovalDetails(
       `下载目标：${safeUploadLabel(target, "未提供")}`,
       `请求头：${headerNames(call.arguments).join(", ") || "无"}`,
     );
-  } else if (["save_skill", "save_skill_draft", "manage_skills"].includes(call.name)) {
+  } else if (["save_skill_draft", "manage_skills"].includes(call.name)) {
     details.push(skillApprovalSummary(call.name, call.arguments));
   } else {
     details.push(JSON.stringify(call.arguments, null, 2));

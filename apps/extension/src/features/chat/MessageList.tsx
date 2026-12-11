@@ -1296,7 +1296,7 @@ export const MessageList = memo(function MessageList({
                 </div>
                 <div className="wa-r9-template-list">
                   {keyedStarterTemplates.map(({ key, label, prompt }, index) => {
-                    const visual = starterTemplateVisual(label, prompt, index, t, locale);
+                    const visual = starterTemplateVisual(label, prompt, index, t);
                     const TemplateIcon = visual.icon;
                     return (
                       <button

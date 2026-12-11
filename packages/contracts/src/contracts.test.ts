@@ -17,10 +17,10 @@ import {
   ConversationAutomationStateSchema,
   ConversationSchema,
   CustomToolSchema,
-  DEFAULT_COMPACT_THRESHOLD_RATIO,
-  DEFAULT_COMPACT_THRESHOLD_TOKENS,
   contextCalibrationModelKey,
   createId,
+  DEFAULT_COMPACT_THRESHOLD_RATIO,
+  DEFAULT_COMPACT_THRESHOLD_TOKENS,
   DomainErrorCodeSchema,
   LlmHeadersSchema,
   MAX_CONTEXT_WINDOW,
@@ -355,7 +355,6 @@ describe("shared contracts", () => {
         estimatedTokens: 6400,
         sourceLastMessageId,
         historyProjectionBudget: 32_000,
-        userHistoryVersion: 1,
       },
       createdAt: 1,
       updatedAt: 1,
@@ -367,7 +366,6 @@ describe("shared contracts", () => {
       estimatedTokens: 6400,
       sourceLastMessageId,
       historyProjectionBudget: 32_000,
-      userHistoryVersion: 1,
     });
     expect(
       CanonicalMessageSchema.safeParse({

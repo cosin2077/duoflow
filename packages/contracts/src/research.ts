@@ -23,7 +23,7 @@ export const TextQuoteAnchorSchema = z
     message: "Text quote end must follow its start",
   });
 
-export const AnnotationColorSchema = z.enum(["yellow", "pink", "red", "blue", "green"]);
+export const AnnotationColorSchema = z.enum(["yellow", "pink", "blue", "green"]);
 
 export const ReadingAidKindSchema = z.enum(["translation", "explanation"]);
 

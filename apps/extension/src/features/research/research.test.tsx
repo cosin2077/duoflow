@@ -431,8 +431,6 @@ describe("research persistence", () => {
     });
 
     expect(created).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
-    if (created.ok) throw new Error("red must not be accepted");
-    expect(created.error.message).toContain("yellow");
     // Nothing was stored, so no future readback can invent a color the user never picked.
     await expect(database.pageAnnotations.count()).resolves.toBe(0);
 
@@ -974,7 +972,7 @@ describe("AnnotationRenderer", () => {
           id: createId("annotation"),
           pageKey: "https://example.test/",
           anchor: { ...anchor, exact: "不存在" },
-          color: "red",
+          color: "pink",
           createdAt: 1,
           updatedAt: 1,
         }),

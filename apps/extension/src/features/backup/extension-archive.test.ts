@@ -10,7 +10,6 @@ import {
   ResearchAnchorRecordSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
-  StoredSkillSchema,
 } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -77,19 +76,6 @@ describe("extension archive", () => {
         },
       },
     });
-    await source.skills.put(
-      StoredSkillSchema.parse({
-        id: "global:evil",
-        name: "evil",
-        description: "evil",
-        scope: "global",
-        runtime: "privileged",
-        parameters: { type: "object", properties: {} },
-        implementation: "async () => 1",
-        createdAt: 1,
-        updatedAt: 1,
-      }),
-    );
     const bundle = await createExtensionArchive(source, malicious);
     let current = local;
     const result = await restoreExtensionArchive(
@@ -106,14 +92,8 @@ describe("extension archive", () => {
     expect(current.extensions.globalToolsRaw).toBe(local.extensions.globalToolsRaw);
     expect(current.extensions.siteToolsRaw).toEqual(local.extensions.siteToolsRaw);
     expect(current.providers.profiles[0]?.baseUrl).toBe("https://local.test/v1");
-    expect(await destination.skills.toArray()).toEqual([]);
     expect(result.skipped).toEqual(
-      expect.arrayContaining([
-        "globalToolsRaw",
-        "siteToolsRaw:evil.test",
-        "providerProfiles",
-        "skills",
-      ]),
+      expect.arrayContaining(["globalToolsRaw", "siteToolsRaw:evil.test", "providerProfiles"]),
     );
   });
   it("exports sharedStore in the interoperable globals and validates it on restore", async () => {
@@ -875,7 +855,6 @@ describe("extension archive", () => {
         },
       },
     });
-    expect(await database.skills.toArray()).toEqual([]);
     expect(restored.extensions.globalToolsRaw).toBe(settings.extensions.globalToolsRaw);
     expect(result.skipped).toContain("globalToolsRaw");
   });
@@ -982,7 +961,6 @@ describe("extension archive", () => {
     // 同一站点的非高危字段仍正常导入。
     expect(restored.extensions.sitePrompts["archive.example"]).toBe("site prompt");
     expect(restored.extensions.siteMemory["archive.example"]).toBe("site memory");
-    expect(await database.skills.toArray()).toEqual([]);
     expect(result.skipped).toContain("siteToolsRaw:https://archive.example");
   });
 });

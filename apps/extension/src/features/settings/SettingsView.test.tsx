@@ -168,7 +168,7 @@ function sourceFor(initial: SettingsSnapshot): SettingsSource {
   };
 }
 
-function serverSourceFor(_restored?: SettingsSnapshot): ServerSource {
+function serverSourceFor(restored?: SettingsSnapshot): ServerSource {
   const health: ServerHealth = {
     ok: true,
     version: "0.5.0",
@@ -176,6 +176,40 @@ function serverSourceFor(_restored?: SettingsSnapshot): ServerSource {
   };
   return {
     health: vi.fn(async () => health),
+    ...(restored
+      ? {
+          configSyncPush: vi.fn(async () => ({
+            ok: true as const,
+            id: "1700000000000-abcdef12",
+            updatedAt: 1_700_000_000_000,
+            sizeBytes: 256,
+            summary: {
+              providerCount: restored.providers.profiles.length,
+              memoryCount: 0,
+              skillCount: 0,
+              skillGuideCount: 0,
+              hookCount: 0,
+              automationCount: 0,
+            },
+          })),
+          configSyncPull: vi.fn(async () => ({
+            found: true as const,
+            id: "1700000000000-abcdef12",
+            updatedAt: 1_700_000_000_000,
+            sizeBytes: 256,
+            summary: {
+              providerCount: restored.providers.profiles.length,
+              memoryCount: 0,
+              skillCount: 0,
+              skillGuideCount: 0,
+              hookCount: 0,
+              automationCount: 0,
+            },
+            history: [],
+            settings: restored,
+          })),
+        }
+      : {}),
   };
 }
 
@@ -1645,6 +1679,39 @@ describe("SettingsView", () => {
     expect(within(extensions).getByText("docs.example.com")).toBeInTheDocument();
   });
 
+  it("keeps restored AnySearch credentials masked and available to reveal", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const base = snapshot();
+      const initial = snapshot({
+        services: {
+          ...base.services,
+          search: { provider: "anysearch", apiKey: "before-secret", endpoint: "" },
+          server: { ...base.services.server, url: "http://127.0.0.1:8787", token: "sync-token" },
+        },
+      });
+      const restored = snapshot({
+        services: {
+          ...initial.services,
+          search: { provider: "anysearch", apiKey: "restored-secret", endpoint: "" },
+        },
+      });
+      const source = sourceFor(initial);
+      const serverSource = serverSourceFor(restored);
+      render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
+
+      const input = await screen.findByLabelText("搜索 API Key");
+      expect(input).toHaveValue("before-secret");
+      expect(input).toHaveClass("wa-secret-textarea-masked");
+      await userEvent.setup().click(screen.getByRole("button", { name: "一键还原" }));
+
+      await waitFor(() => expect(input).toHaveValue("restored-secret"));
+      expect(input).toHaveClass("wa-secret-textarea-masked");
+    } finally {
+      confirmSpy.mockRestore();
+    }
+  });
+
   it("rolls back AnySearch state when saving fails", async () => {
     const source = sourceFor(snapshot());
     source.saveServices = vi.fn().mockRejectedValue(new Error("storage unavailable"));
@@ -2413,6 +2480,112 @@ describe("SettingsView", () => {
     const nativeServices = screen.getByRole("region", { name: "Native Companion" });
     expect(within(nativeServices).getAllByText("Native Companion").length).toBeGreaterThan(0);
     expect(within(nativeServices).queryByText("OAuth Client ID")).toBeNull();
+  });
+
+  it("refreshes the complete settings snapshot after restoring from cloud config sync", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const initial = snapshot({
+        services: {
+          ...snapshot().services,
+          server: {
+            ...snapshot().services.server,
+            url: "http://127.0.0.1:8787/remote/assist",
+            token: "sync-token",
+          },
+        },
+      });
+      const restored = snapshot({
+        providers: {
+          profiles: [
+            {
+              id: "remote-profile",
+              name: "Remote Provider",
+              kind: "openai-compatible",
+              baseUrl: "https://remote.example/v1",
+              apiKey: "remote-key",
+              model: "remote-model",
+              translationModel: "",
+              visionModel: "",
+              contextWindow: 80_000,
+              maxTurns: 30,
+            },
+          ],
+          activeProfileId: "remote-profile",
+          siteOverrides: {},
+        },
+        shortcuts: { ...initial.shortcuts, panel: "alt+shift+r" },
+        services: {
+          ...initial.services,
+          server: {
+            ...initial.services.server,
+            url: "http://127.0.0.1:8787/remote/assist",
+            token: "sync-token",
+          },
+        },
+      });
+      const source = sourceFor(initial);
+      const serverSource = serverSourceFor(restored);
+      const user = userEvent.setup();
+      render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
+
+      await user.click(await screen.findByRole("button", { name: "一键还原" }));
+
+      expect(await screen.findByDisplayValue("https://remote.example/v1")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("remote-model")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument();
+      expect(serverSource.configSyncPull).toHaveBeenCalledOnce();
+      expect(source.saveServices).not.toHaveBeenCalled();
+    } finally {
+      confirmSpy.mockRestore();
+    }
+  });
+
+  it("cancels pending field drafts when a complete cloud config snapshot is restored", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const initial = snapshot({
+        services: {
+          ...snapshot().services,
+          server: {
+            ...snapshot().services.server,
+            url: "http://127.0.0.1:8787/remote/assist",
+            token: "sync-token",
+          },
+        },
+      });
+      const restored = snapshot({
+        shortcuts: { ...initial.shortcuts, panel: "alt+shift+r" },
+        services: {
+          ...initial.services,
+          server: {
+            ...initial.services.server,
+            url: "http://127.0.0.1:8787/remote/assist",
+            token: "sync-token",
+          },
+        },
+      });
+      const source = sourceFor(initial);
+      const serverSource = serverSourceFor(restored);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
+
+      const shortcut = await screen.findByLabelText("打开侧栏快捷键");
+      await user.clear(shortcut);
+      await user.type(shortcut, "alt+shift+stale");
+      await user.click(await screen.findByRole("button", { name: "一键还原" }));
+      await vi.advanceTimersByTimeAsync(600);
+
+      await vi.waitFor(() => expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument(), {
+        timeout: 3_000,
+      });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(source.saveShortcuts).not.toHaveBeenCalled();
+    } finally {
+      confirmSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("shows only the credentials required by the selected Server auth mode", async () => {

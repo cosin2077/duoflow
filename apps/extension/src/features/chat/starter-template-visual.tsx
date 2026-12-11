@@ -1,4 +1,4 @@
-import type { LocaleCode, StaticMessageKey, TranslateFn } from "@duoflow/i18n";
+import type { StaticMessageKey, TranslateFn } from "@duoflow/i18n";
 import {
   BookOpen,
   CircleDot,
@@ -48,9 +48,7 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
       labelKey: StaticMessageKey;
       descKey: StaticMessageKey;
       promptKey: StaticMessageKey;
-      badgeKey?: StaticMessageKey;
       desc: string;
-      badge?: string;
     }
   >
 > = {
@@ -110,7 +108,6 @@ export function starterTemplateVisual(
   prompt: string,
   index: number,
   t?: TranslateFn,
-  _locale?: LocaleCode,
 ): {
   icon: TemplateIcon;
   displayLabel: string;
@@ -124,13 +121,11 @@ export function starterTemplateVisual(
     const displayLabel = t ? t(known.labelKey) : label;
     const displayPrompt = t ? t(known.promptKey) : prompt;
     const desc = t ? t(known.descKey) : known.desc;
-    const badge = known.badgeKey ? (t ? t(known.badgeKey) : known.badge) : undefined;
     return {
       icon: known.icon,
       displayLabel,
       displayPrompt,
       desc,
-      ...(badge !== undefined ? { badge } : {}),
       accessibleName: displayLabel,
     };
   }

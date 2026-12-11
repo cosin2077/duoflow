@@ -32,6 +32,7 @@ export interface SettingsRouteStore {
     domain: K,
     value: SettingsSnapshot[K],
     agentFields?: readonly (keyof SettingsSnapshot["agent"])[],
+    expectedExtensionsRevision?: string,
   ): Promise<unknown>;
 }
 
@@ -122,8 +123,17 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     )
     .register(
       "settings.extensions.save",
-      z.object({ settings: ExtensionSettingsSchema }).strict(),
-      ({ settings: value }) => settings.saveDomain("extensions", value),
+      z
+        .object({
+          settings: ExtensionSettingsSchema,
+          expectedRevision: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/u)
+            .optional(),
+        })
+        .strict(),
+      ({ settings: value, expectedRevision }) =>
+        settings.saveDomain("extensions", value, undefined, expectedRevision),
     )
     .register(
       "settings.services.save",

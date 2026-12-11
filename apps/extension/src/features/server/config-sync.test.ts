@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { MemoryEntrySchema, SettingsSnapshotSchema, StoredSkillSchema } from "@duoflow/contracts";
+import { MemoryEntrySchema, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import { DuoFlowDatabase } from "../../platform/storage/database";
@@ -80,7 +80,6 @@ describe("ServerConfigSyncService", () => {
       createdAt: 1_764_000_000_000,
       settings,
       memories: [],
-      skills: [],
       globalState: [],
       lifecycleHooks: [],
       pageAutomations: [],
@@ -211,17 +210,6 @@ describe("ServerConfigSyncService", () => {
         scope: "global",
         content: "User prefers concise Chinese responses",
         provenance: "user",
-        createdAt: 1000,
-        updatedAt: 1000,
-      }),
-    );
-    await dbA.skills.put(
-      StoredSkillSchema.parse({
-        id: "skill_11111111-1111-4111-8111-111111111111",
-        name: "weekly_report",
-        description: "Weekly report helper",
-        scope: "global",
-        implementation: "return { ok: true };",
         createdAt: 1000,
         updatedAt: 1000,
       }),

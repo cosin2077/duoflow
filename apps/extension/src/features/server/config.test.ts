@@ -1,4 +1,4 @@
-import { createId, SettingsSnapshotSchema } from "@duoflow/contracts";
+import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -316,7 +316,6 @@ describe("Server config sync", () => {
             model: "remote-site-model",
             xlateModel: "remote-translation-model",
             visionModel: "remote-vision-model",
-            customSystemPrompt: "remote site system prompt",
           },
         },
       },

@@ -1901,12 +1901,6 @@ function replacePayloadText(value: unknown, payloadByText: Map<string, string>):
       encoding: "text",
     };
   }
-  if (Array.isArray(record.$jsonText)) {
-    return {
-      $jsonChunks: record.$jsonText.map((chunk) => payloadByText.get(String(chunk)) ?? ""),
-      encoding: "json",
-    };
-  }
   return Object.fromEntries(
     Object.entries(record).map(([key, child]) => [key, replacePayloadText(child, payloadByText)]),
   );

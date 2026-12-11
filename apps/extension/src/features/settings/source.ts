@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { SETTINGS_STORAGE_KEY } from "../../platform/storage/settings";
+import { extensionsRevision, SETTINGS_STORAGE_KEY } from "../../platform/storage/settings";
 import {
   type ProviderConnectionResult,
   ProviderConnectionResultSchema,
@@ -115,6 +115,10 @@ export const chromeSettingsSource: SettingsSource = {
   },
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),
-  saveExtensions: (settings) => callForSettings("settings.extensions.save", { settings }),
+  saveExtensions: async (settings, previous) =>
+    callForSettings("settings.extensions.save", {
+      settings,
+      ...(previous ? { expectedRevision: await extensionsRevision(previous) } : {}),
+    }),
   saveServices: (settings) => callForSettings("settings.services.save", { settings }),
 };
