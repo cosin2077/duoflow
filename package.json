@@ -36,6 +36,8 @@
     "test:e2e": "pnpm --filter @duoflow/extension test:e2e",
     "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm --recursive --if-present run typecheck",
+    "verify:ux": "node scripts/ux-bigbang.mjs",
+    "verify:func": "node scripts/func-bigbang.mjs",
     "website:dev": "pnpm --filter @duoflow/website dev",
     "website:build": "pnpm --filter @duoflow/website build",
     "website:preview": "pnpm --filter @duoflow/website preview",

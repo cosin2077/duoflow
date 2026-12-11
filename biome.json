@@ -18,6 +18,7 @@
       "!**/playwright-report",
       "!**/test-results",
       "!artifacts",
+      "!.verify-proofs",
       "!docs/qa-live-*",
       "!.playwright-cli",
       "!deploy/browser-node/data",
