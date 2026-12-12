@@ -14,6 +14,11 @@ import {
   installChromeLifecycleHookToolApprovalSource,
 } from "../../src/features/agent/lifecycle-hook-tool-approval-client";
 import {
+  isPageSelectionReadMessage,
+  PAGE_SELECTION_CHANGED_MESSAGE,
+  readHostPageSelection,
+} from "../../src/platform/page-selection";
+import {
   executeProtectedFieldFill,
   PROTECTED_FIELD_FILL_MESSAGE,
   ProtectedFieldFillRequestSchema,
@@ -59,6 +64,11 @@ export default defineContentScript({
         typeof message.type !== "string"
       ) {
         return;
+      }
+      if (isPageSelectionReadMessage(message)) {
+        if (sender.id !== chrome.runtime.id) return false;
+        sendResponse(readHostPageSelection(document));
+        return false;
       }
       if (message.type === PROTECTED_FIELD_FILL_MESSAGE) {
         if (sender.id !== chrome.runtime.id) {
@@ -117,6 +127,39 @@ export default defineContentScript({
       if (shellCommand) publishShellCommand(shellCommand);
     };
     chrome.runtime.onMessage.addListener(handlePageMessage);
+    let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastBroadcastKey = "";
+    const broadcastPageSelection = () => {
+      if (disposed || window !== window.top) return;
+      const snapshot = readHostPageSelection(document);
+      const nextKey = `${snapshot.url}\0${snapshot.text}`;
+      if (nextKey === lastBroadcastKey) return;
+      lastBroadcastKey = nextKey;
+      try {
+        const sending = chrome.runtime.sendMessage({
+          type: PAGE_SELECTION_CHANGED_MESSAGE,
+          ...snapshot,
+        });
+        if (sending && typeof sending.catch === "function") {
+          void sending.catch(() => undefined);
+        }
+      } catch {
+        // Extension context invalidated or no listener open — ignore quietly.
+      }
+    };
+    const scheduleSelectionBroadcast = () => {
+      if (disposed || window !== window.top) return;
+      if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(() => {
+        selectionTimer = undefined;
+        broadcastPageSelection();
+      }, 120);
+    };
+    if (window === window.top) {
+      document.addEventListener("selectionchange", scheduleSelectionBroadcast);
+      document.addEventListener("pointerup", scheduleSelectionBroadcast, true);
+      document.addEventListener("keyup", scheduleSelectionBroadcast, true);
+    }
     let disposed = false;
     const shellMountState: PageShellMountState = {
       autoMountPending: false,
@@ -236,6 +279,12 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       disposed = true;
+      if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+      if (window === window.top) {
+        document.removeEventListener("selectionchange", scheduleSelectionBroadcast);
+        document.removeEventListener("pointerup", scheduleSelectionBroadcast, true);
+        document.removeEventListener("keyup", scheduleSelectionBroadcast, true);
+      }
       shellObserver.disconnect();
       chrome.runtime.onMessage.removeListener(handlePageMessage);
       disposeChromeLifecycleHookToolApprovalSource();

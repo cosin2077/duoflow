@@ -26,6 +26,12 @@ import {
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient, setRpcTargetTab } from "../../platform/messaging/client";
+import {
+  isPageSelectionChangedMessage,
+  type LivePageSelection,
+  PAGE_SELECTION_READ_MESSAGE,
+  type PageSelectionSnapshot,
+} from "../../platform/page-selection";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
@@ -82,6 +88,7 @@ import {
   RESUMABLE,
   sameOrigin,
   sameTab,
+  truncateLabel,
   unavailablePageHint,
 } from "./sidepanel-chat-helpers";
 import { pageIdentity } from "./target-identity";
@@ -181,11 +188,68 @@ export type SidePanelChatRequest =
   | { kind: "compose_context"; requestId: number; intent: ComposeContextSidePanelIntent }
   | { kind: "send_prompt"; requestId: number; prompt: string };
 
+export interface PageSelectionSource {
+  read(tabId: number): Promise<PageSelectionSnapshot | undefined>;
+  subscribe(listener: (selection: LivePageSelection) => void): () => void;
+}
+
+const chromePageSelectionSource: PageSelectionSource = {
+  async read(tabId) {
+    if (typeof chrome === "undefined" || !chrome.tabs?.sendMessage) return undefined;
+    try {
+      const response = (await chrome.tabs.sendMessage(
+        tabId,
+        { type: PAGE_SELECTION_READ_MESSAGE },
+        { frameId: 0 },
+      )) as PageSelectionSnapshot | undefined;
+      if (
+        response &&
+        typeof response === "object" &&
+        typeof response.text === "string" &&
+        typeof response.url === "string"
+      ) {
+        return response;
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  subscribe(listener) {
+    if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) {
+      return () => undefined;
+    }
+    const handleMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (
+        sender.id !== chrome.runtime.id ||
+        sender.tab?.id === undefined ||
+        (sender.frameId !== undefined && sender.frameId !== 0) ||
+        !isPageSelectionChangedMessage(message)
+      ) {
+        return;
+      }
+      listener({
+        tabId: sender.tab.id,
+        text: message.text,
+        url: message.url,
+        ...(message.title === undefined ? {} : { title: message.title }),
+      });
+    };
+    chrome.runtime.onMessage.addListener(handleMessage);
+    return () => chrome.runtime.onMessage.removeListener(handleMessage);
+  },
+};
+
+function liveSelectionKey(selection: LivePageSelection): string {
+  return `${selection.tabId}\0${selection.url}\0${selection.text}`;
+}
+
 export interface SidePanelChatProps {
   agentSource?: AgentSource | undefined;
   draftSource?: ConversationDraftSource | undefined;
   artifactSource?: ArtifactSource | undefined;
   tabSource?: ActiveTabSource | undefined;
+  pageSelectionSource?: PageSelectionSource | undefined;
   ttsSource?: SpeechPlaybackStarter;
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
@@ -231,6 +295,7 @@ export function SidePanelChat({
   draftSource,
   artifactSource,
   tabSource,
+  pageSelectionSource,
   ttsSource,
   onOpenSettings,
   onOpenTasks,
@@ -251,6 +316,8 @@ export function SidePanelChat({
   const [attachCurrentPage, setAttachCurrentPage] = useState(true);
   const attachCurrentPageManualRef = useRef(false);
   const [contextReferences, setContextReferences] = useState<ComposerContextReference[]>([]);
+  const [liveSelection, setLiveSelection] = useState<LivePageSelection | undefined>(undefined);
+  const dismissedSelectionKeyRef = useRef<string | undefined>(undefined);
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const consumedComposeIntentIds = useRef(new Set<string>());
   const [startingTarget, setStartingTarget] = useState<FollowedTab>();
@@ -305,7 +372,64 @@ export function SidePanelChat({
     [agentSource, hasChrome, tab?.id, tabReadable],
   );
   const browsedTabId = browsedTab?.id;
-  const browsedTabReadable = Boolean(browsedTab?.url) && !unavailablePageHint(browsedTab?.url);
+  const browsedTabUrl = browsedTab?.url;
+  const browsedTabReadable = Boolean(browsedTabUrl) && !unavailablePageHint(browsedTabUrl);
+  const resolvedPageSelectionSource =
+    pageSelectionSource ?? (hasChrome && !tabSource ? chromePageSelectionSource : undefined);
+  useEffect(() => {
+    if (!resolvedPageSelectionSource) {
+      setLiveSelection(undefined);
+      return;
+    }
+    return resolvedPageSelectionSource.subscribe((incoming) => {
+      if (browsedTabRef.current?.id !== incoming.tabId) return;
+      if (!incoming.text.trim()) {
+        dismissedSelectionKeyRef.current = undefined;
+        setLiveSelection((current) => (current?.tabId === incoming.tabId ? undefined : current));
+        return;
+      }
+      const key = liveSelectionKey(incoming);
+      if (dismissedSelectionKeyRef.current === key) return;
+      setLiveSelection(incoming);
+    });
+  }, [resolvedPageSelectionSource]);
+  useEffect(() => {
+    if (!resolvedPageSelectionSource || browsedTabId === undefined || !browsedTabReadable) {
+      setLiveSelection(undefined);
+      return;
+    }
+    let cancelled = false;
+    setLiveSelection((current) =>
+      current && current.tabId === browsedTabId && current.url === browsedTabUrl
+        ? current
+        : undefined,
+    );
+    void resolvedPageSelectionSource.read(browsedTabId).then((snapshot) => {
+      if (cancelled || browsedTabRef.current?.id !== browsedTabId) return;
+      if (!snapshot?.text.trim()) {
+        setLiveSelection(undefined);
+        return;
+      }
+      const next: LivePageSelection = { tabId: browsedTabId, ...snapshot };
+      if (dismissedSelectionKeyRef.current === liveSelectionKey(next)) {
+        setLiveSelection(undefined);
+        return;
+      }
+      setLiveSelection(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [browsedTabId, browsedTabReadable, browsedTabUrl, resolvedPageSelectionSource]);
+  const activeLiveSelection =
+    attachCurrentPage &&
+    browsedTabReadable &&
+    liveSelection &&
+    liveSelection.tabId === browsedTabId &&
+    liveSelection.text.trim().length > 0 &&
+    !contextReferences.some((item) => item.kind === "selection" && item.text === liveSelection.text)
+      ? liveSelection
+      : undefined;
   const contextSource = useMemo(
     () =>
       agentSource ??
@@ -1736,9 +1860,34 @@ export function SidePanelChat({
       if (!attachCurrentPage || unavailable) {
         return startDraft(draft, relatedPages, undefined, contextReferences);
       }
-      return startDraft(draft, relatedPages, destination, contextReferences);
+      const shouldAttachLiveSelection =
+        activeLiveSelection !== undefined &&
+        destination.id === activeLiveSelection.tabId &&
+        !contextReferences.some((item) => item.kind === "selection" && item.text?.trim());
+      const effectiveReferences: readonly ComposerContextReference[] = shouldAttachLiveSelection
+        ? [
+            ...contextReferences,
+            {
+              id: `live-selection:${activeLiveSelection.tabId}`,
+              kind: "selection",
+              label: t("chat.ref.selection", {
+                text: truncateLabel(activeLiveSelection.text, 34),
+              }),
+              text: activeLiveSelection.text,
+              sourceUrl: activeLiveSelection.url,
+              ...(activeLiveSelection.title ? { sourceTitle: activeLiveSelection.title } : {}),
+            },
+          ]
+        : contextReferences;
+      const accepted = await startDraft(draft, relatedPages, destination, effectiveReferences);
+      if (accepted && shouldAttachLiveSelection) {
+        dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
+        setLiveSelection(undefined);
+      }
+      return accepted;
     },
     [
+      activeLiveSelection,
       attachCurrentPage,
       browsedTab,
       contextReferences,
@@ -1749,6 +1898,7 @@ export function SidePanelChat({
       setPageNotice,
       source,
       startDraft,
+      t,
       tabSource,
     ],
   );
@@ -3397,6 +3547,17 @@ export function SidePanelChat({
         contextReferences={contextReferences}
         onRemoveContextReference={(id) =>
           setContextReferences((current) => current.filter((item) => item.id !== id))
+        }
+        selectionText={
+          activeLiveSelection ? truncateLabel(activeLiveSelection.text, 120) : undefined
+        }
+        onClearSelection={
+          activeLiveSelection
+            ? () => {
+                dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
+                setLiveSelection(undefined);
+              }
+            : undefined
         }
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}

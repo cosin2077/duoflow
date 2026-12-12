@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 import { isOffscreenMessage } from "../../features/clipboard/messages";
 import { isOffscreenPdfMessage } from "../../features/pdf/offscreen-messages";
+import { isPageSelectionChangedMessage } from "../page-selection";
 
 export interface BackgroundMessageSender {
   id?: string | undefined;
@@ -141,7 +142,12 @@ function trustedRoute(
 
 export function createBackgroundMessageHandler(dependencies: BackgroundMessageHandlerDependencies) {
   return (message: unknown, sender: BackgroundMessageSender): Promise<unknown> | undefined => {
-    if (isOffscreenMessage(message) || isOffscreenPdfMessage(message)) return undefined;
+    if (
+      isOffscreenMessage(message) ||
+      isOffscreenPdfMessage(message) ||
+      isPageSelectionChangedMessage(message)
+    )
+      return undefined;
     const pageSiteToolResponse = dependencies.pageSiteToolRoute(message, sender);
     if (pageSiteToolResponse !== undefined) return pageSiteToolResponse;
     const pagePluginResponse = dependencies.pagePluginRoute(message, {

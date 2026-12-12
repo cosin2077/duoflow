@@ -127,6 +127,16 @@ describe("background runtime message handler", () => {
         { id: "extension-id" },
       ),
     ).toBeUndefined();
+    expect(
+      handle(
+        {
+          type: "duoflow.page.selection.changed",
+          text: "selected text",
+          url: "https://example.test/article",
+        },
+        { id: "extension-id", tab: { id: 1 } },
+      ),
+    ).toBeUndefined();
     expect(deps.fallback).not.toHaveBeenCalled();
   });
 
