@@ -220,16 +220,21 @@ export function ServerView({
     if (immediate) commitNow(candidate);
     else setDraft(candidate);
   };
+  const isSameServerConnection = (
+    left: ServiceSettings["server"],
+    right: ServiceSettings["server"],
+  ) =>
+    left.url === right.url &&
+    left.authMode === right.authMode &&
+    left.username === right.username &&
+    left.password === right.password &&
+    left.token === right.token;
   const run = (name: string, operation: (isCurrent: () => boolean) => Promise<void>) => {
     const generation = ++requestGeneration.current;
     const original = currentServer.current;
     const isCurrent = () =>
       generation === requestGeneration.current &&
-      Object.keys(original).every(
-        (key) =>
-          original[key as keyof typeof original] ===
-          currentServer.current[key as keyof typeof original],
-      );
+      isSameServerConnection(original, currentServer.current);
     setBusy(name);
     setError(undefined);
     setProbeError(undefined);
@@ -331,18 +336,34 @@ export function ServerView({
   const formatSnapshotSize = (bytes: number) =>
     bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
   useEffect(() => {
-    if (!hasServerCredentials || source.configSyncStatus === undefined) return;
+    const savedHasCredentials =
+      Boolean(settings.url.trim()) &&
+      (settings.authMode === "token"
+        ? Boolean(settings.token.trim())
+        : Boolean(settings.username.trim() || settings.password));
+    if (!savedHasCredentials || source.configSyncStatus === undefined) return;
     let cancelled = false;
-    void source
-      .configSyncStatus()
+    void pendingSave.current
+      .catch(() => undefined)
+      .then(() => {
+        if (cancelled) return undefined;
+        return source.configSyncStatus?.();
+      })
       .then((syncStatus) => {
-        if (!cancelled) setCloudStatus(syncStatus);
+        if (!cancelled && syncStatus !== undefined) setCloudStatus(syncStatus);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [hasServerCredentials, source]);
+  }, [
+    source,
+    settings.url,
+    settings.authMode,
+    settings.token,
+    settings.username,
+    settings.password,
+  ]);
   const handleCloudConfigPush = () =>
     run("config-sync-push", async (isCurrent) => {
       await flushBeforeAction();
@@ -1190,6 +1211,11 @@ export function ServerView({
             <div className="wa-hint" aria-live="polite">
               {formatCloudSyncStatus(cloudStatus)}
             </div>
+            {message ? (
+              <div className="wa-hint" role="status" aria-live="polite">
+                {message}
+              </div>
+            ) : null}
           </div>
           {renderCloudSnapshotsModal()}
         </div>
@@ -1268,7 +1294,6 @@ export function ServerView({
           </div>
         </div>
       </div>
-      {message ? <p role="status">{message}</p> : null}
     </div>
   );
 }

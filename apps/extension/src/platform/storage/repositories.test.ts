@@ -1648,4 +1648,36 @@ describe("SettingsStore", () => {
     ).rejects.toMatchObject({ code: "STALE_TARGET" });
     expect((await settings.getSnapshot()).extensions.globalMemory).toBe("authoritative");
   });
+
+  it("evolves stored settings.v1 when unrecognized keys exist without losing valid domains", async () => {
+    const storage = createStorageArea();
+    const settings = new SettingsStore(storage);
+    const baseline = await settings.getSnapshot();
+    await storage.set({
+      "settings.v1": {
+        ...baseline,
+        agent: {
+          ...baseline.agent,
+          retiredField: true,
+        },
+        services: {
+          ...baseline.services,
+          server: {
+            ...baseline.services.server,
+            url: "https://existing.example/duoflow",
+          },
+        },
+      },
+    });
+
+    const recovered = await settings.getSnapshot();
+    expect(recovered.services.server.url).toBe("https://existing.example/duoflow");
+    expect("retiredField" in recovered.agent).toBe(false);
+
+    const saved = await settings.saveDomain("services", {
+      ...recovered.services,
+      server: { ...recovered.services.server, url: "https://updated.example/duoflow" },
+    });
+    expect(saved.services.server.url).toBe("https://updated.example/duoflow");
+  });
 });
