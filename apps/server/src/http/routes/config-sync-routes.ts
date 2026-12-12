@@ -14,17 +14,15 @@ const CONFIG_SYNC_HISTORY_DIRNAME = "history";
 const CONFIG_SYNC_FILENAME = "config-sync.v1.json";
 const CONFIG_SYNC_VERSION_ID_REGEX = /^\d{1,16}-[a-f0-9]{8}$/;
 
-export const ConfigSyncSummarySchema = z
-  .object({
-    providerCount: z.number().int().nonnegative(),
-    memoryCount: z.number().int().nonnegative(),
-    skillGuideCount: z.number().int().nonnegative().default(0),
-    hookCount: z.number().int().nonnegative().default(0),
-    automationCount: z.number().int().nonnegative().default(0),
-    deviceName: z.string().max(120).optional(),
-    extensionVersion: z.string().max(40).optional(),
-  })
-  .strict();
+export const ConfigSyncSummarySchema = z.object({
+  providerCount: z.number().int().nonnegative(),
+  memoryCount: z.number().int().nonnegative(),
+  skillGuideCount: z.number().int().nonnegative().default(0),
+  hookCount: z.number().int().nonnegative().default(0),
+  automationCount: z.number().int().nonnegative().default(0),
+  deviceName: z.string().max(120).optional(),
+  extensionVersion: z.string().max(40).optional(),
+});
 
 export const ConfigSyncEnvelopeSchema = z
   .object({

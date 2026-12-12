@@ -12,6 +12,7 @@ import {
   type ProviderSiteConfiguration,
   ProviderSiteOverrideSchema,
   type PublicSettingsStatus,
+  parseEvolvableRecord,
   type ServerSettings,
   ServiceSettingsSchema,
   type SettingsSnapshot,
@@ -137,7 +138,10 @@ export class SettingsStore {
     const stored = await this.storage.get(SETTINGS_STORAGE_KEY);
     const value = stored[SETTINGS_STORAGE_KEY];
     if (value === undefined) return defaultSettings();
-    return SettingsSnapshotSchema.parse(value);
+    const parsed = parseEvolvableRecord(SettingsSnapshotSchema, value, {
+      pruneInvalidFields: true,
+    });
+    return parsed.success ? parsed.data : defaultSettings();
   }
 
   private updateSnapshot(

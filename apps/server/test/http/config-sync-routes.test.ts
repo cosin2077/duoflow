@@ -219,6 +219,34 @@ test("config-sync routes support encrypted blob put, history snapshots, conflict
       headers: { authorization: "Bearer token-alice-1234567890" },
     });
     assert.equal(afterDelRes.json().found, false);
+
+    // Unknown summary metadata keys are stripped by schema evolution instead of failing reads
+    const extraSummaryPut = await app.inject({
+      method: "PUT",
+      url: "/duoflow/api/config-sync",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: sampleEnvelope({
+        updatedAt: 1_700_000_009_000,
+        summary: {
+          providerCount: 2,
+          memoryCount: 1,
+          futureMetricCount: 7,
+          skillGuideCount: 1,
+          hookCount: 0,
+          automationCount: 0,
+        },
+      }),
+    });
+    assert.equal(extraSummaryPut.statusCode, 200);
+    assert.equal("futureMetricCount" in extraSummaryPut.json().summary, false);
+    const extraSummaryGet = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/config-sync?metaOnly=1",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(extraSummaryGet.statusCode, 200);
+    assert.equal(extraSummaryGet.json().found, true);
+    assert.equal(extraSummaryGet.json().summary.providerCount, 2);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

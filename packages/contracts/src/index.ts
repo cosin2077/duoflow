@@ -18,6 +18,7 @@ export * from "./rpc";
 export * from "./runs";
 export * from "./runtime";
 export * from "./runtime-events";
+export * from "./schema-evolution";
 export * from "./settings";
 export * from "./streams";
 export * from "./tool-identity";

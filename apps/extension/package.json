@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/extension",
-  "version": "0.97.82",
+  "version": "0.97.83",
   "private": true,
   "type": "module",
   "scripts": {

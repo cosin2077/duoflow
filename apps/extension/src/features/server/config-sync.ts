@@ -2,6 +2,8 @@ import {
   domainError,
   type MemoryEntry,
   MemoryEntrySchema,
+  parseEvolvableArray,
+  parseEvolvableRecord,
   type ServerSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
@@ -23,35 +25,32 @@ import type { ServerRouteSettings } from "./routes";
 import { ServerHttpError } from "./types";
 
 export const CONFIG_SYNC_KDF_ITERATIONS = 310_000;
+export const CONFIG_SYNC_SCHEMA_VERSION = 1;
 const CONFIG_SYNC_DOMAIN_TAG = "duoflow-cloud-config-v1";
 const SKILL_GUIDE_KEY_PREFIX = "skill-guide:";
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-export const ConfigSyncSummarySchema = z
-  .object({
-    providerCount: z.number().int().nonnegative(),
-    memoryCount: z.number().int().nonnegative(),
-    skillGuideCount: z.number().int().nonnegative().default(0),
-    hookCount: z.number().int().nonnegative().default(0),
-    automationCount: z.number().int().nonnegative().default(0),
-    deviceName: z.string().max(120).optional(),
-    extensionVersion: z.string().max(40).optional(),
-  })
-  .strict();
+export const ConfigSyncSummarySchema = z.object({
+  providerCount: z.number().int().nonnegative(),
+  memoryCount: z.number().int().nonnegative(),
+  skillGuideCount: z.number().int().nonnegative().default(0),
+  hookCount: z.number().int().nonnegative().default(0),
+  automationCount: z.number().int().nonnegative().default(0),
+  deviceName: z.string().max(120).optional(),
+  extensionVersion: z.string().max(40).optional(),
+});
 
 export type ConfigSyncSummary = z.infer<typeof ConfigSyncSummarySchema>;
 
 export const ConfigSyncVersionIdSchema = z.string().regex(/^\d{1,16}-[a-f0-9]{8}$/);
 
-export const ConfigSyncHistoryItemSchema = z
-  .object({
-    id: z.string().min(1).max(64).optional(),
-    updatedAt: z.number().int().positive(),
-    sizeBytes: z.number().int().nonnegative(),
-    summary: ConfigSyncSummarySchema,
-  })
-  .strict();
+export const ConfigSyncHistoryItemSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  updatedAt: z.number().int().positive(),
+  sizeBytes: z.number().int().nonnegative(),
+  summary: ConfigSyncSummarySchema,
+});
 
 export type ConfigSyncHistoryItem = z.infer<typeof ConfigSyncHistoryItemSchema>;
 
@@ -73,7 +72,7 @@ export type ConfigSyncEnvelope = z.infer<typeof ConfigSyncEnvelopeSchema>;
 
 export const ConfigSyncPayloadSchema = z
   .object({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.literal(CONFIG_SYNC_SCHEMA_VERSION),
     kind: z.literal("duoflow-cloud-config"),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
@@ -109,16 +108,14 @@ export const ConfigSyncStatusResultSchema = z.discriminatedUnion("found", [
 
 export type ConfigSyncStatusResult = z.infer<typeof ConfigSyncStatusResultSchema>;
 
-export const ConfigSyncPushResultSchema = z
-  .object({
-    ok: z.literal(true),
-    id: z.string().min(1).max(64).optional(),
-    updatedAt: z.number().int().positive(),
-    sizeBytes: z.number().int().nonnegative(),
-    summary: ConfigSyncSummarySchema,
-    historyCount: z.number().int().nonnegative().default(0),
-  })
-  .strict();
+export const ConfigSyncPushResultSchema = z.object({
+  ok: z.literal(true),
+  id: z.string().min(1).max(64).optional(),
+  updatedAt: z.number().int().positive(),
+  sizeBytes: z.number().int().nonnegative(),
+  summary: ConfigSyncSummarySchema,
+  historyCount: z.number().int().nonnegative().default(0),
+});
 
 export type ConfigSyncPushResult = z.infer<typeof ConfigSyncPushResultSchema>;
 
@@ -152,25 +149,21 @@ export const ConfigSyncPullResultSchema = z.discriminatedUnion("found", [
 export type ConfigSyncPullResult = z.infer<typeof ConfigSyncPullResultSchema>;
 
 const ServerConfigSyncGetResponseSchema = z.discriminatedUnion("found", [
-  z
-    .object({
-      ok: z.literal(true),
-      found: z.literal(false),
-      history: z.array(ConfigSyncHistoryItemSchema).default([]),
-    })
-    .strict(),
-  z
-    .object({
-      ok: z.literal(true),
-      found: z.literal(true),
-      id: z.string().min(1).max(64).optional(),
-      updatedAt: z.number().int().positive(),
-      sizeBytes: z.number().int().nonnegative(),
-      summary: ConfigSyncSummarySchema,
-      history: z.array(ConfigSyncHistoryItemSchema).default([]),
-      envelope: ConfigSyncEnvelopeSchema.optional(),
-    })
-    .strict(),
+  z.object({
+    ok: z.literal(true),
+    found: z.literal(false),
+    history: z.array(ConfigSyncHistoryItemSchema).default([]),
+  }),
+  z.object({
+    ok: z.literal(true),
+    found: z.literal(true),
+    id: z.string().min(1).max(64).optional(),
+    updatedAt: z.number().int().positive(),
+    sizeBytes: z.number().int().nonnegative(),
+    summary: ConfigSyncSummarySchema,
+    history: z.array(ConfigSyncHistoryItemSchema).default([]),
+    envelope: ConfigSyncEnvelopeSchema.optional(),
+  }),
 ]);
 
 export interface ConfigSyncStorageArea {
@@ -318,6 +311,96 @@ export async function encryptConfigSyncPayload(
   });
 }
 
+type ConfigSyncPayloadMigration = (payload: Record<string, unknown>) => Record<string, unknown>;
+
+/**
+ * Forward schema migration registry keyed by source `schemaVersion`.
+ * When `CONFIG_SYNC_SCHEMA_VERSION` is bumped in a future release, register
+ * a step here (e.g. `1: (v1) => ({ ...v1, schemaVersion: 2 })`) so backups
+ * upgrade sequentially without polluting live schemas with retired fields.
+ */
+const CONFIG_SYNC_MIGRATIONS: Readonly<Record<number, ConfigSyncPayloadMigration>> = {};
+
+function summarizeZodIssuePaths(error: z.ZodError): string {
+  const paths = Array.from(
+    new Set(
+      error.issues
+        .map((issue) => issue.path.map((segment) => String(segment)).join(".") || issue.code)
+        .filter(Boolean),
+    ),
+  ).slice(0, 5);
+  return paths.join(", ");
+}
+
+export function evolveConfigSyncPayload(
+  raw: unknown,
+  migrations: Readonly<Record<number, ConfigSyncPayloadMigration>> = CONFIG_SYNC_MIGRATIONS,
+): ConfigSyncPayload {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw domainError("INVALID_MESSAGE", "云端配置数据结构不兼容");
+  }
+  const source = raw as Record<string, unknown>;
+  if (source.kind !== "duoflow-cloud-config") {
+    throw domainError("INVALID_MESSAGE", "云端配置数据结构不兼容（kind）");
+  }
+  const rawVersion = source.schemaVersion;
+  if (typeof rawVersion !== "number" || !Number.isInteger(rawVersion) || rawVersion < 1) {
+    throw domainError("INVALID_MESSAGE", "云端配置数据结构不兼容（schemaVersion）");
+  }
+  if (rawVersion > CONFIG_SYNC_SCHEMA_VERSION) {
+    throw domainError(
+      "INVALID_MESSAGE",
+      `云端备份版本（v${rawVersion}）高于当前扩展支持的版本（v${CONFIG_SYNC_SCHEMA_VERSION}），请先升级扩展后再还原`,
+    );
+  }
+
+  let migrated: Record<string, unknown> = { ...source };
+  let version = rawVersion;
+  while (version < CONFIG_SYNC_SCHEMA_VERSION) {
+    const migrate = migrations[version];
+    if (!migrate) {
+      throw domainError(
+        "INVALID_MESSAGE",
+        `云端备份版本（v${version}）缺少向 v${CONFIG_SYNC_SCHEMA_VERSION} 的迁移步骤`,
+      );
+    }
+    migrated = migrate(migrated);
+    version += 1;
+  }
+
+  const evolvedSettings = parseEvolvableRecord(SettingsSnapshotSchema, migrated.settings, {
+    pruneInvalidFields: true,
+  });
+  if (!evolvedSettings.success) {
+    const paths = summarizeZodIssuePaths(evolvedSettings.error);
+    throw domainError(
+      "INVALID_MESSAGE",
+      paths ? `云端配置数据结构不兼容（settings: ${paths}）` : "云端配置数据结构不兼容",
+    );
+  }
+
+  const normalized: Record<string, unknown> = {
+    ...migrated,
+    schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
+    settings: evolvedSettings.data,
+    memories: parseEvolvableArray(MemoryEntrySchema, migrated.memories).items,
+    globalState: parseEvolvableArray(GlobalStateRecordSchema, migrated.globalState).items,
+    lifecycleHooks: parseEvolvableArray(LifecycleHookInputSchema, migrated.lifecycleHooks).items,
+    pageAutomations: parseEvolvableArray(PageAutomationRuleInputSchema, migrated.pageAutomations)
+      .items,
+  };
+
+  const parsed = parseEvolvableRecord(ConfigSyncPayloadSchema, normalized);
+  if (!parsed.success) {
+    const paths = summarizeZodIssuePaths(parsed.error);
+    throw domainError(
+      "INVALID_MESSAGE",
+      paths ? `云端配置数据结构不兼容（${paths}）` : "云端配置数据结构不兼容",
+    );
+  }
+  return parsed.data;
+}
+
 export async function decryptConfigSyncEnvelope(
   envelope: ConfigSyncEnvelope,
   server: ServerSettings,
@@ -348,11 +431,7 @@ export async function decryptConfigSyncEnvelope(
   } catch {
     throw domainError("INVALID_MESSAGE", "云端配置解密后格式无效");
   }
-  const parsed = ConfigSyncPayloadSchema.safeParse(parsedJson);
-  if (!parsed.success) {
-    throw domainError("INVALID_MESSAGE", "云端配置数据结构不兼容");
-  }
-  return parsed.data;
+  return evolveConfigSyncPayload(parsedJson);
 }
 
 function scrubServerConnection(settings: SettingsSnapshot): SettingsSnapshot {
@@ -633,7 +712,7 @@ export class ServerConfigSyncService {
     const local = await this.collectLocalState(snapshot);
     const now = Date.now();
     const payload = ConfigSyncPayloadSchema.parse({
-      schemaVersion: 1,
+      schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
       kind: "duoflow-cloud-config",
       createdAt: now,
       settings: scrubServerConnection(snapshot),

@@ -9,10 +9,12 @@ import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
 import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { ServerClient } from "./client";
 import {
+  CONFIG_SYNC_SCHEMA_VERSION,
   type ConfigSyncEnvelope,
   type ConfigSyncStorageArea,
   decryptConfigSyncEnvelope,
   encryptConfigSyncPayload,
+  evolveConfigSyncPayload,
   ServerConfigSyncService,
 } from "./config-sync";
 
@@ -590,5 +592,106 @@ describe("ServerConfigSyncService", () => {
 
     dbA.close();
     dbB.close();
+  });
+
+  it("evolves backups containing retired fields, extra top-level keys, and future-version guards", () => {
+    const baseSettings = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "p1",
+        profiles: [
+          {
+            id: "p1",
+            name: "Main Model",
+            kind: "openai-compatible",
+            baseUrl: "https://api.example.com/v1",
+            model: "gpt-5",
+            apiKey: "sk-evolved-key",
+          },
+        ],
+      },
+    });
+
+    const evolved = evolveConfigSyncPayload({
+      schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
+      kind: "duoflow-cloud-config",
+      createdAt: 1_700_000_000_000,
+      retiredTopLevelArray: [{ id: "old-item" }],
+      settings: {
+        ...baseSettings,
+        agent: {
+          ...baseSettings.agent,
+          retiredFlag: "legacy-value",
+          uiTheme: "invalid-retired-theme",
+        },
+        extensions: {
+          ...baseSettings.extensions,
+          retiredMap: { foo: "bar" },
+          siteAgentOverrides: {
+            "example.com": {
+              holdToExplainEnabled: false,
+              retiredOverrideKey: "auto",
+            },
+          },
+        },
+      },
+      memories: [
+        {
+          id: "memory_00000000-0000-4000-8000-000000000001",
+          scope: "global",
+          content: "Keep me",
+          provenance: "user",
+          createdAt: 100,
+          updatedAt: 200,
+          retiredMeta: true,
+        },
+      ],
+      globalState: [
+        {
+          key: "skill-guide:demo",
+          value: { text: "guide" },
+          updatedAt: 300,
+        },
+      ],
+      lifecycleHooks: [
+        {
+          schemaVersion: 1,
+          id: "hook_ok",
+          name: "Valid Hook",
+          scope: "global",
+          triggers: ["dom_ready"],
+          source: "() => true",
+          retiredHookField: "ignored",
+        },
+        {
+          schemaVersion: 1,
+          id: "hook_broken",
+          name: "Broken Hook Without Triggers",
+          scope: "global",
+          triggers: [],
+          source: "() => false",
+        },
+      ],
+      pageAutomations: [],
+    });
+
+    expect(evolved.settings.providers.profiles[0]?.apiKey).toBe("sk-evolved-key");
+    expect(evolved.settings.agent.uiTheme).toBe("system");
+    expect(evolved.settings.extensions.siteAgentOverrides["example.com"]).toEqual({
+      holdToExplainEnabled: false,
+    });
+    expect(evolved.memories).toHaveLength(1);
+    expect(evolved.memories[0]?.content).toBe("Keep me");
+    expect(evolved.lifecycleHooks).toHaveLength(1);
+    expect(evolved.lifecycleHooks[0]?.id).toBe("hook_ok");
+
+    // Rejects backups produced by a newer schemaVersion with an explicit upgrade message.
+    expect(() =>
+      evolveConfigSyncPayload({
+        schemaVersion: CONFIG_SYNC_SCHEMA_VERSION + 1,
+        kind: "duoflow-cloud-config",
+        createdAt: 1_700_000_000_000,
+        settings: baseSettings,
+      }),
+    ).toThrow(/高于当前扩展支持的版本/);
   });
 });
