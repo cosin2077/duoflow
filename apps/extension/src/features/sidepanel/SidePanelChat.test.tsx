@@ -2880,14 +2880,17 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       />,
     );
 
-    // 1. Initial read picks up already-selected webpage text
-    expect(await screen.findByText(/已选中：Parametric Memory/u)).toBeVisible();
+    // 1. Initial read renders inside Composer context chips (matching Ask Agent), with no top banner
+    expect(await screen.findByText("选中：Parametric Memory")).toBeVisible();
+    expect(document.querySelector(".wa-selection-context-bar")).toBeNull();
 
-    // 2. User can dismiss the selection bar with ×
-    await user.click(screen.getByRole("button", { name: "清除选中上下文" }));
-    expect(screen.queryByText(/已选中：Parametric Memory/u)).not.toBeInTheDocument();
+    // 2. User can dismiss the selection chip with ×
+    await user.click(
+      screen.getByRole("button", { name: "移除引用上下文：选中：Parametric Memory" }),
+    );
+    expect(screen.queryByText("选中：Parametric Memory")).not.toBeInTheDocument();
 
-    // 3. Selecting new text on the page updates the bar live
+    // 3. Selecting new text on the page updates the Composer chip live
     act(() => {
       listener?.({
         tabId: 1,
@@ -2896,11 +2899,9 @@ describe("SidePanelChat P1 agent-centric flows", () => {
         text: "Active externalism in cognitive science",
       });
     });
-    expect(
-      await screen.findByText(/已选中：Active externalism in cognitive science/u),
-    ).toBeVisible();
+    expect(await screen.findByText(/选中：Active externalism in cognitive s/u)).toBeVisible();
 
-    // 4. Sending attaches the live selection as environment.selection and clears the bar once consumed
+    // 4. Sending attaches the live selection as environment.selection and clears the chip once consumed
     await user.type(
       await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
       "解释这段{Enter}",
@@ -2911,6 +2912,6 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       sourceHost: "example.test",
       sourcePath: "/memory",
     });
-    expect(screen.queryByText(/已选中：Active externalism/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/选中：Active externalism/u)).not.toBeInTheDocument();
   });
 });

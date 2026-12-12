@@ -29,6 +29,7 @@ import { createChromeRpcClient, setRpcTargetTab } from "../../platform/messaging
 import {
   isPageSelectionChangedMessage,
   type LivePageSelection,
+  normalizeSelectionText,
   PAGE_SELECTION_READ_MESSAGE,
   type PageSelectionSnapshot,
 } from "../../platform/page-selection";
@@ -427,9 +428,35 @@ export function SidePanelChat({
     liveSelection &&
     liveSelection.tabId === browsedTabId &&
     liveSelection.text.trim().length > 0 &&
-    !contextReferences.some((item) => item.kind === "selection" && item.text === liveSelection.text)
+    !contextReferences.some(
+      (item) =>
+        item.kind === "selection" &&
+        item.text !== undefined &&
+        normalizeSelectionText(item.text) === normalizeSelectionText(liveSelection.text),
+    )
       ? liveSelection
       : undefined;
+  const liveSelectionReference: ComposerContextReference | undefined = useMemo(
+    () =>
+      activeLiveSelection
+        ? {
+            id: `live-selection:${activeLiveSelection.tabId}`,
+            kind: "selection",
+            label: t("chat.ref.selection", {
+              text: truncateLabel(activeLiveSelection.text, 34),
+            }),
+            text: activeLiveSelection.text,
+            sourceUrl: activeLiveSelection.url,
+            ...(activeLiveSelection.title ? { sourceTitle: activeLiveSelection.title } : {}),
+          }
+        : undefined,
+    [activeLiveSelection, t],
+  );
+  const displayedContextReferences = useMemo(
+    () =>
+      liveSelectionReference ? [...contextReferences, liveSelectionReference] : contextReferences,
+    [contextReferences, liveSelectionReference],
+  );
   const contextSource = useMemo(
     () =>
       agentSource ??
@@ -1862,22 +1889,11 @@ export function SidePanelChat({
       }
       const shouldAttachLiveSelection =
         activeLiveSelection !== undefined &&
+        liveSelectionReference !== undefined &&
         destination.id === activeLiveSelection.tabId &&
         !contextReferences.some((item) => item.kind === "selection" && item.text?.trim());
       const effectiveReferences: readonly ComposerContextReference[] = shouldAttachLiveSelection
-        ? [
-            ...contextReferences,
-            {
-              id: `live-selection:${activeLiveSelection.tabId}`,
-              kind: "selection",
-              label: t("chat.ref.selection", {
-                text: truncateLabel(activeLiveSelection.text, 34),
-              }),
-              text: activeLiveSelection.text,
-              sourceUrl: activeLiveSelection.url,
-              ...(activeLiveSelection.title ? { sourceTitle: activeLiveSelection.title } : {}),
-            },
-          ]
+        ? [...contextReferences, liveSelectionReference]
         : contextReferences;
       const accepted = await startDraft(draft, relatedPages, destination, effectiveReferences);
       if (accepted && shouldAttachLiveSelection) {
@@ -1893,12 +1909,12 @@ export function SidePanelChat({
       contextReferences,
       hasChrome,
       historySource,
+      liveSelectionReference,
       providerConfigured,
       resolveLiveBrowsedTab,
       setPageNotice,
       source,
       startDraft,
-      t,
       tabSource,
     ],
   );
@@ -3544,21 +3560,15 @@ export function SidePanelChat({
         permission={permission}
         onSend={onSend}
         composerFocusRequest={composerFocusRequest}
-        contextReferences={contextReferences}
-        onRemoveContextReference={(id) =>
-          setContextReferences((current) => current.filter((item) => item.id !== id))
-        }
-        selectionText={
-          activeLiveSelection ? truncateLabel(activeLiveSelection.text, 120) : undefined
-        }
-        onClearSelection={
-          activeLiveSelection
-            ? () => {
-                dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
-                setLiveSelection(undefined);
-              }
-            : undefined
-        }
+        contextReferences={displayedContextReferences}
+        onRemoveContextReference={(id) => {
+          if (liveSelectionReference && id === liveSelectionReference.id && activeLiveSelection) {
+            dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
+            setLiveSelection(undefined);
+            return;
+          }
+          setContextReferences((current) => current.filter((item) => item.id !== id));
+        }}
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}
       />
