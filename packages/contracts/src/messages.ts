@@ -75,6 +75,18 @@ export const PromptEnvelopeProjectionSchema = z
     meta: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
+export const AgentContextReferenceSchema = z
+  .object({
+    kind: z.enum(["page", "selection", "link", "image", "reply"]),
+    label: z.string().trim().max(240).optional(),
+    text: z.string().trim().max(20_000).optional(),
+    url: z.string().trim().max(4_096).optional(),
+    sourceTitle: z.string().trim().max(240).optional(),
+    sourceUrl: z.string().trim().max(4_096).optional(),
+    sourceMessageId: MessageIdSchema.optional(),
+  })
+  .strict();
+
 export const AgentEnvironmentContextSchema = z
   .object({
     page: z
@@ -134,21 +146,7 @@ export const AgentEnvironmentContextSchema = z
       )
       .max(3)
       .optional(),
-    references: z
-      .array(
-        z
-          .object({
-            kind: z.enum(["page", "selection", "link", "image"]),
-            label: z.string().trim().max(240).optional(),
-            text: z.string().trim().max(20_000).optional(),
-            url: z.string().trim().max(4_096).optional(),
-            sourceTitle: z.string().trim().max(240).optional(),
-            sourceUrl: z.string().trim().max(4_096).optional(),
-          })
-          .strict(),
-      )
-      .max(5)
-      .optional(),
+    references: z.array(AgentContextReferenceSchema).max(5).optional(),
   })
   .strict();
 export const ContextSummaryBoundarySchema = z
@@ -214,6 +212,7 @@ export const CanonicalMessageSchema = z
     artifactIds: z.array(ArtifactIdSchema).default([]),
     modelArtifactIds: z.array(ArtifactIdSchema).default([]),
     artifactDescriptions: z.record(ArtifactIdSchema, z.string().trim().min(1).max(300)).default({}),
+    references: z.array(AgentContextReferenceSchema).max(5).optional(),
     status: MessageStatusSchema.default("complete"),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
@@ -235,6 +234,13 @@ export const CanonicalMessageSchema = z
         code: "custom",
         path: ["taskCycleId"],
         message: "Task cycle IDs must be stored on user messages",
+      });
+    }
+    if (message.references !== undefined && message.role !== "user") {
+      context.addIssue({
+        code: "custom",
+        path: ["references"],
+        message: "Context references must be stored on user messages",
       });
     }
     if (message.collapsed !== undefined && message.role !== "assistant") {
@@ -438,6 +444,7 @@ export type ModelUsage = z.infer<typeof ModelUsageSchema>;
 export type PromptMessageKind = z.infer<typeof PromptMessageKindSchema>;
 export type PromptMessageTrust = z.infer<typeof PromptMessageTrustSchema>;
 export type PromptEnvelopeProjection = z.infer<typeof PromptEnvelopeProjectionSchema>;
+export type AgentContextReference = z.infer<typeof AgentContextReferenceSchema>;
 export type AgentEnvironmentContext = z.infer<typeof AgentEnvironmentContextSchema>;
 export type CanonicalToolCall = z.infer<typeof CanonicalToolCallSchema>;
 export type CanonicalToolResult = z.infer<typeof CanonicalToolResultSchema>;

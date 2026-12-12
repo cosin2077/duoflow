@@ -67,7 +67,7 @@ import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
-import { type MessageActionResult, MessageList } from "./MessageList";
+import { type MessageActionResult, MessageList, type MessageListProps } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands";
@@ -266,6 +266,8 @@ export interface ChatShellProps {
   usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
   selectionText?: string | undefined;
   onClearSelection?: (() => void) | undefined;
+  onQuoteReply?: MessageListProps["onQuoteReply"];
+  onLocateReference?: MessageListProps["onLocateReference"];
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
@@ -625,6 +627,8 @@ export function ChatShell({
   usageLimits,
   selectionText,
   onClearSelection,
+  onQuoteReply,
+  onLocateReference,
 }: ChatShellProps) {
   const { t } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
@@ -1446,6 +1450,8 @@ export function ChatShell({
         onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
         onFork={onFork}
+        onQuoteReply={onQuoteReply}
+        onLocateReference={onLocateReference}
         completedTaskOrigin={completedTaskOrigin}
         speechPlayback={speechPlayback}
         onPreviewArtifact={onPreviewArtifact}

@@ -1315,6 +1315,7 @@ describe("unbound runs and context references", () => {
   });
 
   it("validates structured composer context references on AgentEnvironmentContextSchema", () => {
+    const replyMessageId = createId("message");
     const parsed = AgentEnvironmentContextSchema.parse({
       references: [
         {
@@ -1327,15 +1328,63 @@ describe("unbound runs and context references", () => {
         { kind: "link", label: "链接：example.test", url: "https://example.test/docs" },
         { kind: "image", label: "图片：chart.png", url: "https://example.test/chart.png" },
         { kind: "page", label: "页面：首页", url: "https://example.test/" },
+        {
+          kind: "reply",
+          label: "回复：上下文管理",
+          text: "上下文管理包含三层策略",
+          sourceMessageId: replyMessageId,
+        },
       ],
     });
-    expect(parsed.references).toHaveLength(4);
+    expect(parsed.references).toHaveLength(5);
+    expect(parsed.references?.[4]?.sourceMessageId).toBe(replyMessageId);
     expect(
       AgentEnvironmentContextSchema.safeParse({
         references: Array.from({ length: 6 }, (_, index) => ({
           kind: "page",
           label: `页 ${index}`,
         })),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("persists structured quote references on user messages only", () => {
+    const conversationId = createId("conversation");
+    const replyMessageId = createId("message");
+    const userMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "展开说说这点",
+      references: [
+        {
+          kind: "reply",
+          label: "回复：上下文管理",
+          text: "上下文管理包含三层策略",
+          sourceMessageId: replyMessageId,
+        },
+      ],
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    expect(userMessage.references).toHaveLength(1);
+    expect(userMessage.references?.[0]?.sourceMessageId).toBe(replyMessageId);
+
+    expect(
+      CanonicalMessageSchema.safeParse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "回复内容",
+        references: [
+          {
+            kind: "selection",
+            label: "选中：摘录",
+            text: "摘录正文",
+          },
+        ],
+        createdAt: 11,
+        updatedAt: 11,
       }).success,
     ).toBe(false);
   });

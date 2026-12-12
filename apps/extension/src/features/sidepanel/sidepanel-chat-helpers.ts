@@ -225,6 +225,9 @@ export function buildSendEnvironment(
             ...(item.url === undefined ? {} : { url: item.url }),
             ...(item.sourceTitle === undefined ? {} : { sourceTitle: item.sourceTitle }),
             ...(item.sourceUrl === undefined ? {} : { sourceUrl: item.sourceUrl }),
+            ...(item.sourceMessageId === undefined
+              ? {}
+              : { sourceMessageId: item.sourceMessageId }),
           })),
         }
       : {}),

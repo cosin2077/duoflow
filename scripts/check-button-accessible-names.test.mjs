@@ -59,8 +59,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.96–0.97.80 adds recent settings/chat controls (+24) and removes dead non-reference Options layout buttons (-9); 431 now.
     // 0.97.81 removes orphaned components (SettingsOverview, PageDismissConfirmation, ArtifactView) (-4); 427 now.
     // 0.97.85 adds the direct delete action button on saved TranslationCard popups (+1); 428 now.
-    428,
-    "Expected exactly 428 buttons across src and entrypoints",
+    // 0.97.89 adds user quote tag locate buttons (reply/web) and assistant reply selection toolbar actions (quote/copy) (+4); 432 now.
+    432,
+    "Expected exactly 432 buttons across src and entrypoints",
   );
 });
 

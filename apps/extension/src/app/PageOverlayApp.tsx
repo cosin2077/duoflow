@@ -1389,6 +1389,16 @@ export function PageOverlayApp({
         void refreshResearchData();
         return;
       }
+      if (detail.type === "duoflow.shell.reveal-text") {
+        if (document.body) {
+          const range = resolveTextQuote(
+            { exact: detail.text, prefix: "", suffix: "", start: 0, end: detail.text.length },
+            document.body,
+          );
+          if (range) flashRange(range);
+        }
+        return;
+      }
       if (detail.type === "duoflow.shell.reveal-clip") {
         const annotation = annotations.find((item) => item.id === detail.sourceId);
         if (annotation && document.body) {
