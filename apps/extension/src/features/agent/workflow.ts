@@ -4296,8 +4296,11 @@ export class AgentWorkflow {
       instructionId,
       text: instruction.content,
       queued: true,
+      ...(instruction.artifactIds.length === 0
+        ? {}
+        : { artifactCount: instruction.artifactIds.length }),
     });
-    active.steering.push(instruction.content);
+    active.steering.push(instruction.content, undefined, instruction.artifactIds);
     active.autoSteeringJudge?.abort(
       new DOMException("User steering interrupted Auto Steering", "AbortError"),
     );

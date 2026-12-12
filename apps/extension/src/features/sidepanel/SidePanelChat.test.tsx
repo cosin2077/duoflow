@@ -1188,6 +1188,60 @@ describe("SidePanelChat", () => {
     await waitFor(() => expect(screen.getAllByText("已插话，下一步生效")).toHaveLength(1));
   });
 
+  it("forwards attached images when steering or queueing during an active run", async () => {
+    const user = userEvent.setup();
+    const running = snapshot(1, "running", ["正在运行"]);
+    const steer = vi.fn<AgentSource["steer"]>(async () => true);
+    const enqueue = vi.fn<AgentSource["enqueue"]>(async (_runId, content, _mode, artifactIds) =>
+      QueuedInstructionSchema.parse({
+        id: createId("queue"),
+        conversationId: running.conversation.id,
+        content,
+        artifactIds: artifactIds ?? [],
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const { container } = render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => running, steer, enqueue })}
+        tabSource={tabs()}
+      />,
+    );
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!fileInput) throw new Error("Missing file input");
+
+    // 1. Steer with an attached image
+    const steerImage = new File([new Uint8Array([137, 80, 78, 71])], "steer.png", {
+      type: "image/png",
+    });
+    await user.upload(fileInput, steerImage);
+    expect(await screen.findByText("steer.png")).toBeVisible();
+    await user.type(input, "结合这张截图改一下");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(steer).toHaveBeenCalledOnce());
+    const steerArtifacts = steer.mock.calls[0]?.[2];
+    expect(steer.mock.calls[0]?.[0]).toBe(running.run.id);
+    expect(steer.mock.calls[0]?.[1]).toBe("结合这张截图改一下");
+    expect(steerArtifacts).toHaveLength(1);
+    expect(await screen.findByText(/结合这张截图改一下 · 附 1 个文件/u)).toBeVisible();
+
+    // 2. Queue with an attached image
+    const queueImage = new File([new Uint8Array([137, 80, 78, 71])], "queue.png", {
+      type: "image/png",
+    });
+    await user.upload(fileInput, queueImage);
+    expect(await screen.findByText("queue.png")).toBeVisible();
+    await user.type(input, "下一轮看这张图{Enter}");
+    await waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+    expect(enqueue.mock.calls[0]?.[0]).toBe(running.run.id);
+    expect(enqueue.mock.calls[0]?.[1]).toBe("下一轮看这张图");
+    expect(enqueue.mock.calls[0]?.[3]).toHaveLength(1);
+  });
+
   it("shows a side-panel error toast when queueing a follow-up fails", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);

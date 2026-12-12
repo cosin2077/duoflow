@@ -2102,13 +2102,18 @@ export function SidePanelChat({
         .then((accepted) => {
           if (accepted && kind === "steer") {
             const trimmed = message.trim();
-            if (trimmed) {
+            const attachmentBadge =
+              artifactIds.length > 0
+                ? t("queue.attachmentsCount", { count: artifactIds.length })
+                : undefined;
+            const pendingText = [trimmed, attachmentBadge].filter(Boolean).join(" · ");
+            if (pendingText) {
               const baseUserCount = (sessionRef.current?.messages ?? []).filter(
                 (m) => m.role === "user",
               ).length;
               setPendingSteers((current) => [
                 ...current,
-                { id: createId("message"), runId, text: trimmed, baseUserCount },
+                { id: createId("message"), runId, text: pendingText, baseUserCount },
               ]);
             }
             toastPush.current?.({
@@ -2972,7 +2977,9 @@ export function SidePanelChat({
         }
         stopping={stopping}
         onSteer={
-          session && activeSource ? (message) => sendRunInstruction(message, "steer") : undefined
+          session && activeSource
+            ? (message, artifactIds) => sendRunInstruction(message, "steer", artifactIds)
+            : undefined
         }
         queuedInstructions={queued}
         pendingSteers={pendingSteers}
@@ -2987,13 +2994,18 @@ export function SidePanelChat({
           const item = queued.find((entry) => entry.id === id);
           return queueAction(async (runId, s) => {
             await s.steerQueued(runId, id);
-            if (item?.content.trim()) {
+            const attachmentBadge =
+              item?.artifactIds && item.artifactIds.length > 0
+                ? t("queue.attachmentsCount", { count: item.artifactIds.length })
+                : undefined;
+            const pendingText = [item?.content.trim(), attachmentBadge].filter(Boolean).join(" · ");
+            if (pendingText) {
               const baseUserCount = (sessionRef.current?.messages ?? []).filter(
                 (m) => m.role === "user",
               ).length;
               setPendingSteers((current) => [
                 ...current,
-                { id: createId("message"), runId, text: item.content.trim(), baseUserCount },
+                { id: createId("message"), runId, text: pendingText, baseUserCount },
               ]);
             }
           });
@@ -3007,7 +3019,9 @@ export function SidePanelChat({
         }}
         onRemoveQueued={(id) => queueAction((runId, s) => s.removeQueued(runId, id))}
         onQueue={
-          session && activeSource ? (message) => sendRunInstruction(message, "queue") : undefined
+          session && activeSource
+            ? (message, artifactIds) => sendRunInstruction(message, "queue", artifactIds)
+            : undefined
         }
         onUserInputChange={(snapshot) => {
           if (
