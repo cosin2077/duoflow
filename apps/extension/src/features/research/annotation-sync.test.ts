@@ -236,3 +236,47 @@ it("publishes user V3 batch changes and undo after storage commits", async () =>
   expect((await dispatch({ action: "undo", operationId })).ok).toBe(true);
   expect(observed).toEqual([1, 0]);
 });
+
+it("broadcasts page change notifications when research anchors are created, updated, or deleted", async () => {
+  const database = new DuoFlowDatabase(`research-anchor-sync-${crypto.randomUUID()}`);
+  databases.push(database);
+  const pageUrl = "https://example.test/parametric-memory";
+  const notifiedUrls: string[] = [];
+  const router = registerResearchRoutes(
+    new RpcRouter(),
+    database,
+    Date.now,
+    undefined,
+    undefined,
+    async (changedUrl) => {
+      notifiedUrls.push(changedUrl);
+    },
+  );
+  const dispatch = (method: string, params: unknown) =>
+    router.dispatch({ version: 1, id: createId("request"), method, params });
+
+  const created = await dispatch("research.anchor.create", {
+    kind: "translation",
+    pageUrl,
+    anchor: { exact: "Parametric", prefix: "", suffix: " Memory", start: 0, end: 10 },
+    content: "参数化",
+    translation: "参数化",
+    model: "test-model",
+    targetLanguage: "zh-CN",
+  });
+  expect(created.ok).toBe(true);
+  if (!created.ok) throw new Error("Unable to create research anchor");
+  const id = (created.value as { id: string }).id;
+
+  const updated = await dispatch("research.anchor.update-translation", {
+    id,
+    pageUrl,
+    content: "参数化记忆",
+    model: "test-model",
+  });
+  expect(updated.ok).toBe(true);
+
+  const deleted = await dispatch("research.anchor.delete", { id, pageUrl });
+  expect(deleted.ok).toBe(true);
+  expect(notifiedUrls).toEqual([pageUrl, pageUrl, pageUrl]);
+});

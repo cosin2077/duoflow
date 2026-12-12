@@ -338,9 +338,11 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z.object({ pageUrl: PageUrlSchema }).strict(),
       ({ pageUrl }) => memories.relevantTo(pageUrl),
     )
-    .register("research.anchor.create", NewResearchAnchorSchema, (input) =>
-      researchAnchors.create(input),
-    )
+    .register("research.anchor.create", NewResearchAnchorSchema, async (input) => {
+      const created = await researchAnchors.create(input);
+      await onAnnotationsChanged?.(input.pageUrl).catch(() => undefined);
+      return created;
+    })
     .register(
       "research.anchor.update-translation",
       z
@@ -352,8 +354,8 @@ export function registerResearchRoutes<T extends RpcRouter>(
           readingAid: ReadingAidResultSchema.nullable().optional(),
         })
         .strict(),
-      ({ id, pageUrl, content, model, readingAid }) =>
-        researchAnchors.updateTranslation(
+      async ({ id, pageUrl, content, model, readingAid }) => {
+        const updated = await researchAnchors.updateTranslation(
           id,
           {
             content,
@@ -361,7 +363,10 @@ export function registerResearchRoutes<T extends RpcRouter>(
             ...(readingAid === undefined ? {} : { readingAid }),
           },
           pageUrl,
-        ),
+        );
+        await onAnnotationsChanged?.(pageUrl).catch(() => undefined);
+        return updated;
+      },
     )
     .register(
       "research.anchor.list",
@@ -387,6 +392,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z.object({ id: ResearchAnchorIdSchema, pageUrl: PageUrlSchema }).strict(),
       async ({ id, pageUrl }) => {
         await researchAnchors.remove(id, pageUrl);
+        await onAnnotationsChanged?.(pageUrl).catch(() => undefined);
         return { deleted: true };
       },
     );

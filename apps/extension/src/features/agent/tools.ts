@@ -542,6 +542,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.renderAnnotations === undefined
       ? {}
       : { renderAnnotations: dependencies.renderAnnotations }),
+    ...(dependencies.onAnnotationsChanged === undefined
+      ? {}
+      : { onAnnotationsChanged: dependencies.onAnnotationsChanged }),
     sendPageCommand: async (target, command) => send(target, command),
     ...(dependencies.listPageTargets === undefined
       ? {}

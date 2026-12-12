@@ -1180,6 +1180,7 @@ export const zhCN = {
   "xlate.copy": "复制{label}",
   "xlate.speak": "朗读{label}",
   "xlate.retry": "重新{label}",
+  "xlate.delete": "删除{label}",
   "xlate.streaming": "{label}中，正在输出…",
   "xlate.loading": "{label}中…",
   "xlate.source": "原文",

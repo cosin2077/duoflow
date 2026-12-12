@@ -1240,6 +1240,7 @@ export const en = {
   "xlate.copy": "Copy {label}",
   "xlate.speak": "Read {label}",
   "xlate.retry": "Retry {label}",
+  "xlate.delete": "Delete {label}",
   "xlate.streaming": "{label}… streaming",
   "xlate.loading": "{label}…",
   "xlate.source": "Original",

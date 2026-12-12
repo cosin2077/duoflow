@@ -58,8 +58,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.95.94–0.95.95 replaces duplicate top buttons with a modal manager + prune/close actions in ServerView (+5); 416 now.
     // 0.96–0.97.80 adds recent settings/chat controls (+24) and removes dead non-reference Options layout buttons (-9); 431 now.
     // 0.97.81 removes orphaned components (SettingsOverview, PageDismissConfirmation, ArtifactView) (-4); 427 now.
-    427,
-    "Expected exactly 427 buttons across src and entrypoints",
+    // 0.97.85 adds the direct delete action button on saved TranslationCard popups (+1); 428 now.
+    428,
+    "Expected exactly 428 buttons across src and entrypoints",
   );
 });
 
