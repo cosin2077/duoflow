@@ -1,5 +1,6 @@
 import type {
   ArtifactId,
+  CanonicalMessage,
   ConversationActivityPhase,
   ConversationDraft,
   ConversationId,
@@ -8,6 +9,7 @@ import type {
 import {
   ArrowUp,
   CircleDot,
+  CornerUpLeft,
   CornerUpRight,
   Globe,
   Image as ImageIcon,
@@ -57,12 +59,13 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 type RelatedPage = { title: string; url: string; text: string };
 export interface ComposerContextReference {
   id: string;
-  kind: "page" | "selection" | "link" | "image";
+  kind: "page" | "selection" | "link" | "image" | "reply";
   label: string;
   text?: string | undefined;
   url?: string | undefined;
   sourceTitle?: string | undefined;
   sourceUrl?: string | undefined;
+  sourceMessageId?: CanonicalMessage["id"] | undefined;
 }
 const MAX_RELATED_PAGES = 3;
 
@@ -816,15 +819,20 @@ function ComposerSession({
             <div className="wa-composer-context-chips">
               {contextReferences.map((refItem) => {
                 const Icon =
-                  refItem.kind === "selection"
-                    ? Quote
-                    : refItem.kind === "image"
-                      ? ImageIcon
-                      : refItem.kind === "link"
-                        ? Link2
-                        : Globe;
+                  refItem.kind === "reply"
+                    ? CornerUpLeft
+                    : refItem.kind === "selection"
+                      ? Quote
+                      : refItem.kind === "image"
+                        ? ImageIcon
+                        : refItem.kind === "link"
+                          ? Link2
+                          : Globe;
                 return (
-                  <span className="wa-composer-context-chip" key={refItem.id}>
+                  <span
+                    className={`wa-composer-context-chip${refItem.kind === "reply" ? " is-reply" : ""}`}
+                    key={refItem.id}
+                  >
                     <Icon size={12} aria-hidden="true" />
                     <span title={refItem.text ?? refItem.url ?? refItem.label}>
                       {refItem.label}

@@ -2914,4 +2914,178 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     });
     expect(screen.queryByText(/选中：Active externalism/u)).not.toBeInTheDocument();
   });
+
+  it("renders compact user quote tags with locate actions and supports quoting selected assistant reply text", async () => {
+    const user = userEvent.setup();
+    const conversationId = createId("conversation");
+    const firstUserId = createId("message");
+    const firstAssistantId = createId("message");
+    const secondUserId = createId("message");
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: firstUserId,
+        conversationId,
+        role: "user",
+        content: "解释这段选文",
+        references: [
+          {
+            kind: "selection",
+            label: "选中：Context Caching on Disk",
+            text: "Context Caching on Disk reduces prefill latency across sessions",
+            sourceTitle: "Agent Context Engineering",
+            sourceUrl: "https://example.test/context-caching",
+          },
+        ],
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: firstAssistantId,
+        conversationId,
+        role: "assistant",
+        content: "上下文管理可以分为持久记忆、会话摘要和即时工作区三层策略。",
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+      CanonicalMessageSchema.parse({
+        id: secondUserId,
+        conversationId,
+        role: "user",
+        content: "能展开说说第三层吗？",
+        references: [
+          {
+            kind: "reply",
+            label: "回复：即时工作区三层策略",
+            text: "即时工作区三层策略",
+            sourceMessageId: firstAssistantId,
+          },
+        ],
+        createdAt: 3,
+        updatedAt: 3,
+      }),
+    ];
+    const currentSnapshot: AgentSessionSnapshot = {
+      run: AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "completed",
+        target: {
+          tabId: 7,
+          frameId: 0,
+          documentId: "doc-7",
+          url: "https://example.test/context-caching",
+        },
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 3,
+      }),
+      conversation: ConversationSchema.parse({
+        id: conversationId,
+        title: "解释这段选文",
+        messageIds: messages.map(({ id }) => id),
+        createdAt: 1,
+        updatedAt: 3,
+        revision: 1,
+      }),
+      messages,
+    } as AgentSessionSnapshot;
+
+    const start = vi.fn<AgentSource["start"]>(async () => currentSnapshot);
+    const tabsQuery = vi.fn(async () => [
+      { id: 7, windowId: 2, url: "https://example.test/context-caching" },
+    ]);
+    const tabsUpdate = vi.fn(async () => undefined);
+    const tabsSendMessage = vi.fn(async () => ({ ok: true }));
+    const windowsUpdate = vi.fn(async () => undefined);
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: { query: tabsQuery, update: tabsUpdate, sendMessage: tabsSendMessage },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: vi.fn(async () => currentSnapshot),
+            start,
+          })}
+          tabSource={tabs({
+            id: 7,
+            title: "Agent Context Engineering",
+            url: "https://example.test/context-caching",
+          })}
+        />,
+      );
+
+      // 1. Both compact single-line user quote tags render above their user bubbles with full text tooltip
+      const webTag = await screen.findByText(
+        "Context Caching on Disk reduces prefill latency across sessions",
+      );
+      expect(webTag.closest(".wa-user-quote-tag")).toHaveAttribute(
+        "title",
+        expect.stringContaining("Context Caching on Disk reduces prefill latency across sessions"),
+      );
+      const replyTag = screen.getByText("即时工作区三层策略");
+      expect(replyTag.closest(".wa-user-quote-tag")).toHaveClass("is-reply");
+
+      // 2. Clicking locate on the reply quote tag highlights the original assistant message
+      await user.click(screen.getByRole("button", { name: "定位到原回复" }));
+      const assistantItem = document.querySelector<HTMLElement>(
+        `li.wa-message-assistant[data-message-id="${firstAssistantId}"]`,
+      );
+      expect(assistantItem).toHaveClass("wa-search-hit");
+
+      // 3. Clicking locate on the webpage quote tag activates the source tab and triggers reveal-text
+      await user.click(screen.getByRole("button", { name: "定位到来源网页" }));
+      await waitFor(() => expect(tabsUpdate).toHaveBeenCalledWith(7, { active: true }));
+      expect(windowsUpdate).toHaveBeenCalledWith(2, { focused: true });
+      expect(tabsSendMessage).toHaveBeenCalledWith(
+        7,
+        {
+          type: "duoflow.shell.reveal-text",
+          text: "Context Caching on Disk reduces prefill latency across sessions",
+        },
+        { frameId: 0 },
+      );
+
+      // 4. Selecting text inside an assistant reply opens the floating toolbar and quotes it into Composer
+      const assistantParagraph = within(assistantItem!).getByText(/持久记忆/u);
+      const textNode = assistantParagraph.firstChild;
+      if (!textNode) throw new Error("Expected assistant reply text node");
+      const range = document.createRange();
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, 13);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      fireEvent.pointerUp(assistantParagraph);
+
+      const quoteReplyBtn = await screen.findByRole("button", { name: "引用回复" });
+      expect(screen.getByRole("button", { name: "复制" })).toBeVisible();
+      await user.click(quoteReplyBtn);
+
+      expect(await screen.findByText(/回复：上下文管理可以分为持久记忆/u)).toBeVisible();
+
+      await user.type(
+        await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+        "再举例说明{Enter}",
+      );
+      await waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect(start.mock.calls[0]?.[3]?.references).toEqual([
+        expect.objectContaining({
+          kind: "reply",
+          text: "上下文管理可以分为持久记忆",
+          sourceMessageId: firstAssistantId,
+        }),
+      ]);
+    } finally {
+      window.getSelection()?.removeAllRanges();
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
 });

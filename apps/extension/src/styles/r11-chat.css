@@ -94,6 +94,10 @@
 .wa-chat-shell.is-sidepanel .wa-composer-context-chip {
   max-width: min(100%, 260px);
 }
+.wa-chat-shell.is-sidepanel .wa-composer-context-chip.is-reply {
+  border-color: color-mix(in srgb, var(--wa-accent) 34%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-accent-soft) 72%, var(--wa-paper));
+}
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chips-row {
   grid-area: 1 / 1 / 1 / 3;
   justify-self: start;
@@ -1017,6 +1021,120 @@
 }
 .wa-chat-shell.is-sidepanel .wa-message-user {
   margin: var(--wa-lg) 0 var(--wa-md);
+  gap: var(--wa-xs);
+}
+.wa-user-quote-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--wa-space-2);
+  max-width: 82%;
+  min-width: 0;
+}
+.wa-user-quote-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  max-width: 100%;
+  height: 22px;
+  padding: 0 var(--wa-xs) 0 var(--wa-space-6);
+  border-radius: var(--wa-radius-sm);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  line-height: 1;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.wa-user-quote-tag:hover {
+  border-color: color-mix(in srgb, var(--wa-accent) 40%, var(--wa-line));
+  color: var(--wa-ink);
+}
+.wa-user-quote-tag.is-reply {
+  border-color: color-mix(in srgb, var(--wa-accent) 26%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-accent-soft) 55%, var(--wa-fill));
+}
+.wa-user-quote-lead {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--wa-accent-strong);
+  opacity: 0.85;
+}
+.wa-user-quote-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.wa-user-quote-locate {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-xs);
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.wa-user-quote-locate:hover {
+  background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
+  color: var(--wa-accent-strong);
+}
+.wa-reply-selection-popover {
+  position: absolute;
+  z-index: 20;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2);
+  padding: var(--wa-space-2);
+  border-radius: var(--wa-radius-md);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-popover-shadow);
+  animation: wa-fade-in 120ms ease;
+}
+.wa-reply-selection-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  height: 24px;
+  padding: 0 var(--wa-space-8);
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: var(--wa-ink);
+  font-size: var(--wa-font-2xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-reply-selection-btn:hover {
+  background: var(--wa-fill);
+}
+.wa-reply-selection-btn.is-primary {
+  background: color-mix(in srgb, var(--wa-accent-soft) 85%, transparent);
+  color: var(--wa-accent-strong);
+  font-weight: 600;
+}
+.wa-reply-selection-btn.is-primary:hover {
+  background: var(--wa-accent-soft);
+}
+.wa-reply-selection-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--wa-line);
 }
 .wa-chat-shell.is-sidepanel .wa-message-user .wa-message-bubble {
   max-width: 82%;

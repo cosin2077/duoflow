@@ -858,12 +858,14 @@ function userMessage(
   now: number,
   artifactIds: CanonicalMessage["artifactIds"] = [],
   taskCycleId?: CanonicalMessage["taskCycleId"],
+  references?: CanonicalMessage["references"],
 ): CanonicalMessage {
   return CanonicalMessageSchema.parse({
     id: MessageIdSchema.parse(createId("message")),
     conversationId,
     role: "user",
     ...(taskCycleId === undefined ? {} : { taskCycleId }),
+    ...(references && references.length > 0 ? { references } : {}),
     content,
     artifactIds,
     modelArtifactIds: artifactIds,
@@ -1126,6 +1128,8 @@ export class AgentWorkflow {
       prompt || "请先询问我本次研究的主题，不要猜测。",
       now,
       parsed.artifactIds,
+      undefined,
+      parsed.environment?.references,
     );
     const siteOrigin = conversationSiteOrigin(parsed.target?.url);
     const runId = RunIdSchema.parse(createId("run"));
@@ -1539,6 +1543,7 @@ export class AgentWorkflow {
       now,
       artifactIds,
       messageTaskCycleId,
+      environment?.references,
     );
     const firstUser = snapshot.messages.find((item) => item.role === "user") ?? message;
     const mayUseFallbackTitle =

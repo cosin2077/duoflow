@@ -10775,15 +10775,51 @@ describe("AgentWorkflow", () => {
     expect(seenRequests[0]?.toolNames).toEqual(["manage_memory"]);
     expect(seenRequests[0]?.systemText).toContain("纯对话");
     expect(seenRequests[0]?.userText).toContain("https://docs.example.test/guide");
+    const firstUserMsg = firstDone?.messages.find((message) => message.role === "user");
+    expect(firstUserMsg?.references).toEqual([
+      {
+        kind: "link",
+        label: "链接：docs.example.test",
+        url: "https://docs.example.test/guide",
+        sourceTitle: "主页",
+        sourceUrl: "https://example.test/",
+      },
+    ]);
 
-    // Turn 2: Continue the SAME conversation on a real page target
+    // Turn 2: Continue the SAME conversation on a real page target with a quoted reply reference
+    const firstAssistantMsg = firstDone?.messages.find((message) => message.role === "assistant");
+    if (!firstAssistantMsg) throw new Error("Expected first assistant message");
     const pageTarget = target();
-    const second = await workflow.continueDraftFromUser(first.run.id, "看看当前页面", pageTarget);
+    const second = await workflow.continueDraftFromUser(
+      first.run.id,
+      "看看当前页面",
+      pageTarget,
+      undefined,
+      {
+        references: [
+          {
+            kind: "reply",
+            label: "回复：回复 #1",
+            text: "回复 #1",
+            sourceMessageId: firstAssistantMsg.id,
+          },
+        ],
+      },
+    );
     await workflow.waitForIdle(second.run.id);
     const secondDone = await workflow.getSnapshot(second.run.id);
     expect(secondDone?.conversation.id).toBe(first.conversation.id);
     expect(secondDone?.run.target?.documentId).toBe(pageTarget.documentId);
     expect(seenRequests[1]?.toolNames).toEqual(["read_page", "manage_memory"]);
+    const secondUserMsg = secondDone?.messages.filter((message) => message.role === "user")[1];
+    expect(secondUserMsg?.references).toEqual([
+      {
+        kind: "reply",
+        label: "回复：回复 #1",
+        text: "回复 #1",
+        sourceMessageId: firstAssistantMsg.id,
+      },
+    ]);
 
     // Turn 3: Continue back into unbound mode in the SAME conversation
     const third = await workflow.continueDraftFromUser(second.run.id, "再做纯对话总结", undefined);

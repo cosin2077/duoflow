@@ -1,4 +1,5 @@
 import {
+  type AgentContextReference,
   type AgentRun,
   type AgentSessionSnapshot,
   type ArtifactId,
@@ -3568,6 +3569,82 @@ export function SidePanelChat({
             return;
           }
           setContextReferences((current) => current.filter((item) => item.id !== id));
+        }}
+        onQuoteReply={({ messageId, text }) => {
+          const normalized = normalizeSelectionText(text);
+          if (!normalized) return;
+          const reference: ComposerContextReference = {
+            id: `reply:${messageId}:${crypto.randomUUID()}`,
+            kind: "reply",
+            label: t("chat.ref.reply", { text: truncateLabel(normalized, 34) }),
+            text: normalized,
+            sourceMessageId: messageId,
+          };
+          setContextReferences((current) => {
+            const withoutDup = current.filter(
+              (item) =>
+                !(
+                  item.kind === "reply" &&
+                  item.sourceMessageId === messageId &&
+                  item.text !== undefined &&
+                  normalizeSelectionText(item.text) === normalized
+                ),
+            );
+            return [...withoutDup, reference].slice(-MAX_CONTEXT_REFERENCES);
+          });
+          setComposerFocusRequest((count) => count + 1);
+        }}
+        onLocateReference={(reference: AgentContextReference) => {
+          const targetUrl = reference.sourceUrl || reference.url;
+          if (!targetUrl || typeof chrome === "undefined") return;
+          const normalizedTarget = (() => {
+            try {
+              const u = new URL(targetUrl);
+              if (!["http:", "https:", "file:"].includes(u.protocol)) return undefined;
+              u.hash = "";
+              return u.href;
+            } catch {
+              return undefined;
+            }
+          })();
+          if (!normalizedTarget) return;
+          const revealText = reference.text?.trim();
+          void (async () => {
+            const openTabs = chrome.tabs?.query ? await chrome.tabs.query({}).catch(() => []) : [];
+            const match =
+              openTabs.find((item) => item.id !== undefined && item.url === targetUrl) ??
+              openTabs.find((item) => {
+                if (item.id === undefined || !item.url) return false;
+                try {
+                  const u = new URL(item.url);
+                  u.hash = "";
+                  return u.href === normalizedTarget;
+                } catch {
+                  return false;
+                }
+              });
+            if (match?.id !== undefined && chrome.tabs?.update) {
+              if (match.windowId !== undefined && chrome.windows?.update) {
+                await chrome.windows
+                  .update(match.windowId, { focused: true })
+                  .catch(() => undefined);
+              }
+              await chrome.tabs.update(match.id, { active: true }).catch(() => undefined);
+              if (revealText && chrome.tabs?.sendMessage) {
+                void chrome.tabs
+                  .sendMessage(
+                    match.id,
+                    { type: "duoflow.shell.reveal-text", text: revealText },
+                    { frameId: 0 },
+                  )
+                  .catch(() => undefined);
+              }
+              return;
+            }
+            if (chrome.tabs?.create) {
+              await chrome.tabs.create({ url: targetUrl, active: true }).catch(() => undefined);
+            }
+          })();
         }}
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}

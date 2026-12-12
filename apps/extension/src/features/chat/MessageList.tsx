@@ -1,5 +1,6 @@
 import { deriveConversationActivity } from "@duoflow/agent-core";
 import {
+  type AgentContextReference,
   type CanonicalMessage,
   type CanonicalToolCall,
   type ConversationActivityState,
@@ -12,10 +13,16 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
+  CornerUpLeft,
   Download,
   Eye,
+  Globe,
+  Image as ImageIcon,
+  Link2,
   Paperclip,
   Pencil,
+  Quote,
   Square,
 } from "lucide-react";
 import {
@@ -31,6 +38,7 @@ import {
   useState,
 } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { normalizeSelectionText } from "../../platform/page-selection";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
@@ -595,6 +603,8 @@ export interface MessageListProps {
   onTestRunSkill?: ((skill: SkillDraftCardData) => void) | undefined;
   onPublishSkill?: ((skill: SkillDraftCardData) => Promise<boolean>) | undefined;
   onRepairSkill?: ((skill: SkillDraftCardData) => void) | undefined;
+  onQuoteReply?: ((quote: { messageId: CanonicalMessage["id"]; text: string }) => void) | undefined;
+  onLocateReference?: ((reference: AgentContextReference) => void) | undefined;
 }
 
 interface MergedCompactTrace {
@@ -781,6 +791,8 @@ export const MessageList = memo(function MessageList({
   compactionFeedback,
   onRetryCompact,
   completedTaskOrigin,
+  onQuoteReply,
+  onLocateReference,
 }: MessageListProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const keyedStarterTemplates = useMemo(() => {
@@ -822,6 +834,18 @@ export const MessageList = memo(function MessageList({
   }, [messages, speakingId, stopSpeech]);
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
+  const [localJumpTarget, setLocalJumpTarget] = useState<
+    { messageId: CanonicalMessage["id"]; request: number } | undefined
+  >();
+  const [replySelection, setReplySelection] = useState<
+    | {
+        messageId: CanonicalMessage["id"];
+        text: string;
+        left: number;
+        top: number;
+      }
+    | undefined
+  >();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -829,7 +853,13 @@ export const MessageList = memo(function MessageList({
   const [scrollButtonRendered, setScrollButtonRendered] = useState(false);
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [streamingHasNewContent, setStreamingHasNewContent] = useState(false);
+  const scrollWrapRef = useRef<HTMLDivElement>(null);
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
+  const localJumpCounterRef = useRef(0);
+  const locateLocalMessage = useCallback((messageId: CanonicalMessage["id"]) => {
+    localJumpCounterRef.current += 1;
+    setLocalJumpTarget({ messageId, request: localJumpCounterRef.current });
+  }, []);
   const scrollButtonExitTimer = useRef<number | undefined>(undefined);
   /** Bounded LRU: one entry per visited conversation, oldest evicted first. */
   const conversationScrollStates = useRef<Map<string, ConversationScrollState> | null>(null);
@@ -923,8 +953,20 @@ export const MessageList = memo(function MessageList({
     renderWindow.key === transcriptKey ? renderWindow.count : MESSAGE_RENDER_BATCH;
   const leadingSummary = messages[0]?.contextSummary ? messages[0] : undefined;
   const transcript = leadingSummary ? messages.slice(1) : messages;
-  const targetIndex = searchTarget
-    ? transcript.findIndex(({ id }) => id === searchTarget.messageId)
+  const effectiveJumpTarget = useMemo(() => {
+    if (!localJumpTarget) return searchTarget;
+    if (!searchTarget) return localJumpTarget;
+    return localJumpTarget;
+  }, [localJumpTarget, searchTarget]);
+  const lastSearchRequestRef = useRef(searchTarget?.request);
+  useEffect(() => {
+    if (searchTarget && searchTarget.request !== lastSearchRequestRef.current) {
+      lastSearchRequestRef.current = searchTarget.request;
+      setLocalJumpTarget(undefined);
+    }
+  }, [searchTarget]);
+  const targetIndex = effectiveJumpTarget
+    ? transcript.findIndex(({ id }) => id === effectiveJumpTarget.messageId)
     : -1;
   const visibleCount =
     targetIndex < 0
@@ -1199,11 +1241,11 @@ export const MessageList = memo(function MessageList({
   });
 
   useLayoutEffect(() => {
-    if (!searchTarget || targetIndex < 0) return;
+    if (!effectiveJumpTarget || targetIndex < 0) return;
     const boundary = scrollBoundaryRef.current;
     if (!boundary) return;
     const target = [...boundary.querySelectorAll<HTMLElement>("[data-message-id]")].find(
-      (element) => element.dataset.messageId === searchTarget.messageId,
+      (element) => element.dataset.messageId === effectiveJumpTarget.messageId,
     );
     if (!target) return;
     activeScrollState.following = false;
@@ -1213,18 +1255,124 @@ export const MessageList = memo(function MessageList({
     );
     activeScrollState.scrollTop = boundary.scrollTop;
     setScrollRevision((current) => current + 1);
-    setHighlightedMessageId(searchTarget.messageId);
+    setHighlightedMessageId(effectiveJumpTarget.messageId);
     const timer = window.setTimeout(() => setHighlightedMessageId(undefined), 1_600);
     return () => window.clearTimeout(timer);
-  }, [activeScrollState, searchTarget, targetIndex]);
+  }, [activeScrollState, effectiveJumpTarget, targetIndex]);
+
+  useEffect(() => {
+    if (!onQuoteReply) {
+      setReplySelection(undefined);
+      return;
+    }
+    const readSelection = (): Selection | null => {
+      const root = scrollWrapRef.current?.getRootNode();
+      if (
+        root &&
+        "getSelection" in root &&
+        typeof (root as { getSelection?: () => Selection | null }).getSelection === "function"
+      ) {
+        const shadowSel = (root as { getSelection: () => Selection | null }).getSelection();
+        if (shadowSel && shadowSel.rangeCount > 0) return shadowSel;
+      }
+      return document.getSelection();
+    };
+    const syncReplySelection = () => {
+      const boundary = scrollBoundaryRef.current;
+      const wrap = scrollWrapRef.current;
+      if (!boundary || !wrap) {
+        setReplySelection(undefined);
+        return;
+      }
+      const selection = readSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        setReplySelection(undefined);
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      const toElement = (node: Node): Element | null =>
+        node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+      const startEl = toElement(range.startContainer);
+      const endEl = toElement(range.endContainer);
+      if (!startEl || !endEl || !boundary.contains(startEl) || !boundary.contains(endEl)) {
+        setReplySelection(undefined);
+        return;
+      }
+      if (
+        startEl.closest(
+          "button, input, textarea, .wa-message-actions, .wa-reply-selection-popover",
+        ) ||
+        endEl.closest("button, input, textarea, .wa-message-actions, .wa-reply-selection-popover")
+      ) {
+        setReplySelection(undefined);
+        return;
+      }
+      const startMessage = startEl.closest<HTMLElement>("li.wa-message-assistant[data-message-id]");
+      const endMessage = endEl.closest<HTMLElement>("li.wa-message-assistant[data-message-id]");
+      const messageId = startMessage?.dataset.messageId as CanonicalMessage["id"] | undefined;
+      if (!startMessage || startMessage !== endMessage || !messageId) {
+        setReplySelection(undefined);
+        return;
+      }
+      const text = normalizeSelectionText(selection.toString());
+      if (!text) {
+        setReplySelection(undefined);
+        return;
+      }
+      const rect =
+        typeof range.getBoundingClientRect === "function"
+          ? range.getBoundingClientRect()
+          : startEl.getBoundingClientRect();
+      const wrapRect = wrap.getBoundingClientRect();
+      const halfWidth = 76;
+      const rawLeft =
+        rect.width > 0 || rect.height > 0
+          ? rect.left + rect.width / 2 - wrapRect.left
+          : wrapRect.width / 2;
+      const left = Math.min(
+        Math.max(halfWidth, rawLeft),
+        Math.max(halfWidth, wrapRect.width - halfWidth),
+      );
+      const rawTop = rect.width > 0 || rect.height > 0 ? rect.top - wrapRect.top - 36 : 12;
+      const top =
+        rawTop >= 6
+          ? rawTop
+          : Math.min(
+              Math.max(6, rect.bottom - wrapRect.top + 6),
+              Math.max(6, wrapRect.height - 38),
+            );
+      setReplySelection({ messageId, text, left, top });
+    };
+    const onSelectionChange = () => {
+      const selection = readSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        setReplySelection(undefined);
+      }
+    };
+    const boundary = scrollBoundaryRef.current;
+    boundary?.addEventListener("pointerup", syncReplySelection);
+    boundary?.addEventListener("keyup", syncReplySelection);
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => {
+      boundary?.removeEventListener("pointerup", syncReplySelection);
+      boundary?.removeEventListener("keyup", syncReplySelection);
+      document.removeEventListener("selectionchange", onSelectionChange);
+    };
+  }, [onQuoteReply]);
+
+  useEffect(() => {
+    void conversationKey;
+    setReplySelection(undefined);
+  }, [conversationKey]);
 
   return (
-    <div className="wa-message-scroll-wrap">
+    <div ref={scrollWrapRef} className="wa-message-scroll-wrap">
       <div
         ref={scrollBoundaryRef}
         className="wa-message-scroll"
         data-testid="message-scroll-boundary"
         onScroll={(event) => {
+          setReplySelection(undefined);
           if (messages.length === 0 || pendingRestoreConversation.current === conversationKey) {
             return;
           }
@@ -1434,6 +1582,74 @@ export const MessageList = memo(function MessageList({
                     }`}
                     key={message.id}
                   >
+                    {message.role === "user" &&
+                    message.references &&
+                    message.references.length > 0 ? (
+                      <section
+                        className="wa-user-quote-row"
+                        aria-label={t("chat.quoteTag.listAria")}
+                      >
+                        {message.references.map((refItem) => {
+                          const snippet =
+                            refItem.text?.trim() || refItem.label?.trim() || refItem.url || "";
+                          if (!snippet) return null;
+                          const isReply = refItem.kind === "reply";
+                          const sourceMessageId = refItem.sourceMessageId;
+                          const targetUrl = refItem.sourceUrl || refItem.url;
+                          const canLocateWeb =
+                            !isReply && Boolean(targetUrl) && Boolean(onLocateReference);
+                          const LeadIcon = isReply
+                            ? CornerUpLeft
+                            : refItem.kind === "image"
+                              ? ImageIcon
+                              : refItem.kind === "link"
+                                ? Link2
+                                : refItem.kind === "page"
+                                  ? Globe
+                                  : Quote;
+                          const fullTitle =
+                            refItem.text?.trim() ||
+                            refItem.sourceTitle ||
+                            refItem.url ||
+                            refItem.label ||
+                            "";
+                          const refKey = `${message.id}:${refItem.kind}:${sourceMessageId ?? ""}:${targetUrl ?? ""}:${snippet}`;
+                          return (
+                            <div
+                              key={refKey}
+                              className={`wa-user-quote-tag${isReply ? " is-reply" : ""}`}
+                              title={fullTitle}
+                            >
+                              <span className="wa-user-quote-lead" aria-hidden="true">
+                                <LeadIcon size={11} />
+                              </span>
+                              <span className="wa-user-quote-snippet">{snippet}</span>
+                              {isReply && sourceMessageId ? (
+                                <button
+                                  type="button"
+                                  className="wa-user-quote-locate"
+                                  aria-label={t("chat.quoteTag.locateReply")}
+                                  title={t("chat.quoteTag.locateReply")}
+                                  onClick={() => locateLocalMessage(sourceMessageId)}
+                                >
+                                  <ChevronUp aria-hidden="true" size={11} />
+                                </button>
+                              ) : canLocateWeb ? (
+                                <button
+                                  type="button"
+                                  className="wa-user-quote-locate"
+                                  aria-label={t("chat.quoteTag.locateWeb")}
+                                  title={t("chat.quoteTag.locateWeb")}
+                                  onClick={() => onLocateReference?.(refItem)}
+                                >
+                                  <ArrowUpRight aria-hidden="true" size={11} />
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </section>
+                    ) : null}
                     <div className="wa-message-bubble">
                       {replyPresentation.speakerIds.has(message.id) ? (
                         <span className="wa-message-speaker">Agent</span>
@@ -1844,6 +2060,44 @@ export const MessageList = memo(function MessageList({
           </>
         )}
       </div>
+      {replySelection && onQuoteReply ? (
+        <div
+          className="wa-reply-selection-popover"
+          role="toolbar"
+          aria-label={t("chat.quoteReply.toolbarAria")}
+          style={{ left: `${replySelection.left}px`, top: `${replySelection.top}px` }}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            className="wa-reply-selection-btn is-primary"
+            onClick={() => {
+              onQuoteReply({
+                messageId: replySelection.messageId,
+                text: replySelection.text,
+              });
+              document.getSelection()?.removeAllRanges();
+              setReplySelection(undefined);
+            }}
+          >
+            <CornerUpLeft aria-hidden="true" size={12} />
+            <span>{t("chat.quoteReply.action")}</span>
+          </button>
+          <span className="wa-reply-selection-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="wa-reply-selection-btn"
+            onClick={() => {
+              void copyText(replySelection.text);
+              document.getSelection()?.removeAllRanges();
+              setReplySelection(undefined);
+            }}
+          >
+            <Copy aria-hidden="true" size={12} />
+            <span>{t("chat.quoteReply.copy")}</span>
+          </button>
+        </div>
+      ) : null}
       {scrollButtonRendered ? (
         <button
           type="button"

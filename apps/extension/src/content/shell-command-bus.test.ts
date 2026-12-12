@@ -19,6 +19,7 @@ describe("shell command bus", () => {
     publishShellCommand({ type: "duoflow.shell.ask-selection", selectionText: "选区" });
     publishShellCommand({ type: "duoflow.shell.translate-selection", selectionText: "选区" });
     publishShellCommand({ type: "duoflow.shell.highlight-selection", selectionText: "选区" });
+    publishShellCommand({ type: "duoflow.shell.reveal-text", text: "原文片段" });
     unsubscribe();
 
     expect(listener.mock.calls.map(([detail]) => detail.type)).toEqual([
@@ -29,6 +30,7 @@ describe("shell command bus", () => {
       "duoflow.shell.ask-selection",
       "duoflow.shell.translate-selection",
       "duoflow.shell.highlight-selection",
+      "duoflow.shell.reveal-text",
     ]);
   });
 
@@ -85,6 +87,12 @@ describe("parseShellCommandDetail", () => {
     expect(
       parseShellCommandDetail({ type: "duoflow.shell.ask-selection", selectionText: "选区" }),
     ).toEqual({ type: "duoflow.shell.ask-selection", selectionText: "选区" });
+    expect(
+      parseShellCommandDetail({ type: "duoflow.shell.reveal-text", text: "  定位文本  " }),
+    ).toEqual({ type: "duoflow.shell.reveal-text", text: "定位文本" });
+    expect(
+      parseShellCommandDetail({ type: "duoflow.shell.reveal-text", text: "   " }),
+    ).toBeUndefined();
   });
 
   it("retains only a valid conversation id on page UI follow-up commands", () => {
