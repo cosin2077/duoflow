@@ -2849,4 +2849,68 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       (globalThis as { chrome?: unknown }).chrome = prevChrome;
     }
   });
+
+  it("syncs live webpage text selections to Side Panel, supports dismissing, and attaches selection on send", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn<AgentSource["start"]>(async () => snapshot(1, "running", ["解释这段"]));
+    let listener:
+      | ((selection: { tabId: number; url: string; title?: string; text: string }) => void)
+      | undefined;
+    const pageSelectionSource = {
+      read: vi.fn(async () => ({
+        text: "Parametric Memory",
+        url: "https://example.test/memory",
+        title: "Memory Paper",
+      })),
+      subscribe: vi.fn((cb) => {
+        listener = cb;
+        return () => {
+          listener = undefined;
+        };
+      }),
+    };
+    const tabSource = tabs({ id: 1, title: "Memory Paper", url: "https://example.test/memory" });
+
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabSource}
+        pageSelectionSource={pageSelectionSource}
+      />,
+    );
+
+    // 1. Initial read picks up already-selected webpage text
+    expect(await screen.findByText(/已选中：Parametric Memory/u)).toBeVisible();
+
+    // 2. User can dismiss the selection bar with ×
+    await user.click(screen.getByRole("button", { name: "清除选中上下文" }));
+    expect(screen.queryByText(/已选中：Parametric Memory/u)).not.toBeInTheDocument();
+
+    // 3. Selecting new text on the page updates the bar live
+    act(() => {
+      listener?.({
+        tabId: 1,
+        url: "https://example.test/memory",
+        title: "Memory Paper",
+        text: "Active externalism in cognitive science",
+      });
+    });
+    expect(
+      await screen.findByText(/已选中：Active externalism in cognitive science/u),
+    ).toBeVisible();
+
+    // 4. Sending attaches the live selection as environment.selection and clears the bar once consumed
+    await user.type(
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+      "解释这段{Enter}",
+    );
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[3]?.selection).toEqual({
+      text: "Active externalism in cognitive science",
+      sourceHost: "example.test",
+      sourcePath: "/memory",
+    });
+    expect(screen.queryByText(/已选中：Active externalism/u)).not.toBeInTheDocument();
+  });
 });
