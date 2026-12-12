@@ -4410,6 +4410,52 @@ describe("AgentWorkflow", () => {
     await expect(workflow.listQueuedInstructions(latest.run.id)).resolves.toEqual([]);
   });
 
+  it("preserves queued attachments when promoting a queued instruction to immediate steering", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const releases: Array<() => void> = [];
+    let responseIndex = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          if (responseIndex++ === 0) {
+            yield { type: "text" as const, delta: "收到首轮" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          yield { type: "text" as const, delta: "已结合附件图片完成插话" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "首个任务", target: target() });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const queued = await workflow.enqueueInstruction(started.run.id, "看这张图", undefined, [
+      artifactId,
+    ]);
+    await workflow.steerQueuedInstruction(started.run.id, queued.id);
+    releases.shift()?.();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    releases.shift()?.();
+    await workflow.waitForIdle(started.run.id);
+
+    const completed = await workflow.getSnapshot(started.run.id);
+    const steeredUserMessage = completed?.messages.find(
+      (item) => item.role === "user" && item.content === "看这张图",
+    );
+    expect(steeredUserMessage?.artifactIds).toEqual([artifactId]);
+    expect(steeredUserMessage?.modelArtifactIds).toEqual([artifactId]);
+  });
+
   it("uses a strict judge decision for Auto Steering and persists the hard limit", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
