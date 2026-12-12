@@ -12,7 +12,7 @@ import {
   type StarterTemplate,
   type ToolCall,
 } from "@duoflow/contracts";
-import { ArrowUpRight, CircleAlert, Globe, X } from "lucide-react";
+import { ArrowUpRight, CircleAlert, FileText, Globe, X } from "lucide-react";
 import {
   useCallback,
   useContext,
@@ -49,6 +49,7 @@ import {
 import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import type { Toast } from "../notifications/page-toasts";
+import { isPdfViewerUrl } from "../pdf/url";
 import { chromeExtensionSource } from "../shell/source";
 import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
 import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
@@ -2395,6 +2396,15 @@ export function SidePanelChat({
         fallback: t("chat.pureChatFallback"),
       })
     : unavailablePageHint(displayedPage?.url, t);
+  const displayedPageIsPdf = Boolean(
+    !lockedUnboundTask &&
+      attachCurrentPage &&
+      displayedPageUnavailable === undefined &&
+      isPdfViewerUrl(displayedPage?.url),
+  );
+  const displayedPageRestricted = Boolean(
+    !lockedUnboundTask && attachCurrentPage && displayedPageUnavailable !== undefined,
+  );
   const pureChatIdle =
     !taskPage &&
     !lockedUnboundTask &&
@@ -2409,9 +2419,20 @@ export function SidePanelChat({
     ? t("chat.pureChat")
     : taskPage
       ? t("chat.taskPage")
-      : pureChatIdle
-        ? t("chat.pureChat")
-        : t("chat.currentPage");
+      : displayedPageRestricted
+        ? t("chat.restrictedPage")
+        : pureChatIdle
+          ? t("chat.pureChat")
+          : displayedPageIsPdf
+            ? t("chat.pdfPage")
+            : t("chat.currentPage");
+  const targetChipTitle = displayedPageRestricted
+    ? [displayedPageUnavailable, t("chat.clickToReturnTab"), displayedPage?.url]
+        .filter(Boolean)
+        .join("\n")
+    : displayedPageIsPdf
+      ? [t("chat.pdfNativeHint"), displayedPage?.url].filter(Boolean).join("\n")
+      : displayedPage?.url;
   const completedTaskOrigin = (() => {
     if (hasLockedTask || !session || session.messages.length === 0) return undefined;
     const target = session.run.target;
@@ -2709,15 +2730,16 @@ export function SidePanelChat({
               ) : null}
               <button
                 type="button"
-                className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}`}
+                className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}${displayedPageIsPdf && !hasLockedTask ? " is-pdf" : ""}${displayedPageRestricted && !hasLockedTask ? " is-restricted" : ""}`}
                 aria-label={t("chat.returnToPage")}
                 aria-describedby={targetDescriptionId}
-                title={displayedPage?.url}
+                title={targetChipTitle}
                 disabled={!displayedPage || lockedUnboundTask || editorStatus.current.busy}
                 onClick={() => focusPage(displayedPage)}
               >
                 <span id={targetDescriptionId} className="wa-sr-only">
                   {pageLabelPrefix}：{displayedPageLabel}
+                  {displayedPageRestricted ? `。${displayedPageUnavailable}` : ""}
                 </span>
                 {hasLockedTask ? (
                   <span
@@ -2726,24 +2748,34 @@ export function SidePanelChat({
                   />
                 ) : null}
                 {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                  <TargetFavicon
-                    key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
-                    tab={displayedPage}
-                  />
+                  displayedPageIsPdf ? (
+                    <span className="wa-target-pdf-icon" aria-hidden="true">
+                      <FileText size={12} strokeWidth={2.1} />
+                    </span>
+                  ) : (
+                    <TargetFavicon
+                      key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
+                      tab={displayedPage}
+                    />
+                  )
                 ) : null}
                 <span className="wa-target-label">
                   {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                    <span className="wa-target-context">{pageLabelPrefix} · </span>
+                    displayedPageIsPdf && !hasLockedTask ? (
+                      <span className="wa-target-context is-pdf-badge">{pageLabelPrefix}</span>
+                    ) : displayedPageRestricted && !hasLockedTask ? (
+                      <span className="wa-target-context is-restricted-badge">
+                        {pageLabelPrefix}
+                      </span>
+                    ) : (
+                      <span className="wa-target-context">{pageLabelPrefix} · </span>
+                    )
                   ) : null}
                   {displayedPageLabel}
                 </span>
-                {displayedPageUnavailable && attachCurrentPage && !lockedUnboundTask ? (
-                  <span
-                    role="img"
-                    aria-label={displayedPageUnavailable}
-                    title={displayedPageUnavailable}
-                  >
-                    <CircleAlert aria-hidden="true" size={12} />
+                {displayedPageRestricted ? (
+                  <span className="wa-target-restricted-icon" aria-hidden="true">
+                    <CircleAlert size={12} strokeWidth={2.1} />
                   </span>
                 ) : null}
               </button>

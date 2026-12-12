@@ -118,6 +118,15 @@ describe("background runtime message handler", () => {
         { id: "extension-id" },
       ),
     ).toBeUndefined();
+    expect(
+      handle(
+        {
+          type: "duoflow.offscreen.pdf.extract",
+          url: "https://example.test/paper.pdf",
+        },
+        { id: "extension-id" },
+      ),
+    ).toBeUndefined();
     expect(deps.fallback).not.toHaveBeenCalled();
   });
 

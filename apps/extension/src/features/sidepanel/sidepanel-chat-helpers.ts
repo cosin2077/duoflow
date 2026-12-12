@@ -10,6 +10,12 @@ import type { TranslateFn } from "@duoflow/i18n";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import type { ComposerContextReference } from "../chat/Composer";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
+import {
+  isPdfViewerUrl,
+  PDF_VIEWER_EXTENSION_ID,
+  pdfDocumentTitle,
+  resolvePdfFetchUrl,
+} from "../pdf/url";
 import type { FollowedTab } from "./active-tab";
 
 export const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
@@ -40,18 +46,16 @@ export function historySourceLabel(rawUrl: string | undefined, t?: TranslateFn):
   const localFile = t ? t("chat.localFile") : "本地文件";
   const trimmed = rawUrl?.trim();
   if (!trimmed) return pureChat;
-  const url = URL.parse(trimmed);
+  const resolved = isPdfViewerUrl(trimmed) ? (resolvePdfFetchUrl(trimmed) ?? trimmed) : trimmed;
+  const url = URL.parse(resolved);
   if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return pureChat;
   return url.hostname || (url.protocol === "file:" ? localFile : pureChat);
 }
 
 /**
  * `chrome-extension://` pages have a 32-char hostname that is the extension ID — showing it as a
- * site name is noise. The PDF viewer is an extension page too, but it has its own, more useful
- * explanation, so it keeps the generic path.
+ * site name is noise. Chrome's built-in PDF viewer is handled natively as a readable PDF tab.
  */
-const PDF_VIEWER_EXTENSION_ID = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
-
 export function isExtensionPageUrl(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   try {
@@ -87,7 +91,12 @@ export function extensionPageLabel(
 }
 
 export function pageLabel(tab: FollowedTab | undefined, t?: TranslateFn): string {
-  return tab?.title?.trim() || tab?.url || (t ? t("chat.unnamedPage") : "未命名页面");
+  const title = tab?.title?.trim();
+  if (title && title !== tab?.url) return title;
+  if (tab?.url && isPdfViewerUrl(tab.url)) {
+    return pdfDocumentTitle(tab.url, title);
+  }
+  return title || tab?.url || (t ? t("chat.unnamedPage") : "未命名页面");
 }
 
 export function newConversationId(): ConversationId {
@@ -237,10 +246,7 @@ export function unavailablePageHint(
   const next = t
     ? t("chat.pureChatFallback")
     : "当前将使用纯对话模式；如需处理此页内容，也可以复制文字粘贴到这里。";
-  if (/\.pdf$/i.test(url.pathname) || url.hostname === PDF_VIEWER_EXTENSION_ID)
-    return t
-      ? t("chat.pdfUnsupported", { fallback: next })
-      : `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
+  if (isPdfViewerUrl(rawUrl)) return undefined;
   if (
     url.hostname === "chromewebstore.google.com" ||
     (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore"))

@@ -194,6 +194,9 @@ import {
 } from "../src/features/page-control/native-http-observer";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
+import { createOffscreenPdfLoader } from "../src/features/pdf/offscreen-client";
+import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
+import { isPdfViewerUrl } from "../src/features/pdf/url";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
 import { notifyAnnotationChange } from "../src/features/research/annotation-sync";
@@ -345,7 +348,32 @@ async function captureVisibleViewport(
   }
 }
 
+const syntheticPdfDocumentIds = new Set<string>();
+
+async function isHttpPdfContentType(rawUrl: string): Promise<boolean> {
+  if (!/^https?:\/\//iu.test(rawUrl)) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const response = await fetch(rawUrl, {
+      method: "HEAD",
+      credentials: "include",
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    return contentType.includes("application/pdf");
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const withScreenshotUiHidden = createScreenshotUiIsolation({
+  skipIsolation: (target) =>
+    isPdfViewerUrl(target.url) ||
+    (target.documentId !== undefined && syntheticPdfDocumentIds.has(target.documentId)),
   insertCSS: async (target, css) => {
     const chromeDocumentId = target.chromeDocumentId;
     if (!chromeDocumentId)
@@ -851,6 +879,36 @@ export default defineBackground(() => {
       if (frameId === 0) {
         const tab = await chrome.tabs.get(tabId).catch(() => undefined);
         const tabUrl = resolvedUrl ?? tab?.url;
+        const registerSyntheticPdf = (url: string) => {
+          const existingPdf = documents.get(tabId, 0);
+          if (
+            existingPdf &&
+            existingPdf.url === url &&
+            syntheticPdfDocumentIds.has(existingPdf.documentId)
+          ) {
+            return existingPdf;
+          }
+          const syntheticId = `pdf:${tabId}:${crypto.randomUUID()}`;
+          syntheticPdfDocumentIds.add(syntheticId);
+          return registerContentDocument(
+            documents,
+            {
+              tabId,
+              frameId: 0,
+              ...(resolvedChromeDocumentId === undefined
+                ? {}
+                : { chromeDocumentId: resolvedChromeDocumentId }),
+              url,
+            },
+            {
+              documentId: syntheticId,
+              url,
+            },
+          );
+        };
+        if (tabUrl && isPdfViewerUrl(tabUrl)) {
+          return registerSyntheticPdf(tabUrl);
+        }
         if (tabUrl && /^https?:\/\//iu.test(tabUrl)) {
           try {
             await chrome.scripting.executeScript({
@@ -862,6 +920,9 @@ export default defineBackground(() => {
             identityData = await queryIdentity().catch(() => undefined);
           } catch {
             identityData = undefined;
+            if (await isHttpPdfContentType(tabUrl)) {
+              return registerSyntheticPdf(tabUrl);
+            }
           }
         }
       }
@@ -1438,7 +1499,17 @@ export default defineBackground(() => {
         },
       ),
   };
-  const pageCommandSender = createTrustedPageCommandSender(cdp);
+  const pdfLoader = createOffscreenPdfLoader({
+    coordinator: offscreenCoordinator,
+    runtime: {
+      sendMessage: (message) => chrome.runtime.sendMessage(message),
+    },
+  });
+  const pageCommandSender = createPdfAwarePageCommandSender(
+    createTrustedPageCommandSender(cdp),
+    pdfLoader,
+    (documentId) => syntheticPdfDocumentIds.has(documentId),
+  );
   fileSystem = new FileSystemService(database, {
     assertWritable: async (context) => {
       // Irreversible UI clears must not race an active run or a restore

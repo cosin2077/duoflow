@@ -285,6 +285,8 @@ export const en = {
   "chat.openHistoryShort": "History",
   "chat.workbench": "Workbench",
   "chat.pureChat": "Chat only",
+  "chat.restrictedPage": "Chat only",
+  "chat.pdfPage": "PDF",
   "chat.localFile": "Local file",
   "chat.currentPage": "Current page",
   "chat.stopTask": "Stop task",
@@ -670,8 +672,10 @@ export const en = {
   "chat.jumpToReplyTab": "Jump to reply tab · {label}",
   "chat.pureChatFallback":
     "Using chat-only mode; you can still copy and paste text from this page here.",
+  "chat.pdfNativeHint":
+    "Native PDF text extraction and screenshots are enabled. Click to switch to this tab.",
+  "chat.clickToReturnTab": "Click to switch to this tab",
   "chat.extensionPageUnsupported": "{label} does not support page reading or actions. {fallback}",
-  "chat.pdfUnsupported": "Chrome PDF viewer does not support page reading or actions. {fallback}",
   "chat.webstoreUnsupported":
     "Chrome Web Store blocks extensions from reading or modifying pages. {fallback}",
   "chat.internalPageUnsupported":
