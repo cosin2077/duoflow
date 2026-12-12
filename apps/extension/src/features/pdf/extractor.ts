@@ -1,0 +1,363 @@
+import { domainError } from "@duoflow/contracts";
+
+import { pdfDocumentTitle, resolvePdfFetchUrl } from "./url";
+
+export const DEFAULT_MAX_PDF_BYTES = 30 * 1024 * 1024;
+export const DEFAULT_MAX_PDF_PAGES = 200;
+export const DEFAULT_PDF_FETCH_TIMEOUT_MS = 30_000;
+
+export interface ExtractedPdfPage {
+  readonly pageNumber: number;
+  readonly text: string;
+}
+
+export interface ExtractedPdfOutlineItem {
+  readonly title: string;
+  readonly pageNumber?: number;
+}
+
+export interface ExtractedPdfDocument {
+  readonly url: string;
+  readonly title: string;
+  readonly author?: string;
+  readonly subject?: string;
+  readonly totalPages: number;
+  readonly extractedPages: number;
+  readonly truncatedPages: boolean;
+  readonly outline: readonly ExtractedPdfOutlineItem[];
+  readonly pages: readonly ExtractedPdfPage[];
+  readonly totalChars: number;
+  readonly fetchedAt: number;
+}
+
+interface PdfJsTextItem {
+  str?: string;
+  hasEOL?: boolean;
+}
+
+interface PdfJsDocumentProxy {
+  numPages: number;
+  getMetadata(): Promise<{ info?: Record<string, unknown> } | null>;
+  getOutline(): Promise<Array<{ title?: string; dest?: unknown; items?: unknown[] }> | null>;
+  getDestination(dest: string): Promise<unknown[] | null>;
+  getPageIndex(ref: unknown): Promise<number>;
+  getPage(pageNumber: number): Promise<{
+    getTextContent(): Promise<{ items: unknown[] }>;
+    cleanup?: () => void;
+  }>;
+}
+
+interface PdfJsLoadingTask {
+  promise: Promise<PdfJsDocumentProxy>;
+  destroy(): Promise<void>;
+}
+
+interface PdfJsModule {
+  getDocument(params: Record<string, unknown>): PdfJsLoadingTask;
+}
+
+let pdfJsLoaderPromise: Promise<PdfJsModule> | undefined;
+
+async function loadPdfJs(): Promise<PdfJsModule> {
+  if (!pdfJsLoaderPromise) {
+    pdfJsLoaderPromise = (async () => {
+      // Pre-load the worker module onto globalThis.pdfjsWorker so PDF.js runs cleanly
+      // under Chrome MV3 strict CSP (`script-src 'self'`, `isEvalSupported: false`)
+      // without needing external worker URLs or blob: scripts.
+      const globalTarget = globalThis as Record<string, unknown>;
+      if (!globalTarget.pdfjsWorker) {
+        const workerModule = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
+        globalTarget.pdfjsWorker = workerModule;
+      }
+      const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.min.mjs")) as unknown as PdfJsModule;
+      return pdfjs;
+    })().catch((error) => {
+      pdfJsLoaderPromise = undefined;
+      throw error;
+    });
+  }
+  return pdfJsLoaderPromise;
+}
+
+function normalizePageText(items: readonly unknown[]): string {
+  const parts: string[] = [];
+  for (const rawItem of items) {
+    if (!rawItem || typeof rawItem !== "object") continue;
+    const item = rawItem as PdfJsTextItem;
+    if (typeof item.str !== "string") continue;
+    const piece = item.str;
+    if (piece.length > 0) {
+      parts.push(piece);
+    }
+    if (item.hasEOL) {
+      parts.push("\n");
+    } else if (piece.length > 0 && !/\s$/u.test(piece)) {
+      parts.push(" ");
+    }
+  }
+  return parts
+    .join("")
+    .replaceAll("\0", "")
+    .replace(/[ \t]+\n/gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .replace(/[ \t]{2,}/gu, " ")
+    .trim();
+}
+
+function readMetaString(
+  info: Record<string, unknown> | undefined,
+  key: string,
+): string | undefined {
+  const raw = info?.[key];
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, 300) : undefined;
+}
+
+async function resolveOutlinePage(
+  doc: PdfJsDocumentProxy,
+  dest: unknown,
+): Promise<number | undefined> {
+  try {
+    const resolved = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+    if (!Array.isArray(resolved) || resolved.length === 0) return undefined;
+    const first = resolved[0];
+    if (typeof first === "number" && Number.isInteger(first) && first >= 0) {
+      return first + 1;
+    }
+    if (first && typeof first === "object") {
+      const index = await doc.getPageIndex(first);
+      if (Number.isInteger(index) && index >= 0) return index + 1;
+    }
+  } catch {
+    // Some PDFs carry malformed outline destinations; keep title without page number.
+  }
+  return undefined;
+}
+
+async function extractOutline(
+  doc: PdfJsDocumentProxy,
+  maxItems = 60,
+): Promise<ExtractedPdfOutlineItem[]> {
+  let rawOutline: Array<{ title?: string; dest?: unknown; items?: unknown[] }> | null = null;
+  try {
+    rawOutline = await doc.getOutline();
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(rawOutline) || rawOutline.length === 0) return [];
+  const flattened: ExtractedPdfOutlineItem[] = [];
+  const visit = async (nodes: readonly unknown[], depth: number): Promise<void> => {
+    for (const node of nodes) {
+      if (flattened.length >= maxItems) return;
+      if (!node || typeof node !== "object") continue;
+      const entry = node as { title?: unknown; dest?: unknown; items?: unknown[] };
+      const title = typeof entry.title === "string" ? entry.title.replace(/\s+/gu, " ").trim() : "";
+      if (title) {
+        const pageNumber = await resolveOutlinePage(doc, entry.dest);
+        const prefix = depth > 0 ? `${"  ".repeat(Math.min(depth, 3))}` : "";
+        flattened.push({
+          title: `${prefix}${title}`.slice(0, 200),
+          ...(pageNumber === undefined ? {} : { pageNumber }),
+        });
+      }
+      if (Array.isArray(entry.items) && entry.items.length > 0) {
+        await visit(entry.items, depth + 1);
+      }
+    }
+  };
+  await visit(rawOutline, 0);
+  return flattened;
+}
+
+function hasPdfMagicHeader(bytes: Uint8Array): boolean {
+  // PDF spec allows the `%PDF-` header within the first 1024 bytes.
+  const limit = Math.min(bytes.byteLength, 1024);
+  for (let i = 0; i + 4 < limit; i += 1) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function extractPdfDocumentFromBytes(
+  bytes: Uint8Array,
+  options: { url?: string; tabTitle?: string; maxPages?: number } = {},
+): Promise<ExtractedPdfDocument> {
+  if (bytes.byteLength === 0 || !hasPdfMagicHeader(bytes)) {
+    throw domainError("INVALID_MESSAGE", "目标响应不是有效的 PDF 文档");
+  }
+  const pdfjs = await loadPdfJs();
+  const loadingTask = pdfjs.getDocument({
+    data: bytes,
+    isEvalSupported: false,
+    useSystemFonts: false,
+    disableFontFace: true,
+    useWorkerFetch: false,
+    verbosity: 0,
+  });
+  try {
+    const doc = await loadingTask.promise;
+    const totalPages = Math.max(0, doc.numPages);
+    const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PDF_PAGES);
+    const pagesToRead = Math.min(totalPages, maxPages);
+    const metadata = await doc.getMetadata().catch(() => null);
+    const info = metadata?.info;
+    const metaTitle = readMetaString(info, "Title");
+    const author = readMetaString(info, "Author");
+    const subject = readMetaString(info, "Subject");
+    const outline = await extractOutline(doc);
+    const pages: ExtractedPdfPage[] = [];
+    let totalChars = 0;
+    for (let pageNumber = 1; pageNumber <= pagesToRead; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      try {
+        const textContent = await page.getTextContent();
+        const text = normalizePageText(textContent.items);
+        totalChars += text.length;
+        pages.push({ pageNumber, text });
+      } finally {
+        page.cleanup?.();
+      }
+    }
+    const url = options.url ?? "";
+    const title = metaTitle ?? pdfDocumentTitle(url, options.tabTitle);
+    return {
+      url,
+      title,
+      ...(author === undefined ? {} : { author }),
+      ...(subject === undefined ? {} : { subject }),
+      totalPages,
+      extractedPages: pagesToRead,
+      truncatedPages: totalPages > pagesToRead,
+      outline,
+      pages,
+      totalChars,
+      fetchedAt: Date.now(),
+    };
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && "message" in error) {
+      throw error;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (/password/iu.test(message)) {
+      throw domainError(
+        "PERMISSION_DENIED",
+        "该 PDF 已加密或受密码保护，无法直接提取文本；请使用 take_screenshot 查看当前页面图像。",
+      );
+    }
+    throw domainError("INTERNAL", `PDF 解析失败：${message.slice(0, 200)}`);
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
+}
+
+async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw domainError(
+      "QUOTA_EXCEEDED",
+      `PDF 文件体积超过 ${Math.round(maxBytes / (1024 * 1024))} MB 上限，请改用 take_screenshot 查看当前页`,
+    );
+  }
+  if (!response.body) {
+    const buffer = new Uint8Array(await response.arrayBuffer());
+    if (buffer.byteLength > maxBytes) {
+      throw domainError(
+        "QUOTA_EXCEEDED",
+        `PDF 文件体积超过 ${Math.round(maxBytes / (1024 * 1024))} MB 上限，请改用 take_screenshot 查看当前页`,
+      );
+    }
+    return buffer;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw domainError(
+          "QUOTA_EXCEEDED",
+          `PDF 文件体积超过 ${Math.round(maxBytes / (1024 * 1024))} MB 上限，请改用 take_screenshot 查看当前页`,
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
+export async function fetchAndExtractPdfDocument(
+  rawUrl: string,
+  options: {
+    tabTitle?: string;
+    fetchImpl?: typeof fetch;
+    maxBytes?: number;
+    maxPages?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ExtractedPdfDocument> {
+  const fetchUrl = resolvePdfFetchUrl(rawUrl);
+  if (!fetchUrl) {
+    throw domainError("INVALID_MESSAGE", "无法解析该 PDF 标签页的原始地址");
+  }
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_PDF_BYTES;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PDF_FETCH_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+
+  let response: Response;
+  try {
+    response = await fetchImpl(fetchUrl, {
+      credentials: "include",
+      redirect: "follow",
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (fetchUrl.startsWith("file:")) {
+      throw domainError(
+        "PERMISSION_DENIED",
+        "无法读取本地 file:// PDF：请在 chrome://extensions 中为 DuoFlow 开启「允许访问文件网址」，或改用 take_screenshot 查看。",
+      );
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    throw domainError("INTERNAL", `读取 PDF 网络请求失败：${reason.slice(0, 180)}`);
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
+  }
+
+  if (!response.ok) {
+    throw domainError("INTERNAL", `获取 PDF 失败（HTTP ${response.status}）`);
+  }
+  const bytes = await readBoundedBytes(response, maxBytes);
+  return extractPdfDocumentFromBytes(bytes, {
+    url: rawUrl,
+    ...(options.tabTitle === undefined ? {} : { tabTitle: options.tabTitle }),
+    ...(options.maxPages === undefined ? {} : { maxPages: options.maxPages }),
+  });
+}

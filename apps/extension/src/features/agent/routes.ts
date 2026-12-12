@@ -34,6 +34,7 @@ import {
   UserInputCommandSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
+import { isPdfViewerUrl } from "../pdf/url";
 import { isTrustedExtensionPage } from "../settings/access";
 import { pageIdentity } from "../sidepanel/target-identity";
 import type { DocumentBinding } from "../supervisor/document-registry";
@@ -501,7 +502,12 @@ function assertWebPageTargetTab(
   } catch {
     throw domainError("PERMISSION_DENIED", "The followed tab has no valid URL");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "file:") {
+  if (
+    url.protocol !== "http:" &&
+    url.protocol !== "https:" &&
+    url.protocol !== "file:" &&
+    !isPdfViewerUrl(raw)
+  ) {
     throw domainError(
       "PERMISSION_DENIED",
       `The followed tab (${targetTabId}) is not an ordinary web page`,

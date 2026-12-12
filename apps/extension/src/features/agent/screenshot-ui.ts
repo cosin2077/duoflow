@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { domainError, type PageTarget } from "@duoflow/contracts";
+import { isPdfViewerUrl } from "../pdf/url";
 
 export const SCREENSHOT_OWNED_UI_SELECTOR = [
   "#webassist-root",
@@ -19,6 +20,7 @@ export interface ScreenshotUiIsolationAdapter {
   ownedUiIsHidden(target: PageTarget, selector: string): Promise<boolean>;
   removeCSS(target: PageTarget, css: string): Promise<void>;
   isCurrentDocument(target: PageTarget): Promise<boolean>;
+  skipIsolation?(target: PageTarget): boolean;
 }
 
 function abortReason(signal: AbortSignal): Error {
@@ -58,6 +60,10 @@ export function createScreenshotUiIsolation(adapter: ScreenshotUiIsolationAdapte
     signal: AbortSignal,
     capture: () => Promise<T>,
   ): Promise<T> {
+    if (isPdfViewerUrl(target.url) || adapter.skipIsolation?.(target)) {
+      signal.throwIfAborted();
+      return capture();
+    }
     if (!target.chromeDocumentId)
       throw domainError("STALE_TARGET", "Screenshot target has no Chrome document identity");
     signal.throwIfAborted();

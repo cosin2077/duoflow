@@ -483,6 +483,61 @@
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-live-pill {
   background: transparent;
 }
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-pdf {
+  margin-left: 0;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 22%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-accent-soft) 48%, transparent);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-pdf:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--wa-accent) 38%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-accent-soft) 78%, transparent);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-restricted {
+  margin-left: 0;
+  border: 1px solid color-mix(in srgb, var(--wa-warning-ink) 24%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-warning) 60%, transparent);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip.is-restricted:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--wa-warning-ink) 40%, var(--wa-line));
+  background: var(--wa-warning);
+}
+.wa-target-pdf-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--wa-accent-strong);
+}
+.wa-target-restricted-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--wa-warning-ink);
+}
+.wa-target-context.is-pdf-badge,
+.wa-target-context.is-restricted-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--wa-xs);
+  margin-right: var(--wa-space-6);
+  border-radius: var(--wa-favicon-radius);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  line-height: 15px;
+  vertical-align: middle;
+}
+.wa-target-context.is-pdf-badge {
+  background: color-mix(in srgb, var(--wa-accent) 14%, transparent);
+  color: var(--wa-accent-strong);
+  letter-spacing: 0.02em;
+}
+.wa-target-context.is-restricted-badge {
+  background: color-mix(in srgb, var(--wa-warning-ink) 14%, transparent);
+  color: var(--wa-warning-ink-strong);
+}
 .wa-target-run-indicator {
   flex: none;
   width: 10px;

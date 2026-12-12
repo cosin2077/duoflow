@@ -20,7 +20,20 @@ describe("sidepanel-chat-helpers", () => {
     );
     expect(unavailablePageHint("chrome://extensions")).toContain("浏览器内部页");
     expect(unavailablePageHint("https://example.com/article")).toBeUndefined();
+    expect(
+      unavailablePageHint(
+        "https://web.ics.purdue.edu/~drkelly/ClarkChalmersTheExtendedMind1998.pdf?utm_source=chatgpt.com#page=1",
+      ),
+    ).toBeUndefined();
+    expect(
+      unavailablePageHint("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html"),
+    ).toBeUndefined();
     expect(historySourceLabel("https://example.com/path")).toBe("example.com");
+    expect(
+      historySourceLabel(
+        "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/https://example.com/paper.pdf",
+      ),
+    ).toBe("example.com");
     expect(historySourceLabel("about:blank")).toBe("纯对话");
   });
 

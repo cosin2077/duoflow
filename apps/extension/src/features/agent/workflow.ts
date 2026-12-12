@@ -94,6 +94,7 @@ import {
   ToolCallRepository,
 } from "../../platform/storage/repositories";
 import { BROWSER_TABS_CLOSE_TOOL_NAME } from "../browser-control/tools";
+import { isPdfViewerUrl } from "../pdf/url";
 import { pageIdentity } from "../sidepanel/target-identity";
 import {
   ConversationLeaseCoordinator,
@@ -585,6 +586,8 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
   "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。切勿声称已读取、看到或关联当前页面。若用户要求查看、截图或操作当前网页，直接提醒用户在输入框中输入「@」关联目标页面或切换到普通网页即可，不要声称自己没有截图或网页能力。";
+const PDF_RUNTIME_SYSTEM_NOTE =
+  "当前对话绑定的是 Chrome 内置 PDF 文档，已启用原生 PDF 读取支持：请优先调用 get_page_text（支持 cursor 分页或 textRef='pdf:page:N' 读取任意页正文）、page_snapshot（查看总页数、目录与当前页概要）或 resolve_text（全文搜索定位页码）；如需查看图表、公式或扫描页，请调用 take_screenshot。PDF 阅读器不支持 DOM 点击、表单输入与页面脚本注入。";
 
 export function filterToolsForContextScope(
   tools: readonly ToolDefinition[],
@@ -607,6 +610,7 @@ function buildRuntimeModelContext(
   runtime: Awaited<ReturnType<NonNullable<AgentWorkflowOptions["loadRuntimeContext"]>>> | undefined,
   now: number,
   hasPageTarget = true,
+  targetUrl?: string,
 ) {
   const scopedBaseTools = filterToolsForContextScope(baseTools, hasPageTarget);
   const shared = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
@@ -625,6 +629,7 @@ function buildRuntimeModelContext(
   const systemParts = [
     ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
     ...(!hasPageTarget ? [UNBOUND_RUNTIME_SYSTEM_NOTE] : []),
+    ...(hasPageTarget && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
     ...(researchMode ? [DEEP_RESEARCH_SYSTEM_PROMPT] : []),
     ...(deferredToolsCatalogPrompt ? [deferredToolsCatalogPrompt] : []),
     ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
@@ -3188,6 +3193,7 @@ export class AgentWorkflow {
           runtime,
           this.now(),
           Boolean(run.target?.documentId),
+          run.target?.url,
         );
         const projected = projectModelContext(preparedContext.messages, {
           contextWindow,
@@ -3323,6 +3329,7 @@ export class AgentWorkflow {
       this.now(),
       latestRun?.contextScope !== "unbound" &&
         Boolean(latestRun?.target?.documentId || latestRun?.target?.url),
+      latestRun?.target?.url,
     );
     const projected = projectModelContext(preparedContext.messages, {
       contextWindow,
@@ -5966,6 +5973,7 @@ export class AgentWorkflow {
           runtime,
           this.now(),
           hasPageTarget,
+          run.target?.url,
         );
         result = await runAgent({
           runId: initial.run.id,
@@ -6048,6 +6056,7 @@ export class AgentWorkflow {
               runtime,
               this.now(),
               Boolean(latestRun.target?.documentId),
+              latestRun.target?.url,
             );
             return {
               messages: nextContext.messages,
@@ -6103,6 +6112,7 @@ export class AgentWorkflow {
                   runtime,
                   this.now(),
                   Boolean(snapshot.run.target?.documentId),
+                  snapshot.run.target?.url,
                 ).messages,
               };
             const preflight =
@@ -6169,6 +6179,7 @@ export class AgentWorkflow {
                 runtime,
                 this.now(),
                 Boolean(run.target?.documentId),
+                run.target?.url,
               ).messages,
             };
           },

@@ -1728,8 +1728,6 @@ describe("SidePanelChat", () => {
     ["chrome://extensions/", "浏览器内部页"],
     ["https://chromewebstore.google.com/detail/example", "扩展商店"],
     ["https://chrome.google.com/webstore/detail/example", "扩展商店"],
-    ["https://example.test/manual.PDF?download=1", "PDF"],
-    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html", "PDF"],
   ])("explains restricted page %s and sends in unbound pure-chat mode", async (url, label) => {
     const unboundSnapshot = (promptText: string, conversationId = createId("conversation")) => {
       const msg = CanonicalMessageSchema.parse({
@@ -1774,8 +1772,10 @@ describe("SidePanelChat", () => {
         tabSource={tabs({ id: 1, url })}
       />,
     );
-    const notice = await screen.findByTitle(new RegExp(`${label}.*纯对话`, "u"));
-    expect(notice).toBeVisible();
+    const chip = await screen.findByTitle(new RegExp(`${label}.*纯对话`, "u"));
+    expect(chip).toBeVisible();
+    expect(chip).toHaveClass("is-restricted");
+    expect(chip.title).toContain("点击可切回该标签页");
     await userEvent
       .setup()
       .type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
@@ -1786,6 +1786,39 @@ describe("SidePanelChat", () => {
     expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
       /纯对话：纯对话任务/u,
     );
+  });
+
+  it.each([
+    [
+      "https://web.ics.purdue.edu/~drkelly/ClarkChalmersTheExtendedMind1998.pdf?utm_source=chatgpt.com#page=1",
+      "The Extended Mind",
+    ],
+    ["https://example.test/manual.PDF?download=1", "manual.PDF"],
+    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html", "index.html"],
+  ])("treats PDF tab %s as a native readable PDF target", async (url, title) => {
+    const start = vi.fn<AgentSource["start"]>(async () => snapshot(1, "running", ["总结这篇 PDF"]));
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs({ id: 1, title, url })}
+      />,
+    );
+    const chip = await screen.findByTitle(/已支持原生 PDF 文本读取与截图/u);
+    expect(chip).toBeVisible();
+    expect(chip).toHaveClass("is-pdf");
+    expect(chip).not.toHaveClass("is-restricted");
+    expect(screen.getByRole("button", { name: "回到该页" })).toHaveAccessibleDescription(
+      new RegExp(`PDF：${title}`, "u"),
+    );
+    await userEvent
+      .setup()
+      .type(
+        await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+        "总结这篇 PDF{Enter}",
+      );
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[5]).toEqual({ url });
   });
 
   it("allows tasks on file URLs when Chrome has granted file access", async () => {
