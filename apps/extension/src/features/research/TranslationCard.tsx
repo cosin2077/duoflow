@@ -1,5 +1,5 @@
 import type { ReadingAidResult } from "@duoflow/contracts";
-import { ArrowUpRight, Check, Copy, RotateCw, Square } from "lucide-react";
+import { ArrowUpRight, Check, Copy, RotateCw, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -30,6 +30,7 @@ export function TranslationCard({
   onClose,
   onPromote,
   onRetry,
+  onDelete,
   onCancel,
   onPositionChange,
   onSizeChange,
@@ -50,6 +51,7 @@ export function TranslationCard({
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
+  onDelete?(): void;
   onCancel?(): void;
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
@@ -294,6 +296,16 @@ export function TranslationCard({
             onClick={onRetry}
           >
             <RotateCw aria-hidden="true" size={15} />
+          </button>
+        ) : null}
+        {onDelete && !loading ? (
+          <button
+            type="button"
+            aria-label={t("xlate.delete", { label })}
+            data-tip={t("xlate.delete", { label })}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" size={15} />
           </button>
         ) : null}
       </ResearchCardHeader>

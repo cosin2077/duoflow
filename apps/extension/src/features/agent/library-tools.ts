@@ -98,6 +98,7 @@ interface LibraryDependencies {
   ) => Promise<"revealed" | "source_page_opened" | "not_found">;
   sendPageCommand?: (target: PageTarget, command: PageCommand) => Promise<unknown>;
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
+  onAnnotationsChanged?: (pageUrl: string, documentId?: string) => Promise<unknown>;
   listPageTargets?: () => PageTarget[];
   openSourcePage?: (url: string) => Promise<void>;
 }
@@ -942,6 +943,7 @@ export function registerAgentLibraryTool(
           );
         }
         const rendering = await clearResearchMark(record.pageKey, anchor.id);
+        await dependencies.onAnnotationsChanged?.(record.pageKey).catch(() => undefined);
         return {
           observation: JSON.stringify({
             ok: true,

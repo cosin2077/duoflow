@@ -39,7 +39,8 @@ export type ShellCommandDetail =
       type: "duoflow.shell.reveal-clip";
       kind: "highlight" | "note" | "translation" | "explanation" | "conversation";
       sourceId: string;
-    };
+    }
+  | { type: "duoflow.shell.refresh-research" };
 
 type ShellCommandListener = (detail: ShellCommandDetail) => void;
 

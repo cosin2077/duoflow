@@ -204,6 +204,7 @@ import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
 import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
 import { registerResearchRoutes } from "../src/features/research/routes";
+import { normalizePageKey } from "../src/features/research/text-quote";
 import {
   registerTranslationStream,
   TRANSLATION_STREAM_PORT,
@@ -974,8 +975,23 @@ export default defineBackground(() => {
       ),
     );
   };
-  const notifyPageAnnotationChange = (pageUrl: string, originDocumentId?: string) =>
-    notifyAnnotationChange(
+  const notifyPageAnnotationChange = async (pageUrl: string, originDocumentId?: string) => {
+    const targetPageKey = normalizePageKey(pageUrl);
+    // After an MV3 service worker restart, open tabs may not yet be in the in-memory registry.
+    // Best-effort recover any open top-level tab matching this page before broadcasting.
+    const openTabs = await chrome.tabs.query({}).catch(() => []);
+    await Promise.all(
+      openTabs.flatMap((tab) => {
+        if (tab.id === undefined || !tab.url || !/^https?:\/\//iu.test(tab.url)) return [];
+        if (normalizePageKey(tab.url) !== targetPageKey) return [];
+        const existing = documents.get(tab.id, 0);
+        if (existing && normalizePageKey(existing.url) === targetPageKey) return [];
+        const tabId = tab.id;
+        const url = tab.url;
+        return [recoverRegisteredDocument({ tabId, frameId: 0, url }).catch(() => undefined)];
+      }),
+    );
+    await notifyAnnotationChange(
       pageUrl,
       documents.list(),
       (binding, message) =>
@@ -987,6 +1003,7 @@ export default defineBackground(() => {
         }),
       originDocumentId,
     );
+  };
   const agentTabGroups = new AgentTabGroupService({
     tabs: {
       get: (tabId) => chrome.tabs.get(tabId),

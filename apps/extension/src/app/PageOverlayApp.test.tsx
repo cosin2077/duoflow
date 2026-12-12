@@ -4,6 +4,7 @@ import {
   AnnotationRecordSchema,
   createId,
   PageAnnotationRecordSchema,
+  type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
@@ -555,5 +556,88 @@ describe("PageOverlayApp", () => {
     } finally {
       v3Renderer.dispose();
     }
+  });
+
+  it("removes translation underline and closes open card when deleted externally or from the card", async () => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "Parametric Memory stores knowledge in model weights.";
+    document.body.append(paragraph);
+
+    const anchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "translation",
+      pageKey: "https://example.test/memory",
+      anchor: { exact: "Parametric", prefix: "", suffix: " Memory", start: 0, end: 10 },
+      content: "参数化",
+      translation: "参数化",
+      explanation: "指知识直接存储在模型参数内部。",
+      model: "test-model",
+      targetLanguage: "zh-CN",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    let stored: ResearchAnchorRecord[] = [anchor];
+    const deleteResearchAnchor = vi.fn(async (id: string) => {
+      stored = stored.filter((item) => item.id !== id);
+    });
+    const updateResearchTranslation = vi.fn(async () => ({ ...anchor, content: "参数化（新版）" }));
+    const createResearchAnchor = vi.fn(async () => anchor);
+    const research = createResearchSource({
+      listResearchAnchors: vi.fn(async () => [...stored]),
+      deleteResearchAnchor,
+      updateResearchTranslation,
+      createResearchAnchor,
+      complete: vi.fn(async () => ({
+        text: "参数化（新版）",
+        translation: "参数化（新版）",
+        model: "test-model",
+      })),
+    });
+    const user = userEvent.setup();
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={research}
+        publicSettingsSource={createPublicSettingsSource()}
+        openSidePanel={vi.fn(async () => ({ ok: true }))}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeTruthy());
+    const mark = document.querySelector<HTMLElement>("mark[data-duoflow-research]");
+    if (!mark) throw new Error("Expected research mark");
+    fireEvent.click(mark);
+    expect(await screen.findByRole("dialog", { name: "翻译" })).toBeVisible();
+
+    // Retry on a saved card updates the existing record instead of creating a duplicate.
+    await user.click(screen.getByRole("button", { name: "重新翻译" }));
+    await waitFor(() => expect(updateResearchTranslation).toHaveBeenCalledOnce());
+    expect(createResearchAnchor).not.toHaveBeenCalled();
+
+    // External deletion (e.g. deleted from Side Panel Clips) triggers refresh-research and removes the mark & open card.
+    stored = [];
+    act(() => {
+      publishShellCommand({ type: "duoflow.shell.refresh-research" });
+    });
+    await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
+
+    // Re-seed and verify direct deletion from the TranslationCard button.
+    stored = [anchor];
+    act(() => {
+      publishShellCommand({ type: "duoflow.shell.refresh-research" });
+    });
+    await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeTruthy());
+    const reopenedMark = document.querySelector<HTMLElement>("mark[data-duoflow-research]");
+    if (!reopenedMark) throw new Error("Expected research mark after refresh");
+    fireEvent.click(reopenedMark);
+    expect(await screen.findByRole("dialog", { name: "翻译" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "删除翻译" }));
+    await waitFor(() =>
+      expect(deleteResearchAnchor).toHaveBeenCalledWith(anchor.id, location.href),
+    );
+    await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
   });
 });

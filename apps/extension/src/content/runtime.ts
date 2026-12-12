@@ -50,6 +50,7 @@ import {
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
+import { publishShellCommand } from "./shell-command-bus";
 import { createSkillRecordingBar } from "./skill-recording-bar";
 import { createSkillRecordingCapture } from "./skill-recording-capture";
 import { createSkillRecordingTelemetry } from "./skill-recording-telemetry";
@@ -1006,7 +1007,10 @@ export function installContentExecutor(
     if (window !== window.top) return;
     void pageAutomation?.handleLifecycle(event).catch(() => undefined);
     void lifecycleHooks?.handleLifecycle(event).catch(() => undefined);
-    if (event.type === "spa_navigation") schedulePageAnnotationReconcile(event.url);
+    if (event.type === "spa_navigation") {
+      schedulePageAnnotationReconcile(event.url);
+      publishShellCommand({ type: "duoflow.shell.refresh-research" });
+    }
   });
   const onPermissionMessage = createContentPermissionMessageHandler((permission) => {
     if (permission === "enhancedControl") lifecycleHooks?.dispose("permission_revoked");
@@ -1018,7 +1022,10 @@ export function installContentExecutor(
   const onAnnotationMessage = createAnnotationChangeHandler(
     identity.documentId,
     () => location.href,
-    reconcilePageAnnotations,
+    async (pageUrl) => {
+      publishShellCommand({ type: "duoflow.shell.refresh-research" });
+      await reconcilePageAnnotations(pageUrl);
+    },
   );
   const registeredFrameTokens = new Map<number, { token: string; documentId: string }>();
   const onFrameOperationPointerMessage = (

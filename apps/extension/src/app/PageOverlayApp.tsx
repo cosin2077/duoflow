@@ -522,6 +522,28 @@ export function PageOverlayApp({
       ]);
       setAnnotations(loadedAnnotations);
       setResearchAnchors(loadedAnchors);
+      setTranslationCard((current) => {
+        if (!current?.researchAnchorId || current.loading) return current;
+        const latest = loadedAnchors.find((item) => item.id === current.researchAnchorId);
+        if (!latest) return undefined;
+        if (latest.kind !== "translation" && latest.kind !== "explanation") return current;
+        const nextReadingAid: ReadingAidResult | undefined =
+          latest.translation || latest.explanation
+            ? {
+                kind: latest.kind,
+                ...(latest.translation ? { translation: latest.translation } : {}),
+                ...(latest.explanation ? { explanation: latest.explanation } : {}),
+                sources: latest.sources,
+              }
+            : undefined;
+        const nextResult = latest.content ?? latest.translation ?? latest.explanation;
+        return {
+          ...current,
+          kind: latest.kind,
+          ...(nextResult !== undefined ? { result: nextResult } : {}),
+          ...(nextReadingAid ? { readingAid: nextReadingAid } : {}),
+        };
+      });
     } catch {
       // Ignore research load failures on restricted or offline contexts.
     }
@@ -788,6 +810,7 @@ export function PageOverlayApp({
       anchor?: TextQuoteAnchor;
       range?: Range;
       kind?: "translation" | "explanation";
+      researchAnchorId?: ResearchAnchorRecord["id"];
     }) => {
       dismissOtherReadingCards("translation");
       translationAbortRef.current?.abort();
@@ -800,6 +823,7 @@ export function PageOverlayApp({
         selectedText: input.text,
         ...(input.anchor ? { anchor: input.anchor } : {}),
         ...(input.range ? { range: input.range } : {}),
+        ...(input.researchAnchorId ? { researchAnchorId: input.researchAnchorId } : {}),
         position: { ...input.position, placement: "bottom", alignment: "left" },
         loading: true,
       });
@@ -854,7 +878,21 @@ export function PageOverlayApp({
                 }
               : current,
           );
-          if (input.anchor) {
+          if (input.researchAnchorId) {
+            void Promise.resolve(
+              research.updateResearchTranslation(
+                input.researchAnchorId,
+                {
+                  content: finished.text,
+                  model: finished.model,
+                  readingAid: readingAid ?? null,
+                },
+                location.href,
+              ),
+            )
+              .then(() => refreshResearchData())
+              .catch(() => undefined);
+          } else if (input.anchor) {
             const readingFields = {
               ...(finished.translation ? { translation: finished.translation } : {}),
               ...(finished.explanation ? { explanation: finished.explanation } : {}),
@@ -1145,22 +1183,47 @@ export function PageOverlayApp({
       const detail = event.detail as { id?: unknown; revealed?: unknown };
       if (typeof detail.id === "string") detail.revealed = revealResearchAnchorById(detail.id);
     };
+    const onReadingAidChange = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !event.detail) return;
+      const detail = event.detail as
+        | { action?: "remove"; ids?: unknown }
+        | { action?: "upsert"; record?: unknown };
+      if (detail.action === "remove" && Array.isArray(detail.ids)) {
+        const removedIds = new Set(
+          detail.ids.filter((item): item is string => typeof item === "string"),
+        );
+        if (removedIds.size === 0) return;
+        setResearchAnchors((list) => list.filter((item) => !removedIds.has(item.id)));
+        setTranslationCard((current) =>
+          current?.researchAnchorId && removedIds.has(current.researchAnchorId)
+            ? undefined
+            : current,
+        );
+        return;
+      }
+      if (detail.action === "upsert") {
+        void refreshResearchData();
+      }
+    };
     document.addEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
     document.addEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
     document.addEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
     document.addEventListener("click", onResearchMarkClick);
     window.addEventListener("__wa_rar", onResearchAnchorReveal);
+    window.addEventListener("__wa_ra", onReadingAidChange);
     return () => {
       document.removeEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
       document.removeEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
       document.removeEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
       document.removeEventListener("click", onResearchMarkClick);
       window.removeEventListener("__wa_rar", onResearchAnchorReveal);
+      window.removeEventListener("__wa_ra", onReadingAidChange);
     };
   }, [
     collectResearchOverlapCandidates,
     dismissOtherReadingCards,
     openSavedReadingAnchor,
+    refreshResearchData,
     researchAnchors,
     revealResearchAnchorById,
     selectOverlapCandidate,
@@ -1322,6 +1385,10 @@ export function PageOverlayApp({
         });
         return;
       }
+      if (detail.type === "duoflow.shell.refresh-research") {
+        void refreshResearchData();
+        return;
+      }
       if (detail.type === "duoflow.shell.reveal-clip") {
         const annotation = annotations.find((item) => item.id === detail.sourceId);
         if (annotation && document.body) {
@@ -1366,6 +1433,7 @@ export function PageOverlayApp({
     beginRegionCapture,
     pageUiState,
     pushPageToast,
+    refreshResearchData,
     researchAnchors,
     runTranslation,
     triggerOpenSidePanel,
@@ -1600,8 +1668,25 @@ export function PageOverlayApp({
               position: current.position,
               ...(current.anchor ? { anchor: current.anchor } : {}),
               ...(current.range ? { range: current.range } : {}),
+              ...(current.researchAnchorId ? { researchAnchorId: current.researchAnchorId } : {}),
             });
           }}
+          {...(translationCard.researchAnchorId
+            ? {
+                onDelete: () => {
+                  const anchorId = translationCard.researchAnchorId;
+                  if (!anchorId) return;
+                  void Promise.resolve(research.deleteResearchAnchor(anchorId, location.href))
+                    .then(() => {
+                      setResearchAnchors((list) => list.filter((item) => item.id !== anchorId));
+                      setTranslationCard((current) =>
+                        current?.researchAnchorId === anchorId ? undefined : current,
+                      );
+                    })
+                    .catch(() => pushPageToast("error", "无法删除这条摘录"));
+                },
+              }
+            : {})}
           onPromote={(resultText) => {
             const current = translationCard;
             closeTranslationCard();
