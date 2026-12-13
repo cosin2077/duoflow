@@ -113,7 +113,11 @@ const IndexedSchema = z.object({
   idx: z.number().int().positive(),
   revision: z.number().int().positive().optional(),
 });
-const InputSchema = IndexedSchema.extend({ text: z.string().max(200_000) });
+const InputSchema = z.object({
+  idx: z.number().int().positive().optional(),
+  revision: z.number().int().positive().optional(),
+  text: z.string().max(200_000),
+});
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 const ClickSchema = IndexedSchema.extend({
   button: z.enum(["left", "right", "middle"]).default("left"),
@@ -1215,13 +1219,13 @@ export function registerPageTools(
     .register(
       defineTool(
         "input_text",
-        "向页面输入控件写入文本（支持常规输入框及登录密码、验证码、API Key 等表单输入）",
+        "向页面输入控件写入文本（支持常规输入框、同源富文本 iframe 编辑器如 TinyMCE/CKEditor、登录密码/验证码等表单输入；省略 idx 时直接向当前已聚焦元素或 iframe 光标处插入文本）",
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
             text: { type: "string" },
           },
-          ["idx", "text"],
+          ["text"],
         ),
         contentWrite,
       ),
@@ -1229,7 +1233,8 @@ export function registerPageTools(
         const input = InputSchema.parse(call.arguments);
         return execute(context, {
           type: "input",
-          ...indexed(input),
+          ...(input.idx === undefined ? {} : { index: input.idx }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
           value: input.text,
           allowSensitive: true,
         });

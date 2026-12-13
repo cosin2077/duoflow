@@ -3111,4 +3111,89 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("supports typing into same-origin editable rich-text iframes (e.g. TinyMCE) and into the currently focused element when index is omitted", async () => {
+    document.body.innerHTML = `
+      <iframe id="editor-ifr" title="Rich Text Area"></iframe>
+      <input id="plain-input" type="text" />
+    `;
+    const iframe = document.getElementById("editor-ifr") as HTMLIFrameElement | null;
+    const plainInput = document.getElementById("plain-input") as HTMLInputElement | null;
+    if (!iframe || !plainInput) throw new Error("fixtures missing");
+    const frameDoc = iframe.contentDocument;
+    if (!frameDoc) throw new Error("iframe contentDocument unavailable");
+    frameDoc.open();
+    frameDoc.write('<!doctype html><html><body contenteditable="true"></body></html>');
+    frameDoc.close();
+    const executor = new ContentPageExecutor(document, "iframe-editor-test");
+    try {
+      const snap = executor.snapshot();
+      const iframeNode = snap.nodes.find((n) => n.tag === "iframe");
+      if (!iframeNode) throw new Error("iframe node missing");
+
+      const rect = (await executor.execute({
+        type: "getElementRect",
+        index: iframeNode.index,
+        revision: snap.revision,
+      })) as { editable: boolean };
+      expect(rect.editable).toBe(true);
+
+      const inputRes = (await executor.execute({
+        type: "input",
+        index: iframeNode.index,
+        revision: snap.revision,
+        value: "Hello from TinyMCE",
+      })) as { input: boolean; value?: string };
+      expect(inputRes).toMatchObject({ input: true, value: "Hello from TinyMCE" });
+      expect(frameDoc.body.textContent).toBe("Hello from TinyMCE");
+
+      const textRes = (await executor.execute({
+        type: "getElementText",
+        index: iframeNode.index,
+        revision: snap.revision,
+      })) as { text: string };
+      expect(textRes.text).toBe("Hello from TinyMCE");
+
+      // verifyElementFocus works for editable iframe when iframe is activeElement
+      Object.defineProperty(document, "activeElement", {
+        configurable: true,
+        get: () => iframe,
+      });
+      await expect(
+        executor.execute({
+          type: "verifyElementFocus",
+          index: iframeNode.index,
+          revision: snap.revision,
+        }),
+      ).resolves.toMatchObject({ verified: true });
+
+      // Omitting index verifies and writes into the currently focused editable element
+      Object.defineProperty(document, "activeElement", {
+        configurable: true,
+        get: () => plainInput,
+      });
+      await expect(executor.execute({ type: "verifyElementFocus" })).resolves.toMatchObject({
+        verified: true,
+      });
+      await expect(
+        executor.execute({ type: "input", value: "Focused text" }),
+      ).resolves.toMatchObject({ input: true, value: "Focused text" });
+      expect(plainInput.value).toBe("Focused text");
+
+      // Omitting index rejects when no editable element is focused
+      Object.defineProperty(document, "activeElement", {
+        configurable: true,
+        get: () => document.body,
+      });
+      await expect(executor.execute({ type: "verifyElementFocus" })).rejects.toMatchObject({
+        code: "STALE_TARGET",
+      });
+    } finally {
+      Object.defineProperty(document, "activeElement", {
+        configurable: true,
+        value: document.body,
+      });
+      executor.dispose();
+    }
+  });
 });

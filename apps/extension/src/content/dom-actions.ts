@@ -165,11 +165,16 @@ export function inputElement(
   if (isSensitiveField(element) && options.allowSensitive !== true) {
     throw new PageControlError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
+  const view = element.ownerDocument.defaultView;
+  const isHtmlElement =
+    element instanceof HTMLElement ||
+    Boolean(view?.HTMLElement && element instanceof view.HTMLElement);
   const contentEditable =
-    element instanceof HTMLElement &&
-    (element.isContentEditable ||
+    isHtmlElement &&
+    ((element as HTMLElement).isContentEditable ||
       (element.hasAttribute("contenteditable") &&
-        element.getAttribute("contenteditable")?.toLowerCase() !== "false"));
+        element.getAttribute("contenteditable")?.toLowerCase() !== "false") ||
+      element.ownerDocument.designMode === "on");
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
     const prototype =
       element instanceof HTMLInputElement
@@ -217,7 +222,7 @@ export function inputElement(
     if (!setter) throw new PageControlError("NOT_FOUND", "The select value setter is unavailable");
     setter.call(element, value);
   } else if (contentEditable) {
-    element.focus();
+    (element as HTMLElement).focus();
     element.dispatchEvent(
       new InputEvent("beforeinput", {
         bubbles: true,

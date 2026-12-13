@@ -456,7 +456,57 @@ export function commitTargetFacts(element: Element): {
   };
 }
 
+function isElementHtml(element: Element): element is HTMLElement {
+  if (element instanceof HTMLElement) return true;
+  const view = element.ownerDocument.defaultView;
+  return Boolean(view?.HTMLElement && element instanceof view.HTMLElement);
+}
+
+/**
+ * Returns the inner editable element of a same-origin rich-text iframe (e.g. TinyMCE, CKEditor,
+ * designMode="on" editors), or undefined for regular/cross-origin iframes.
+ */
+function editableIframeTarget(element: Element): HTMLElement | undefined {
+  if (!(element instanceof HTMLIFrameElement)) return undefined;
+  try {
+    const frameDoc = element.contentDocument;
+    if (!frameDoc) return undefined;
+    if (frameDoc.designMode === "on" && frameDoc.body) return frameDoc.body;
+    if (
+      frameDoc.body &&
+      (frameDoc.body.isContentEditable ||
+        (frameDoc.body.hasAttribute("contenteditable") &&
+          frameDoc.body.getAttribute("contenteditable")?.toLowerCase() !== "false"))
+    ) {
+      return frameDoc.body;
+    }
+    const editable = frameDoc.querySelector("[contenteditable]:not([contenteditable='false'])");
+    return editable && isElementHtml(editable) ? editable : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isCrossOriginIframe(element: Element): boolean {
+  if (!(element instanceof HTMLIFrameElement)) return false;
+  try {
+    return element.contentDocument === null;
+  } catch {
+    return true;
+  }
+}
+
 function elementText(element: Element): string {
+  const iframeEditable = editableIframeTarget(element);
+  if (iframeEditable) {
+    if (isSensitiveField(iframeEditable)) {
+      throw new PageControlError("PERMISSION_DENIED", "拒绝读取敏感字段");
+    }
+    return (iframeEditable.innerText || iframeEditable.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 50_000);
+  }
   if (isSensitiveField(element)) {
     throw new PageControlError("PERMISSION_DENIED", "拒绝读取敏感字段");
   }
@@ -487,7 +537,13 @@ function textEditable(element: Element): boolean {
       "range",
     ].includes(element.type);
   if (element instanceof HTMLTextAreaElement) return true;
-  return element instanceof HTMLElement && element.isContentEditable === true;
+  if (editableIframeTarget(element)) return true;
+  return (
+    isElementHtml(element) &&
+    (element.isContentEditable === true ||
+      (element.hasAttribute("contenteditable") &&
+        element.getAttribute("contenteditable")?.toLowerCase() !== "false"))
+  );
 }
 
 function pageText(document: Document, maxChars: number): { text: string; truncated: boolean } {
@@ -1512,14 +1568,34 @@ export class ContentPageExecutor {
     }
   }
 
+  private resolveActiveInputTarget(): Element {
+    let focused = this.document.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    if (
+      !focused ||
+      ((focused === this.document.body || focused === this.document.documentElement) &&
+        !textEditable(focused))
+    ) {
+      throw new PageControlError(
+        "STALE_TARGET",
+        "当前页面没有聚焦的可输入元素，请先用 idx 指定或点击输入框后重试",
+      );
+    }
+    return focused;
+  }
+
   async input(command: InputCommand): Promise<void> {
-    const target = this.resolve(command.index, command.revision);
+    const resolved =
+      command.index === undefined
+        ? this.resolveActiveInputTarget()
+        : this.resolve(command.index, command.revision);
+    const target = editableIframeTarget(resolved) ?? resolved;
     const detail = isSensitiveField(target)
       ? "••••"
       : command.value.length > 0
         ? `${command.value.length} 字符`
         : undefined;
-    this.showOperationPointer(target, "输入", false, undefined, "type", detail);
+    this.showOperationPointer(resolved, "输入", false, undefined, "type", detail);
     try {
       inputElement(target, command.value, {
         ...(command.allowSensitive === undefined ? {} : { allowSensitive: command.allowSensitive }),
@@ -1574,10 +1650,17 @@ export class ContentPageExecutor {
         let label: string | undefined;
         let readback: { value: string; length: number } | undefined;
         try {
-          const el = this.resolve(command.index, command.revision);
+          const el =
+            command.index === undefined
+              ? this.resolveActiveInputTarget()
+              : this.resolve(command.index, command.revision);
           label = elementDisplayLabel(el);
-          if (!isSensitiveField(el)) {
-            const raw = fieldValue(el);
+          const iframeEditable = editableIframeTarget(el);
+          const readableTarget = iframeEditable ?? el;
+          if (!isSensitiveField(readableTarget)) {
+            const raw = iframeEditable
+              ? (iframeEditable.innerText || iframeEditable.textContent || "").trim()
+              : fieldValue(el);
             if (typeof raw === "string") {
               readback = {
                 value: raw.length > 500 ? `${raw.slice(0, 500)}…` : raw,
@@ -2016,15 +2099,65 @@ export class ContentPageExecutor {
         return { verified: true };
       }
       case "verifyElementFocus": {
-        const element = this.resolve(command.index, command.revision);
         let focused = this.document.activeElement;
         while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        if (command.index === undefined) {
+          if (
+            !focused ||
+            ((focused === this.document.body || focused === this.document.documentElement) &&
+              !textEditable(focused))
+          ) {
+            throw new PageControlError(
+              "STALE_TARGET",
+              "当前页面没有聚焦的可输入元素，请先用 idx 指定或点击输入框后重试",
+            );
+          }
+          const frameEditable = editableIframeTarget(focused);
+          const effectiveTarget = frameEditable ?? focused;
+          if (
+            command.allowSensitive !== true &&
+            (isSensitiveField(focused) || isSensitiveField(effectiveTarget))
+          ) {
+            throw new PageControlError("PERMISSION_DENIED", "敏感字段需要用户直接输入");
+          }
+          if (frameEditable) {
+            const frameActive = (focused as HTMLIFrameElement).contentDocument?.activeElement;
+            if (frameActive !== frameEditable && !frameEditable.contains(frameActive ?? null)) {
+              frameEditable.focus();
+            }
+            return { verified: true };
+          }
+          if (isCrossOriginIframe(focused)) {
+            return { verified: true };
+          }
+          if (
+            !textEditable(focused) ||
+            focused.matches(":disabled") ||
+            focused.getAttribute("aria-disabled") === "true" ||
+            ((focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
+              focused.readOnly)
+          ) {
+            throw new PageControlError("PERMISSION_DENIED", "目标不是可编辑文本控件");
+          }
+          return { verified: true };
+        }
+        const element = this.resolve(command.index, command.revision);
+        const frameEditable = editableIframeTarget(element);
         if (
           !focused ||
           (command.allowSensitive !== true &&
-            (isSensitiveField(focused) || isSensitiveField(element)))
+            (isSensitiveField(focused) ||
+              isSensitiveField(element) ||
+              (frameEditable ? isSensitiveField(frameEditable) : false)))
         )
           throw new PageControlError("PERMISSION_DENIED", "敏感字段需要用户直接输入");
+        if (frameEditable && focused === element) {
+          const frameActive = (element as HTMLIFrameElement).contentDocument?.activeElement;
+          if (frameActive !== frameEditable && !frameEditable.contains(frameActive ?? null)) {
+            frameEditable.focus();
+          }
+          return { verified: true };
+        }
         const withinEditor =
           element instanceof HTMLElement &&
           element.isContentEditable &&

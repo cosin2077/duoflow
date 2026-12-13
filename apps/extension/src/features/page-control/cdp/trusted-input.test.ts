@@ -535,4 +535,42 @@ describe("trusted page input", () => {
       controller.dispose();
     }
   });
+
+  it("supports focused-element input when index is omitted and passes standard CDP editing commands on pressKey shortcuts", async () => {
+    const rpc = installPageRpc();
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      const res = await send(target, {
+        type: "input",
+        value: "Rich text body",
+      });
+      expect(res).toMatchObject({ input: true, inputTrust: "trusted", eventTrust: "browser" });
+      const verifyFocusCmd = rpc.mock.calls
+        .map(([, req]) => req.params.command)
+        .find((cmd) => cmd.type === "verifyElementFocus");
+      expect(verifyFocusCmd).toEqual({ type: "verifyElementFocus" });
+      const insertText = adapter.commands.find((c) => c.method === "Input.insertText");
+      expect(insertText?.params).toEqual({ text: "Rich text body" });
+
+      await send(target, { type: "pressKey", key: "c", modifiers: ["ctrl"] });
+      await send(target, { type: "pressKey", key: "v", modifiers: ["ctrl"] });
+      const keyDowns = adapter.commands.filter(
+        (c) => c.method === "Input.dispatchKeyEvent" && c.params?.type === "keyDown",
+      );
+      expect(
+        keyDowns.some(
+          (c) => Array.isArray(c.params?.commands) && c.params.commands.includes("copy"),
+        ),
+      ).toBe(true);
+      expect(
+        keyDowns.some(
+          (c) => Array.isArray(c.params?.commands) && c.params.commands.includes("paste"),
+        ),
+      ).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
 });
