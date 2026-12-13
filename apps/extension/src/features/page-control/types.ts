@@ -93,7 +93,7 @@ export const ClickAtTargetResolutionSchema = z
 export const InputCommandSchema = z
   .object({
     type: z.literal("input"),
-    index: z.number().int().positive(),
+    index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
     value: z.string(),
     allowSensitive: z.boolean().optional(),
@@ -273,7 +273,8 @@ export const VerifyElementHitCommandSchema = z
 export const VerifyElementFocusCommandSchema = z
   .object({
     type: z.literal("verifyElementFocus"),
-    ...IndexedCommandFields,
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
     allowSensitive: z.boolean().optional(),
   })
   .strict();

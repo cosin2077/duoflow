@@ -341,6 +341,20 @@ function keyDetails(key: string): { key: string; code: string; keyCode: number; 
   return { key, code: "", keyCode: 0 };
 }
 
+function editingCommandsForKey(key: string, modifiers: readonly Modifier[]): string[] {
+  const hasPrimary = modifiers.includes("ctrl") || modifiers.includes("meta");
+  if (!hasPrimary || modifiers.includes("alt")) return [];
+  const lower = key.toLowerCase();
+  const hasShift = modifiers.includes("shift");
+  if (!hasShift && lower === "a") return ["selectAll"];
+  if (!hasShift && lower === "c") return ["copy"];
+  if (!hasShift && lower === "x") return ["cut"];
+  if (!hasShift && lower === "v") return ["paste"];
+  if (!hasShift && lower === "z") return ["undo"];
+  if ((hasShift && lower === "z") || (!hasShift && lower === "y")) return ["redo"];
+  return [];
+}
+
 async function dispatchTrustedKey(
   lease: Awaited<ReturnType<CdpPageController["acquire"]>>,
   key: string,
@@ -759,6 +773,46 @@ export function createTrustedPageCommandSender(
         return { hovered: true, inputTrust: "trusted", eventTrust: "browser" };
       }
       if (command.type === "input") {
+        if (command.index === undefined) {
+          const focusResult = await synthetic(target, {
+            type: "verifyElementFocus",
+            ...(command.allowSensitive === undefined
+              ? {}
+              : { allowSensitive: command.allowSensitive }),
+          });
+          if (
+            !focusResult ||
+            typeof focusResult !== "object" ||
+            !("verified" in focusResult) ||
+            focusResult.verified !== true
+          ) {
+            throw domainError("STALE_TARGET", "无法确认输入焦点，请先点击输入框或指定 idx 后重试");
+          }
+          const typeDetail = command.value.length > 0 ? `${command.value.length} 字符` : undefined;
+          await sendPointerCue(
+            target,
+            {
+              type: "pointerCue",
+              action: "输入",
+              effect: "type",
+              ...(typeDetail ? { detail: typeDetail } : {}),
+              pulse: true,
+              dwell: true,
+            },
+            signal,
+          );
+          signal?.throwIfAborted();
+          try {
+            await lease.send("Input.insertText", { text: command.value });
+          } catch {
+            throw domainError("UNCERTAIN_SIDE_EFFECT", "文字输入回执未确认，禁止自动重放", true);
+          }
+          return {
+            input: true,
+            inputTrust: "trusted",
+            eventTrust: "browser",
+          };
+        }
         const rect = await resolveVerifiedRect(
           target,
           synthetic,
@@ -918,7 +972,7 @@ export function createTrustedPageCommandSender(
         lease,
         command.key,
         command.modifiers ?? [],
-        [],
+        editingCommandsForKey(command.key, command.modifiers ?? []),
         signal,
       );
       return { pressed: command.key, ...result };
