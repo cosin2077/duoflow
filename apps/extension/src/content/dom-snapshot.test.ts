@@ -253,4 +253,33 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(snapshot.truncated).toBe(false);
     expect(snapshot.nodes[0]?.name).toBe("Accept All Cookies");
   });
+
+  it("recalls visible custom dropdown options ([data-selectable], [data-choice-selectable], [aria-selected], listbox [data-value]) and ignores hidden ones", () => {
+    document.body.innerHTML = `
+      <div class="custom-dropdown-open">
+        <div class="option" data-selectable="" data-value="US">United States</div>
+        <div class="option" data-selectable="" data-value="CA">Canada</div>
+      </div>
+      <div class="custom-dropdown-closed" style="display:none">
+        <div class="option" data-selectable="" data-value="HIDDEN">Hidden Option</div>
+      </div>
+      <div class="choices-list">
+        <div data-choice-selectable="" data-value="opt1">Choice One</div>
+      </div>
+      <div role="listbox">
+        <div data-value="lb1">Listbox Item</div>
+      </div>
+      <div class="calendar">
+        <div aria-selected="false">Dec 19</div>
+      </div>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_custom_options", 1);
+    expect(snapshot.nodes.map((n) => ({ name: n.name, role: n.role }))).toEqual([
+      { name: "United States", role: "option" },
+      { name: "Canada", role: "option" },
+      { name: "Choice One", role: "option" },
+      { name: "Listbox Item", role: "option" },
+      { name: "Dec 19", role: "option" },
+    ]);
+  });
 });
