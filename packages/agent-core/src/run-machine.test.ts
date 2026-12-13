@@ -175,6 +175,53 @@ describe("transitionRun", () => {
     expect(lastCommitted.status).toBe("running");
   });
 
+  it("allows tool_committed to recover from waiting_document when navigation times out or fails", () => {
+    const navToolId = createId("tool");
+    const running = createRun("running");
+    const dispatched = transitionRun(
+      running,
+      createEvent(running, "tool_dispatched", 1, { toolCallId: navToolId, name: "navigate" }),
+    );
+    const waiting = transitionRun(
+      dispatched,
+      createEvent(dispatched, "document_waiting", 2, { tabId: 5, navigationEpoch: 1 }),
+    );
+    expect(waiting.status).toBe("waiting_document");
+
+    const committed = transitionRun(
+      waiting,
+      createEvent(waiting, "tool_committed", 3, { toolCallId: navToolId, ok: false }),
+    );
+    expect(committed.status).toBe("running");
+    expect(committed.activeToolCallId).toBeUndefined();
+    expect(committed.activeToolCallIds).toBeUndefined();
+  });
+
+  it("returns to waiting_tool when a waiting_document tool commits while another parallel tool is active", () => {
+    const navToolId = createId("tool");
+    const otherToolId = createId("tool");
+    const running = createRun("running");
+    const firstPlanned = transitionRun(
+      running,
+      createEvent(running, "tool_planned", 1, { toolCallId: navToolId, name: "navigate" }),
+    );
+    const secondPlanned = transitionRun(
+      firstPlanned,
+      createEvent(firstPlanned, "tool_planned", 2, { toolCallId: otherToolId, name: "web_search" }),
+    );
+    const waiting = transitionRun(
+      secondPlanned,
+      createEvent(secondPlanned, "document_waiting", 3, { tabId: 5, navigationEpoch: 1 }),
+    );
+
+    const committed = transitionRun(
+      waiting,
+      createEvent(waiting, "tool_committed", 4, { toolCallId: navToolId, ok: false }),
+    );
+    expect(committed.status).toBe("waiting_tool");
+    expect(committed.activeToolCallIds).toEqual([otherToolId]);
+  });
+
   it("does not allow a completed run to resume", () => {
     const running = createRun("running");
     const completed = transitionRun(running, createEvent(running, "completed"));

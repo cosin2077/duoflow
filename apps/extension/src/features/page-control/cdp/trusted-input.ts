@@ -14,11 +14,20 @@ interface ElementRect {
   viewportY: number;
   width: number;
   height: number;
+  hitX?: number;
+  hitY?: number;
   disabled?: boolean;
   sensitive?: boolean;
   editable: boolean;
   constrainedInput?: boolean;
   combobox?: boolean;
+}
+
+function hitPointForRect(rect: ElementRect): { x: number; y: number } {
+  return {
+    x: rect.hitX ?? rect.viewportX + rect.width / 2,
+    y: rect.hitY ?? rect.viewportY + rect.height / 2,
+  };
 }
 
 interface LayoutMetrics {
@@ -65,6 +74,12 @@ function parseRect(value: unknown): ElementRect {
     viewportY: record.viewportY as number,
     width: record.width as number,
     height: record.height as number,
+    ...(typeof record.hitX === "number" && Number.isFinite(record.hitX)
+      ? { hitX: record.hitX }
+      : {}),
+    ...(typeof record.hitY === "number" && Number.isFinite(record.hitY)
+      ? { hitY: record.hitY }
+      : {}),
     disabled: record.disabled === true,
     sensitive: record.sensitive === true,
     editable: record.editable === true,
@@ -121,11 +136,12 @@ async function resolveVerifiedRect(
   const attempt = async (): Promise<ElementRect> => {
     const rect = await elementRect(target, index, revision, pointerAction);
     assertWritable(rect, kind, allowSensitive);
+    const point = hitPointForRect(rect);
     await synthetic(target, {
       type: "verifyElementHit",
       index,
-      x: rect.viewportX + rect.width / 2,
-      y: rect.viewportY + rect.height / 2,
+      x: point.x,
+      y: point.y,
       ...(revision === undefined ? {} : { revision }),
     });
     return rect;
@@ -461,10 +477,11 @@ export function createTrustedPageCommandSender(
         } catch {
           /* Best-effort observer start; never block the click itself. */
         }
+        const clickPoint = hitPointForRect(rect);
         const result = await dispatchTrustedClick(
           lease,
-          rect.viewportX + rect.width / 2,
-          rect.viewportY + rect.height / 2,
+          clickPoint.x,
+          clickPoint.y,
           {
             button: command.button ?? "left",
             clickCount: command.clickCount ?? 1,
@@ -586,8 +603,7 @@ export function createTrustedPageCommandSender(
           "悬停",
           signal,
         );
-        const centerX = rect.viewportX + rect.width / 2;
-        const centerY = rect.viewportY + rect.height / 2;
+        const { x: centerX, y: centerY } = hitPointForRect(rect);
         // Dispatch synthetic hover events first so the operation pointer overlay is hidden
         // before CDP hit-testing (DOM.getNodeForLocation) and mouseMoved run.
         try {
@@ -714,10 +730,11 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
+        const inputPoint = hitPointForRect(rect);
         await dispatchTrustedClick(
           lease,
-          rect.viewportX + rect.width / 2,
-          rect.viewportY + rect.height / 2,
+          inputPoint.x,
+          inputPoint.y,
           {
             button: "left",
             clickCount: 1,
@@ -784,11 +801,12 @@ export function createTrustedPageCommandSender(
       if (command.index !== undefined) {
         const rect = await elementRect(target, command.index, command.revision);
         assertWritable(rect, "click");
+        const keyPoint = hitPointForRect(rect);
         await synthetic(target, {
           type: "verifyElementHit",
           index: command.index,
-          x: rect.viewportX + rect.width / 2,
-          y: rect.viewportY + rect.height / 2,
+          x: keyPoint.x,
+          y: keyPoint.y,
           ...(command.revision === undefined ? {} : { revision: command.revision }),
         });
         await sendPointerCue(
@@ -807,8 +825,8 @@ export function createTrustedPageCommandSender(
         );
         await dispatchTrustedClick(
           lease,
-          rect.viewportX + rect.width / 2,
-          rect.viewportY + rect.height / 2,
+          keyPoint.x,
+          keyPoint.y,
           {
             button: "left",
             clickCount: 1,

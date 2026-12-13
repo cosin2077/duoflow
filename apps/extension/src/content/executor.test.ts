@@ -3010,4 +3010,82 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("accepts floating/associated <label> hits in verifyElementHit while still rejecting unrelated overlays", async () => {
+    document.body.innerHTML = `
+      <div class="field">
+        <label for="newsletter-email"><span><font id="floating-label-text">Enter email</font></span></label>
+        <input id="newsletter-email" type="email" />
+      </div>
+      <div id="modal-backdrop">Cookie Overlay</div>
+    `;
+    const executor = new ContentPageExecutor(document, "document-1");
+    const originalElementFromPoint = document.elementFromPoint;
+    try {
+      const snap = (await executor.execute({ type: "snapshot" })) as {
+        revision: number;
+        nodes: Array<{ index: number; tag: string; name: string }>;
+      };
+      const inputIdx = snap.nodes.find((n) => n.tag === "input")?.index;
+      expect(inputIdx).toBeDefined();
+      if (!inputIdx) return;
+
+      const labelFont = document.getElementById("floating-label-text");
+      const backdrop = document.getElementById("modal-backdrop");
+      const input = document.getElementById("newsletter-email");
+      expect(labelFont && backdrop && input).toBeTruthy();
+
+      // Floating <label for="newsletter-email"> descendant covering the input is semantically valid
+      document.elementFromPoint = () => labelFont;
+      await expect(
+        executor.execute({
+          type: "verifyElementHit",
+          index: inputIdx,
+          revision: snap.revision,
+          x: 100,
+          y: 40,
+        }),
+      ).resolves.toEqual({ verified: true });
+
+      // Unrelated modal backdrop covering the input must still be rejected
+      document.elementFromPoint = () => backdrop;
+      await expect(
+        executor.execute({
+          type: "verifyElementHit",
+          index: inputIdx,
+          revision: snap.revision,
+          x: 100,
+          y: 40,
+        }),
+      ).rejects.toThrow(/covered by div#modal-backdrop/);
+
+      // Multi-point probing in getElementRect finds an unobstructed interior point when center is covered
+      if (input) {
+        input.getBoundingClientRect = () =>
+          ({
+            left: 100,
+            top: 20,
+            right: 300,
+            bottom: 60,
+            width: 200,
+            height: 40,
+            x: 100,
+            y: 20,
+            toJSON: () => ({}),
+          }) as DOMRect;
+      }
+      document.elementFromPoint = (x: number) => (Math.abs(x - 200) < 10 ? backdrop : input);
+      const rectResult = (await executor.execute({
+        type: "getElementRect",
+        index: inputIdx,
+        revision: snap.revision,
+      })) as { hitX?: number; hitY?: number };
+      expect(rectResult.hitX).toBeDefined();
+      expect(rectResult.hitX).not.toBe(200);
+      expect(rectResult.hitY).toBe(40);
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+      executor.dispose();
+    }
+  });
 });

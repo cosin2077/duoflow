@@ -52,7 +52,7 @@ export interface BrowserNavigationExecutor {
   navigateRun(runId: RunId, url: string): Promise<unknown>;
   openRunTab(runId: RunId, url: string): Promise<unknown>;
   goBack(runId: RunId): Promise<unknown>;
-  waitForDocument(runId: RunId): Promise<unknown>;
+  waitForDocument(runId: RunId, signal?: AbortSignal): Promise<unknown>;
 }
 
 const contentRead = {
@@ -2003,18 +2003,22 @@ export function registerPageTools(
         objectParameters({ url: { type: "string" } }, ["url"]),
         browserWrite,
       ),
-      async (call) => {
+      async (call, context) => {
         const { url } = UrlSchema.parse(call.arguments);
         await navigation.navigateRun(call.runId, url);
-        await navigation.waitForDocument(call.runId);
+        await (context.signal
+          ? navigation.waitForDocument(call.runId, context.signal)
+          : navigation.waitForDocument(call.runId));
         return { observation: `已导航到 ${url}` };
       },
     )
     .register(
       defineTool("go_back", "返回当前运行标签页的上一页并等待文档", emptyParameters, browserWrite),
-      async (call) => {
+      async (call, context) => {
         await navigation.goBack(call.runId);
-        await navigation.waitForDocument(call.runId);
+        await (context.signal
+          ? navigation.waitForDocument(call.runId, context.signal)
+          : navigation.waitForDocument(call.runId));
         return { observation: "已返回上一页" };
       },
     );

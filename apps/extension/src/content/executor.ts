@@ -196,6 +196,89 @@ function coordinateActionTarget(target: Element): Element {
   );
 }
 
+function deepElementFromPoint(document: Document, x: number, y: number): Element | null {
+  let hit = document.elementFromPoint?.(x, y) ?? null;
+  while (hit?.shadowRoot?.elementFromPoint) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  return hit;
+}
+
+function isAcceptableElementHit(element: Element, hit: Element | null): boolean {
+  if (!hit) return false;
+  if (hit === element || element.contains(hit)) return true;
+  const hitLabel = hit.closest("label");
+  if (hitLabel) {
+    const labelControl = "control" in hitLabel ? (hitLabel as HTMLLabelElement).control : null;
+    if (labelControl === element) return true;
+    const htmlFor = hitLabel.getAttribute("for");
+    if (htmlFor && element.id === htmlFor && hitLabel.getRootNode() === element.getRootNode()) {
+      return true;
+    }
+  }
+  if (element.tagName === "LABEL") {
+    const control = "control" in element ? (element as HTMLLabelElement).control : null;
+    if (control && (hit === control || control.contains(hit))) return true;
+  }
+  return false;
+}
+
+function resolveUnobstructedHitPoint(
+  document: Document,
+  element: Element,
+  rect: DOMRect,
+): { x: number; y: number } | undefined {
+  if (typeof document.elementFromPoint !== "function") return undefined;
+  const view = document.defaultView;
+  const vw = view?.innerWidth ?? 0;
+  const vh = view?.innerHeight ?? 0;
+  const candidates: Array<{ x: number; y: number }> = [];
+  const push = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (vw > 0 && (x < 0 || x >= vw)) return;
+    if (vh > 0 && (y < 0 || y >= vh)) return;
+    candidates.push({ x, y });
+  };
+
+  push(rect.left + rect.width / 2, rect.top + rect.height / 2);
+
+  const clientRects =
+    typeof element.getClientRects === "function" ? [...element.getClientRects()] : [];
+  for (const box of clientRects.slice(0, 4)) {
+    if (box.width > 1 && box.height > 1) {
+      push(box.left + box.width / 2, box.top + box.height / 2);
+    }
+  }
+
+  const visLeft = vw > 0 ? Math.max(rect.left, 0) : rect.left;
+  const visRight = vw > 0 ? Math.min(rect.right, vw - 1) : rect.right;
+  const visTop = vh > 0 ? Math.max(rect.top, 0) : rect.top;
+  const visBottom = vh > 0 ? Math.min(rect.bottom, vh - 1) : rect.bottom;
+  const visW = visRight - visLeft;
+  const visH = visBottom - visTop;
+  if (visW > 2 && visH > 2) {
+    for (const [rx, ry] of [
+      [0.5, 0.5],
+      [0.2, 0.5],
+      [0.8, 0.5],
+      [0.5, 0.25],
+      [0.5, 0.75],
+      [0.15, 0.25],
+      [0.85, 0.75],
+    ] as const) {
+      push(visLeft + visW * rx, visTop + visH * ry);
+    }
+  }
+
+  for (const pt of candidates) {
+    const hit = deepElementFromPoint(document, pt.x, pt.y);
+    if (isAcceptableElementHit(element, hit)) return pt;
+  }
+  return undefined;
+}
+
 function clickTargetStillMatches(
   document: Document,
   element: Element,
@@ -210,8 +293,8 @@ function clickTargetStillMatches(
   const latestX = rect.left + rect.width / 2;
   const latestY = rect.top + rect.height / 2;
   if (Math.abs(latestX - x) > 2 || Math.abs(latestY - y) > 2) return false;
-  const top = document.elementFromPoint?.(x, y);
-  return !top || top === element || element.contains(top) || isExtensionMutationTarget(top);
+  const top = deepElementFromPoint(document, x, y);
+  return !top || isAcceptableElementHit(element, top) || isExtensionMutationTarget(top);
 }
 
 function notifyReadingAidChange(
@@ -1809,6 +1892,7 @@ export class ContentPageExecutor {
         const element = this.resolve(command.index, command.revision);
         if (command.pointerAction) this.showOperationPointer(element, command.pointerAction);
         const rect = element.getBoundingClientRect();
+        const hitPoint = resolveUnobstructedHitPoint(this.document, element, rect);
         const view = this.document.defaultView;
         return {
           x: rect.left + (view?.scrollX ?? 0),
@@ -1817,6 +1901,7 @@ export class ContentPageExecutor {
           viewportY: rect.top,
           width: rect.width,
           height: rect.height,
+          ...(hitPoint ? { hitX: hitPoint.x, hitY: hitPoint.y } : {}),
           disabled:
             ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
             element.matches(":disabled") ||
@@ -1911,13 +1996,8 @@ export class ContentPageExecutor {
       }
       case "verifyElementHit": {
         const element = this.resolve(command.index, command.revision);
-        let hit = this.document.elementFromPoint?.(command.x, command.y) ?? null;
-        while (hit?.shadowRoot?.elementFromPoint) {
-          const inner = hit.shadowRoot.elementFromPoint(command.x, command.y);
-          if (!inner || inner === hit) break;
-          hit = inner;
-        }
-        if (!hit || (hit !== element && !element.contains(hit))) {
+        const hit = deepElementFromPoint(this.document, command.x, command.y);
+        if (!isAcceptableElementHit(element, hit)) {
           if (hit && !isExtensionMutationTarget(hit)) {
             const blockerDesc = hitDescription(hit);
             const blockerText = (hit.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 60);
