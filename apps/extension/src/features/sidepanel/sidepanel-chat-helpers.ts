@@ -148,6 +148,8 @@ export function contextReferenceFromIntent(
       kind: "selection",
       label: t ? t("chat.ref.selection", { text }) : `选中：${text}`,
       text: context.text,
+      ...(context.prefix ? { prefix: context.prefix } : {}),
+      ...(context.suffix ? { suffix: context.suffix } : {}),
       ...sourceFields,
     };
   }
@@ -222,6 +224,8 @@ export function buildSendEnvironment(
             kind: item.kind,
             label: item.label,
             ...(item.text === undefined ? {} : { text: item.text }),
+            ...(item.prefix === undefined ? {} : { prefix: item.prefix }),
+            ...(item.suffix === undefined ? {} : { suffix: item.suffix }),
             ...(item.url === undefined ? {} : { url: item.url }),
             ...(item.sourceTitle === undefined ? {} : { sourceTitle: item.sourceTitle }),
             ...(item.sourceUrl === undefined ? {} : { sourceUrl: item.sourceUrl }),
@@ -233,6 +237,51 @@ export function buildSendEnvironment(
       : {}),
   };
   return Object.keys(environment).length > 0 ? environment : undefined;
+}
+
+function encodeTextFragmentPart(value: string): string {
+  return encodeURIComponent(value).replace(/-/gu, "%2D");
+}
+
+function sliceFragmentEdge(text: string, side: "start" | "end", maxChars = 36): string {
+  const words = text.split(/\s+/u).filter(Boolean);
+  if (words.length >= 6) {
+    const picked = side === "start" ? words.slice(0, 5) : words.slice(-5);
+    const joined = picked.join(" ");
+    if (joined.length <= maxChars + 24) return joined;
+  }
+  const chars = Array.from(text);
+  return side === "start"
+    ? chars.slice(0, maxChars).join("").trim()
+    : chars.slice(-maxChars).join("").trim();
+}
+
+/**
+ * Appends a WICG Scroll-To-Text-Fragment (`:~:text=...`) directive to an HTTP(S) URL so Chrome
+ * natively scrolls to and highlights the quoted excerpt when reopening a closed source tab.
+ */
+export function buildTextFragmentUrl(rawUrl: string, rawText: string): string {
+  const normalized = rawText.replace(/\s+/gu, " ").trim();
+  if (!normalized) return rawUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return rawUrl;
+  const existingHash = parsed.hash.replace(/^#/u, "").split(":~:")[0] ?? "";
+  let directive: string;
+  if (normalized.length <= 80) {
+    directive = `:~:text=${encodeTextFragmentPart(normalized)}`;
+  } else {
+    const start = sliceFragmentEdge(normalized, "start");
+    const end = sliceFragmentEdge(normalized, "end");
+    if (!start || !end) return rawUrl;
+    directive = `:~:text=${encodeTextFragmentPart(start)},${encodeTextFragmentPart(end)}`;
+  }
+  parsed.hash = `${existingHash}${directive}`;
+  return parsed.href;
 }
 
 export function unavailablePageHint(

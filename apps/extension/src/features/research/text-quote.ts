@@ -10,8 +10,46 @@ import { isSensitiveField } from "../../content/redaction";
 const CONTEXT_LENGTH = 64;
 const MAX_SELECTION_ANNOTATION_CHARS = 200_000;
 const EXCLUDED_TEXT_PARENT =
-  "script, style, noscript, textarea, option, select, svg, .wa-page-root, [data-duoflow-root], [data-duoflow-anchor-icon-layer]";
+  "script, style, noscript, textarea, option, select, svg, .wa-page-root, [data-duoflow-root], [data-duoflow-owned], [data-duoflow-anchor-icon-layer]";
 const ANNOTATION_BLOCK_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6", "P", "LI", "TD", "TH"]);
+const REVEAL_BLOCK_TAGS = new Set([
+  "ADDRESS",
+  "ARTICLE",
+  "ASIDE",
+  "BLOCKQUOTE",
+  "DD",
+  "DIV",
+  "DL",
+  "DT",
+  "FIELDSET",
+  "FIGCAPTION",
+  "FIGURE",
+  "FOOTER",
+  "FORM",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "HEADER",
+  "HR",
+  "LI",
+  "MAIN",
+  "NAV",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "TABLE",
+  "TBODY",
+  "TD",
+  "TFOOT",
+  "TH",
+  "THEAD",
+  "TR",
+  "UL",
+]);
 
 export type TextQuoteMatch =
   | { status: "found"; range: Range; anchor: TextQuoteAnchor }
@@ -329,8 +367,12 @@ export function resolveTextQuote(
   }
   const start = candidates.sort((left, right) => {
     const score = (candidate: number) =>
-      commonSuffix(text.slice(0, candidate), anchor.prefix) * 4 +
-      commonPrefix(text.slice(candidate + anchor.exact.length), anchor.suffix) * 4 -
+      commonSuffix(text.slice(0, candidate).trimEnd(), anchor.prefix.trimEnd()) * 4 +
+      commonPrefix(
+        text.slice(candidate + anchor.exact.length).trimStart(),
+        anchor.suffix.trimStart(),
+      ) *
+        4 -
       Math.abs(candidate - anchor.start) / Math.max(1, text.length);
     return score(right) - score(left);
   })[0];
@@ -357,8 +399,12 @@ export function resolveTextQuote(
   }
   const normalizedStart = normalizedCandidates.sort((left, right) => {
     const score = (candidate: number) =>
-      commonSuffix(normalized.text.slice(0, candidate), prefix) * 4 +
-      commonPrefix(normalized.text.slice(candidate + exact.length), suffix) * 4 -
+      commonSuffix(normalized.text.slice(0, candidate).trimEnd(), prefix.trimEnd()) * 4 +
+      commonPrefix(
+        normalized.text.slice(candidate + exact.length).trimStart(),
+        suffix.trimStart(),
+      ) *
+        4 -
       Math.abs(candidate - anchor.start) / Math.max(1, normalized.text.length);
     return score(right) - score(left);
   })[0];
@@ -478,4 +524,220 @@ export function resolveTextQuoteMatch(
     range,
     anchor: createTextQuote(range, root),
   };
+}
+
+function nearestRevealBlock(node: Text, root: Node): Element | null {
+  let current = node.parentElement;
+  while (current && current !== root) {
+    if (REVEAL_BLOCK_TAGS.has(current.tagName)) return current;
+    current = current.parentElement;
+  }
+  return root instanceof Element ? root : null;
+}
+
+function hasLineBreakBetween(left: Text, right: Text, root: Node): boolean {
+  const ownerDocument = root.ownerDocument ?? document;
+  const walker = ownerDocument.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+  );
+  walker.currentNode = left;
+  for (let current = walker.nextNode(); current && current !== right; current = walker.nextNode()) {
+    if (current instanceof Element && current.tagName === "BR") return true;
+  }
+  return false;
+}
+
+interface BlockNormalizedIndex {
+  text: string;
+  starts: Array<[Text, number] | undefined>;
+  ends: Array<[Text, number] | undefined>;
+}
+
+function buildBlockNormalizedIndex(nodes: readonly Text[], root: Node): BlockNormalizedIndex {
+  let text = "";
+  const starts: Array<[Text, number] | undefined> = [];
+  const ends: Array<[Text, number] | undefined> = [];
+  let prevNode: Text | undefined;
+  let prevBlock: Element | null = null;
+
+  for (const node of nodes) {
+    const value = node.data;
+    if (!value) continue;
+    const block = nearestRevealBlock(node, root);
+    if (
+      prevNode &&
+      text.length > 0 &&
+      !text.endsWith(" ") &&
+      (block !== prevBlock || hasLineBreakBetween(prevNode, node, root))
+    ) {
+      text += " ";
+      starts.push(undefined);
+      ends.push(undefined);
+    }
+    for (let index = 0; index < value.length; ) {
+      if (/\s/u.test(value[index] ?? "")) {
+        while (index < value.length && /\s/u.test(value[index] ?? "")) index += 1;
+        if (text.length > 0 && !text.endsWith(" ")) {
+          text += " ";
+          starts.push(undefined);
+          ends.push(undefined);
+        }
+        continue;
+      }
+      text += value[index];
+      starts.push([node, index]);
+      index += 1;
+      ends.push([node, index]);
+    }
+    prevNode = node;
+    prevBlock = block;
+  }
+
+  while (text.endsWith(" ")) {
+    text = text.slice(0, -1);
+    starts.pop();
+    ends.pop();
+  }
+  return { text, starts, ends };
+}
+
+function rangeFromNormalizedSpan(
+  index: BlockNormalizedIndex,
+  startIdx: number,
+  endExclusive: number,
+  root: Node,
+): Range | undefined {
+  let first = startIdx;
+  while (first < endExclusive && index.starts[first] === undefined) first += 1;
+  let last = endExclusive - 1;
+  while (last >= first && index.ends[last] === undefined) last -= 1;
+  const startPoint = index.starts[first];
+  const endPoint = index.ends[last];
+  if (!startPoint || !endPoint) return undefined;
+  const range = (root.ownerDocument ?? document).createRange();
+  range.setStart(...startPoint);
+  range.setEnd(...endPoint);
+  return range;
+}
+
+function findNormalizedMatches(haystack: string, needle: string): number[] {
+  if (!needle) return [];
+  const matches: number[] = [];
+  let offset = haystack.indexOf(needle);
+  while (offset >= 0) {
+    matches.push(offset);
+    offset = haystack.indexOf(needle, offset + 1);
+  }
+  return matches;
+}
+
+function pickBestCandidate(
+  candidates: readonly number[],
+  haystack: string,
+  matchLength: number,
+  prefix: string,
+  suffix: string,
+): number | undefined {
+  if (candidates.length === 0) return undefined;
+  if (candidates.length === 1 || (!prefix && !suffix)) return candidates[0];
+  return [...candidates].sort((left, right) => {
+    const score = (candidate: number) =>
+      commonSuffix(haystack.slice(0, candidate).trimEnd(), prefix.trimEnd()) * 4 +
+      commonPrefix(haystack.slice(candidate + matchLength).trimStart(), suffix.trimStart()) * 4;
+    return score(right) - score(left) || left - right;
+  })[0];
+}
+
+/**
+ * Resolves a quoted webpage excerpt back to a live DOM Range for visual reveal.
+ * Handles inline matches, cross-block selections (`<p>`, `<div>`, `<br>`),
+ * case variations, and long-excerpt head+tail anchoring.
+ */
+export function resolveQuoteRangeForReveal(
+  input: { text: string; prefix?: string | undefined; suffix?: string | undefined },
+  root: Node = document.body,
+): Range | undefined {
+  const rawText = input.text.trim();
+  if (!rawText) return undefined;
+  const rawPrefix = input.prefix ?? "";
+  const rawSuffix = input.suffix ?? "";
+
+  // Fast path: reuse standard exact & inline-normalized text-quote resolution.
+  const direct = resolveTextQuote(
+    {
+      exact: rawText,
+      prefix: rawPrefix,
+      suffix: rawSuffix,
+      start: 0,
+      end: rawText.length,
+    },
+    root,
+  );
+  if (direct) return direct;
+
+  const nodes = textNodes(root);
+  if (nodes.length === 0) return undefined;
+  const blockIndex = buildBlockNormalizedIndex(nodes, root);
+  const exact = normalizeQuoteText(rawText);
+  if (!exact) return undefined;
+  const prefix = normalizeQuoteText(rawPrefix);
+  const suffix = normalizeQuoteText(rawSuffix);
+
+  // Pass 3: Block-boundary-aware normalized matching (handles cross-paragraph selections).
+  const blockMatches = findNormalizedMatches(blockIndex.text, exact);
+  const bestBlock = pickBestCandidate(blockMatches, blockIndex.text, exact.length, prefix, suffix);
+  if (bestBlock !== undefined) {
+    return rangeFromNormalizedSpan(blockIndex, bestBlock, bestBlock + exact.length, root);
+  }
+
+  // Case-insensitive fallback on block-aware text.
+  const lowerHaystack = blockIndex.text.toLowerCase();
+  const lowerExact = exact.toLowerCase();
+  const lowerMatches = findNormalizedMatches(lowerHaystack, lowerExact);
+  const bestLower = pickBestCandidate(
+    lowerMatches,
+    lowerHaystack,
+    lowerExact.length,
+    prefix.toLowerCase(),
+    suffix.toLowerCase(),
+  );
+  if (bestLower !== undefined) {
+    return rangeFromNormalizedSpan(blockIndex, bestLower, bestLower + lowerExact.length, root);
+  }
+
+  // Pass 4: Long excerpt head + tail anchoring (resilient to minor dynamic text changes in middle).
+  if (exact.length >= 60) {
+    const headLen = Math.min(44, Math.floor(exact.length / 3));
+    const tailLen = Math.min(44, Math.floor(exact.length / 3));
+    const head = exact.slice(0, headLen).trim();
+    const tail = exact.slice(exact.length - tailLen).trim();
+    const headMatches = findNormalizedMatches(blockIndex.text, head);
+    const tailMatches = findNormalizedMatches(blockIndex.text, tail);
+    const maxSpan = Math.max(exact.length * 2, 1_600);
+    let bestPair: { start: number; end: number; score: number } | undefined;
+    for (const h of headMatches) {
+      for (const t of tailMatches) {
+        const end = t + tail.length;
+        const span = end - h;
+        if (t < h + head.length || span > maxSpan) continue;
+        const contextScore =
+          commonSuffix(blockIndex.text.slice(0, h).trimEnd(), prefix.trimEnd()) * 4 +
+          commonPrefix(blockIndex.text.slice(end).trimStart(), suffix.trimStart()) * 4;
+        const score = contextScore - Math.abs(span - exact.length) / Math.max(1, exact.length);
+        if (!bestPair || score > bestPair.score) {
+          bestPair = { start: h, end, score };
+        }
+      }
+    }
+    if (bestPair) {
+      return rangeFromNormalizedSpan(blockIndex, bestPair.start, bestPair.end, root);
+    }
+    const bestHead = pickBestCandidate(headMatches, blockIndex.text, head.length, prefix, "");
+    if (bestHead !== undefined) {
+      return rangeFromNormalizedSpan(blockIndex, bestHead, bestHead + head.length, root);
+    }
+  }
+
+  return undefined;
 }

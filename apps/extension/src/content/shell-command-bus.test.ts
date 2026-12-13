@@ -88,8 +88,18 @@ describe("parseShellCommandDetail", () => {
       parseShellCommandDetail({ type: "duoflow.shell.ask-selection", selectionText: "选区" }),
     ).toEqual({ type: "duoflow.shell.ask-selection", selectionText: "选区" });
     expect(
-      parseShellCommandDetail({ type: "duoflow.shell.reveal-text", text: "  定位文本  " }),
-    ).toEqual({ type: "duoflow.shell.reveal-text", text: "定位文本" });
+      parseShellCommandDetail({
+        type: "duoflow.shell.reveal-text",
+        text: "  定位文本  ",
+        prefix: " 前文 ",
+        suffix: " 后文 ",
+      }),
+    ).toEqual({
+      type: "duoflow.shell.reveal-text",
+      text: "定位文本",
+      prefix: "前文",
+      suffix: "后文",
+    });
     expect(
       parseShellCommandDetail({ type: "duoflow.shell.reveal-text", text: "   " }),
     ).toBeUndefined();

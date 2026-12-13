@@ -80,6 +80,8 @@ export const AgentContextReferenceSchema = z
     kind: z.enum(["page", "selection", "link", "image", "reply"]),
     label: z.string().trim().max(240).optional(),
     text: z.string().trim().max(20_000).optional(),
+    prefix: z.string().trim().max(128).optional(),
+    suffix: z.string().trim().max(128).optional(),
     url: z.string().trim().max(4_096).optional(),
     sourceTitle: z.string().trim().max(240).optional(),
     sourceUrl: z.string().trim().max(4_096).optional(),

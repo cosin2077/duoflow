@@ -2998,7 +2998,7 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       { id: 7, windowId: 2, url: "https://example.test/context-caching" },
     ]);
     const tabsUpdate = vi.fn(async () => undefined);
-    const tabsSendMessage = vi.fn(async () => ({ ok: true }));
+    const tabsSendMessage = vi.fn(async () => ({ found: true }));
     const windowsUpdate = vi.fn(async () => undefined);
     const prevChrome = (globalThis as { chrome?: unknown }).chrome;
     (globalThis as { chrome?: unknown }).chrome = {
@@ -3085,6 +3085,135 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       ]);
     } finally {
       window.getSelection()?.removeAllRanges();
+      (globalThis as { chrome?: unknown }).chrome = prevChrome;
+    }
+  });
+
+  it("falls back to iframes, shows a toast when quoted text is missing, and opens closed tabs with a text fragment", async () => {
+    const user = userEvent.setup();
+    const conversationId = createId("conversation");
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "检查 iframe 和已关闭标签页定位",
+        references: [
+          {
+            kind: "selection",
+            label: "选中：Embedded frame quote",
+            text: "Embedded frame quote",
+            prefix: "Before frame",
+            suffix: "After frame",
+            sourceUrl: "https://example.test/open-tab",
+          },
+          {
+            kind: "selection",
+            label: "选中：Closed tab quote",
+            text: "Closed tab quote",
+            sourceUrl: "https://example.test/closed-tab#intro",
+          },
+        ],
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    ];
+    const currentSnapshot: AgentSessionSnapshot = {
+      run: AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "completed",
+        target: {
+          tabId: 11,
+          frameId: 0,
+          documentId: "doc-11",
+          url: "https://example.test/open-tab",
+        },
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      conversation: ConversationSchema.parse({
+        id: conversationId,
+        title: "检查定位",
+        messageIds: messages.map(({ id }) => id),
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      }),
+      messages,
+    } as AgentSessionSnapshot;
+
+    const tabsQuery = vi.fn(async () => [
+      { id: 11, windowId: 3, url: "https://example.test/open-tab" },
+    ]);
+    const tabsUpdate = vi.fn(async () => undefined);
+    const tabsCreate = vi.fn(async () => undefined);
+    const tabsSendMessage = vi.fn(async () => ({ found: false }));
+    const getAllFrames = vi.fn(async () => [{ frameId: 0 }, { frameId: 42 }]);
+    const windowsUpdate = vi.fn(async () => undefined);
+    const prevChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      tabs: {
+        query: tabsQuery,
+        update: tabsUpdate,
+        create: tabsCreate,
+        sendMessage: tabsSendMessage,
+      },
+      webNavigation: { getAllFrames },
+      windows: { update: windowsUpdate },
+    };
+
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ current: vi.fn(async () => currentSnapshot) })}
+          tabSource={tabs({ id: 11, title: "Open Tab", url: "https://example.test/open-tab" })}
+        />,
+      );
+
+      const locateButtons = await screen.findAllByRole("button", { name: "定位到来源网页" });
+      expect(locateButtons).toHaveLength(2);
+
+      // 1. Open tab misses in frame 0, probes frame 42 with prefix/suffix, then shows gentle not-found toast
+      await user.click(locateButtons[0]!);
+      await waitFor(() => expect(tabsSendMessage).toHaveBeenCalledTimes(2));
+      expect(tabsSendMessage).toHaveBeenNthCalledWith(
+        1,
+        11,
+        {
+          type: "duoflow.shell.reveal-text",
+          text: "Embedded frame quote",
+          prefix: "Before frame",
+          suffix: "After frame",
+        },
+        { frameId: 0 },
+      );
+      expect(tabsSendMessage).toHaveBeenNthCalledWith(
+        2,
+        11,
+        {
+          type: "duoflow.shell.reveal-text",
+          text: "Embedded frame quote",
+          prefix: "Before frame",
+          suffix: "After frame",
+        },
+        { frameId: 42 },
+      );
+      expect(await screen.findByText("已切回来源页，但当前页面未找到该引用原文")).toBeVisible();
+
+      // 2. Closed tab opens with WICG Scroll-To-Text-Fragment preserving the existing hash
+      await user.click(locateButtons[1]!);
+      await waitFor(() => expect(tabsCreate).toHaveBeenCalledOnce());
+      expect(tabsCreate).toHaveBeenCalledWith({
+        url: "https://example.test/closed-tab#intro:~:text=Closed%20tab%20quote",
+        active: true,
+      });
+    } finally {
       (globalThis as { chrome?: unknown }).chrome = prevChrome;
     }
   });

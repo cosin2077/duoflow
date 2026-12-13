@@ -75,6 +75,7 @@ import {
 } from "./active-tab";
 import {
   buildSendEnvironment,
+  buildTextFragmentUrl,
   contextReferenceFromIntent,
   DraftFlushError,
   DraftTaskCreationError,
@@ -235,6 +236,8 @@ const chromePageSelectionSource: PageSelectionSource = {
         text: message.text,
         url: message.url,
         ...(message.title === undefined ? {} : { title: message.title }),
+        ...(message.prefix === undefined ? {} : { prefix: message.prefix }),
+        ...(message.suffix === undefined ? {} : { suffix: message.suffix }),
       });
     };
     chrome.runtime.onMessage.addListener(handleMessage);
@@ -447,6 +450,8 @@ export function SidePanelChat({
               text: truncateLabel(activeLiveSelection.text, 34),
             }),
             text: activeLiveSelection.text,
+            ...(activeLiveSelection.prefix ? { prefix: activeLiveSelection.prefix } : {}),
+            ...(activeLiveSelection.suffix ? { suffix: activeLiveSelection.suffix } : {}),
             sourceUrl: activeLiveSelection.url,
             ...(activeLiveSelection.title ? { sourceTitle: activeLiveSelection.title } : {}),
           }
@@ -3630,19 +3635,54 @@ export function SidePanelChat({
                   .catch(() => undefined);
               }
               await chrome.tabs.update(match.id, { active: true }).catch(() => undefined);
-              if (revealText && chrome.tabs?.sendMessage) {
-                void chrome.tabs
-                  .sendMessage(
-                    match.id,
-                    { type: "duoflow.shell.reveal-text", text: revealText },
-                    { frameId: 0 },
-                  )
-                  .catch(() => undefined);
+              if (
+                revealText &&
+                chrome.tabs?.sendMessage &&
+                !isPdfViewerUrl(match.url ?? targetUrl)
+              ) {
+                const payload = {
+                  type: "duoflow.shell.reveal-text",
+                  text: revealText,
+                  ...(reference.prefix ? { prefix: reference.prefix } : {}),
+                  ...(reference.suffix ? { suffix: reference.suffix } : {}),
+                };
+                const readFound = (response: unknown): boolean =>
+                  typeof response === "object" &&
+                  response !== null &&
+                  "found" in response &&
+                  (response as { found?: unknown }).found === true;
+                let found = readFound(
+                  await chrome.tabs
+                    .sendMessage(match.id, payload, { frameId: 0 })
+                    .catch(() => undefined),
+                );
+                if (!found && chrome.webNavigation?.getAllFrames) {
+                  const frames = await chrome.webNavigation
+                    .getAllFrames({ tabId: match.id })
+                    .catch(() => []);
+                  for (const frame of frames ?? []) {
+                    if (frame.frameId === 0) continue;
+                    const frameResponse = await chrome.tabs
+                      .sendMessage(match.id, payload, { frameId: frame.frameId })
+                      .catch(() => undefined);
+                    if (readFound(frameResponse)) {
+                      found = true;
+                      break;
+                    }
+                  }
+                }
+                if (!found) {
+                  toastPush.current?.({
+                    kind: "info",
+                    title: t("chat.quoteTag.notFound"),
+                  });
+                }
               }
               return;
             }
             if (chrome.tabs?.create) {
-              await chrome.tabs.create({ url: targetUrl, active: true }).catch(() => undefined);
+              const openUrl = revealText ? buildTextFragmentUrl(targetUrl, revealText) : targetUrl;
+              await chrome.tabs.create({ url: openUrl, active: true }).catch(() => undefined);
             }
           })();
         }}

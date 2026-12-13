@@ -62,6 +62,8 @@ export interface ComposerContextReference {
   kind: "page" | "selection" | "link" | "image" | "reply";
   label: string;
   text?: string | undefined;
+  prefix?: string | undefined;
+  suffix?: string | undefined;
   url?: string | undefined;
   sourceTitle?: string | undefined;
   sourceUrl?: string | undefined;

@@ -80,6 +80,7 @@ import {
 } from "../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
+import { flashRange, revealTextInDocument } from "../features/research/reveal-text";
 import { isChineseSelection } from "../features/research/selection-language";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
 import { trimSelectionRange } from "../features/research/selection-range";
@@ -96,6 +97,7 @@ import { chromePublicSettingsSource, type PublicSettingsSource } from "../featur
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import { useI18n } from "../platform/i18n/I18nContext";
 import { type OpenSidePanelResult, requestOpenSidePanel } from "../platform/open-side-panel";
+import { normalizeSelectionText, readHostPageSelection } from "../platform/page-selection";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import sharedStyles from "../styles/shared.css?inline";
@@ -233,14 +235,6 @@ function toAnnotationRecord(record: PageAnnotationRecord): AnnotationRecord | un
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   });
-}
-
-function flashRange(range: Range) {
-  const element =
-    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-      ? (range.commonAncestorContainer as HTMLElement)
-      : range.commonAncestorContainer.parentElement;
-  element?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 }
 
 /**
@@ -1390,13 +1384,11 @@ export function PageOverlayApp({
         return;
       }
       if (detail.type === "duoflow.shell.reveal-text") {
-        if (document.body) {
-          const range = resolveTextQuote(
-            { exact: detail.text, prefix: "", suffix: "", start: 0, end: detail.text.length },
-            document.body,
-          );
-          if (range) flashRange(range);
-        }
+        revealTextInDocument(document, {
+          text: detail.text,
+          ...(detail.prefix ? { prefix: detail.prefix } : {}),
+          ...(detail.suffix ? { suffix: detail.suffix } : {}),
+        });
         return;
       }
       if (detail.type === "duoflow.shell.reveal-clip") {
@@ -1414,6 +1406,10 @@ export function PageOverlayApp({
         return;
       }
       if (detail.type === "duoflow.shell.ask-selection") {
+        const live = readHostPageSelection(document);
+        const matchesLive =
+          live.text &&
+          normalizeSelectionText(live.text) === normalizeSelectionText(detail.selectionText);
         void triggerOpenSidePanel(
           {
             view: "chat",
@@ -1422,7 +1418,12 @@ export function PageOverlayApp({
             createdAt: Date.now(),
             sourceUrl: location.href,
             sourceTitle: document.title,
-            context: { kind: "selection", text: detail.selectionText },
+            context: {
+              kind: "selection",
+              text: detail.selectionText,
+              ...(matchesLive && live.prefix ? { prefix: live.prefix } : {}),
+              ...(matchesLive && live.suffix ? { suffix: live.suffix } : {}),
+            },
           },
           `选区内容已暂存，请点击右上角 ${PRODUCT_NAME} 图标打开侧栏`,
         );
@@ -1560,7 +1561,16 @@ export function PageOverlayApp({
                 createdAt: Date.now(),
                 sourceUrl: location.href,
                 sourceTitle: document.title,
-                context: { kind: "selection", text: current.text },
+                context: {
+                  kind: "selection",
+                  text: current.text,
+                  ...(current.anchor.prefix.trim()
+                    ? { prefix: current.anchor.prefix.replace(/\s+/gu, " ").trim().slice(-48) }
+                    : {}),
+                  ...(current.anchor.suffix.trim()
+                    ? { suffix: current.anchor.suffix.replace(/\s+/gu, " ").trim().slice(0, 48) }
+                    : {}),
+                },
               },
               `选区内容已暂存，请点击右上角 ${PRODUCT_NAME} 图标打开侧栏`,
             );

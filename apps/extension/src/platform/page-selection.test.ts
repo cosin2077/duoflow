@@ -29,7 +29,9 @@ describe("page-selection", () => {
     range.setEnd(textNode, 17);
     document.getSelection()?.addRange(range);
 
-    expect(readHostPageSelection(document).text).toBe("Parametric Memory");
+    const snapshot = readHostPageSelection(document);
+    expect(snapshot.text).toBe("Parametric Memory");
+    expect(snapshot.suffix).toContain("stores knowledge in weights.");
 
     // Selection inside DuoFlow's own root must be ignored.
     document.getSelection()?.removeAllRanges();

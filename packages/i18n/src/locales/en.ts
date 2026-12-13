@@ -691,6 +691,7 @@ export const en = {
   "chat.quoteTag.listAria": "Referenced context",
   "chat.quoteTag.locateReply": "Jump to original reply",
   "chat.quoteTag.locateWeb": "Jump to source page",
+  "chat.quoteTag.notFound": "Switched to source tab, but the quoted text was not found on the page",
   "chat.quoteReply.toolbarAria": "Reply selection actions",
   "chat.quoteReply.action": "Quote reply",
   "chat.quoteReply.copy": "Copy",

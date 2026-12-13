@@ -40,7 +40,7 @@ export type ShellCommandDetail =
       kind: "highlight" | "note" | "translation" | "explanation" | "conversation";
       sourceId: string;
     }
-  | { type: "duoflow.shell.reveal-text"; text: string }
+  | { type: "duoflow.shell.reveal-text"; text: string; prefix?: string; suffix?: string }
   | { type: "duoflow.shell.refresh-research" };
 
 type ShellCommandListener = (detail: ShellCommandDetail) => void;
@@ -140,7 +140,15 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
   }
   if (type === "duoflow.shell.reveal-text") {
     const text = readText(value, "text");
-    return text === undefined ? undefined : { type, text };
+    if (text === undefined) return undefined;
+    const prefix = readText(value, "prefix");
+    const suffix = readText(value, "suffix");
+    return {
+      type,
+      text,
+      ...(prefix === undefined ? {} : { prefix }),
+      ...(suffix === undefined ? {} : { suffix }),
+    };
   }
   return undefined;
 }
