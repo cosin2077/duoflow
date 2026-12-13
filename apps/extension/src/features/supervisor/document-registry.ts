@@ -90,6 +90,7 @@ export function registerHistoryDocument(
 }
 
 interface DocumentWaiter {
+  frameId: number;
   afterEpoch: number;
   resolve(binding: DocumentBinding): void;
   reject(error: Error): void;
@@ -104,6 +105,7 @@ export class DocumentRegistry {
   register(binding: DocumentBinding): void {
     this.bindings.set(this.key(binding.tabId, binding.frameId), binding);
     for (const waiter of this.waiters.get(binding.tabId) ?? []) {
+      if (binding.frameId !== waiter.frameId) continue;
       if (binding.navigationEpoch <= waiter.afterEpoch) continue;
       waiter.resolve(binding);
       this.removeWaiter(binding.tabId, waiter);
@@ -132,12 +134,18 @@ export class DocumentRegistry {
     return [...this.bindings.values()];
   }
 
-  waitFor(tabId: number, afterEpoch: number, signal?: AbortSignal): Promise<DocumentBinding> {
-    const current = this.get(tabId);
+  waitFor(
+    tabId: number,
+    afterEpoch: number,
+    signal?: AbortSignal,
+    frameId = 0,
+  ): Promise<DocumentBinding> {
+    const current = this.get(tabId, frameId);
     if (current && current.navigationEpoch > afterEpoch) return Promise.resolve(current);
 
     return new Promise((resolve, reject) => {
       const waiter: DocumentWaiter = {
+        frameId,
         afterEpoch,
         resolve,
         reject,

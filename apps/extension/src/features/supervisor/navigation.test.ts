@@ -662,4 +662,95 @@ describe("NavigationService", () => {
 
     await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  it("ignores subframe registrations while waiting for top-frame navigation", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const registry = new DocumentRegistry();
+    registry.registerNew({
+      tabId: 5,
+      frameId: 0,
+      documentId: "old-top-document",
+      url: "https://origin.example/start",
+      registeredAt: 10,
+    });
+    const supervisor = await AgentSupervisor.open(database);
+    const service = new NavigationService(supervisor, registry, {
+      async update() {},
+      async create() {
+        return { id: 1 };
+      },
+      async goBack() {},
+    });
+
+    await service.navigateRun(run.id, "https://other.example/next");
+    const waiting = service.waitForDocument(run.id);
+
+    // An embedded iframe registers on the same tab with a higher navigationEpoch;
+    // it must NOT prematurely resolve top-frame waitForDocument.
+    registry.registerNew({
+      tabId: 5,
+      frameId: 42,
+      documentId: "ad-iframe-document",
+      url: "https://ads.example/frame",
+      registeredAt: 15,
+    });
+
+    let settled = false;
+    void waiting.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({ status: "waiting_document" });
+
+    const topReplacement = registry.registerNew({
+      tabId: 5,
+      frameId: 0,
+      documentId: "new-top-document",
+      url: "https://other.example/next",
+      registeredAt: 20,
+    });
+
+    await expect(waiting).resolves.toMatchObject(topReplacement);
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      status: "running",
+      target: { tabId: 5, frameId: 0, documentId: "new-top-document" },
+    });
+  });
+
+  it("restores the prior document target when waitForDocument aborts so tool_committed can recover", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const registry = new DocumentRegistry();
+    registry.registerNew({
+      tabId: 5,
+      frameId: 0,
+      documentId: "prior-document",
+      url: "https://origin.example/start",
+      registeredAt: 10,
+    });
+    const supervisor = await AgentSupervisor.open(database);
+    const service = new NavigationService(supervisor, registry, {
+      async update() {},
+      async create() {
+        return { id: 1 };
+      },
+      async goBack() {},
+    });
+
+    await service.navigateRun(run.id, "https://slow.example/hang");
+    const controller = new AbortController();
+    const waiting = service.waitForDocument(run.id, controller.signal);
+    controller.abort();
+
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      status: "running",
+      target: { tabId: 5, frameId: 0, documentId: "prior-document" },
+    });
+  });
 });
