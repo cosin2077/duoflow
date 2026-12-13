@@ -251,21 +251,23 @@ export function FileWorkspaceDialog({
             >
               <RefreshCw size={14} aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              className="is-danger"
-              onClick={() =>
-                setConfirmation({
-                  message: "确认清空此会话的全部文件和历史版本？此操作不可恢复。",
-                  action: clear,
-                })
-              }
-              disabled={loading || clearing || !page?.entries.length}
-              aria-label="清空文件工作区"
-              title="清空"
-            >
-              <Trash2 size={14} aria-hidden="true" />
-            </button>
+            {page?.entries.length ? (
+              <button
+                type="button"
+                className="is-danger"
+                onClick={() =>
+                  setConfirmation({
+                    message: "确认清空此会话的全部文件和历史版本？此操作不可恢复。",
+                    action: clear,
+                  })
+                }
+                disabled={loading || clearing}
+                aria-label="清空文件工作区"
+                title="清空"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+              </button>
+            ) : null}
             <button type="button" onClick={onClose} aria-label="关闭文件工作区" data-tip="关闭">
               <X size={14} aria-hidden="true" />
             </button>
@@ -279,7 +281,11 @@ export function FileWorkspaceDialog({
         <div className="wa-file-workspace-body">
           {loading ? <p className="wa-file-workspace-empty">正在读取文件列表…</p> : null}
           {!loading && !page?.entries.length ? (
-            <p className="wa-file-workspace-empty">当前工作区还没有文件</p>
+            <div className="wa-file-workspace-empty">
+              <FolderOpen size={24} aria-hidden="true" />
+              <strong>当前工作区还没有文件</strong>
+              <span>Agent 在本会话中保存、导出或生成的本地文件会显示在这里。</span>
+            </div>
           ) : null}
           {!loading &&
             page?.entries.map((file) => (
@@ -345,18 +351,20 @@ export function FileWorkspaceDialog({
               </div>
             ))}
         </div>
-        <footer className="wa-file-workspace-footer">
-          <button type="button" disabled={!cursor || loading} onClick={() => void load()}>
-            回到第一页
-          </button>
-          <button
-            type="button"
-            disabled={!page?.nextCursor || loading}
-            onClick={() => void load(page?.nextCursor ?? undefined)}
-          >
-            下一页
-          </button>
-        </footer>
+        {cursor || page?.nextCursor ? (
+          <footer className="wa-file-workspace-footer">
+            <button type="button" disabled={!cursor || loading} onClick={() => void load()}>
+              回到第一页
+            </button>
+            <button
+              type="button"
+              disabled={!page?.nextCursor || loading}
+              onClick={() => void load(page?.nextCursor ?? undefined)}
+            >
+              下一页
+            </button>
+          </footer>
+        ) : null}
         {preview ? <PreviewDialog preview={preview} onClose={() => setPreview(undefined)} /> : null}
         {confirmation ? (
           <ConfirmDialog

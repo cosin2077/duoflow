@@ -182,4 +182,25 @@ describe("clip library projection", () => {
     });
     expect(entries.find(({ sourceId }) => sourceId === other.id)).not.toHaveProperty("locatable");
   });
+
+  it("does not prepend 译文： to explanation anchors", () => {
+    const [entry] = buildClipEntries({
+      annotations: [],
+      researchAnchors: [
+        ResearchAnchorRecordSchema.parse({
+          id: createId("research"),
+          pageKey: "https://example.test/article",
+          anchor: { exact: "中文概念", prefix: "", suffix: "", start: 0, end: 4 },
+          kind: "explanation",
+          content: "释义：这是核心原理",
+          model: "translation-model",
+          targetLanguage: "zh-CN",
+          createdAt: 10,
+          updatedAt: 10,
+        }),
+      ],
+      currentPageUrl: "https://example.test/article",
+    });
+    expect(entry?.detail).toBe("释义：这是核心原理");
+  });
 });

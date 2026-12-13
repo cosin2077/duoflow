@@ -4,6 +4,7 @@ import {
   Eye,
   Highlighter,
   Languages,
+  LocateFixed,
   MessageSquare,
   MessagesSquare,
   Pencil,
@@ -184,7 +185,7 @@ export function ClipLibrary({
                 </div>
                 <div className="wa-clip-actions">
                   <ClipAction label={locateLabel} onClick={() => onLocate(entry)}>
-                    {entry.currentPage ? <Eye size={13} /> : <ExternalLink size={13} />}
+                    {entry.currentPage ? <LocateFixed size={13} /> : <ExternalLink size={13} />}
                   </ClipAction>
                   {entry.kind === "highlight" ? (
                     <>

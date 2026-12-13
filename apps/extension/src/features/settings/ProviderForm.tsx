@@ -554,6 +554,14 @@ export function ProviderForm({
       return;
     }
     setValue(fieldName, target.value, { shouldDirty: true, shouldValidate: false });
+    if (
+      fieldName === "baseUrl" ||
+      fieldName === "model" ||
+      fieldName === "apiKey" ||
+      fieldName === "customHeaders"
+    ) {
+      setTestStatus(undefined);
+    }
   };
   const autoSave = (event: FormEvent<HTMLFormElement>) => {
     if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;

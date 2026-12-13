@@ -132,6 +132,7 @@ export function TranslationCard({
   const cardRef = useManagedDialog<HTMLElement>(onClose, ".wa-research-card-close", {
     modal: false,
     trapFocus: false,
+    focusContainer: true,
   });
   const userMovedRef = useRef(false);
   const cardPosition = useResearchCardPosition(cardRef, position, anchorRange, userMovedRef);
@@ -209,6 +210,7 @@ export function TranslationCard({
   return (
     <section
       ref={cardRef}
+      tabIndex={-1}
       className={`wa-research-card wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
       role="dialog"
       aria-label={label}

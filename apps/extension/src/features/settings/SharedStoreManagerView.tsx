@@ -409,35 +409,33 @@ export function SharedStoreManagerView({
           })}
         </div>
       )}
-      <nav className="wa-shared-store-pagination" aria-label="共享资料分页">
-        <button
-          type="button"
-          className="wa-icon-button"
-          data-tip="上一页"
-          aria-label="上一页"
-          disabled={offset === 0 || loading}
-          onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <span>
-          {page?.total
-            ? `${offset + 1}-${Math.min(offset + PAGE_SIZE, page.total)} / ${page.total}`
-            : "0"}
-        </span>
-        <button
-          type="button"
-          className="wa-icon-button"
-          data-tip="下一页"
-          aria-label="下一页"
-          disabled={nextOffset === null || loading}
-          onClick={() => {
-            if (nextOffset !== null) setOffset(nextOffset);
-          }}
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
-      </nav>
+      {(page?.total ?? 0) > PAGE_SIZE ? (
+        <nav className="wa-shared-store-pagination" aria-label="共享资料分页">
+          <button
+            type="button"
+            className="wa-icon-button"
+            data-tip="上一页"
+            aria-label="上一页"
+            disabled={offset === 0 || loading}
+            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <span>{`${offset + 1}-${Math.min(offset + PAGE_SIZE, page?.total ?? 0)} / ${page?.total ?? 0}`}</span>
+          <button
+            type="button"
+            className="wa-icon-button"
+            data-tip="下一页"
+            aria-label="下一页"
+            disabled={nextOffset === null || loading}
+            onClick={() => {
+              if (nextOffset !== null) setOffset(nextOffset);
+            }}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </nav>
+      ) : null}
       {pendingDelete ? (
         <div
           className="wa-shared-store-confirm"

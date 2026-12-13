@@ -26,10 +26,10 @@
     --wa-welcome-bg: #16181f;
     --wa-welcome-surface: #222534;
     --wa-welcome-line: #393d4f;
-    --wa-welcome-accent: #9187ff;
-    --wa-welcome-primary-bg: #9187ff;
-    --wa-welcome-primary-ink: #11121a;
-    --wa-welcome-accent-soft: #302c55;
+    --wa-welcome-accent: #a5b4fc;
+    --wa-welcome-primary-bg: #5b4df0;
+    --wa-welcome-primary-ink: #ffffff;
+    --wa-welcome-accent-soft: #2e2a54;
     --wa-welcome-accent-line: #494276;
     --wa-welcome-error: #ff9299;
   }
@@ -136,9 +136,10 @@ a {
 }
 .wa-welcome-task-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
 }
 .wa-welcome-task h3 {
   margin: 0;

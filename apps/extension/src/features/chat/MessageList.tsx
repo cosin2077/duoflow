@@ -5,6 +5,7 @@ import {
   type CanonicalToolCall,
   type ConversationActivityState,
   DEFAULT_STARTER_TEMPLATES,
+  type RunStatus,
   type StarterTemplate,
 } from "@duoflow/contracts";
 import {
@@ -23,6 +24,7 @@ import {
   Paperclip,
   Pencil,
   Quote,
+  RotateCcw,
   Square,
 } from "lucide-react";
 import {
@@ -605,6 +607,8 @@ export interface MessageListProps {
   onRepairSkill?: ((skill: SkillDraftCardData) => void) | undefined;
   onQuoteReply?: ((quote: { messageId: CanonicalMessage["id"]; text: string }) => void) | undefined;
   onLocateReference?: ((reference: AgentContextReference) => void) | undefined;
+  runStatus?: RunStatus | undefined;
+  pageUnavailable?: boolean | undefined;
 }
 
 interface MergedCompactTrace {
@@ -793,6 +797,8 @@ export const MessageList = memo(function MessageList({
   completedTaskOrigin,
   onQuoteReply,
   onLocateReference,
+  runStatus,
+  pageUnavailable = false,
 }: MessageListProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const keyedStarterTemplates = useMemo(() => {
@@ -1421,11 +1427,17 @@ export const MessageList = memo(function MessageList({
                 </strong>
                 <strong className="wa-welcome-title-compact">{t("chat.empty.titleCompact")}</strong>
                 <span className="wa-r9-empty-hint">
-                  {editStarterTemplatesInSettings
-                    ? t("chat.empty.subtitle")
-                    : t("chat.empty.subtitlePage")}
+                  {pageUnavailable
+                    ? t("chat.empty.subtitlePureChat")
+                    : editStarterTemplatesInSettings
+                      ? t("chat.empty.subtitle")
+                      : t("chat.empty.subtitlePage")}
                 </span>
-                <span className="wa-welcome-hint-compact">{t("chat.empty.subtitleCompact")}</span>
+                <span className="wa-welcome-hint-compact">
+                  {pageUnavailable
+                    ? t("chat.empty.subtitlePureChatCompact")
+                    : t("chat.empty.subtitleCompact")}
+                </span>
                 <div className="wa-r9-template-heading">
                   <span>{t("chat.empty.quickStart")}</span>
                   {onManageStarterTemplates || onSaveStarterTemplates ? (
@@ -2008,6 +2020,24 @@ export const MessageList = memo(function MessageList({
               {compactionFeedback ? (
                 <li>
                   <CompactionFeedback state={compactionFeedback} onRetry={onRetryCompact} />
+                </li>
+              ) : null}
+              {runStatus === "aborted" &&
+              !streaming &&
+              lastUserMessage &&
+              displayEntries.at(-1)?.message.role === "user" ? (
+                <li className="wa-aborted-turn-row" role="status">
+                  <span>{t("chat.abortedTurnLabel")}</span>
+                  {onRegenerate ? (
+                    <button
+                      type="button"
+                      className="wa-aborted-turn-retry"
+                      onClick={() => void onRegenerate(lastUserMessage)}
+                    >
+                      <RotateCcw aria-hidden="true" size={12} />
+                      <span>{t("chat.abortedTurnRetry")}</span>
+                    </button>
+                  ) : null}
                 </li>
               ) : null}
               {footer ? <li className="wa-message-approval">{footer}</li> : null}

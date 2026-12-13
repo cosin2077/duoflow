@@ -17,7 +17,7 @@
   --wa-settings-surface: #ffffff;
   --wa-settings-surface-soft: #eceef3;
   --wa-settings-text: #181c2e;
-  --wa-settings-muted: #6b7280;
+  --wa-settings-muted: #5a6072;
   --wa-settings-label: #181c2e;
   --wa-settings-line: #e6e9f0;
   --wa-settings-code: #52525b;
@@ -27,8 +27,8 @@
   --wa-settings-success: #15803d;
   --wa-settings-success-soft: #f0fdf4;
   --wa-ink: #181c2e;
-  --wa-ink-soft: #6b7280;
-  --wa-ink-faint: #7b8499;
+  --wa-ink-soft: #5a6072;
+  --wa-ink-faint: #5f667a;
   --wa-line: #e6e9f0;
   --wa-accent: #5747ee;
 }
@@ -397,15 +397,17 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 34px;
+  height: auto;
+  padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--wa-settings-line);
   background: #f8fafc;
   color: var(--wa-ink);
   font-size: var(--wa-font-xs);
   font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
   cursor: pointer;
   transition:
     background-color 140ms ease,

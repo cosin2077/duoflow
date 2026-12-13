@@ -70,7 +70,7 @@ import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { type MessageActionResult, MessageList, type MessageListProps } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
-import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands";
+import { COMPOSER_SLASH_COMMANDS, parseComposerSlashCommand } from "./slash-commands";
 import { starterTemplateVisual } from "./starter-template-visual";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
@@ -268,6 +268,7 @@ export interface ChatShellProps {
   onClearSelection?: (() => void) | undefined;
   onQuoteReply?: MessageListProps["onQuoteReply"];
   onLocateReference?: MessageListProps["onLocateReference"];
+  pageUnavailable?: boolean | undefined;
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
@@ -629,6 +630,7 @@ export function ChatShell({
   onClearSelection,
   onQuoteReply,
   onLocateReference,
+  pageUnavailable = false,
 }: ChatShellProps) {
   const { t } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
@@ -670,14 +672,23 @@ export function ChatShell({
     onToastReady?.(pushChatToast);
   }, [onToastReady, pushChatToast]);
   const [stopRequest, setStopRequest] = useState(0);
+  const [localFocusRequest, setLocalFocusRequest] = useState(0);
+  const [slashHelpOpen, setSlashHelpOpen] = useState(false);
   const handleCommandHelp = useCallback(() => {
-    pushChatToast({
-      kind: "info",
-      persistent: true,
-      key: "slash-help",
-      title: composerCommandHelp(active.includes(status), t),
-    });
-  }, [pushChatToast, status, t]);
+    setSlashHelpOpen(true);
+  }, []);
+  useEffect(() => {
+    if (!slashHelpOpen) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setSlashHelpOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [slashHelpOpen]);
+  const statusActive = active.includes(status);
+  useEffect(() => {
+    if (statusActive) setSlashHelpOpen(false);
+  }, [statusActive]);
   const latestSummaryId = useMemo(
     () => messages.findLast((message) => message.contextSummary !== undefined)?.id,
     [messages],
@@ -1452,6 +1463,8 @@ export function ChatShell({
         onFork={onFork}
         onQuoteReply={onQuoteReply}
         onLocateReference={onLocateReference}
+        runStatus={status}
+        pageUnavailable={pageUnavailable}
         completedTaskOrigin={completedTaskOrigin}
         speechPlayback={speechPlayback}
         onPreviewArtifact={onPreviewArtifact}
@@ -1613,7 +1626,66 @@ export function ChatShell({
         {actionNotice ? (
           <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />
         ) : null}
+        {slashHelpOpen ? (
+          <section className="wa-slash-help-sheet" aria-label={t("chat.slashHelpTitle")}>
+            <header className="wa-slash-help-head">
+              <strong>{t("chat.slashHelpTitle")}</strong>
+              <button
+                type="button"
+                className="wa-slash-help-close"
+                aria-label={t("common.close")}
+                onClick={() => setSlashHelpOpen(false)}
+              >
+                <DuoFlowIcon name="x" aria-hidden="true" />
+              </button>
+            </header>
+            <ul className="wa-slash-help-list">
+              {COMPOSER_SLASH_COMMANDS.filter((item) => !item.runningOnly || isLiveRunning).map(
+                (item) => (
+                  <li key={item.name}>
+                    <button
+                      type="button"
+                      className="wa-slash-help-item"
+                      onClick={() => {
+                        setSlashHelpOpen(false);
+                        void draftController
+                          .setText(conversationId, `${item.name} `)
+                          .catch(() => undefined);
+                        setLocalFocusRequest((count) => count + 1);
+                      }}
+                    >
+                      <span className="wa-slash-help-cmd">{item.name}</span>
+                      <span className="wa-slash-help-desc">{t(item.descriptionKey)}</span>
+                    </button>
+                  </li>
+                ),
+              )}
+            </ul>
+          </section>
+        ) : null}
         <div hidden={providerNotConfigured}>
+          {showCompactStarters && !(editorDisabled && !editorTransferring) ? (
+            <div className="wa-compact-starters">
+              {welcomeTemplates.map((template, index) => {
+                const visual = starterTemplateVisual(template.label, template.prompt, index, t);
+                const TemplateIcon = visual.icon;
+                const identity = JSON.stringify([template.label, template.prompt]);
+                const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
+                welcomeTemplateOccurrences.set(identity, occurrence + 1);
+                return (
+                  <button
+                    key={JSON.stringify([identity, occurrence])}
+                    type="button"
+                    aria-label={visual.accessibleName}
+                    onClick={() => sendStarterPrompt(visual.displayPrompt)}
+                  >
+                    <TemplateIcon size={15} aria-hidden="true" />
+                    <span>{visual.displayLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           {draftReady && !providerNotConfigured && sidepanel && targetChip ? (
             <div className="wa-r9-page-context">
               {targetChip}
@@ -1678,33 +1750,11 @@ export function ChatShell({
             hidden={editorDisabled && !editorTransferring}
             inert={editorTransferring}
           >
-            {showCompactStarters ? (
-              <div className="wa-compact-starters">
-                {welcomeTemplates.map((template, index) => {
-                  const visual = starterTemplateVisual(template.label, template.prompt, index, t);
-                  const TemplateIcon = visual.icon;
-                  const identity = JSON.stringify([template.label, template.prompt]);
-                  const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
-                  welcomeTemplateOccurrences.set(identity, occurrence + 1);
-                  return (
-                    <button
-                      key={JSON.stringify([identity, occurrence])}
-                      type="button"
-                      aria-label={visual.accessibleName}
-                      onClick={() => sendStarterPrompt(visual.displayPrompt)}
-                    >
-                      <TemplateIcon size={15} aria-hidden="true" />
-                      <span>{visual.displayLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
             {beforeComposer}
             <DraftComposerSlot
               providerNotConfigured={providerNotConfigured}
               onDraftReadyChange={setDraftReady}
-              focusRequest={composerFocusRequest}
+              focusRequest={(composerFocusRequest ?? 0) + localFocusRequest}
               contextReferences={contextReferences}
               onRemoveContextReference={onRemoveContextReference}
               onPreviewAttachment={onPreviewArtifact}

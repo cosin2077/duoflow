@@ -1461,6 +1461,11 @@ export function SidePanelChat({
           void draftController
             .addArtifactId(conversationRef.current, intent.context.artifactId)
             .catch(() => setError("无法附带截图附件，请重试"));
+        } else if (intent.context.kind === "page" && intent.context.presetPrompt) {
+          const preset = intent.context.presetPrompt;
+          const currentText = draftController.getCurrentText(conversationRef.current)?.trim() ?? "";
+          const nextText = currentText ? `${currentText}\n\n${preset}` : preset;
+          void draftController.setText(conversationRef.current, nextText).catch(() => undefined);
         } else {
           const reference = contextReferenceFromIntent(intent);
           setContextReferences((current) => {
@@ -2887,6 +2892,7 @@ export function SidePanelChat({
             });
         }}
         variant="sidepanel"
+        pageUnavailable={!attachCurrentPage || !browsedTabReadable}
         onToastReady={captureToastPush}
         completedTaskOrigin={completedTaskOrigin}
         targetChip={

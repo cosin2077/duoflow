@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 import type { ServiceSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
@@ -55,15 +56,21 @@ function formatSummaryCounts(summary: ConfigSyncSummary): string {
   return parts.join(" · ");
 }
 
-function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): string {
+function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined, isZh = true): string {
   if (status === undefined) {
-    return "同步模型配置（含 API Key）、记忆、技能指南与规则，使用 Server 凭据派生的 AES-256-GCM 密钥静态加密保存（Archive v5 负责会话与工作区归档）。";
+    return isZh
+      ? "同步模型配置（含 API Key）、记忆、技能指南与规则，使用 Server 凭据派生的 AES-256-GCM 密钥静态加密保存（自动归档负责会话与工作区备份）。"
+      : "Syncs model profiles (including API keys), memories, skill guides, and rules encrypted at rest with an AES-256-GCM key derived from your server credentials.";
   }
   if (!status.found) {
     if (status.history.length > 0) {
-      return `云端当前无最新主备份，但仍有 ${status.history.length} 份历史备份（可点「管理备份」还原或清理）。`;
+      return isZh
+        ? `云端当前无最新主备份，但仍有 ${status.history.length} 份历史备份（可点「管理备份」还原或清理）。`
+        : `No active primary backup in the cloud, but ${status.history.length} snapshot(s) remain (use Manage backups to restore or prune).`;
     }
-    return `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可加密保存。`;
+    return isZh
+      ? `云端尚无配置备份（本机：${formatSummaryCounts(status.localSummary)}）；点击「一键上传」即可加密保存。`
+      : "No cloud config backup yet. Click Upload config to save an encrypted backup.";
   }
   const time = new Date(status.updatedAt).toLocaleString(undefined, {
     month: "2-digit",
@@ -71,8 +78,15 @@ function formatCloudSyncStatus(status: ConfigSyncStatusResult | undefined): stri
     hour: "2-digit",
     minute: "2-digit",
   });
-  const historyNote = status.history.length > 0 ? ` · 含 ${status.history.length} 份历史版本` : "";
-  return `云端已有备份（${time}）· ${formatSummaryCounts(status.summary)}${historyNote}`;
+  const historyNote =
+    status.history.length > 0
+      ? isZh
+        ? ` · 含 ${status.history.length} 份历史版本`
+        : ` · ${status.history.length} snapshots`
+      : "";
+  return isZh
+    ? `云端已有备份（${time}）· ${formatSummaryCounts(status.summary)}${historyNote}`
+    : `Cloud backup (${time}) · ${status.summary.providerCount} model(s)${historyNote}`;
 }
 
 function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
@@ -174,13 +188,23 @@ export function ServerView({
       ]),
     ).values(),
   );
+  const { locale } = useI18n();
+  const isZh = locale === "zh-CN";
   const serviceStatusText = health
-    ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
+    ? isZh
+      ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
+      : `Connected · ${health.version}${toolDiagnostics.length > 0 ? " · Diagnostics" : ""}`
     : probeError
-      ? "连接失败"
+      ? isZh
+        ? "连接失败"
+        : "Connection failed"
       : server.url
-        ? "未检测"
-        : "未配置";
+        ? isZh
+          ? "未检测"
+          : "Untested"
+        : isZh
+          ? "未配置"
+          : "Not configured";
   const serviceStatusClass = health
     ? "is-ready"
     : probeError
@@ -997,10 +1021,10 @@ export function ServerView({
       <div className="wa-service-head">
         <div>
           {sidepanel ? (
-            <div className="wa-service-title">本地服务</div>
+            <div className="wa-service-title">{isZh ? "本地服务" : "DuoFlow Server"}</div>
           ) : (
             <div className="wa-service-heading">
-              <div className="wa-service-title">本地服务</div>
+              <div className="wa-service-title">{isZh ? "本地服务" : "DuoFlow Server"}</div>
               <span
                 className={`wa-service-status ${serviceStatusClass}`}
                 role="status"
@@ -1012,7 +1036,9 @@ export function ServerView({
             </div>
           )}
           <div className="wa-service-meta">
-            API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。
+            {isZh
+              ? "API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。"
+              : "API base URL. Leave blank to disable server fetch, workspace files, and cloud backups. Remote deployments require HTTPS."}
           </div>
         </div>
         {sidepanel ? (
@@ -1024,13 +1050,13 @@ export function ServerView({
       </div>
       <div className="wa-field wa-server-url-field">
         <label className="wa-field-label" htmlFor="wa-server-url">
-          Server 地址
+          {isZh ? "Server 地址" : "Server URL"}
         </label>
         <div className="wa-server-grid">
           <input
             id="wa-server-url"
             className="wa-input-f"
-            aria-label="Server 地址"
+            aria-label={isZh ? "Server 地址" : "Server URL"}
             value={server.url}
             placeholder="https://your-server.example"
             spellCheck={false}
@@ -1040,7 +1066,7 @@ export function ServerView({
           <button
             className="wa-settings-button wa-server-test"
             type="button"
-            aria-label="检测连接"
+            aria-label={isZh ? "检测连接" : "Test connection"}
             aria-busy={busy === "health"}
             disabled={busy !== undefined}
             onClick={() =>
@@ -1055,7 +1081,9 @@ export function ServerView({
             }
           >
             <DuoFlowIcon name="refresh" aria-hidden="true" />
-            <span>{busy === "health" ? "检测中" : "测试"}</span>
+            <span>
+              {busy === "health" ? (isZh ? "检测中" : "Testing") : isZh ? "测试" : "Test"}
+            </span>
           </button>
           <div
             className={
@@ -1066,8 +1094,12 @@ export function ServerView({
             {probeError ??
               error ??
               (health
-                ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
-                : "尚未测试")}
+                ? isZh
+                  ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
+                  : `Connected · ${health.version}${toolCount === undefined ? "" : ` · ${toolCount} tools`}`
+                : isZh
+                  ? "尚未测试"
+                  : "Not tested")}
           </div>
         </div>
       </div>
@@ -1082,15 +1114,15 @@ export function ServerView({
       ) : null}
       <div className="wa-server-auth-grid">
         <div className="wa-field">
-          <span className="wa-field-label">鉴权方式</span>
+          <span className="wa-field-label">{isZh ? "鉴权方式" : "Authentication"}</span>
           <Select
             className="wa-input-f"
-            aria-label="鉴权方式"
+            aria-label={isZh ? "鉴权方式" : "Authentication"}
             value={server.authMode}
             onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
           >
             <option value="token">Bearer Token</option>
-            <option value="basic">用户名与密码</option>
+            <option value="basic">{isZh ? "用户名与密码" : "Username & password"}</option>
           </Select>
         </div>
         {server.authMode === "token" ? (
@@ -1170,7 +1202,9 @@ export function ServerView({
       </div>
       {showCloudConfigSync ? (
         <div className="wa-field wa-server-config-sync" data-server-config-sync>
-          <span className="wa-field-label">云端加密配置同步</span>
+          <span className="wa-field-label">
+            {isZh ? "云端加密配置同步" : "Encrypted cloud config sync"}
+          </span>
           <div className="wa-server-config-sync-control">
             <div className="wa-drive-actions wa-server-actions">
               <button
@@ -1183,7 +1217,13 @@ export function ServerView({
                 disabled={!hasServerCredentials || busy !== undefined}
                 onClick={handleCloudConfigPush}
               >
-                {busy === "config-sync-push" ? "上传中..." : "一键上传配置"}
+                {busy === "config-sync-push"
+                  ? isZh
+                    ? "上传中..."
+                    : "Uploading..."
+                  : isZh
+                    ? "一键上传配置"
+                    : "Upload config"}
               </button>
               <button
                 className={
@@ -1195,7 +1235,13 @@ export function ServerView({
                 disabled={!hasServerCredentials || busy !== undefined}
                 onClick={() => handleCloudConfigPull("replace")}
               >
-                {busy === "config-sync-pull" ? "还原中..." : "一键还原"}
+                {busy === "config-sync-pull"
+                  ? isZh
+                    ? "还原中..."
+                    : "Restoring..."
+                  : isZh
+                    ? "一键还原"
+                    : "Restore"}
               </button>
               {source.configSyncStatus ? (
                 <button
@@ -1204,12 +1250,18 @@ export function ServerView({
                   disabled={!hasServerCredentials || busy !== undefined}
                   onClick={handleOpenCloudSnapshots}
                 >
-                  {cloudSnapshots.length > 0 ? `管理备份 (${cloudSnapshots.length})` : "管理备份"}
+                  {cloudSnapshots.length > 0
+                    ? isZh
+                      ? `管理备份 (${cloudSnapshots.length})`
+                      : `Manage backups (${cloudSnapshots.length})`
+                    : isZh
+                      ? "管理备份"
+                      : "Manage backups"}
                 </button>
               ) : null}
             </div>
             <div className="wa-hint" aria-live="polite">
-              {formatCloudSyncStatus(cloudStatus)}
+              {formatCloudSyncStatus(cloudStatus, isZh)}
             </div>
             {message ? (
               <div className="wa-hint" role="status" aria-live="polite">
@@ -1223,7 +1275,7 @@ export function ServerView({
       {archive !== undefined ? (
         <div className="wa-field wa-service-archive-settings" data-archive-settings>
           <label className="wa-field-label" htmlFor="wa-archive-provider">
-            Archive v5 自动备份目标
+            {isZh ? "Archive v5 自动备份目标" : "Auto cloud archive target"}
           </label>
           <div className="wa-service-archive-control">
             <Select
@@ -1238,7 +1290,7 @@ export function ServerView({
                 })
               }
             >
-              <option value="">关闭自动归档</option>
+              <option value="">{isZh ? "关闭自动归档" : "Off"}</option>
               <option value="drive">Google Drive</option>
               <option value="server">{`${PRODUCT_NAME} Server`}</option>
             </Select>
@@ -1251,11 +1303,14 @@ export function ServerView({
                   onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
                 }
               />
-              会话变更后自动创建 Archive v5 归档
+              {isZh
+                ? "会话变更后自动创建 Archive v5 归档"
+                : "Automatically archive sessions after changes"}
             </label>
             <div className="wa-hint">
-              Archive v5
-              与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+              {isZh
+                ? "与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。"
+                : "Runs independently of encrypted config backups; schedules a coalesced archive after session changes."}
             </div>
           </div>
         </div>
@@ -1267,20 +1322,28 @@ export function ServerView({
           checked={remoteControlEnabled}
           onChange={(event) => onRemoteControlChange?.(event.currentTarget.checked)}
         />
-        <label htmlFor="wa-server-remote-control">允许 Server Remote Control</label>
+        <label htmlFor="wa-server-remote-control">
+          {isZh ? "允许 Server Remote Control" : "Enable Server Remote Control"}
+        </label>
       </div>
       <div className="wa-field wa-server-client-field">
         <label className="wa-field-label" htmlFor="wa-server-client-name">
-          客户端名称
+          {isZh ? "客户端名称" : "Client name"}
         </label>
         <div className="wa-server-client-control">
           <input
             id="wa-server-client-name"
             className="wa-input-f"
-            aria-label="远程控制客户端名称"
+            aria-label={isZh ? "远程控制客户端名称" : "Remote control client name"}
             maxLength={120}
             placeholder={
-              remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
+              remoteControlEnabled
+                ? isZh
+                  ? "浏览器名称，例如 Office Chrome"
+                  : "Browser name, e.g. Office Chrome"
+                : isZh
+                  ? "留空自动生成浏览器名称"
+                  : "Leave blank to auto-generate"
             }
             spellCheck={false}
             value={clientName}
@@ -1290,7 +1353,7 @@ export function ServerView({
             }}
           />
           <div className="wa-hint" aria-live="polite">
-            {remoteControlEnabled ? "已开启" : "已关闭"}
+            {remoteControlEnabled ? (isZh ? "已开启" : "Enabled") : isZh ? "已关闭" : "Disabled"}
           </div>
         </div>
       </div>

@@ -190,6 +190,26 @@ function areTracePropsEqual(prev: TraceProps, next: TraceProps): boolean {
   );
 }
 
+function formatTraceJson(raw: unknown): string {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return JSON.stringify(JSON.parse(trimmed), null, 2);
+      } catch {
+        return raw;
+      }
+    }
+    return raw;
+  }
+  try {
+    return JSON.stringify(raw, null, 2);
+  } catch {
+    return String(raw ?? "");
+  }
+}
+
 export const Trace = memo(function Trace({
   compact = false,
   reasoning,
@@ -666,13 +686,15 @@ export const Trace = memo(function Trace({
                       <>
                         <div className="wa-execution-trace-label">参数</div>
                         <pre className="wa-execution-trace-code">
-                          {JSON.stringify(call.arguments)}
+                          {formatTraceJson(call.arguments)}
                         </pre>
                         <div className="wa-execution-trace-label">
                           返回结果
                           {source ? <span className="wa-tool-source">{source}</span> : null}
                         </div>
-                        <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>
+                        <pre className="wa-execution-trace-code">
+                          {formatTraceJson(result?.result ?? "")}
+                        </pre>
                       </>
                     ) : null}
                   </div>

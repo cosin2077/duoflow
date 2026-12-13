@@ -60,8 +60,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.97.81 removes orphaned components (SettingsOverview, PageDismissConfirmation, ArtifactView) (-4); 427 now.
     // 0.97.85 adds the direct delete action button on saved TranslationCard popups (+1); 428 now.
     // 0.97.89 adds user quote tag locate buttons (reply/web) and assistant reply selection toolbar actions (quote/copy) (+4); 432 now.
-    432,
-    "Expected exactly 432 buttons across src and entrypoints",
+    // 0.97.95 adds structured /help sheet close + command buttons and aborted-turn regenerate action (+3); 435 now.
+    435,
+    "Expected exactly 435 buttons across src and entrypoints",
   );
 });
 
