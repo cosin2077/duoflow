@@ -98,7 +98,7 @@ const referenceOptionsHeadings: Record<string, readonly [string, string]> = {
   extensions: ["斜杠快捷指令与技能库", "查看输入 / 时可以使用的指令，管理首屏提示词模板。"],
   services: [
     "通用偏好与数据备份",
-    "管理面板、快捷键和加密备份。打开高级选项可管理定时任务、轨迹与服务。",
+    "管理语言、通知、快捷键和加密备份。打开高级选项可管理定时任务与轨迹。",
   ],
 };
 
@@ -266,6 +266,12 @@ export function SettingsView({
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
   const [activeCategory, setActiveCategory] = useState(referenceCategory(initialCategory, surface));
+  const [activeAdvancedCount, setActiveAdvancedCount] = useState(
+    () =>
+      [...referenceAdvancedSections].filter(
+        (section) => (referenceCategoryBySection[section] ?? "services") === activeCategory,
+      ).length,
+  );
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -437,12 +443,22 @@ export function SettingsView({
   useLayoutEffect(() => {
     const flow = settingsFlow.current;
     if (!flow) return;
+    let categoryAdvancedCount = 0;
     for (const section of flow.querySelectorAll<HTMLElement>("[data-settings-section]")) {
       const sectionKey = section.dataset.settingsSection ?? "";
       const category = referenceCategoryBySection[sectionKey] ?? "services";
       section.dataset.settingsCategory = category;
       const advancedSection =
         section.dataset.settingsLevel === "advanced" || referenceAdvancedSections.has(sectionKey);
+      if (category !== activeCategory) {
+        section.hidden = true;
+        continue;
+      }
+      if (advancedSection) {
+        categoryAdvancedCount += 1;
+        section.hidden = !showAdvanced;
+        continue;
+      }
       const units = [
         ...section.querySelectorAll<HTMLElement>(
           '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
@@ -452,19 +468,20 @@ export function SettingsView({
           !unit.parentElement?.closest(".wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row"),
       );
       for (const unit of units) {
-        unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
+        if (unit.dataset.settingsLevel === "advanced") {
+          categoryAdvancedCount += 1;
+          unit.hidden = !showAdvanced;
+        } else {
+          unit.hidden = false;
+        }
       }
-      // Full page only, conversation-export only: every one of its fields is advanced, so
-      // with advanced options off it would render as a header-only empty card. Hide the
-      // whole section instead. The unit selector is a heuristic; other sections contain
-      // content it does not count, so a generic "all units hidden" rule would hide
-      // sections that still have visible content (e.g. shortcuts).
       const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
       section.hidden =
-        category !== activeCategory ||
-        (advancedSection && !showAdvanced) ||
-        (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
+        surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden;
     }
+    setActiveAdvancedCount((prev) =>
+      prev === categoryAdvancedCount ? prev : categoryAdvancedCount,
+    );
     // Category navigation owns the options hierarchy; legacy group labels would duplicate it.
     for (const group of flow.querySelectorAll<HTMLElement>("[data-settings-group]")) {
       group.hidden = true;
@@ -1806,8 +1823,8 @@ export function SettingsView({
             {surface === "options" ? (
               <p className="wa-section-description">
                 {isZh
-                  ? "管理 Server、Drive 与本地备份。"
-                  : "Manage Server, Google Drive, and local backups."}
+                  ? "管理本地服务与 Google Drive 云端同步。"
+                  : "Manage DuoFlow Server and Google Drive sync."}
               </p>
             ) : null}
           </>
@@ -2057,14 +2074,9 @@ export function SettingsView({
               onCategory={navigateToCategory}
               title={referenceTitle}
               description={referenceDescription}
-              showAdvancedControl
+              showAdvancedControl={activeAdvancedCount > 0}
               showAdvanced={showAdvanced}
-              advancedCount={
-                [...referenceAdvancedSections].filter(
-                  (section) =>
-                    (referenceCategoryBySection[section] ?? "services") === activeCategory,
-                ).length
-              }
+              advancedCount={activeAdvancedCount}
               onAdvanced={updateAdvanced}
               resolveSectionCategoryLabel={(sectionId) => {
                 const categoryKey = referenceCategoryBySection[sectionId] ?? "services";

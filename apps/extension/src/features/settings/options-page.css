@@ -1605,10 +1605,11 @@
   .wa-service-stack
   :is(.wa-drive-actions, .wa-service-actions, .wa-data-actions)
   > button:disabled {
-  opacity: 0.5;
-  border-color: var(--wa-line-subtle);
-  color: var(--wa-ink-faint);
+  opacity: 0.72;
+  border-color: var(--wa-line-strong);
+  color: var(--wa-ink-soft);
   background: var(--wa-fill);
+  cursor: not-allowed;
 }
 .wa-settings-options .wa-service-stack .wa-drive-backup-actions > button:not(:first-child),
 .wa-settings-options .wa-service-stack .wa-data-actions > button:not(:first-child) {
@@ -2629,10 +2630,14 @@
   padding: 0;
 }
 :host-context([data-wa-opt-theme="light"])
+  .wa-settings-view.wa-settings-options[data-settings-reference],
+:host-context([data-wa-theme="light"])
   .wa-settings-view.wa-settings-options[data-settings-reference] {
   color-scheme: light;
 }
 :host-context([data-wa-opt-theme="dark"])
+  .wa-settings-view.wa-settings-options[data-settings-reference],
+:host-context([data-wa-theme="dark"])
   .wa-settings-view.wa-settings-options[data-settings-reference] {
   color-scheme: dark;
 }

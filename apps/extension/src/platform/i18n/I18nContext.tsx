@@ -1,3 +1,4 @@
+import type { UiThemePreference } from "@duoflow/contracts";
 import {
   createTranslator,
   formatClock,
@@ -11,6 +12,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { chromePublicSettingsSource } from "../../features/settings/public";
 import { SETTINGS_STORAGE_KEY } from "../storage/settings";
+import { applyUiThemeAttribute, isUiThemePreference } from "../ui/theme";
 
 export interface I18nContextValue {
   locale: SupportedLocale;
@@ -48,7 +50,7 @@ export function I18nProvider({
   preference?: LocalePreference | undefined;
   /** Update `<html lang>` when running in an extension-owned document (never on host web pages). */
   syncDocumentLang?: boolean | undefined;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const value = useMemo<I18nContextValue>(() => {
     const hasChromeI18n =
@@ -86,13 +88,31 @@ export function useI18n(): I18nContextValue {
 export function ChromeI18nProvider({
   initialPreference = "system",
   syncDocumentLang = false,
+  themeTargets,
   children,
 }: {
   initialPreference?: LocalePreference | undefined;
+  /** Update `<html lang>` and `<html data-wa-theme>` when running in an extension-owned document. */
   syncDocumentLang?: boolean | undefined;
-  children: ReactNode;
+  /** Explicit elements (e.g. content-script Shadow DOM host/container) to stamp with `data-wa-theme`. */
+  themeTargets?: readonly (HTMLElement | null | undefined)[] | undefined;
+  children?: ReactNode;
 }) {
   const [preference, setPreference] = useState<LocalePreference>(initialPreference);
+  const [themePreference, setThemePreference] = useState<UiThemePreference>("system");
+
+  useEffect(() => {
+    const targets: (HTMLElement | null | undefined)[] = [];
+    if (syncDocumentLang && typeof document !== "undefined") {
+      targets.push(document.documentElement);
+    }
+    if (themeTargets) {
+      targets.push(...themeTargets);
+    }
+    for (const target of targets) {
+      applyUiThemeAttribute(target, themePreference);
+    }
+  }, [syncDocumentLang, themeTargets, themePreference]);
 
   useEffect(() => {
     if (typeof chrome === "undefined" || !chrome.runtime?.id) return;
@@ -101,8 +121,12 @@ export function ChromeI18nProvider({
       void chromePublicSettingsSource
         .load()
         .then((snapshot) => {
-          if (active && snapshot.agent.uiLocale) {
+          if (!active) return;
+          if (snapshot.agent.uiLocale) {
             setPreference(snapshot.agent.uiLocale);
+          }
+          if (isUiThemePreference(snapshot.agent.uiTheme)) {
+            setThemePreference(snapshot.agent.uiTheme);
           }
         })
         .catch(() => undefined);
@@ -114,17 +138,20 @@ export function ChromeI18nProvider({
       }
     };
     const onMessage = (message: unknown) => {
-      if (
-        !active ||
-        typeof message !== "object" ||
-        message === null ||
-        (message as { type?: unknown }).type !== "duoflow.uiLocale.changed"
-      ) {
+      if (!active || typeof message !== "object" || message === null) {
         return;
       }
-      const next = (message as { uiLocale?: unknown }).uiLocale;
-      if (typeof next === "string" && (LOCALE_PREFERENCES as readonly string[]).includes(next)) {
-        setPreference(next as LocalePreference);
+      const type = (message as { type?: unknown }).type;
+      if (type === "duoflow.uiLocale.changed") {
+        const next = (message as { uiLocale?: unknown }).uiLocale;
+        if (typeof next === "string" && (LOCALE_PREFERENCES as readonly string[]).includes(next)) {
+          setPreference(next as LocalePreference);
+        }
+      } else if (type === "duoflow.uiTheme.changed") {
+        const next = (message as { uiTheme?: unknown }).uiTheme;
+        if (isUiThemePreference(next)) {
+          setThemePreference(next);
+        }
       }
     };
     chrome.storage?.onChanged?.addListener(onChanged);

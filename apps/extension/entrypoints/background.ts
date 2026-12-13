@@ -4003,6 +4003,35 @@ export default defineBackground(() => {
         )
         .catch(() => undefined);
     }
+    const previousTheme = SettingsSnapshotSchema.safeParse(settingsChange?.oldValue).data?.agent
+      .uiTheme;
+    const nextTheme = reflectionSnapshot.success
+      ? reflectionSnapshot.data.agent.uiTheme
+      : undefined;
+    if (nextTheme !== undefined && nextTheme !== previousTheme) {
+      void chrome.runtime
+        .sendMessage({ type: "duoflow.uiTheme.changed", uiTheme: nextTheme })
+        .catch(() => undefined);
+      void chrome.tabs
+        .query({})
+        .then((tabs) =>
+          Promise.all(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    chrome.tabs
+                      .sendMessage(tab.id, {
+                        type: "duoflow.uiTheme.changed",
+                        uiTheme: nextTheme,
+                      })
+                      .catch(() => undefined),
+                  ],
+            ),
+          ),
+        )
+        .catch(() => undefined);
+    }
     const revocation = pageCapabilityRevocation(settingsChange);
     if (revocation.enhancedControl) {
       void enhancedControl.cleanupAll().catch(() => undefined);

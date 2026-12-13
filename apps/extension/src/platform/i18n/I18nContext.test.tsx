@@ -154,4 +154,52 @@ describe("I18nProvider runtime locale switching", () => {
       (globalThis as { chrome?: unknown }).chrome = originalChrome;
     }
   });
+
+  it("syncs data-wa-theme across extension document and isolated themeTargets on duoflow.uiTheme.changed", () => {
+    let messageListener: ((message: unknown) => void) | undefined;
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        id: "test-ext",
+        sendMessage: vi.fn(async () => ({})),
+        onMessage: {
+          addListener: vi.fn((fn: (message: unknown) => void) => {
+            messageListener = fn;
+          }),
+          removeListener: vi.fn(),
+        },
+      },
+      storage: {
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+    };
+    const hostTarget = document.createElement("div");
+    try {
+      const { unmount } = render(
+        <ChromeI18nProvider themeTargets={[hostTarget]}>
+          <span>overlay</span>
+        </ChromeI18nProvider>,
+      );
+      expect(hostTarget.getAttribute("data-wa-theme")).toBeNull();
+      expect(document.documentElement.getAttribute("data-wa-theme")).toBeNull();
+
+      act(() => {
+        messageListener?.({ type: "duoflow.uiTheme.changed", uiTheme: "dark" });
+      });
+      expect(hostTarget.getAttribute("data-wa-theme")).toBe("dark");
+      expect(document.documentElement.getAttribute("data-wa-theme")).toBeNull();
+
+      act(() => {
+        messageListener?.({ type: "duoflow.uiTheme.changed", uiTheme: "system" });
+      });
+      expect(hostTarget.getAttribute("data-wa-theme")).toBeNull();
+      unmount();
+    } finally {
+      document.documentElement.removeAttribute("data-wa-theme");
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    }
+  });
 });

@@ -13,46 +13,24 @@
    field, card and border neutral without forking SettingsDesign, and the higher
    specificity wins over the `.wa-settings-view` defaults in surfaces.css. */
 .wa-settings-view.wa-settings-sidepanel {
-  --wa-settings-bg: #f7f8fa;
-  --wa-settings-surface: #ffffff;
-  --wa-settings-surface-soft: #eceef3;
-  --wa-settings-text: #181c2e;
-  --wa-settings-muted: #5a6072;
-  --wa-settings-label: #181c2e;
-  --wa-settings-line: #e6e9f0;
-  --wa-settings-code: #52525b;
-  --wa-settings-accent: #5747ee;
-  --wa-settings-accent-ink: #4f46e5;
-  --wa-settings-accent-soft: #eef0ff;
-  --wa-settings-success: #15803d;
-  --wa-settings-success-soft: #f0fdf4;
-  --wa-ink: #181c2e;
-  --wa-ink-soft: #5a6072;
-  --wa-ink-faint: #5f667a;
-  --wa-line: #e6e9f0;
-  --wa-accent: #5747ee;
-}
-@media (prefers-color-scheme: dark) {
-  .wa-settings-view.wa-settings-sidepanel {
-    --wa-settings-bg: #111113;
-    --wa-settings-surface: #18181b;
-    --wa-settings-surface-soft: #18181b;
-    --wa-settings-text: #f4f4f5;
-    --wa-settings-muted: #a1a1aa;
-    --wa-settings-label: #f4f4f5;
-    --wa-settings-line: #27272a;
-    --wa-settings-code: #a1a1aa;
-    --wa-settings-accent: #818cf8;
-    --wa-settings-accent-ink: #a5b4fc;
-    --wa-settings-accent-soft: #272746;
-    --wa-settings-success: #34d399;
-    --wa-settings-success-soft: #10281f;
-    --wa-ink: #f4f4f5;
-    --wa-ink-soft: #a1a1aa;
-    --wa-ink-faint: #8b8b95;
-    --wa-line: #27272a;
-    --wa-accent: #818cf8;
-  }
+  --wa-settings-bg: light-dark(#f7f8fa, #111113);
+  --wa-settings-surface: light-dark(#ffffff, #19191c);
+  --wa-settings-surface-soft: light-dark(#eceef3, #222226);
+  --wa-settings-text: light-dark(#181c2e, #f3f3f5);
+  --wa-settings-muted: light-dark(#5a6072, #a4a4ae);
+  --wa-settings-label: light-dark(#181c2e, #f3f3f5);
+  --wa-settings-line: light-dark(#e6e9f0, #2d2d34);
+  --wa-settings-code: light-dark(#52525b, #a4a4ae);
+  --wa-settings-accent: light-dark(#5747ee, #9b8cff);
+  --wa-settings-accent-ink: light-dark(#4f46e5, #b6abff);
+  --wa-settings-accent-soft: light-dark(#eef0ff, #272442);
+  --wa-settings-success: light-dark(#15803d, #34d399);
+  --wa-settings-success-soft: light-dark(#f0fdf4, #10281f);
+  --wa-ink: light-dark(#181c2e, #f3f3f5);
+  --wa-ink-soft: light-dark(#5a6072, #a4a4ae);
+  --wa-ink-faint: light-dark(#5f667a, #92929e);
+  --wa-line: light-dark(#e6e9f0, #2d2d34);
+  --wa-accent: light-dark(#5747ee, #9b8cff);
 }
 .wa-settings-view.wa-settings-sidepanel {
   background: var(--wa-settings-bg);

@@ -3,6 +3,7 @@ import type { UiThemePreference } from "@duoflow/contracts";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { applyUiThemeAttribute, broadcastUiThemeChange } from "../../platform/ui/theme";
 import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 
 function webAssistLogoUrl(): string {
@@ -65,7 +66,11 @@ function useOptionsTheme(
     const root = document.documentElement;
     if (preference === null) root.removeAttribute(OPTIONS_THEME_ATTRIBUTE);
     else root.setAttribute(OPTIONS_THEME_ATTRIBUTE, preference);
-    return () => root.removeAttribute(OPTIONS_THEME_ATTRIBUTE);
+    applyUiThemeAttribute(root, toUiTheme(preference));
+    return () => {
+      root.removeAttribute(OPTIONS_THEME_ATTRIBUTE);
+      applyUiThemeAttribute(root, "system");
+    };
   }, [preference]);
 
   useEffect(() => {
@@ -81,7 +86,9 @@ function useOptionsTheme(
       preference === null ? "light" : preference === "light" ? "dark" : null;
     setPreference(next);
     writeStoredTheme(next);
-    onThemeChange?.(toUiTheme(next));
+    const nextUiTheme = toUiTheme(next);
+    broadcastUiThemeChange(nextUiTheme);
+    onThemeChange?.(nextUiTheme);
   }, [preference, onThemeChange]);
 
   return { preference, resolved: preference ?? (systemDark ? "dark" : "light"), cycle };
