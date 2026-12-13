@@ -142,14 +142,58 @@ export class NavigationService {
   async waitForDocument(runId: RunId, signal?: AbortSignal): Promise<DocumentBinding> {
     const run = await this.requireRun(runId);
     if (!run.target) throw new Error("Run is not waiting for a target document");
-    const binding = await this.documents.waitFor(
-      run.target.tabId,
-      run.target.navigationEpoch ?? 0,
-      signal,
-    );
-    const current = await this.requireRun(runId);
-    if (current.status === "waiting_document") await this.rebindRunTarget(runId, binding);
-    return binding;
+    const tabId = run.target.tabId;
+    const frameId = run.target.frameId ?? 0;
+    try {
+      const binding = await this.documents.waitFor(
+        tabId,
+        run.target.navigationEpoch ?? 0,
+        signal,
+        frameId,
+      );
+      const current = await this.requireRun(runId);
+      if (current.status === "waiting_document") await this.rebindRunTarget(runId, binding);
+      return binding;
+    } catch (error) {
+      // If waiting for the replacement document fails/times out while the run is still
+      // waiting_document without a documentId, restore the tab's latest registered document
+      // so the subsequent tool_committed transition satisfies AgentRunSchema and returns
+      // the navigation error to the model instead of crashing the run.
+      const current = await this.supervisor.getRun(runId).catch(() => undefined);
+      if (current?.status === "waiting_document" && !current.target?.documentId) {
+        const fallback = this.documents.get(tabId, frameId);
+        if (fallback) {
+          const restoredTarget = {
+            tabId: fallback.tabId,
+            frameId: fallback.frameId,
+            documentId: fallback.documentId,
+            ...(fallback.chromeDocumentId === undefined
+              ? {}
+              : { chromeDocumentId: fallback.chromeDocumentId }),
+            url: fallback.url,
+            navigationEpoch: fallback.navigationEpoch,
+          };
+          await this.supervisor
+            .transitionWith(
+              runId,
+              "document_bound",
+              {
+                documentId: fallback.documentId,
+                navigationEpoch: fallback.navigationEpoch,
+                target: restoredTarget,
+                recoveredFromWaitFailure: true,
+              },
+              (next) =>
+                AgentRunSchema.parse({
+                  ...next,
+                  target: restoredTarget,
+                }),
+            )
+            .catch(() => undefined);
+        }
+      }
+      throw error;
+    }
   }
 
   async rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun | undefined> {

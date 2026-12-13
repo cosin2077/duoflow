@@ -149,7 +149,7 @@ describe("provider framing and generation boundaries", () => {
     ).rejects.toMatchObject({ providerCode: "gateway_stream_terminated" });
     expect(events).toEqual([{ type: "text", delta: "partial" }]);
   });
-  it("still rejects an incomplete JSON payload at EOF", async () => {
+  it("still rejects an incomplete JSON payload at EOF as retryable", async () => {
     await expect(
       collect(
         new OpenAiCompatibleProvider(
@@ -157,7 +157,11 @@ describe("provider framing and generation boundaries", () => {
           async () => new Response('data: {"choices":['),
         ),
       ),
-    ).rejects.toThrow(/malformed JSON/u);
+    ).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+      retryable: true,
+      message: expect.stringMatching(/malformed JSON/u),
+    });
   });
   it("recognizes Anthropic in-stream errors even after a stop delta", async () => {
     const body = [

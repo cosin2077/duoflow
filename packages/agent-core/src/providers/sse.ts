@@ -101,6 +101,10 @@ export function parseProviderJson(data: string): unknown {
   try {
     return JSON.parse(data);
   } catch {
-    throw new ProviderStreamError("PROVIDER_ERROR", "The model provider returned malformed JSON");
+    throw new ProviderStreamError(
+      "PROVIDER_ERROR",
+      "The model provider returned malformed JSON",
+      true,
+    );
   }
 }
