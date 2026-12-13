@@ -17,6 +17,7 @@ interface ElementRect {
   hitX?: number;
   hitY?: number;
   disabled?: boolean;
+  readOnly?: boolean;
   sensitive?: boolean;
   editable: boolean;
   constrainedInput?: boolean;
@@ -81,6 +82,7 @@ function parseRect(value: unknown): ElementRect {
       ? { hitY: record.hitY }
       : {}),
     disabled: record.disabled === true,
+    readOnly: record.readOnly === true,
     sensitive: record.sensitive === true,
     editable: record.editable === true,
     constrainedInput: record.constrainedInput === true,
@@ -164,6 +166,12 @@ function assertWritable(
   allowSensitive?: boolean,
 ): void {
   if (rect.disabled) throw domainError("PERMISSION_DENIED", "The target is disabled");
+  if (kind === "input" && rect.readOnly) {
+    throw domainError(
+      "PERMISSION_DENIED",
+      "目标为只读控件，无法直接输入文字；如需打开日期选择器或下拉弹窗请使用 click_element",
+    );
+  }
   if (kind === "input" && rect.sensitive && allowSensitive !== true) {
     throw domainError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }

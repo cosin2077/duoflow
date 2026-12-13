@@ -438,4 +438,40 @@ describe("trusted page input", () => {
       controller.dispose();
     }
   });
+
+  it("allows clicking a readOnly input (e.g. datepicker trigger) while still blocking text input on it", async () => {
+    installPageRpc({
+      viewportX: 20,
+      viewportY: 30,
+      width: 100,
+      height: 40,
+      disabled: false,
+      readOnly: true,
+      sensitive: false,
+      editable: true,
+    });
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      await expect(
+        send(target, {
+          type: "click",
+          index: 2,
+          button: "left",
+          clickCount: 1,
+          modifiers: [],
+        }),
+      ).resolves.toMatchObject({ clicked: true, inputTrust: "trusted" });
+
+      await expect(
+        send(target, { type: "input", index: 2, value: "2026-12-20" }),
+      ).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+        message: expect.stringContaining("只读控件"),
+      });
+    } finally {
+      controller.dispose();
+    }
+  });
 });
