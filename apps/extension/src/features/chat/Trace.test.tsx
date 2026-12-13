@@ -153,7 +153,7 @@ it("summarizes a failed tool with its error sentence instead of the raw JSON env
   expect(summary?.textContent).not.toContain("invalid_arguments");
 });
 
-it("shows the target host for open_tab without repeating the tool display name", () => {
+it("shows raw English tool names consistently in trace pills with localized tooltip and summary", () => {
   const { container } = render(
     <Trace
       toolCalls={[
@@ -163,14 +163,41 @@ it("shows the target host for open_tab without repeating the tool display name",
           arguments: { url: "https://www.google.com/search?q=test", instruction: "search" },
           status: "committed",
         },
+        {
+          id: "batch-1",
+          name: "web_search_batch",
+          arguments: { queries: ["a", "b", "c"] },
+          status: "committed",
+        },
+        {
+          id: "fs-1",
+          name: "file_system",
+          arguments: { action: "read", path: "tool-results/out.txt" },
+          status: "committed",
+        },
       ]}
     />,
   );
-  const stepName = container.querySelector(".wa-execution-trace-name")?.textContent;
-  const stepSummary = container.querySelector(".wa-execution-trace-summary")?.textContent;
-  expect(stepName).toBe("打开标签页");
-  expect(stepSummary).toBe("在后台打开 www.google.com");
-  expect(stepSummary).not.toBe(stepName);
+  const names = [...container.querySelectorAll(".wa-execution-trace-name")].map(
+    (node) => node.textContent,
+  );
+  const titles = [...container.querySelectorAll(".wa-execution-trace-name")].map((node) =>
+    node.getAttribute("title"),
+  );
+  const summaries = [
+    ...container.querySelectorAll(".wa-execution-trace-step .wa-execution-trace-summary"),
+  ].map((node) => node.textContent);
+  expect(names).toEqual(["open_tab", "web_search_batch", "file_system"]);
+  expect(titles).toEqual([
+    "open_tab · 打开标签页",
+    "web_search_batch · 批量网页搜索",
+    "file_system · 文件工作区",
+  ]);
+  expect(summaries).toEqual([
+    "在后台打开 www.google.com",
+    "批量搜索 3 个关键词",
+    "读取 tool-results/out.txt",
+  ]);
 });
 
 it("summarizes file_system actions with target paths and omits redundant 1-step suffix", () => {

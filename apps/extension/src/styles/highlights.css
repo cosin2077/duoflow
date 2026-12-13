@@ -18,6 +18,16 @@
   background: oklch(80% 0.14 150 / 0.32);
 }
 
+::highlight(duoflow-reveal-strong) {
+  color: inherit;
+  background: oklch(84% 0.18 86 / 0.62);
+}
+
+::highlight(duoflow-reveal-soft) {
+  color: inherit;
+  background: oklch(84% 0.14 86 / 0.24);
+}
+
 mark[data-duoflow-highlight] {
   color: inherit;
   border-radius: var(--wa-radius-underline);
@@ -52,6 +62,12 @@ mark[data-duoflow-highlight="green"] {
   }
   ::highlight(duoflow-green) {
     background: oklch(74% 0.14 150 / 0.28);
+  }
+  ::highlight(duoflow-reveal-strong) {
+    background: oklch(76% 0.16 86 / 0.52);
+  }
+  ::highlight(duoflow-reveal-soft) {
+    background: oklch(76% 0.12 86 / 0.2);
   }
   mark[data-duoflow-highlight="yellow"] {
     background: oklch(78% 0.15 92 / 0.28);

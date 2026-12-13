@@ -616,11 +616,12 @@ export const Trace = memo(function Trace({
                                 ? "待执行"
                                 : "";
               const durationMs = result?.durationMs ?? call.durationMs;
-              const displayName = toolDisplayName(call.targetName ?? call.name);
+              const rawName = call.targetName ?? call.name;
+              const localizedName = toolDisplayName(rawName);
               const summaryText = toolSummary(call, toolElementLabel(result?.result));
               const resultSummary =
                 callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
-              const showStepSummary = summaryText !== displayName || Boolean(resultSummary);
+              const showStepSummary = summaryText !== rawName || Boolean(resultSummary);
               const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
               return (
                 <div
@@ -631,19 +632,22 @@ export const Trace = memo(function Trace({
                   <button
                     type="button"
                     className="wa-execution-trace-step-toggle"
-                    aria-label={`${open ? "收起" : "展开"}工具 ${call.targetName ?? call.name} 详情`}
+                    aria-label={`${open ? "收起" : "展开"}工具 ${rawName} 详情`}
                     aria-expanded={open}
                     onClick={() => toggleStep(call.id)}
                   >
                     <span className="wa-execution-trace-icon" aria-hidden="true">
-                      {renderCategoryIcon(toolSemanticCategory(call.targetName ?? call.name), 13)}
+                      {renderCategoryIcon(toolSemanticCategory(rawName), 13)}
                     </span>
-                    <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
-                      {displayName}
+                    <span
+                      className="wa-execution-trace-name"
+                      title={localizedName !== rawName ? `${rawName} · ${localizedName}` : rawName}
+                    >
+                      {rawName}
                     </span>
                     {showStepSummary ? (
                       <span className="wa-execution-trace-summary">
-                        {summaryText !== displayName ? summaryText : null}
+                        {summaryText !== rawName ? summaryText : null}
                         {resultSummary ? (
                           <span className="wa-execution-trace-result"> → {resultSummary}</span>
                         ) : null}

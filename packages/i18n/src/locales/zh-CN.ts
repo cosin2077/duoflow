@@ -655,6 +655,7 @@ export const zhCN = {
   "chat.quoteTag.listAria": "已引用上下文",
   "chat.quoteTag.locateReply": "定位到原回复",
   "chat.quoteTag.locateWeb": "定位到来源网页",
+  "chat.quoteTag.notFound": "已切回来源页，但当前页面未找到该引用原文",
   "chat.quoteReply.toolbarAria": "划选回复操作",
   "chat.quoteReply.action": "引用回复",
   "chat.quoteReply.copy": "复制",

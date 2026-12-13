@@ -255,7 +255,7 @@ describe("PageOverlayApp", () => {
       expect.objectContaining({
         view: "chat",
         action: "compose_context",
-        context: { kind: "selection", text: "重点选区" },
+        context: { kind: "selection", text: "重点选区", prefix: "前置", suffix: "后置" },
       }),
     );
   });

@@ -14,6 +14,8 @@ export const SidePanelComposeContextSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("selection"),
       text: z.string().trim().min(1).max(20_000),
+      prefix: z.string().trim().max(128).optional(),
+      suffix: z.string().trim().max(128).optional(),
     })
     .strict(),
   z

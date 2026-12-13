@@ -13,6 +13,7 @@ import {
   disposeChromeLifecycleHookToolApprovalSource,
   installChromeLifecycleHookToolApprovalSource,
 } from "../../src/features/agent/lifecycle-hook-tool-approval-client";
+import { revealTextInDocument } from "../../src/features/research/reveal-text";
 import {
   isPageSelectionReadMessage,
   PAGE_SELECTION_CHANGED_MESSAGE,
@@ -124,6 +125,16 @@ export default defineContentScript({
         return;
       }
       const shellCommand = parseShellCommandDetail(message);
+      if (shellCommand?.type === "duoflow.shell.reveal-text") {
+        if (sender.id !== chrome.runtime.id) return false;
+        const found = revealTextInDocument(document, {
+          text: shellCommand.text,
+          ...(shellCommand.prefix ? { prefix: shellCommand.prefix } : {}),
+          ...(shellCommand.suffix ? { suffix: shellCommand.suffix } : {}),
+        });
+        sendResponse({ found });
+        return false;
+      }
       if (shellCommand) publishShellCommand(shellCommand);
     };
     chrome.runtime.onMessage.addListener(handlePageMessage);
