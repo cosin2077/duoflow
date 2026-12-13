@@ -62,6 +62,11 @@ const ACTIONABLE_SELECTOR = [
   "[role='slider']",
   "[role='tab']",
   "[role='switch']",
+  "[aria-selected]",
+  "[data-selectable]",
+  "[data-choice-selectable]",
+  "[role='listbox'] [data-value]",
+  "[role='menu'] [data-value]",
 ].join(",");
 
 function implicitRole(element: Element): string {
@@ -91,6 +96,15 @@ function implicitRole(element: Element): string {
     element.getAttribute("contenteditable") !== "false"
   ) {
     return "textbox";
+  }
+  if (
+    element.hasAttribute("data-selectable") ||
+    element.hasAttribute("data-choice-selectable") ||
+    element.hasAttribute("aria-selected") ||
+    (element.hasAttribute("data-value") &&
+      element.closest("[role='listbox'], [role='menu']") !== null)
+  ) {
+    return "option";
   }
   return "interactive";
 }
