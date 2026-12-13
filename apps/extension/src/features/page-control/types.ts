@@ -43,14 +43,14 @@ export const ClickCommandSchema = z
 const ClickAtCoordinateFields = {
   x: z.number().finite(),
   y: z.number().finite(),
-  space: z.enum(["viewport", "document", "element"]).default("viewport"),
+  space: z.enum(["viewport", "document", "element", "normalized"]).default("viewport"),
   originX: z.number().finite().optional(),
   originY: z.number().finite().optional(),
 };
 
 function requireElementCoordinateOrigin(
   command: {
-    space: "viewport" | "document" | "element";
+    space: "viewport" | "document" | "element" | "normalized";
     originX?: number | undefined;
     originY?: number | undefined;
   },

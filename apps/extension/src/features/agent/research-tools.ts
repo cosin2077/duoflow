@@ -66,7 +66,17 @@ export interface ResearchToolDependencies {
   captureVisibleViewport?(
     tabId: number,
     maxWidth: number,
-  ): Promise<{ blob: Blob; coordScale: number } | undefined>;
+  ): Promise<
+    | {
+        blob: Blob;
+        coordScale: number;
+        imageWidth?: number;
+        imageHeight?: number;
+        viewportWidth?: number;
+        viewportHeight?: number;
+      }
+    | undefined
+  >;
   withScreenshotUiHidden?<T>(
     target: PageTarget,
     signal: AbortSignal,
@@ -1051,7 +1061,14 @@ export function registerResearchTools(
               ...(sessionId === undefined ? {} : { sessionId }),
               site: target.url ?? context.site,
             });
-            const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport; 图内坐标乘 coord_scale 后调用 click_at`;
+            const sizeMeta =
+              captured.imageWidth !== undefined &&
+              captured.imageHeight !== undefined &&
+              captured.viewportWidth !== undefined &&
+              captured.viewportHeight !== undefined
+                ? `; image_size=${captured.imageWidth}x${captured.imageHeight}; viewport_size=${captured.viewportWidth}x${captured.viewportHeight}`
+                : "";
+            const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport${sizeMeta}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at`;
             return {
               observation: `截图已保存为高清产物 ${artifact.id}\n${hint}${screenshotVisionSuffix(interpretation)}`,
               artifactIds: [artifact.id],
@@ -1171,12 +1188,15 @@ export function registerResearchTools(
             site: target.url ?? context.site,
           });
           const coordScale = Number((1 / modelScale).toFixed(3));
+          const imageSizeMeta = bounds
+            ? `; image_size=${Math.max(1, Math.round(bounds.width * modelScale))}x${Math.max(1, Math.round(bounds.height * modelScale))}`
+            : "";
           const coordinateHint =
             area === "fullpage"
-              ? `coord_scale=${coordScale}; coord_space=fullpage; 图内坐标乘 coord_scale 后调用 click_at space="document"`
+              ? `coord_scale=${coordScale}; coord_space=fullpage${imageSizeMeta}${bounds ? `; content_size=${bounds.width}x${bounds.height}` : ""}; 图内像素坐标乘 coord_scale 后调用 click_at space="document"`
               : area === "element"
-                ? `coord_scale=${coordScale}; coord_space=element; origin_x=${bounds?.x}; origin_y=${bounds?.y}; 图内坐标乘 coord_scale 后调用 click_at space="element"`
-                : `coord_scale=${coordScale}; coord_space=viewport; 图内坐标乘 coord_scale 后调用 click_at`;
+                ? `coord_scale=${coordScale}; coord_space=element; origin_x=${bounds?.x}; origin_y=${bounds?.y}${imageSizeMeta}${bounds ? `; element_size=${bounds.width}x${bounds.height}` : ""}; 图内像素坐标乘 coord_scale 后调用 click_at space="element"`
+                : `coord_scale=${coordScale}; coord_space=viewport${imageSizeMeta}${bounds ? `; viewport_size=${bounds.width}x${bounds.height}` : ""}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at`;
           return {
             observation: `截图已保存为高清产物 ${hdArtifact.id}\n${coordinateHint}${screenshotVisionSuffix(interpretation)}`,
             artifactIds: [hdArtifact.id],

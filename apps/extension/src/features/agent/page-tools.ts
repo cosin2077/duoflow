@@ -125,7 +125,7 @@ export const ClickAtArgumentsSchema = z
   .object({
     x: z.number().finite(),
     y: z.number().finite(),
-    space: z.enum(["viewport", "document", "element"]).default("viewport"),
+    space: z.enum(["viewport", "document", "element", "normalized"]).default("viewport"),
     origin_x: z.number().finite().optional(),
     origin_y: z.number().finite().optional(),
     button: z.enum(["left", "right", "middle"]).default("left"),
@@ -1167,14 +1167,14 @@ export function registerPageTools(
     .register(
       defineTool(
         "click_at",
-        `按坐标点击，仅作为视觉定位兜底。优先调用 page_snapshot，并用 click_element(idx) 操作已有编号的 DOM 元素；只有 canvas、地图等快照无法覆盖的视觉目标才使用 click_at。坐标按截图返回的缩放与原点换算，截图和坐标命中都会忽略 ${PRODUCT_NAME} 自身 UI，并返回实际命中元素和效果验证结果。`,
+        `按坐标点击，仅作为视觉定位兜底。优先调用 page_snapshot，并用 click_element(idx) 操作已有编号的 DOM 元素；只有 canvas、日历网格、地图等快照无法覆盖的视觉目标才使用 click_at。支持 space="normalized"（推荐：传 0..1 视口相对比例，无需手算缩放）或 space="viewport"/"document"/"element"（按截图返回的 coord_scale 与原点换算）；截图和坐标命中都会忽略 ${PRODUCT_NAME} 自身 UI，并返回实际命中元素与 DOM 变更结果。`,
         objectParameters(
           {
             x: { type: "number" },
             y: { type: "number" },
             space: {
               type: "string",
-              enum: ["viewport", "document", "element"],
+              enum: ["viewport", "document", "element", "normalized"],
               default: "viewport",
             },
             origin_x: { type: "number" },

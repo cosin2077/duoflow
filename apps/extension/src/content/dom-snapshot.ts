@@ -154,6 +154,112 @@ function isHidden(element: Element, ancestorCache?: WeakMap<Element, boolean>): 
   return false;
 }
 
+const REAL_ACTIONABLE_TRIGGER_SELECTOR = [
+  "a[href]",
+  "button",
+  "input:not([type='hidden'])",
+  "textarea",
+  "select",
+  "[role='combobox']",
+  "[role='listbox']",
+  "[role='button']",
+  "[aria-haspopup]",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+const CUSTOM_SELECT_PROXY_SELECTOR =
+  "input, [data-value], [data-selectable], [data-choice-selectable], [role='listbox'], [role='option']";
+const BROAD_CONTAINER_TAGS = new Set([
+  "HTML",
+  "BODY",
+  "MAIN",
+  "FORM",
+  "SECTION",
+  "ARTICLE",
+  "NAV",
+  "HEADER",
+  "FOOTER",
+  "TABLE",
+  "TBODY",
+  "TR",
+  "UL",
+  "OL",
+  "FIELDSET",
+]);
+
+function normalizedElementText(element: Element): string {
+  const raw =
+    element instanceof HTMLElement
+      ? element.innerText || element.textContent || ""
+      : (element.textContent ?? "");
+  return raw.replace(/\s+/gu, " ").trim();
+}
+
+/**
+ * Custom dropdown libraries (Selectize, Choices.js, Tom Select, Chosen, etc.) often hide the
+ * native `<select>` (`display: none`) and render a plain visible `<div>` trigger with no
+ * `role="combobox"` or `tabindex` (and an off-screen/opacity-0 proxy `<input>`).
+ * Recall that visible replacement trigger when no semantic actionable control is already visible.
+ */
+function findCustomSelectTrigger(
+  select: HTMLSelectElement,
+  ancestorCache: WeakMap<Element, boolean>,
+): Element | undefined {
+  if (select.disabled || select.matches(":disabled")) return undefined;
+  const root = select.getRootNode();
+  const parent = select.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  if (!parent || isAncestorHidden(parent, ancestorCache)) return undefined;
+
+  const next = select.nextElementSibling;
+  let container: Element | null = null;
+  if (next && !isHidden(next, ancestorCache)) {
+    container = next;
+  } else if (
+    select.parentElement &&
+    select.parentElement.children.length <= 4 &&
+    !BROAD_CONTAINER_TAGS.has(select.parentElement.tagName) &&
+    !isHidden(select.parentElement, ancestorCache)
+  ) {
+    container = select.parentElement;
+  }
+  if (!container) return undefined;
+
+  // If the replacement widget already exposes a visible semantic control, let normal collection handle it.
+  if (
+    container.matches(REAL_ACTIONABLE_TRIGGER_SELECTOR) ||
+    [...container.querySelectorAll(REAL_ACTIONABLE_TRIGGER_SELECTOR)].some(
+      (desc) => desc !== select && !isHidden(desc, ancestorCache),
+    )
+  ) {
+    return undefined;
+  }
+
+  // Require a library-agnostic structural or value signal so unrelated sibling text blocks are never matched.
+  const hasProxyMarker = container.querySelector(CUSTOM_SELECT_PROXY_SELECTOR) !== null;
+  const selectedText = (select.selectedOptions[0]?.text ?? select.options[0]?.text ?? "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const containerText = normalizedElementText(container);
+  const matchesOptionText =
+    selectedText.length > 0 &&
+    containerText.length > 0 &&
+    containerText.length <= MAX_SNAPSHOT_NAME_CHARS &&
+    containerText.includes(selectedText);
+  if (!hasProxyMarker && !matchesOptionText) return undefined;
+
+  let trigger: Element = container;
+  for (let depth = 0; depth < 2; depth += 1) {
+    if (trigger.querySelector(":scope > input, :scope > [data-value]")) break;
+    const visibleChildren = [...trigger.children].filter(
+      (child) => child !== select && !isHidden(child, ancestorCache),
+    );
+    if (visibleChildren.length !== 1) break;
+    const onlyChild = visibleChildren[0];
+    if (!onlyChild || onlyChild.tagName === "OPTION") break;
+    trigger = onlyChild;
+  }
+  return isHidden(trigger, ancestorCache) ? undefined : trigger;
+}
+
 function isHiddenFileUploadInput(
   element: Element,
   ancestorCache?: WeakMap<Element, boolean>,
@@ -485,11 +591,16 @@ function hasDialogAncestorInDom(element: Element): boolean {
 function collectBoundedElements(
   document: Document,
   options: DomSnapshotOptions = {},
-): { elements: Element[]; truncated: boolean } {
+): {
+  elements: Element[];
+  truncated: boolean;
+  customSelectByTrigger: Map<Element, HTMLSelectElement>;
+} {
   const allInOrder: Element[] = [];
   const modalDialogElements: Element[] = [];
   const nonModalDialogElements: Element[] = [];
   const formControlElements: Element[] = [];
+  const customSelectByTrigger = new Map<Element, HTMLSelectElement>();
   let totalCollected = 0;
   let scanned = 0;
   let scanTruncated = false;
@@ -500,7 +611,7 @@ function collectBoundedElements(
   if (options.selector) {
     try {
       const matched = [...document.querySelectorAll(options.selector)];
-      if (matched.length === 0) return { elements: [], truncated: false };
+      if (matched.length === 0) return { elements: [], truncated: false, customSelectByTrigger };
       // Drop matches nested inside another matched ancestor so each subtree is walked once.
       const matchedSet = new Set<Element>(matched);
       startRoots = matched.filter((el) => {
@@ -510,7 +621,7 @@ function collectBoundedElements(
         return true;
       });
     } catch {
-      return { elements: [], truncated: false };
+      return { elements: [], truncated: false, customSelectByTrigger };
     }
   }
 
@@ -528,7 +639,7 @@ function collectBoundedElements(
     return true;
   };
 
-  const recordCandidate = (element: Element): void => {
+  const recordCandidate = (element: Element, forcePriorityFormControl = false): void => {
     if (collectedSet.has(element)) return;
     collectedSet.add(element);
     totalCollected += 1;
@@ -548,9 +659,26 @@ function collectBoundedElements(
       }
       return;
     }
-    if (isPriorityFormControl(element)) {
+    if (forcePriorityFormControl || isPriorityFormControl(element)) {
       if (formControlElements.length < MAX_PRIORITY_FORM_CONTROL_NODES) {
         formControlElements.push(element);
+      }
+    }
+  };
+
+  const inspectElement = (element: Element): void => {
+    if (
+      !shouldSkipLowPriorityStyleCheck(element) &&
+      isActionableCandidate(element, ancestorHiddenCache, options, view)
+    ) {
+      recordCandidate(element);
+      return;
+    }
+    if (element instanceof HTMLSelectElement && isHidden(element, ancestorHiddenCache)) {
+      const trigger = findCustomSelectTrigger(element, ancestorHiddenCache);
+      if (trigger && (!options.viewportOnly || isInViewport(trigger, view))) {
+        customSelectByTrigger.set(trigger, element);
+        recordCandidate(trigger, true);
       }
     }
   };
@@ -562,13 +690,7 @@ function collectBoundedElements(
       hasDialogInDocument = root.querySelector(DIALOG_CONTAINER_SELECTOR) !== null;
     }
     if (root.nodeType === 1) {
-      const rootEl = root as Element;
-      if (
-        !shouldSkipLowPriorityStyleCheck(rootEl) &&
-        isActionableCandidate(rootEl, ancestorHiddenCache, options, view)
-      ) {
-        recordCandidate(rootEl);
-      }
+      inspectElement(root as Element);
     }
     const walker = ownerDocument.createTreeWalker(
       root,
@@ -582,12 +704,7 @@ function collectBoundedElements(
         return;
       }
       const element = current as Element;
-      if (
-        !shouldSkipLowPriorityStyleCheck(element) &&
-        isActionableCandidate(element, ancestorHiddenCache, options, view)
-      ) {
-        recordCandidate(element);
-      }
+      inspectElement(element);
       if (element.shadowRoot) {
         if (shadowDepth >= MAX_OPEN_SHADOW_DEPTH) {
           scanTruncated = true;
@@ -607,12 +724,13 @@ function collectBoundedElements(
 
   if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) {
     if (modalDialogElements.length === 0) {
-      return { elements: allInOrder, truncated: scanTruncated };
+      return { elements: allInOrder, truncated: scanTruncated, customSelectByTrigger };
     }
     const modalSet = new Set(modalDialogElements);
     return {
       elements: [...modalDialogElements, ...allInOrder.filter((el) => !modalSet.has(el))],
       truncated: scanTruncated,
+      customSelectByTrigger,
     };
   }
 
@@ -637,7 +755,7 @@ function collectBoundedElements(
   // Tier 3: Fill remaining slots in original DOM order so overflow controls (e.g. button #101)
   // before links are never crowded out by lower-order links
   appendUpToCap(allInOrder);
-  return { elements: prioritized, truncated: true };
+  return { elements: prioritized, truncated: true, customSelectByTrigger };
 }
 
 export function createDomSnapshot(
@@ -646,7 +764,11 @@ export function createDomSnapshot(
   revision: number,
   options: DomSnapshotOptions = {},
 ): { snapshot: PageSnapshot; elements: Map<number, Element> } {
-  const { elements: actionable, truncated } = collectBoundedElements(document, options);
+  const {
+    elements: actionable,
+    truncated,
+    customSelectByTrigger,
+  } = collectBoundedElements(document, options);
   const ancestorHiddenCache = new WeakMap<Element, boolean>();
   const alerts = collectVisibleAlerts(document, options, ancestorHiddenCache);
   const elements = new Map<number, Element>();
@@ -655,13 +777,27 @@ export function createDomSnapshot(
   let outputTruncated = truncated;
   for (const element of actionable) {
     const index = nodes.length + 1;
+    const associatedSelect =
+      element instanceof HTMLSelectElement ? undefined : customSelectByTrigger.get(element);
+    const select = element instanceof HTMLSelectElement ? element : associatedSelect;
     const value = fieldValue(element);
     const disabled =
-      element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
-    const invalid = element.getAttribute("aria-invalid") === "true";
-    const error = elementErrorMessage(element, invalid, ancestorHiddenCache);
+      element.matches(":disabled") ||
+      element.getAttribute("aria-disabled") === "true" ||
+      Boolean(
+        associatedSelect && (associatedSelect.disabled || associatedSelect.matches(":disabled")),
+      );
+    const invalid =
+      element.getAttribute("aria-invalid") === "true" ||
+      associatedSelect?.getAttribute("aria-invalid") === "true";
+    const error =
+      elementErrorMessage(element, invalid, ancestorHiddenCache) ??
+      (associatedSelect
+        ? elementErrorMessage(associatedSelect, invalid, ancestorHiddenCache)
+        : undefined);
     const role = (
-      element.getAttribute("role")?.trim().split(/\s+/u)[0] || implicitRole(element)
+      element.getAttribute("role")?.trim().split(/\s+/u)[0] ||
+      (associatedSelect ? "combobox" : implicitRole(element))
     ).slice(0, MAX_SNAPSHOT_ROLE_CHARS);
     const ariaChecked = element.getAttribute("aria-checked");
     const checked =
@@ -673,13 +809,17 @@ export function createDomSnapshot(
             ? "mixed"
             : ariaChecked === "true"
           : undefined;
-    const select = element instanceof HTMLSelectElement ? element : undefined;
     const placeholder = elementPlaceholder(element, isSensitiveField(element));
+    const selectName = associatedSelect ? accessibleName(associatedSelect) : "";
+    const name =
+      associatedSelect && selectName && selectName !== "select"
+        ? selectName
+        : accessibleName(element);
     const node: SnapshotNode = {
       index,
       tag: element.tagName.toLowerCase(),
       role,
-      name: accessibleName(element),
+      name,
       ...(value === undefined
         ? {}
         : {

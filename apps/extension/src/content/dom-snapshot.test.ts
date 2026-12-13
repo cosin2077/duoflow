@@ -282,4 +282,59 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
       { name: "Dec 19", role: "option" },
     ]);
   });
+
+  it("recalls closed custom-select trigger wrapping hidden native <select> without duplicating semantic widgets or matching unrelated siblings", () => {
+    document.body.innerHTML = `
+      <div class="field">
+        <label for="country">Country of residence</label>
+        <select id="country" name="Country" style="display:none" tabindex="-1">
+          <option value="DE" selected>Germany</option>
+          <option value="CA">Canada</option>
+          <option value="US">United States</option>
+        </select>
+        <div class="selectize-control single">
+          <div class="selectize-input items full">
+            <div class="item" data-value="DE">Germany</div>
+            <input type="text" style="opacity:0; position:absolute; left:-10000px">
+          </div>
+          <div class="selectize-dropdown" style="display:none">
+            <div class="option" data-selectable="" data-value="CA">Canada</div>
+          </div>
+        </div>
+      </div>
+      <div class="semantic-widget">
+        <select id="semantic" style="display:none">
+          <option value="A" selected>Alpha</option>
+        </select>
+        <div class="select2-container">
+          <span role="combobox" tabindex="0">Alpha</span>
+        </div>
+      </div>
+      <div class="unrelated-hidden">
+        <select id="unused" style="display:none">
+          <option value="X" selected>Unused</option>
+        </select>
+        <div class="help-note">Just a plain note unrelated to the select</div>
+      </div>
+    `;
+    const { snapshot, elements } = createDomSnapshot(document, "doc_custom_select_trigger", 1);
+    const comboboxes = snapshot.nodes.filter((n) => n.role === "combobox");
+    expect(comboboxes).toEqual([
+      expect.objectContaining({
+        tag: "div",
+        role: "combobox",
+        name: "Country of residence",
+        current: "Germany",
+        options: ["Germany", "Canada", "United States"],
+      }),
+      expect.objectContaining({
+        tag: "span",
+        role: "combobox",
+        name: "Alpha",
+      }),
+    ]);
+    const countryNode = comboboxes[0];
+    expect(elements.get(countryNode?.index ?? -1)?.className).toContain("selectize-input");
+    expect(snapshot.nodes.some((n) => n.name.includes("Just a plain note"))).toBe(false);
+  });
 });

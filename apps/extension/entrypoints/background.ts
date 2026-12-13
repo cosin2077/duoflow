@@ -328,7 +328,17 @@ type LifecycleHookToolCallRequest = {
 async function captureVisibleViewport(
   tabId: number,
   maxWidth: number,
-): Promise<{ blob: Blob; coordScale: number } | undefined> {
+): Promise<
+  | {
+      blob: Blob;
+      coordScale: number;
+      imageWidth: number;
+      imageHeight: number;
+      viewportWidth: number;
+      viewportHeight: number;
+    }
+  | undefined
+> {
   const tab = await chrome.tabs.get(tabId);
   if (!tab.active || tab.windowId === undefined || !tab.width) return undefined;
   const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
@@ -338,12 +348,21 @@ async function captureVisibleViewport(
     const cssWidth = tab.width;
     const width = Math.min(bitmap.width, Math.max(1, Math.round(Math.min(maxWidth, cssWidth))));
     const height = Math.max(1, Math.round((bitmap.height * width) / bitmap.width));
+    const coordScale = cssWidth / width;
+    const cssHeight = tab.height ?? Math.max(1, Math.round(height * coordScale));
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext("2d");
     if (!context) return undefined;
     context.drawImage(bitmap, 0, 0, width, height);
     const blob = await canvas.convertToBlob({ type: "image/png" });
-    return { blob, coordScale: cssWidth / width };
+    return {
+      blob,
+      coordScale,
+      imageWidth: width,
+      imageHeight: height,
+      viewportWidth: cssWidth,
+      viewportHeight: cssHeight,
+    };
   } finally {
     bitmap.close();
   }
