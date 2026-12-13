@@ -222,6 +222,47 @@ describe("transitionRun", () => {
     expect(committed.activeToolCallIds).toEqual([otherToolId]);
   });
 
+  it("atomically restores target or unbinds when tool_committed recovers a waiting_document run missing documentId", () => {
+    const navToolId = createId("tool");
+    const waitingWithoutDoc = AgentRunSchema.parse({
+      ...createRun("running"),
+      status: "waiting_document",
+      activeToolCallId: navToolId,
+      activeToolCallIds: [navToolId],
+      target: { tabId: 5, frameId: 0, url: "https://slow.example/hang", navigationEpoch: 2 },
+    });
+
+    const restoredTarget = {
+      tabId: 5,
+      frameId: 0,
+      documentId: "prior-doc",
+      url: "https://origin.example/start",
+      navigationEpoch: 2,
+    };
+    const recovered = transitionRun(
+      waitingWithoutDoc,
+      createEvent(waitingWithoutDoc, "tool_committed", 1, {
+        toolCallId: navToolId,
+        ok: false,
+        target: restoredTarget,
+      }),
+    );
+    expect(recovered.status).toBe("running");
+    expect(recovered.target).toEqual(restoredTarget);
+
+    const unbound = transitionRun(
+      waitingWithoutDoc,
+      createEvent(waitingWithoutDoc, "tool_committed", 1, {
+        toolCallId: navToolId,
+        ok: false,
+        target: null,
+      }),
+    );
+    expect(unbound.status).toBe("running");
+    expect(unbound.contextScope).toBe("unbound");
+    expect(unbound.target).toBeUndefined();
+  });
+
   it("does not allow a completed run to resume", () => {
     const running = createRun("running");
     const completed = transitionRun(running, createEvent(running, "completed"));

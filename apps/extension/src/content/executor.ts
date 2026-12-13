@@ -1905,9 +1905,10 @@ export class ContentPageExecutor {
           disabled:
             ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
             element.matches(":disabled") ||
-            element.getAttribute("aria-disabled") === "true" ||
-            ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
-              element.readOnly),
+            element.getAttribute("aria-disabled") === "true",
+          readOnly:
+            (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
+            element.readOnly,
           sensitive: isSensitiveField(element),
           editable: textEditable(element),
           constrainedInput:

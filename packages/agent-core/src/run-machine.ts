@@ -190,10 +190,15 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
     throw new RunTransitionError(`Cannot apply ${event.type} while run is ${run.status}`);
   }
 
+  const recoveringWaitingDocument =
+    event.type === "tool_committed" &&
+    run.status === "waiting_document" &&
+    !run.target?.documentId &&
+    Object.hasOwn(event.payload, "target");
   const target =
     event.type === "document_bound"
       ? PageTargetSchema.parse(event.payload.target)
-      : event.type === "document_rebound"
+      : event.type === "document_rebound" || recoveringWaitingDocument
         ? event.payload.target === undefined || event.payload.target === null
           ? undefined
           : PageTargetSchema.parse(event.payload.target)
@@ -201,7 +206,7 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
   const contextScope =
     event.type === "document_bound"
       ? undefined
-      : event.type === "document_rebound"
+      : event.type === "document_rebound" || recoveringWaitingDocument
         ? target === undefined
           ? ("unbound" as const)
           : undefined

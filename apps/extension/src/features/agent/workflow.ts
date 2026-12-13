@@ -691,6 +691,7 @@ export interface AgentWorkflowOptions {
     tools?: ToolDefinition[];
   }>;
   getTabInfo?(tabId: number): Promise<{ title?: string; url?: string } | undefined>;
+  resolveFallbackDocumentTarget?(tabId: number, frameId: number): PageTarget | undefined;
   createProvider(profile: ProviderProfile): ModelProvider;
   prepareModelMessages?(
     messages: CanonicalMessage[],
@@ -7375,10 +7376,23 @@ export class AgentWorkflow {
             ...(targetName === undefined ? {} : { targetName }),
           },
         );
+        const runBeforeCommit = await this.options.supervisor.getRun(runId);
+        const recoveryPayload =
+          runBeforeCommit?.status === "waiting_document" && !runBeforeCommit.target?.documentId
+            ? {
+                target:
+                  (runBeforeCommit.target
+                    ? this.options.resolveFallbackDocumentTarget?.(
+                        runBeforeCommit.target.tabId,
+                        runBeforeCommit.target.frameId ?? 0,
+                      )
+                    : undefined) ?? null,
+              }
+            : {};
         await this.options.supervisor.transitionWith(
           runId,
           "tool_committed",
-          { toolCallId: checkpoint.call.id, ok: result.ok },
+          { toolCallId: checkpoint.call.id, ok: result.ok, ...recoveryPayload },
           (next) => removeActiveToolCall(next, checkpoint.call.id),
         );
         await this.options.toolCallProtection?.clear(checkpoint.call.id);

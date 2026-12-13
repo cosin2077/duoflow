@@ -3017,6 +3017,10 @@ export default defineBackground(() => {
         database,
         supervisor: ready,
         autoNameConversations: true,
+        resolveFallbackDocumentTarget: (tabId, frameId) => {
+          const binding = documents.get(tabId, frameId);
+          return binding ? pageTargetFromDocument(binding) : undefined;
+        },
         onResearchAnchorsRemoved: (anchors) =>
           clearRemovedResearchAnchors(
             anchors,
