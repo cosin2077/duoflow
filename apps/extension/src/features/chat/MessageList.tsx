@@ -1197,6 +1197,29 @@ export const MessageList = memo(function MessageList({
 
   useEffect(() => {
     const boundary = scrollBoundaryRef.current;
+    if (!boundary || typeof document === "undefined") return;
+    const onSelectionChange = () => {
+      if (!activeScrollState.following) return;
+      const rootNode = boundary.getRootNode();
+      const shadowSelection =
+        rootNode instanceof ShadowRoot &&
+        typeof (rootNode as ShadowRoot & { getSelection?: () => Selection | null }).getSelection ===
+          "function"
+          ? (rootNode as ShadowRoot & { getSelection: () => Selection | null }).getSelection()
+          : null;
+      const selection = shadowSelection ?? document.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+      const anchorNode = selection.anchorNode;
+      if (anchorNode && boundary.contains(anchorNode)) {
+        activeScrollState.following = false;
+      }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [activeScrollState]);
+
+  useEffect(() => {
+    const boundary = scrollBoundaryRef.current;
     if (!boundary || typeof ResizeObserver === "undefined") return;
     let lastWidth = boundary.clientWidth;
     let lastHeight = boundary.clientHeight;
@@ -2135,9 +2158,15 @@ export const MessageList = memo(function MessageList({
           aria-hidden={!scrollButtonVisible}
           tabIndex={scrollButtonVisible ? 0 : -1}
           aria-label={
-            newMessageCount > 0 ? `${newMessageCount} 条新消息，滚动到底部` : "滚动到底部"
+            newMessageCount > 0
+              ? t("chat.newMessagesScrollToBottom", { count: newMessageCount })
+              : t("chat.scrollToBottom")
           }
-          title={newMessageCount > 0 ? `${newMessageCount} 条新消息，滚动到底部` : "滚动到底部"}
+          title={
+            newMessageCount > 0
+              ? t("chat.newMessagesScrollToBottom", { count: newMessageCount })
+              : t("chat.scrollToBottom")
+          }
           onClick={(event) => {
             event.currentTarget.blur();
             activeScrollState.following = true;
@@ -2157,7 +2186,9 @@ export const MessageList = memo(function MessageList({
           ) : null}
           <ArrowDown aria-hidden="true" size={16} />
           {newMessageCount > 0 ? (
-            <span className="wa-scroll-to-bottom-count">{newMessageCount} 条新消息</span>
+            <span className="wa-scroll-to-bottom-count">
+              {t("chat.newMessagesCount", { count: newMessageCount })}
+            </span>
           ) : null}
         </button>
       ) : null}

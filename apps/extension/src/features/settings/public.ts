@@ -13,6 +13,7 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 
 const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   uiLocale: true,
+  uiTheme: true,
   historyDisplayMode: true,
   runningSendMode: true,
   uiMode: true,
@@ -64,6 +65,7 @@ export const PublicSettingsSnapshotSchema = z
 const PublicAgentPatchSchema = z
   .object({
     uiLocale: PublicAgentSettingsSchema.shape.uiLocale.unwrap().optional(),
+    uiTheme: PublicAgentSettingsSchema.shape.uiTheme.unwrap().optional(),
     historyDisplayMode: PublicAgentSettingsSchema.shape.historyDisplayMode.unwrap().optional(),
     runningSendMode: PublicAgentSettingsSchema.shape.runningSendMode.unwrap().optional(),
     uiMode: PublicAgentSettingsSchema.shape.uiMode.unwrap().optional(),
@@ -160,6 +162,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
     status: publicStatus(settings),
     agent: {
       uiLocale: settings.agent.uiLocale,
+      uiTheme: settings.agent.uiTheme,
       historyDisplayMode: settings.agent.historyDisplayMode,
       runningSendMode: settings.agent.runningSendMode,
       uiMode: settings.agent.uiMode,

@@ -5,34 +5,24 @@
 }
 :root {
   color-scheme: light dark;
-  --wa-welcome-ink: #202439;
-  --wa-welcome-ink-soft: #6b7084;
-  --wa-welcome-body: #4a4f63;
-  --wa-welcome-bg: #f7f8fc;
-  --wa-welcome-surface: #fdfdff;
-  --wa-welcome-line: #e2e4ee;
-  --wa-welcome-accent: #5747ee;
-  --wa-welcome-primary-bg: #5747ee;
+  --wa-welcome-ink: light-dark(#19191d, #f3f3f5);
+  --wa-welcome-ink-soft: light-dark(#65656f, #a4a4ae);
+  --wa-welcome-body: light-dark(#4a4f63, #c4c4ce);
+  --wa-welcome-bg: light-dark(#fafafb, #111113);
+  --wa-welcome-surface: light-dark(#ffffff, #19191c);
+  --wa-welcome-line: light-dark(#e6e6eb, #2d2d34);
+  --wa-welcome-accent: light-dark(#5747ee, #a5b4fc);
+  --wa-welcome-primary-bg: light-dark(#5747ee, #5b4df0);
   --wa-welcome-primary-ink: #ffffff;
-  --wa-welcome-accent-soft: #eeecff;
-  --wa-welcome-accent-line: #d5d2f5;
-  --wa-welcome-error: #b3303a;
+  --wa-welcome-accent-soft: light-dark(#eeecff, #272442);
+  --wa-welcome-accent-line: light-dark(#d5d2f5, #433e6e);
+  --wa-welcome-error: light-dark(#b3303a, #ff9299);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --wa-welcome-ink: #f1f2f7;
-    --wa-welcome-ink-soft: #a6aabd;
-    --wa-welcome-body: #c3c7d6;
-    --wa-welcome-bg: #16181f;
-    --wa-welcome-surface: #222534;
-    --wa-welcome-line: #393d4f;
-    --wa-welcome-accent: #a5b4fc;
-    --wa-welcome-primary-bg: #5b4df0;
-    --wa-welcome-primary-ink: #ffffff;
-    --wa-welcome-accent-soft: #2e2a54;
-    --wa-welcome-accent-line: #494276;
-    --wa-welcome-error: #ff9299;
-  }
+:root[data-wa-theme="light"] {
+  color-scheme: light;
+}
+:root[data-wa-theme="dark"] {
+  color-scheme: dark;
 }
 body {
   margin: 0;

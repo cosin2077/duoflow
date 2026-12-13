@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 
 /** Small shared primitives for SidePanel screens. Keep behavior in callers. */
 export function SidePanelCard({
@@ -31,11 +32,12 @@ export function SidePanelSubHeader({
   onBack: () => void;
   actions?: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <header className="wa-r9-sub-header">
       <SidePanelButton
         type="button"
-        aria-label="返回对话"
+        aria-label={t("sidepanel.backToChat")}
         className="wa-r9-sub-header-back"
         onClick={onBack}
       >

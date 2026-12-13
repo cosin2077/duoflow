@@ -1,24 +1,24 @@
-/* Native side panel chat. Geometry follows the supplied R9 mock and R11 controls. */
+/* Native side panel chat. Unified neutral zinc dark surface & light-dark() atomic theme tokens. */
 .wa-chat-shell.is-sidepanel {
-  --wa-paper: #ffffff;
-  --wa-surface: #ffffff;
-  --wa-paper-raised: #ffffff;
-  --wa-paper-muted: #f6f7fb;
-  --wa-user-bg: #f1f3f9;
+  --wa-paper: light-dark(#ffffff, #111113);
+  --wa-surface: light-dark(#ffffff, #19191c);
+  --wa-paper-raised: light-dark(#ffffff, #19191c);
+  --wa-paper-muted: light-dark(#f6f7fb, #1c1c21);
+  --wa-fill: light-dark(#f3f4f8, #222226);
+  --wa-fill-strong: light-dark(#eceef4, #2c2c33);
+  --wa-line: light-dark(#e2e4ee, #2d2d34);
+  --wa-line-subtle: light-dark(#eceef5, #2a2a30);
+  --wa-line-strong: light-dark(#d1d5db, #42424c);
+  --wa-ink: light-dark(#202439, #f3f3f5);
+  --wa-ink-soft: light-dark(#575d72, #a4a4ae);
+  --wa-ink-faint: light-dark(#676d82, #92929e);
+  --wa-accent: light-dark(#5747ee, #9b8cff);
+  --wa-accent-strong: light-dark(#4338ca, #b6abff);
+  --wa-accent-soft: light-dark(#eeecff, #272442);
+  --wa-user-bg: light-dark(#f1f3f9, #24242c);
   --wa-user-line: transparent;
-  --wa-user-fg: #1f2436;
+  --wa-user-fg: light-dark(#1f2436, #f3f3f5);
   background: var(--wa-paper);
-}
-@media (prefers-color-scheme: dark) {
-  .wa-chat-shell.is-sidepanel {
-    --wa-paper: #14161e;
-    --wa-surface: #1b1e28;
-    --wa-paper-raised: #1b1e28;
-    --wa-paper-muted: #1e222e;
-    --wa-user-bg: #252938;
-    --wa-user-line: transparent;
-    --wa-user-fg: #eef0f6;
-  }
 }
 .wa-chat-shell.is-sidepanel .wa-chat-header h1 {
   max-width: none;
@@ -58,7 +58,7 @@
   border-bottom: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-lg) var(--wa-radius-lg) 0 0;
   background: color-mix(in srgb, var(--wa-paper-muted) 72%, var(--wa-surface));
-  transition: border-color 140ms var(--wa-ease-out);
+  transition: border-color var(--wa-dur-fast) var(--wa-ease-out);
 }
 .wa-chat-shell.is-sidepanel
   .wa-chat-composer-slot:has(.wa-composer-card:focus-within)
@@ -1011,6 +1011,7 @@
   padding: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-chat-composer-slot {
+  position: relative;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -1220,7 +1221,7 @@
   visibility: visible;
   background: transparent;
   pointer-events: auto;
-  transition: opacity 150ms var(--wa-ease-out);
+  transition: opacity var(--wa-dur-fast) var(--wa-ease-out);
 }
 .wa-chat-shell.is-sidepanel .wa-message:is(:hover, :focus-within) .wa-message-actions,
 .wa-chat-shell.is-sidepanel .wa-message-actions:has(.is-copied, .is-copy-failed) {
@@ -1329,8 +1330,8 @@
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 140ms var(--wa-ease-out),
-    color 140ms var(--wa-ease-out);
+    background-color var(--wa-dur-fast) var(--wa-ease-out),
+    color var(--wa-dur-fast) var(--wa-ease-out);
 }
 .wa-chat-shell.is-sidepanel
   .wa-message-assistant:not(.wa-message-trace-only)
@@ -1390,7 +1391,7 @@
   flex: none;
   stroke-width: 1.7;
   opacity: 0.65;
-  transition: transform 160ms var(--wa-ease-out);
+  transition: transform var(--wa-dur-base) var(--wa-ease-out);
 }
 .wa-trace-inline-head[aria-expanded="true"] .wa-trace-inline-chevron {
   transform: rotate(180deg);
@@ -2725,6 +2726,41 @@
     border-color: var(--wa-line) !important;
   }
 }
+:host-context([data-wa-theme="dark"]) .wa-chat-shell .wa-composer .wa-composer-card,
+[data-wa-theme="dark"] .wa-chat-shell .wa-composer .wa-composer-card {
+  border-color: var(--wa-line);
+}
+:host-context([data-wa-theme="dark"])
+  .wa-chat-shell
+  .wa-composer
+  .wa-composer-card
+  :is(
+    .wa-attach-button,
+    .wa-permission-control .wa-more-button,
+    .wa-composer-page-context,
+    .wa-composer-teach-btn
+  ),
+[data-wa-theme="dark"]
+  .wa-chat-shell
+  .wa-composer
+  .wa-composer-card
+  :is(
+    .wa-attach-button,
+    .wa-permission-control .wa-more-button,
+    .wa-composer-page-context,
+    .wa-composer-teach-btn
+  ) {
+  border-color: var(--wa-line);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+}
+:host-context([data-wa-theme="dark"])
+  .wa-chat-shell.is-sidepanel
+  .wa-header-actions
+  .wa-header-button,
+[data-wa-theme="dark"] .wa-chat-shell.is-sidepanel .wa-header-actions .wa-header-button {
+  color: var(--wa-ink);
+}
 @media (max-height: 620px) {
   @container (max-width: 520px) {
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-list {
@@ -2974,9 +3010,14 @@
   padding: var(--wa-md) var(--wa-xl) 40px;
 }
 
-/* Structured /help command sheet (replaces blocking toast wall). */
+/* Structured /help command sheet (floats above composer with zero layout shift). */
 .wa-slash-help-sheet {
-  margin: 0 var(--wa-md) var(--wa-sm);
+  position: absolute;
+  left: var(--wa-md);
+  right: var(--wa-md);
+  bottom: calc(100% + var(--wa-sm));
+  z-index: var(--wa-z-popover);
+  margin: 0;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
   background: var(--wa-paper-raised);
@@ -3099,33 +3140,36 @@
   font-weight: 500;
 }
 
-/* Protect 320px narrow sidepanel composer: Model selector & Send button must never clip or collide. */
+/* Protect 320px narrow sidepanel composer: Model selector, permission pill & Send button fit cleanly. */
 @media (max-width: 350px) {
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-toolbar {
-    gap: var(--wa-space-2);
+    gap: var(--wa-xs);
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-actions {
     gap: var(--wa-space-2);
     flex: 0 0 auto;
   }
-  .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-attach-button,
-  .wa-chat-shell.is-sidepanel
-    .wa-composer
-    .wa-composer-card
-    .wa-composer-teach-btn:not(.is-recording) {
+  .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-attach-button {
     width: var(--wa-size-tool);
     min-width: var(--wa-size-tool);
     padding: 0;
   }
+  /* At 320px narrow sidepanel, defer the low-frequency Teach shortcut to /record so Model + Permission fit without truncation. */
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-composer-teach-btn:not(.is-recording) {
+    display: none;
+  }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
-    min-width: 72px;
-    max-width: 96px;
+    min-width: 64px;
+    max-width: 92px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-permission-control {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 92px;
+    max-width: 168px;
     overflow: hidden;
   }
   .wa-chat-shell.is-sidepanel
@@ -3146,7 +3190,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 0 var(--wa-space-6);
-    gap: var(--wa-space-2);
+    gap: var(--wa-xs);
     overflow: hidden;
   }
   .wa-chat-shell.is-sidepanel
@@ -3168,5 +3212,28 @@
     flex: 0 0 32px;
     width: 32px;
     height: 32px;
+  }
+}
+
+/* Subtle spring pop when copy/feedback icons switch to check state (respects reduced motion). */
+@keyframes wa-icon-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.wa-message-actions button[data-copied="true"] svg,
+.wa-message-actions button.is-copied svg {
+  animation: wa-icon-pop var(--wa-dur-base) var(--wa-ease-spring) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-message-actions button[data-copied="true"] svg,
+  .wa-message-actions button.is-copied svg {
+    animation: none;
   }
 }

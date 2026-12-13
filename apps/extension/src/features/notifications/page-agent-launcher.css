@@ -234,10 +234,23 @@
 }
 @media (prefers-color-scheme: dark) {
   .af-pill {
-    background: #222534;
-    color: #f1f2f7;
+    background: #19191c;
+    color: #f3f3f5;
     box-shadow: var(--wa-shadow-md);
   }
+}
+:host([data-wa-theme="dark"]) .af-pill,
+:host-context([data-wa-theme="dark"]) .af-pill,
+[data-wa-theme="dark"] .af-pill {
+  background: #19191c;
+  color: #f3f3f5;
+  box-shadow: var(--wa-shadow-md);
+}
+:host([data-wa-theme="light"]) .af-pill,
+:host-context([data-wa-theme="light"]) .af-pill,
+[data-wa-theme="light"] .af-pill {
+  background: #ffffff;
+  color: #1f2436;
 }
 .af-tip {
   position: absolute;

@@ -16,13 +16,17 @@ export function mountPageShell(
 ): { unmount(): void } {
   applyPageShellMountTypography(container);
   const rootNode = container.getRootNode();
-  if (rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement)
-    rootNode.host.dataset.duoflowRoot = "";
+  const shadowHost =
+    rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement
+      ? rootNode.host
+      : undefined;
+  if (shadowHost) shadowHost.dataset.duoflowRoot = "";
+  const themeTargets = shadowHost ? [shadowHost, container] : [container];
   const appRoot = createRoot(container);
   appRoot.render(
     createElement(
       ChromeI18nProvider,
-      null,
+      { themeTargets },
       createElement(
         UiRootProvider,
         { container },

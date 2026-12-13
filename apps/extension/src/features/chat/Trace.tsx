@@ -58,28 +58,31 @@ function renderCategoryIcon(category: ToolSemanticCategory, size = 13) {
   }
 }
 
-function summarizeToolCategories(toolCalls: readonly CanonicalToolCall[]): string {
+function summarizeToolCategories(
+  toolCalls: readonly CanonicalToolCall[],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
   const counts = new Map<ToolSemanticCategory, number>();
   for (const call of toolCalls) {
     const cat = toolSemanticCategory(call.targetName ?? call.name);
     counts.set(cat, (counts.get(cat) ?? 0) + 1);
   }
-  const labels: Record<ToolSemanticCategory, (n: number) => string> = {
-    search: (n) => `${n} 次搜索`,
-    web: (n) => `${n} 个网页`,
-    file: (n) => `${n} 个文件`,
-    page: (n) => `${n} 次页面操作`,
-    code: (n) => `${n} 次脚本`,
-    memory: (n) => `${n} 次记忆`,
-    tab: (n) => `${n} 个标签页`,
-    agent: (n) => `${n} 次子代理`,
-    tool: (n) => `${n} 项工具`,
+  const labels: Record<ToolSemanticCategory, (count: number) => string> = {
+    search: (count) => t("trace.cat.search", { count }),
+    web: (count) => t("trace.cat.web", { count }),
+    file: (count) => t("trace.cat.file", { count }),
+    page: (count) => t("trace.cat.page", { count }),
+    code: (count) => t("trace.cat.code", { count }),
+    memory: (count) => t("trace.cat.memory", { count }),
+    tab: (count) => t("trace.cat.tab", { count }),
+    agent: (count) => t("trace.cat.agent", { count }),
+    tool: (count) => t("trace.cat.tool", { count }),
   };
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(([cat, count]) => labels[cat](count))
-    .join("、");
+    .join(t("trace.catSeparator"));
 }
 
 interface TraceProps {
@@ -418,19 +421,22 @@ export const Trace = memo(function Trace({
       }
     } else if (thoughtLabel) {
       compactMain = thoughtLabel;
-      compactSub = `${toolCalls.length} 项操作（${summarizeToolCategories(toolCalls)}）`;
+      compactSub = t("trace.actionsWithSummary", {
+        count: toolCalls.length,
+        summary: summarizeToolCategories(toolCalls, t),
+      });
     } else if (allReading) {
       compactMain = t("trace.readingPage");
       compactSub = t("trace.stepsCount", { count: toolCalls.length });
     } else if (allSameCategory && primaryCategory === "search") {
-      compactMain = `已搜索 ${toolCalls.length} 个关键词`;
+      compactMain = t("trace.searchedCount", { count: toolCalls.length });
       compactSub = lastToolCall ? toolSummary(lastToolCall).replace(/^搜索/u, "") : "";
     } else if (allSameCategory && primaryCategory === "file") {
-      compactMain = `处理了 ${toolCalls.length} 个文件`;
+      compactMain = t("trace.filesCount", { count: toolCalls.length });
       compactSub = lastToolCall ? toolSummary(lastToolCall) : "";
     } else {
-      compactMain = `执行了 ${toolCalls.length} 项操作`;
-      compactSub = summarizeToolCategories(toolCalls);
+      compactMain = t("trace.executedCount", { count: toolCalls.length });
+      compactSub = summarizeToolCategories(toolCalls, t);
     }
   } else if (thoughtLabel) {
     compactMain = thoughtLabel;
