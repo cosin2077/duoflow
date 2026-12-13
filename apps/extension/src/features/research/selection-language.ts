@@ -5,6 +5,7 @@
  * 界面必须按同一规则标注功能，否则按钮写着「翻译」却给出释义，用户会以为是摘要。
  */
 const HAN = /[㐀-䶿一-鿿豈-﫿]/gu;
+const LATIN_WORD = /[A-Za-z]{2,}/gu;
 const LATIN = /[A-Za-z]/gu;
 /** 日语和韩语也用汉字，但对中文用户仍是外语，不能按「已是中文」处理。 */
 const NON_CHINESE_SCRIPT = /[぀-ヿ가-힯]/u;
@@ -14,9 +15,12 @@ export function isChineseSelection(text: string): boolean {
   if (!visible || NON_CHINESE_SCRIPT.test(visible)) return false;
   const han = visible.match(HAN)?.length ?? 0;
   if (han === 0) return false;
-  // 中英混排以汉字为主才算中文选区：汉字数不少于拉丁字母数。
   const latin = visible.match(LATIN)?.length ?? 0;
-  return han >= latin;
+  if (han >= latin) return true;
+  // 中英混排中文技术句（如“上下文工程（Context Engineering）强调…”）：
+  // 英文单词按词而非字母数计权，汉字 ≥ 4 且汉字数不少于英文词数 × 2 即按中文释义处理。
+  const latinWords = text.match(LATIN_WORD)?.length ?? 0;
+  return han >= 4 && han >= latinWords * 2;
 }
 
 export function translationActionLabel(text: string): "翻译" | "解释" {

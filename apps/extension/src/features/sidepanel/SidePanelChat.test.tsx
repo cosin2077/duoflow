@@ -109,7 +109,7 @@ function enqueueSpy(run: AgentSessionSnapshot) {
 }
 
 const STARTER_RESTYLE_PROMPT =
-  "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。";
+  "帮我精炼总结当前页面：第一句先给出一句话核心结论，随后用不超过 3 条精炼要点概括关键信息，避免冗长分节，方便首屏速览。";
 
 async function summaryShortcut() {
   const buttons = await screen.findAllByRole("button", { name: "精炼总结当前页面" });

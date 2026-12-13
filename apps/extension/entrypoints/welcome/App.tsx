@@ -5,6 +5,7 @@ import { findActiveProvider } from "../../src/features/settings/model";
 import { chromeSettingsSource } from "../../src/features/settings/source";
 import { chromeExtensionSource } from "../../src/features/shell/source";
 import { useI18n } from "../../src/platform/i18n/I18nContext";
+import { chromeSidePanelIntentSource } from "../../src/platform/side-panel-intent";
 import { ModelSetupCard } from "./ModelSetupCard";
 
 export function WelcomeApp() {
@@ -83,23 +84,34 @@ export function WelcomeApp() {
     try {
       const tabs = await chrome.tabs.query({ currentWindow: true });
       const normalTab = tabs.find((tab) => tab.url?.startsWith("http"));
-      if (normalTab?.id !== undefined) {
-        await chrome.tabs.update(normalTab.id, { active: true });
-        await chrome.sidePanel.open({ tabId: normalTab.id });
-        if (copiedPrompt) setCopied(index);
-        setSidebarError(undefined);
-        return;
-      }
-      // 找不到可用的普通网页时新建示例网页并在其上打开侧栏，避免谎称“侧栏已打开”却跳转设置页。
-      const tab = await chrome.tabs.create({ url: "https://example.com", active: true });
-      if (tab.id === undefined) {
+      const targetTab =
+        normalTab?.id !== undefined
+          ? normalTab
+          : await chrome.tabs.create({ url: "https://example.com", active: true });
+      if (targetTab.id === undefined) {
         setSidebarError(t("welcome.sidebarError"));
         return;
       }
-      await chrome.sidePanel.open({ tabId: tab.id });
-      if (copiedPrompt) setCopied(index);
+      await chromeSidePanelIntentSource
+        .write({
+          view: "chat",
+          action: "compose_context",
+          intentId: crypto.randomUUID(),
+          createdAt: Date.now(),
+          sourceTabId: targetTab.id,
+          ...(targetTab.url ? { sourceUrl: targetTab.url } : {}),
+          ...(targetTab.title ? { sourceTitle: targetTab.title } : {}),
+          context: { kind: "page", presetPrompt: prompt },
+        })
+        .catch(() => undefined);
+      if (normalTab?.id !== undefined) {
+        await chrome.tabs.update(targetTab.id, { active: true });
+      }
+      await chrome.sidePanel.open({ tabId: targetTab.id });
+      setCopied(index);
       setSidebarError(undefined);
     } catch {
+      if (copiedPrompt) setCopied(index);
       setSidebarError(t("welcome.sidebarError"));
     }
   };

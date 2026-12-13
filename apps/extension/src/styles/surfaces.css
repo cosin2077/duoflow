@@ -363,15 +363,15 @@ summary:focus-visible,
   min-height: 2rem;
   border: 0;
   border-radius: var(--wa-radius-sm);
-  color: var(--wa-paper-raised);
-  background: var(--wa-accent);
+  color: #ffffff;
+  background: light-dark(#5747ee, #5b4df0);
   font-size: var(--wa-font-xs);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
 .wa-run-primary:hover {
-  background: var(--wa-accent-strong);
+  background: light-dark(#4338ca, #4f46e5);
 }
 .wa-run-secondary {
   display: inline-flex;
@@ -608,8 +608,16 @@ summary:focus-visible,
   min-height: 12rem;
   place-items: center;
   align-content: center;
+  gap: var(--wa-sm);
+  padding: var(--wa-xl);
   color: var(--wa-ink-soft);
   text-align: center;
+}
+.wa-run-placeholder p,
+.wa-surface-empty p {
+  max-width: 320px;
+  margin: 0;
+  line-height: 1.55;
 }
 
 .wa-conversation-empty-state {
@@ -2523,9 +2531,9 @@ summary:focus-visible,
   border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-settings-border));
 }
 .wa-extension-site-pill.is-active {
-  border-color: var(--wa-accent);
-  background: color-mix(in oklab, var(--wa-accent) 9%, var(--wa-paper));
-  color: var(--wa-accent);
+  border-color: var(--wa-settings-accent, var(--wa-accent));
+  background: color-mix(in oklab, var(--wa-settings-accent, var(--wa-accent)) 14%, var(--wa-paper));
+  color: var(--wa-settings-accent, var(--wa-accent));
   font-weight: 500;
 }
 .wa-extension-site-pill-host {
@@ -3560,8 +3568,9 @@ summary:focus-visible,
 }
 .wa-shared-store-tabs [role="tab"][aria-selected="true"] {
   border-color: var(--wa-settings-line);
-  background: var(--wa-paper);
-  color: var(--wa-accent);
+  background: light-dark(#ffffff, #2c2d38);
+  color: light-dark(#4338ca, #a5b4fc);
+  font-weight: 600;
 }
 .wa-shared-store-heading,
 .wa-shared-store-toolbar,
@@ -4888,9 +4897,13 @@ summary:focus-visible,
 }
 .wa-side-panel .wa-run-placeholder button {
   padding: var(--wa-sm) var(--wa-md);
-  border-color: var(--wa-accent);
-  color: #fff;
-  background: var(--wa-accent);
+  border-color: light-dark(#5747ee, #5b4df0);
+  color: #ffffff;
+  background: light-dark(#5747ee, #5b4df0);
+}
+.wa-side-panel .wa-run-placeholder button:hover {
+  border-color: light-dark(#4338ca, #4f46e5);
+  background: light-dark(#4338ca, #4f46e5);
 }
 .wa-editor-handoff-notice button:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
@@ -5636,15 +5649,15 @@ body,
 }
 .wa-set-btn,
 .wa-settings-sidepanel .wa-set-btn {
-  height: 32px;
-  min-height: 32px;
+  height: auto;
+  min-height: 34px;
   flex: none;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
-  padding: 0 var(--wa-md);
+  padding: var(--wa-space-6) var(--wa-md);
   background: var(--wa-surface);
   color: var(--wa-ink);
-  font: 500 var(--wa-font-sm) / 20px var(--wa-font-body);
+  font: 500 var(--wa-font-sm) / 1.35 var(--wa-font-body);
 }
 .wa-set-btn:hover {
   background: var(--wa-paper-muted);
@@ -7335,7 +7348,7 @@ body,
   border-color: transparent;
   padding-left: var(--wa-space-6);
   background: transparent;
-  color: var(--wa-accent);
+  color: var(--wa-settings-accent, var(--wa-accent));
 }
 .wa-starter-settings-actions button.is-danger {
   margin-right: auto;

@@ -1640,12 +1640,12 @@
   font-size: var(--wa-font-xs);
 }
 .wa-settings-options .wa-data-service .wa-data-actions > button:first-child {
-  border-color: var(--wa-accent);
-  color: var(--wa-on-accent);
-  background: var(--wa-accent);
+  border-color: light-dark(#4338ca, #5747ee);
+  color: #ffffff;
+  background: light-dark(#4338ca, #5747ee);
 }
 .wa-settings-options .wa-data-service .wa-data-actions > button:not(:first-child) {
-  border-color: var(--wa-line-subtle);
+  border-color: var(--wa-line);
   color: var(--wa-ink-soft);
   background: transparent;
 }
@@ -1653,8 +1653,24 @@
   border-color: var(--wa-line);
   color: var(--wa-ink-soft);
   background: var(--wa-paper-muted);
-  opacity: 0.65;
+  opacity: 0.72;
   cursor: not-allowed;
+}
+.wa-settings-options .wa-data-service .wa-data-actions > .wa-set-seg {
+  background: light-dark(#f4f4f5, #141418);
+  border: 1px solid var(--wa-line);
+}
+.wa-settings-options .wa-data-service .wa-data-actions > .wa-set-seg > button {
+  color: var(--wa-settings-muted);
+  background: transparent;
+  transition: none;
+}
+.wa-settings-options .wa-data-service .wa-data-actions > .wa-set-seg > button:hover {
+  color: var(--wa-settings-text);
+}
+.wa-settings-options .wa-data-service .wa-data-actions > .wa-set-seg > button[aria-pressed="true"] {
+  background: light-dark(#ffffff, #2c2d38);
+  color: light-dark(#18181b, #fafafa);
 }
 .wa-settings-options .wa-service-stack .wa-drive-code-row {
   display: flex;
@@ -2603,10 +2619,10 @@
   --wa-line-strong: light-dark(#d4d4d8, #3f3f46);
   --wa-ink: light-dark(#18181b, #fafafa);
   --wa-ink-soft: light-dark(#52525b, #a1a1aa);
-  --wa-ink-faint: light-dark(#71717a, #71717a);
-  --wa-accent: light-dark(#4338ca, #4f46e5);
-  --wa-accent-strong: light-dark(#3730a3, #4338ca);
-  --wa-accent-soft: light-dark(#eef2ff, #312e81);
+  --wa-ink-faint: light-dark(#63636e, #8b8b95);
+  --wa-accent: light-dark(#4338ca, #5747ee);
+  --wa-accent-strong: light-dark(#3730a3, #4f46e5);
+  --wa-accent-soft: light-dark(#eef2ff, #262443);
   --wa-on-accent: #ffffff;
   color: var(--wa-settings-text);
   background: var(--wa-options-canvas);
@@ -2763,7 +2779,9 @@
   min-width: 0;
 }
 .wa-opt-search {
+  position: relative;
   margin-bottom: 12px;
+  z-index: 30;
 }
 .wa-opt-search-input-wrap {
   position: relative;
@@ -2824,14 +2842,23 @@
   background: color-mix(in srgb, var(--wa-settings-line) 60%, transparent);
 }
 .wa-opt-search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 6px;
+  max-height: min(400px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 0;
   padding: 4px;
   border: 1px solid var(--wa-settings-line);
   border-radius: 10px;
   background: var(--wa-settings-surface);
+  box-shadow: var(--wa-popover-shadow);
 }
 .wa-opt-search-item {
   display: flex;

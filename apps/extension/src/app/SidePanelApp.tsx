@@ -668,7 +668,10 @@ export function RunsView({
                     <div className="wa-run-fact">
                       <dt>目标</dt>
                       <dd title={selected.target?.url ?? ""}>
-                        {selected.target?.url ?? "等待用户选择网页"}
+                        {selected.target?.url ??
+                          (["completed", "failed", "aborted", "uncertain"].includes(selected.status)
+                            ? "未绑定网页"
+                            : "等待用户选择网页")}
                       </dd>
                     </div>
                     <div className="wa-run-fact">

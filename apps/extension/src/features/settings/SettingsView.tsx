@@ -1239,18 +1239,30 @@ export function SettingsView({
       return count > 0 ? `AnySearch · ${count} Key` : t("settings.summaryUnconfigured");
     }
     if (search.provider === "searxng") {
-      return search.endpoint.trim() ? "SearXNG · 已配置" : t("settings.summaryUnconfigured");
+      return search.endpoint.trim()
+        ? `SearXNG · ${t("settings.status.configured")}`
+        : t("settings.summaryUnconfigured");
     }
     if (search.apiKey.trim()) {
-      return `${search.provider === "tavily" ? "Tavily" : "Brave"} · 已配置`;
+      return `${search.provider === "tavily" ? "Tavily" : "Brave"} · ${t("settings.status.configured")}`;
     }
     return t("settings.summaryUnconfigured");
   })();
   const quickAuxModelsSummary = (() => {
     const parts: string[] = [];
-    if (profile?.visionModel.trim()) parts.push(`视觉：${profile.visionModel.trim()}`);
-    if (profile?.translationModel.trim()) parts.push(`翻译：${profile.translationModel.trim()}`);
-    return parts.length > 0 ? parts.join(" · ") : "默认跟随主模型";
+    if (profile?.visionModel.trim()) {
+      parts.push(
+        isZh ? `视觉：${profile.visionModel.trim()}` : `Vision: ${profile.visionModel.trim()}`,
+      );
+    }
+    if (profile?.translationModel.trim()) {
+      parts.push(
+        isZh
+          ? `翻译：${profile.translationModel.trim()}`
+          : `Translation: ${profile.translationModel.trim()}`,
+      );
+    }
+    return parts.length > 0 ? parts.join(" · ") : isZh ? "默认跟随主模型" : "Follows primary model";
   })();
   const quickPromptSummary = (() => {
     const hasGlobal = settings.extensions.systemPrompt.trim().length > 0;
@@ -1316,8 +1328,7 @@ export function SettingsView({
                   className="wa-quick-model-btn is-primary"
                   onClick={openSettingsAt("model")}
                 >
-                  <span>{t("settings.quick.configureModel")}</span>
-                  <span aria-hidden="true">›</span>
+                  <span>{t("settings.quick.configureModelBtn")}</span>
                 </button>
               ) : null}
             </div>
@@ -1365,24 +1376,29 @@ export function SettingsView({
             })}
           </SettingsGroup>
         ) : null}
-        <SettingsGroup title="扩展服务与参数">
+        <SettingsGroup title={t("settings.quick.extServicesTitle")}>
           <SettingsRow
-            title="联网搜索"
+            title={t("settings.quick.webSearch")}
             description={quickSearchSummary}
             onClick={openSettingsAt("model")}
           />
           <SettingsRow
-            title="视觉与翻译模型"
+            title={t("settings.quick.auxModels")}
             description={quickAuxModelsSummary}
             onClick={openSettingsAt("model")}
           />
           {profile ? (
             <SettingsRow
-              title="上下文与输出上限"
+              title={t("settings.quick.contextAndOutput")}
               description={
                 profile.maxOutputTokens !== undefined
-                  ? `${formatCompactTokens(profile.contextWindow)} 上下文 · ${formatCompactTokens(profile.maxOutputTokens)} 最大输出`
-                  : `${formatCompactTokens(profile.contextWindow)} 上下文 · 默认最大输出`
+                  ? t("settings.quick.contextOutputWithMax", {
+                      context: formatCompactTokens(profile.contextWindow),
+                      maxOutput: formatCompactTokens(profile.maxOutputTokens),
+                    })
+                  : t("settings.quick.contextOutputDefault", {
+                      context: formatCompactTokens(profile.contextWindow),
+                    })
               }
               onClick={openSettingsAt("model")}
             />

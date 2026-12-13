@@ -82,18 +82,27 @@ export function buildClipEntries(input: {
       }
       const kind = anchor.kind;
       const translation = readingAidTranslation(anchor);
+      const cleanExplanation = anchor.explanation?.trim();
+      const formatReadingAidDetail = () => {
+        if (kind === "explanation") {
+          const body = cleanExplanation || translation || "";
+          if (!body) return "";
+          return /^(?:释义|解释)[：:]/u.test(body) ? body : `释义：${body}`;
+        }
+        return [
+          translation ? `译文：${translation}` : "",
+          cleanExplanation ? `释义：${cleanExplanation}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      };
       return {
         id: `${kind}:${anchor.id}`,
         sourceId: anchor.id,
         kind,
         pageKey: anchor.pageKey,
         text: anchor.anchor.exact,
-        detail: [
-          translation ? `译文：${translation}` : "",
-          anchor.explanation ? `释义：${anchor.explanation}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        detail: formatReadingAidDetail(),
         createdAt: anchor.updatedAt,
         ...locationState(anchor.pageKey, anchor.anchor),
         ...pageState(anchor.pageKey),

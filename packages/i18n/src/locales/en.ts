@@ -248,7 +248,7 @@ export const en = {
     "Hide distracting sidebars, widen reading layouts, or add custom helper buttons live.",
   "welcome.task2Prompt":
     "Restyle this page: hide the right sidebar and sticky bottom banner, widen and center the main content, and add a 'Copy as Markdown table' button to the table.",
-  "welcome.task3Title": "Cross-tab comparison board",
+  "welcome.task3Title": "Cross-tab comparison",
   "welcome.task3Badge": "Ready to use",
   "welcome.task3Desc":
     "Turn a row of open tabs into a filterable, sortable interactive comparison board.",
@@ -267,9 +267,9 @@ export const en = {
   "welcome.task5Prompt":
     "/research Compare leading local LLM inference engines (vLLM, SGLang, llama.cpp, Ollama) on throughput, VRAM usage, multimodal support, and setup effort, with traceable citations.",
   "welcome.copyAndOpen": "Try it now",
-  "welcome.copiedOpened": "Copied & side panel opened",
+  "welcome.copiedOpened": "Prefilled in side panel",
   "welcome.step2Note":
-    "Copies the sample prompt and opens the side panel; paste and send to begin (all 5 are also built into Quick Start).",
+    "Opens the side panel on your target tab and prefills the sample prompt (also copied to clipboard as backup). Review and send whenever ready.",
   "welcome.sidebarError":
     "Could not open the side panel. Open any regular webpage and click the extension icon.",
   "welcome.step3Title": "3 · About the yellow debugging banner",
@@ -624,7 +624,7 @@ export const en = {
   "starter.builtin.conciseSummary.label": "Summarize this page",
   "starter.builtin.conciseSummary.desc": "Distill core points and key takeaways concisely",
   "starter.builtin.conciseSummary.prompt":
-    "Summarize the current page concisely, highlighting the core arguments and key takeaways.",
+    "Summarize the current page concisely: lead with a one-sentence core conclusion, followed by at most 3 crisp bullet points so the gist is clear on the first screen.",
   "starter.builtin.topicResearch.label": "Deep research this topic",
   "starter.builtin.topicResearch.desc": "Multi-source analysis with traceable citations",
   "starter.builtin.topicResearch.prompt":
@@ -652,9 +652,37 @@ export const en = {
   "chat.empty.titlePage": "What would you like to do on this page?",
   "chat.empty.titleCompact": "What can I help with?",
   "chat.empty.subtitle": "I can read and interact with the current page.",
+  "chat.empty.subtitlePureChat":
+    "Pure chat mode on this page — ask directly or type @ to attach another tab.",
   "chat.empty.subtitlePage":
     "I can read and interact with the current page based on your chat permissions.",
   "chat.empty.subtitleCompact": "Type a message or pick a quick action below",
+  "chat.empty.subtitlePureChatCompact": "Pure chat mode — type @ to attach a tab",
+  "chat.slashHelpTitle": "Slash commands",
+  "chat.abortedTurnLabel": "Generation stopped",
+  "chat.abortedTurnRetry": "Regenerate",
+  "settings.quick.extServicesTitle": "Extended services & limits",
+  "settings.quick.webSearch": "Web search",
+  "settings.quick.auxModels": "Vision & translation models",
+  "settings.quick.contextAndOutput": "Context & output limits",
+  "settings.quick.contextOutputWithMax": "{context} context · {maxOutput} max output",
+  "settings.quick.contextOutputDefault": "{context} context · default max output",
+  "settings.quick.configureModelBtn": "Model & API key ›",
+  "annotation.editorAria": "Edit annotation",
+  "annotation.editTitle": "Edit note",
+  "annotation.addTitle": "Add note",
+  "annotation.closeAria": "Close annotation",
+  "annotation.noteLabel": "Annotation note",
+  "annotation.notePlaceholderRequired": "Enter a note",
+  "annotation.notePlaceholderOptional": "Note (optional)",
+  "annotation.colorGroupAria": "Highlight color",
+  "annotation.colorYellow": "Yellow highlight",
+  "annotation.colorGreen": "Green highlight",
+  "annotation.colorBlue": "Blue highlight",
+  "annotation.colorPink": "Pink highlight",
+  "annotation.cancelAria": "Cancel annotation",
+  "annotation.saveAria": "Save annotation",
+  "annotation.noteRequiredError": "Note cannot be empty",
   "chat.empty.quickStart": "Quick start",
   "chat.empty.manageTemplatesAria": "Manage starter templates",
   "chat.empty.edit": "Edit",

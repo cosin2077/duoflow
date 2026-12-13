@@ -44,6 +44,7 @@ import {
   clampLauncher,
   createDefaultLauncher,
   type LauncherPosition,
+  snapLauncher,
 } from "../features/chat/panel-geometry";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import type { PageAgentLauncherState } from "../features/notifications/page-agent-launcher";
@@ -274,6 +275,7 @@ export function PageOverlayApp({
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
     createDefaultLauncher(viewport()),
   );
+  const launcherEdgeRef = useRef<"left" | "right">("right");
   const [pageViewportWidth, setPageViewportWidth] = useState(() => viewport().width);
   const [statusSummary, setStatusSummary] = useState<AgentStatusSummary>();
   const [toasts, setToasts] = useState<PageToast[]>([]);
@@ -382,7 +384,10 @@ export function PageOverlayApp({
       setFabEnabled(loaded.agent.fabEnabled);
       setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
       if (loaded.pageLayout.launcher) {
-        setLauncher(clampLauncher(loaded.pageLayout.launcher, viewport()));
+        const vp = viewport();
+        const clamped = clampLauncher(loaded.pageLayout.launcher, vp);
+        launcherEdgeRef.current = clamped.x + 32 < vp.width / 2 ? "left" : "right";
+        setLauncher(clamped);
       }
       if (extSource?.readiness) {
         const readiness = await extSource.readiness().catch(() => undefined);
@@ -1498,12 +1503,16 @@ export function PageOverlayApp({
     triggerOpenSidePanel,
   ]);
 
-  // Keep launcher inside viewport & track viewport width on resize.
+  // Keep launcher docked to its remembered edge & inside viewport on resize.
   useEffect(() => {
     const onResize = () => {
       const next = viewport();
       setPageViewportWidth(next.width);
-      setLauncher((current) => clampLauncher(current, next));
+      setLauncher((current) => {
+        const edge = launcherEdgeRef.current;
+        const dockedX = edge === "left" ? 0 : next.width;
+        return clampLauncher(snapLauncher({ x: dockedX, y: current.y }, next), next);
+      });
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -1511,6 +1520,8 @@ export function PageOverlayApp({
 
   const saveLauncherPosition = useCallback(
     (position: LauncherPosition) => {
+      const vp = viewport();
+      launcherEdgeRef.current = position.x + 32 < vp.width / 2 ? "left" : "right";
       setLauncher(position);
       void settings?.patch({ pageLayout: { launcher: position } }).catch(() => undefined);
     },

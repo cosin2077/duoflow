@@ -402,15 +402,21 @@ describe("slash command behavior", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it("shows /help in a persistent toast and does not open a help panel", async () => {
+  it("shows /help in a structured dismissible command sheet and inserts clicked command", async () => {
     const user = userEvent.setup();
     render(<DraftChatShell variant="sidepanel" messages={[]} status="created" onSend={vi.fn()} />);
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "/help");
     await user.keyboard("{Enter}");
-    expect(await screen.findByText(/\/help: .*\/export: .*\/compact: /u)).toBeVisible();
-    expect(document.querySelector(".wa-command-help")).toBeNull();
+    const sheet = document.querySelector(".wa-slash-help-sheet");
+    expect(sheet).not.toBeNull();
+    expect(within(sheet as HTMLElement).getByText("/help")).toBeVisible();
+    expect(within(sheet as HTMLElement).getByText("/export")).toBeVisible();
+    expect(within(sheet as HTMLElement).getByText("/compact")).toBeVisible();
     expect(input).toHaveValue("");
+    await user.click(within(sheet as HTMLElement).getByRole("button", { name: /\/export/u }));
+    expect(document.querySelector(".wa-slash-help-sheet")).toBeNull();
+    expect(input).toHaveValue("/export ");
   });
 
   it.each(["/compact", "/super-compact"])(
@@ -1374,10 +1380,30 @@ describe("MessageList", () => {
     await user.click(screen.getByRole("button", { name: "展开工具 page_snapshot 详情" }));
     expect(screen.getByText("参数")).toBeVisible();
     expect(screen.getByText("返回结果")).toBeVisible();
-    expect(screen.getByText('{"title":"E2E Basic"}')).toBeVisible();
+    const traceCodes = container.querySelectorAll(".wa-execution-trace-code");
+    expect(traceCodes[1]).toHaveTextContent('"title": "E2E Basic"');
     expect(screen.getByText("页面")).toBeVisible();
     expect(screen.getByText("完成 · 1.3s")).toBeVisible();
     expect(screen.getByText("标题为 E2E Basic")).toBeVisible();
+  });
+
+  it("shows an aborted-turn recovery row with regenerate action when run stops before reply", async () => {
+    const user = userEvent.setup();
+    const onRegenerate = vi.fn();
+    const promptMessage = message("user", "分析当前页面");
+    render(
+      <MessageList messages={[promptMessage]} runStatus="aborted" onRegenerate={onRegenerate} />,
+    );
+    expect(screen.getByText("已停止生成")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "重新生成" }));
+    expect(onRegenerate).toHaveBeenCalledWith(promptMessage);
+  });
+
+  it("shows honest pure-chat empty copy on restricted pages", () => {
+    render(<MessageList messages={[]} pageUnavailable />);
+    expect(
+      screen.getByText("当前页面仅支持纯对话，可直接提问或输入 @ 关联其他网页。"),
+    ).toBeVisible();
   });
 
   it("treats a successful tool result as authoritative over a stale uncertain call state", () => {
@@ -3679,7 +3705,7 @@ describe("ChatShell", () => {
     await user.click(within(starters).getByRole("button", { name: "精炼总结当前页面" }));
 
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
-      "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。",
+      "帮我精炼总结当前页面：第一句先给出一句话核心结论，随后用不超过 3 条精炼要点概括关键信息，避免冗长分节，方便首屏速览。",
     );
   });
 

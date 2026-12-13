@@ -795,6 +795,54 @@ function ComposerSession({
         />
       ) : null}
       {!contextOpen ? autocomplete.menu : null}
+      {contextOpen ? (
+        <>
+          <span className="wa-sr-only" id={contextStatusId} role="status">
+            {contextBusy
+              ? t("composer.searchingPages")
+              : contextTabs.length > 0
+                ? t("composer.foundPages", { count: contextTabs.length })
+                : t("composer.noOtherPages")}
+          </span>
+          <div
+            ref={contextMenu}
+            id={contextListId}
+            className="wa-composer-context-menu"
+            role="listbox"
+            aria-label={t("composer.selectRelatedPage")}
+          >
+            {contextBusy ? (
+              <span>{t("composer.searchingPagesEllipsis")}</span>
+            ) : contextTabs.length === 0 ? (
+              <span>{t("composer.noOtherPages")}</span>
+            ) : (
+              <>
+                {contextTabs.map((tab, index) => (
+                  <button
+                    key={tab.id}
+                    id={`${contextListId}-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={index === contextIndex}
+                    onMouseEnter={() => setContextIndex(index)}
+                    onClick={() => selectContextTab(tab)}
+                  >
+                    <strong>
+                      {contextPages.some((page) => page.id === tab.id) ? "✓ " : ""}
+                      {tab.title}
+                    </strong>
+                    <small>{tab.url}</small>
+                  </button>
+                ))}
+                <div className="wa-composer-context-menu-hint" aria-hidden="true">
+                  <span>↑ ↓ · ↵ · esc</span>
+                  <span>{t("composer.foundPages", { count: contextTabs.length })}</span>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      ) : null}
       {stop.open ? (
         <StopConfirmBar
           inputRef={composerInput}
@@ -960,48 +1008,6 @@ function ComposerSession({
             }}
           />
         </div>
-        {contextOpen ? (
-          <>
-            <span className="wa-sr-only" id={contextStatusId} role="status">
-              {contextBusy
-                ? t("composer.searchingPages")
-                : contextTabs.length > 0
-                  ? t("composer.foundPages", { count: contextTabs.length })
-                  : t("composer.noOtherPages")}
-            </span>
-            <div
-              ref={contextMenu}
-              id={contextListId}
-              className="wa-composer-context-menu"
-              role="listbox"
-              aria-label={t("composer.selectRelatedPage")}
-            >
-              {contextBusy ? (
-                <span>{t("composer.searchingPagesEllipsis")}</span>
-              ) : contextTabs.length === 0 ? (
-                <span>{t("composer.noOtherPages")}</span>
-              ) : (
-                contextTabs.map((tab, index) => (
-                  <button
-                    key={tab.id}
-                    id={`${contextListId}-${index}`}
-                    type="button"
-                    role="option"
-                    aria-selected={index === contextIndex}
-                    onMouseEnter={() => setContextIndex(index)}
-                    onClick={() => selectContextTab(tab)}
-                  >
-                    <strong>
-                      {contextPages.some((page) => page.id === tab.id) ? "✓ " : ""}
-                      {tab.title}
-                    </strong>
-                    <small>{tab.url}</small>
-                  </button>
-                ))
-              )}
-            </div>
-          </>
-        ) : null}
         <div className="wa-composer-toolbar">
           <fieldset className="wa-composer-actions">
             <legend className="wa-sr-only">{t("composer.sendOptions")}</legend>

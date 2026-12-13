@@ -48,15 +48,47 @@ function extractItemTitle(element: HTMLElement): string {
   return raw.slice(0, 80);
 }
 
-function extractDescriptionSnippet(fullText: string, title: string, firstToken: string): string {
-  const cleaned = fullText.replace(/\s+/gu, " ").replace(title, "").trim();
+const SEARCH_EXCLUDED_SELECTOR =
+  "button, select, input, textarea, [role='alert'], .wa-badge, .wa-tag, .wa-opt-version-pill, svg";
+
+function extractCleanElementText(element: HTMLElement): string {
+  const parts: string[] = [];
+  const doc = element.ownerDocument;
+  const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest(SEARCH_EXCLUDED_SELECTOR)) continue;
+    const text = node.textContent?.replace(/\s+/gu, " ").trim();
+    if (text) parts.push(text);
+  }
+  return parts.join(" · ");
+}
+
+function extractDescriptionSnippet(
+  element: HTMLElement,
+  title: string,
+  firstToken: string,
+): string {
+  const descNodes = element.querySelectorAll<HTMLElement>(
+    ":scope > .wa-set-row-copy > small, :scope > .wa-set-row-copy > p, :scope > .wa-set-row-main > .wa-set-row-desc, :scope > .wa-capability-copy > small, :scope > .wa-capability-copy > p, :scope > .wa-field-hint, :scope > small:not([role='alert']), :scope > p:not([role='alert'])",
+  );
+  const directDesc = [...descNodes]
+    .filter((node) => !node.closest(SEARCH_EXCLUDED_SELECTOR))
+    .map((node) => node.textContent?.replace(/\s+/gu, " ").trim() ?? "")
+    .filter(Boolean)
+    .join(" · ");
+  const source = directDesc || extractCleanElementText(element);
+  const cleaned = source
+    .replace(title, "")
+    .replace(/^[·\s]+|[·\s]+$/gu, "")
+    .trim();
   if (!cleaned) return "";
   const lower = cleaned.toLowerCase();
   const idx = lower.indexOf(firstToken);
-  if (idx < 0 || cleaned.length <= 72) return cleaned.slice(0, 72);
+  if (idx < 0 || cleaned.length <= 68) return cleaned.slice(0, 68);
   const start = Math.max(0, idx - 18);
-  const slice = cleaned.slice(start, start + 72).trim();
-  return `${start > 0 ? "…" : ""}${slice}${start + 72 < cleaned.length ? "…" : ""}`;
+  const slice = cleaned.slice(start, start + 68).trim();
+  return `${start > 0 ? "…" : ""}${slice}${start + 68 < cleaned.length ? "…" : ""}`;
 }
 
 export type OptionsSummaryRow = {
@@ -138,9 +170,9 @@ export function OptionsSettingsLayout(props: {
       const candidates = container.querySelectorAll<HTMLElement>(DOM_SEARCH_ITEM_SELECTOR);
       for (const element of candidates) {
         if (results.length >= 12) break;
-        const fullText = element.textContent?.replace(/\s+/gu, " ").trim() ?? "";
-        if (!fullText) continue;
-        const lowerText = fullText.toLowerCase();
+        const cleanText = extractCleanElementText(element);
+        if (!cleanText) continue;
+        const lowerText = cleanText.toLowerCase();
         if (!tokens.every((token) => lowerText.includes(token))) continue;
         const sectionEl = element.closest<HTMLElement>("[data-settings-section]");
         const sectionId = sectionEl?.dataset.settingsSection;
@@ -155,7 +187,7 @@ export function OptionsSettingsLayout(props: {
         const matchedInTitle = tokens.every((token) => titleLower.includes(token));
         const snippet = matchedInTitle
           ? undefined
-          : extractDescriptionSnippet(fullText, title, tokens[0] ?? normalizedQuery);
+          : extractDescriptionSnippet(element, title, tokens[0] ?? normalizedQuery);
         results.push({
           id: `dom-${sectionId}-${results.length}-${title}`,
           label: title,

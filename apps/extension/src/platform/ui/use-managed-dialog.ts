@@ -6,6 +6,7 @@ export interface ManagedDialogOptions {
   enabled?: boolean;
   modal?: boolean;
   trapFocus?: boolean;
+  focusContainer?: boolean;
   trigger?: HTMLElement | null;
   onEscape?(event: KeyboardEvent): void;
 }
@@ -105,6 +106,7 @@ export function useManagedDialog<T extends HTMLElement>(
     !dismissed && (typeof options === "boolean" ? options : (options.enabled ?? true));
   const modal = typeof options === "boolean" ? true : (options.modal ?? true);
   const trapFocus = typeof options === "boolean" ? true : (options.trapFocus ?? true);
+  const focusContainer = typeof options === "boolean" ? false : (options.focusContainer ?? false);
   const explicitTrigger = typeof options === "boolean" ? undefined : options.trigger;
 
   useEffect(() => {
@@ -174,6 +176,11 @@ export function useManagedDialog<T extends HTMLElement>(
         if (topDialog(ownerDocument) !== entry || !dialog.isConnected) return;
         const current = deepActiveElement(ownerDocument);
         if (current && dialog.contains(current)) return;
+        if (focusContainer) {
+          dialog.tabIndex = -1;
+          dialog.focus({ preventScroll: true });
+          return;
+        }
         const target =
           dialog.querySelector<HTMLElement>(initialFocus) ?? getFocusableElements(dialog)[0];
         if (target) target.focus({ preventScroll: true });
@@ -199,7 +206,7 @@ export function useManagedDialog<T extends HTMLElement>(
         entry.trigger.focus({ preventScroll: true });
       }
     };
-  }, [enabled, explicitTrigger, initialFocus, modal, trapFocus, pageUiState]);
+  }, [enabled, explicitTrigger, focusContainer, initialFocus, modal, trapFocus, pageUiState]);
 
   return dialogRef;
 }

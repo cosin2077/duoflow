@@ -21,7 +21,7 @@
   --wa-line-subtle: #eceef5;
   --wa-fill: #f3f4f8;
   --wa-fill-strong: #eceef4;
-  --wa-ink-faint: #9a9eb0;
+  --wa-ink-faint: #676d82;
   /* 10px field and toast radius retained from the established control geometry. */
   --wa-radius-field: 10px;
   --wa-radius-segment: 7px;
@@ -45,7 +45,7 @@
   --wa-paper-raised: #fdfdff;
   --wa-paper-muted: #f7f8fc;
   --wa-ink: #202439;
-  --wa-ink-soft: #6b7084;
+  --wa-ink-soft: #575d72;
   --wa-line: #e2e4ee;
   --wa-line-strong: #d1d5db;
   --wa-accent: #5747ee;
@@ -3489,7 +3489,8 @@ label.wa-attach-button:focus-within {
   display: grid;
   place-items: center;
   padding: var(--wa-md);
-  background: color-mix(in srgb, #000 35%, transparent);
+  background: color-mix(in srgb, #000 48%, transparent);
+  backdrop-filter: blur(2px);
 }
 .wa-file-workspace-dialog {
   position: relative;
@@ -3564,11 +3565,28 @@ label.wa-attach-button:focus-within {
   overflow: auto;
   padding: var(--wa-sm);
 }
-.wa-file-workspace-empty,
+.wa-file-workspace-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--wa-space-6);
+  margin: 0;
+  padding: var(--wa-2xl) var(--wa-lg);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  text-align: center;
+}
+.wa-file-workspace-empty strong {
+  color: var(--wa-ink);
+  font-size: var(--wa-font-sm);
+  font-weight: 600;
+}
+.wa-file-workspace-empty span {
+  max-width: 260px;
+  line-height: 1.5;
+}
 .wa-file-workspace-error {
   margin: 0;
   padding: var(--wa-lg);
-  color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
 }
 .wa-file-workspace-error {
@@ -6989,15 +7007,21 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   overflow-wrap: anywhere;
 }
 .wa-composer-context-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--wa-space-6));
+  left: 0;
+  z-index: var(--wa-z-overlay);
   display: grid;
-  gap: 2px;
-  max-height: min(190px, 38vh);
+  gap: var(--wa-space-2);
+  max-height: min(220px, 42vh);
   overflow-y: auto;
-  margin: var(--wa-xs) 0 var(--wa-space-6);
+  margin: 0;
   padding: var(--wa-xs);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-field);
-  background: var(--wa-paper);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-popover-shadow);
 }
 .wa-composer-context-menu > button {
   display: grid;
@@ -7021,11 +7045,27 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wa-composer-context-menu > button:hover,
+.wa-composer-context-menu > button:hover {
+  background: var(--wa-fill);
+}
 .wa-composer-context-menu > button[aria-selected="true"],
 .wa-composer-context-menu > button:focus-visible {
   outline: none;
   background: var(--wa-accent-soft);
+}
+.wa-composer-context-menu > button[aria-selected="true"] strong {
+  color: var(--wa-accent-strong);
+}
+.wa-composer-context-menu-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  margin-top: var(--wa-space-2);
+  padding: var(--wa-xs) var(--wa-sm) var(--wa-space-2);
+  border-top: 1px solid var(--wa-line-subtle);
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-2xs);
 }
 .wa-composer-context-menu small {
   overflow: hidden;
@@ -7636,10 +7676,12 @@ button.is-copied {
   top: calc(100% + 4px);
   left: var(--wa-tip-left, 50%);
   z-index: var(--wa-z-overlay);
-  padding: 2px var(--wa-sm);
+  padding: var(--wa-space-2) var(--wa-sm);
+  border: 1px solid color-mix(in srgb, var(--wa-line) 45%, transparent);
   border-radius: var(--wa-radius-xs);
-  background: var(--wa-ink);
-  color: var(--wa-paper);
+  background: light-dark(#1f2335, #27272a);
+  color: light-dark(#ffffff, #f4f4f5);
+  box-shadow: var(--wa-toast-shadow);
   content: attr(data-tip);
   font-size: var(--wa-font-2xs);
   line-height: 1.4;
@@ -8283,7 +8325,9 @@ button.is-copied {
   height: 40px;
   flex: none;
   object-fit: cover;
+  border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
+  background: var(--wa-fill);
 }
 .wa-attachment-preview > svg {
   flex: none;
