@@ -3665,6 +3665,10 @@ describe("complete browser Agent tools", () => {
     const captureVisibleViewport = vi.fn(async () => ({
       blob: new Blob(["png"], { type: "image/png" }),
       coordScale: 1.5,
+      imageWidth: 800,
+      imageHeight: 600,
+      viewportWidth: 1200,
+      viewportHeight: 900,
     }));
     const registry = createRegistry(database, {
       cdp: { acquire, consoleLogs: vi.fn(() => []) } as never,
@@ -3675,8 +3679,11 @@ describe("complete browser Agent tools", () => {
 
     expect(result).toMatchObject({
       artifactIds: [expect.any(String)],
-      observation: expect.stringContaining("coord_scale=1.5; coord_space=viewport"),
+      observation: expect.stringContaining(
+        "coord_scale=1.5; coord_space=viewport; image_size=800x600; viewport_size=1200x900",
+      ),
     });
+    expect(result.observation).toContain('space="normalized"');
     expect(captureVisibleViewport).toHaveBeenCalledWith(expect.any(Number), 800);
     expect(acquire).not.toHaveBeenCalled();
   });

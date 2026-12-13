@@ -2688,20 +2688,33 @@ export class ContentPageExecutor {
   } {
     const view = this.document.defaultView;
     if (!view) throw new PageControlError("NOT_FOUND", "The page viewport is unavailable");
-    const documentX =
-      command.space === "viewport"
-        ? command.x + view.scrollX
-        : command.space === "element"
-          ? (command.originX ?? 0) + command.x
-          : command.x;
-    const documentY =
-      command.space === "viewport"
-        ? command.y + view.scrollY
-        : command.space === "element"
-          ? (command.originY ?? 0) + command.y
-          : command.y;
-    const clientX = documentX - view.scrollX;
-    const clientY = documentY - view.scrollY;
+    let clientX: number;
+    let clientY: number;
+    if (command.space === "normalized") {
+      if (command.x < 0 || command.x > 1 || command.y < 0 || command.y > 1) {
+        throw new PageControlError(
+          "NOT_FOUND",
+          "normalized 坐标范围为 0..1（视口相对比例），当前坐标超出范围；像素坐标请使用 space='viewport'",
+        );
+      }
+      clientX = Math.min(Math.max(0, view.innerWidth - 0.5), command.x * view.innerWidth);
+      clientY = Math.min(Math.max(0, view.innerHeight - 0.5), command.y * view.innerHeight);
+    } else {
+      const documentX =
+        command.space === "viewport"
+          ? command.x + view.scrollX
+          : command.space === "element"
+            ? (command.originX ?? 0) + command.x
+            : command.x;
+      const documentY =
+        command.space === "viewport"
+          ? command.y + view.scrollY
+          : command.space === "element"
+            ? (command.originY ?? 0) + command.y
+            : command.y;
+      clientX = documentX - view.scrollX;
+      clientY = documentY - view.scrollY;
+    }
     if (clientX < 0 || clientY < 0 || clientX >= view.innerWidth || clientY >= view.innerHeight) {
       throw new PageControlError("NOT_FOUND", "The coordinate is outside the visible viewport");
     }

@@ -1206,6 +1206,29 @@ describe("ContentPageExecutor", () => {
     ).rejects.toThrow();
   });
 
+  it("maps space='normalized' (0..1) coordinates to viewport pixels and rejects out-of-range values", async () => {
+    document.body.innerHTML = '<div id="slot">Calendar Slot</div>';
+    const target = document.getElementById("slot");
+    if (!target) throw new Error("slot missing");
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(1200);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => target),
+    });
+    const observed = vi.fn();
+    target.addEventListener("click", (event) => observed(event.clientX, event.clientY));
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await executor.execute({ type: "clickAt", x: 0.5, y: 0.25, space: "normalized" });
+
+    expect(document.elementFromPoint).toHaveBeenCalledWith(600, 200);
+    expect(observed).toHaveBeenCalledWith(600, 200);
+    await expect(
+      executor.execute({ type: "clickAt", x: 1.5, y: 0.5, space: "normalized" }),
+    ).rejects.toThrow(/0\.\.1/u);
+  });
+
   it("refuses an unapproved form submit click and Enter, and classifies them as commits", async () => {
     document.body.innerHTML =
       '<form action="/post" method="post"><input name="custname"><button>Submit order</button></form>';

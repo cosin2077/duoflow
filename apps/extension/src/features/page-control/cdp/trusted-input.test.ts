@@ -39,7 +39,10 @@ class FakeDebugger implements CdpDebuggerAdapter {
       throw new Error("released failed");
     }
     if (method === "Page.getLayoutMetrics") {
-      return { visualViewport: { pageX: 0, pageY: 0 } };
+      return {
+        cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 1200, clientHeight: 800 },
+        visualViewport: { pageX: 0, pageY: 0, clientWidth: 1200, clientHeight: 800 },
+      };
     }
     return {};
   }
@@ -470,6 +473,64 @@ describe("trusted page input", () => {
         code: "PERMISSION_DENIED",
         message: expect.stringContaining("只读控件"),
       });
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("maps clickAt space='normalized' using viewport dimensions and returns observeClickDiff domDiff", async () => {
+    const rpc = vi.fn(
+      async (
+        _tabId: number,
+        request: { id: string; params: { command: { type: string; phase?: string } } },
+      ) => {
+        const cmd = request.params.command;
+        if (cmd.type === "resolveClickAt") {
+          return {
+            version: 1,
+            id: request.id,
+            ok: true,
+            value: {
+              hit: "div.rbc-events-container",
+              risk: "page-reversible",
+              targetToken: "tok-1",
+            },
+          };
+        }
+        if (cmd.type === "observeClickDiff" && cmd.phase === "collect") {
+          return {
+            version: 1,
+            id: request.id,
+            ok: true,
+            value: { added: ["1 of 20 times selected"] },
+          };
+        }
+        return { version: 1, id: request.id, ok: true, value: { ok: true } };
+      },
+    );
+    vi.stubGlobal("chrome", { tabs: { sendMessage: rpc } });
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      const res = await send(target, {
+        type: "clickAt",
+        x: 0.5,
+        y: 0.25,
+        space: "normalized",
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      });
+      expect(res).toMatchObject({
+        clicked: true,
+        coordinates: { x: 600, y: 200 },
+        domDiff: { added: ["1 of 20 times selected"] },
+      });
+      const mousePress = adapter.commands.find(
+        (c) => c.method === "Input.dispatchMouseEvent" && c.params?.type === "mousePressed",
+      );
+      expect(mousePress?.params).toMatchObject({ x: 600, y: 200 });
     } finally {
       controller.dispose();
     }

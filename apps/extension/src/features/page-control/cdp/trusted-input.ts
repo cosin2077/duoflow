@@ -32,8 +32,24 @@ function hitPointForRect(rect: ElementRect): { x: number; y: number } {
 }
 
 interface LayoutMetrics {
-  visualViewport?: { pageX?: number; pageY?: number };
-  layoutViewport?: { pageX?: number; pageY?: number };
+  cssVisualViewport?: {
+    pageX?: number;
+    pageY?: number;
+    clientWidth?: number;
+    clientHeight?: number;
+  };
+  visualViewport?: {
+    pageX?: number;
+    pageY?: number;
+    clientWidth?: number;
+    clientHeight?: number;
+  };
+  layoutViewport?: {
+    pageX?: number;
+    pageY?: number;
+    clientWidth?: number;
+    clientHeight?: number;
+  };
 }
 
 interface TrustedInputResult {
@@ -182,12 +198,20 @@ function assertWritable(
 async function layoutOffset(lease: Awaited<ReturnType<CdpPageController["acquire"]>>): Promise<{
   pageX: number;
   pageY: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }> {
   const raw = (await lease.send("Page.getLayoutMetrics")) as LayoutMetrics;
-  const viewport = raw.visualViewport ?? raw.layoutViewport;
+  const viewport = raw.cssVisualViewport ?? raw.visualViewport ?? raw.layoutViewport;
   return {
     pageX: typeof viewport?.pageX === "number" ? viewport.pageX : 0,
     pageY: typeof viewport?.pageY === "number" ? viewport.pageY : 0,
+    ...(typeof viewport?.clientWidth === "number" && viewport.clientWidth > 0
+      ? { viewportWidth: viewport.clientWidth }
+      : {}),
+    ...(typeof viewport?.clientHeight === "number" && viewport.clientHeight > 0
+      ? { viewportHeight: viewport.clientHeight }
+      : {}),
   };
 }
 
@@ -367,22 +391,41 @@ async function dispatchTrustedKey(
 
 function coordinateInput(
   command: Extract<PageCommand, { type: "clickAt" }>,
-  pageX: number,
-  pageY: number,
+  offset: {
+    pageX: number;
+    pageY: number;
+    viewportWidth?: number;
+    viewportHeight?: number;
+  },
 ): { x: number; y: number } {
+  if (command.space === "normalized") {
+    if (command.x < 0 || command.x > 1 || command.y < 0 || command.y > 1) {
+      throw domainError(
+        "NOT_FOUND",
+        "normalized 坐标范围为 0..1（视口相对比例），当前坐标超出范围；像素坐标请使用 space='viewport'",
+      );
+    }
+    if (!offset.viewportWidth || !offset.viewportHeight) {
+      throw domainError("NOT_FOUND", "The page viewport dimensions are unavailable");
+    }
+    return {
+      x: Math.min(Math.max(0, offset.viewportWidth - 0.5), command.x * offset.viewportWidth),
+      y: Math.min(Math.max(0, offset.viewportHeight - 0.5), command.y * offset.viewportHeight),
+    };
+  }
   const documentX =
     command.space === "viewport"
-      ? command.x + pageX
+      ? command.x + offset.pageX
       : command.space === "element"
         ? (command.originX ?? 0) + command.x
         : command.x;
   const documentY =
     command.space === "viewport"
-      ? command.y + pageY
+      ? command.y + offset.pageY
       : command.space === "element"
         ? (command.originY ?? 0) + command.y
         : command.y;
-  return { x: documentX - pageX, y: documentY - pageY };
+  return { x: documentX - offset.pageX, y: documentY - offset.pageY };
 }
 
 export function createTrustedPageCommandSender(
@@ -403,6 +446,60 @@ export function createTrustedPageCommandSender(
       /* Visual pointer feedback must never block trusted input. */
     }
     signal?.throwIfAborted();
+  };
+
+  const startClickDiff = async (
+    target: PageTarget,
+    index?: number,
+    revision?: number,
+  ): Promise<boolean> => {
+    try {
+      await synthetic(target, {
+        type: "observeClickDiff",
+        phase: "start",
+        ...(index === undefined ? {} : { index }),
+        ...(revision === undefined ? {} : { revision }),
+      });
+      return true;
+    } catch {
+      /* Best-effort observer start; never block the click itself. */
+      return false;
+    }
+  };
+  const collectClickDiff = async (
+    target: PageTarget,
+    started: boolean,
+  ): Promise<{ added?: string[]; targetState?: Record<string, string | boolean> } | undefined> => {
+    try {
+      const diffRaw = await synthetic(target, {
+        type: "observeClickDiff",
+        ...(started ? { phase: "collect" as const } : {}),
+      });
+      if (diffRaw && typeof diffRaw === "object") {
+        const added = Array.isArray((diffRaw as { added?: unknown }).added)
+          ? ((diffRaw as { added: unknown[] }).added.filter(
+              (item): item is string => typeof item === "string" && item.length > 0,
+            ) as string[])
+          : [];
+        const rawTargetState = (diffRaw as { targetState?: unknown }).targetState;
+        const targetState =
+          rawTargetState &&
+          typeof rawTargetState === "object" &&
+          !Array.isArray(rawTargetState) &&
+          Object.keys(rawTargetState).length > 0
+            ? (rawTargetState as Record<string, string | boolean>)
+            : undefined;
+        if (added.length > 0 || targetState) {
+          return {
+            ...(added.length > 0 ? { added } : {}),
+            ...(targetState ? { targetState } : {}),
+          };
+        }
+      }
+    } catch {
+      /* Navigation or content disconnect after click is expected. */
+    }
+    return undefined;
   };
 
   const execute = async (target: PageTarget, command: PageCommand, signal?: AbortSignal) => {
@@ -473,18 +570,7 @@ export function createTrustedPageCommandSender(
         );
         // Start DOM mutation observer BEFORE dispatching the click so synchronous click-handler
         // updates are captured alongside async updates.
-        let clickDiffStarted = false;
-        try {
-          await synthetic(target, {
-            type: "observeClickDiff",
-            phase: "start",
-            index: command.index,
-            ...(command.revision === undefined ? {} : { revision: command.revision }),
-          });
-          clickDiffStarted = true;
-        } catch {
-          /* Best-effort observer start; never block the click itself. */
-        }
+        const clickDiffStarted = await startClickDiff(target, command.index, command.revision);
         const clickPoint = hitPointForRect(rect);
         const result = await dispatchTrustedClick(
           lease,
@@ -498,38 +584,7 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
-        let domDiff:
-          | { added?: string[]; targetState?: Record<string, string | boolean> }
-          | undefined;
-        try {
-          const diffRaw = await synthetic(target, {
-            type: "observeClickDiff",
-            ...(clickDiffStarted ? { phase: "collect" as const } : {}),
-          });
-          if (diffRaw && typeof diffRaw === "object") {
-            const added = Array.isArray((diffRaw as { added?: unknown }).added)
-              ? ((diffRaw as { added: unknown[] }).added.filter(
-                  (item): item is string => typeof item === "string" && item.length > 0,
-                ) as string[])
-              : [];
-            const rawTargetState = (diffRaw as { targetState?: unknown }).targetState;
-            const targetState =
-              rawTargetState &&
-              typeof rawTargetState === "object" &&
-              !Array.isArray(rawTargetState) &&
-              Object.keys(rawTargetState).length > 0
-                ? (rawTargetState as Record<string, string | boolean>)
-                : undefined;
-            if (added.length > 0 || targetState) {
-              domDiff = {
-                ...(added.length > 0 ? { added } : {}),
-                ...(targetState ? { targetState } : {}),
-              };
-            }
-          }
-        } catch {
-          /* Navigation or content disconnect after click is expected. */
-        }
+        const domDiff = await collectClickDiff(target, clickDiffStarted);
         return {
           clicked: true,
           verified: "trusted-input-submitted",
@@ -568,7 +623,7 @@ export function createTrustedPageCommandSender(
             : { expectedTargetToken: command.expectedTargetToken }),
         });
         const offset = await layoutOffset(lease);
-        const coordinates = coordinateInput(command, offset.pageX, offset.pageY);
+        const coordinates = coordinateInput(command, offset);
         await sendPointerCue(
           target,
           {
@@ -582,6 +637,7 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
+        const clickDiffStarted = await startClickDiff(target);
         const result = await dispatchTrustedClick(
           lease,
           coordinates.x,
@@ -593,12 +649,14 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
+        const domDiff = await collectClickDiff(target, clickDiffStarted);
         return {
           clicked: true,
           verified: "trusted-input-submitted",
           ...(resolution && typeof resolution === "object" ? resolution : {}),
           coordinates,
           ...result,
+          ...(domDiff ? { domDiff } : {}),
         };
       }
       if (command.type === "hover") {
