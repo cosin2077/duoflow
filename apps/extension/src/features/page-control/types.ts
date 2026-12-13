@@ -868,6 +868,8 @@ export interface SnapshotNode {
   current?: string;
   options?: string[];
   disabled?: boolean;
+  invalid?: boolean;
+  error?: string;
   frameBoundary?: boolean;
 }
 
@@ -877,6 +879,7 @@ export interface PageSnapshot {
   url: string;
   title: string;
   truncated: boolean;
+  alerts?: string[];
   nodes: SnapshotNode[];
 }
 

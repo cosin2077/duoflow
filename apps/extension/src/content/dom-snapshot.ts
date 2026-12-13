@@ -24,9 +24,14 @@ const PRIORITY_CONTROL_ROLES = new Set([
 ]);
 const MAX_SNAPSHOT_VALUE_CHARS = 512;
 const MAX_SNAPSHOT_NAME_CHARS = 240;
+const MAX_SNAPSHOT_ERROR_CHARS = 200;
+const MAX_SNAPSHOT_ALERTS = 5;
+const MAX_ALERT_RAW_TEXT_CHARS = 600;
 const MAX_SNAPSHOT_ROLE_CHARS = 64;
 const MAX_SNAPSHOT_URL_CHARS = 2_000;
 const MAX_SNAPSHOT_TITLE_CHARS = 240;
+const ALERT_NOTICE_SELECTOR =
+  "[role='alert'], [role='status'], [aria-live='assertive'], [aria-live='polite']";
 const textEncoder = new TextEncoder();
 
 const ACTIONABLE_SELECTOR = [
@@ -270,6 +275,83 @@ function accessibleName(element: Element): string {
     .slice(0, MAX_SNAPSHOT_NAME_CHARS);
 }
 
+function elementErrorMessage(
+  element: Element,
+  invalid: boolean,
+  ancestorCache?: WeakMap<Element, boolean>,
+): string | undefined {
+  const rawIds = [
+    element.getAttribute("aria-errormessage"),
+    ...(invalid ? [element.getAttribute("aria-describedby")] : []),
+  ]
+    .filter((value): value is string => Boolean(value))
+    .flatMap((value) => value.trim().split(/\s+/u))
+    .filter(Boolean);
+  if (rawIds.length === 0) return undefined;
+  const root = element.getRootNode();
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const id of rawIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const target =
+      root instanceof ShadowRoot
+        ? root.getElementById(id)
+        : element.ownerDocument.getElementById(id);
+    if (!target || isHidden(target, ancestorCache)) continue;
+    const text = (target.innerText || target.textContent || "").replace(/\s+/gu, " ").trim();
+    if (text) parts.push(text);
+  }
+  if (parts.length === 0) return undefined;
+  return parts.join(" ").slice(0, MAX_SNAPSHOT_ERROR_CHARS);
+}
+
+function collectVisibleAlerts(
+  document: Document,
+  options: DomSnapshotOptions,
+  ancestorCache: WeakMap<Element, boolean>,
+): string[] {
+  let roots: Array<Document | Element> = [document];
+  if (options.selector) {
+    try {
+      const matched = [...document.querySelectorAll(options.selector)];
+      if (matched.length === 0) return [];
+      roots = matched;
+    } catch {
+      return [];
+    }
+  }
+  const view = document.defaultView;
+  const alerts: string[] = [];
+  const seenText = new Set<string>();
+  const visited = new Set<Element>();
+  for (const root of roots) {
+    const candidates: Element[] = [];
+    if (root.nodeType === 1 && (root as Element).matches(ALERT_NOTICE_SELECTOR)) {
+      candidates.push(root as Element);
+    }
+    candidates.push(...root.querySelectorAll(ALERT_NOTICE_SELECTOR));
+    for (const el of candidates) {
+      if (alerts.length >= MAX_SNAPSHOT_ALERTS) return alerts;
+      if (visited.has(el)) continue;
+      visited.add(el);
+      if (isHidden(el, ancestorCache)) continue;
+      if (options.viewportOnly && !isInViewport(el, view)) continue;
+      const raw = (
+        el instanceof HTMLElement ? el.innerText || el.textContent || "" : (el.textContent ?? "")
+      )
+        .replace(/\s+/gu, " ")
+        .trim();
+      if (!raw || raw.length > MAX_ALERT_RAW_TEXT_CHARS) continue;
+      const text = raw.slice(0, MAX_SNAPSHOT_ERROR_CHARS);
+      if (seenText.has(text)) continue;
+      seenText.add(text);
+      alerts.push(text);
+    }
+  }
+  return alerts;
+}
+
 export interface DomSnapshotOptions {
   viewportOnly?: boolean;
   selector?: string;
@@ -510,7 +592,14 @@ function collectBoundedElements(
   }
 
   if (totalCollected <= MAX_PAGE_SNAPSHOT_NODES) {
-    return { elements: allInOrder, truncated: scanTruncated };
+    if (modalDialogElements.length === 0) {
+      return { elements: allInOrder, truncated: scanTruncated };
+    }
+    const modalSet = new Set(modalDialogElements);
+    return {
+      elements: [...modalDialogElements, ...allInOrder.filter((el) => !modalSet.has(el))],
+      truncated: scanTruncated,
+    };
   }
 
   const prioritized: Element[] = [];
@@ -544,6 +633,8 @@ export function createDomSnapshot(
   options: DomSnapshotOptions = {},
 ): { snapshot: PageSnapshot; elements: Map<number, Element> } {
   const { elements: actionable, truncated } = collectBoundedElements(document, options);
+  const ancestorHiddenCache = new WeakMap<Element, boolean>();
+  const alerts = collectVisibleAlerts(document, options, ancestorHiddenCache);
   const elements = new Map<number, Element>();
   const nodes: SnapshotNode[] = [];
   let snapshotBytes = 2;
@@ -553,6 +644,8 @@ export function createDomSnapshot(
     const value = fieldValue(element);
     const disabled =
       element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
+    const invalid = element.getAttribute("aria-invalid") === "true";
+    const error = elementErrorMessage(element, invalid, ancestorHiddenCache);
     const role = (
       element.getAttribute("role")?.trim().split(/\s+/u)[0] || implicitRole(element)
     ).slice(0, MAX_SNAPSHOT_ROLE_CHARS);
@@ -599,6 +692,8 @@ export function createDomSnapshot(
           }
         : {}),
       ...(disabled ? { disabled: true } : {}),
+      ...(invalid ? { invalid: true } : {}),
+      ...(error ? { error } : {}),
       ...(element instanceof HTMLIFrameElement ? { frameBoundary: true } : {}),
     };
     const nodeBytes = textEncoder.encode(JSON.stringify(node)).byteLength;
@@ -618,6 +713,7 @@ export function createDomSnapshot(
     url: document.location.href.slice(0, MAX_SNAPSHOT_URL_CHARS),
     title: document.title.slice(0, MAX_SNAPSHOT_TITLE_CHARS),
     truncated: outputTruncated,
+    ...(alerts.length > 0 ? { alerts } : {}),
     nodes,
   };
   while (textEncoder.encode(JSON.stringify(snapshot)).byteLength > MAX_PAGE_SNAPSHOT_BYTES) {

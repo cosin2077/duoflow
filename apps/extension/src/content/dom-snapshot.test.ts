@@ -215,4 +215,42 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(secret?.value).toBe("[redacted]");
     expect(empty?.value).toBeUndefined();
   });
+
+  it("surfaces visible ARIA alerts/status notices and invalid form control error messages", () => {
+    document.body.innerHTML = `
+      <div role="alert">Invalid email. Please try again.</div>
+      <div role="alert" style="display:none">Hidden error that must not appear</div>
+      <div data-duoflow-root="true"><div role="status">Internal DuoFlow status</div></div>
+      <form>
+        <label for="email">Email Address</label>
+        <input id="email" type="email" aria-invalid="true" aria-describedby="email-err" />
+        <span id="email-err">Please enter a valid email address</span>
+        <input id="ok-name" type="text" aria-describedby="name-help" />
+        <span id="name-help">Optional nickname</span>
+      </form>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_alerts", 1);
+    expect(snapshot.alerts).toEqual(["Invalid email. Please try again."]);
+    const emailNode = snapshot.nodes.find((n) => n.name === "Email Address" && n.tag === "input");
+    const nameNode = snapshot.nodes.find((n) => n.tag === "input" && n.type === "text");
+    expect(emailNode).toMatchObject({
+      invalid: true,
+      error: "Please enter a valid email address",
+    });
+    expect(nameNode?.invalid).toBeUndefined();
+    expect(nameNode?.error).toBeUndefined();
+  });
+
+  it("prioritizes blocking aria-modal/alertdialog controls to the front even on non-truncated pages", () => {
+    document.body.innerHTML = `
+      <a href="/home">Home</a>
+      <button>Background Action</button>
+      <div role="alertdialog" aria-modal="true" aria-label="Cookie Consent">
+        <button id="accept-cookies">Accept All Cookies</button>
+      </div>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_modal_front", 1);
+    expect(snapshot.truncated).toBe(false);
+    expect(snapshot.nodes[0]?.name).toBe("Accept All Cookies");
+  });
 });

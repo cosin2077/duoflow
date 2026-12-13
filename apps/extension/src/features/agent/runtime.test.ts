@@ -1279,6 +1279,57 @@ describe("page tool registry", () => {
     expect(goBackOrder).toBeLessThan(waitOrder);
   });
 
+  it("forwards context.signal to waitForDocument so timed-out navigations cancel document waiters", async () => {
+    const navigateRun = vi.fn(async () => undefined);
+    const goBack = vi.fn(async () => undefined);
+    const waitForDocument = vi.fn(async () => undefined);
+    const registry = createPageToolRegistry(
+      async () => ({}),
+      {
+        navigateRun,
+        openRunTab: vi.fn(async () => undefined),
+        goBack,
+        waitForDocument,
+      },
+      async () => true,
+    );
+    const navTool = registry.get("navigate");
+    const backTool = registry.get("go_back");
+    if (!navTool || !backTool) throw new Error("missing navigation tool");
+    const controller = new AbortController();
+    const runId = createId("run");
+
+    const navCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId,
+      name: "navigate",
+      arguments: { url: "https://slow.example/page" },
+      capability: navTool.definition.capability,
+      definitionDigest: "0".repeat(64),
+      status: "planned",
+      idempotencyKey: "provider-call-nav-signal",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    await navTool.execute(navCall, { site: target.url, target, signal: controller.signal });
+    expect(waitForDocument).toHaveBeenCalledWith(runId, controller.signal);
+
+    const backCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId,
+      name: "go_back",
+      arguments: {},
+      capability: backTool.definition.capability,
+      definitionDigest: "0".repeat(64),
+      status: "planned",
+      idempotencyKey: "provider-call-back-signal",
+      createdAt: 11,
+      updatedAt: 11,
+    });
+    await backTool.execute(backCall, { site: target.url, target, signal: controller.signal });
+    expect(waitForDocument).toHaveBeenLastCalledWith(runId, controller.signal);
+  });
+
   it("refuses page modification execution when the DOM tool capability is disabled", async () => {
     const send = vi.fn(async () => ({}));
     const registry = createPageToolRegistry(send, navigation(), async () => false);

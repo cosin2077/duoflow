@@ -408,4 +408,34 @@ describe("trusted page input", () => {
       controller.dispose();
     }
   });
+
+  it("uses resolved hitX/hitY coordinates from getElementRect for verifyElementHit and trusted click/input", async () => {
+    const rpc = installPageRpc({
+      viewportX: 100,
+      viewportY: 20,
+      width: 200,
+      height: 40,
+      hitX: 140,
+      hitY: 40,
+      disabled: false,
+      sensitive: false,
+      editable: true,
+    });
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      await send(target, { type: "input", index: 2, value: "user@example.com" });
+      const verifyCmd = rpc.mock.calls
+        .map(([, req]) => req.params.command)
+        .find((cmd) => cmd.type === "verifyElementHit");
+      expect(verifyCmd).toMatchObject({ type: "verifyElementHit", x: 140, y: 40 });
+      const mousePress = adapter.commands.find(
+        (c) => c.method === "Input.dispatchMouseEvent" && c.params?.type === "mousePressed",
+      );
+      expect(mousePress?.params).toMatchObject({ x: 140, y: 40 });
+    } finally {
+      controller.dispose();
+    }
+  });
 });

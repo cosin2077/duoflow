@@ -68,6 +68,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   waiting_document: new Set([
     "activity_changed",
     "transcript_updated",
+    "tool_committed",
     "document_bound",
     "tab_opened",
     "paused",
@@ -250,11 +251,13 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
     ...(contextScope === undefined ? {} : { contextScope }),
     ...(target ? { target } : {}),
     status:
-      event.type === "document_rebound" ||
-      event.type === "compaction_requested" ||
-      (!terminal && hasActiveToolAfterCommit(nextActiveToolIds, event))
+      event.type === "document_rebound" || event.type === "compaction_requested"
         ? run.status
-        : statusForEvent(run.status, event.type),
+        : !terminal && hasActiveToolAfterCommit(nextActiveToolIds, event)
+          ? run.status === "waiting_document"
+            ? "waiting_tool"
+            : run.status
+          : statusForEvent(run.status, event.type),
     revision: run.revision + 1,
     eventSequence: event.sequence,
     updatedAt: event.createdAt,
