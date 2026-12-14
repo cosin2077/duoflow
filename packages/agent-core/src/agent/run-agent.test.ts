@@ -585,6 +585,114 @@ describe("runAgent", () => {
     ).toBe(true);
   });
 
+  it("nudges at 4 and stops at 6 repeated navigations to the same remote URL path while allowing localhost polling", async () => {
+    const navigateTool = {
+      ...snapshotTool,
+      name: "navigate",
+      description: "Navigate to URL",
+      parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    };
+    // Remote reload loop: 6 navigations to the same path with varying query strings
+    const remoteRounds: ModelEvent[][] = Array.from({ length: 6 }, (_, index): ModelEvent[] => [
+      {
+        type: "tool-call",
+        id: `nav-${index}`,
+        name: "navigate",
+        arguments: { url: `https://example.test/register/free?attempt=${index}` },
+      },
+      { type: "finish", reason: "tool_calls" },
+    ]);
+    const remoteResult = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [navigateTool],
+      provider: new FixtureProvider(remoteRounds),
+      dispatcher: {
+        async dispatch(call) {
+          return { ok: true, observation: `已导航到 ${String(call.arguments.url)}` };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(remoteResult).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "no_progress",
+      turns: 6,
+    });
+    expect(
+      remoteResult.messages.some(
+        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+      ),
+    ).toBe(true);
+
+    // Loopback polling (e.g. local inbox) must NOT trigger the remote reload guard
+    const localRounds: ModelEvent[][] = [
+      ...Array.from({ length: 6 }, (_, index): ModelEvent[] => [
+        {
+          type: "tool-call",
+          id: `local-${index}`,
+          name: "navigate",
+          arguments: { url: "http://127.0.0.1:18765/inbox" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "text", delta: "Found the email." },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    const localResult = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [navigateTool],
+      provider: new FixtureProvider(localRounds),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "已导航到 http://127.0.0.1:18765/inbox" };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(localResult.status).toBe("completed");
+  });
+
+  it("nudges at 8 and 12 consecutive same-page observation-only turns without falsely aborting read-only tasks", async () => {
+    const screenshotTool = { ...snapshotTool, name: "take_screenshot", description: "Screenshot" };
+    const waitTool = { ...snapshotTool, name: "wait", description: "Wait" };
+    const rounds: ModelEvent[][] = [
+      ...Array.from({ length: 12 }, (_, index): ModelEvent[] => [
+        {
+          type: "tool-call",
+          id: `obs-${index}`,
+          name: index % 2 === 0 ? "take_screenshot" : "wait",
+          arguments: { attempt: index },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "text", delta: "Blocked by CAPTCHA, requesting user takeover." },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [screenshotTool, waitTool],
+      provider: new FixtureProvider(rounds),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "ok" };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    const warnings = result.messages.filter(
+      (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+    );
+    expect(warnings).toHaveLength(2);
+  });
+
   it("skips remaining planned tool calls at tool boundary when user steering arrives mid-turn", async () => {
     const steering = new SteeringQueue();
     const dispatched: string[] = [];

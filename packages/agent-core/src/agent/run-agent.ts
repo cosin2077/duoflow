@@ -789,6 +789,49 @@ function buildUnknownToolMessage(requestedName: string, tools: readonly ToolDefi
   return `工具 "${requestedName}" 未注册或当前不可用，请仅调用已提供的工具名称。${suggestionText}${searchHint}`;
 }
 
+const OBSERVATION_ONLY_TOOLS = new Set([
+  "take_screenshot",
+  "page_snapshot",
+  "get_page_text",
+  "get_page_html",
+  "network_log",
+  "wait",
+  "wait_for",
+  "search_tools",
+  "update_agent_status",
+  "browser_tabs_list",
+]);
+const SAME_PATH_NAV_WARN_THRESHOLD = 4;
+const SAME_PATH_NAV_STOP_THRESHOLD = 6;
+const OBSERVATION_SPIN_WARN_THRESHOLD = 8;
+const OBSERVATION_SPIN_REPEAT_WARN_THRESHOLD = 12;
+
+function normalizeRemoteUrlPath(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") {
+      return undefined;
+    }
+    const pathname = parsed.pathname.replace(/\/+$/u, "");
+    return `${parsed.origin.toLowerCase()}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractSnapshotUrlPath(observation: string | undefined): string | undefined {
+  if (!observation?.startsWith("{")) return undefined;
+  try {
+    const parsed = JSON.parse(observation) as Record<string, unknown>;
+    return normalizeRemoteUrlPath(parsed.url);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
   const transcript = [...options.messages];
   let activeTools = options.tools;
@@ -812,6 +855,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const recentNoopTurnSignatures: string[] = [];
   const META_ONLY_TOOLS = new Set(["update_agent_status", "search_tools"]);
   let consecutiveMetaOnlyTurns = 0;
+  let consecutiveObservationOnlyTurns = 0;
+  let lastObservedPagePath: string | undefined;
+  const samePathNavCounts = new Map<string, number>();
   let toolErrorStreakKey = "";
   let toolErrorStreakCount = 0;
   let consecutiveUnknownToolTurns = 0;
@@ -830,6 +876,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     if (options.steering?.hasPending()) {
       outputRecovery = undefined;
       monitorHandoffUserId = undefined;
+      consecutiveObservationOnlyTurns = 0;
+      samePathNavCounts.clear();
     }
     for (const steer of options.steering?.drain() ?? []) {
       const message = CanonicalMessageSchema.parse({
@@ -1460,6 +1508,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     let awaitingUser = false;
     let noProgressWarning = false;
     let stagnationWarning: string | undefined;
+    let pagePathChangedThisTurn = false;
+    let samePathNavHitStop = false;
     while (callIndex < plannedCalls.length) {
       const firstCall = plannedCalls[callIndex];
       if (!firstCall) break;
@@ -1656,9 +1706,43 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             toolErrorStreakCount = 0;
             countedErrorStreakKeyThisTurn = "";
           }
+          if (call.name === "page_snapshot") {
+            const snapPath = extractSnapshotUrlPath(result.observation);
+            if (snapPath && snapPath !== lastObservedPagePath) {
+              lastObservedPagePath = snapPath;
+              pagePathChangedThisTurn = true;
+            }
+          } else if (call.name === "navigate") {
+            const navPath = normalizeRemoteUrlPath(call.arguments.url);
+            if (navPath) {
+              if (navPath !== lastObservedPagePath) {
+                lastObservedPagePath = navPath;
+                pagePathChangedThisTurn = true;
+              }
+              const nextCount = (samePathNavCounts.get(navPath) ?? 0) + 1;
+              samePathNavCounts.set(navPath, nextCount);
+              if (nextCount === SAME_PATH_NAV_WARN_THRESHOLD) {
+                stagnationWarning =
+                  "你已多次重新加载或返回同一页面路径但未推进到下一步。若页面反复报错、清空表单或出现人机验证（CAPTCHA）/反爬拦截，请立即停止重复重试，直接向用户说明阻断原因或请求人工接管。";
+              } else if (nextCount >= SAME_PATH_NAV_STOP_THRESHOLD) {
+                samePathNavHitStop = true;
+              }
+            }
+          } else if (call.name === "browser_tab_update" && call.arguments.action === "reload") {
+            if (lastObservedPagePath) {
+              const nextCount = (samePathNavCounts.get(lastObservedPagePath) ?? 0) + 1;
+              samePathNavCounts.set(lastObservedPagePath, nextCount);
+              if (nextCount === SAME_PATH_NAV_WARN_THRESHOLD) {
+                stagnationWarning =
+                  "你已多次刷新同一页面但未推进到下一步。若页面反复报错、清空表单或出现人机验证（CAPTCHA）/反爬拦截，请立即停止重复重试，直接向用户说明阻断原因或请求人工接管。";
+              } else if (nextCount >= SAME_PATH_NAV_STOP_THRESHOLD) {
+                samePathNavHitStop = true;
+              }
+            }
+          }
         }
       }
-      if (noProgressStop) {
+      if (noProgressStop || samePathNavHitStop) {
         await options.checkpoint({
           type: "notice",
           message: incompleteNotice(conversationId, "no_progress"),
@@ -1732,6 +1816,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         }
       } else {
         consecutiveMetaOnlyTurns = 0;
+      }
+      if (
+        !pagePathChangedThisTurn &&
+        plannedCalls.every((call) => OBSERVATION_ONLY_TOOLS.has(call.name))
+      ) {
+        consecutiveObservationOnlyTurns += 1;
+        if (
+          consecutiveObservationOnlyTurns === OBSERVATION_SPIN_WARN_THRESHOLD ||
+          consecutiveObservationOnlyTurns === OBSERVATION_SPIN_REPEAT_WARN_THRESHOLD
+        ) {
+          stagnationWarning =
+            "你已连续多轮在同一页面仅执行观察、截屏、等待或工具检索而未产生实质推进。若页面被反爬或人机验证（CAPTCHA）阻断，请直接停止并向用户说明原因或请求人工接管；否则请立刻执行实质交互操作。";
+        }
+      } else {
+        consecutiveObservationOnlyTurns = 0;
       }
     }
     let deferredNoProgressNudge: CanonicalMessage | undefined;
