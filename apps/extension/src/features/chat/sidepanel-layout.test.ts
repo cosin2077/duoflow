@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const styles = path.resolve(__dirname, "../../styles");
 const css = () =>
-  readFileSync(path.join(styles, "tokens.css"), "utf8") +
+  readFileSync(path.join(styles, "tokens-vars.css"), "utf8") +
+  readFileSync(path.join(styles, "tokens.css"), "utf8").replace(/@import[^;]+;/g, "") +
   readFileSync(path.join(styles, "surfaces.css"), "utf8").replace(/@import[^;]+;/g, "");
 const sidepanelCss = () => css() + readFileSync(path.join(styles, "r11-chat.css"), "utf8");
 const button = (label: string) =>

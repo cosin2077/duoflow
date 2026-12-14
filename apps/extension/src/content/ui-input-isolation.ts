@@ -5,11 +5,11 @@ export interface IsolatedPasteDetail {
 }
 
 const OWNED_UI_SELECTOR = [
+  '[data-duoflow-owned="true"]',
   "[data-duoflow-root]",
   "[data-duoflow-hook-approval]",
   "[data-duoflow-pointer-root]",
   ".wa-root",
-  "#webassist-toasts",
   '[data-wa-owned="duoflow"]',
 ].join(",");
 

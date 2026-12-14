@@ -1,6 +1,6 @@
 import type { SettingsSnapshot } from "@duoflow/contracts";
+import { Box, Cloud, Server } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { findActiveProvider } from "./model";
 
 export function ConfigurationStatus({
@@ -29,7 +29,13 @@ export function ConfigurationStatus({
     const content = (
       <>
         <span className="wa-status-icon" aria-hidden="true">
-          <DuoFlowIcon name={options.icon} />
+          {options.icon === "cube" ? (
+            <Box size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : options.icon === "server" ? (
+            <Server size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Cloud size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
         </span>
         <span className="wa-status-copy">
           <strong>{options.title}</strong>
@@ -85,7 +91,7 @@ export function ConfigurationStatus({
                 : t("settings.status.optionalDisabled"),
           icon: "server",
           ready: server || companion,
-          category: "services",
+          category: "integrations",
         })}
         {card({
           key: "drive",
@@ -93,7 +99,7 @@ export function ConfigurationStatus({
           value: drive ? t("settings.status.configured") : t("settings.status.driveNeedServer"),
           icon: "cloud",
           ready: drive,
-          category: "services",
+          category: "integrations",
         })}
       </div>
     </section>

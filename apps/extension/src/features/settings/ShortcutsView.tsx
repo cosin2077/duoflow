@@ -3,13 +3,11 @@ import {
   type ShortcutSettings,
   ShortcutSettingsSchema,
 } from "@duoflow/contracts";
+import { Keyboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { SettingsSection, useSettingsDesign } from "./SettingsDesign";
-import "./sidepanel-settings-r11.css";
-import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -93,7 +91,7 @@ export function ShortcutsView({
       title={t("settings.shortcuts.title")}
       heading={
         <header className="wa-section-heading">
-          <DuoFlowIcon name="keyboard" aria-hidden="true" />
+          <Keyboard size={16} strokeWidth={1.75} aria-hidden="true" />
           <h2 id="shortcuts-title">{t("settings.shortcuts.title")}</h2>
         </header>
       }
@@ -133,9 +131,9 @@ export function ShortcutsView({
             <span className="wa-shortcut-suffix">{t("settings.shortcuts.screenshotSuffix")}</span>
           </div>
           <div className="wa-shot-mode">
-            <SettingsSelect
-              ariaLabel={t("settings.shortcuts.screenshotModeAria")}
-              triggerClassName="wa-select-trigger"
+            <Select
+              aria-label={t("settings.shortcuts.screenshotModeAria")}
+              className="wa-select-trigger"
               value={draft.screenshotMode}
               options={[
                 { value: "page", label: t("settings.shortcuts.screenshotModePage") },

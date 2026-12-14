@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHook,
@@ -131,6 +132,7 @@ function scopeLabel(hook: LifecycleHook): string {
 export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
+  const confirmDialog = useConfirmDialog();
   const [hooks, setHooks] = useState<LifecycleHook[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<Draft>();
@@ -332,7 +334,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   };
 
   const remove = async (hook: LifecycleHook) => {
-    if (!window.confirm(`删除脚本“${hook.name}”？`)) return;
+    if (!(await confirmDialog(`删除脚本“${hook.name}”？`))) return;
     setBusy(true);
     setError("");
     try {
@@ -517,6 +519,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <label className="wa-hook-option">
                     <input
                       type="radio"
+                      name="wa-hook-scope"
                       checked={draft.scope === "global"}
                       onChange={() => updateDraft("scope", "global")}
                     />
@@ -525,6 +528,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <label className="wa-hook-option">
                     <input
                       type="radio"
+                      name="wa-hook-scope"
                       disabled={!siteOrigin}
                       checked={draft.scope === "site"}
                       onChange={() => updateDraft("scope", "site")}
@@ -563,6 +567,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <label className="wa-hook-option">
                     <input
                       type="radio"
+                      name="wa-hook-execution-world"
                       checked={draft.executionWorld === "MAIN"}
                       onChange={() => updateDraft("executionWorld", "MAIN")}
                     />
@@ -571,6 +576,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <label className="wa-hook-option">
                     <input
                       type="radio"
+                      name="wa-hook-execution-world"
                       checked={draft.executionWorld === "USER_SCRIPT"}
                       onChange={() => updateDraft("executionWorld", "USER_SCRIPT")}
                     />

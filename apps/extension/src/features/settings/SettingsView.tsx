@@ -13,14 +13,26 @@ import {
   type UiLocalePreference,
 } from "@duoflow/contracts";
 import { LOCALE_METADATA, SUPPORTED_LOCALES } from "@duoflow/i18n";
-import { Check, Cpu, Plug, Settings2, Shield, Terminal, Zap } from "lucide-react";
+import {
+  Check,
+  Clock,
+  Cpu,
+  MessageSquare,
+  Plug,
+  Server,
+  Settings2,
+  Shield,
+  Terminal,
+  Zap,
+} from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { RpcClientError } from "../../platform/messaging/client";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
+import { Select } from "../../platform/ui/Select";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
 import { playNotificationChime } from "../notifications/notification-sound";
 import {
@@ -79,7 +91,6 @@ import {
   SettingsSwitchRow,
 } from "./SettingsDesign";
 import { SettingsHeader } from "./SettingsHeader";
-import { SettingsSelect } from "./SettingsSelect";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
 import { SidePanelSettingsLayout } from "./SidePanelSettingsLayout";
@@ -229,6 +240,7 @@ export function SettingsView({
   onAskAgentConfig?: (prompt: string) => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
+  const confirmDialog = useConfirmDialog();
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [quickTestState, setQuickTestState] = useState<
     | { kind: "idle" }
@@ -320,7 +332,7 @@ export function SettingsView({
   const closeDialogRef = useSettingsEscape((event) => {
     if (
       closeDialogRef.current?.querySelector(
-        '[role="dialog"]:not([hidden]):not([aria-hidden="true"])',
+        '[role="dialog"]:not([hidden]):not([aria-hidden="true"]),[role="alertdialog"]:not([hidden]):not([aria-hidden="true"])',
       )
     )
       return;
@@ -441,6 +453,7 @@ export function SettingsView({
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Loading and restoring settings remounts section nodes.
   useLayoutEffect(() => {
+    if (surface === "sidepanel") return;
     const flow = settingsFlow.current;
     if (!flow) return;
     let categoryAdvancedCount = 0;
@@ -476,8 +489,7 @@ export function SettingsView({
         }
       }
       const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
-      section.hidden =
-        surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden;
+      section.hidden = sectionKey === "conversation-export" && allUnitsHidden;
     }
     setActiveAdvancedCount((prev) =>
       prev === categoryAdvancedCount ? prev : categoryAdvancedCount,
@@ -963,10 +975,10 @@ export function SettingsView({
         title={t("settings.language.label")}
         description={t("settings.language.description")}
       >
-        <SettingsSelect
+        <Select
           id="wa-ui-locale"
-          ariaLabel={t("settings.language.label")}
-          triggerClassName="wa-set-select"
+          aria-label={t("settings.language.label")}
+          className="wa-set-select"
           value={settings.agent.uiLocale}
           disabled={!settingsLoaded}
           onChange={(value) => saveChatPreference({ uiLocale: value as UiLocalePreference })}
@@ -992,9 +1004,9 @@ export function SettingsView({
         description={t("settings.general.notificationSoundDesc")}
       >
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <SettingsSelect
+          <Select
             id="wa-notification-sound"
-            ariaLabel={t("settings.general.notificationSound")}
+            aria-label={t("settings.general.notificationSound")}
             value={settings.agent.notificationSound}
             disabled={!settingsLoaded}
             onChange={(value) =>
@@ -1443,14 +1455,16 @@ export function SettingsView({
                     aria-pressed={settings.agent.executionMode === value}
                     disabled={!settingsLoaded}
                     onClick={() => {
-                      if (
-                        value === "autonomous" &&
-                        settingsRef.current.agent.executionMode !== "autonomous" &&
-                        !window.confirm(t("settings.quick.autonomousConfirm"))
-                      ) {
-                        return;
-                      }
-                      saveChatPreference({ executionMode: value });
+                      void (async () => {
+                        if (
+                          value === "autonomous" &&
+                          settingsRef.current.agent.executionMode !== "autonomous" &&
+                          !(await confirmDialog(t("settings.quick.autonomousConfirm")))
+                        ) {
+                          return;
+                        }
+                        saveChatPreference({ executionMode: value });
+                      })();
                     }}
                   >
                     {label}
@@ -1472,13 +1486,15 @@ export function SettingsView({
             checked={settings.agent.fullAccessEnabled}
             disabled={!settingsLoaded}
             onChange={(fullAccessEnabled) => {
-              if (
-                fullAccessEnabled &&
-                !window.confirm(t("settings.permissions.fullAccessConfirm"))
-              ) {
-                return;
-              }
-              saveChatPreference({ fullAccessEnabled });
+              void (async () => {
+                if (
+                  fullAccessEnabled &&
+                  !(await confirmDialog(t("settings.permissions.fullAccessConfirm")))
+                ) {
+                  return;
+                }
+                saveChatPreference({ fullAccessEnabled });
+              })();
             }}
           />
         </SettingsGroup>
@@ -1723,7 +1739,7 @@ export function SettingsView({
         title={isZh ? "定时任务" : "Scheduled tasks"}
         heading={
           <header className="wa-section-heading">
-            <DuoFlowIcon name="clock" aria-hidden="true" />
+            <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
             <h2 id="runtime-title">{isZh ? "定时任务" : "Scheduled tasks"}</h2>
             <span className="wa-status-pill">{runtimeTaskSummaryLabel(runtimeTaskSummary)}</span>
           </header>
@@ -1734,7 +1750,7 @@ export function SettingsView({
         ) : null}
         <RuntimeTasksView source={runtimeTaskSource} onSummaryChange={setRuntimeTaskSummary} />
         <div className="wa-info-band wa-runtime-help">
-          <DuoFlowIcon name="messageSquare" aria-hidden="true" />
+          <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
           <span>
             {surface === "sidepanel" ? (
               isZh ? (
@@ -1817,7 +1833,7 @@ export function SettingsView({
         heading={
           <>
             <header className="wa-section-heading">
-              <DuoFlowIcon name="server" aria-hidden="true" />
+              <Server size={16} strokeWidth={1.75} aria-hidden="true" />
               <h2 id="services-title">{isZh ? "服务与备份" : "Services & Backup"}</h2>
             </header>
             {surface === "options" ? (
@@ -2232,7 +2248,7 @@ export function SettingsView({
                     "调试器",
                     "标签页管理",
                   ],
-                  onSelect: () => jumpToSettingsSection("agent", "native-permissions"),
+                  onSelect: () => jumpToSettingsSection("agent", "browser-control"),
                 },
                 {
                   id: "page-source",
@@ -2248,7 +2264,7 @@ export function SettingsView({
                     "源码",
                     "样式覆盖",
                   ],
-                  onSelect: () => jumpToSettingsSection("extensions", "page-source"),
+                  onSelect: () => jumpToSettingsSection("extensions", "page-source-control"),
                 },
                 {
                   id: "page-extensions",
@@ -2477,7 +2493,7 @@ export function SettingsView({
                   label: isZh ? "反思记录" : "Reflection logs",
                   categoryLabel: t("settings.cat.services"),
                   keywords: ["reflection", "lesson", "log", "反思", "反思记录", "经验"],
-                  onSelect: () => jumpToSettingsSection("services", "reflection"),
+                  onSelect: () => jumpToSettingsSection("services", "reflections"),
                 },
                 {
                   id: "runtime",

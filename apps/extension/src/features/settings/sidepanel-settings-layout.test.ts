@@ -8,7 +8,13 @@ const polish = path.join(styles, "sidepanel-polish.css");
 const stylesheet = path.resolve(__dirname, "sidepanel-settings-r11.css");
 const saveErrorText = "syntheticstoragefailurewithoutspaces".repeat(8);
 const css = () =>
-  [path.join(styles, "tokens.css"), path.join(styles, "surfaces.css"), polish, stylesheet]
+  [
+    path.join(styles, "tokens-vars.css"),
+    path.join(styles, "tokens.css"),
+    path.join(styles, "surfaces.css"),
+    polish,
+    stylesheet,
+  ]
     .map((file) => readFileSync(file, "utf8").replace(/@import[^;]+;/g, ""))
     .join("\n");
 

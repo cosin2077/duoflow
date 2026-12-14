@@ -13,20 +13,29 @@ import type {
 } from "@duoflow/contracts";
 import { DEFAULT_STARTER_TEMPLATES } from "@duoflow/contracts";
 import {
+  Archive,
   ArrowRightLeft,
   Bookmark,
   Camera,
   Code2,
+  Download,
   ExternalLink,
   FileJson,
+  FolderOpen,
   History,
   Link2,
   ListChecks,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
+  Minus,
   PenLine,
+  Pin,
   Plus,
   ScrollText,
   Settings,
+  Sparkles,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -61,7 +70,6 @@ import { CompactionActivity, useCompactionFeedback } from "./CompactionFeedback"
 import { Composer, type ComposerContextReference, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { conversationMarkdown, downloadText, exportFileBase } from "./conversation-download";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 import { displayConversationTitle } from "./display-title";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
@@ -321,7 +329,7 @@ function RunErrorBar({
           aria-label={t("chat.errorDismiss")}
           onClick={onDismiss}
         >
-          <DuoFlowIcon name="x" aria-hidden="true" />
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
         {showSettings || showDetail ? (
@@ -946,7 +954,7 @@ export function ChatShell({
         if (pageActionTrigger.current) onDismissPage(pageActionTrigger.current);
       }}
     >
-      <DuoFlowIcon name="x" aria-hidden="true" />
+      <X size={16} strokeWidth={1.75} aria-hidden="true" />
       {t("chat.closePageProduct", { product: PRODUCT_NAME })}
     </button>
   ) : null;
@@ -1024,7 +1032,7 @@ export function ChatShell({
           aria-pressed={docked === true}
           onClick={onToggleDocked}
         >
-          <DuoFlowIcon name="pin" aria-hidden="true" />
+          <Pin size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
       {!sidepanel && wideHeader ? (
@@ -1038,11 +1046,12 @@ export function ChatShell({
             onOpenSettings?.();
           }}
         >
-          <DuoFlowIcon name="settings" aria-hidden="true" />
+          <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
       <ActionMenu
         label={t("chat.moreActions")}
+        menuKind="conversation-actions"
         compact={sidepanel}
         inline={!sidepanel && expandedHeader}
         triggerRef={!sidepanel && !expandedHeader ? pageActionTrigger : undefined}
@@ -1111,7 +1120,7 @@ export function ChatShell({
             onOpenFiles?.();
           }}
         >
-          <DuoFlowIcon name="folder" aria-hidden="true" />
+          <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {sidepanel && onOpenTasks ? (
           <SidePanelButton type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
@@ -1132,7 +1141,7 @@ export function ChatShell({
             aria-pressed={docked === true}
             onClick={onToggleDocked}
           >
-            <DuoFlowIcon name="pin" aria-hidden="true" />
+            <Pin size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
         {sidepanel && onOpenInNewTab ? (
@@ -1165,7 +1174,7 @@ export function ChatShell({
           disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >
-          <DuoFlowIcon name="archive" aria-hidden="true" />
+          <Archive size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -1183,7 +1192,7 @@ export function ChatShell({
             )
           }
         >
-          <DuoFlowIcon name="download" aria-hidden="true" />
+          <Download size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -1226,7 +1235,7 @@ export function ChatShell({
               onOpenSettings?.();
             }}
           >
-            <DuoFlowIcon name="settings" aria-hidden="true" />
+            <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
         {!sidepanel && !expandedHeader ? dismissPageAction : null}
@@ -1244,15 +1253,7 @@ export function ChatShell({
           data-tip={t("chat.minimize")}
           onClick={onSwitchToMiniHud}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M5 12h14" />
-          </svg>
+          <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
       {!sidepanel && onToggleMaximized ? (
@@ -1264,7 +1265,11 @@ export function ChatShell({
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
-          <DuoFlowIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
+          {maximized ? (
+            <Minimize2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
         </button>
       ) : null}
       {!sidepanel && onClose ? (
@@ -1275,7 +1280,7 @@ export function ChatShell({
           data-tip={t("common.close")}
           onClick={onClose}
         >
-          <DuoFlowIcon name="x" aria-hidden="true" />
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
     </div>
@@ -1346,7 +1351,7 @@ export function ChatShell({
               in-panel mark would only repeat it. The in-page panel has no such chrome. */}
           {sidepanel ? null : (
             <span className="wa-chat-mark" aria-hidden="true">
-              <DuoFlowIcon name="sparkles" width={18} height={18} />
+              <Sparkles size={18} strokeWidth={1.75} aria-hidden="true" />
             </span>
           )}
           <h1 title={displayTitle}>
@@ -1421,7 +1426,7 @@ export function ChatShell({
               aria-label={t("chat.clearSelectionContext")}
               onClick={onClearSelection}
             >
-              <DuoFlowIcon name="x" aria-hidden="true" />
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
           ) : null}
         </div>
@@ -1636,7 +1641,7 @@ export function ChatShell({
                 aria-label={t("common.close")}
                 onClick={() => setSlashHelpOpen(false)}
               >
-                <DuoFlowIcon name="x" aria-hidden="true" />
+                <X size={16} strokeWidth={1.75} aria-hidden="true" />
               </button>
             </header>
             <ul className="wa-slash-help-list">

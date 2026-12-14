@@ -18,12 +18,14 @@ import {
   CornerUpLeft,
   Download,
   Eye,
+  GitFork,
   Globe,
   Image as ImageIcon,
   Link2,
   Paperclip,
   Pencil,
   Quote,
+  RefreshCw,
   RotateCcw,
   Square,
 } from "lucide-react";
@@ -56,7 +58,6 @@ import {
   ContextSummaryCard,
 } from "./CompactionFeedback";
 import { copyText } from "./conversation-download";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 import { presentError } from "./error-presentation";
 import {
   providerOnboardingAction,
@@ -1946,7 +1947,7 @@ export const MessageList = memo(function MessageList({
                           {copiedId === message.id ? (
                             <Check aria-hidden="true" size={14} />
                           ) : (
-                            <DuoFlowIcon name="copy" aria-hidden="true" />
+                            <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
                           )}
                         </button>
                         {copyFailedId === message.id ? (
@@ -1975,7 +1976,7 @@ export const MessageList = memo(function MessageList({
                               void Promise.resolve(onRegenerate(message)).catch(() => undefined)
                             }
                           >
-                            <DuoFlowIcon name="refresh" aria-hidden="true" />
+                            <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
                           </button>
                         ) : null}
                         {message.role === "assistant" ? (
@@ -1985,7 +1986,7 @@ export const MessageList = memo(function MessageList({
                             data-tip="分叉"
                             onClick={() => onFork?.(message)}
                           >
-                            <DuoFlowIcon name="fork" aria-hidden="true" />
+                            <GitFork size={14} strokeWidth={1.75} aria-hidden="true" />
                           </button>
                         ) : null}
                         {completedTaskOrigin &&

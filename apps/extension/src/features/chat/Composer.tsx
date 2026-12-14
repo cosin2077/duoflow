@@ -26,6 +26,7 @@ function ArrowUpIcon() {
   return <ArrowUp strokeWidth={2} size={16} aria-hidden="true" />;
 }
 
+import { Paperclip } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -47,7 +48,6 @@ import {
   type ConversationModelControlProps,
 } from "./ConversationModelControl";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 import type { ConversationDraftController } from "./draft-controller";
 import { formatErrorSummary } from "./error-presentation";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
@@ -1015,7 +1015,7 @@ function ComposerSession({
               className="wa-icon-button wa-attach-button"
               data-tip={t("composer.addAttachment")}
             >
-              <DuoFlowIcon name="paperclip" aria-hidden="true" />
+              <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
               <input
                 ref={fileInput}
                 type="file"

@@ -146,7 +146,19 @@ export function TranslationCard({
     const dismissOutside = (event: PointerEvent) => {
       if (dragRef.current || resizeRef.current) return;
       const node = cardRef.current;
-      if (!node || event.composedPath().includes(node)) return;
+      const path = event.composedPath();
+      if (
+        !node ||
+        path.includes(node) ||
+        path.some(
+          (target) =>
+            target instanceof Element &&
+            (target.hasAttribute("data-wa-overlay-child") ||
+              target.classList.contains("wa-shot-lb")),
+        )
+      ) {
+        return;
+      }
       onCloseRef.current();
     };
     const doc = cardRef.current?.ownerDocument ?? document;

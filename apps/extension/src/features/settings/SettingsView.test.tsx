@@ -2904,7 +2904,7 @@ describe("Options overview shortcuts", () => {
     );
   });
 
-  it("keeps the Drive card on the services category", async () => {
+  it("navigates the Drive card to the integrations category", async () => {
     const initial = snapshot();
     initial.agent.showAdvancedSettings = true;
     const user = userEvent.setup();
@@ -2912,7 +2912,7 @@ describe("Options overview shortcuts", () => {
     await user.click(screen.getByRole("button", { name: "通用与数据管理" }));
 
     await user.click(await screen.findByRole("button", { name: /^Google Drive：/u }));
-    expect(screen.getByRole("button", { name: "通用与数据管理" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "服务与集成" })).toHaveAttribute(
       "aria-current",
       "true",
     );

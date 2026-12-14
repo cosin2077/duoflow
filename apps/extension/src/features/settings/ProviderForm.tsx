@@ -17,7 +17,9 @@ import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState }
 import { useForm } from "react-hook-form";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { sameProviderOrigin } from "../../platform/storage/provider-secrets";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { NumberInput } from "../../platform/ui/NumberInput";
+import { Select } from "../../platform/ui/Select";
 import {
   AnySearchProvider,
   describeAnySearchFailure,
@@ -35,7 +37,6 @@ import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
 import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 import { SettingsHelp } from "./SettingsHelp";
-import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -231,6 +232,7 @@ export function ProviderForm({
   onPendingSiteDraftChange?(pending: boolean): void;
 }) {
   const { t, locale } = useI18n();
+  const confirmDialog = useConfirmDialog();
   const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
@@ -532,12 +534,17 @@ export function ProviderForm({
     }, 500);
   };
   const clearProviderApiKey = () => {
-    if (!window.confirm("确认清除当前 Provider 的 API Key？该模型将无法继续调用。")) return;
-    clearApiKeyVersionRef.current += 1;
-    clearApiKeyRef.current = true;
-    setClearApiKey(true);
-    setValue("apiKey", "", { shouldDirty: true });
-    scheduleAutoSave();
+    const targetProfileId = profile?.id;
+    void (async () => {
+      if (!(await confirmDialog("确认清除当前 Provider 的 API Key？该模型将无法继续调用。")))
+        return;
+      if (previousProfileRef.current?.id !== targetProfileId) return;
+      clearApiKeyVersionRef.current += 1;
+      clearApiKeyRef.current = true;
+      setClearApiKey(true);
+      setValue("apiKey", "", { shouldDirty: true });
+      scheduleAutoSave();
+    })();
   };
   const commitFieldValue = (target: EventTarget | null) => {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
@@ -864,12 +871,12 @@ export function ProviderForm({
               const conversationCount = await onConversationCount();
               if (
                 conversationCount > maxConversations &&
-                !window.confirm(
+                !(await confirmDialog(
                   t("settings.provider.maxConversationsConfirm", {
                     count: conversationCount,
                     limit: maxConversations,
                   }),
-                )
+                ))
               ) {
                 setMaxConversationsDraft(String(agent.maxConversations));
                 return;
@@ -1312,9 +1319,9 @@ export function ProviderForm({
                 </span>
               }
             >
-              <SettingsSelect
-                ariaLabel={t("settings.provider.searchService")}
-                triggerClassName="wa-set-select"
+              <Select
+                aria-label={t("settings.provider.searchService")}
+                className="wa-set-select"
                 value={searchDraft.provider}
                 options={[
                   { value: "tavily", label: "Tavily" },

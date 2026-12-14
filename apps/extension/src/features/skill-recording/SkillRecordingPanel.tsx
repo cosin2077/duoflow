@@ -7,7 +7,6 @@ import type {
   SkillRecordingIntentRefinement,
   SkillRecordingSession,
 } from "./types";
-import "./skill-recording-ui.css";
 
 export interface SkillRecordingPanelProps {
   session: SkillRecordingSession | null;

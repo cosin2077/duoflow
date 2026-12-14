@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n/I18nContext";
+import { useUiRoot } from "./ui-root";
 
 export interface SelectOption {
   value: string;
@@ -50,6 +51,7 @@ export function Select({
       ];
     });
   const { t } = useI18n();
+  const uiRoot = useUiRoot();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -180,8 +182,7 @@ export function Select({
       }
     }
   };
-  const root = trigger.current?.getRootNode();
-  const portalRoot = root instanceof ShadowRoot ? root : trigger.current?.ownerDocument.body;
+  const portalRoot = trigger.current ? uiRoot.getOverlayContainer(trigger.current) : undefined;
   return (
     <>
       <button
@@ -205,7 +206,7 @@ export function Select({
       </button>
       {shown && portalRoot
         ? createPortal(
-            <div className="wa-root wa-select-portal">
+            <div className="wa-select-portal" data-wa-overlay-child="select">
               <div
                 ref={popup}
                 id={id}

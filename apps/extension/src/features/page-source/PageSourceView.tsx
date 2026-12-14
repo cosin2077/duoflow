@@ -6,7 +6,6 @@ import type {
 } from "@duoflow/contracts";
 import { Code2, Download, File, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import "../../styles/r11-data.css";
 import { createPortal } from "react-dom";
 import { Select } from "../../platform/ui/Select";
 

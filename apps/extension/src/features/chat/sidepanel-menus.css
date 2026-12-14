@@ -39,7 +39,9 @@
   color: var(--wa-ink);
 }
 .wa-chat-shell.is-sidepanel:has(
-    .wa-header-actions > .wa-action-menu > [aria-label="更多对话操作"][aria-expanded="true"]
+    .wa-header-actions
+      > .wa-action-menu
+      > [data-menu-kind="conversation-actions"][aria-expanded="true"]
   )
   > .wa-message-scroll-wrap {
   opacity: 0.35;

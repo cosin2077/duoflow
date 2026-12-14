@@ -19,8 +19,10 @@ export function ensureOpenUiShadowRoot(
   const existing = host.shadowRoot?.querySelector<HTMLElement>(`[${UI_SHADOW_MOUNT_ATTRIBUTE}]`);
   if (existing) return existing;
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-  for (const style of globalThis.document.head?.querySelectorAll("style") ?? []) {
-    if (style.textContent) shadow.append(style.cloneNode(true));
+  if (inlineStyles.length === 0) {
+    for (const style of globalThis.document.head?.querySelectorAll("style") ?? []) {
+      if (style.textContent) shadow.append(style.cloneNode(true));
+    }
   }
   for (const text of inlineStyles) {
     if (!text) continue;

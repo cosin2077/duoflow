@@ -1,3 +1,5 @@
+@import "./tokens-vars.css";
+
 .wa-hook-approval-backdrop {
   box-sizing: border-box;
   position: fixed;
@@ -7,12 +9,8 @@
   place-items: center;
   padding: var(--wa-lg);
   background: rgb(17 24 39 / 0.62);
-  color: #1f2937;
-  font:
-    14px / 1.55 -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  color: var(--wa-ink);
+  font: 14px / 1.55 var(--wa-font-body);
   pointer-events: auto;
 }
 
@@ -24,9 +22,10 @@
   gap: var(--wa-md);
   overflow: auto;
   padding: var(--wa-lg);
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-lg);
-  background: #fff;
+  background: var(--wa-surface);
+  color: var(--wa-ink);
   box-shadow: var(--wa-shadow-lg);
 }
 
@@ -57,7 +56,7 @@
 }
 
 .wa-hook-approval-dialog dt {
-  color: #6b7280;
+  color: var(--wa-ink-soft);
 }
 
 .wa-hook-approval-dialog dd {
@@ -72,14 +71,11 @@
   overflow: auto;
   margin: 0;
   padding: var(--wa-md);
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
-  background: #f9fafb;
-  font:
-    12px / 1.5 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+  font: 12px / 1.5 var(--wa-font-mono);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -99,24 +95,24 @@
   box-sizing: border-box;
   min-height: 40px;
   padding: 0 var(--wa-md);
-  border: 1px solid #9ca3af;
+  border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-md);
-  background: #fff;
-  color: #1f2937;
+  background: var(--wa-surface);
+  color: var(--wa-ink);
   font: inherit;
   cursor: pointer;
 }
 
 .wa-hook-approval-actions button.is-primary {
-  border-color: #4338ca;
-  background: #4f46e5;
-  color: #fff;
+  border-color: transparent;
+  background: var(--wa-accent-fill);
+  color: var(--wa-on-accent-fill);
 }
 
 .wa-hook-approval-actions button.is-primary:hover:not(:disabled) {
-  border-color: #3730a3;
-  background: #4338ca;
-  color: #fff;
+  border-color: transparent;
+  background: var(--wa-accent-fill-hover);
+  color: var(--wa-on-accent-fill);
 }
 
 .wa-hook-approval-actions button:disabled {
@@ -127,38 +123,6 @@
 .wa-hook-approval-actions button:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .wa-hook-approval-backdrop {
-    color: #f3f4f6;
-  }
-
-  .wa-hook-approval-dialog {
-    border-color: #4b5563;
-    background: #1f2937;
-  }
-
-  .wa-hook-approval-dialog dt {
-    color: #9ca3af;
-  }
-
-  .wa-hook-approval-dialog pre {
-    border-color: #4b5563;
-    background: #111827;
-  }
-
-  .wa-hook-approval-actions button {
-    border-color: #6b7280;
-    background: #111827;
-    color: #f3f4f6;
-  }
-
-  .wa-hook-approval-actions button.is-primary {
-    border-color: #818cf8;
-    background: #6366f1;
-    color: #fff;
-  }
 }
 
 @media (max-width: 480px) {

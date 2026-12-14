@@ -1,0 +1,316 @@
+/* Pure design tokens ONLY (zero component rules).
+ * Safe to import independently in Light DOM (host-document.css, welcome.css),
+ * open ShadowRoots (sidepanel, options, overlay), and closed ShadowRoots (approval). */
+:root,
+:host,
+.wa-root {
+  color-scheme: light dark;
+  --wa-surface: #ffffff;
+  --wa-panel-shadow:
+    0 12px 40px rgb(15 23 42 / 0.14), 0 2px 8px rgb(15 23 42 / 0.06), 0 0 0 1px rgb(15 23 42 / 0.06);
+  --wa-panel-radius: 14px;
+  --wa-page-inset: 8px;
+  --wa-panel-gap: 12px;
+  --wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px);
+  --wa-panel-scrim: rgb(15 23 42 / 0.1);
+  --wa-size-badge-bg: #202439;
+  --wa-size-badge-ink: #ffffff;
+  --wa-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --wa-popover-shadow: 0 8px 24px rgb(15 23 42 / 0.1), 0 2px 6px rgb(15 23 42 / 0.04);
+  --wa-ghost-ink: var(--wa-ink-faint);
+  --wa-slash-narrow-font-size: 11.5px;
+  --wa-stop-focus-shadow: 0 0 0 2px var(--wa-surface), 0 0 0 4px rgb(196 63 74 / 0.35);
+  --wa-composer-focus: 0 0 0 3px rgb(87 71 238 / 0.08);
+  --wa-queue-row-shadow: inset 0 0 0 1px var(--wa-line-subtle);
+  --wa-line-subtle: #eceef5;
+  --wa-fill: #f3f4f8;
+  --wa-fill-strong: #eceef4;
+  --wa-ink-faint: #676d82;
+  /* 10px field and toast radius retained from the established control geometry. */
+  --wa-radius-field: 10px;
+  --wa-radius-segment: 7px;
+  --wa-radius-underline: 2px;
+  --wa-error-halo: 0 0 0 3px rgb(220 75 85 / 0.12);
+  --wa-focus-halo: 0 0 0 3px rgb(87 71 238 / 0.12);
+  --wa-shadow-segment: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 0.5px rgb(15 23 42 / 0.06);
+  --wa-warning-icon: #b07700;
+  --wa-error-soft: #fdeef0;
+  --wa-toast-shadow: 0 4px 12px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.06);
+  --wa-fade-h: 72px;
+  --wa-float-btn: 32px;
+  --wa-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --wa-toast-more-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
+  --wa-shadow-switch: 0 1px 2px rgb(15 23 42 / 0.2);
+  --wa-shadow-settings-mark: 0 4px 12px rgb(87 71 238 / 25%);
+  --wa-shadow-switch-knob: 0 1px 3px rgb(0 0 0 / 25%);
+  --wa-shadow-swatch-ring: 0 0 0 2px var(--wa-paper-raised);
+  --wa-paper: #fdfdff;
+  --wa-paper-raised: #fdfdff;
+  --wa-paper-muted: #f7f8fc;
+  --wa-ink: #202439;
+  --wa-ink-soft: #575d72;
+  --wa-line: #e2e4ee;
+  --wa-line-strong: #d1d5db;
+  --wa-accent: #5747ee;
+  --wa-accent-fill: #5747ee;
+  --wa-accent-fill-hover: #4338ca;
+  --wa-on-accent-fill: #ffffff;
+  --wa-danger-fill: #c43f4a;
+  --wa-danger-fill-hover: #a62c36;
+  --wa-on-danger-fill: #ffffff;
+  --wa-accent-strong: #4338ca;
+  --wa-accent-soft: #eeecff;
+  --wa-on-accent: #ffffff;
+  --wa-user-bg: #e9e6fb;
+  --wa-user-line: #dcd6f5;
+  --wa-user-fg: #302b45;
+  --wa-success: #278747;
+  --wa-success-ink: #1f7a49;
+  --wa-warning: #fff8e9;
+  --wa-warning-ink: #8a5a10;
+  --wa-warning-ink-strong: #8a5a10;
+  --wa-error: #c43f4a;
+  --wa-error-ink: #b3303a;
+  --wa-font-body:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --wa-font-display: var(--wa-font-body);
+  --wa-font-2xs: 11px;
+  --wa-font-xs: 12px;
+  --wa-font-sm: 13px;
+  --wa-font-md: 14px;
+  --wa-font-lg: 16px;
+  --wa-font-xl: 21px;
+  /* Chat header title. Shared so both chat surfaces use one size (see docs/design/ui-scale.md). */
+  --wa-font-title: 15px;
+  --wa-space-2: 2px;
+  --wa-space-6: 6px;
+  --wa-space-8: 8px;
+  --wa-space-10: 10px;
+  --wa-space-20: 20px;
+  --wa-2xl: 32px;
+  --wa-empty-state-top-space: var(--wa-2xl);
+  --wa-size-send: 36px;
+  --wa-size-tool: 28px;
+  --wa-favicon-radius: 3px;
+  /* Use px instead of rem so Shadow DOM surfaces stay immune to host `html { font-size }`. */
+  --wa-xs: 4px;
+  --wa-sm: 8px;
+  --wa-md: 12px;
+  --wa-lg: 16px;
+  --wa-xl: 24px;
+  --wa-radius-xs: 4px;
+  --wa-radius-sm: 6px;
+  --wa-radius-md: 8px;
+  --wa-radius-lg: 12px;
+  --wa-radius-pill: 999px;
+  --wa-radius-round: 50%;
+  --wa-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.08);
+  --wa-shadow-md: 0 4px 16px rgb(15 23 42 / 0.12);
+  --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.16);
+  --wa-shadow: var(--wa-shadow-lg);
+  /* Internal surface z-index hierarchy (ordered slots inside .wa-overlay-root). */
+  --wa-z-base: 1;
+  --wa-z-sticky: 5;
+  --wa-z-popover: 10;
+  --wa-z-overlay: 20;
+  --wa-z-floating: 20;
+  --wa-z-modal: 40;
+  --wa-z-toast: 50;
+  --wa-z-tooltip: 60;
+  /* Host-page top-level overlay band. */
+  --wa-z-page-shield: 2147483639;
+  --wa-z-page-root: 2147483640;
+  --wa-z-page-fab: 2147483641;
+  --wa-z-page-panel: 2147483642;
+  --wa-z-page-card: 2147483645;
+  --wa-z-page-mask: 2147483646;
+  --wa-z-max: 2147483647;
+  --wa-dur-fast: 120ms;
+  --wa-dur-base: 180ms;
+  --wa-dur-slow: 240ms;
+  --wa-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --wa-ease-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
+  --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 60%, transparent);
+  --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 18%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  :host,
+  .wa-root {
+    color-scheme: dark;
+    --wa-surface: #19191c;
+    --wa-popover-shadow: 0 8px 24px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.28);
+    --wa-ghost-ink: #8b8b96;
+    --wa-line-subtle: #2a2a30;
+    --wa-fill: #222226;
+    --wa-fill-strong: #2c2c33;
+    --wa-ink-faint: #92929e;
+    --wa-focus-halo: 0 0 0 3px rgb(155 140 255 / 0.16);
+    --wa-error-halo: 0 0 0 3px rgb(255 120 135 / 0.14);
+    --wa-paper: #19191c;
+    --wa-paper-raised: #19191c;
+    --wa-paper-muted: #111113;
+    --wa-ink: #f3f3f5;
+    --wa-ink-soft: #a4a4ae;
+    --wa-line: #2d2d34;
+    --wa-line-strong: #42424c;
+    --wa-accent: #9b8cff;
+    --wa-accent-fill: #5b4df0;
+    --wa-accent-fill-hover: #4f42d8;
+    --wa-on-accent-fill: #ffffff;
+    --wa-danger-fill: #c43f4a;
+    --wa-danger-fill-hover: #a62c36;
+    --wa-on-danger-fill: #ffffff;
+    --wa-accent-strong: #b6abff;
+    --wa-accent-soft: #272442;
+    --wa-on-accent: #111827;
+    --wa-user-bg: #262535;
+    --wa-user-line: #3c3a54;
+    --wa-user-fg: #f3f3f5;
+    --wa-success: #55ca82;
+    --wa-success-ink: #55ca82;
+    --wa-warning: #3a3019;
+    --wa-warning-ink: #f4c963;
+    --wa-warning-ink-strong: #f4c963;
+    --wa-warning-icon: #f4c963;
+    --wa-error-soft: rgb(255 120 135 / 0.14);
+    --wa-toast-shadow: 0 4px 12px rgb(0 0 0 / 0.36), 0 1px 2px rgb(0 0 0 / 0.24);
+    --wa-toast-more-shadow: 0 1px 2px rgb(0 0 0 / 0.24);
+    --wa-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.28), 0 0 0 1px rgb(255 255 255 / 0.06);
+    --wa-error: #ff7887;
+    --wa-error-ink: #ff7887;
+    --wa-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.34);
+    --wa-shadow-md: 0 4px 16px rgb(0 0 0 / 0.44);
+    --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.54);
+    --wa-shadow: var(--wa-shadow-lg);
+    --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 68%, transparent);
+    --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 26%, transparent);
+  }
+}
+
+:root[data-wa-theme="dark"],
+:host([data-wa-theme="dark"]),
+:host([data-wa-theme="dark"]) .wa-root,
+:host-context([data-wa-theme="dark"]),
+:host-context([data-wa-theme="dark"]) .wa-root,
+[data-wa-theme="dark"] .wa-root,
+.wa-root[data-wa-theme="dark"] {
+  color-scheme: dark;
+  --wa-surface: #19191c;
+  --wa-popover-shadow: 0 8px 24px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.28);
+  --wa-ghost-ink: #8b8b96;
+  --wa-line-subtle: #2a2a30;
+  --wa-fill: #222226;
+  --wa-fill-strong: #2c2c33;
+  --wa-ink-faint: #92929e;
+  --wa-focus-halo: 0 0 0 3px rgb(155 140 255 / 0.16);
+  --wa-error-halo: 0 0 0 3px rgb(255 120 135 / 0.14);
+  --wa-paper: #19191c;
+  --wa-paper-raised: #19191c;
+  --wa-paper-muted: #111113;
+  --wa-ink: #f3f3f5;
+  --wa-ink-soft: #a4a4ae;
+  --wa-line: #2d2d34;
+  --wa-line-strong: #42424c;
+  --wa-accent: #9b8cff;
+  --wa-accent-fill: #5b4df0;
+  --wa-accent-fill-hover: #4f42d8;
+  --wa-on-accent-fill: #ffffff;
+  --wa-danger-fill: #c43f4a;
+  --wa-danger-fill-hover: #a62c36;
+  --wa-on-danger-fill: #ffffff;
+  --wa-accent-strong: #b6abff;
+  --wa-accent-soft: #272442;
+  --wa-on-accent: #111827;
+  --wa-user-bg: #262535;
+  --wa-user-line: #3c3a54;
+  --wa-user-fg: #f3f3f5;
+  --wa-success: #55ca82;
+  --wa-success-ink: #55ca82;
+  --wa-warning: #3a3019;
+  --wa-warning-ink: #f4c963;
+  --wa-warning-ink-strong: #f4c963;
+  --wa-warning-icon: #f4c963;
+  --wa-error-soft: rgb(255 120 135 / 0.14);
+  --wa-toast-shadow: 0 4px 12px rgb(0 0 0 / 0.36), 0 1px 2px rgb(0 0 0 / 0.24);
+  --wa-toast-more-shadow: 0 1px 2px rgb(0 0 0 / 0.24);
+  --wa-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.28), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --wa-error: #ff7887;
+  --wa-error-ink: #ff7887;
+  --wa-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.34);
+  --wa-shadow-md: 0 4px 16px rgb(0 0 0 / 0.44);
+  --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.54);
+  --wa-shadow: var(--wa-shadow-lg);
+  --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 68%, transparent);
+  --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 26%, transparent);
+}
+
+:root[data-wa-theme="light"],
+:host([data-wa-theme="light"]),
+:host([data-wa-theme="light"]) .wa-root,
+:host-context([data-wa-theme="light"]),
+:host-context([data-wa-theme="light"]) .wa-root,
+[data-wa-theme="light"] .wa-root,
+.wa-root[data-wa-theme="light"] {
+  color-scheme: light;
+  --wa-surface: #ffffff;
+  --wa-popover-shadow: 0 8px 24px rgb(15 23 42 / 0.1), 0 2px 6px rgb(15 23 42 / 0.04);
+  --wa-ghost-ink: #676d82;
+  --wa-line-subtle: #eceef5;
+  --wa-fill: #f3f4f8;
+  --wa-fill-strong: #eceef4;
+  --wa-ink-faint: #676d82;
+  --wa-focus-halo: 0 0 0 3px rgb(87 71 238 / 0.12);
+  --wa-error-halo: 0 0 0 3px rgb(220 75 85 / 0.12);
+  --wa-paper: #fdfdff;
+  --wa-paper-raised: #fdfdff;
+  --wa-paper-muted: #f7f8fc;
+  --wa-ink: #202439;
+  --wa-ink-soft: #575d72;
+  --wa-line: #e2e4ee;
+  --wa-line-strong: #d1d5db;
+  --wa-accent: #5747ee;
+  --wa-accent-fill: #5747ee;
+  --wa-accent-fill-hover: #4338ca;
+  --wa-on-accent-fill: #ffffff;
+  --wa-danger-fill: #c43f4a;
+  --wa-danger-fill-hover: #a62c36;
+  --wa-on-danger-fill: #ffffff;
+  --wa-accent-strong: #4338ca;
+  --wa-accent-soft: #eeecff;
+  --wa-on-accent: #ffffff;
+  --wa-user-bg: #e9e6fb;
+  --wa-user-line: #dcd6f5;
+  --wa-user-fg: #302b45;
+  --wa-success: #278747;
+  --wa-success-ink: #1f7a49;
+  --wa-warning: #fff8e9;
+  --wa-warning-ink: #8a5a10;
+  --wa-warning-ink-strong: #8a5a10;
+  --wa-warning-icon: #b07700;
+  --wa-error-soft: #fdeef0;
+  --wa-toast-shadow: 0 4px 12px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.06);
+  --wa-toast-more-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
+  --wa-error: #c43f4a;
+  --wa-error-ink: #b3303a;
+  --wa-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.08);
+  --wa-shadow-md: 0 4px 16px rgb(15 23 42 / 0.12);
+  --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.16);
+  --wa-shadow: var(--wa-shadow-lg);
+  --wa-focus-ring: 1.5px solid color-mix(in srgb, var(--wa-accent) 60%, transparent);
+  --wa-focus-ring-shadow: 0 0 0 2.5px color-mix(in srgb, var(--wa-accent) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :host,
+  .wa-root {
+    --wa-dur-fast: 0ms;
+    --wa-dur-base: 0ms;
+    --wa-dur-slow: 0ms;
+  }
+}

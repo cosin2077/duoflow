@@ -2,6 +2,7 @@ import { type MemoryEntry, MemoryEntrySchema } from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 
 const MemoryListSchema = z.array(MemoryEntrySchema);
 
@@ -38,6 +39,7 @@ export function AgentMemoriesPanel({
   onSitesDiscovered?: ((sites: string[]) => void) | undefined;
 }) {
   const rpc = useMemo(() => createChromeRpcClient(), []);
+  const confirmDialog = useConfirmDialog();
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -133,7 +135,7 @@ export function AgentMemoriesPanel({
   };
 
   const removeEntry = async (entry: MemoryEntry) => {
-    if (!window.confirm(`删除记忆「${memoryTitle(entry)}」？此操作不可撤销。`)) return;
+    if (!(await confirmDialog(`删除记忆「${memoryTitle(entry)}」？此操作不可撤销。`))) return;
     setBusyId(entry.id);
     setError("");
     try {

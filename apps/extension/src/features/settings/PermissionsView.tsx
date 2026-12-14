@@ -4,9 +4,11 @@ import type {
   PermissionDomain,
   PermissionSettings,
 } from "@duoflow/contracts";
-import { useId } from "react";
+import { Puzzle } from "lucide-react";
+import { useId, useRef } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
+import { Select } from "../../platform/ui/Select";
 import type { PermissionAvailability, PermissionName } from "./permission-state";
 import {
   SettingsField,
@@ -15,7 +17,6 @@ import {
   SettingsSwitchRow,
   useSettingsDesign,
 } from "./SettingsDesign";
-import { SettingsSelect } from "./SettingsSelect";
 import safetyStyles from "./settings-safety-reference.css?inline";
 
 /** 矩阵卡内的次级小节标题（纯视觉分组，无 ARIA 语义负担）。 */
@@ -200,16 +201,21 @@ export function PermissionsView({
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
   const { t } = useI18n();
+  const confirmDialog = useConfirmDialog();
   const sidepanel = useSettingsDesign();
   const modeDescriptionId = useId();
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
   const changeExecutionMode = (executionMode: AgentBehaviorSettings["executionMode"]) => {
-    if (
-      executionMode === "autonomous" &&
-      !window.confirm(t("settings.permissions.autonomousConfirm"))
-    ) {
-      return;
-    }
-    onAgentChange({ ...agent, executionMode });
+    void (async () => {
+      if (
+        executionMode === "autonomous" &&
+        !(await confirmDialog(t("settings.permissions.autonomousConfirm")))
+      ) {
+        return;
+      }
+      onAgentChange({ ...agentRef.current, executionMode });
+    })();
   };
   return (
     <SettingsSection
@@ -220,7 +226,7 @@ export function PermissionsView({
       groupedChildren={sidepanel}
       heading={
         <header className={`wa-section-heading${sidepanel ? "" : " wa-sr-only"}`}>
-          <DuoFlowIcon name="puzzle" aria-hidden="true" />
+          <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
           <h2 id="capabilities-title">{t("settings.permissions.title")}</h2>
         </header>
       }
@@ -324,13 +330,15 @@ export function PermissionsView({
               checked={agent.fullAccessEnabled}
               risk
               onChange={(fullAccessEnabled) => {
-                if (
-                  fullAccessEnabled &&
-                  !window.confirm(t("settings.permissions.fullAccessConfirm"))
-                ) {
-                  return;
-                }
-                onAgentChange({ ...agent, fullAccessEnabled });
+                void (async () => {
+                  if (
+                    fullAccessEnabled &&
+                    !(await confirmDialog(t("settings.permissions.fullAccessConfirm")))
+                  ) {
+                    return;
+                  }
+                  onAgentChange({ ...agentRef.current, fullAccessEnabled });
+                })();
               }}
             />
             {sidepanel ? <small>{t("settings.permissions.fullAccessSideNote")}</small> : null}
@@ -467,9 +475,9 @@ export function PermissionsView({
               optionsClassName="wa-field wa-capability-mode wa-capability-pointer-pace"
               help={t("settings.permissions.pointerPaceHelp")}
             >
-              <SettingsSelect
+              <Select
                 id="wa-permissionsview-3"
-                ariaLabel={t("settings.permissions.pointerPace")}
+                aria-label={t("settings.permissions.pointerPace")}
                 value={capabilities.agentOperationPointerPace}
                 options={[
                   { value: "normal", label: t("settings.permissions.pointerPaceNormal") },

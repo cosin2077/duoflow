@@ -30,7 +30,7 @@
 
 mark[data-duoflow-highlight] {
   color: inherit;
-  border-radius: var(--wa-radius-underline);
+  border-radius: var(--wa-radius-underline, 2px);
   box-decoration-break: clone;
 }
 

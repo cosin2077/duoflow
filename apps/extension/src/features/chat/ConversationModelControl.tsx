@@ -4,7 +4,7 @@ import { Check, ChevronDown, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { useUiRoot } from "../../platform/ui/ui-root";
+import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import type { ProviderModelsList } from "../shell/source";
 import { formatErrorSummary } from "./error-presentation";
 
@@ -359,7 +359,9 @@ export function ConversationModelControl({
       setOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape") {
+        event.preventDefault();
         event.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus({ preventScroll: true });
@@ -408,7 +410,39 @@ export function ConversationModelControl({
     });
   };
 
+  const moveOptionFocus = (direction: "next" | "prev" | "first" | "last") => {
+    const options = [
+      ...(popoverRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="option"]:not(:disabled)',
+      ) ?? []),
+    ];
+    if (options.length === 0) return;
+    const ownerDoc = popoverRef.current?.ownerDocument ?? document;
+    const active = deepActiveElement(ownerDoc);
+    const current = options.indexOf(active as HTMLButtonElement);
+    const target =
+      direction === "first"
+        ? options[0]
+        : direction === "last"
+          ? options.at(-1)
+          : direction === "next"
+            ? options[(current + 1) % options.length]
+            : options[(current <= 0 ? options.length : current) - 1];
+    target?.focus({ preventScroll: true });
+  };
+
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveOptionFocus("first");
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveOptionFocus("last");
+      return;
+    }
     if (event.key !== "Enter") return;
     event.preventDefault();
     if (!trimmedQuery) return;
@@ -421,6 +455,22 @@ export function ConversationModelControl({
       selectModel(otherModels[0]);
     } else {
       selectModel(trimmedQuery);
+    }
+  };
+
+  const handleListboxKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveOptionFocus("next");
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveOptionFocus("prev");
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      moveOptionFocus("first");
+    } else if (event.key === "End") {
+      event.preventDefault();
+      moveOptionFocus("last");
     }
   };
 
@@ -542,6 +592,7 @@ export function ConversationModelControl({
                 className="wa-model-option-list"
                 role="listbox"
                 aria-label={t("composer.modelSection")}
+                onKeyDown={handleListboxKeyDown}
               >
                 {loadingModels && allCandidates.length <= 1 ? (
                   <div className="wa-model-status-hint">{t("composer.modelLoading")}</div>

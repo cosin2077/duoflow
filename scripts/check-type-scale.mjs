@@ -26,7 +26,8 @@ function check(condition, message) {
  * Pulls every `--wa-font-*` declaration from the token block so the scale has one source of truth.
  */
 async function readFontTokens() {
-  const css = await readFile(join(styles, "tokens.css"), "utf8");
+  const varsCss = await readFile(join(styles, "tokens-vars.css"), "utf8").catch(() => "");
+  const css = `${varsCss}\n${await readFile(join(styles, "tokens.css"), "utf8")}`;
   const tokens = new Map();
   for (const match of css.matchAll(/--wa-font-(2xs|xs|sm|md|lg|title):\s*(\d+)px;/g)) {
     tokens.set(match[1], Number(match[2]));

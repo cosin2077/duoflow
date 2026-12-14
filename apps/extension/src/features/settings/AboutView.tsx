@@ -1,6 +1,6 @@
+import { Box } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
 interface BuildInfo {
@@ -70,7 +70,7 @@ export function AboutView({
       data-settings-section="about"
     >
       <header className="wa-section-heading">
-        <DuoFlowIcon name="cube" aria-hidden="true" />
+        <Box size={16} strokeWidth={1.75} aria-hidden="true" />
         <h2 id="wa-about-title">{t("settings.about.title")}</h2>
       </header>
       <dl className="wa-settings-about-facts">

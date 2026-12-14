@@ -207,9 +207,8 @@ function ToastItem({
       data-toast-key={toast.key}
       className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}`}
       role={toast.kind === "error" || toast.kind === "warning" ? "alert" : "status"}
-      // role=alert already asserts its own live region; leaving it inheriting the
-      // polite viewport would announce the same message twice in some readers.
-      aria-live={toast.kind === "error" || toast.kind === "warning" ? "off" : undefined}
+      aria-live={toast.kind === "error" || toast.kind === "warning" ? "assertive" : "polite"}
+      aria-atomic="true"
       aria-busy={toast.kind === "loading" ? true : undefined}
     >
       <span className={`wa-page-toast-icon${updating ? " is-updating" : ""}`}>
@@ -555,7 +554,6 @@ export function ToastViewport({
       ref={viewportRef}
       className={`wa-page-toasts wa-toast-placement-${placement}`}
       aria-label="通知"
-      aria-live="polite"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocusCapture={(event) => {

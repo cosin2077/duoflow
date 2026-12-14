@@ -181,7 +181,7 @@ export default defineContentScript({
       name: "duoflow-ui",
       position: "overlay",
       anchor: PAGE_SHELL_UI_ANCHOR,
-      zIndex: 2147483642,
+      zIndex: 2147483645,
       onMount(container) {
         shellMountState.mountInProgress = true;
         try {

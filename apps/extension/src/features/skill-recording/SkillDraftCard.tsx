@@ -1,7 +1,6 @@
 import { Check, CheckCircle2, Play, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import "./skill-recording-ui.css";
 
 export interface SkillDraftCardData {
   name: string;
