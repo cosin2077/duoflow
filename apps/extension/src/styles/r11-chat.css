@@ -2572,11 +2572,11 @@
 .wa-chat-shell .wa-composer .wa-composer-toolbar {
   gap: var(--wa-space-6);
 }
-/* One unified surface for all secondary composer controls, in idle and while a run is active. */
-.wa-chat-shell .wa-composer-card .wa-attach-button,
-.wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button,
-.wa-chat-shell .wa-composer-page-context,
-.wa-chat-shell .wa-composer-teach-btn {
+/* One unified surface for all secondary composer controls on Page Chat (Side Panel uses ghost buttons above). */
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-attach-button,
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-permission-control .wa-more-button,
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-page-context,
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-teach-btn {
   height: 34px;
   min-height: 34px;
   border: 1px solid #dce4ef;
@@ -2584,10 +2584,13 @@
   background: #f8fafd;
   color: #42536e;
 }
-.wa-chat-shell .wa-composer-card .wa-attach-button:hover:not(:disabled),
-.wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:hover:not(:disabled),
-.wa-chat-shell .wa-composer-page-context:hover:not(:disabled),
-.wa-chat-shell .wa-composer-teach-btn:hover:not(:disabled) {
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-attach-button:hover:not(:disabled),
+.wa-chat-shell:not(.is-sidepanel)
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button:hover:not(:disabled),
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-page-context:hover:not(:disabled),
+.wa-chat-shell:not(.is-sidepanel) .wa-composer-teach-btn:hover:not(:disabled) {
   border-color: #c5d3e6;
   background: #eff4fb;
   color: #1f2d45;
@@ -2598,7 +2601,7 @@
   opacity: 0.46;
   cursor: not-allowed;
 }
-.wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
+.wa-root .wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-attach-button {
   border-color: #dce4ef !important;
 }
 .wa-chat-shell .wa-composer-toolbar :is(button, label):focus-visible,
@@ -2698,23 +2701,30 @@
   .wa-chat-shell .wa-composer .wa-composer-card {
     border-color: var(--wa-line);
   }
-  .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button,
-  .wa-chat-shell .wa-composer .wa-composer-card .wa-permission-control .wa-more-button,
-  .wa-chat-shell .wa-composer-page-context,
-  .wa-chat-shell .wa-composer-teach-btn:not(.is-recording) {
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer .wa-composer-card .wa-attach-button,
+  .wa-chat-shell:not(.is-sidepanel)
+    .wa-composer
+    .wa-composer-card
+    .wa-permission-control
+    .wa-more-button,
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer-page-context,
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer-teach-btn:not(.is-recording) {
     border-color: var(--wa-line);
     background: var(--wa-paper-muted);
     color: var(--wa-ink-soft);
   }
-  .wa-chat-shell .wa-composer-card .wa-attach-button:hover:not(:disabled),
-  .wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:hover:not(:disabled),
-  .wa-chat-shell .wa-composer-page-context:hover:not(:disabled),
-  .wa-chat-shell .wa-composer-teach-btn:not(.is-recording):hover:not(:disabled) {
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-attach-button:hover:not(:disabled),
+  .wa-chat-shell:not(.is-sidepanel)
+    .wa-composer-card
+    .wa-permission-control
+    .wa-more-button:hover:not(:disabled),
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer-page-context:hover:not(:disabled),
+  .wa-chat-shell:not(.is-sidepanel) .wa-composer-teach-btn:not(.is-recording):hover:not(:disabled) {
     border-color: var(--wa-line-strong, var(--wa-line));
     background: var(--wa-fill);
     color: var(--wa-ink);
   }
-  .wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
+  .wa-root .wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-attach-button {
     border-color: var(--wa-line) !important;
   }
 }
@@ -2723,7 +2733,7 @@
   border-color: var(--wa-line);
 }
 :host-context([data-wa-theme="dark"])
-  .wa-chat-shell
+  .wa-chat-shell:not(.is-sidepanel)
   .wa-composer
   .wa-composer-card
   :is(
@@ -2733,7 +2743,7 @@
     .wa-composer-teach-btn:not(.is-recording)
   ),
 [data-wa-theme="dark"]
-  .wa-chat-shell
+  .wa-chat-shell:not(.is-sidepanel)
   .wa-composer
   .wa-composer-card
   :is(
