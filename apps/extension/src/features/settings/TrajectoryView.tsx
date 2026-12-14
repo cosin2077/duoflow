@@ -1,10 +1,10 @@
 import type { AgentBehaviorSettings, SettingsSnapshot } from "@duoflow/contracts";
+import { Activity, Download, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { TrajectoryRecorder } from "../trajectory/recorder";
 import {
@@ -171,7 +171,7 @@ export function TrajectoryView({
       }
       heading={
         <header className="wa-section-heading">
-          <DuoFlowIcon name="activity" aria-hidden="true" />
+          <Activity size={16} strokeWidth={1.75} aria-hidden="true" />
           <h2 id="trajectory-title">会话执行记录</h2>
           <span
             className={
@@ -258,7 +258,7 @@ export function TrajectoryView({
               onClick={() => void refresh()}
               disabled={loading}
             >
-              <DuoFlowIcon name="refresh" aria-hidden="true" />
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
               刷新
             </button>
           </SettingsRow>
@@ -401,7 +401,7 @@ export function TrajectoryView({
                 onClick={() => void refresh()}
                 disabled={loading}
               >
-                <DuoFlowIcon name="refresh" aria-hidden="true" />
+                <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
                 刷新
               </button>
               <button
@@ -527,7 +527,7 @@ function TrajectoryManagerDialog({
               onClick={onRefresh}
               disabled={loading}
             >
-              <DuoFlowIcon name="refresh" aria-hidden="true" />
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
               刷新
             </button>
             <button
@@ -540,7 +540,7 @@ function TrajectoryManagerDialog({
               aria-label="关闭执行轨迹管理"
               onClick={onClose}
             >
-              <DuoFlowIcon name="x" aria-hidden="true" />
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -611,7 +611,7 @@ function TrajectoryManagerDialog({
                               disabled={busyId !== undefined && busyId !== record.id}
                               onClick={() => void onExport(record)}
                             >
-                              <DuoFlowIcon name="download" aria-hidden="true" />
+                              <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                               {busyId === record.id ? "取消导出" : "导出 ZIP"}
                             </button>
                             <button
@@ -620,7 +620,7 @@ function TrajectoryManagerDialog({
                               disabled={active || busyId !== undefined}
                               onClick={() => void onDelete(record)}
                             >
-                              <DuoFlowIcon name="trash" aria-hidden="true" />
+                              <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                               {confirmId === record.id ? "再次确认删除" : "删除"}
                             </button>
                           </div>

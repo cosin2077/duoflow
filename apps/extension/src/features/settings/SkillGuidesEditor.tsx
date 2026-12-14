@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { useSettingsDesign } from "./SettingsDesign";
 
 const CollectionSchema = z.object({ raw: z.string(), revision: z.string() }).strict();
@@ -49,6 +50,7 @@ function parseSkillSummaries(raw: string): SkillSummary[] {
 }
 
 export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
+  const confirmDialog = useConfirmDialog();
   const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const [collections, setCollections] = useState<
@@ -98,9 +100,9 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
     setStatus("");
     try {
       if (
-        !window.confirm(
+        !(await confirmDialog(
           `保存${scope === "global" ? "全局" : "本站"}流程指南？删除的指南会被移除；修改后回到草稿，需重新发布。`,
-        )
+        ))
       )
         return;
       const next = CollectionSchema.parse(
@@ -134,7 +136,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       return;
     }
     if (!Array.isArray(parsed)) return;
-    if (action === "delete" && !window.confirm(`删除 Skill「${name}」？此操作不可撤销。`)) {
+    if (action === "delete" && !(await confirmDialog(`删除 Skill「${name}」？此操作不可撤销。`))) {
       return;
     }
     const nextList =
@@ -348,12 +350,15 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
           className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
           disabled={busy}
           onClick={() => {
-            if (
-              (drafts.global !== collections.global.raw || drafts.site !== collections.site.raw) &&
-              !window.confirm("重新读取将丢弃未保存的指南草稿，继续？")
-            )
-              return;
-            void load();
+            void (async () => {
+              if (
+                (drafts.global !== collections.global.raw ||
+                  drafts.site !== collections.site.raw) &&
+                !(await confirmDialog("重新读取将丢弃未保存的指南草稿，继续？"))
+              )
+                return;
+              void load();
+            })();
           }}
         >
           重新读取指南

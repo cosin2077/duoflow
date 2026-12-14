@@ -2,7 +2,6 @@ import type { StaticMessageKey } from "@duoflow/i18n";
 import { ArrowLeft, ArrowUp, Sparkles } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import "./sidepanel-settings-r11.css";
 
 /**
  * Four-tab configuration model used by the native side panel. The labels are the
@@ -59,6 +58,7 @@ export function SidePanelSettingsLayout(props: {
 }) {
   const {
     children,
+    flow,
     category,
     onCategory,
     onOpenFullSettings,
@@ -70,6 +70,7 @@ export function SidePanelSettingsLayout(props: {
   } = props;
   const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
+  const resolvedBody = flow ?? body;
   const tabs = useRef<HTMLElement>(null);
   const aiDockRef = useRef<HTMLDivElement>(null);
   const [aiDraft, setAiDraft] = useState("");
@@ -78,7 +79,7 @@ export function SidePanelSettingsLayout(props: {
 
   const chooseCategory = (next: string) => {
     onCategory(next);
-    if (body.current) body.current.scrollTop = 0;
+    if (resolvedBody.current) resolvedBody.current.scrollTop = 0;
   };
 
   const submitAiConfig = (raw: string) => {
@@ -176,7 +177,7 @@ export function SidePanelSettingsLayout(props: {
           </nav>
         </div>
       </div>
-      <div className="wa-set-scroll" ref={body}>
+      <div className="wa-set-scroll" ref={resolvedBody}>
         <div className="wa-set-body">{children}</div>
       </div>
       {onAskAgentConfig ? (

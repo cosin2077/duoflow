@@ -1,6 +1,7 @@
 import type { ServiceSettings } from "@duoflow/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
 
 import type { ArchiveSummary } from "../backup/archive";
@@ -43,6 +44,7 @@ export function DriveView({
   resetSignal?: number;
   variant?: "shared" | "native";
 }) {
+  const confirmDialog = useConfirmDialog();
   const sidepanel = useSettingsDesign();
   const fieldId = useId();
   const {
@@ -102,30 +104,35 @@ export function DriveView({
     });
   };
   const disconnect = () => {
-    if (!window.confirm("断开 Google Drive 将清除本地授权和自动备份密码。确认继续？")) return;
-    execute("disconnect", async () => {
-      const result = await source.disconnect();
-      setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
-      setResult(
-        result.remoteRevoked
-          ? "已断开 Google Drive，并已在 Google 端撤销授权"
-          : "已清除本地 Google Drive 授权；远端授权未撤销，可到 Google 账号页移除访问权限",
-      );
-    });
+    void (async () => {
+      if (!(await confirmDialog("断开 Google Drive 将清除本地授权和自动备份密码。确认继续？")))
+        return;
+      execute("disconnect", async () => {
+        const result = await source.disconnect();
+        setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
+        setResult(
+          result.remoteRevoked
+            ? "已断开 Google Drive，并已在 Google 端撤销授权"
+            : "已清除本地 Google Drive 授权；远端授权未撤销，可到 Google 账号页移除访问权限",
+        );
+      });
+    })();
   };
   const restore = () => {
-    if (
-      !window.confirm(
-        "将用 Google Drive 备份覆盖扩展设置、会话与本地数据。当前 Drive 连接凭据会保留。确认继续？",
-      )
-    ) {
-      return;
-    }
-    execute("restore", async () => {
-      await source.restore(passphrase);
-      await onRestore?.();
-      setResult("已从云端恢复");
-    });
+    void (async () => {
+      if (
+        !(await confirmDialog(
+          "将用 Google Drive 备份覆盖扩展设置、会话与本地数据。当前 Drive 连接凭据会保留。确认继续？",
+        ))
+      ) {
+        return;
+      }
+      execute("restore", async () => {
+        await source.restore(passphrase);
+        await onRestore?.();
+        setResult("已从云端恢复");
+      });
+    })();
   };
   const archiveAvailable =
     source.archiveBackup !== undefined &&
@@ -347,24 +354,26 @@ export function DriveView({
                     type="button"
                     disabled={!connected || busy !== undefined}
                     onClick={() => {
-                      if (
-                        !window.confirm(
-                          `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
+                      void (async () => {
+                        if (
+                          !(await confirmDialog(
+                            `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
+                          ))
                         )
-                      )
-                        return;
-                      execute("archiveRestore", async () => {
-                        const restored = await source.archiveRestore?.(
-                          archive.id,
-                          archive.sourceId,
-                        );
-                        await onRestore?.();
-                        setResult(
-                          restored?.skipped?.length
-                            ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
-                            : "已从归档恢复",
-                        );
-                      });
+                          return;
+                        execute("archiveRestore", async () => {
+                          const restored = await source.archiveRestore?.(
+                            archive.id,
+                            archive.sourceId,
+                          );
+                          await onRestore?.();
+                          setResult(
+                            restored?.skipped?.length
+                              ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
+                              : "已从归档恢复",
+                          );
+                        });
+                      })();
                     }}
                   >
                     {busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}
@@ -586,21 +595,23 @@ export function DriveView({
                   (item) => archiveSelectionKey(item) === selectedArchive,
                 );
                 if (!archive) return;
-                if (
-                  !window.confirm(
-                    `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
+                void (async () => {
+                  if (
+                    !(await confirmDialog(
+                      `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
+                    ))
                   )
-                )
-                  return;
-                execute("archiveRestore", async () => {
-                  const restored = await source.archiveRestore?.(archive.id, archive.sourceId);
-                  await onRestore?.();
-                  setResult(
-                    restored?.skipped?.length
-                      ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
-                      : "已从归档恢复",
-                  );
-                });
+                    return;
+                  execute("archiveRestore", async () => {
+                    const restored = await source.archiveRestore?.(archive.id, archive.sourceId);
+                    await onRestore?.();
+                    setResult(
+                      restored?.skipped?.length
+                        ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
+                        : "已从归档恢复",
+                    );
+                  });
+                })();
               }}
             >
               {busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}

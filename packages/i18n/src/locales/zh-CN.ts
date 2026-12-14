@@ -1370,6 +1370,37 @@ export const zhCN = {
   "trace.incomplete": "未完整",
   "trace.uncertain": "待核验",
   "trace.stepsCount": "{count} 步",
+
+  // Shared UI Primitives, ErrorBoundary, Confirm Dialog, Toasts & Hook Approval
+  "ui.errorBoundary.title": "界面渲染遇到异常",
+  "ui.errorBoundary.description": "当前面板发生了未预期的错误，重新加载后通常可以恢复。",
+  "ui.errorBoundary.reload": "重新加载",
+  "ui.confirm.title": "请确认操作",
+  "ui.confirm.confirm": "确认",
+  "ui.confirm.cancel": "取消",
+  "ui.search.clear": "清空搜索",
+  "ui.copy.copy": "复制",
+  "ui.copy.copied": "已复制",
+  "ui.copy.failed": "复制失败",
+  "ui.toast.close": "关闭提示",
+  "settings.subHeader.back": "返回",
+  "hookApproval.registerTitle": "网页脚本请求注册工具",
+  "hookApproval.callTitle": "页面脚本请求调用工具",
+  "hookApproval.registerWarning":
+    "批准后，工具代码和权限摘要会绑定到此 Origin。函数闭包仅在当前文档有效；检查下面的代码与运行域。",
+  "hookApproval.callWarning": "只允许你信任的脚本和参数。此次决定仅适用于这一回调用。",
+  "hookApproval.scriptLabel": "脚本",
+  "hookApproval.pageLabel": "页面",
+  "hookApproval.toolLabel": "工具",
+  "hookApproval.manifestHeading": "工具清单与实现代码",
+  "hookApproval.argsHeading": "调用参数",
+  "hookApproval.binaryWarning":
+    "大文件正文不会展开显示；摘要包含字节数和 Base64 内容的 SHA-256，请核对保存路径与摘要。",
+  "hookApproval.deny": "拒绝",
+  "hookApproval.approveRegister": "批准工具注册",
+  "hookApproval.allowOnce": "允许这一次",
+  "hookApproval.expiredError": "审批已过期或页面已切换；工具没有执行。",
+  "hookApproval.submitError": "无法提交审批决定。工具没有执行。",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

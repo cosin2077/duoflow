@@ -236,7 +236,9 @@ describe("ProviderForm draft synchronization", () => {
         }),
     );
     const form = renderForm({ onSave });
-    fireEvent.click(screen.getByRole("button", { name: "清除 API Key" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "清除 API Key" }));
+    });
     flushAutoSave();
     const saved = onSave.mock.calls[0]?.[0];
     if (!saved) throw new Error("Missing clear save");
@@ -256,14 +258,16 @@ describe("ProviderForm draft synchronization", () => {
     expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "未配置");
   });
 
-  it("keeps the clear intent while optimistic props arrive before persistence", () => {
+  it("keeps the clear intent while optimistic props arrive before persistence", async () => {
     vi.useFakeTimers();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const onSave = vi.fn<ComponentProps<typeof ProviderForm>["onSave"]>(
       () => new Promise<void>(() => {}),
     );
     const form = renderForm({ onSave });
-    fireEvent.click(screen.getByRole("button", { name: "清除 API Key" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "清除 API Key" }));
+    });
     flushAutoSave();
     const optimistic = onSave.mock.calls[0]?.[0];
     if (!optimistic) throw new Error("Missing optimistic clear save");

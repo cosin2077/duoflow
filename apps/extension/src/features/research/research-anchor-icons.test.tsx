@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { createId, ResearchAnchorRecordSchema } from "@duoflow/contracts";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { UiRootProvider } from "../../platform/ui/ui-root";
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { ResearchAnchorIcons } from "./research-anchor-icons";
 
@@ -480,6 +481,62 @@ describe("ResearchAnchorIcons", () => {
       expect(screen.getByRole("button", { name: "继续对话：目标文本" })).toBeInTheDocument();
       fireEvent.pointerDown(document.body);
       expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).toBeNull();
+    } finally {
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
+
+  it("keeps toolbar interactive inside an open ShadowRoot across pointerdown and click", async () => {
+    const article = document.createElement("article");
+    article.textContent = "目标文本";
+    document.body.append(article);
+    const shadowHost = document.createElement("div");
+    const shadowRoot = shadowHost.attachShadow({ mode: "open" });
+    const mount = document.createElement("div");
+    mount.className = "wa-root";
+    const appMount = document.createElement("div");
+    mount.append(appMount);
+    shadowRoot.append(mount);
+    document.body.append(shadowHost);
+
+    const original = Range.prototype.getBoundingClientRect;
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
+    });
+    const onOpen = vi.fn();
+    const agent = record("agent");
+
+    try {
+      render(
+        <UiRootProvider container={mount}>
+          <ResearchAnchorIcons
+            records={[agent]}
+            onOpen={onOpen}
+            onDelete={vi.fn(async () => true)}
+          />
+        </UiRootProvider>,
+        { container: appMount },
+      );
+
+      const trigger = shadowRoot.querySelector<HTMLButtonElement>(
+        'button[aria-label="打开已保存 Inline 对话"]',
+      );
+      expect(trigger).not.toBeNull();
+      fireEvent.mouseEnter(trigger as HTMLButtonElement);
+
+      const continueButton = shadowRoot.querySelector<HTMLButtonElement>(
+        'button[aria-label="继续对话：目标文本"]',
+      );
+      expect(continueButton).not.toBeNull();
+      fireEvent.pointerDown(continueButton as HTMLButtonElement, { bubbles: true, composed: true });
+      // Must stay mounted through pointerdown so the subsequent click fires onOpen.
+      expect(shadowRoot.querySelector('button[aria-label="继续对话：目标文本"]')).not.toBeNull();
+      fireEvent.click(continueButton as HTMLButtonElement);
+      expect(onOpen).toHaveBeenCalledWith(agent, expect.any(Object));
     } finally {
       Object.defineProperty(Range.prototype, "getBoundingClientRect", {
         configurable: true,

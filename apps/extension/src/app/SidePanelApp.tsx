@@ -22,7 +22,6 @@ import {
 } from "../features/notifications/page-toasts";
 import { subscribeSidePanelNotifications } from "../features/notifications/sidepanel-notifications";
 import { PageSourceView } from "../features/page-source/PageSourceView";
-import "../styles/r11-data.css";
 import { PersistentTaskList } from "../features/runs/PersistentTaskList";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
 import {
@@ -843,10 +842,12 @@ export function SidePanelApp(props: SidePanelAppProps) {
   if (searchParams?.get("mode") === "tab") {
     const requestedRunId = searchParams.get("runId") as AgentRun["id"] | null;
     return (
-      <WideTabReadOnlyView
-        initialRunId={requestedRunId ?? undefined}
-        agentSource={props.chatProps?.agentSource}
-      />
+      <ChromeI18nProvider syncDocumentLang>
+        <WideTabReadOnlyView
+          initialRunId={requestedRunId ?? undefined}
+          agentSource={props.chatProps?.agentSource}
+        />
+      </ChromeI18nProvider>
     );
   }
   return <SidePanelAppInner {...props} />;

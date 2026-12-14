@@ -1783,7 +1783,7 @@ summary:focus-visible,
   padding: 6px 10px;
   border-radius: var(--wa-radius-sm, 8px);
   background: var(--wa-surface-subtle, rgba(148, 163, 184, 0.08));
-  color: var(--wa-ink-muted);
+  color: var(--wa-ink-soft);
   font-size: var(--wa-font-2xs);
   line-height: 1.45;
 }
@@ -1855,9 +1855,9 @@ summary:focus-visible,
   gap: var(--wa-md);
   min-width: 0;
   padding: var(--wa-md) var(--wa-md);
-  border: 1px solid var(--wa-border);
+  border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
-  background: var(--wa-surface-soft);
+  background: var(--wa-fill);
 }
 .wa-runtime-task-list > li > div:first-child {
   display: grid;
@@ -2445,7 +2445,7 @@ summary:focus-visible,
   gap: var(--wa-space-10);
   margin: var(--wa-sm) 0 var(--wa-md);
   padding: var(--wa-md) 14px;
-  border: 1px solid var(--wa-settings-border);
+  border: 1px solid var(--wa-settings-line);
   border-radius: var(--wa-radius-md);
   background: var(--wa-settings-surface-soft);
 }
@@ -2516,7 +2516,7 @@ summary:focus-visible,
   gap: var(--wa-space-6);
   height: 28px;
   padding: 0 var(--wa-space-10);
-  border: 1px solid var(--wa-settings-border);
+  border: 1px solid var(--wa-settings-line);
   border-radius: var(--wa-radius-pill);
   background: var(--wa-paper);
   color: var(--wa-settings-text);
@@ -2528,7 +2528,7 @@ summary:focus-visible,
     color 0.14s ease;
 }
 .wa-extension-site-pill:hover {
-  border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-settings-border));
+  border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-settings-line));
 }
 .wa-extension-site-pill.is-active {
   border-color: var(--wa-settings-accent, var(--wa-accent));
@@ -2573,7 +2573,7 @@ summary:focus-visible,
   flex-direction: column;
   gap: var(--wa-xs);
   padding: var(--wa-xs) var(--wa-sm);
-  border: 1px solid var(--wa-settings-border);
+  border: 1px solid var(--wa-settings-line);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-settings-surface-soft);
 }
@@ -2613,7 +2613,7 @@ summary:focus-visible,
   flex-direction: column;
   gap: var(--wa-space-6);
   padding: var(--wa-space-10) var(--wa-md);
-  border: 1px solid var(--wa-settings-border);
+  border: 1px solid var(--wa-settings-line);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper);
 }
@@ -2682,11 +2682,11 @@ summary:focus-visible,
 .wa-memory-action-btn:hover {
   color: var(--wa-settings-text);
   background: var(--wa-settings-surface-soft);
-  border-color: var(--wa-settings-border);
+  border-color: var(--wa-settings-line);
 }
 .wa-memory-action-btn.is-danger:hover {
   color: var(--wa-error-ink);
-  border-color: color-mix(in oklab, var(--wa-error) 35%, var(--wa-settings-border));
+  border-color: color-mix(in oklab, var(--wa-error) 35%, var(--wa-settings-line));
 }
 .wa-memory-card-preview {
   margin: 0;
@@ -2708,7 +2708,7 @@ summary:focus-visible,
   border-radius: var(--wa-radius-sm);
   background: var(--wa-settings-surface-soft);
   color: var(--wa-settings-text);
-  font-family: var(--wa-font-sans);
+  font-family: var(--wa-font-body);
   font-size: var(--wa-font-xs);
   line-height: 1.55;
   white-space: pre-wrap;
@@ -3258,7 +3258,7 @@ summary:focus-visible,
   justify-content: space-between;
   gap: var(--wa-sm);
   padding: var(--wa-sm) var(--wa-lg);
-  background: var(--wa-settings-panel);
+  background: var(--wa-settings-surface);
   border-bottom: 1px solid var(--wa-settings-line);
   font-size: var(--wa-font-xs);
   color: var(--wa-settings-muted);
@@ -3302,7 +3302,7 @@ summary:focus-visible,
   font-family: var(--wa-font-mono);
   font-size: var(--wa-font-2xs);
   color: var(--wa-settings-muted);
-  background: var(--wa-settings-panel);
+  background: var(--wa-settings-surface);
   padding: var(--wa-space-2) var(--wa-space-6);
   border-radius: var(--wa-radius-sm);
 }
@@ -3353,7 +3353,7 @@ summary:focus-visible,
 }
 .wa-cloud-sync-ghost-btn:hover:not(:disabled),
 .wa-cloud-sync-ghost-icon:hover:not(:disabled) {
-  background: var(--wa-settings-panel);
+  background: var(--wa-settings-surface);
 }
 .wa-cloud-sync-ghost-btn.is-danger,
 .wa-cloud-sync-ghost-icon.is-danger {
@@ -3515,7 +3515,7 @@ summary:focus-visible,
   gap: var(--wa-md);
   margin-top: var(--wa-md);
   padding-top: var(--wa-md);
-  border-top: 1px solid var(--wa-border);
+  border-top: 1px solid var(--wa-line);
 }
 
 .wa-companion-backup label {
@@ -4572,7 +4572,7 @@ summary:focus-visible,
   border-color: color-mix(in oklab, var(--wa-accent) 35%, var(--wa-line));
 }
 .wa-sidepanel-load-error.is-recovery .wa-sidepanel-load-error-dismiss {
-  color: var(--wa-ink-muted);
+  color: var(--wa-ink-soft);
 }
 .wa-sidepanel-load-error-actions {
   display: inline-flex;

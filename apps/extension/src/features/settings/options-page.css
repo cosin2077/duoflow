@@ -2629,14 +2629,10 @@
   background: var(--wa-options-canvas);
   padding: 0;
 }
-:host-context([data-wa-opt-theme="light"])
-  .wa-settings-view.wa-settings-options[data-settings-reference],
 :host-context([data-wa-theme="light"])
   .wa-settings-view.wa-settings-options[data-settings-reference] {
   color-scheme: light;
 }
-:host-context([data-wa-opt-theme="dark"])
-  .wa-settings-view.wa-settings-options[data-settings-reference],
 :host-context([data-wa-theme="dark"])
   .wa-settings-view.wa-settings-options[data-settings-reference] {
   color-scheme: dark;

@@ -1,23 +1,13 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-
+import { mountExtensionSurface } from "../../src/app/mount-extension-surface";
 import { OptionsApp } from "../../src/app/OptionsApp";
 import optionsStyles from "../../src/features/settings/options-page.css?inline";
-import { $ui, ensureOpenUiShadowRoot } from "../../src/platform/ui/ui-root";
+import "../../src/styles/host-document.css";
 import sharedStyles from "../../src/styles/shared.css?inline";
-import "../../src/styles/shared.css";
 
-document.title = `${PRODUCT_NAME} 设置`;
-document.body.style.backgroundColor = "var(--wa-paper)";
-document.body.style.margin = "0";
-
-const host = $ui<HTMLElement>("#root");
-if (!host) throw new Error("Options root is missing");
-const root = ensureOpenUiShadowRoot(host, [sharedStyles, optionsStyles]);
-
-createRoot(root).render(
-  <StrictMode>
-    <OptionsApp />
-  </StrictMode>,
-);
+mountExtensionSurface({
+  surfaceName: "Options",
+  initialTitle: PRODUCT_NAME,
+  shadowStyles: [sharedStyles, optionsStyles],
+  children: <OptionsApp />,
+});

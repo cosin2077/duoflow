@@ -1,22 +1,24 @@
-/* 欢迎页样式（WA-043）：独立 CSS，不依赖扩展 surfaces。
-   颜色统一走页面级 token，深浅色各一套，避免这里成为唯一不支持深色的界面。 */
+@import "../../src/styles/tokens-vars.css";
+@import "../../src/styles/ui-primitives.css";
+
+/* 欢迎页样式（WA-043）：共享 tokens-vars.css 基础令牌，保持与其他扩展表面完全一致的深浅主题。 */
 * {
   box-sizing: border-box;
 }
 :root {
   color-scheme: light dark;
-  --wa-welcome-ink: light-dark(#19191d, #f3f3f5);
-  --wa-welcome-ink-soft: light-dark(#65656f, #a4a4ae);
+  --wa-welcome-ink: var(--wa-ink);
+  --wa-welcome-ink-soft: var(--wa-ink-soft);
   --wa-welcome-body: light-dark(#4a4f63, #c4c4ce);
-  --wa-welcome-bg: light-dark(#fafafb, #111113);
-  --wa-welcome-surface: light-dark(#ffffff, #19191c);
-  --wa-welcome-line: light-dark(#e6e6eb, #2d2d34);
+  --wa-welcome-bg: var(--wa-paper-muted);
+  --wa-welcome-surface: var(--wa-surface);
+  --wa-welcome-line: var(--wa-line);
   --wa-welcome-accent: light-dark(#5747ee, #a5b4fc);
-  --wa-welcome-primary-bg: light-dark(#5747ee, #5b4df0);
-  --wa-welcome-primary-ink: #ffffff;
-  --wa-welcome-accent-soft: light-dark(#eeecff, #272442);
+  --wa-welcome-primary-bg: var(--wa-accent-fill);
+  --wa-welcome-primary-ink: var(--wa-on-accent-fill);
+  --wa-welcome-accent-soft: var(--wa-accent-soft);
   --wa-welcome-accent-line: light-dark(#d5d2f5, #433e6e);
-  --wa-welcome-error: light-dark(#b3303a, #ff9299);
+  --wa-welcome-error: var(--wa-error-ink);
 }
 :root[data-wa-theme="light"] {
   color-scheme: light;

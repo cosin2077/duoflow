@@ -1435,4 +1435,37 @@ export const en = {
   "trace.incomplete": "Incomplete",
   "trace.uncertain": "Needs review",
   "trace.stepsCount": "{count} steps",
+
+  // Shared UI Primitives, ErrorBoundary, Confirm Dialog, Toasts & Hook Approval
+  "ui.errorBoundary.title": "Something went wrong",
+  "ui.errorBoundary.description":
+    "This view encountered an unexpected rendering error. Reloading usually recovers it.",
+  "ui.errorBoundary.reload": "Reload",
+  "ui.confirm.title": "Confirm action",
+  "ui.confirm.confirm": "Confirm",
+  "ui.confirm.cancel": "Cancel",
+  "ui.search.clear": "Clear search",
+  "ui.copy.copy": "Copy",
+  "ui.copy.copied": "Copied",
+  "ui.copy.failed": "Copy failed",
+  "ui.toast.close": "Dismiss notice",
+  "settings.subHeader.back": "Back",
+  "hookApproval.registerTitle": "Page script requests tool registration",
+  "hookApproval.callTitle": "Page script requests tool call",
+  "hookApproval.registerWarning":
+    "Once approved, tool code and permissions bind to this origin. Closures apply only to this document; review the code and origin below.",
+  "hookApproval.callWarning":
+    "Only allow scripts and arguments you trust. This decision applies to this single call.",
+  "hookApproval.scriptLabel": "Script",
+  "hookApproval.pageLabel": "Page",
+  "hookApproval.toolLabel": "Tool",
+  "hookApproval.manifestHeading": "Tool manifest & implementation",
+  "hookApproval.argsHeading": "Call arguments",
+  "hookApproval.binaryWarning":
+    "Large file content is omitted; the summary includes byte size and SHA-256 of the Base64 payload. Verify the target path and digest.",
+  "hookApproval.deny": "Deny",
+  "hookApproval.approveRegister": "Approve registration",
+  "hookApproval.allowOnce": "Allow once",
+  "hookApproval.expiredError": "Approval expired or the page changed; the tool was not run.",
+  "hookApproval.submitError": "Failed to submit approval decision. The tool was not run.",
 } as const satisfies MessageCatalog;

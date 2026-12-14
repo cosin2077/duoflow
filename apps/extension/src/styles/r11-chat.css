@@ -1344,7 +1344,7 @@
   color: var(--wa-ink);
 }
 .wa-trace-inline-head.is-error {
-  color: var(--wa-danger);
+  color: var(--wa-error-ink);
 }
 .wa-trace-inline-lead {
   display: inline-flex;
@@ -1361,7 +1361,7 @@
   color: var(--wa-accent);
 }
 .wa-trace-inline-lead > svg.wa-trace-error-icon {
-  color: var(--wa-danger);
+  color: var(--wa-error-ink);
 }
 .wa-trace-inline-lead > svg.wa-trace-spinner {
   color: var(--wa-accent);
@@ -1395,14 +1395,6 @@
 }
 .wa-trace-inline-head[aria-expanded="true"] .wa-trace-inline-chevron {
   transform: rotate(180deg);
-}
-@keyframes wa-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
 }
 .wa-chat-shell.is-sidepanel .wa-execution-trace.is-inline .wa-execution-trace-body {
   margin: 2px 0 var(--wa-sm) 9px;
@@ -2927,7 +2919,7 @@
   -webkit-appearance: none;
   height: 30px;
   max-width: 220px;
-  padding: 0 28px 0 var(--wa-space-10);
+  padding: 0 var(--wa-space-10);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper-muted);
@@ -2949,12 +2941,6 @@
 }
 .wa-wide-readonly-select:focus-visible {
   outline: none;
-}
-.wa-wide-readonly-select-chevron {
-  position: absolute;
-  right: 8px;
-  pointer-events: none;
-  color: var(--wa-ink-soft);
 }
 .wa-wide-readonly-btn {
   display: inline-flex;

@@ -3,9 +3,8 @@ import type { ServiceSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
-
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 import type {
   ConfigSyncPullMode,
   ConfigSyncStatusResult,
@@ -189,6 +188,7 @@ export function ServerView({
     ).values(),
   );
   const { locale } = useI18n();
+  const confirmDialog = useConfirmDialog();
   const isZh = locale === "zh-CN";
   const serviceStatusText = health
     ? isZh
@@ -409,22 +409,23 @@ export function ServerView({
         const remoteTotal = remote.providerCount + remote.memoryCount + remote.skillGuideCount;
         if (local.providerCount === 0 && remote.providerCount > 0) {
           if (
-            !window.confirm(
+            !(await confirmDialog(
               `警告：本机尚未配置任何模型，而云端已有 ${remote.providerCount} 个模型配置（${formatSummaryCounts(remote)}）。\n确认用本机空配置覆盖云端吗？（服务端会自动保留历史版本可回退）`,
-            )
+            ))
           ) {
             return;
           }
         } else if (localTotal < remoteTotal) {
           if (
-            !window.confirm(
+            !(await confirmDialog(
               `本机配置（${formatSummaryCounts(local)}）少于云端（${formatSummaryCounts(remote)}）。\n确认覆盖云端配置吗？（服务端会自动保留历史版本可回退）`,
-            )
+            ))
           ) {
             return;
           }
         }
       }
+      if (!isCurrent()) return;
       const result = await source.configSyncPush?.(
         latestStatus?.found ? { expectedUpdatedAt: latestStatus.updatedAt } : {},
       );
@@ -457,59 +458,61 @@ export function ServerView({
         : mode === "merge"
           ? "确认将云端配置合并到本机？本机已有配置会被保留，同 ID 项以云端为准。"
           : "确认从云端一键还原配置？将覆盖本机的模型配置（含 API Key）、记忆、技能与规则，保留当前 Server 连接与设备名称。";
-    if (!window.confirm(confirmText)) return;
-    run("config-sync-pull", async (isCurrent) => {
-      await flushBeforeAction();
-      if (!isCurrent()) return;
-      const result = await source.configSyncPull?.({
-        mode,
-        ...(version === undefined ? {} : { version }),
-      });
-      if (!isCurrent() || result === undefined) return;
-      if (!result.found) {
-        setCloudStatus((prev) => ({
-          found: false,
-          history: prev?.history ?? [],
-          localSummary: prev?.localSummary ?? {
-            providerCount: 0,
-            memoryCount: 0,
-            skillGuideCount: 0,
-            hookCount: 0,
-            automationCount: 0,
-          },
-        }));
-        setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
-        return;
-      }
-      if (source.configSyncStatus !== undefined) {
-        void source
-          .configSyncStatus()
-          .then((refreshed) => {
-            if (isCurrent()) setCloudStatus(refreshed);
-          })
-          .catch(() => undefined);
-      } else {
-        setCloudStatus({
-          found: true,
-          ...(result.id === undefined ? {} : { id: result.id }),
-          updatedAt: result.updatedAt,
-          sizeBytes: result.sizeBytes,
-          summary: result.summary,
-          history: result.history,
-          localSummary: result.summary,
+    void (async () => {
+      if (!(await confirmDialog(confirmText))) return;
+      run("config-sync-pull", async (isCurrent) => {
+        await flushBeforeAction();
+        if (!isCurrent()) return;
+        const result = await source.configSyncPull?.({
+          mode,
+          ...(version === undefined ? {} : { version }),
         });
-      }
-      onRestore?.(result.settings);
-      setMessage(
-        version !== undefined
-          ? mode === "merge"
-            ? "已将所选云端快照合并到本机（当前 Server 连接与设备名称已保留）"
-            : "已从所选云端快照还原配置（当前 Server 连接与设备名称已保留）"
-          : mode === "merge"
-            ? "已将云端配置合并到本机（当前 Server 连接与设备名称已保留）"
-            : "已从云端解密还原全部配置（当前 Server 连接与设备名称已保留）",
-      );
-    });
+        if (!isCurrent() || result === undefined) return;
+        if (!result.found) {
+          setCloudStatus((prev) => ({
+            found: false,
+            history: prev?.history ?? [],
+            localSummary: prev?.localSummary ?? {
+              providerCount: 0,
+              memoryCount: 0,
+              skillGuideCount: 0,
+              hookCount: 0,
+              automationCount: 0,
+            },
+          }));
+          setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
+          return;
+        }
+        if (source.configSyncStatus !== undefined) {
+          void source
+            .configSyncStatus()
+            .then((refreshed) => {
+              if (isCurrent()) setCloudStatus(refreshed);
+            })
+            .catch(() => undefined);
+        } else {
+          setCloudStatus({
+            found: true,
+            ...(result.id === undefined ? {} : { id: result.id }),
+            updatedAt: result.updatedAt,
+            sizeBytes: result.sizeBytes,
+            summary: result.summary,
+            history: result.history,
+            localSummary: result.summary,
+          });
+        }
+        onRestore?.(result.settings);
+        setMessage(
+          version !== undefined
+            ? mode === "merge"
+              ? "已将所选云端快照合并到本机（当前 Server 连接与设备名称已保留）"
+              : "已从所选云端快照还原配置（当前 Server 连接与设备名称已保留）"
+            : mode === "merge"
+              ? "已将云端配置合并到本机（当前 Server 连接与设备名称已保留）"
+              : "已从云端解密还原全部配置（当前 Server 连接与设备名称已保留）",
+        );
+      });
+    })();
   };
   const supportsVersionedDelete =
     cloudStatus !== undefined &&
@@ -529,22 +532,24 @@ export function ServerView({
     const confirmText = isLatest
       ? "确认删除这份最新云端备份？若存在历史版本，将自动回退到上一份历史快照。"
       : "确认删除这份云端历史备份？删除后不可恢复。";
-    if (!window.confirm(confirmText)) return;
-    run("config-sync-delete", async (isCurrent) => {
-      await flushBeforeAction();
-      if (!isCurrent()) return;
-      const result = await source.configSyncDelete?.({ version });
-      if (!isCurrent()) return;
-      if (source.configSyncStatus !== undefined) {
-        const refreshed = await source.configSyncStatus();
-        if (isCurrent()) setCloudStatus(refreshed);
-      }
-      if (result && !result.deleted) {
-        setError("未找到要删除的云端快照（请确认 Server 已更新到最新版本）");
-        return;
-      }
-      setMessage("已删除所选云端配置快照");
-    });
+    void (async () => {
+      if (!(await confirmDialog(confirmText))) return;
+      run("config-sync-delete", async (isCurrent) => {
+        await flushBeforeAction();
+        if (!isCurrent()) return;
+        const result = await source.configSyncDelete?.({ version });
+        if (!isCurrent()) return;
+        if (source.configSyncStatus !== undefined) {
+          const refreshed = await source.configSyncStatus();
+          if (isCurrent()) setCloudStatus(refreshed);
+        }
+        if (result && !result.deleted) {
+          setError("未找到要删除的云端快照（请确认 Server 已更新到最新版本）");
+          return;
+        }
+        setMessage("已删除所选云端配置快照");
+      });
+    })();
   };
   const totalCloudBytes = cloudSnapshots.reduce((sum, item) => sum + item.sizeBytes, 0);
   useEffect(() => {
@@ -566,30 +571,33 @@ export function ServerView({
       return;
     }
     const count = pruneTargets.length;
-    if (!window.confirm(`确认删除除最新外的 ${count} 份历史备份？删除后不可恢复。`)) return;
-    const targets = pruneTargets
-      .map((item) => item.id)
-      .filter((id): id is string => typeof id === "string" && id.length > 0);
-    if (targets.length === 0) return;
-    run("config-sync-delete", async (isCurrent) => {
-      await flushBeforeAction();
-      if (!isCurrent()) return;
-      let deletedCount = 0;
-      for (const version of targets) {
-        const result = await source.configSyncDelete?.({ version });
-        if (result?.deleted) deletedCount += 1;
-      }
-      if (!isCurrent()) return;
-      if (source.configSyncStatus !== undefined) {
-        const refreshed = await source.configSyncStatus();
-        if (isCurrent()) setCloudStatus(refreshed);
-      }
-      if (deletedCount === 0) {
-        setError("未能清理旧备份（请确认 Server 已更新到最新版本）");
+    void (async () => {
+      if (!(await confirmDialog(`确认删除除最新外的 ${count} 份历史备份？删除后不可恢复。`)))
         return;
-      }
-      setMessage(`已清理 ${deletedCount} 份历史备份，仅保留最新一份`);
-    });
+      const targets = pruneTargets
+        .map((item) => item.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+      if (targets.length === 0) return;
+      run("config-sync-delete", async (isCurrent) => {
+        await flushBeforeAction();
+        if (!isCurrent()) return;
+        let deletedCount = 0;
+        for (const version of targets) {
+          const result = await source.configSyncDelete?.({ version });
+          if (result?.deleted) deletedCount += 1;
+        }
+        if (!isCurrent()) return;
+        if (source.configSyncStatus !== undefined) {
+          const refreshed = await source.configSyncStatus();
+          if (isCurrent()) setCloudStatus(refreshed);
+        }
+        if (deletedCount === 0) {
+          setError("未能清理旧备份（请确认 Server 已更新到最新版本）");
+          return;
+        }
+        setMessage(`已清理 ${deletedCount} 份历史备份，仅保留最新一份`);
+      });
+    })();
   };
   const refreshCloudStatus = async (reportError = false) => {
     if (!hasServerCredentials || source.configSyncStatus === undefined) return;
@@ -859,9 +867,11 @@ export function ServerView({
               label="Server Token"
               configured={Boolean(server.token)}
               onClear={() => {
-                if (!window.confirm("确认清除 Server Token？Server 鉴权将失败。")) return;
-                setTokenDraft("");
-                update({ token: "" }, true);
+                void (async () => {
+                  if (!(await confirmDialog("确认清除 Server Token？Server 鉴权将失败。"))) return;
+                  setTokenDraft("");
+                  update({ token: "" }, true);
+                })();
               }}
               clearLabel="清除 Server Token"
               autoComplete="new-password"
@@ -895,9 +905,11 @@ export function ServerView({
                 label="密码"
                 configured={Boolean(server.password)}
                 onClear={() => {
-                  if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
-                  setPasswordDraft("");
-                  update({ password: "" }, true);
+                  void (async () => {
+                    if (!(await confirmDialog("确认清除 Server 密码？Server 鉴权将失败。"))) return;
+                    setPasswordDraft("");
+                    update({ password: "" }, true);
+                  })();
                 }}
                 clearLabel="清除 Server 密码"
                 autoComplete="new-password"
@@ -1080,7 +1092,7 @@ export function ServerView({
               })
             }
           >
-            <DuoFlowIcon name="refresh" aria-hidden="true" />
+            <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>
               {busy === "health" ? (isZh ? "检测中" : "Testing") : isZh ? "测试" : "Test"}
             </span>
@@ -1135,9 +1147,11 @@ export function ServerView({
               label="Server Token"
               configured={Boolean(server.token)}
               onClear={() => {
-                if (!window.confirm("确认清除 Server Token？Server 鉴权将失败。")) return;
-                setTokenDraft("");
-                update({ token: "" }, true);
+                void (async () => {
+                  if (!(await confirmDialog("确认清除 Server Token？Server 鉴权将失败。"))) return;
+                  setTokenDraft("");
+                  update({ token: "" }, true);
+                })();
               }}
               clearLabel="清除 Server Token"
               autoComplete="new-password"
@@ -1178,9 +1192,11 @@ export function ServerView({
                 label="密码"
                 configured={Boolean(server.password)}
                 onClear={() => {
-                  if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
-                  setPasswordDraft("");
-                  update({ password: "" }, true);
+                  void (async () => {
+                    if (!(await confirmDialog("确认清除 Server 密码？Server 鉴权将失败。"))) return;
+                    setPasswordDraft("");
+                    update({ password: "" }, true);
+                  })();
                 }}
                 clearLabel="清除 Server 密码"
                 autoComplete="new-password"

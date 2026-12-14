@@ -16,6 +16,7 @@ import {
   Download,
   Eye,
   FileText,
+  Menu,
   Pencil,
   Pin,
   PinOff,
@@ -35,10 +36,8 @@ import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
-import { DuoFlowIcon } from "./DuoFlowIcon";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
-import "./sidepanel-menus.css";
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
@@ -614,7 +613,7 @@ export const ConversationMenu = memo(function ConversationMenu({
         onClick={() => setOpen((current) => !current)}
       >
         {sidepanel ? (
-          <DuoFlowIcon name="menu" aria-hidden="true" />
+          <Menu size={16} strokeWidth={1.75} aria-hidden="true" />
         ) : (
           <Clock3 aria-hidden="true" size={16} />
         )}

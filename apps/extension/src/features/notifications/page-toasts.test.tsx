@@ -427,7 +427,9 @@ describe("ToastViewport", () => {
     render(
       <ToastViewport toasts={[{ id: "e", kind: "error", title: "失败" }]} onDismiss={onDismiss} />,
     );
-    expect(screen.getByRole("alert").closest("section")).toHaveAttribute("aria-live", "polite");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveAttribute("aria-atomic", "true");
     vi.advanceTimersByTime(60_000);
     expect(onDismiss).not.toHaveBeenCalled();
   });

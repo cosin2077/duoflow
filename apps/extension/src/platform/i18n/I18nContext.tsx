@@ -81,9 +81,13 @@ export function useI18n(): I18nContextValue {
   return useContext(I18nContext);
 }
 
+const ChromeI18nMountedContext = createContext(false);
+
 /**
  * Self-synchronizing i18n provider for extension entry roots (Side Panel, Options, Page Overlay).
  * Reads `agent.uiLocale` from public settings and reacts only to `SETTINGS_STORAGE_KEY` updates.
+ * When nested inside an existing `ChromeI18nProvider` (e.g. `OptionsApp` inside `SidePanelApp`),
+ * becomes a zero-cost pass-through unless explicit `themeTargets` are provided.
  */
 export function ChromeI18nProvider({
   initialPreference = "system",
@@ -95,6 +99,32 @@ export function ChromeI18nProvider({
   /** Update `<html lang>` and `<html data-wa-theme>` when running in an extension-owned document. */
   syncDocumentLang?: boolean | undefined;
   /** Explicit elements (e.g. content-script Shadow DOM host/container) to stamp with `data-wa-theme`. */
+  themeTargets?: readonly (HTMLElement | null | undefined)[] | undefined;
+  children?: ReactNode;
+}) {
+  const alreadyMounted = useContext(ChromeI18nMountedContext);
+  if (alreadyMounted && !themeTargets?.length) {
+    return <>{children}</>;
+  }
+  return (
+    <ChromeI18nProviderInner
+      initialPreference={initialPreference}
+      syncDocumentLang={syncDocumentLang}
+      themeTargets={themeTargets}
+    >
+      {children}
+    </ChromeI18nProviderInner>
+  );
+}
+
+function ChromeI18nProviderInner({
+  initialPreference = "system",
+  syncDocumentLang = false,
+  themeTargets,
+  children,
+}: {
+  initialPreference?: LocalePreference | undefined;
+  syncDocumentLang?: boolean | undefined;
   themeTargets?: readonly (HTMLElement | null | undefined)[] | undefined;
   children?: ReactNode;
 }) {
@@ -166,8 +196,10 @@ export function ChromeI18nProvider({
   }, []);
 
   return (
-    <I18nProvider preference={preference} syncDocumentLang={syncDocumentLang}>
-      {children}
-    </I18nProvider>
+    <ChromeI18nMountedContext.Provider value={true}>
+      <I18nProvider preference={preference} syncDocumentLang={syncDocumentLang}>
+        {children}
+      </I18nProvider>
+    </ChromeI18nMountedContext.Provider>
   );
 }

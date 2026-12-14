@@ -101,7 +101,7 @@ import { type OpenSidePanelResult, requestOpenSidePanel } from "../platform/open
 import { normalizeSelectionText, readHostPageSelection } from "../platform/page-selection";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
-import sharedStyles from "../styles/shared.css?inline";
+import sharedStyles from "../styles/overlay-shared.css?inline";
 
 function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
   const parts = shortcut

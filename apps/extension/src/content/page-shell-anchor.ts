@@ -4,7 +4,7 @@ export const PAGE_SHELL_UI_ANCHOR = "body";
 const PAGE_SHELL_HOST_STYLES: ReadonlyArray<readonly [string, string]> = [
   ["position", "fixed"],
   ["inset", "0"],
-  ["z-index", "2147483642"],
+  ["z-index", "2147483645"],
   ["display", "block"],
   ["flex-direction", "row"],
   ["writing-mode", "horizontal-tb"],

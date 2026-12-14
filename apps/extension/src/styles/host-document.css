@@ -1,0 +1,9 @@
+@import "./tokens-vars.css";
+
+html,
+body {
+  margin: 0;
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  font-family: var(--wa-font-body);
+}

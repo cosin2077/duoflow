@@ -20,7 +20,7 @@ import ReactMarkdown, {
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
+import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { MarkdownTable, MarkdownTableCell, MarkdownTableHeader } from "./markdown-components";
 import { prepareMarkdownTables } from "./markdown-tables";
@@ -114,18 +114,16 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
   const ownerDocument = image.trigger.ownerDocument;
   const dialogRef = useManagedDialog<HTMLDivElement>(onClose, ".wa-shot-lb-close", {
     modal: true,
+    lockScroll: true,
     trigger: image.trigger,
   });
   const setBoundedScale = (next: number) =>
     setScale(Math.min(3, Math.max(0.5, Math.round(next * 4) / 4)));
 
   useEffect(() => {
-    const releaseScrollLock = lockDocumentScroll(ownerDocument);
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      } else if (event.key === "+" || event.key === "=") {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === "+" || event.key === "=") {
         event.preventDefault();
         setScale((current) => Math.min(3, current + 0.25));
       } else if (event.key === "-") {
@@ -136,18 +134,18 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         setScale(1);
       }
     };
-    ownerDocument.addEventListener("keydown", handleKeyDown, true);
+    ownerDocument.addEventListener("keydown", handleKeyDown);
     return () => {
-      releaseScrollLock();
-      ownerDocument.removeEventListener("keydown", handleKeyDown, true);
+      ownerDocument.removeEventListener("keydown", handleKeyDown);
     };
-  }, [ownerDocument, onClose]);
+  }, [ownerDocument]);
 
   return createPortal(
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the document capture listener owns keyboard dismissal; only backdrop pointer clicks close here.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: useManagedDialog owns Escape dismissal; only backdrop pointer clicks close here.
     <div
       ref={dialogRef}
       className="wa-shot-lb"
+      data-wa-overlay-child="lightbox"
       role="dialog"
       aria-modal="true"
       aria-label={t("lightbox.aria")}

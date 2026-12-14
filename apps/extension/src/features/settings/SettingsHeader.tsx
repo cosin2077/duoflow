@@ -1,10 +1,9 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { UiThemePreference } from "@duoflow/contracts";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { applyUiThemeAttribute, broadcastUiThemeChange } from "../../platform/ui/theme";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
 
 function webAssistLogoUrl(): string {
   return typeof chrome !== "undefined" && chrome.runtime?.getURL
@@ -13,8 +12,6 @@ function webAssistLogoUrl(): string {
 }
 
 type OptionsThemePreference = "light" | "dark" | null;
-const OPTIONS_THEME_STORAGE_KEY = "wa:options-theme";
-const OPTIONS_THEME_ATTRIBUTE = "data-wa-opt-theme";
 
 function toOptionsTheme(value: UiThemePreference): OptionsThemePreference {
   return value === "light" || value === "dark" ? value : null;
@@ -22,24 +19,6 @@ function toOptionsTheme(value: UiThemePreference): OptionsThemePreference {
 
 function toUiTheme(value: OptionsThemePreference): UiThemePreference {
   return value ?? "system";
-}
-
-function readStoredTheme(): OptionsThemePreference {
-  try {
-    const stored = globalThis.localStorage?.getItem(OPTIONS_THEME_STORAGE_KEY);
-    return stored === "light" || stored === "dark" ? stored : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredTheme(next: OptionsThemePreference): void {
-  try {
-    if (next === null) globalThis.localStorage?.removeItem(OPTIONS_THEME_STORAGE_KEY);
-    else globalThis.localStorage?.setItem(OPTIONS_THEME_STORAGE_KEY, next);
-  } catch {
-    /* 存储不可用时仅本页生效 */
-  }
 }
 
 function systemPrefersDark(): boolean {
@@ -51,27 +30,19 @@ function useOptionsTheme(
   onThemeChange?: (theme: UiThemePreference) => void,
 ) {
   const [preference, setPreference] = useState<OptionsThemePreference>(() =>
-    controlledTheme !== undefined ? toOptionsTheme(controlledTheme) : readStoredTheme(),
+    controlledTheme !== undefined ? toOptionsTheme(controlledTheme) : null,
   );
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
 
   useEffect(() => {
     if (controlledTheme === undefined) return;
-    const next = toOptionsTheme(controlledTheme);
-    setPreference(next);
-    writeStoredTheme(next);
+    setPreference(toOptionsTheme(controlledTheme));
   }, [controlledTheme]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (preference === null) root.removeAttribute(OPTIONS_THEME_ATTRIBUTE);
-    else root.setAttribute(OPTIONS_THEME_ATTRIBUTE, preference);
-    applyUiThemeAttribute(root, toUiTheme(preference));
-    return () => {
-      root.removeAttribute(OPTIONS_THEME_ATTRIBUTE);
-      applyUiThemeAttribute(root, "system");
-    };
-  }, [preference]);
+    if (controlledTheme === undefined) return;
+    applyUiThemeAttribute(document.documentElement, toUiTheme(preference));
+  }, [controlledTheme, preference]);
 
   useEffect(() => {
     const query = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
@@ -85,8 +56,8 @@ function useOptionsTheme(
     const next: OptionsThemePreference =
       preference === null ? "light" : preference === "light" ? "dark" : null;
     setPreference(next);
-    writeStoredTheme(next);
     const nextUiTheme = toUiTheme(next);
+    applyUiThemeAttribute(document.documentElement, nextUiTheme);
     broadcastUiThemeChange(nextUiTheme);
     onThemeChange?.(nextUiTheme);
   }, [preference, onThemeChange]);
@@ -180,7 +151,7 @@ function ReferenceHeaderContent({
           aria-label={t("settings.close")}
           onClick={onClose ?? (() => window.close())}
         >
-          <DuoFlowIcon name="x" aria-hidden="true" />
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
     </div>

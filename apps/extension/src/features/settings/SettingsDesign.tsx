@@ -1,5 +1,4 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import "./sidepanel-settings-r11.css";
 import { createContext, type ReactNode, useContext, useId } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { SettingsHelp } from "./SettingsHelp";
@@ -208,21 +207,27 @@ export function SettingsInput({
 export function SettingsButton({
   children,
   variant = "default",
+  type = "button",
   ...props
 }: import("react").ComponentPropsWithoutRef<"button"> & {
   variant?: "default" | "primary" | "danger";
 }) {
   return (
-    <button {...props} className={`${props.className ?? ""} wa-set-btn is-${variant}`.trim()}>
+    <button
+      {...props}
+      type={type}
+      className={`${props.className ?? ""} wa-set-btn is-${variant}`.trim()}
+    >
       {children}
     </button>
   );
 }
 
 export function SettingsSubHeader({ title, onBack }: { title: string; onBack(): void }) {
+  const { t } = useI18n();
   return (
     <header className="wa-set-subheader">
-      <button type="button" aria-label="首屏预设模板" onClick={onBack}>
+      <button type="button" aria-label={t("settings.subHeader.back")} onClick={onBack}>
         <ChevronLeft size={16} aria-hidden="true" />
       </button>
       <strong>{title}</strong>

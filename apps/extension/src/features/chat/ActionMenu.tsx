@@ -1,5 +1,4 @@
 import { MoreHorizontal } from "lucide-react";
-import "./sidepanel-menus.css";
 import {
   Children,
   cloneElement,
@@ -14,6 +13,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useInteractionModality } from "../../platform/ui/interaction-modality";
 import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
@@ -48,6 +48,7 @@ export function ActionMenu({
   triggerRef,
   description,
   align = "end",
+  menuKind,
 }: {
   label: string;
   children: ReactNode;
@@ -61,26 +62,15 @@ export function ActionMenu({
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   description?: string | undefined;
   align?: "start" | "end";
+  menuKind?: string | undefined;
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
   const internalTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? internalTrigger;
   const [open, setOpen] = useState(false);
-  const [keyboard, setKeyboard] = useState(false);
-  useEffect(() => {
-    if (inline) return;
-    const document = trigger.current?.ownerDocument;
-    if (!document) return;
-    const key = () => setKeyboard(true);
-    const pointer = () => setKeyboard(false);
-    document.addEventListener("keydown", key, true);
-    document.addEventListener("pointerdown", pointer, true);
-    return () => {
-      document.removeEventListener("keydown", key, true);
-      document.removeEventListener("pointerdown", pointer, true);
-    };
-  }, [inline, trigger]);
+  const modality = useInteractionModality();
+  const keyboard = !inline && modality === "keyboard";
   const menu = useManagedDialog<HTMLDivElement>(
     () => close(true),
     '[role^="menuitem"]:not(:disabled)',
@@ -93,7 +83,7 @@ export function ActionMenu({
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
   const close = (restore = false) => {
     const ownerDoc = trigger.current?.ownerDocument;
-    const active = ownerDoc?.activeElement ?? null;
+    const active = ownerDoc ? deepActiveElement(ownerDoc) : null;
     const focusStillInMenu =
       !active || active === ownerDoc?.body || Boolean(menu.current?.contains(active));
     setOpen(false);
@@ -176,7 +166,7 @@ export function ActionMenu({
         disabled={disabled}
         type="button"
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
-        onPointerDown={() => setKeyboard(false)}
+        data-menu-kind={menuKind}
         data-tip={typeof tooltip === "string" ? tooltip : tooltip ? label : undefined}
         aria-label={label}
         aria-description={disabled && disabledDescription ? disabledDescription : description}
@@ -193,7 +183,6 @@ export function ActionMenu({
           }
         }}
         onKeyDown={(event) => {
-          setKeyboard(true);
           if (open && event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
@@ -222,14 +211,12 @@ export function ActionMenu({
               aria-label={label}
               style={position}
               onPointerDown={(event) => {
-                setKeyboard(false);
                 event.stopPropagation();
               }}
               onClick={() => {
                 queueMicrotask(() => close(true));
               }}
               onKeyDown={(event) => {
-                setKeyboard(true);
                 if (event.key === "Escape") {
                   event.preventDefault();
                   event.stopPropagation();

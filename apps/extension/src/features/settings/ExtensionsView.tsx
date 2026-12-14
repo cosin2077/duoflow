@@ -3,15 +3,16 @@ import {
   type ExtensionSettings,
   ExtensionSettingsSchema,
 } from "@duoflow/contracts";
+import { MessageSquare, Puzzle } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
-import { DuoFlowIcon } from "../chat/DuoFlowIcon";
+import { Select } from "../../platform/ui/Select";
 import { AgentMemoriesPanel } from "./AgentMemoriesPanel";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
 import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
-import { SettingsSelect } from "./SettingsSelect";
 import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -100,6 +101,7 @@ export function ExtensionsView({
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
 }) {
+  const confirmDialog = useConfirmDialog();
   const sidepanel = useSettingsDesign();
   const [skillSites, setSkillSites] = useState<string[]>([]);
   const [memorySites, setMemorySites] = useState<string[]>([]);
@@ -143,13 +145,13 @@ export function ExtensionsView({
             buildCustomToolApproval(configuration.next, configuration.scope, configuration.host),
           ]);
           if (sequence !== approvalSequence.current) return;
-          if (
-            next.manifest.tools.length > 0 &&
-            current.capabilityHash !== next.capabilityHash &&
-            !window.confirm(customToolApprovalSummary(next))
-          ) {
-            setApprovalResetRevision((revision) => revision + 1);
-            return;
+          if (next.manifest.tools.length > 0 && current.capabilityHash !== next.capabilityHash) {
+            const approved = await confirmDialog(customToolApprovalSummary(next));
+            if (sequence !== approvalSequence.current) return;
+            if (!approved) {
+              setApprovalResetRevision((revision) => revision + 1);
+              return;
+            }
           }
         }
         if (sequence === approvalSequence.current) onSave(candidate);
@@ -314,7 +316,7 @@ export function ExtensionsView({
       }
       heading={
         <header className="wa-section-heading">
-          <DuoFlowIcon name="puzzle" aria-hidden="true" />
+          <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
           <h2 id="extensions-title">自定义扩展</h2>
         </header>
       }
@@ -322,9 +324,9 @@ export function ExtensionsView({
       {sidepanel ? (
         <SettingsGroup>
           <SettingsRow title="扩展类型">
-            <SettingsSelect
-              ariaLabel="扩展配置导航"
-              triggerClassName="wa-set-select"
+            <Select
+              aria-label="扩展配置导航"
+              className="wa-set-select"
               value={activeSection}
               options={[
                 { value: "tools", label: "Tools" },
@@ -545,7 +547,7 @@ export function ExtensionsView({
           <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
           {!sidepanel ? (
             <div className="wa-info-band" role="note">
-              <DuoFlowIcon name="messageSquare" aria-hidden="true" />
+              <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>
                 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
                 根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。

@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { stickyTopHeaderClearance } from "./research-card";
@@ -74,6 +75,7 @@ export function ResearchAnchorIcons({
   onOpen(record: ResearchAnchorRecord, position: { x: number; y: number }): void;
   onDelete(record: Extract<ResearchAnchorRecord, { kind: "agent" }>): Promise<boolean>;
 }) {
+  const uiRoot = useUiRoot();
   const [revision, setRevision] = useState(0);
   const [activeId, setActiveId] = useState<string>();
   const [confirmationId, setConfirmationId] = useState<string>();
@@ -191,13 +193,21 @@ export function ResearchAnchorIcons({
     if (!activeId) return;
     const dismissOutside = (event: PointerEvent) => {
       if (deletingId === activeId) return;
-      const target = event.target instanceof Element ? event.target : null;
-      const inControl =
-        target?.closest<HTMLElement>("[data-duoflow-anchor-control]")?.dataset
-          .webAssistAnchorControl === activeId;
-      const inMark =
-        target?.closest<HTMLElement>("mark[data-duoflow-research]")?.dataset.webAssistResearch ===
-        activeId;
+      const path = event.composedPath();
+      const inControl = path.some(
+        (node) =>
+          node instanceof HTMLElement &&
+          (node.dataset.duoflowAnchorControl === activeId ||
+            node.closest<HTMLElement>("[data-duoflow-anchor-control]")?.dataset
+              .duoflowAnchorControl === activeId),
+      );
+      const inMark = path.some(
+        (node) =>
+          node instanceof HTMLElement &&
+          (node.dataset.duoflowResearch === activeId ||
+            node.closest<HTMLElement>("mark[data-duoflow-research]")?.dataset.duoflowResearch ===
+              activeId),
+      );
       if (inControl || inMark) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
@@ -251,7 +261,7 @@ export function ResearchAnchorIcons({
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = window.setTimeout(() => {
         hoverCloseTimer.current = undefined;
-        const focused = document.activeElement?.closest<HTMLElement>(
+        const focused = deepActiveElement(document)?.closest<HTMLElement>(
           "[data-duoflow-anchor-control]",
         );
         if (focused?.dataset.duoflowAnchorControl === id) return;
@@ -335,7 +345,7 @@ export function ResearchAnchorIcons({
           if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
           hoverCloseTimer.current = window.setTimeout(() => {
             hoverCloseTimer.current = undefined;
-            if (!control.contains(document.activeElement))
+            if (!control.contains(deepActiveElement(document)))
               setActiveId((current) => (current === record.id ? undefined : current));
           }, HOVER_DISMISS_DELAY_MS);
         };
@@ -402,14 +412,14 @@ export function ResearchAnchorIcons({
             data-duoflow-anchor-control={record.id}
             onMouseEnter={activateActions}
             onMouseLeave={(event) => {
-              if (event.currentTarget.contains(document.activeElement)) return;
+              if (event.currentTarget.contains(deepActiveElement(document))) return;
               if (confirming || deleting) return;
               const control = event.currentTarget;
               if (hoverCloseTimer.current !== undefined)
                 window.clearTimeout(hoverCloseTimer.current);
               hoverCloseTimer.current = window.setTimeout(() => {
                 hoverCloseTimer.current = undefined;
-                if (!control.contains(document.activeElement))
+                if (!control.contains(deepActiveElement(document)))
                   setActiveId((current) => (current === record.id ? undefined : current));
               }, HOVER_DISMISS_DELAY_MS);
             }}
@@ -565,7 +575,7 @@ export function ResearchAnchorIcons({
         );
       })}
     </div>,
-    document.body,
+    uiRoot.getOverlayContainer(),
   );
 }
 

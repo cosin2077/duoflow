@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const STYLE_FILES = [
+  "apps/extension/src/styles/tokens-vars.css",
   "apps/extension/src/styles/tokens.css",
   "apps/extension/src/styles/surfaces.css",
+  "apps/extension/src/styles/ui-primitives.css",
   "apps/extension/src/styles/highlights.css",
   "apps/extension/src/styles/lifecycle-hook-approval.css",
   "apps/extension/src/features/notifications/page-agent-launcher.css",

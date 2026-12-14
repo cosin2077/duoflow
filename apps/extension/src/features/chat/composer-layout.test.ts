@@ -11,18 +11,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  */
 const STYLES_DIR = path.resolve(__dirname, "../../styles");
 const STYLESHEET = path.join(STYLES_DIR, "surfaces.css");
+const TOKENS_VARS = path.join(STYLES_DIR, "tokens-vars.css");
 const TOKENS = path.join(STYLES_DIR, "tokens.css");
 const SIDEPANEL_POLISH = path.join(STYLES_DIR, "sidepanel-polish.css");
 const R11_CHAT = path.join(STYLES_DIR, "r11-chat.css");
 
 /**
  * surfaces.css starts with `@import "./tokens.css"`, which cannot resolve inside a setContent
- * document. Inline the imported sheet first so the measured cascade is the real one.
+ * document. Inline the imported sheets first so the measured cascade is the real one.
  */
 function loadStylesheet(): string {
   const surfaces = readFileSync(STYLESHEET, "utf-8");
-  const tokens = readFileSync(TOKENS, "utf-8");
-  return `${tokens}\n${surfaces.replace(/@import\s+["']\.\/tokens\.css["'];?/g, "")}`;
+  const tokensVars = readFileSync(TOKENS_VARS, "utf-8");
+  const tokens = readFileSync(TOKENS, "utf-8").replace(
+    /@import\s+["']\.\/tokens-vars\.css["'];?/g,
+    "",
+  );
+  return `${tokensVars}\n${tokens}\n${surfaces.replace(/@import\s+["']\.\/tokens\.css["'];?/g, "")}`;
 }
 
 function loadSidepanelStylesheet(): string {

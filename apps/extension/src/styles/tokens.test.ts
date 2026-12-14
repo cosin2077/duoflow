@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const tokens = readFileSync("src/styles/tokens.css", "utf8");
+const tokens = `${readFileSync("src/styles/tokens-vars.css", "utf8")}\n${readFileSync("src/styles/tokens.css", "utf8")}`;
 
 describe("surface theme tokens", () => {
   it("defines the strong divider token used by recovery actions", () => {

@@ -1,13 +1,12 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { mountExtensionSurface } from "../../src/app/mount-extension-surface";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/artifacts/preview";
 import type { ResolvedArtifact } from "../../src/features/artifacts/service";
 import { chromeArtifactSource } from "../../src/features/artifacts/source";
-import { ChromeI18nProvider, useI18n } from "../../src/platform/i18n/I18nContext";
-import { ensureOpenUiShadowRoot, UiRootProvider } from "../../src/platform/ui/ui-root";
+import { useI18n } from "../../src/platform/i18n/I18nContext";
+import "../../src/styles/host-document.css";
 import styles from "../../src/styles/shared.css?inline";
-import "../../src/styles/shared.css";
 
 function AttachmentPreviewPage() {
   const { t } = useI18n();
@@ -41,13 +40,10 @@ function AttachmentPreviewPage() {
     <p role="status">{t("attachment.loading")}</p>
   );
 }
-const host = document.getElementById("root");
-if (!host) throw new Error("Attachment preview root is missing");
-const mount = ensureOpenUiShadowRoot(host, [styles]);
-createRoot(mount).render(
-  <ChromeI18nProvider syncDocumentLang>
-    <UiRootProvider container={mount}>
-      <AttachmentPreviewPage />
-    </UiRootProvider>
-  </ChromeI18nProvider>,
-);
+
+mountExtensionSurface({
+  surfaceName: "Attachment preview",
+  initialTitle: PRODUCT_NAME,
+  shadowStyles: [styles],
+  children: <AttachmentPreviewPage />,
+});

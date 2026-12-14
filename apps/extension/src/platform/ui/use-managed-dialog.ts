@@ -1,12 +1,13 @@
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { pageUiStateFor } from "./page-ui-state";
-import { deepActiveElement, getFocusableElements } from "./ui-root";
+import { deepActiveElement, getFocusableElements, lockDocumentScroll } from "./ui-root";
 
 export interface ManagedDialogOptions {
   enabled?: boolean;
   modal?: boolean;
   trapFocus?: boolean;
   focusContainer?: boolean;
+  lockScroll?: boolean;
   trigger?: HTMLElement | null;
   onEscape?(event: KeyboardEvent): void;
 }
@@ -90,6 +91,10 @@ function stackFor(scope: Node): ManagedDialogEntry[] {
   return created;
 }
 
+export function hasActiveManagedDialog(ownerDocument: Document = globalThis.document): boolean {
+  return topDialog(ownerDocument) !== undefined;
+}
+
 export function useManagedDialog<T extends HTMLElement>(
   onClose: () => void,
   initialFocus: string,
@@ -107,6 +112,7 @@ export function useManagedDialog<T extends HTMLElement>(
   const modal = typeof options === "boolean" ? true : (options.modal ?? true);
   const trapFocus = typeof options === "boolean" ? true : (options.trapFocus ?? true);
   const focusContainer = typeof options === "boolean" ? false : (options.focusContainer ?? false);
+  const lockScroll = typeof options === "boolean" ? false : (options.lockScroll ?? false);
   const explicitTrigger = typeof options === "boolean" ? undefined : options.trigger;
 
   useEffect(() => {
@@ -168,7 +174,12 @@ export function useManagedDialog<T extends HTMLElement>(
         first?.focus({ preventScroll: true });
       }
     };
-    dialog.addEventListener("keydown", handleKeyDown);
+    const unlockScroll = lockScroll ? lockDocumentScroll(ownerDocument) : undefined;
+    // Listen on the root boundary (ShadowRoot / Document) instead of `dialog` directly so
+    // React's delegated `onKeyDown` inside the dialog (e.g. Select / Menu Escape) runs first.
+    if (scope !== ownerDocument) {
+      scope.addEventListener("keydown", handleKeyDown as EventListener);
+    }
     ownerDocument.addEventListener("keydown", handleKeyDown);
     if (view) {
       entry.focusFrame = view.requestAnimationFrame(() => {
@@ -196,8 +207,11 @@ export function useManagedDialog<T extends HTMLElement>(
         view.cancelAnimationFrame(entry.focusFrame);
         entry.focusFrame = undefined;
       }
-      dialog.removeEventListener("keydown", handleKeyDown);
+      if (scope !== ownerDocument) {
+        scope.removeEventListener("keydown", handleKeyDown as EventListener);
+      }
       ownerDocument.removeEventListener("keydown", handleKeyDown);
+      unlockScroll?.();
       const index = stack.indexOf(entry);
       if (index >= 0) stack.splice(index, 1);
       if (stack.length === 0) dialogStacks.delete(scope);
@@ -206,7 +220,16 @@ export function useManagedDialog<T extends HTMLElement>(
         entry.trigger.focus({ preventScroll: true });
       }
     };
-  }, [enabled, explicitTrigger, focusContainer, initialFocus, modal, trapFocus, pageUiState]);
+  }, [
+    enabled,
+    explicitTrigger,
+    focusContainer,
+    initialFocus,
+    lockScroll,
+    modal,
+    trapFocus,
+    pageUiState,
+  ]);
 
   return dialogRef;
 }

@@ -1,8 +1,9 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { AgentRun, AgentSessionSnapshot } from "@duoflow/contracts";
-import { ChevronDown, Download, FileJson, Route } from "lucide-react";
+import { Download, FileJson, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { Select } from "../../platform/ui/Select";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { conversationMarkdown, downloadText, exportFileBase } from "../chat/conversation-download";
 import { displayConversationTitle } from "../chat/display-title";
@@ -87,25 +88,18 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
           <div className="wa-wide-readonly-actions">
             {history.length > 1 ? (
               <div className="wa-wide-readonly-select-wrap">
-                <select
+                <Select
                   className="wa-wide-readonly-select"
                   aria-label={t("wideView.switchChatAria")}
                   value={snapshot?.run.id ?? ""}
-                  onChange={(event) => {
-                    const next = event.target.value as AgentRun["id"];
+                  options={history.map((item) => ({
+                    value: item.run.id,
+                    label: displayConversationTitle(item.conversation.title, t),
+                  }))}
+                  onChange={(value) => {
+                    const next = value as AgentRun["id"];
                     if (next) setSelectedRunId(next);
                   }}
-                >
-                  {history.map((item) => (
-                    <option key={item.run.id} value={item.run.id}>
-                      {displayConversationTitle(item.conversation.title, t)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  aria-hidden="true"
-                  size={14}
-                  className="wa-wide-readonly-select-chevron"
                 />
               </div>
             ) : null}

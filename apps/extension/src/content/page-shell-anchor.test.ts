@@ -39,7 +39,7 @@ describe("in-page UI mount order", () => {
       expect(computed.width).not.toBe("50%");
       expect(computed.color).not.toBe("rgb(255, 0, 0)");
       expect(computed.position).toBe("fixed");
-      expect(computed.zIndex).toBe("2147483642");
+      expect(computed.zIndex).toBe("2147483645");
       expect(host.style.getPropertyPriority("all")).toBe("important");
       expect(host.style.getPropertyPriority("display")).toBe("important");
       expect(host.style.getPropertyValue("font-size")).toBe("");

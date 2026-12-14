@@ -715,10 +715,10 @@
   justify-content: space-between;
   gap: var(--wa-sm);
   padding: var(--wa-sm) var(--wa-md);
-  border: 1px solid color-mix(in srgb, var(--wa-danger) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wa-error-ink) 24%, transparent);
   border-radius: var(--wa-radius-field);
-  background: color-mix(in srgb, var(--wa-danger) 8%, var(--wa-paper));
-  color: var(--wa-danger);
+  background: color-mix(in srgb, var(--wa-error-ink) 8%, var(--wa-paper));
+  color: var(--wa-error-ink);
   font-size: var(--wa-font-xs);
   line-height: 1.5;
 }
@@ -734,17 +734,17 @@
   flex: none;
   height: 28px;
   padding: 0 var(--wa-space-10);
-  border: 1px solid color-mix(in srgb, var(--wa-danger) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wa-error-ink) 32%, transparent);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-paper);
-  color: var(--wa-danger);
+  color: var(--wa-error-ink);
   font: inherit;
   font-size: var(--wa-font-xs);
   font-weight: 500;
   cursor: pointer;
 }
 .wa-source-workspace .wa-source-retry-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--wa-danger) 10%, var(--wa-paper));
+  background: color-mix(in srgb, var(--wa-error-ink) 10%, var(--wa-paper));
 }
 .wa-source-workspace .wa-source-empty-card {
   display: flex;
