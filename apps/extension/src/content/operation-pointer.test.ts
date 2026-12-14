@@ -1,192 +1,89 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createAgentOperationPointer, type OperationPointerOptions } from "./operation-pointer";
-
-// Isolated callback fixture; trusted browser controls are verified separately in MV3 E2E.
-function controlFixture(options: OperationPointerOptions) {
-  const listeners = new Map<
-    string,
-    (event: Pick<MouseEvent, "isTrusted" | "stopPropagation">) => void
-  >();
-  const original = HTMLElement.prototype.addEventListener;
-  const spy = vi.spyOn(HTMLElement.prototype, "addEventListener").mockImplementation(function (
-    this: HTMLElement,
-    type,
-    listener,
-    listenerOptions,
-  ) {
-    if (type === "click" && this instanceof HTMLButtonElement && typeof listener === "function") {
-      listeners.set(
-        this.getAttribute("aria-label") ?? "",
-        listener as unknown as (event: Pick<MouseEvent, "isTrusted" | "stopPropagation">) => void,
-      );
-    }
-    original.call(this, type, listener, listenerOptions);
-  });
-  const pointer = createAgentOperationPointer({
-    document,
-    window,
-    reducedMotion: true,
-    ...options,
-  });
-  spy.mockRestore();
-  return {
-    pointer,
-    click: (label: string) => listeners.get(label)?.({ isTrusted: true, stopPropagation() {} }),
-  };
-}
+import { createAgentOperationPointer } from "./operation-pointer";
 
 describe("Agent operation pointer", () => {
-  it("closes the undo window before slow persistence begins", async () => {
+  it.each(["failure", "disabled", "disposed"])("handles a pending hide when %s", async (result) => {
     vi.useFakeTimers();
-    let finish: ((accepted: boolean) => void) | undefined;
-    let saved = true;
-    const commit = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          finish = (accepted) => {
-            if (accepted) saved = false;
-            resolve(accepted);
-          };
-        }),
-    );
-    const { pointer, click } = controlFixture({ onHideCommit: commit });
+    const mouse = vi.spyOn(window, "addEventListener");
+    const buttons = vi.spyOn(HTMLButtonElement.prototype, "addEventListener");
+    const save = Promise.withResolvers<boolean>();
+    const persist = vi.fn(() => save.promise);
+    const pointer = createAgentOperationPointer({ document, window, onHideCommit: persist });
     try {
-      pointer.initialize();
-      click("隐藏 Agent 操作指针");
-      vi.advanceTimersByTime(3000);
-      await Promise.resolve();
-      expect(commit).toHaveBeenCalledOnce();
-      expect(
-        pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
-          'button[aria-label="撤销隐藏操作指针"]',
-        )?.disabled,
-      ).toBe(true);
-      click("撤销隐藏操作指针");
-      pointer.cancelTemporaryClose();
-      expect(pointer.root.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
-        "正在保存隐藏设置",
+      pointer.setAgentActivity({ phase: "streaming", active: true });
+      const shadow = pointer.root.shadowRoot;
+      const glyph = shadow?.querySelector("path.wa-agent-operation-pointer__glyph");
+      const button = shadow?.querySelector("button");
+      const move = mouse.mock.calls.find(([name]) => name === "pointermove")?.[1];
+      const click = buttons.mock.calls.find(([name]) => name === "click")?.[1];
+      if (!button || !glyph || typeof move !== "function" || typeof click !== "function")
+        throw Error("missing pointer controls");
+      // jsdom has no SVG hit testing or trusted input. Real pointer movement is covered by MV3 tests.
+      vi.stubGlobal(
+        "DOMPoint",
+        class {
+          matrixTransform() {
+            return this;
+          }
+        },
       );
-      finish?.(true);
-      await vi.runAllTimersAsync();
-      expect(saved).toBe(false);
+      Object.assign(glyph, {
+        getScreenCTM: () => ({ inverse: () => ({}) }),
+        isPointInFill: () => true,
+      });
+      pointer.moveTo(300, 300, { activate: true });
+      move.call(window, {
+        isTrusted: true,
+        pointerType: "mouse",
+        clientX: 309,
+        clientY: 312,
+      } as PointerEvent);
+      vi.advanceTimersByTime(119);
+      expect(button.classList.contains("is-shown")).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(button.classList.contains("is-shown")).toBe(true);
+      const event = { isTrusted: true, stopPropagation: vi.fn() } as unknown as MouseEvent;
+      click.call(button, event);
+      click.call(button, event);
+      expect(persist).toHaveBeenCalledTimes(1);
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      pointer.setAgentActivity({ phase: "tool", active: true });
+      if (result === "disabled") pointer.setEnabled(false);
+      if (result === "disposed") pointer.dispose();
+      save.resolve(false);
+      await save.promise;
+      expect(pointer.root.classList.contains("is-visible")).toBe(result === "failure");
+      if (result === "failure") expect(pointer.root.dataset.agentPhase).toBe("tool");
     } finally {
+      mouse.mockRestore();
+      buttons.mockRestore();
       pointer.dispose();
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
-
-  it("restores controls when hiding cannot be persisted", async () => {
-    vi.useFakeTimers();
-    const { pointer, click } = controlFixture({ onHideCommit: async () => false });
-    try {
-      pointer.initialize();
-      click("隐藏 Agent 操作指针");
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(pointer.root.classList.contains("is-visible")).toBe(true);
-      expect(
-        pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
-          'button[aria-label="隐藏 Agent 操作指针"]',
-        )?.hidden,
-      ).toBe(false);
-      expect(pointer.root.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
-        "Agent · 待机",
-      );
-    } finally {
-      pointer.dispose();
-      vi.useRealTimers();
-    }
-  });
-
-  it.each(["dispose", "disable"])(
-    "does not begin persistence after %s invalidates the scheduled callback",
-    async (action) => {
-      vi.useFakeTimers();
-      const commit = vi.fn(async () => true);
-      const { pointer, click } = controlFixture({ onHideCommit: commit });
-      try {
-        pointer.initialize();
-        click("隐藏 Agent 操作指针");
-        vi.advanceTimersByTime(3000);
-        if (action === "dispose") pointer.dispose();
-        else pointer.setEnabled(false);
-        await vi.runAllTimersAsync();
-        expect(commit).not.toHaveBeenCalled();
-      } finally {
-        pointer.dispose();
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it("parks the status pill in the FAB corner for the legacy (24, 24) position instead of on the prose", () => {
-    // The page in the field report: h1 bottom at y=58, the first paragraph starting at y=80.
-    const heading = document.createElement("h1");
-    heading.textContent = "Herman Melville";
-    document.body.append(heading);
-    vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 10, 200, 48));
-    const lead = document.createElement("p");
-    lead.textContent = "Availing himself of the mild, summer-cool weather...";
-    document.body.append(lead);
-    vi.spyOn(lead, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 240));
-
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw Error("pointer status missing");
-    const rect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 164, 32));
-    try {
-      pointer.moveTo(24, 24);
-      const left = Number.parseFloat(status.style.left);
-      const top = Number.parseFloat(status.style.top);
-      // The pill must not sit on the heading or the paragraph under it: either it moved to the
-      // right half, or it sits far below the h1. A bare "top >= 80" would have passed the bug.
-      expect(top - (58 + 200) >= 0 || left > 600).toBe(true);
-      expect(left).toBeGreaterThan(24);
-      expect(left + 164).toBeLessThanOrEqual(window.innerWidth - 8);
-      expect(top + 32).toBeLessThanOrEqual(window.innerHeight - 8);
-    } finally {
-      rect.mockRestore();
-      heading.remove();
-      lead.remove();
-      pointer.dispose();
-    }
-  });
-
-  it("anchors the control dock at bottom-center instead of the top-left", () => {
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw Error("pointer status missing");
-    const rect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 240, 44));
+  it("never mounts a control dock or accepts scripted hide requests", () => {
+    const hide = vi.fn();
+    const pointer = createAgentOperationPointer({ document, window, onHideCommit: hide });
     try {
       pointer.setAgentActivity({
-        phase: "tool",
-        label: "Agent · 执行工具",
+        phase: "streaming",
         active: true,
-        canPause: true,
       });
-      pointer.initialize();
-      const top = Number.parseFloat(status.style.top);
-      const left = Number.parseFloat(status.style.left);
-      expect(left).toBe(Math.round((window.innerWidth - 240) / 2));
-      expect(top).toBeGreaterThan(400);
-      expect(left + 240).toBeLessThanOrEqual(window.innerWidth - 8);
-      expect(top + 44).toBeLessThanOrEqual(window.innerHeight - 8);
+      const shadow = pointer.root.shadowRoot!;
+      expect(shadow.querySelector(".wa-agent-operation-pointer__status")).toBeNull();
+      expect(shadow.querySelectorAll("button")).toHaveLength(1);
+      const close = shadow.querySelector("button")!;
+      close.click();
+      expect(hide).not.toHaveBeenCalled();
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
     } finally {
-      rect.mockRestore();
       pointer.dispose();
     }
   });
 
-  it("relocates the cursor and the pill together when a bare moveTo lands on the page prose", () => {
+  it("relocates the cursor when a bare moveTo lands on the page prose", () => {
     const heading = document.createElement("h1");
     heading.textContent = "Herman Melville";
     document.body.append(heading);
@@ -198,29 +95,22 @@ describe("Agent operation pointer", () => {
 
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     const shadow = pointer.root.shadowRoot;
-    const status = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
     const cursor = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
-    if (!status || !cursor) throw Error("pointer nodes missing");
-    const rect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    if (!cursor) throw Error("pointer nodes missing");
     // Match the field report's viewport so the expected numbers are literal.
     vi.stubGlobal("innerWidth", 1440);
     vi.stubGlobal("innerHeight", 900);
     try {
       pointer.moveTo(24, 24);
-      expect(Number.parseFloat(status.style.top)).toBeGreaterThan(400);
       const translate = cursor.style.transform;
       const x = Number.parseFloat(translate.match(/translate3d\((-?[\d.]+)px/u)?.[1] ?? "NaN");
       const y = Number.parseFloat(
         translate.match(/translate3d\(-?[\d.]+px,\s*(-?[\d.]+)px/u)?.[1] ?? "NaN",
       );
-      // Bottom-center park above the dock on a 1440x900 viewport: the cursor follows the dock off the heading.
       expect(x).toBeGreaterThan(500);
       expect(x).toBeLessThan(900);
       expect(y).toBeGreaterThan(600);
     } finally {
-      rect.mockRestore();
       heading.remove();
       lead.remove();
       vi.unstubAllGlobals();
@@ -228,33 +118,7 @@ describe("Agent operation pointer", () => {
     }
   });
 
-  it("keeps the pause control above a panel when a narrow viewport has no room beside it", () => {
-    const host = document.createElement("div");
-    host.setAttribute("data-duoflow-root", "");
-    const panel = document.createElement("div");
-    panel.className = "wa-page-panel";
-    host.attachShadow({ mode: "open" }).append(panel);
-    document.body.append(host);
-    vi.stubGlobal("innerWidth", 600);
-    vi.stubGlobal("innerHeight", 500);
-    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(188, 12, 400, 476));
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw Error("pointer status missing");
-    vi.spyOn(status, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 190, 32));
-    try {
-      pointer.moveTo(124, 458);
-      expect(pointer.root.style.zIndex).toBe("2147483643");
-    } finally {
-      pointer.dispose();
-      host.remove();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("keeps the pointer and pill outside an open conversation panel", () => {
+  it("keeps the pointer outside an open conversation panel", () => {
     // A panel host carrying .wa-page-panel in its shadow root, as the real page shell does.
     const host = document.createElement("div");
     host.setAttribute("data-duoflow-root", "");
@@ -267,12 +131,8 @@ describe("Agent operation pointer", () => {
 
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     const shadowRoot = pointer.root.shadowRoot;
-    const status = shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
     const cursor = shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
-    if (!status || !cursor) throw Error("pointer nodes missing");
-    const statusRect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    if (!cursor) throw Error("pointer nodes missing");
     try {
       // jsdom is 1024x768, so scale the panel to sit at the right edge like 1440x900 would.
       panel.getBoundingClientRect = () => new DOMRect(624, 100, 400, 600);
@@ -281,40 +141,9 @@ describe("Agent operation pointer", () => {
       const x = Number.parseFloat(translate.match(/translate3d\((-?[\d.]+)px/u)?.[1] ?? "NaN");
       // The cursor is parked left of the panel (624), never inside it.
       expect(x).toBeLessThan(624);
-      const left = Number.parseFloat(status.style.left);
-      expect(left + 164).toBeLessThanOrEqual(624);
     } finally {
-      statusRect.mockRestore();
       host.remove();
       pointer.dispose();
-    }
-  });
-
-  it("hides the independent status when a page maximum leaves no safe gutter, then restores it", () => {
-    const host = document.createElement("div");
-    host.setAttribute("data-duoflow-root", "");
-    const panel = document.createElement("div");
-    panel.className = "wa-page-panel";
-    host.attachShadow({ mode: "open" }).append(panel);
-    document.body.append(host);
-    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(8, 8, window.innerWidth - 16, window.innerHeight - 16),
-    );
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw new Error("pointer status missing");
-    vi.spyOn(status, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 190, 32));
-    try {
-      pointer.moveTo(24, 24);
-      expect(status.style.visibility).toBe("hidden");
-      panel.remove();
-      pointer.moveTo(24, 24);
-      expect(status.style.visibility).toBe("inherit");
-    } finally {
-      pointer.dispose();
-      host.remove();
     }
   });
 
@@ -329,11 +158,7 @@ describe("Agent operation pointer", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     const shadow = pointer.root.shadowRoot;
     const cursor = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
-    const status = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
-    if (!cursor || !status) throw Error("pointer nodes missing");
-    const statusRect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    if (!cursor) throw Error("pointer nodes missing");
     try {
       expect(pointer.showForElement(target)).toBe(true);
       const translate = cursor.style.transform;
@@ -345,93 +170,12 @@ describe("Agent operation pointer", () => {
       expect(x).toBeLessThan(200);
       expect(y).toBeLessThan(200);
     } finally {
-      statusRect.mockRestore();
       rectSpy.mockRestore();
       target.remove();
       pointer.dispose();
     }
   });
 
-  it("keeps the status and controls within the viewport after edge movement and resize", () => {
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw Error("pointer status missing");
-    const rect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 240, 44));
-    try {
-      for (const [x, y] of [
-        [0, 0],
-        [window.innerWidth, 0],
-        [0, window.innerHeight],
-        [window.innerWidth, window.innerHeight],
-      ] as const) {
-        pointer.moveTo(x, y);
-        expect(Number.parseFloat(status.style.left)).toBeGreaterThanOrEqual(8);
-        expect(Number.parseFloat(status.style.left) + 240).toBeLessThanOrEqual(
-          window.innerWidth - 8,
-        );
-        expect(Number.parseFloat(status.style.top)).toBeGreaterThanOrEqual(8);
-        expect(Number.parseFloat(status.style.top) + 44).toBeLessThanOrEqual(
-          window.innerHeight - 8,
-        );
-      }
-      vi.stubGlobal("innerWidth", 380);
-      vi.stubGlobal("innerHeight", 250);
-      window.dispatchEvent(new Event("resize"));
-      expect(Number.parseFloat(status.style.left) + 240).toBeLessThanOrEqual(372);
-      expect(Number.parseFloat(status.style.top) + 44).toBeLessThanOrEqual(242);
-    } finally {
-      rect.mockRestore();
-      vi.unstubAllGlobals();
-      pointer.dispose();
-    }
-  });
-  it("shows session status but ignores scripted pause/hide clicks and ordinary page input", () => {
-    const pause = vi.fn(),
-      hide = vi.fn(async () => true);
-    const pointer = createAgentOperationPointer({
-      document,
-      window,
-      onPause: pause,
-      onHideCommit: hide,
-      reducedMotion: true,
-    });
-    try {
-      pointer.setAgentActivity({
-        phase: "requesting",
-        label: "Agent · 等待模型响应",
-        active: true,
-        canPause: true,
-      });
-      const button = pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
-        'button[aria-label="暂停 Agent 并由我接管"]',
-      );
-      expect(button?.hidden).toBe(false);
-      expect(pointer.root.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
-        "Agent · 等待模型响应",
-      );
-      button?.click();
-      pointer.root.shadowRoot
-        ?.querySelector<HTMLButtonElement>('button[aria-label="隐藏 Agent 操作指针"]')
-        ?.click();
-      document.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-      expect(pause).not.toHaveBeenCalled();
-      expect(hide).not.toHaveBeenCalled();
-      pointer.setAgentActivity({
-        phase: "completed",
-        label: "Agent · 已完成",
-        active: false,
-        canPause: false,
-      });
-      expect(button?.hidden).toBe(true);
-    } finally {
-      pointer.dispose();
-    }
-  });
   it("clamps offscreen coordinates without mutating the browser pointer", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
@@ -454,9 +198,7 @@ describe("Agent operation pointer", () => {
     expect(pointer.root.style.pointerEvents).toBe("none");
     pointer.setAgentActivity({
       phase: "tool",
-      label: "Agent · 执行工具",
       active: true,
-      canPause: true,
     });
     expect(pointer.moveTo(120, 80)).toBe(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
@@ -480,9 +222,7 @@ describe("Agent operation pointer", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     pointer.setAgentActivity({
       phase: "tool",
-      label: "Agent · 执行工具",
       active: true,
-      canPause: false,
     });
     expect(pointer.showForRect({ left: 240, top: 160, width: 120, height: 60 }, "点击")).toBe(true);
     expect(pointer.root.dataset.action).toBe("点击");
@@ -517,9 +257,7 @@ describe("Agent operation pointer", () => {
     try {
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行工具",
         active: true,
-        canPause: true,
       });
       expect(pointer.showForElement(target, "点击")).toBe(true);
       const cursor = pointer.root.shadowRoot?.querySelector<HTMLElement>(
@@ -578,9 +316,7 @@ describe("Agent operation pointer", () => {
     expect(pointer.root.classList.contains("is-visible")).toBe(false);
     pointer.setAgentActivity({
       phase: "tool",
-      label: "Agent · 执行工具",
       active: true,
-      canPause: true,
     });
     pointer.setEnabled(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
@@ -598,9 +334,7 @@ describe("Agent operation pointer", () => {
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
       pointer.setAgentActivity({
         phase: "aborted",
-        label: "Agent · 已停止",
         active: false,
-        canPause: false,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
       expect(pointer.moveTo(24, 24)).toBe(true);
@@ -608,16 +342,12 @@ describe("Agent operation pointer", () => {
 
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行工具",
         active: true,
-        canPause: true,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       pointer.setAgentActivity({
         phase: "aborted",
-        label: "Agent · 已停止",
         active: false,
-        canPause: false,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       vi.advanceTimersByTime(2_999);
@@ -630,7 +360,7 @@ describe("Agent operation pointer", () => {
     }
   });
 
-  it("keeps the enlarged cursor visible with a thinking tag during passive phases", () => {
+  it("keeps the enlarged cursor visible without a thinking tag during passive phases", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
       expect(pointer.root.dataset.mode).toBe("passive");
@@ -641,17 +371,13 @@ describe("Agent operation pointer", () => {
       expect(svg?.getAttribute("height")).toBe("59");
       pointer.setAgentActivity({
         phase: "streaming",
-        label: "Agent · 模型处理中",
         active: true,
-        canPause: true,
       });
       expect(pointer.root.dataset.mode).toBe("passive");
       const badge = pointer.root.shadowRoot?.querySelector<HTMLElement>(
         ".wa-agent-operation-pointer__badge",
       );
-      expect(badge?.classList.contains("is-shown")).toBe(true);
-      expect(badge?.dataset.kind).toBe("thinking");
-      expect(badge?.textContent).toContain("思考中");
+      expect(badge?.classList.contains("is-shown")).toBe(false);
       // Following a concrete element is what promotes the pointer back to interactive.
       document.body.innerHTML = '<button id="target">Target</button>';
       const target = document.querySelector("#target");
@@ -668,9 +394,7 @@ describe("Agent operation pointer", () => {
       expect(pointer.root.dataset.mode).toBe("interactive");
       pointer.setAgentActivity({
         phase: "streaming",
-        label: "Agent · 模型处理中",
         active: true,
-        canPause: true,
       });
       expect(pointer.root.dataset.mode).toBe("passive");
       expect(
@@ -757,16 +481,12 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.moveTo(300, 720);
       pointer.setAgentActivity({
         phase: "streaming",
-        label: "Agent · 模型处理中",
         active: true,
-        canPause: true,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       pointer.setAgentActivity({
         phase: "completed",
-        label: "Agent · 已完成",
         active: false,
-        canPause: false,
       });
       // Overlapping the HUD shortens the idle linger from 4s to 300ms.
       vi.advanceTimersByTime(300);
@@ -778,82 +498,18 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     }
   });
 
-  it("hides the passive status pill only when Mini HUD is running the main session and keeps interactive pills clear of .mini-queued", () => {
-    const hud = withMiniHud(new DOMRect(16, 680, 328, 56));
-    const hudWrapper = document.createElement("div");
-    hudWrapper.setAttribute("data-mini-hud", "");
-    hudWrapper.setAttribute("data-running", "");
-    const queued = document.createElement("div");
-    queued.className = "mini-queued";
-    hud.host.shadowRoot?.append(hudWrapper, queued);
-    vi.spyOn(queued, "getBoundingClientRect").mockReturnValue(new DOMRect(28, 646, 130, 34));
-    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
-    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status",
-    );
-    if (!status) throw Error("status node missing");
-    const statusRect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 210, 34));
-    try {
-      pointer.initialize();
-      pointer.setAgentActivity({
-        phase: "streaming",
-        label: "Agent · 模型正在生成回复",
-        active: true,
-        canPause: true,
-        surface: "main",
-      });
-      // Passive streaming over a running Mini HUD hides the redundant detached status pill.
-      expect(status.style.visibility).toBe("hidden");
-
-      // Inline Agent running while Mini HUD is mounted must keep its status/pause pill visible.
-      pointer.setAgentActivity({
-        phase: "streaming",
-        label: "Agent · 行内助手生成中",
-        active: true,
-        canPause: true,
-        surface: "inline",
-      });
-      expect(status.style.visibility).not.toBe("hidden");
-
-      // Active DOM tool interaction re-shows the status pill clear of `.mini-queued` and `.mini-composer`.
-      pointer.setAgentActivity({
-        phase: "tool",
-        label: "Agent · 执行工具 · click",
-        active: true,
-        canPause: true,
-        surface: "main",
-      });
-      pointer.showForRect({ left: 80, top: 640, width: 100, height: 30 }, "点击按钮");
-      expect(status.style.visibility).not.toBe("hidden");
-      const left = Number.parseFloat(status.style.left);
-      const top = Number.parseFloat(status.style.top);
-      const overlapsQueued = left < 158 && left + 210 > 28 && top < 680 && top + 34 > 646;
-      expect(overlapsQueued).toBe(false);
-    } finally {
-      statusRect.mockRestore();
-      hud.host.remove();
-      pointer.dispose();
-    }
-  });
-
   it("hides immediately instead of flashing Agent 待机 when explicitly cleared (#22b)", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
       pointer.initialize();
       pointer.setAgentActivity({
         phase: "streaming",
-        label: "Agent · 模型正在生成回复",
         active: true,
-        canPause: true,
         surface: "inline",
       });
       pointer.setAgentActivity({
         phase: "idle",
-        label: "Agent · 待机",
         active: false,
-        canPause: false,
       });
       expect(pointer.root.style.opacity).toBe("0");
     } finally {
@@ -875,38 +531,6 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     }
   });
 
-  it("pauses the close undo countdown on hover and resumes when the pointer leaves", async () => {
-    vi.useFakeTimers();
-    const commit = vi.fn(async () => true);
-    const { pointer, click } = controlFixture({ onHideCommit: commit });
-    try {
-      pointer.initialize();
-      pointer.setAgentActivity({
-        phase: "requesting",
-        label: "Agent · 等待模型响应",
-        active: true,
-        canPause: true,
-      });
-      click("隐藏 Agent 操作指针");
-      const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
-        ".wa-agent-operation-pointer__status",
-      );
-      expect(status?.textContent).toContain("指针已关闭");
-      vi.advanceTimersByTime(1000);
-      status?.dispatchEvent(new Event("pointerenter"));
-      expect(pointer.root.classList.contains("is-undo-paused")).toBe(true);
-      vi.advanceTimersByTime(5000);
-      expect(commit).not.toHaveBeenCalled();
-      status?.dispatchEvent(new Event("pointerleave"));
-      expect(pointer.root.classList.contains("is-undo-paused")).toBe(false);
-      await vi.advanceTimersByTimeAsync(2500);
-      expect(commit).toHaveBeenCalledOnce();
-    } finally {
-      pointer.dispose();
-      vi.useRealTimers();
-    }
-  });
-
   it("draws fading trajectory trails between interactive targets and flashes action badges", () => {
     vi.useFakeTimers();
     const pointer = createAgentOperationPointer({
@@ -917,9 +541,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     try {
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行操作",
         active: true,
-        canPause: false,
       });
       pointer.showForRect({ left: 100, top: 120, width: 40, height: 24 }, "点击");
       pointer.showForRect({ left: 320, top: 260, width: 40, height: 24 }, "输入");
@@ -927,19 +549,14 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(1);
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-dot")).toHaveLength(2);
 
-      const statusText = shadow?.querySelector<HTMLElement>(
-        ".wa-agent-operation-pointer__status-text",
-      );
       expect(
         shadow?.querySelector(".wa-agent-operation-pointer__badge")?.classList.contains("is-shown"),
       ).toBe(false);
-      expect(statusText?.textContent).toBe("Agent · 输入");
 
       pointer.setAction("⌨ j");
-      expect(statusText?.textContent).toBe("Agent · ⌨ j");
+      expect(pointer.root.dataset.action).toBe("⌨ j");
 
       vi.advanceTimersByTime(1600);
-      expect(statusText?.textContent).toBe("Agent · 执行操作");
 
       vi.advanceTimersByTime(1500);
       expect(shadow?.querySelectorAll(".wa-agent-operation-pointer__trail-path")).toHaveLength(0);
@@ -968,9 +585,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       );
       pointer.setAgentActivity({
         phase: "requesting",
-        label: "Agent · 等待模型响应",
         active: true,
-        canPause: true,
       });
       expect(pointer.root.classList.contains("is-operating")).toBe(true);
       expect(pointer.root.dataset.mode).toBe("passive");
@@ -978,10 +593,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       // Interactive moveTo promotes mode, draws trail, and updates action status without relocating away.
       expect(pointer.moveTo(40, 40, { action: "点击", activate: true })).toBe(true);
       expect(pointer.root.dataset.mode).toBe("interactive");
-      expect(
-        pointer.root.shadowRoot?.querySelector(".wa-agent-operation-pointer__status-text")
-          ?.textContent,
-      ).toBe("Agent · 点击");
+      expect(pointer.root.dataset.action).toBe("点击");
 
       pointer.pulse();
       const ring = pointer.root.shadowRoot?.querySelector<HTMLElement>(
@@ -1004,9 +616,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     try {
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行操作",
         active: true,
-        canPause: true,
       });
       const shadow = pointer.root.shadowRoot!;
       const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
@@ -1041,14 +651,10 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     }
   });
 
-  it("avoids infinite full-viewport animations, keeps dock and badge clear of targets, and enforces >=28px button targets", () => {
+  it("avoids infinite full-viewport animations, keeps badges clear of targets", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: false });
     const shadow = pointer.root.shadowRoot!;
-    const status = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__status")!;
     const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
-    const statusRect = vi
-      .spyOn(status, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 280, 40));
     const badgeRect = vi
       .spyOn(badge, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(0, 0, 96, 26));
@@ -1059,34 +665,13 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       expect(styleText).not.toContain("backdrop-filter:");
       // P1 #2: passthrough CSS rule for CDP trusted clicks.
       expect(styleText).toContain(
-        ':host([data-passthrough="1"]) .wa-agent-operation-pointer__status',
+        ':host([data-passthrough="1"]) .wa-agent-operation-pointer__close',
       );
-      // P3: button hit targets meet >=28px height & >=44px width.
-      expect(styleText).toContain("min-width:44px!important;min-height:28px!important");
 
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行操作",
         active: true,
-        canPause: true,
       });
-
-      // P1 #2: dock shifts clear of a bottom-center target button.
-      const bottomTarget = { left: 430, top: 700, width: 160, height: 40 };
-      expect(
-        pointer.showForRect(bottomTarget, "右键点击", undefined, {
-          effect: "right-click",
-          detail: "右键",
-        }),
-      ).toBe(true);
-      const dockLeft = Number.parseFloat(status.style.left);
-      const dockTop = Number.parseFloat(status.style.top);
-      const dockOverlapsTarget =
-        dockLeft < bottomTarget.left + bottomTarget.width &&
-        dockLeft + 280 > bottomTarget.left &&
-        dockTop < bottomTarget.top + bottomTarget.height &&
-        dockTop + 40 > bottomTarget.top;
-      expect(dockOverlapsTarget).toBe(false);
 
       // P2: badge avoids overlapping a wide target button's label.
       const wideTarget = { left: 200, top: 200, width: 220, height: 48 };
@@ -1105,39 +690,28 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
         badgeTop + 26 > wideTarget.top;
       expect(badgeOverlapsTarget).toBe(false);
     } finally {
-      statusRect.mockRestore();
       badgeRect.mockRestore();
       pointer.dispose();
     }
   });
 
-  it("fires a GPU-composited spark burst on click/right-click and keeps thinking badge anchored after relocation", () => {
+  it("fires a GPU-composited spark burst on click/right-click and keeps thinking badge hidden after relocation", () => {
     vi.useFakeTimers();
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: false });
     const shadow = pointer.root.shadowRoot!;
     const burst = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__burst")!;
     const sparks = shadow.querySelectorAll<HTMLElement>(".wa-agent-operation-pointer__spark");
     const badge = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__badge")!;
-    const cursor = shadow.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")!;
     try {
       expect(sparks).toHaveLength(10);
       expect(burst.classList.contains("is-bursting")).toBe(false);
 
-      // Thinking badge stays locked to the cursor's final relocated position (zero drift).
       pointer.moveTo(24, 24);
       pointer.setAgentActivity({
         phase: "requesting",
-        label: "Agent · 模型正在思考",
         active: true,
-        canPause: true,
       });
-      const match = cursor.style.transform.match(/translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/u);
-      const cursorX = Number.parseFloat(match?.[1] ?? "NaN") + 8;
-      const cursorY = Number.parseFloat(match?.[2] ?? "NaN") + 6;
-      const badgeLeft = Number.parseFloat(badge.style.left);
-      const badgeTop = Number.parseFloat(badge.style.top);
-      expect(Math.abs(badgeLeft - cursorX)).toBeLessThanOrEqual(120);
-      expect(Math.abs(badgeTop - cursorY)).toBeLessThanOrEqual(60);
+      expect(badge.classList.contains("is-shown")).toBe(false);
 
       // Left-click triggers spark burst with sky/indigo palette and auto-clears after 1350ms.
       pointer.moveTo(260, 200, { action: "点击", activate: true, effect: "click" });
@@ -1170,9 +744,7 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     try {
       pointer.setAgentActivity({
         phase: "tool",
-        label: "Agent · 执行操作",
         active: true,
-        canPause: true,
       });
       pointer.moveTo(140, 180, { action: "点击", activate: true, effect: "click" });
       pointer.moveTo(320, 260, { action: "↓ 向下滚动", activate: true, effect: "scroll-down" });
@@ -1182,17 +754,13 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       // Immediately switching back to passive thinking must NOT clobber the fresh scroll badge.
       pointer.setAgentActivity({
         phase: "requesting",
-        label: "Agent · 等待模型响应",
         active: true,
-        canPause: true,
       });
       expect(badge.dataset.kind).toBe("scroll");
       expect(badge.textContent).toContain("↓");
 
-      // Once the badge timer finishes, it transitions cleanly to "思考中…".
       vi.advanceTimersByTime(1400);
-      expect(badge.dataset.kind).toBe("thinking");
-      expect(badge.textContent).toContain("思考中");
+      expect(badge.classList.contains("is-shown")).toBe(false);
 
       // SPA history back clears stale trails and shows "← 返回上一页".
       window.history.pushState({}, "", "/spa-next");

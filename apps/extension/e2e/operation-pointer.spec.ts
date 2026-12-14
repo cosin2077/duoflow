@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PRODUCT_NAME } from "@duoflow/brand";
-import { expect, test } from "./fixtures/extension";
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test.beforeEach(async ({ extension, providerServer }) => {
@@ -17,131 +16,120 @@ test.beforeEach(async ({ extension, providerServer }) => {
 test.afterEach(async ({ providerServer }) => {
   delete providerServer.agentResponder;
 });
-async function selectText(page: import("@playwright/test").Page) {
-  const target = page.locator("h1"),
-    bounds = await target.boundingBox();
-  if (!bounds) throw Error("fixture heading missing");
-  await page.mouse.move(bounds.x + 3, bounds.y + bounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
-  await page.mouse.up();
+async function startRun(extension: ExtensionHarness, prompt: string) {
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  const input = panel.locator("textarea[role=combobox]").first();
+  await input.fill(prompt);
+  await input.press("Enter");
+  await expect(extension.page.locator("#webassist-agent-pointer")).toHaveAttribute(
+    "data-agent-phase",
+    "streaming",
+  );
+  return panel;
 }
 
-test("syncs Main streaming and terminal status, while only a trusted explicit pause stops the run", async ({
+async function stopInChat(panel: ExtensionHarness["page"]) {
+  await panel.getByRole("button", { name: "停止任务", exact: true }).click();
+  await panel.getByRole("button", { name: "确认停止", exact: true }).click();
+}
+
+async function hoverArrow(page: ExtensionHarness["page"]) {
+  const icon = page.locator(".wa-agent-operation-pointer__icon");
+  const close = page.locator(".wa-agent-operation-pointer__close");
+  await expect(async () => {
+    const rect = await icon.boundingBox();
+    if (!rect) throw Error("missing arrow");
+    await page.mouse.move(rect.x + 20, rect.y + 22);
+    await expect(close).toBeVisible({ timeout: 600 });
+  }).toPass({ timeout: 5000 });
+  return close;
+}
+
+test("keeps the web page interactive and stops only from chat", async ({
   extension,
   providerServer,
 }) => {
-  const pointer = extension.page.locator("#webassist-agent-pointer");
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_MAIN");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  const runId = await pointer.getAttribute("data-run-id");
-  expect(runId).toBeTruthy();
-  await extension.page.getByRole("button", { name: "Primary action" }).click();
-  await extension.page.getByRole("textbox", { name: "E2E input" }).fill("ordinary user input");
-  await pointer
-    .getByRole("button", { name: "暂停 Agent 并由我接管" })
-    .evaluate((element: HTMLButtonElement) => element.click());
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  expect(await extension.runStatuses()).not.toContain("aborted");
+  const page = extension.page;
+  const panel = await startRun(extension, "POINTER_MAIN");
+  const pointer = page.locator("#webassist-agent-pointer");
+  await expect(
+    pointer.locator(
+      ".wa-agent-operation-pointer__status, .wa-agent-operation-pointer__pause, .wa-agent-operation-pointer__undo, .wa-agent-operation-pointer__badge.is-shown",
+    ),
+  ).toHaveCount(0);
+  await expect(pointer.locator("button")).toHaveCount(1);
+  await expect(pointer.locator("button")).toBeHidden();
+  if (process.env.POINTER_SCREENSHOT_DIR)
+    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/1-passive-working.png" });
+  const close = await hoverArrow(page);
+  if (process.env.POINTER_SCREENSHOT_DIR)
+    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/close.png" });
+  await close.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(close).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(close).toBeHidden();
+  await hoverArrow(page);
+  await page.mouse.move(2, 2);
+  await expect(close).toBeHidden();
   expect(providerServer.streamCloses.get("POINTER_MAIN") ?? 0).toBe(0);
-  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await stopInChat(panel);
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
-  await expect(pointer).toHaveAttribute("data-agent-phase", "aborted");
-  await expect(pointer).toHaveAttribute("data-run-id", runId ?? "");
   await expect.poll(() => providerServer.streamCloses.get("POINTER_MAIN")).toBe(1);
-  expect(providerServer.requests.get("POINTER_MAIN")).toBe(1);
 });
 
-test("follows a Main conversation switch while another run remains active", async ({
+test("hiding the pointer persists without cancelling the active conversation or clicking through", async ({
   extension,
   providerServer,
 }) => {
-  const pointer = extension.page.locator("#webassist-agent-pointer");
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_FIRST");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  const first = await pointer.getAttribute("data-run-id");
-  await extension.page.getByRole("button", { name: "新建会话" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "idle");
-  expect(await pointer.getAttribute("data-run-id")).not.toBe(first);
-  expect(providerServer.streamCloses.get("POINTER_FIRST") ?? 0).toBe(0);
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_SECOND");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  const second = await pointer.getAttribute("data-run-id");
-  expect(second).not.toBe(first);
-  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
-  await expect.poll(() => providerServer.streamCloses.get("POINTER_SECOND")).toBe(1);
-  expect(providerServer.streamCloses.get("POINTER_FIRST") ?? 0).toBe(0);
-  expect(providerServer.requests.get("POINTER_FIRST")).toBe(1);
-  expect(providerServer.requests.get("POINTER_SECOND")).toBe(1);
-});
-
-test("uses Inline ownership and returns to Main when Inline closes, without stopping the hidden run", async ({
-  extension,
-  providerServer,
-}) => {
-  await selectText(extension.page);
-  await extension.page.getByRole("button", { name: "问 Agent" }).click();
-  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
-  await inline.getByRole("combobox", { name: "围绕选区提问" }).fill("POINTER_INLINE");
-  await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
-  const pointer = extension.page.locator("#webassist-agent-pointer");
-  await expect(pointer).toHaveAttribute("data-surface", "inline");
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  const inlineRunId = await pointer.getAttribute("data-run-id");
-  expect(inlineRunId).toBeTruthy();
-  await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "idle");
-  expect(providerServer.streamCloses.get("POINTER_INLINE") ?? 0).toBe(0);
-  expect(await extension.runStatuses()).not.toContain("aborted");
-  await extension.page.getByRole("button", { name: "打开已保存 Inline 对话" }).click();
-  await expect(pointer).toHaveAttribute("data-run-id", inlineRunId ?? "");
-  await expect(pointer).toHaveAttribute("data-surface", "inline");
-  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
-  await expect.poll(() => extension.runStatuses()).toContain("aborted");
-  await expect.poll(() => providerServer.streamCloses.get("POINTER_INLINE")).toBe(1);
-});
-
-test("lets a user undo hiding, then persists the preference and restores it when re-enabled", async ({
-  extension,
-}) => {
-  const pointer = extension.page.locator("#webassist-agent-pointer");
-  await expect(pointer).not.toHaveClass(/is-visible/);
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_HIDE");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(pointer).toHaveClass(/is-visible/);
-  await pointer.locator(".wa-agent-operation-pointer__status").hover();
-  await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
-  await expect(pointer.getByRole("button", { name: "撤销隐藏操作指针" })).toBeVisible();
-  await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
-  await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
+  const page = extension.page;
+  const panel = await startRun(extension, "POINTER_HIDE");
+  const pointer = page.locator("#webassist-agent-pointer");
   const initial = await extension.rpc<{ capabilities: Record<string, unknown> }>(
     "settings.get",
     {},
   );
   expect(initial.capabilities.agentOperationPointerEnabled).toBe(true);
-  await pointer.locator(".wa-agent-operation-pointer__status").hover();
-  await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+  const icon = await pointer.locator(".wa-agent-operation-pointer__icon").boundingBox();
+  if (!icon) throw Error("missing arrow");
+  // A host control directly under both the glyph and its close button.
+  await page.evaluate(({ x, y }) => {
+    const target = document.createElement("button");
+    target.id = "under-pointer";
+    target.style.cssText =
+      "position:fixed;left:" + x + "px;top:" + (y - 12) + "px;width:80px;height:80px;z-index:100";
+    target.textContent = "0";
+    target.onclick = () => {
+      target.textContent = String(Number(target.textContent) + 1);
+    };
+    document.body.append(target);
+  }, icon);
+  const close = await hoverArrow(page);
+  await page.mouse.click(icon.x + 20, icon.y + 22);
+  await expect(page.locator("#under-pointer")).toHaveText("1");
+  await close.hover();
+  if (process.env.POINTER_SCREENSHOT_DIR)
+    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/hover.png" });
+  await close.click();
   await expect
     .poll(
       async () =>
-        (await extension.rpc<{ capabilities: Record<string, unknown> }>("settings.get", {}))
-          .capabilities.agentOperationPointerEnabled,
+        (await extension.rpc<typeof initial>("settings.get", {})).capabilities
+          .agentOperationPointerEnabled,
     )
     .toBe(false);
   await expect(pointer).toHaveCount(0);
+  await expect(page.locator("#under-pointer")).toHaveText("1");
+  expect(providerServer.streamCloses.get("POINTER_HIDE") ?? 0).toBe(0);
+  expect(await extension.runStatuses()).not.toContain("aborted");
+  if (process.env.POINTER_SCREENSHOT_DIR)
+    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/hidden.png" });
   await extension.rpc("settings.capabilities.save", {
     settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
   });
-  await expect(pointer).toHaveCount(1);
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await expect(pointer).toHaveClass(/is-visible/);
-  await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  await stopInChat(panel);
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_HIDE")).toBe(1);
 });
 
 test("loads the fixed 128px brand locally and uses it for all installed icons without Server", async ({
@@ -153,8 +141,9 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
     if (/^https?:/u.test(url) && !url.startsWith(extension.page.url().replace(/\/basic$/u, "")))
       failures.push(url);
   });
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  const logo = extension.page.locator('img[src*="icons/duoflow-logo.png"]').first();
+  const welcome = await extension.context.newPage();
+  await welcome.goto(`chrome-extension://${extension.id}/welcome.html`);
+  const logo = welcome.locator('img[src*="icons/duoflow-logo.png"]').first();
   await expect(logo).toBeVisible();
   expect(
     await logo.evaluate(async (image: HTMLImageElement) => {
@@ -166,6 +155,7 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
       };
     }),
   ).toEqual({ width: 128, height: 128, local: true });
+  await welcome.close();
   const options = await extension.openExtensionPage("options.html");
   try {
     const image = options.locator('img[src*="icons/duoflow-logo.png"]').first();
@@ -191,62 +181,14 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
   expect(failures).toEqual([]);
 });
 
-test("keeps edge controls visible through resize and accepts a trusted pause", async ({
-  extension,
-  providerServer,
-}) => {
-  const pointer = extension.page.locator("#webassist-agent-pointer");
-  const status = pointer.locator(".wa-agent-operation-pointer__status");
-  for (const [x, y] of [
-    [0, 0],
-    [1280, 0],
-    [0, 900],
-    [1280, 900],
-  ] as const) {
-    await extension.page.evaluate(
-      ({ x, y }) => {
-        sessionStorage.setItem("wa_agent_operation_pointer_position_v1", JSON.stringify({ x, y }));
-      },
-      { x, y },
-    );
-    await extension.page.reload();
-    await expect(pointer).not.toHaveClass(/is-visible/);
-    const bounds = await pointer.evaluate((root) => {
-      const status = root.shadowRoot?.querySelector<HTMLElement>(
-        ".wa-agent-operation-pointer__status",
-      );
-      const rect = status?.getBoundingClientRect();
-      if (!rect) return null;
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    });
-    if (!bounds) throw Error("pointer controls missing");
-    expect(bounds.x).toBeGreaterThanOrEqual(0);
-    expect(bounds.y).toBeGreaterThanOrEqual(0);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
-  }
-  await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
-  await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
-  await extension.page.setViewportSize({ width: 600, height: 500 });
-  await expect
-    .poll(async () => {
-      const bounds = await status.boundingBox();
-      return Boolean(bounds && bounds.x + bounds.width <= 600 && bounds.y + bounds.height <= 500);
-    })
-    .toBe(true);
-  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
-  await expect.poll(() => providerServer.streamCloses.get("POINTER_EDGE")).toBe(1);
-});
-
-test("renders breathing working glow, hides passive ghost cursor, shows per-action badges, and observes run_js", async ({
+test("keeps close reachable after resize, shows per-action badges and observes run_js", async ({
   extension,
 }) => {
   test.setTimeout(90_000);
   const page = extension.page;
   await page.setViewportSize({ width: 900, height: 640 });
   const shotDir = process.env.POINTER_SCREENSHOT_DIR;
+  const panel = await startRun(extension, "POINTER_EDGE");
 
   const pageUrl = page.url();
   const worker = await extension.worker();
@@ -289,66 +231,28 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
       { targetTabId: tabId, docId: documentId, cmd: command },
     );
 
-  // Trigger a live working state via SidePanel or pointerCue and verify ambient glow + circular pill buttons.
   const pointer = page.locator("#webassist-agent-pointer");
   const button = page.getByRole("button", { name: "Primary action" });
   const btnBox = await button.boundingBox();
   if (!btnBox) throw new Error("Missing Primary action button");
 
-  // 0. Passive working state screenshot (ambient breathing edge glow + enlarged 54px cursor visible + thinking tag + fixed bottom-center dock).
-  await page.evaluate(() => {
-    const host = document.querySelector<HTMLElement>("#webassist-agent-pointer");
-    if (!host) return;
-    host.classList.add("is-visible", "is-operating");
-    host.dataset.mode = "passive";
-    host.dataset.phase = "agent";
-    host.dataset.agentPhase = "requesting";
-    host.style.setProperty("opacity", "1", "important");
-    host.style.setProperty("visibility", "visible", "important");
-    const text = host.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__status-text",
-    );
-    if (text) text.textContent = "Agent · 模型正在思考";
-    const pause = host.shadowRoot?.querySelector<HTMLButtonElement>(
-      ".wa-agent-operation-pointer__pause",
-    );
-    if (pause) pause.hidden = false;
-    const badgeEl = host.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__badge",
-    );
-    const cursorEl = host.shadowRoot?.querySelector<HTMLElement>(
-      ".wa-agent-operation-pointer__cursor",
-    );
-    if (badgeEl && cursorEl) {
-      const rect = cursorEl.getBoundingClientRect();
-      badgeEl.dataset.kind = "thinking";
-      badgeEl.innerHTML =
-        '<span class="wa-agent-operation-pointer__badge-dot"></span><span>思考中…</span>';
-      badgeEl.style.setProperty("left", `${Math.round(rect.left + 44)}px`, "important");
-      badgeEl.style.setProperty("top", `${Math.round(rect.top + 42)}px`, "important");
-      badgeEl.classList.add("is-shown");
-    }
-  });
-  const passiveIconBox = await pointer
-    .locator(".wa-agent-operation-pointer__icon")
-    .evaluate((el) => {
-      const style = getComputedStyle(el);
-      const rect = el.getBoundingClientRect();
-      return {
-        opacity: Number.parseFloat(style.opacity),
-        width: rect.width,
-        height: rect.height,
-        right: rect.right,
-        bottom: rect.bottom,
-      };
-    });
-  expect(passiveIconBox.opacity).toBe(1);
-  expect(Math.round(passiveIconBox.width)).toBe(54);
-  expect(passiveIconBox.right).toBeLessThanOrEqual(900);
-  expect(passiveIconBox.bottom).toBeLessThanOrEqual(640);
-  if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/1-passive-working.png` });
-  }
+  await sendPageCommand({ type: "pointerCue", x: 872, y: 570, action: "移动", effect: "hover" });
+  await page.setViewportSize({ width: 840, height: 550 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await sendPageCommand({ type: "pointerCue", x: 804, y: 388, action: "移动", effect: "hover" });
+  const close = await hoverArrow(page);
+  if (shotDir) await page.screenshot({ path: shotDir + "/edge-dark.png" });
+  const anchor = await close.boundingBox();
+  if (!anchor) throw Error("missing close");
+  expect(anchor.width).toBeGreaterThanOrEqual(24);
+  expect(anchor.x + anchor.width).toBeLessThanOrEqual(840);
+  await sendPageCommand({ type: "pointerCue", x: 300, y: 280, action: "移动", effect: "hover" });
+  await expect(close).toBeVisible();
+  expect(await close.boundingBox()).toEqual(anchor);
+  await page.mouse.move(1, 1);
+  await expect(close).toBeHidden();
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 900, height: 640 });
 
   // 1a. Left-click cue on Primary action button.
   await sendPageCommand({
@@ -469,4 +373,5 @@ test("renders breathing working glow, hides passive ghost cursor, shows per-acti
   if (shotDir) {
     await page.screenshot({ path: `${shotDir}/7-run-js-scan.png` });
   }
+  await stopInChat(panel);
 });

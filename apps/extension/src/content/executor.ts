@@ -777,9 +777,7 @@ export class ContentPageExecutor {
   private scrollGlideStep = 0;
   private operationPointerActivity: OperationPointerActivity = {
     phase: "idle",
-    label: "Agent · 待机",
     active: false,
-    canPause: false,
   };
   private operationPointerActions: Parameters<OperationPointerSessionSource["update"]>[1] = {};
   private frameOperationPointerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -802,9 +800,7 @@ export class ContentPageExecutor {
         this.operationPointerActions = {};
         this.operationPointerActivity = {
           phase: "idle",
-          label: "Agent · 待机",
           active: false,
-          canPause: false,
         };
         this.operationPointer?.setAgentActivity(this.operationPointerActivity);
       },
@@ -958,9 +954,7 @@ export class ContentPageExecutor {
         : {
             phase: "tool",
             surface: "main",
-            label: `Agent · 执行工具 · ${action}`,
             active: true,
-            canPause: false,
           },
     );
     const shown = pointer.showForRect(rect, action, point);
@@ -1002,7 +996,6 @@ export class ContentPageExecutor {
         ...options,
         pace: this.operationPointerPace,
         onActivity: (data) => this.trajectoryObservers?.pointer(data),
-        onPause: () => this.operationPointerActions.pause?.(),
         onHideCommit: () => this.operationPointerActions.hide?.() ?? Promise.resolve(false),
         ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
       });
