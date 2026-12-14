@@ -1,7 +1,6 @@
 import { MapPin } from "lucide-react";
 import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { useSettingsDesign } from "./SettingsDesign";
 
 export function SiteOverrideButton({
   active,
@@ -23,7 +22,6 @@ export function SiteOverrideButton({
   onClick(): void;
 }) {
   const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
   const releaseCleanupRef = useRef<(() => void) | undefined>(undefined);
   const cancelTimerRef = useRef<number | undefined>(undefined);
   const clearReleaseListeners = () => {
@@ -79,11 +77,7 @@ export function SiteOverrideButton({
       aria-pressed={active}
       disabled={disabled}
       data-tip={
-        sidepanel
-          ? undefined
-          : active
-            ? t("settings.siteOverride.activeTip")
-            : t("settings.siteOverride.inactiveTip")
+        active ? t("settings.siteOverride.activeTip") : t("settings.siteOverride.inactiveTip")
       }
       onPointerDown={beginActivation}
       onMouseDown={beginActivation}
@@ -93,11 +87,7 @@ export function SiteOverrideButton({
         onClick();
       }}
     >
-      {sidepanel ? (
-        <span className="wa-set-scope-label">{t("settings.siteOverride.short")}</span>
-      ) : (
-        <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
-      )}
+      <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
     </button>
   );
 }

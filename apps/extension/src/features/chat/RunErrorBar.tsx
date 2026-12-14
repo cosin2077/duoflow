@@ -1,0 +1,60 @@
+import { X } from "lucide-react";
+import { useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
+import { presentError } from "./error-presentation";
+
+/**
+ * Run-level failure strip: one concise summary, an actionable hint, and the raw provider text
+ * only behind "详情". Configuration failures also offer the settings shortcut so a wrong API
+ * base does not leave the user guessing.
+ */
+export function RunErrorBar({
+  error,
+  onOpenSettings,
+  onDismiss,
+}: {
+  error: string;
+  onOpenSettings?: (() => void) | undefined;
+  onDismiss: () => void;
+}) {
+  const { t } = useI18n();
+  const presented = presentError(error);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
+  const showSettings = onOpenSettings !== undefined && presented.settingsRelated;
+  return (
+    <div className="wa-agent-error has-card" role="alert">
+      <div className="wa-error-card">
+        <strong>{presented.summary}</strong>
+        <button
+          type="button"
+          className="wa-error-dismiss"
+          aria-label={t("chat.errorDismiss")}
+          onClick={onDismiss}
+        >
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
+        {showSettings || showDetail ? (
+          <div className="wa-error-actions">
+            {showSettings ? (
+              <button type="button" onClick={onOpenSettings}>
+                {t("chat.errorOpenModelSettings")}
+              </button>
+            ) : null}
+            {showDetail ? (
+              <button
+                type="button"
+                aria-expanded={detailsOpen}
+                onClick={() => setDetailsOpen((open) => !open)}
+              >
+                {detailsOpen ? t("chat.errorHideDetail") : t("chat.errorShowDetail")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {detailsOpen ? <pre className="wa-error-detail">{presented.detail}</pre> : null}
+      </div>
+    </div>
+  );
+}

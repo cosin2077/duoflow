@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
+import { downloadBlob } from "../../platform/download";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { DUOFLOW_VERSION } from "../../version";
-import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSection } from "./SettingsDesign";
 
 export function ReflectionSettings() {
   const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
   const [count, setCount] = useState<number>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -44,15 +44,7 @@ export function ReflectionSettings() {
           ],
           { type: "application/json;charset=utf-8" },
         );
-        const url = URL.createObjectURL(blob);
-        try {
-          const anchor = document.createElement("a");
-          anchor.href = url;
-          anchor.download = `duoflow-reflections-${exportedAt.replace(/[:.]/g, "-")}.json`;
-          anchor.click();
-        } finally {
-          URL.revokeObjectURL(url);
-        }
+        downloadBlob(blob, `duoflow-reflections-${exportedAt.replace(/[:.]/g, "-")}.json`);
       })
       .catch((cause: unknown) =>
         setError(cause instanceof Error ? cause.message : t("settings.reflection.exportError")),
@@ -61,7 +53,6 @@ export function ReflectionSettings() {
   };
   const exportButton = (
     <button
-      className={sidepanel ? "wa-set-btn" : undefined}
       type="button"
       disabled={saving || !count}
       aria-busy={saving}
@@ -72,45 +63,25 @@ export function ReflectionSettings() {
   );
   const countLabel =
     count === undefined ? t("common.loading") : t("settings.reflection.countValue", { count });
-  if (!sidepanel) {
-    return (
-      <SettingsSection
-        className="wa-settings-section"
-        data-settings-section="reflections"
-        aria-labelledby="reflection-title"
-        title={t("settings.reflection.title")}
-        heading={
-          <header className="wa-section-heading">
-            <h2 id="reflection-title">{t("settings.reflection.title")}</h2>
-          </header>
-        }
-      >
-        <p>{t("settings.reflection.desc1")}</p>
-        <p>{t("settings.reflection.desc2")}</p>
-        <div className="wa-reflection-footer">
-          <span role="status">{countLabel}</span>
-          {exportButton}
-        </div>
-        {error ? <p role="alert">{error}</p> : null}
-      </SettingsSection>
-    );
-  }
   return (
-    <SettingsGroup
+    <SettingsSection
+      className="wa-settings-section"
+      data-settings-section="reflections"
+      aria-labelledby="reflection-title"
       title={t("settings.reflection.title")}
-      section="reflections"
-      note={t("settings.reflection.sideNote")}
+      heading={
+        <header className="wa-section-heading">
+          <h2 id="reflection-title">{t("settings.reflection.title")}</h2>
+        </header>
+      }
     >
-      <SettingsRow
-        title={t("settings.reflection.countLabel")}
-        description={<span role="status">{countLabel}</span>}
-      />
-      <SettingsRow
-        title={t("settings.reflection.exportBtn")}
-        description={error ? <span role="alert">{error}</span> : undefined}
-      >
+      <p>{t("settings.reflection.desc1")}</p>
+      <p>{t("settings.reflection.desc2")}</p>
+      <div className="wa-reflection-footer">
+        <span role="status">{countLabel}</span>
         {exportButton}
-      </SettingsRow>
-    </SettingsGroup>
+      </div>
+      {error ? <p role="alert">{error}</p> : null}
+    </SettingsSection>
   );
 }

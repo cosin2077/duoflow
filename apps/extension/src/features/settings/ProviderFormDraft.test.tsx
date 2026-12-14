@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderForm } from "./ProviderForm";
-import { SettingsDesignContext } from "./SettingsDesign";
 
 afterEach(() => {
   cleanup();
@@ -26,7 +25,6 @@ const profile = ProviderProfileSchema.parse({
 function renderForm(
   overrides: Partial<ComponentProps<typeof ProviderForm>> = {},
   initiallyEmpty = false,
-  sidepanel = false,
 ) {
   const props: ComponentProps<typeof ProviderForm> = {
     ...(initiallyEmpty ? {} : { profile }),
@@ -39,21 +37,13 @@ function renderForm(
     onConversationCount: vi.fn(async () => 0),
     ...overrides,
   };
-  const view = render(
-    <SettingsDesignContext.Provider value={sidepanel}>
-      <ProviderForm {...props} />
-    </SettingsDesignContext.Provider>,
-  );
+  const view = render(<ProviderForm {...props} />);
   return {
     ...view,
     props,
     update: (next: Partial<ComponentProps<typeof ProviderForm>>) => {
       Object.assign(props, next);
-      view.rerender(
-        <SettingsDesignContext.Provider value={sidepanel}>
-          <ProviderForm {...props} />
-        </SettingsDesignContext.Provider>,
-      );
+      view.rerender(<ProviderForm {...props} />);
     },
   };
 }
@@ -108,11 +98,9 @@ describe("ProviderForm draft synchronization", () => {
     expect(screen.getByRole("button", { name: "测试搜索" })).toBeDisabled();
   });
 
-  it("shows the parsed key summary in side-panel settings", () => {
-    renderForm({ search: { provider: "anysearch", apiKey: "one,two", endpoint: "" } }, false, true);
-    const feedback = document.querySelector(
-      '[data-settings-label="搜索 API Key"] .wa-search-key-feedback',
-    );
+  it("shows the parsed key summary for valid AnySearch keys", () => {
+    renderForm({ search: { provider: "anysearch", apiKey: "one,two", endpoint: "" } }, false);
+    const feedback = document.querySelector(".wa-search-key-feedback");
     expect(feedback).toBeVisible();
     expect(feedback).toHaveTextContent("已识别 2 个 Key");
   });
@@ -282,10 +270,10 @@ describe("ProviderForm draft synchronization", () => {
 });
 
 describe("ProviderForm custom Headers validation", () => {
-  it.each([false, true])("flags malformed JSON while typing (sidepanel=%s)", (sidepanel) => {
+  it("flags malformed JSON while typing", () => {
     vi.useFakeTimers();
     const onSave = vi.fn();
-    renderForm({ onSave }, false, sidepanel);
+    renderForm({ onSave }, false);
     const headers = screen.getByLabelText("LLM 自定义 Headers");
     expect(headers).toHaveAttribute("aria-invalid", "false");
 

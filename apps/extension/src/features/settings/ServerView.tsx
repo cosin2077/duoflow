@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 import type { ServiceSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
@@ -13,13 +14,6 @@ import type {
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
-import {
-  SettingsField,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSwitchRow,
-  useSettingsDesign,
-} from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 function connectionErrorMessage(cause: unknown, allowDetailMessage = false): string {
@@ -134,7 +128,6 @@ export function ServerView({
   onRemoteClientNameChange?(value: string): void;
   onRestore?(settings: SettingsSnapshot): void;
 }) {
-  const sidepanel = useSettingsDesign();
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
   const requestGeneration = useRef(0);
   useEffect(
@@ -357,8 +350,7 @@ export function ServerView({
       hour: "2-digit",
       minute: "2-digit",
     });
-  const formatSnapshotSize = (bytes: number) =>
-    bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
+  const formatSnapshotSize = (bytes: number) => formatBytes(bytes);
   useEffect(() => {
     const savedHasCredentials =
       Boolean(settings.url.trim()) &&
@@ -782,283 +774,27 @@ export function ServerView({
     flush();
     await pendingSave.current;
   };
-  if (sidepanel)
-    return (
-      <>
-        <SettingsGroup
-          title="HTTP Server"
-          note="留空禁用本地文件与服务端功能，远程部署须使用 HTTPS。"
-        >
-          <SettingsField label="Server 地址" id="wa-server-url">
-            <input
-              id="wa-server-url"
-              aria-label="Server 地址"
-              value={server.url}
-              placeholder="https://your-server.example"
-              spellCheck={false}
-              onChange={(event) => update({ url: event.currentTarget.value })}
-              onBlur={flush}
-            />
-          </SettingsField>
-          <SettingsRow
-            title="测试连接"
-            description={
-              <span
-                role={error || probeError ? "alert" : "status"}
-                title={probeError ?? error ?? (health ? `已连接 · ${health.version}` : "")}
-              >
-                {probeError ??
-                  error ??
-                  (health
-                    ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
-                    : "未检测")}
-              </span>
-            }
-          >
-            <button
-              className="wa-set-btn"
-              type="button"
-              aria-label="检测连接"
-              aria-busy={busy === "health"}
-              disabled={busy !== undefined}
-              onClick={() =>
-                run("health", async (isCurrent) => {
-                  await flushBeforeAction();
-                  if (!isCurrent()) return;
-                  setHealth(undefined);
-                  setToolCount(undefined);
-                  setToolDiagnostics([]);
-                  await probe(isCurrent);
-                })
-              }
-            >
-              {busy === "health" ? "检测中" : "测试"}
-            </button>
-          </SettingsRow>
-          {toolDiagnostics.length ? (
-            <div data-server-diagnostics>
-              {displayedToolDiagnostics.map((diagnostic) => (
-                <SettingsRow
-                  key={`${diagnostic.code}-${diagnostic.toolName ?? "response"}`}
-                  title="工具诊断"
-                  description={toolDiagnosticMessage(diagnostic)}
-                />
-              ))}
-            </div>
-          ) : null}
-          <SettingsRow
-            title="凭据存储"
-            description="凭据保存在本机 chrome.storage.local（仅扩展页面可读），未加密。请勿在共享 Chrome 配置的机器上填写生产密钥。"
-          />
-          <SettingsRow title="鉴权方式">
-            <Select
-              className="wa-set-select"
-              aria-label="鉴权方式"
-              value={server.authMode}
-              onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
-            >
-              <option value="token">Bearer Token</option>
-              <option value="basic">用户名与密码</option>
-            </Select>
-          </SettingsRow>
-          {server.authMode === "token" ? (
-            <SecretInput
-              id="wa-server-token"
-              label="Server Token"
-              configured={Boolean(server.token)}
-              onClear={() => {
-                void (async () => {
-                  if (!(await confirmDialog("确认清除 Server Token？Server 鉴权将失败。"))) return;
-                  setTokenDraft("");
-                  update({ token: "" }, true);
-                })();
-              }}
-              clearLabel="清除 Server Token"
-              autoComplete="new-password"
-              placeholder={server.token ? "已配置" : "Token"}
-              spellCheck={false}
-              value={tokenDraft}
-              onChange={(event) => {
-                const next = event.currentTarget.value;
-                setTokenDraft(next);
-                if (next) update({ token: next });
-              }}
-              onBlur={() => {
-                flush();
-                setTokenDraft("");
-              }}
-            />
-          ) : (
-            <>
-              <SettingsField label="用户名" id="wa-server-username">
-                <input
-                  id="wa-server-username"
-                  aria-label="用户名"
-                  autoComplete="username"
-                  value={server.username}
-                  onChange={(event) => update({ username: event.currentTarget.value })}
-                  onBlur={flush}
-                />
-              </SettingsField>
-              <SecretInput
-                id="wa-server-password"
-                label="密码"
-                configured={Boolean(server.password)}
-                onClear={() => {
-                  void (async () => {
-                    if (!(await confirmDialog("确认清除 Server 密码？Server 鉴权将失败。"))) return;
-                    setPasswordDraft("");
-                    update({ password: "" }, true);
-                  })();
-                }}
-                clearLabel="清除 Server 密码"
-                autoComplete="new-password"
-                placeholder={server.password ? "已配置" : "密码"}
-                value={passwordDraft}
-                onChange={(event) => {
-                  const next = event.currentTarget.value;
-                  setPasswordDraft(next);
-                  if (next) update({ password: next });
-                }}
-                onBlur={() => {
-                  flush();
-                  setPasswordDraft("");
-                }}
-              />
-            </>
-          )}
-          {message ? (
-            <SettingsRow title="操作结果" description={<span role="status">{message}</span>} />
-          ) : null}
-        </SettingsGroup>
-        {showCloudConfigSync ? (
-          <SettingsGroup title="云端加密配置同步" note={formatCloudSyncStatus(cloudStatus)}>
-            <div data-server-config-sync>
-              <SettingsRow
-                title="上传当前配置"
-                description="静态加密上传全部配置与 API Key（密钥由 Server 凭据派生）"
-              >
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!hasServerCredentials || busy !== undefined}
-                  onClick={handleCloudConfigPush}
-                >
-                  {busy === "config-sync-push" ? "上传中" : "一键上传配置"}
-                </button>
-              </SettingsRow>
-              <SettingsRow title="还原云端配置" description="新设备填入地址和 Token 后即可还原">
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!hasServerCredentials || busy !== undefined}
-                  onClick={() => handleCloudConfigPull("replace")}
-                >
-                  {busy === "config-sync-pull" ? "还原中" : "一键还原配置"}
-                </button>
-              </SettingsRow>
-              {source.configSyncStatus ? (
-                <SettingsRow title="管理云端备份" description="按版本还原、合并或删除历史快照">
-                  <button
-                    className="wa-set-btn"
-                    type="button"
-                    disabled={!hasServerCredentials || busy !== undefined}
-                    onClick={handleOpenCloudSnapshots}
-                  >
-                    {cloudSnapshots.length > 0 ? `管理备份 (${cloudSnapshots.length})` : "管理备份"}
-                  </button>
-                </SettingsRow>
-              ) : null}
-              {renderCloudSnapshotsModal()}
-            </div>
-          </SettingsGroup>
-        ) : null}
-        {archive !== undefined ? (
-          <SettingsGroup title="自动归档" note="Archive v5 独立保存，连接目标后按会话变更调度。">
-            <SettingsRow title="备份目标">
-              <Select
-                id="wa-archive-provider"
-                className="wa-set-select"
-                aria-label="Archive v5 自动备份目标"
-                value={archive.backupProvider}
-                onChange={(value) =>
-                  onArchiveChange?.({
-                    ...archive,
-                    backupProvider: value as typeof archive.backupProvider,
-                    ...(value === "" ? { autoBackup: false } : {}),
-                  })
-                }
-              >
-                <option value="">关闭自动归档</option>
-                <option value="drive">Google Drive</option>
-                <option value="server">{`${PRODUCT_NAME} Server`}</option>
-              </Select>
-            </SettingsRow>
-            <SettingsSwitchRow
-              label="会话变更后自动创建 Archive v5 归档"
-              checked={archive.autoBackup}
-              disabled={!archive.backupProvider}
-              onChange={(autoBackup) => onArchiveChange?.({ ...archive, autoBackup })}
-            />
-          </SettingsGroup>
-        ) : null}
-        <SettingsGroup title="远程控制">
-          <SettingsSwitchRow
-            id="wa-server-remote-control"
-            label="允许 Server Remote Control"
-            checked={remoteControlEnabled}
-            onChange={(enabled) => onRemoteControlChange?.(enabled)}
-          />
-          <SettingsField label="远程控制客户端名称" id="wa-server-client-name">
-            <input
-              id="wa-server-client-name"
-              aria-label="远程控制客户端名称"
-              maxLength={120}
-              placeholder={
-                remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
-              }
-              spellCheck={false}
-              value={clientName}
-              onChange={(event) => setClientName(event.currentTarget.value)}
-              onBlur={() => {
-                if (clientName.trim()) onRemoteClientNameChange?.(clientName);
-              }}
-            />
-          </SettingsField>
-        </SettingsGroup>
-      </>
-    );
   return (
     <div className="wa-service-box">
       <div className="wa-service-head">
         <div>
-          {sidepanel ? (
+          <div className="wa-service-heading">
             <div className="wa-service-title">{isZh ? "本地服务" : "DuoFlow Server"}</div>
-          ) : (
-            <div className="wa-service-heading">
-              <div className="wa-service-title">{isZh ? "本地服务" : "DuoFlow Server"}</div>
-              <span
-                className={`wa-service-status ${serviceStatusClass}`}
-                role="status"
-                aria-live="polite"
-              >
-                <span className="wa-service-status-dot" aria-hidden="true" />
-                <span>{serviceStatusText}</span>
-              </span>
-            </div>
-          )}
+            <span
+              className={`wa-service-status ${serviceStatusClass}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="wa-service-status-dot" aria-hidden="true" />
+              <span>{serviceStatusText}</span>
+            </span>
+          </div>
           <div className="wa-service-meta">
             {isZh
               ? "API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。"
               : "API base URL. Leave blank to disable server fetch, workspace files, and cloud backups. Remote deployments require HTTPS."}
           </div>
         </div>
-        {sidepanel ? (
-          <span
-            className={health ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
-            title={serviceStatusText}
-          />
-        ) : null}
       </div>
       <div className="wa-field wa-server-url-field">
         <label className="wa-field-label" htmlFor="wa-server-url">

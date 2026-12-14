@@ -35,7 +35,7 @@ import type { ProviderConnectionResult } from "./contracts";
 import { presentProviderConnectionError } from "./provider-connection";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
-import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
+import { SettingsField } from "./SettingsDesign";
 import { SettingsHelp } from "./SettingsHelp";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -233,7 +233,6 @@ export function ProviderForm({
 }) {
   const { t, locale } = useI18n();
   const confirmDialog = useConfirmDialog();
-  const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
   const clearApiKeyVersionRef = useRef(0);
@@ -626,9 +625,7 @@ export function ProviderForm({
         setTestStatus({
           kind: "success",
           latencyMs: result.latencyMs,
-          summary: sidepanel
-            ? `连接成功 · ${result.latencyMs} ms`
-            : `连接成功（耗时 ${result.latencyMs}ms）`,
+          summary: `连接成功（耗时 ${result.latencyMs}ms）`,
         });
       } catch {
         setTestStatus({ kind: "success", summary: "连接成功，但配置保存失败，请重试" });
@@ -664,7 +661,7 @@ export function ProviderForm({
     updatePendingSiteDraft(key, false);
   };
   const siteToggle = (key: ProviderSiteOverrideKey, label: string, shifted = false) => {
-    if (!sidepanel && (!siteKey || !profile || !onSiteOverrideChange)) return null;
+    if (!siteKey || !profile || !onSiteOverrideChange) return null;
     return (
       <SiteOverrideButton
         active={siteOverride !== undefined && Object.hasOwn(siteOverride, key)}
@@ -704,11 +701,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.contextWindowHelpShort")
-            : t("settings.provider.contextWindowHelp")
-        }
+        help={t("settings.provider.contextWindowHelp")}
       >
         <NumberInput
           id="wa-context-window"
@@ -753,11 +746,7 @@ export function ProviderForm({
                 optionsTag="label"
                 optionsClassName="wa-field"
                 advanced
-                help={
-                  sidepanel
-                    ? t("settings.provider.compactThresholdTokensHelpShort")
-                    : t("settings.provider.compactThresholdTokensHelp")
-                }
+                help={t("settings.provider.compactThresholdTokensHelp")}
               >
                 <NumberInput
                   id="wa-compact-threshold-tokens"
@@ -777,11 +766,7 @@ export function ProviderForm({
                 optionsTag="label"
                 optionsClassName="wa-field"
                 advanced
-                help={
-                  sidepanel
-                    ? t("settings.provider.compactThresholdRatioHelpShort")
-                    : t("settings.provider.compactThresholdRatioHelp")
-                }
+                help={t("settings.provider.compactThresholdRatioHelp")}
               >
                 <NumberInput
                   id="wa-compact-threshold-ratio"
@@ -817,11 +802,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.compactTimeoutHelpShort")
-            : t("settings.provider.compactTimeoutHelp")
-        }
+        help={t("settings.provider.compactTimeoutHelp")}
       >
         <NumberInput
           id="wa-compact-timeout"
@@ -846,11 +827,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.maxConversationsHelpShort")
-            : t("settings.provider.maxConversationsHelp")
-        }
+        help={t("settings.provider.maxConversationsHelp")}
       >
         <NumberInput
           id="wa-conversation-limit"
@@ -897,11 +874,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.autoSteerModelHelpShort")
-            : t("settings.provider.autoSteerModelHelp")
-        }
+        help={t("settings.provider.autoSteerModelHelp")}
       >
         <input
           id="wa-providerform-1"
@@ -921,11 +894,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.autoSteerMaxHelpShort")
-            : t("settings.provider.autoSteerMaxHelp")
-        }
+        help={t("settings.provider.autoSteerMaxHelp")}
       >
         <NumberInput
           id="wa-auto-steering-limit"
@@ -950,11 +919,7 @@ export function ProviderForm({
         optionsTag="label"
         optionsClassName="wa-field wa-span-two"
         advanced
-        help={
-          sidepanel
-            ? t("settings.provider.autoSteerPromptHelpShort")
-            : t("settings.provider.autoSteerPromptHelp")
-        }
+        help={t("settings.provider.autoSteerPromptHelp")}
       >
         <textarea
           id="wa-providerform-2"
@@ -966,45 +931,6 @@ export function ProviderForm({
           onBlur={(event) =>
             onAgentChange({ ...agent, autoSteerPrompt: event.currentTarget.value.trim() })
           }
-        />
-      </SettingsField>
-    </>
-  );
-  const optionalModels = (
-    <>
-      <SettingsField
-        label={t("settings.provider.translationModel")}
-        id="wa-provider-translation-model"
-        advanced
-        actions={siteToggle("translationModel", t("settings.provider.translationModelOpt"))}
-      >
-        <input
-          id="wa-provider-translation-model"
-          aria-label={t("settings.provider.translationModelOpt")}
-          data-provider-field="true"
-          data-provider-site-key="translationModel"
-          data-site-draft-pending={
-            pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
-          }
-          placeholder={t("settings.provider.translationModelPlaceholder")}
-          {...register("translationModel")}
-        />
-      </SettingsField>
-      <SettingsField
-        label={t("settings.provider.visionModel")}
-        id="wa-provider-vision-model"
-        help={t("settings.provider.visionModelHelpShort")}
-        advanced
-        actions={siteToggle("visionModel", t("settings.provider.visionModelOpt"))}
-      >
-        <input
-          id="wa-provider-vision-model"
-          aria-label={t("settings.provider.visionModelOpt")}
-          data-provider-field="true"
-          data-provider-site-key="visionModel"
-          data-site-draft-pending={pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined}
-          placeholder={t("settings.provider.visionModelPlaceholder")}
-          {...register("visionModel")}
         />
       </SettingsField>
     </>
@@ -1107,39 +1033,21 @@ export function ProviderForm({
               {...register("kind")}
             />
             <strong>{label}</strong>
-            {!sidepanel && <small>{description}</small>}
+            <small>{description}</small>
           </label>
         ))}
       </fieldset>
     </>
   );
-  const quickConnectionPassed =
-    sidepanel && testStatus?.kind === "success" && testStatus.latencyMs !== undefined;
   const referenceConnection = (
     <div className="wa-ref-provider-heading">
       <h3>{t("settings.provider.heading")}</h3>
       <div>
-        <button
-          type="button"
-          className={quickConnectionPassed ? "is-connected" : undefined}
-          aria-label={
-            quickConnectionPassed
-              ? t("settings.provider.retestAria", { summary: testStatus?.summary ?? "" })
-              : undefined
-          }
-          title={quickConnectionPassed ? t("settings.provider.retest") : undefined}
-          disabled={testing}
-          aria-busy={testing}
-          onClick={() => void test()}
-        >
-          {quickConnectionPassed
-            ? testStatus?.summary
-            : testing
-              ? t("settings.provider.testing")
-              : t("settings.provider.test")}
+        <button type="button" disabled={testing} aria-busy={testing} onClick={() => void test()}>
+          {testing ? t("settings.provider.testing") : t("settings.provider.test")}
         </button>
         {testStatus && (
-          <div className={quickConnectionPassed ? "wa-sr-only" : "wa-ref-connection-feedback"}>
+          <div className="wa-ref-connection-feedback">
             <output
               role={testStatus.kind === "success" ? "status" : "alert"}
               className={testStatus.kind === "success" ? "is-ok" : "is-error"}
@@ -1217,139 +1125,186 @@ export function ProviderForm({
         if (!movingToSiteToggle) validateTouched(event);
       }}
     >
-      {sidepanel ? (
-        <>
-          <SettingsGroup title="">
-            {referenceConnection}
-            {referenceProtocols}
-            <SettingsField
-              label={t("settings.provider.model")}
+      {referenceConnection}
+      {referenceProtocols}
+      <div className="wa-form-grid">
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-model">
+            {t("settings.provider.model")}
+          </label>
+          <div className="wa-field-control">
+            <input
               id="wa-provider-model"
-              help={t("settings.provider.modelHelp")}
-              error={errors.model?.message}
-              actions={siteToggle("model", t("settings.provider.model"))}
-            >
-              <input
-                id="wa-provider-model"
-                aria-label={t("settings.provider.model")}
-                aria-invalid={Boolean(errors.model)}
-                data-provider-field="true"
-                data-provider-site-key="model"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-                placeholder={examples.model}
-                {...register("model", { required: true })}
-              />
-            </SettingsField>
-            <SettingsField
-              label="API Key"
-              id="wa-provider-api-key"
-              configured={false}
-              actions={
-                <>
-                  {siteToggle("apiKey", "API Key")}
-                  {!clearApiKey && (profile?.apiKey || getValues("apiKey")) ? (
-                    <button
-                      type="button"
-                      className="wa-set-text-btn is-danger"
-                      aria-label={t("settings.provider.clearApiKey")}
-                      onClick={clearProviderApiKey}
-                    >
-                      {t("settings.secret.clearShort")}
-                    </button>
-                  ) : null}
-                </>
-              }
-            >
-              <SecretInput
-                bare
-                id="wa-provider-api-key"
-                label="API Key"
-                autoComplete="new-password"
-                data-provider-field="true"
-                data-provider-site-key="apiKey"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
-                placeholder={
-                  clearApiKey
-                    ? t("settings.field.clearedPendingSave")
-                    : profile?.apiKey
-                      ? t("settings.field.configured")
-                      : t("settings.field.notConfigured")
-                }
-                {...register("apiKey", {
-                  onChange: () => {
-                    if (clearApiKeyRef.current) {
-                      clearApiKeyRef.current = false;
-                      setClearApiKey(false);
-                    }
-                  },
-                })}
-              />
-            </SettingsField>
-            <SettingsField
-              label="API Base"
+              aria-label={t("settings.provider.model")}
+              aria-invalid={Boolean(errors.model)}
+              data-provider-field="true"
+              data-provider-site-key="model"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+              placeholder={examples.model}
+              {...register("model", { required: true })}
+            />
+            {siteToggle("model", t("settings.provider.model"))}
+          </div>
+          <small>{t("settings.provider.modelExampleHelp")}</small>
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-base-url">
+            API Base
+          </label>
+          <span className="wa-field-control">
+            <input
               id="wa-provider-base-url"
-              help={t("settings.provider.apiBaseHelp")}
-              error={errors.baseUrl?.message}
-              actions={siteToggle("baseUrl", "API Base")}
-            >
-              <input
-                id="wa-provider-base-url"
-                aria-label="API Base"
-                aria-invalid={Boolean(errors.baseUrl)}
-                data-provider-field="true"
-                data-provider-site-key="baseUrl"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
-                placeholder={examples.baseUrl}
-                {...register("baseUrl", { required: true })}
-              />
-            </SettingsField>
-          </SettingsGroup>
-          {referenceOutput}
-          <SettingsGroup title={t("settings.provider.otherModels")} advanced>
-            {optionalModels}
-          </SettingsGroup>
-          <SettingsGroup title={t("settings.provider.webSearch")} advanced>
-            <SettingsRow
-              title={
-                <span className="wa-set-search-title">
-                  {t("settings.provider.searchService")}
-                  <SettingsHelp label={t("settings.provider.searchHelpAria")}>
-                    {t("settings.provider.searchHelp")}
-                  </SettingsHelp>
-                </span>
+              aria-label="API Base"
+              aria-invalid={Boolean(errors.baseUrl)}
+              data-provider-field="true"
+              data-provider-site-key="baseUrl"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
+              placeholder={examples.baseUrl}
+              {...register("baseUrl", { required: true })}
+            />
+            {siteToggle("baseUrl", "API Base")}
+          </span>
+          {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
+          <small>{t("settings.provider.apiBaseHelpFull")}</small>
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-api-key">
+            API Key
+          </label>
+          <small>{t("settings.provider.apiKeyHelp")}</small>
+          <SecretInput
+            id="wa-provider-api-key"
+            label="API Key"
+            configured={Boolean(profile?.apiKey || getValues("apiKey"))}
+            onClear={clearProviderApiKey}
+            clearLabel={t("settings.provider.clearApiKey")}
+            autoComplete="new-password"
+            data-provider-field="true"
+            data-provider-site-key="apiKey"
+            data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
+            placeholder={
+              clearApiKey
+                ? t("settings.field.clearedPendingSave")
+                : profile?.apiKey
+                  ? t("settings.field.configured")
+                  : t("settings.field.notConfigured")
+            }
+            {...register("apiKey", {
+              onChange: () => {
+                if (clearApiKeyRef.current) {
+                  clearApiKeyRef.current = false;
+                  setClearApiKey(false);
+                }
+              },
+            })}
+          >
+            {siteToggle("apiKey", "API Key", true)}
+          </SecretInput>
+        </div>
+        <div className="wa-field wa-span-two" data-settings-level="advanced">
+          <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
+            {t("settings.provider.customHeaders")}
+          </label>
+          <div className="wa-field-control">
+            <SecretTextarea
+              id="wa-provider-custom-headers"
+              label={t("settings.provider.customHeaders")}
+              aria-invalid={Boolean(customHeadersError)}
+              rows={4}
+              spellCheck={false}
+              data-provider-field="true"
+              data-provider-site-key="customHeaders"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
               }
+              placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "duoflow"\n}'}
+              {...register("customHeaders")}
+            />
+            {siteToggle("customHeaders", t("settings.provider.customHeaders"))}
+            {customHeadersError ? <small role="alert">{customHeadersError}</small> : null}
+            <small>{t("settings.provider.customHeadersHelp")}</small>
+          </div>
+        </div>
+        <div className="wa-field" data-settings-level="advanced">
+          <label className="wa-field-label" htmlFor="wa-provider-translation-model">
+            {t("settings.provider.translationModelOpt")}
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-translation-model"
+              aria-label={t("settings.provider.translationModelOpt")}
+              data-provider-field="true"
+              data-provider-site-key="translationModel"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
+              }
+              placeholder={t("settings.provider.translationModelPlaceholder")}
+              {...register("translationModel")}
+            />
+            {siteToggle("translationModel", t("settings.provider.translationModelOpt"))}
+          </span>
+        </div>
+        <div className="wa-field" data-settings-level="advanced">
+          <label className="wa-field-label" htmlFor="wa-provider-vision-model">
+            {t("settings.provider.visionModelOpt")}
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-vision-model"
+              aria-label={t("settings.provider.visionModelOpt")}
+              data-provider-field="true"
+              data-provider-site-key="visionModel"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
+              }
+              placeholder={t("settings.provider.visionModelPlaceholder")}
+              {...register("visionModel")}
+            />
+            {siteToggle("visionModel", t("settings.provider.visionModelOpt"))}
+          </span>
+          <small>{t("settings.provider.visionModelHelp")}</small>
+        </div>
+        <fieldset
+          className="wa-field wa-span-two wa-search-settings"
+          aria-label={t("settings.provider.webSearch")}
+          data-settings-level="advanced"
+        >
+          <legend className="wa-field-label">{t("settings.provider.webSearchOpt")}</legend>
+          <small className="wa-search-description">{t("settings.provider.searchDesc")}</small>
+          <div className="wa-search-controls">
+            <div
+              className="wa-search-protocol"
+              role="radiogroup"
+              aria-label={t("settings.provider.searchService")}
             >
-              <Select
-                aria-label={t("settings.provider.searchService")}
-                className="wa-set-select"
-                value={searchDraft.provider}
-                options={[
-                  { value: "tavily", label: "Tavily" },
-                  { value: "brave", label: "Brave" },
-                  { value: "anysearch", label: "AnySearch" },
-                  { value: "searxng", label: "SearXNG" },
-                ]}
-                onChange={(provider) => {
-                  const next = switchSearchProvider(
-                    searchDraft,
-                    provider as ServiceSettings["search"]["provider"],
-                  );
-                  setSearchStatus(undefined);
-                  setSearchDraft(next);
-                  onSearchSave(next);
-                }}
-              />
-            </SettingsRow>
-            {searchDraft.provider === "searxng" ? (
-              <SettingsField
-                label={t("settings.provider.searxngEndpoint")}
-                id="wa-searxng-endpoint"
-                help={t("settings.provider.defaultEndpoint", {
-                  endpoint: defaultSearchEndpoint("searxng"),
-                })}
-              >
+              {(
+                [
+                  ["tavily", "Tavily"],
+                  ["brave", "Brave"],
+                  ["anysearch", "AnySearch"],
+                  ["searxng", "SearXNG"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="wa-provider-search"
+                    value={value}
+                    checked={searchDraft.provider === value}
+                    onChange={() => {
+                      const next = switchSearchProvider(searchDraft, value);
+                      setSearchStatus(undefined);
+                      setSearchDraft(next);
+                      onSearchSave(next);
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="wa-search-details">
+              {searchDraft.provider === "searxng" ? (
                 <input
-                  id="wa-searxng-endpoint"
                   aria-label={t("settings.provider.searxngEndpoint")}
                   value={searchDraft.endpoint}
                   placeholder="https://searx.example"
@@ -1358,19 +1313,13 @@ export function ProviderForm({
                   }
                   onBlur={() => flushSearch()}
                 />
-              </SettingsField>
-            ) : null}
-
-            <SettingsField
-              label={t("settings.provider.searchApiKey")}
-              id="wa-provider-search-api-key"
-              help={
-                searchDraft.provider === "anysearch"
-                  ? t("settings.provider.searchKeyAnySearchHelp")
-                  : t("settings.provider.searchKeyHelp")
-              }
-              configured={Boolean(searchDraft.apiKey)}
-            >
+              ) : (
+                <small className="wa-search-endpoint">
+                  {t("settings.provider.defaultEndpoint", {
+                    endpoint: defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId),
+                  })}
+                </small>
+              )}
               {searchDraft.provider === "anysearch" ? (
                 <SecretTextarea
                   id="wa-provider-search-api-key"
@@ -1387,10 +1336,10 @@ export function ProviderForm({
                 />
               ) : (
                 <SecretInput
-                  bare
                   id="wa-provider-search-api-key"
                   label={t("settings.provider.searchApiKey")}
                   autoComplete="new-password"
+                  configured={Boolean(searchDraft.apiKey)}
                   value={searchDraft.apiKey}
                   placeholder={t("settings.field.notConfigured")}
                   onChange={(event) =>
@@ -1399,397 +1348,39 @@ export function ProviderForm({
                   onBlur={() => flushSearch()}
                 />
               )}
-              {searchDraft.provider === "anysearch" && searchDraft.apiKey.trim() ? (
+              {searchDraft.provider === "anysearch" ? (
                 <small className="wa-search-key-feedback" aria-live="polite">
                   {anySearchKeyFeedback}
                 </small>
               ) : null}
-            </SettingsField>
-            <SettingsRow
-              title={t("settings.provider.testSearch")}
-              description={
-                searchStatus ? (
-                  <output
-                    role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
-                    title={searchStatus}
-                    className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
-                  >
+              <div className="wa-provider-actions">
+                <button
+                  type="button"
+                  className="wa-outline-command"
+                  disabled={testingSearch || !hasSearchKey(searchDraft)}
+                  onClick={() => void testSearch()}
+                >
+                  {testingSearch
+                    ? t("settings.provider.testing")
+                    : t("settings.provider.testSearch")}
+                </button>
+                {searchStatus ? (
+                  <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
                     {searchStatus}
                   </output>
-                ) : !hasSearchKey(searchDraft) ? (
-                  t("settings.provider.testSearchNeedKey")
-                ) : undefined
-              }
-            >
-              <button
-                type="button"
-                className="wa-set-btn"
-                aria-label={t("settings.provider.testSearch")}
-                aria-busy={testingSearch}
-                disabled={testingSearch || !hasSearchKey(searchDraft)}
-                onClick={() => void testSearch()}
-              >
-                {testingSearch ? t("settings.provider.testing") : t("settings.provider.testShort")}
-              </button>
-            </SettingsRow>
-          </SettingsGroup>
-          <div data-settings-level="advanced">
-            <SettingsGroup title={t("settings.provider.advancedGroup")}>
-              <SettingsField
-                label={t("settings.provider.customHeaders")}
-                id="wa-provider-custom-headers"
-                actions={siteToggle("customHeaders", t("settings.provider.customHeaders"))}
-                error={customHeadersError}
-                help={t("settings.provider.customHeadersHelpShort")}
-                advanced
-              >
-                <SecretTextarea
-                  id="wa-provider-custom-headers"
-                  label={t("settings.provider.customHeaders")}
-                  aria-invalid={Boolean(customHeadersError)}
-                  rows={4}
-                  spellCheck={false}
-                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "duoflow"\n}'}
-                  data-provider-field="true"
-                  data-provider-site-key="customHeaders"
-                  data-site-draft-pending={
-                    pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
-                  }
-                  {...register("customHeaders")}
-                />
-              </SettingsField>{" "}
-              {advancedFields}
-            </SettingsGroup>
+                ) : null}
+              </div>
+            </div>
           </div>
-        </>
-      ) : (
-        <>
-          {referenceConnection}
-          {referenceProtocols}
-          <div className="wa-form-grid">
-            <div className="wa-field wa-span-two">
-              <label className="wa-field-label" htmlFor="wa-provider-model">
-                {t("settings.provider.model")}
-              </label>
-              <div className="wa-field-control">
-                <input
-                  id="wa-provider-model"
-                  aria-label={t("settings.provider.model")}
-                  aria-invalid={Boolean(errors.model)}
-                  data-provider-field="true"
-                  data-provider-site-key="model"
-                  data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-                  placeholder={examples.model}
-                  {...register("model", { required: true })}
-                />
-                {siteToggle("model", t("settings.provider.model"))}
-              </div>
-              <small>{t("settings.provider.modelExampleHelp")}</small>
-            </div>
-            <div className="wa-field wa-span-two">
-              <label className="wa-field-label" htmlFor="wa-provider-base-url">
-                API Base
-              </label>
-              <span className="wa-field-control">
-                <input
-                  id="wa-provider-base-url"
-                  aria-label="API Base"
-                  aria-invalid={Boolean(errors.baseUrl)}
-                  data-provider-field="true"
-                  data-provider-site-key="baseUrl"
-                  data-site-draft-pending={
-                    pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined
-                  }
-                  placeholder={examples.baseUrl}
-                  {...register("baseUrl", { required: true })}
-                />
-                {siteToggle("baseUrl", "API Base")}
-              </span>
-              {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
-              <small>{t("settings.provider.apiBaseHelpFull")}</small>
-            </div>
-            <div className="wa-field wa-span-two">
-              <label className="wa-field-label" htmlFor="wa-provider-api-key">
-                API Key
-              </label>
-              <small>{t("settings.provider.apiKeyHelp")}</small>
-              <SecretInput
-                id="wa-provider-api-key"
-                label="API Key"
-                configured={Boolean(profile?.apiKey || getValues("apiKey"))}
-                onClear={clearProviderApiKey}
-                clearLabel={t("settings.provider.clearApiKey")}
-                autoComplete="new-password"
-                data-provider-field="true"
-                data-provider-site-key="apiKey"
-                data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
-                placeholder={
-                  clearApiKey
-                    ? t("settings.field.clearedPendingSave")
-                    : profile?.apiKey
-                      ? t("settings.field.configured")
-                      : t("settings.field.notConfigured")
-                }
-                {...register("apiKey", {
-                  onChange: () => {
-                    if (clearApiKeyRef.current) {
-                      clearApiKeyRef.current = false;
-                      setClearApiKey(false);
-                    }
-                  },
-                })}
-              >
-                {siteToggle("apiKey", "API Key", true)}
-              </SecretInput>
-            </div>
-            <div className="wa-field wa-span-two" data-settings-level="advanced">
-              <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
-                {t("settings.provider.customHeaders")}
-              </label>
-              <div className="wa-field-control">
-                <SecretTextarea
-                  id="wa-provider-custom-headers"
-                  label={t("settings.provider.customHeaders")}
-                  aria-invalid={Boolean(customHeadersError)}
-                  rows={4}
-                  spellCheck={false}
-                  data-provider-field="true"
-                  data-provider-site-key="customHeaders"
-                  data-site-draft-pending={
-                    pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
-                  }
-                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "duoflow"\n}'}
-                  {...register("customHeaders")}
-                />
-                {siteToggle("customHeaders", t("settings.provider.customHeaders"))}
-                {customHeadersError ? <small role="alert">{customHeadersError}</small> : null}
-                <small>{t("settings.provider.customHeadersHelp")}</small>
-              </div>
-            </div>
-            <div className="wa-field" data-settings-level="advanced">
-              <label className="wa-field-label" htmlFor="wa-provider-translation-model">
-                {t("settings.provider.translationModelOpt")}
-              </label>
-              <span className="wa-field-control">
-                <input
-                  id="wa-provider-translation-model"
-                  aria-label={t("settings.provider.translationModelOpt")}
-                  data-provider-field="true"
-                  data-provider-site-key="translationModel"
-                  data-site-draft-pending={
-                    pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
-                  }
-                  placeholder={t("settings.provider.translationModelPlaceholder")}
-                  {...register("translationModel")}
-                />
-                {siteToggle("translationModel", t("settings.provider.translationModelOpt"))}
-              </span>
-            </div>
-            <div className="wa-field" data-settings-level="advanced">
-              <label className="wa-field-label" htmlFor="wa-provider-vision-model">
-                {t("settings.provider.visionModelOpt")}
-              </label>
-              <span className="wa-field-control">
-                <input
-                  id="wa-provider-vision-model"
-                  aria-label={t("settings.provider.visionModelOpt")}
-                  data-provider-field="true"
-                  data-provider-site-key="visionModel"
-                  data-site-draft-pending={
-                    pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
-                  }
-                  placeholder={t("settings.provider.visionModelPlaceholder")}
-                  {...register("visionModel")}
-                />
-                {siteToggle("visionModel", t("settings.provider.visionModelOpt"))}
-              </span>
-              <small>{t("settings.provider.visionModelHelp")}</small>
-            </div>
-            <fieldset
-              className="wa-field wa-span-two wa-search-settings"
-              aria-label={t("settings.provider.webSearch")}
-              data-settings-level="advanced"
-            >
-              <legend className="wa-field-label">{t("settings.provider.webSearchOpt")}</legend>
-              <small className="wa-search-description">{t("settings.provider.searchDesc")}</small>
-              <div className="wa-search-controls">
-                <div
-                  className="wa-search-protocol"
-                  role="radiogroup"
-                  aria-label={t("settings.provider.searchService")}
-                >
-                  {(
-                    [
-                      ["tavily", "Tavily"],
-                      ["brave", "Brave"],
-                      ["anysearch", "AnySearch"],
-                      ["searxng", "SearXNG"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <label key={value}>
-                      <input
-                        type="radio"
-                        name="wa-provider-search"
-                        value={value}
-                        checked={searchDraft.provider === value}
-                        onChange={() => {
-                          const next = switchSearchProvider(searchDraft, value);
-                          setSearchStatus(undefined);
-                          setSearchDraft(next);
-                          onSearchSave(next);
-                        }}
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </div>
-                <div className="wa-search-details">
-                  {searchDraft.provider === "searxng" ? (
-                    <input
-                      aria-label={t("settings.provider.searxngEndpoint")}
-                      value={searchDraft.endpoint}
-                      placeholder="https://searx.example"
-                      onChange={(event) =>
-                        setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
-                      }
-                      onBlur={() => flushSearch()}
-                    />
-                  ) : (
-                    <small className="wa-search-endpoint">
-                      {t("settings.provider.defaultEndpoint", {
-                        endpoint: defaultSearchEndpoint(
-                          searchDraft.provider as WebSearchProviderId,
-                        ),
-                      })}
-                    </small>
-                  )}
-                  {searchDraft.provider === "anysearch" ? (
-                    <SecretTextarea
-                      id="wa-provider-search-api-key"
-                      label={t("settings.provider.searchApiKey")}
-                      className="wa-anysearch-key-input"
-                      rows={2}
-                      spellCheck={false}
-                      value={searchDraft.apiKey}
-                      placeholder={t("settings.provider.searchKeyAnySearchPlaceholder")}
-                      onChange={(event) =>
-                        setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
-                      }
-                      onBlur={() => flushSearch()}
-                    />
-                  ) : (
-                    <SecretInput
-                      id="wa-provider-search-api-key"
-                      label={t("settings.provider.searchApiKey")}
-                      autoComplete="new-password"
-                      configured={Boolean(searchDraft.apiKey)}
-                      value={searchDraft.apiKey}
-                      placeholder={t("settings.field.notConfigured")}
-                      onChange={(event) =>
-                        setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
-                      }
-                      onBlur={() => flushSearch()}
-                    />
-                  )}
-                  {searchDraft.provider === "anysearch" ? (
-                    <small className="wa-search-key-feedback" aria-live="polite">
-                      {anySearchKeyFeedback}
-                    </small>
-                  ) : null}
-                  <div className="wa-provider-actions">
-                    <button
-                      type="button"
-                      className="wa-outline-command"
-                      disabled={testingSearch || !hasSearchKey(searchDraft)}
-                      onClick={() => void testSearch()}
-                    >
-                      {testingSearch
-                        ? t("settings.provider.testing")
-                        : t("settings.provider.testSearch")}
-                    </button>
-                    {searchStatus ? (
-                      <output
-                        className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
-                      >
-                        {searchStatus}
-                      </output>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            </fieldset>
-            {advancedFields}
-          </div>
-          {referenceOutput}
-        </>
-      )}
+        </fieldset>
+        {advancedFields}
+      </div>
+      {referenceOutput}
       {errors.root ? (
         <p className="wa-form-error" role="alert">
           {errors.root.message}
         </p>
       ) : null}
     </form>
-  );
-}
-
-export function NativeProviderSettings({
-  profile,
-  onSave,
-}: {
-  profile?: ProviderProfile;
-  onSave(profile: ProviderProfile): void;
-}) {
-  const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
-  const {
-    draft: profileName,
-    setDraft: setProfileName,
-    flush: flushProfileName,
-  } = useDebouncedCommit({
-    value: profile?.name ?? t("settings.provider.model"),
-    isValid: (name) => profile !== undefined && name.trim().length > 0,
-    onCommit: (name) => {
-      if (profile) onSave({ ...profile, name: name.trim() });
-    },
-  });
-
-  if (sidepanel)
-    return (
-      <div data-settings-section="native-provider" data-settings-level="advanced">
-        <SettingsGroup title={t("settings.provider.profileGroup")}>
-          <SettingsField label={t("settings.provider.profileName")}>
-            <input
-              aria-label={t("settings.provider.profileName")}
-              value={profileName}
-              disabled={profile === undefined}
-              onChange={(event) => setProfileName(event.currentTarget.value)}
-              onBlur={flushProfileName}
-            />
-          </SettingsField>
-        </SettingsGroup>
-      </div>
-    );
-  return (
-    <section
-      className="wa-settings-section"
-      data-settings-section="native-provider"
-      data-settings-level={sidepanel ? "advanced" : undefined}
-    >
-      <details className="wa-advanced-settings" data-settings-level="advanced">
-        <summary>{t("settings.provider.nativeAdvanced")}</summary>
-        <div className="wa-form-grid">
-          <label className="wa-field">
-            <span>{t("settings.provider.profileName")}</span>
-            <input
-              aria-label={t("settings.provider.profileName")}
-              value={profileName}
-              disabled={profile === undefined}
-              onChange={(event) => setProfileName(event.currentTarget.value)}
-              onBlur={flushProfileName}
-            />
-          </label>
-        </div>
-      </details>
-    </section>
   );
 }

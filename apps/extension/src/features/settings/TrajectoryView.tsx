@@ -1,19 +1,15 @@
 import type { AgentBehaviorSettings, SettingsSnapshot } from "@duoflow/contracts";
 import { Activity, Download, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { downloadBlob } from "../../platform/download";
+import { formatBytes } from "../../platform/format-bytes";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { TrajectoryRecorder } from "../trajectory/recorder";
-import {
-  SettingsField,
-  SettingsRow,
-  SettingsSection,
-  SettingsSwitchRow,
-  useSettingsDesign,
-} from "./SettingsDesign";
+import { SettingsSection } from "./SettingsDesign";
 import { SettingsHelp } from "./SettingsHelp";
 
 export function TrajectoryView({
@@ -27,7 +23,6 @@ export function TrajectoryView({
   initialManagerOpen?: boolean;
   onAgentChange(next: AgentBehaviorSettings): void;
 }) {
-  const sidepanel = useSettingsDesign();
   // The recorder is mounted once; settings are refreshed through updateSettings below.
   // biome-ignore lint/correctness/useExhaustiveDependencies: preserve the recorder for this view lifetime.
   const storage = useMemo(() => {
@@ -117,14 +112,10 @@ export function TrajectoryView({
     try {
       const snapshot = await storage.recorder.snapshot(record.id);
       const blob = await buildTrajectoryZip(snapshot, { signal: controller.signal });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = trajectoryFilename(record.title);
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(blob, trajectoryFilename(record.title), {
+        appendToBody: true,
+        revokeDelayMs: 60_000,
+      });
       setStatus(`已导出 ${record.title || record.traceId}`);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") setStatus("导出已取消");
@@ -166,9 +157,6 @@ export function TrajectoryView({
       aria-labelledby="trajectory-title"
       data-settings-section="trajectory"
       title="会话执行记录"
-      note={
-        sidepanel ? "轨迹仅保存在本机，不随 Google Drive 备份；切换范围只影响新运行。" : undefined
-      }
       heading={
         <header className="wa-section-heading">
           <Activity size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -183,42 +171,77 @@ export function TrajectoryView({
         </header>
       }
     >
-      {sidepanel ? (
-        <>
-          <SettingsSwitchRow
+      <div className="wa-capability-row wa-trajectory-toggle">
+        <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
+          <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
+            记录执行过程
+          </strong>
+          <span id="wa-trajectory-enabled-description" className="wa-capability-description">
+            保存 Agent 的执行过程，便于复盘与排查。
+          </span>
+        </label>
+        <label className="wa-switch" htmlFor="wa-trajectory-enabled">
+          <input
             id="wa-trajectory-enabled"
-            label="记录执行过程"
-            description="保存 Agent 的执行过程，便于复盘与排查。"
+            type="checkbox"
+            aria-labelledby="wa-trajectory-enabled-label"
+            aria-describedby="wa-trajectory-enabled-description"
             checked={settings.agent.trajectoryEnabled}
-            onChange={(trajectoryEnabled) => updateAgent({ trajectoryEnabled })}
+            onChange={(event) => updateAgent({ trajectoryEnabled: event.currentTarget.checked })}
           />
-          <SettingsSwitchRow
+          <span className="wa-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+      <div className="wa-capability-row wa-trajectory-toggle">
+        <label className="wa-capability-copy" htmlFor="wa-llm-request-recording">
+          <strong id="wa-llm-request-recording-label" className="wa-capability-title">
+            记录每次 LLM 请求 messages
+          </strong>
+          <span id="wa-llm-request-recording-description" className="wa-capability-description">
+            开启后在本机保存实际提交的完整请求（含提示与对话），凭据脱敏，沿用保留期和容量限制。
+          </span>
+        </label>
+        <label className="wa-switch" htmlFor="wa-llm-request-recording">
+          <input
             id="wa-llm-request-recording"
-            label="记录每次 LLM 请求 messages"
-            description="在本机保存脱敏请求，沿用保留期和容量限制。"
+            type="checkbox"
+            aria-labelledby="wa-llm-request-recording-label"
+            aria-describedby="wa-llm-request-recording-description"
             checked={settings.agent.llmRequestRecordingEnabled}
-            onChange={(llmRequestRecordingEnabled) => updateAgent({ llmRequestRecordingEnabled })}
+            onChange={(event) =>
+              updateAgent({ llmRequestRecordingEnabled: event.currentTarget.checked })
+            }
           />
-          <SettingsRow title="存储范围" description="切换范围仅影响新运行。">
-            <Select
-              id="wa-trajectory-scope"
-              className="wa-set-select"
-              aria-label="存储范围"
-              value={settings.agent.trajectoryScope}
-              onChange={(value) => updateAgent({ trajectoryScope: value as "site" | "global" })}
-            >
-              <option value="site">按站点保存</option>
-              <option value="global">全站集中保存</option>
-            </Select>
-          </SettingsRow>
-          <SettingsField label="保留时间" id="wa-trajectory-retention" help="天，范围 1–365。">
+          <span className="wa-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+      <div className="wa-field wa-trajectory-scope">
+        <label className="wa-field-label" htmlFor="wa-trajectory-scope">
+          存储范围
+        </label>
+        <div className="wa-field-control">
+          <Select
+            id="wa-trajectory-scope"
+            value={settings.agent.trajectoryScope}
+            onChange={(value) => updateAgent({ trajectoryScope: value as "site" | "global" })}
+          >
+            <option value="site">按站点保存</option>
+            <option value="global">全站集中保存</option>
+          </Select>
+          <small>切换范围仅影响新运行。</small>
+        </div>
+      </div>
+      <div className="wa-trajectory-settings-grid wa-trajectory-limits">
+        <label className="wa-field">
+          <span className="wa-field-label">保留时间</span>
+          <span className="wa-trajectory-input">
             <input
-              id="wa-trajectory-retention"
               type="number"
               min={1}
               max={365}
               step={1}
               aria-label="保留时间"
+              aria-describedby="wa-trajectory-retention-unit"
               value={settings.agent.trajectoryRetentionDays}
               onChange={(event) =>
                 updateAgent({
@@ -226,15 +249,21 @@ export function TrajectoryView({
                 })
               }
             />
-          </SettingsField>
-          <SettingsField label="存储上限" id="wa-trajectory-capacity" help="MiB，范围 8–128。">
+            <span id="wa-trajectory-retention-unit" className="wa-trajectory-unit">
+              天
+            </span>
+          </span>
+        </label>
+        <label className="wa-field">
+          <span className="wa-field-label">存储上限</span>
+          <span className="wa-trajectory-input">
             <input
-              id="wa-trajectory-capacity"
               type="number"
               min={8}
               max={128}
               step={1}
               aria-label="存储上限"
+              aria-describedby="wa-trajectory-capacity-unit"
               value={settings.agent.trajectoryMaxMiB}
               onChange={(event) =>
                 updateAgent({
@@ -242,180 +271,45 @@ export function TrajectoryView({
                 })
               }
             />
-          </SettingsField>
-          <SettingsRow
-            title="当前占用"
-            description={
-              <span role="status" aria-live="polite" data-trajectory-usage>
-                {formatBytes(totalBytes)} · {records.length} 条记录
-              </span>
-            }
-          >
-            <button
-              type="button"
-              className="wa-set-btn"
-              aria-label="刷新执行记录"
-              onClick={() => void refresh()}
-              disabled={loading}
-            >
-              <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-              刷新
-            </button>
-          </SettingsRow>
-          <SettingsRow title="执行记录">
-            <button type="button" className="wa-set-btn" onClick={() => setManagerOpen(true)}>
-              管理记录
-            </button>
-          </SettingsRow>
-        </>
-      ) : (
-        <>
-          {" "}
-          <div className="wa-capability-row wa-trajectory-toggle">
-            <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
-              <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
-                记录执行过程
-              </strong>
-              <span id="wa-trajectory-enabled-description" className="wa-capability-description">
-                保存 Agent 的执行过程，便于复盘与排查。
-              </span>
-            </label>
-            <label className="wa-switch" htmlFor="wa-trajectory-enabled">
-              <input
-                id="wa-trajectory-enabled"
-                type="checkbox"
-                aria-labelledby="wa-trajectory-enabled-label"
-                aria-describedby="wa-trajectory-enabled-description"
-                checked={settings.agent.trajectoryEnabled}
-                onChange={(event) =>
-                  updateAgent({ trajectoryEnabled: event.currentTarget.checked })
-                }
-              />
-              <span className="wa-switch-track" aria-hidden="true" />
-            </label>
-          </div>
-          <div className="wa-capability-row wa-trajectory-toggle">
-            <label className="wa-capability-copy" htmlFor="wa-llm-request-recording">
-              <strong id="wa-llm-request-recording-label" className="wa-capability-title">
-                记录每次 LLM 请求 messages
-              </strong>
-              <span id="wa-llm-request-recording-description" className="wa-capability-description">
-                开启后在本机保存实际提交的完整请求（含提示与对话），凭据脱敏，沿用保留期和容量限制。
-              </span>
-            </label>
-            <label className="wa-switch" htmlFor="wa-llm-request-recording">
-              <input
-                id="wa-llm-request-recording"
-                type="checkbox"
-                aria-labelledby="wa-llm-request-recording-label"
-                aria-describedby="wa-llm-request-recording-description"
-                checked={settings.agent.llmRequestRecordingEnabled}
-                onChange={(event) =>
-                  updateAgent({ llmRequestRecordingEnabled: event.currentTarget.checked })
-                }
-              />
-              <span className="wa-switch-track" aria-hidden="true" />
-            </label>
-          </div>
-          <div className="wa-field wa-trajectory-scope">
-            <label className="wa-field-label" htmlFor="wa-trajectory-scope">
-              存储范围
-            </label>
-            <div className="wa-field-control">
-              <Select
-                id="wa-trajectory-scope"
-                value={settings.agent.trajectoryScope}
-                onChange={(value) => updateAgent({ trajectoryScope: value as "site" | "global" })}
-              >
-                <option value="site">按站点保存</option>
-                <option value="global">全站集中保存</option>
-              </Select>
-              <small>切换范围仅影响新运行。</small>
-            </div>
-          </div>
-          <div className="wa-trajectory-settings-grid wa-trajectory-limits">
-            <label className="wa-field">
-              <span className="wa-field-label">保留时间</span>
-              <span className="wa-trajectory-input">
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  step={1}
-                  aria-label="保留时间"
-                  aria-describedby="wa-trajectory-retention-unit"
-                  value={settings.agent.trajectoryRetentionDays}
-                  onChange={(event) =>
-                    updateAgent({
-                      trajectoryRetentionDays: boundedInteger(event.currentTarget.value, 1, 365, 7),
-                    })
-                  }
-                />
-                <span id="wa-trajectory-retention-unit" className="wa-trajectory-unit">
-                  天
-                </span>
-              </span>
-            </label>
-            <label className="wa-field">
-              <span className="wa-field-label">存储上限</span>
-              <span className="wa-trajectory-input">
-                <input
-                  type="number"
-                  min={8}
-                  max={128}
-                  step={1}
-                  aria-label="存储上限"
-                  aria-describedby="wa-trajectory-capacity-unit"
-                  value={settings.agent.trajectoryMaxMiB}
-                  onChange={(event) =>
-                    updateAgent({
-                      trajectoryMaxMiB: boundedInteger(event.currentTarget.value, 8, 128, 128),
-                    })
-                  }
-                />
-                <span id="wa-trajectory-capacity-unit" className="wa-trajectory-unit">
-                  MiB
-                </span>
-              </span>
-            </label>
-          </div>
-          <div className="wa-form-row wa-trajectory-footer">
-            <span className="wa-field-label wa-trajectory-storage-label">
-              当前占用
-              <SettingsHelp label="存储与备份说明">
-                <p>
-                  按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
-                </p>
-                <p>
-                  保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。
-                </p>
-              </SettingsHelp>
+            <span id="wa-trajectory-capacity-unit" className="wa-trajectory-unit">
+              MiB
             </span>
-            <div className="wa-field-control wa-trajectory-storage">
-              <span role="status" aria-live="polite">
-                {formatBytes(totalBytes)} · {records.length} 条记录
-              </span>
-              <button
-                type="button"
-                className="wa-button"
-                onClick={() => void refresh()}
-                disabled={loading}
-              >
-                <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-                刷新
-              </button>
-              <button
-                type="button"
-                className="wa-button wa-trajectory-manage-button"
-                onClick={() => setManagerOpen(true)}
-              >
-                管理记录
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+          </span>
+        </label>
+      </div>
+      <div className="wa-form-row wa-trajectory-footer">
+        <span className="wa-field-label wa-trajectory-storage-label">
+          当前占用
+          <SettingsHelp label="存储与备份说明">
+            <p>
+              按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
+            </p>
+            <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
+          </SettingsHelp>
+        </span>
+        <div className="wa-field-control wa-trajectory-storage">
+          <span role="status" aria-live="polite">
+            {formatIecBytes(totalBytes)} · {records.length} 条记录
+          </span>
+          <button
+            type="button"
+            className="wa-button"
+            onClick={() => void refresh()}
+            disabled={loading}
+          >
+            <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+            刷新
+          </button>
+          <button
+            type="button"
+            className="wa-button wa-trajectory-manage-button"
+            onClick={() => setManagerOpen(true)}
+          >
+            管理记录
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
       {managerOpen ? (
         <TrajectoryManagerDialog
           scope={scope}
@@ -475,7 +369,6 @@ function TrajectoryManagerDialog({
   onDelete(record: TrajectoryTraceRecord): Promise<void>;
   onClose(): void;
 }) {
-  const sidepanel = useSettingsDesign();
   const dialogRef = useManagedDialog<HTMLElement>(onClose, 'input[type="search"]');
   const groups = [
     ...records
@@ -517,26 +410,17 @@ function TrajectoryManagerDialog({
           <div>
             <strong>执行轨迹管理</strong>
             <span>
-              {records.length}/{recordCount} 条 · {formatBytes(totalBytes)}
+              {records.length}/{recordCount} 条 · {formatIecBytes(totalBytes)}
             </span>
           </div>
           <div className="wa-trajectory-dialog-actions">
-            <button
-              type="button"
-              className={sidepanel ? "wa-set-btn" : "wa-button"}
-              onClick={onRefresh}
-              disabled={loading}
-            >
+            <button type="button" className="wa-button" onClick={onRefresh} disabled={loading}>
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
               刷新
             </button>
             <button
               type="button"
-              className={
-                sidepanel
-                  ? "wa-set-btn wa-trajectory-dialog-close"
-                  : "wa-button wa-trajectory-dialog-close"
-              }
+              className="wa-button wa-trajectory-dialog-close"
               aria-label="关闭执行轨迹管理"
               onClick={onClose}
             >
@@ -579,7 +463,7 @@ function TrajectoryManagerDialog({
                   <header>
                     <strong>{group.title || "未命名会话"}</strong>
                     <span>
-                      {group.records.length} 条记录 · {formatBytes(group.bytes)}
+                      {group.records.length} 条记录 · {formatIecBytes(group.bytes)}
                     </span>
                     <small>{group.conversationId}</small>
                   </header>
@@ -597,7 +481,7 @@ function TrajectoryManagerDialog({
                                 : record.complete
                                   ? "已结束"
                                   : "记录不完整"}{" "}
-                              · {record.runCount} 次运行 · {formatBytes(record.bytes)}
+                              · {record.runCount} 次运行 · {formatIecBytes(record.bytes)}
                             </span>
                             <span>
                               {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} ·
@@ -607,7 +491,7 @@ function TrajectoryManagerDialog({
                           <div className="wa-trajectory-actions">
                             <button
                               type="button"
-                              className={sidepanel ? "wa-set-btn" : "wa-button"}
+                              className="wa-button"
                               disabled={busyId !== undefined && busyId !== record.id}
                               onClick={() => void onExport(record)}
                             >
@@ -616,7 +500,7 @@ function TrajectoryManagerDialog({
                             </button>
                             <button
                               type="button"
-                              className={sidepanel ? "wa-set-btn is-danger" : "wa-button is-danger"}
+                              className="wa-button is-danger"
                               disabled={active || busyId !== undefined}
                               onClick={() => void onDelete(record)}
                             >
@@ -658,8 +542,6 @@ function boundedInteger(value: string, minimum: number, maximum: number, fallbac
     : fallback;
 }
 
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+function formatIecBytes(value: number): string {
+  return formatBytes(value, { iec: true });
 }

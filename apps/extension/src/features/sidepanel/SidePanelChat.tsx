@@ -1,5 +1,4 @@
 import {
-  type AgentContextReference,
   type AgentRun,
   type AgentSessionSnapshot,
   type ArtifactId,
@@ -7,18 +6,15 @@ import {
   type ConversationDraft,
   type ConversationId,
   createId,
-  DEFAULT_STARTER_TEMPLATES,
   type QueuedInstruction,
   type RunMode,
   type StarterTemplate,
   type ToolCall,
 } from "@duoflow/contracts";
-import { ArrowUpRight, CircleAlert, FileText, Globe, X } from "lucide-react";
 import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,19 +22,12 @@ import {
 } from "react";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { createChromeRpcClient, setRpcTargetTab } from "../../platform/messaging/client";
-import {
-  isPageSelectionChangedMessage,
-  type LivePageSelection,
-  normalizeSelectionText,
-  PAGE_SELECTION_READ_MESSAGE,
-  type PageSelectionSnapshot,
-} from "../../platform/page-selection";
+import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
-import { ArtifactPreviewDialog, downloadArtifactFile } from "../artifacts/preview";
+import { downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { type SpeechPlaybackStarter, useSpeechPlayback } from "../audio/use-speech-playback";
@@ -47,22 +36,14 @@ import type { ComposerContextReference } from "../chat/Composer";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import { projectHistoryForDisplay } from "../chat/history-display";
-import { InlineNotice, useInlineNotice } from "../chat/InlineNotice";
+import { useInlineNotice } from "../chat/InlineNotice";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
-import {
-  isOlderSnapshot,
-  mergeSnapshotIntoList,
-  mergeSnapshotLists,
-} from "../chat/session-snapshots";
-import { DEFAULT_USAGE_LIMITS, projectSessionUsage } from "../chat/session-usage";
+import { isOlderSnapshot } from "../chat/session-snapshots";
+import { projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import type { Toast } from "../notifications/page-toasts";
-import { isPdfViewerUrl } from "../pdf/url";
 import { chromeExtensionSource } from "../shell/source";
-import type { SkillDraftCardData } from "../skill-recording/SkillDraftCard";
 import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
-import { buildSkillRepairPrompt } from "../skill-recording/synthesis-prompt";
-import { useSkillRecording } from "../skill-recording/use-skill-recording";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
@@ -73,116 +54,40 @@ import {
   lookupLiveTab,
   queryCurrentActiveTab,
 } from "./active-tab";
+import type { PageSelectionSource } from "./chrome-panel-sources";
+import { SidePanelInlineAlerts } from "./SidePanelInlineAlerts";
+import { SidePanelTargetChip } from "./SidePanelTargetChip";
 import {
   buildSendEnvironment,
-  buildTextFragmentUrl,
   contextReferenceFromIntent,
   DraftFlushError,
   DraftTaskCreationError,
   errorText,
   extensionPageLabel,
-  historySourceLabel,
   isExtensionPageUrl,
+  isSavedPageAvailable,
   isStaleRunConflictError,
   isTargetLocked,
+  isTargetUnavailableError,
   MAX_CONTEXT_REFERENCES,
   newConversationId,
   pageLabel,
   RESUMABLE,
   sameOrigin,
   sameTab,
-  truncateLabel,
   unavailablePageHint,
 } from "./sidepanel-chat-helpers";
 import { pageIdentity } from "./target-identity";
-import {
-  isActiveBackgroundStatus,
-  readStoredUnreadCompleted,
-  writeStoredUnreadCompleted,
-} from "./unread-completed";
+import { isActiveBackgroundStatus } from "./unread-completed";
+import { useSidePanelHistory } from "./use-sidepanel-history";
+import { useSidePanelPageSelection } from "./use-sidepanel-page-selection";
+import { useSidePanelReadiness } from "./use-sidepanel-readiness";
+import { useSidePanelSessionControls } from "./use-sidepanel-session-controls";
+import { useSidePanelSkillTeaching } from "./use-sidepanel-skill-teaching";
+import { useSidePanelTabNavigation } from "./use-sidepanel-tab-navigation";
 
+export type { PageSelectionSource };
 export { extensionPageLabel, isExtensionPageUrl };
-
-async function isSavedPageAvailable(
-  target: FollowedTab | undefined,
-  browsed: FollowedTab | undefined,
-) {
-  const identity = pageIdentity(target?.url);
-  if (!target || !identity) return false;
-  if (typeof chrome !== "undefined" && chrome.tabs?.get) {
-    const live = await chrome.tabs.get(target.id).catch(() => undefined);
-    return !!live && pageIdentity(live.url) === identity;
-  }
-  return browsed?.id === target.id && pageIdentity(browsed.url) === identity;
-}
-
-/** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。
- *  IP 字面量与 localhost 取首字符只会显示成一个无意义的数字，改用中性图标。 */
-function TargetFavicon({ tab }: { tab: FollowedTab }) {
-  const [failed, setFailed] = useState(false);
-  const host = (() => {
-    try {
-      return new URL(tab.url ?? "").hostname;
-    } catch {
-      return "";
-    }
-  })();
-  // Only a real registrable-looking hostname reads as a letter; IPs, localhost and
-  // single-label hosts would render as "1", "L" or "?" — noise next to the page title.
-  const label = host.replace(/^www\./u, "");
-  const isWordHost = /[a-z]/iu.test(label) && label.includes(".");
-  const letter = isWordHost ? label[0]!.toUpperCase() : "";
-  if (!tab.favIconUrl || failed) {
-    if (!letter)
-      return (
-        <span aria-hidden="true" className="wa-target-favicon is-fallback">
-          <Globe size={12} strokeWidth={1.75} />
-        </span>
-      );
-    return (
-      <span aria-hidden="true" className="wa-target-favicon is-fallback">
-        {letter}
-      </span>
-    );
-  }
-  return (
-    <span aria-hidden="true" className="wa-target-favicon">
-      <img
-        src={tab.favIconUrl}
-        alt=""
-        width={16}
-        height={16}
-        loading="lazy"
-        onError={() => setFailed(true)}
-      />
-    </span>
-  );
-}
-
-const chromePanelReadiness = {
-  async load() {
-    const readiness = await chromeExtensionSource.readiness();
-    return {
-      status: { providerConfigured: readiness.providerConfigured },
-      defaultModel: readiness.defaultModel,
-      availableModels: readiness.availableModels,
-      starterTemplates: readiness.starterTemplates,
-      executionMode:
-        readiness.defaultConversationExecutionMode &&
-        readiness.defaultConversationExecutionMode !== "inherit"
-          ? readiness.defaultConversationExecutionMode
-          : readiness.executionMode,
-      runningSendMode: readiness.runningSendMode,
-      historyDisplayMode: readiness.historyDisplayMode,
-      attachActivePageByDefault: readiness.attachActivePageByDefault,
-      showUsageStats: readiness.showUsageStats,
-      maxTurns: readiness.maxTurns,
-      contextWindow: readiness.contextWindow,
-      compactTimeoutSec: readiness.compactTimeoutSec,
-    };
-  },
-  listModels: chromeExtensionSource.listModels,
-};
 
 export type SidePanelChatRequest =
   | { kind: "new"; requestId: number }
@@ -190,64 +95,6 @@ export type SidePanelChatRequest =
   | { kind: "focus_run"; requestId: number; runId: AgentRun["id"] }
   | { kind: "compose_context"; requestId: number; intent: ComposeContextSidePanelIntent }
   | { kind: "send_prompt"; requestId: number; prompt: string };
-
-export interface PageSelectionSource {
-  read(tabId: number): Promise<PageSelectionSnapshot | undefined>;
-  subscribe(listener: (selection: LivePageSelection) => void): () => void;
-}
-
-const chromePageSelectionSource: PageSelectionSource = {
-  async read(tabId) {
-    if (typeof chrome === "undefined" || !chrome.tabs?.sendMessage) return undefined;
-    try {
-      const response = (await chrome.tabs.sendMessage(
-        tabId,
-        { type: PAGE_SELECTION_READ_MESSAGE },
-        { frameId: 0 },
-      )) as PageSelectionSnapshot | undefined;
-      if (
-        response &&
-        typeof response === "object" &&
-        typeof response.text === "string" &&
-        typeof response.url === "string"
-      ) {
-        return response;
-      }
-      return undefined;
-    } catch {
-      return undefined;
-    }
-  },
-  subscribe(listener) {
-    if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) {
-      return () => undefined;
-    }
-    const handleMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
-      if (
-        sender.id !== chrome.runtime.id ||
-        sender.tab?.id === undefined ||
-        (sender.frameId !== undefined && sender.frameId !== 0) ||
-        !isPageSelectionChangedMessage(message)
-      ) {
-        return;
-      }
-      listener({
-        tabId: sender.tab.id,
-        text: message.text,
-        url: message.url,
-        ...(message.title === undefined ? {} : { title: message.title }),
-        ...(message.prefix === undefined ? {} : { prefix: message.prefix }),
-        ...(message.suffix === undefined ? {} : { suffix: message.suffix }),
-      });
-    };
-    chrome.runtime.onMessage.addListener(handleMessage);
-    return () => chrome.runtime.onMessage.removeListener(handleMessage);
-  },
-};
-
-function liveSelectionKey(selection: LivePageSelection): string {
-  return `${selection.tabId}\0${selection.url}\0${selection.text}`;
-}
 
 export interface SidePanelChatProps {
   agentSource?: AgentSource | undefined;
@@ -291,10 +138,6 @@ export interface SidePanelChatProps {
   onToastReady?: ChatShellProps["onToastReady"];
 }
 
-function isTargetUnavailableError(cause: unknown): boolean {
-  return cause instanceof Error && cause.message.includes("The followed tab is not available");
-}
-
 export function SidePanelChat({
   agentSource,
   draftSource,
@@ -318,18 +161,10 @@ export function SidePanelChat({
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
-  const [attachCurrentPage, setAttachCurrentPage] = useState(true);
-  const attachCurrentPageManualRef = useRef(false);
-  const [contextReferences, setContextReferences] = useState<ComposerContextReference[]>([]);
-  const [liveSelection, setLiveSelection] = useState<LivePageSelection | undefined>(undefined);
-  const dismissedSelectionKeyRef = useRef<string | undefined>(undefined);
-  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const consumedComposeIntentIds = useRef(new Set<string>());
   const [startingTarget, setStartingTarget] = useState<FollowedTab>();
   const [startingUnbound, setStartingUnbound] = useState(false);
   const startingRef = useRef(false);
-  const panelRef = useRef<HTMLElement>(null);
-  const targetDescriptionId = useId();
   const toastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
   const notifiedCrossTabCompletionRef = useRef(new Set<string>());
   const focusOrOpenTargetRef = useRef<
@@ -379,90 +214,47 @@ export function SidePanelChat({
   const browsedTabId = browsedTab?.id;
   const browsedTabUrl = browsedTab?.url;
   const browsedTabReadable = Boolean(browsedTabUrl) && !unavailablePageHint(browsedTabUrl);
-  const resolvedPageSelectionSource =
-    pageSelectionSource ?? (hasChrome && !tabSource ? chromePageSelectionSource : undefined);
-  useEffect(() => {
-    if (!resolvedPageSelectionSource) {
-      setLiveSelection(undefined);
-      return;
-    }
-    return resolvedPageSelectionSource.subscribe((incoming) => {
-      if (browsedTabRef.current?.id !== incoming.tabId) return;
-      if (!incoming.text.trim()) {
-        dismissedSelectionKeyRef.current = undefined;
-        setLiveSelection((current) => (current?.tabId === incoming.tabId ? undefined : current));
-        return;
-      }
-      const key = liveSelectionKey(incoming);
-      if (dismissedSelectionKeyRef.current === key) return;
-      setLiveSelection(incoming);
-    });
-  }, [resolvedPageSelectionSource]);
-  useEffect(() => {
-    if (!resolvedPageSelectionSource || browsedTabId === undefined || !browsedTabReadable) {
-      setLiveSelection(undefined);
-      return;
-    }
-    let cancelled = false;
-    setLiveSelection((current) =>
-      current && current.tabId === browsedTabId && current.url === browsedTabUrl
-        ? current
-        : undefined,
-    );
-    void resolvedPageSelectionSource.read(browsedTabId).then((snapshot) => {
-      if (cancelled || browsedTabRef.current?.id !== browsedTabId) return;
-      if (!snapshot?.text.trim()) {
-        setLiveSelection(undefined);
-        return;
-      }
-      const next: LivePageSelection = { tabId: browsedTabId, ...snapshot };
-      if (dismissedSelectionKeyRef.current === liveSelectionKey(next)) {
-        setLiveSelection(undefined);
-        return;
-      }
-      setLiveSelection(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [browsedTabId, browsedTabReadable, browsedTabUrl, resolvedPageSelectionSource]);
-  const activeLiveSelection =
-    attachCurrentPage &&
-    browsedTabReadable &&
-    liveSelection &&
-    liveSelection.tabId === browsedTabId &&
-    liveSelection.text.trim().length > 0 &&
-    !contextReferences.some(
-      (item) =>
-        item.kind === "selection" &&
-        item.text !== undefined &&
-        normalizeSelectionText(item.text) === normalizeSelectionText(liveSelection.text),
-    )
-      ? liveSelection
-      : undefined;
-  const liveSelectionReference: ComposerContextReference | undefined = useMemo(
-    () =>
-      activeLiveSelection
-        ? {
-            id: `live-selection:${activeLiveSelection.tabId}`,
-            kind: "selection",
-            label: t("chat.ref.selection", {
-              text: truncateLabel(activeLiveSelection.text, 34),
-            }),
-            text: activeLiveSelection.text,
-            ...(activeLiveSelection.prefix ? { prefix: activeLiveSelection.prefix } : {}),
-            ...(activeLiveSelection.suffix ? { suffix: activeLiveSelection.suffix } : {}),
-            sourceUrl: activeLiveSelection.url,
-            ...(activeLiveSelection.title ? { sourceTitle: activeLiveSelection.title } : {}),
-          }
-        : undefined,
-    [activeLiveSelection, t],
-  );
-  const displayedContextReferences = useMemo(
-    () =>
-      liveSelectionReference ? [...contextReferences, liveSelectionReference] : contextReferences,
-    [contextReferences, liveSelectionReference],
-  );
+  const {
+    attachCurrentPage,
+    inheritedExecutionMode,
+    showUsageStats,
+    usageLimits,
+    providerConfigured,
+    defaultModel,
+    availableModels,
+    runningSendMode,
+    compactTimeoutSec,
+    historyDisplayMode,
+    starterTemplates,
+  } = useSidePanelReadiness({
+    hasChrome,
+    readinessSource,
+    readinessRevision,
+    request,
+  });
+  const {
+    contextReferences,
+    setContextReferences,
+    activeLiveSelection,
+    liveSelectionReference,
+    displayedContextReferences,
+    dismissLiveSelection,
+    composerFocusRequest,
+    setComposerFocusRequest,
+    onRemoveContextReference,
+    onQuoteReply,
+    onLocateReference,
+  } = useSidePanelPageSelection({
+    hasChrome,
+    tabSource,
+    pageSelectionSource,
+    browsedTabId,
+    browsedTabUrl,
+    browsedTabReadable,
+    browsedTabRef,
+    attachCurrentPage,
+    toastPush,
+  });
   const contextSource = useMemo(
     () =>
       agentSource ??
@@ -478,65 +270,6 @@ export function SidePanelChat({
     [agentSource, hasChrome],
   );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
-  const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
-  const [showUsageStats, setShowUsageStats] = useState(false);
-  const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
-  const [providerConfigured, setProviderConfigured] = useState<boolean>();
-  const [defaultModel, setDefaultModel] = useState<string>();
-  const [availableModels, setAvailableModels] = useState<readonly string[]>([]);
-  const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
-  const [compactTimeoutSec, setCompactTimeoutSec] = useState<number>();
-  const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
-  const [starterTemplates, setStarterTemplates] =
-    useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
-  const [settingsRevision, setSettingsRevision] = useState(0);
-  useEffect(() => {
-    if (!hasChrome || !chrome.storage?.onChanged) return;
-    const listener = (changes: Record<string, unknown>, area: string) => {
-      if (area === "local" && (!changes || "settings.v1" in changes)) {
-        setSettingsRevision((value) => value + 1);
-      }
-    };
-    chrome.storage.onChanged.addListener(listener);
-    return () => chrome.storage.onChanged.removeListener(listener);
-  }, [hasChrome]);
-  useEffect(() => {
-    // Returning from setup or changing settings refreshes readiness.
-    void settingsRevision;
-    void readinessRevision;
-    void request;
-    if (!configuration) return;
-    let active = true;
-    void configuration
-      .load()
-      .then((settings) => {
-        if (active) {
-          setProviderConfigured(settings.status.providerConfigured);
-          setDefaultModel(settings.defaultModel);
-          setAvailableModels(settings.availableModels ?? []);
-          setInheritedExecutionMode(settings.executionMode);
-          setRunningSendMode(settings.runningSendMode ?? "queue");
-          setCompactTimeoutSec(settings.compactTimeoutSec);
-          setHistoryDisplayMode(settings.historyDisplayMode ?? "context");
-          if (
-            typeof settings.attachActivePageByDefault === "boolean" &&
-            !attachCurrentPageManualRef.current
-          ) {
-            setAttachCurrentPage(settings.attachActivePageByDefault);
-          }
-          setShowUsageStats(settings.showUsageStats ?? false);
-          setUsageLimits({
-            maxTurns: settings.maxTurns ?? DEFAULT_USAGE_LIMITS.maxTurns,
-            contextWindow: settings.contextWindow ?? DEFAULT_USAGE_LIMITS.contextWindow,
-          });
-          if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [configuration, readinessRevision, request, settingsRevision]);
   const drafts = draftSource ?? chromeConversationDraftSource;
   const artifacts = artifactSource ?? chromeArtifactSource;
   const loadArtifact = useCallback((id: string) => artifacts.get(id), [artifacts]);
@@ -546,79 +279,37 @@ export function SidePanelChat({
     [drafts, artifacts],
   );
   const [session, setSession] = useState<AgentSessionSnapshot>();
+  const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
+  sessionRef.current = session;
+  const [draftConversationId, setDraftConversationId] = useState(newConversationId);
+  const draftIdRef = useRef(draftConversationId);
+  draftIdRef.current = draftConversationId;
   const messages = useMemo(
     () => projectHistoryForDisplay(session?.messages ?? [], historyDisplayMode),
     [session?.messages, historyDisplayMode],
   );
-  const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
-  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [unreadCompleted, setUnreadCompleted] =
-    useState<Record<string, string>>(readStoredUnreadCompleted);
-  const knownActiveConversationsRef = useRef<Set<string>>(new Set());
-  const markConversationUnreadCompleted = useCallback(
-    (conversationId: string, completedRunId: string) => {
-      setUnreadCompleted((current) => {
-        if (current[conversationId] === completedRunId) return current;
-        const next = { ...current, [conversationId]: completedRunId };
-        writeStoredUnreadCompleted(next);
-        return next;
-      });
-    },
-    [],
-  );
-  const clearConversationUnreadCompleted = useCallback((conversationId: string | undefined) => {
-    if (!conversationId) return;
-    setUnreadCompleted((current) => {
-      if (!(conversationId in current)) return current;
-      const { [conversationId]: _removed, ...rest } = current;
-      writeStoredUnreadCompleted(rest);
-      return rest;
-    });
-  }, []);
-  const historyReadVersion = useRef(0);
-  const openedHistory = useRef<ConversationId | undefined>(undefined);
-  const activeConversationIdForUnread = session?.conversation.id;
-  useEffect(() => {
-    if (!activeConversationIdForUnread) return;
-    const clearIfVisible = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      clearConversationUnreadCompleted(activeConversationIdForUnread);
-    };
-    clearIfVisible();
-    if (typeof document === "undefined") return;
-    document.addEventListener("visibilitychange", clearIfVisible);
-    window.addEventListener("focus", clearIfVisible);
-    return () => {
-      document.removeEventListener("visibilitychange", clearIfVisible);
-      window.removeEventListener("focus", clearIfVisible);
-    };
-  }, [activeConversationIdForUnread, clearConversationUnreadCompleted]);
-  // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
-  // streaming path used to hand it a new identity four times per second.
-  const conversationItems = useMemo(
-    () =>
-      history.map(({ run: r, conversation, messages }) => ({
-        runId: r.id,
-        conversationId: conversation.id,
-        title: conversation.title,
-        sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url, t),
-        status: r.status,
-        createdAt: conversation.createdAt,
-        updatedAt: conversation.updatedAt,
-        ...(conversation.lastUserMessageAt === undefined
-          ? {}
-          : { lastUserMessageAt: conversation.lastUserMessageAt }),
-        ...(conversation.pinnedAt === undefined ? {} : { pinnedAt: conversation.pinnedAt }),
-        hasMessages: conversation.messageIds.length > 0 || messages.length > 0,
-        unreadCompleted:
-          r.status === "completed" &&
-          unreadCompleted[conversation.id] !== undefined &&
-          conversation.id !== activeConversationIdForUnread,
-        ...(messages.length > 0 ? { messages } : {}),
-      })),
-    [activeConversationIdForUnread, history, t, unreadCompleted],
-  );
-  const [draftConversationId, setDraftConversationId] = useState(newConversationId);
+  const {
+    history,
+    setHistory,
+    historyStatus,
+    conversationItems,
+    getOpenedHistory,
+    setOpenedHistory,
+    trackKnownActive,
+    consumeKnownActive,
+    markConversationUnreadCompleted,
+    clearConversationUnreadCompleted,
+    refreshHistory,
+    replaceHistoryEntry,
+    backgroundTabTasks,
+    setBackgroundTabTasks,
+    refreshBackgroundTabTasks,
+  } = useSidePanelHistory({
+    historySource,
+    session,
+    sessionRef,
+    draftIdRef,
+  });
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
   const [closedTabRecovery, setClosedTabRecovery] = useState<
@@ -642,47 +333,19 @@ export function SidePanelChat({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
-  const [backgroundTabTasks, setBackgroundTabTasks] = useState<
-    import("../agent/source").ActiveBackgroundTabTask[]
-  >([]);
-  const refreshBackgroundTabTasks = useCallback(() => {
-    const loader = historySource?.listBackgroundTabTasks;
-    if (!loader) return;
-    void loader()
-      .then((tasks) => setBackgroundTabTasks(tasks))
-      .catch(() => undefined);
-  }, [historySource]);
-  useEffect(() => {
-    refreshBackgroundTabTasks();
-    const shouldPoll =
-      backgroundTabTasks.length > 0 ||
-      session?.run.status === "running" ||
-      session?.run.status === "waiting_tool" ||
-      session?.run.status === "waiting_model" ||
-      session?.run.status === "waiting_document";
-    if (!shouldPoll) return;
-    const timer = window.setInterval(refreshBackgroundTabTasks, 3_000);
-    return () => window.clearInterval(timer);
-  }, [backgroundTabTasks.length, refreshBackgroundTabTasks, session?.run.status]);
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
-  const [inheritedExecutionMode, setInheritedExecutionMode] = useState<RunMode>();
   // The bound target tab, mirrored for async callbacks: RPC replies and the tab follower
   // resolve after the render that started them, so they must read the live value rather
-  // than the closed-over one. One mirror, not two — `tabRef` and `targetRef` were always
-  // the same value.
+  // than the closed-over one.
   const targetRef = useRef(tab);
   targetRef.current = tab;
   const tabRef = targetRef;
-  const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
-  sessionRef.current = session;
   const currentReadVersion = useRef(0);
   const snapshotReadVersion = useRef(0);
   const editorStatus = useRef({ busy: false, readOnly: false });
   const [changingTask, setChangingTask] = useState(false);
-  const draftIdRef = useRef(draftConversationId);
-  draftIdRef.current = draftConversationId;
   const visitedTabs = useRef(
     new Map<
       number,
@@ -706,7 +369,7 @@ export function SidePanelChat({
       currentReadVersion.current += 1;
       const saved = next && visitedTabs.current.get(next.id);
       targetRef.current = next;
-      openedHistory.current = undefined;
+      setOpenedHistory(undefined);
       setPageNotice();
       sessionRef.current = saved?.session;
       setSession(saved?.session);
@@ -718,7 +381,7 @@ export function SidePanelChat({
       setLoadRequest(undefined);
       setTab(next);
     },
-    [setPageNotice],
+    [setOpenedHistory, setPageNotice],
   );
 
   const isUnboundSession =
@@ -753,85 +416,6 @@ export function SidePanelChat({
       if (!sameTab(previous, next)) setPageNotice();
     });
   }, [tabs, setPageNotice]);
-
-  const refreshHistory = useCallback(async () => {
-    if (!historySource) return;
-    const version = ++historyReadVersion.current;
-    setHistoryStatus("loading");
-    const listed = await (historySource.listHistory?.() ?? historySource.list()).catch(
-      () => undefined,
-    );
-    if (historyReadVersion.current !== version) return;
-    setHistoryStatus(listed ? "ready" : "error");
-    if (!listed) return;
-    setHistory((current) => {
-      const merged = mergeSnapshotLists(current, listed);
-      const activeConvId = sessionRef.current?.conversation.id ?? draftIdRef.current;
-      const previousByConv = new Map(current.map((entry) => [entry.conversation.id, entry]));
-      for (const entry of merged) {
-        const convId = entry.conversation.id;
-        if (isActiveBackgroundStatus(entry.run.status)) {
-          knownActiveConversationsRef.current.add(convId);
-          clearConversationUnreadCompleted(convId);
-          continue;
-        }
-        if (entry.run.status === "completed") {
-          const prevStatus = previousByConv.get(convId)?.run.status;
-          const wasActive =
-            knownActiveConversationsRef.current.has(convId) ||
-            (prevStatus !== undefined && isActiveBackgroundStatus(prevStatus));
-          if (wasActive) {
-            knownActiveConversationsRef.current.delete(convId);
-            if (
-              convId !== activeConvId ||
-              (typeof document !== "undefined" && document.visibilityState === "hidden")
-            ) {
-              markConversationUnreadCompleted(convId, entry.run.id);
-            }
-          }
-        }
-      }
-      return merged;
-    });
-  }, [clearConversationUnreadCompleted, historySource, markConversationUnreadCompleted]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the source invalidates its in-flight history reads.
-  useEffect(
-    () => () => {
-      historyReadVersion.current++;
-    },
-    [historySource],
-  );
-  /**
-   * Streaming coalesces at 120ms; `source.list()` returns every snapshot with every message, so a
-   * full refresh per delta is the expensive part of the loop, not the render. Replace only the
-   * entry the flush already holds a fresh snapshot for.
-   */
-  const replaceHistoryEntry = useCallback(
-    (snapshot: AgentSessionSnapshot) => {
-      if (isActiveBackgroundStatus(snapshot.run.status)) {
-        knownActiveConversationsRef.current.add(snapshot.conversation.id);
-        clearConversationUnreadCompleted(snapshot.conversation.id);
-      }
-      const summary: AgentSessionSnapshot =
-        snapshot.messages.length === 0 ? snapshot : { ...snapshot, messages: [] };
-      setHistory((current) => {
-        const existing = current.find((entry) => entry.conversation.id === summary.conversation.id);
-        if (
-          existing &&
-          existing.run.id === summary.run.id &&
-          existing.run.status === summary.run.status &&
-          existing.conversation.title === summary.conversation.title &&
-          existing.run.target?.url === summary.run.target?.url &&
-          existing.run.taskError?.message === summary.run.taskError?.message &&
-          existing.run.activity?.phase === summary.run.activity?.phase
-        ) {
-          return current;
-        }
-        return mergeSnapshotIntoList(current, summary);
-      });
-    },
-    [clearConversationUnreadCompleted],
-  );
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
@@ -1142,10 +726,10 @@ export function SidePanelChat({
         const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
         if (run.conversationId !== activeConversationId) {
           if (isActiveBackgroundStatus(run.status)) {
-            knownActiveConversationsRef.current.add(run.conversationId);
+            trackKnownActive(run.conversationId);
             clearConversationUnreadCompleted(run.conversationId);
           } else if (run.status === "completed") {
-            const wasKnownActive = knownActiveConversationsRef.current.delete(run.conversationId);
+            const wasKnownActive = consumeKnownActive(run.conversationId);
             setHistory((current) => {
               const index = current.findIndex(
                 (entry) => entry.conversation.id === run.conversationId,
@@ -1196,7 +780,7 @@ export function SidePanelChat({
         }
         if (run.status === "completed") {
           const wasActive =
-            knownActiveConversationsRef.current.delete(run.conversationId) ||
+            consumeKnownActive(run.conversationId) ||
             (sessionRef.current?.run.status !== undefined &&
               isActiveBackgroundStatus(sessionRef.current.run.status));
           if (wasActive) {
@@ -1206,7 +790,7 @@ export function SidePanelChat({
             }
           }
         } else if (isActiveBackgroundStatus(run.status)) {
-          knownActiveConversationsRef.current.add(run.conversationId);
+          trackKnownActive(run.conversationId);
           clearConversationUnreadCompleted(run.conversationId);
         }
         if (
@@ -1250,11 +834,14 @@ export function SidePanelChat({
   }, [
     activeSource,
     clearConversationUnreadCompleted,
+    consumeKnownActive,
     historySource,
     markConversationUnreadCompleted,
     rememberRun,
     replaceHistoryEntry,
+    setHistory,
     source,
+    trackKnownActive,
   ]);
 
   const sessionRunId = session?.run.id;
@@ -1610,11 +1197,13 @@ export function SidePanelChat({
     historySource,
     onActivateChat,
     preserveCurrentDraft,
+    rememberRun,
     replaceHistoryEntry,
     request,
+    setComposerFocusRequest,
+    setContextReferences,
     source,
     switchTarget,
-    rememberRun,
   ]);
   const permissionContext = useRef({ tabId: tab?.id, conversationId });
   permissionContext.current = { tabId: tab?.id, conversationId };
@@ -1665,59 +1254,31 @@ export function SidePanelChat({
     [agentSource, attachCurrentPage, hasChrome, historySource, resolveLiveBrowsedTab],
   );
 
-  const permissionSource = activeSource ?? source;
-  const permission = permissionSource?.setConversationPermission
-    ? {
-        mode: session ? session.conversation.executionMode : defaultConversationMode,
-        // R11: 触发器视觉呈现真实继承的模式；可访问名称仍为「跟随全局设置」。
-        effectiveMode: session?.run.mode ?? defaultConversationMode ?? inheritedExecutionMode,
-        disabled:
-          providerConfigured !== true ||
-          session?.run.activity?.phase === "steering" ||
-          session?.run.activity?.phase === "compacting",
-        ...(providerConfigured !== true
-          ? {
-              disabledDescription:
-                providerConfigured === false
-                  ? "请先连接模型后再设置会话权限。"
-                  : "正在检查模型连接状态，请稍候。",
-            }
-          : {}),
-        onChange: async (mode: RunMode | undefined) => {
-          const targetSource = sessionRef.current
-            ? (activeSource ?? source)
-            : attachCurrentPage && tabReadable
-              ? source
-              : (historySource ?? source);
-          if (!targetSource?.setConversationPermission) return;
-          currentReadVersion.current += 1;
-          const target = permissionContext.current;
-          const isCurrent = () =>
-            permissionContext.current.tabId === target.tabId &&
-            permissionContext.current.conversationId === target.conversationId;
-          const publish = (updated: AgentSessionSnapshot) => {
-            if (!isCurrent()) return;
-            sessionRef.current = updated;
-            setSession(updated);
-          };
-          let current = sessionRef.current;
-          if (!current) {
-            current = await createDraftSafely(targetSource, target.conversationId);
-            if (!isCurrent()) throw new Error("当前标签页或会话已切换，请重新选择权限");
-            publish(current);
-          }
-          try {
-            publish(await targetSource.setConversationPermission(current.run.id, mode));
-            if (isCurrent()) setDefaultConversationMode(mode);
-          } catch (cause) {
-            toastPush.current?.({ kind: "error", title: "会话权限保存失败，请重试" });
-            const committed = await targetSource.get(current.run.id).catch(() => undefined);
-            if (committed) publish(committed);
-            throw cause;
-          }
-        },
-      }
-    : undefined;
+  const { permission, onModel, modelControl, onAutoSteerPrompt } = useSidePanelSessionControls({
+    session,
+    sessionRef,
+    setSession,
+    activeSource,
+    source,
+    historySource,
+    attachCurrentPage,
+    tabReadable,
+    tab,
+    providerConfigured,
+    defaultModel,
+    availableModels,
+    defaultConversationMode,
+    setDefaultConversationMode,
+    inheritedExecutionMode,
+    changingTask,
+    editorBusy: editorStatus.current.busy,
+    readinessSource,
+    currentReadVersion,
+    permissionContext,
+    createDraftSafely,
+    applySessionReceipt,
+    toastPush,
+  });
 
   const startDraft = useCallback(
     async (
@@ -1818,11 +1379,11 @@ export function SidePanelChat({
         if (tabRef.current?.id === boundTabId && conversationRef.current === draft.conversationId) {
           if (effectiveDestination && !sameTab(effectiveDestination, targetRef.current)) {
             targetRef.current = effectiveDestination;
-            openedHistory.current = undefined;
+            setOpenedHistory(undefined);
             setTab(effectiveDestination);
             setLoadRequest({ tabId: effectiveDestination.id, empty: true });
           } else if (effectiveDestination === undefined) {
-            openedHistory.current = undefined;
+            setOpenedHistory(undefined);
           }
           sessionRef.current = started;
           setSession(started);
@@ -1860,9 +1421,11 @@ export function SidePanelChat({
       draftController,
       hasChrome,
       historySource,
-      source,
       rememberRun,
       replaceHistoryEntry,
+      setContextReferences,
+      setOpenedHistory,
+      source,
       syncLatestConversationRun,
       tabReadable,
     ],
@@ -1908,8 +1471,7 @@ export function SidePanelChat({
         : contextReferences;
       const accepted = await startDraft(draft, relatedPages, destination, effectiveReferences);
       if (accepted && shouldAttachLiveSelection) {
-        dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
-        setLiveSelection(undefined);
+        dismissLiveSelection(activeLiveSelection);
       }
       return accepted;
     },
@@ -1918,6 +1480,7 @@ export function SidePanelChat({
       attachCurrentPage,
       browsedTab,
       contextReferences,
+      dismissLiveSelection,
       hasChrome,
       historySource,
       liveSelectionReference,
@@ -1936,7 +1499,6 @@ export function SidePanelChat({
     Array<{ id: string; runId: AgentRun["id"]; text: string; baseUserCount: number }>
   >([]);
   const queueRunId = session?.run.id;
-  const queueVersion = session?.run.updatedAt;
   const sessionStatus = session?.run.status;
   const sessionMessages = session?.messages;
   useEffect(() => {
@@ -2013,7 +1575,7 @@ export function SidePanelChat({
           !isUnboundRun &&
           !liveSameOrigin &&
           ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
-            (openedHistory.current === current.conversation.id &&
+            (getOpenedHistory() === current.conversation.id &&
               (!current.run.target ||
                 !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
         if (!isUnboundRun && !liveSameOrigin) {
@@ -2063,11 +1625,11 @@ export function SidePanelChat({
           if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
             ++currentReadVersion.current;
             targetRef.current = rebindTarget;
-            openedHistory.current = undefined;
+            setOpenedHistory(undefined);
             setLoadRequest({ tabId: rebindTarget.id, empty: true });
             setTab(rebindTarget);
           } else if (mode === "unbound") {
-            openedHistory.current = undefined;
+            setOpenedHistory(undefined);
           }
           sessionRef.current = snapshot;
           setSession(snapshot);
@@ -2095,11 +1657,13 @@ export function SidePanelChat({
     [
       activeSource,
       agentSource,
+      getOpenedHistory,
       hasChrome,
       historySource,
       rememberRun,
       replaceHistoryEntry,
       resolveLiveBrowsedTab,
+      setOpenedHistory,
       source,
       syncLatestConversationRun,
       t,
@@ -2167,11 +1731,11 @@ export function SidePanelChat({
         if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
           ++currentReadVersion.current;
           targetRef.current = rebindTarget;
-          openedHistory.current = undefined;
+          setOpenedHistory(undefined);
           setLoadRequest({ tabId: rebindTarget.id, empty: true });
           setTab(rebindTarget);
         } else if (mode === "unbound") {
-          openedHistory.current = undefined;
+          setOpenedHistory(undefined);
         }
         sessionRef.current = next;
         setSession(next);
@@ -2196,6 +1760,7 @@ export function SidePanelChat({
       rememberRun,
       replaceHistoryEntry,
       resolveLiveBrowsedTab,
+      setOpenedHistory,
       t,
       tabSource,
     ],
@@ -2404,158 +1969,6 @@ export function SidePanelChat({
     if (browsedTab && !targetRef.current && !request) switchTarget(browsedTab);
   }, [browsedTab, request, switchTarget]);
 
-  const reopenedTabsRef = useRef<Map<string, number>>(new Map());
-  const [, setReopenedTabsVersion] = useState(0);
-  const rememberReopenedTab = (url: string, tabId: number) => {
-    if (reopenedTabsRef.current.get(url) === tabId) return;
-    reopenedTabsRef.current.set(url, tabId);
-    setReopenedTabsVersion((v) => v + 1);
-  };
-  const sameOriginUrl = (a: string | undefined, b: string | undefined): boolean => {
-    if (!a || !b) return false;
-    if (a === b) return true;
-    try {
-      const originA = new URL(a).origin;
-      const originB = new URL(b).origin;
-      return originA !== "null" && originA === originB;
-    } catch {
-      return false;
-    }
-  };
-  const matchTargetUrl = (
-    candidateUrl: string | undefined,
-    targetUrl: string,
-  ): "exact" | "canonical" | false => {
-    if (!candidateUrl) return false;
-    if (candidateUrl === targetUrl) return "exact";
-    try {
-      const cand = new URL(candidateUrl);
-      const targ = new URL(targetUrl);
-      if (cand.origin !== targ.origin || cand.pathname !== targ.pathname) return false;
-      if (cand.search === targ.search) return "exact";
-      // 搜索结果页（如 Google /search?q=...&sei=...）重开或刷新后会变化追踪参数，按同路径 + 同 q 复用。
-      const targQ = targ.searchParams.get("q");
-      if (targQ && cand.searchParams.get("q") === targQ) return "canonical";
-      return false;
-    } catch {
-      return false;
-    }
-  };
-  const focusOrOpenTarget = (
-    target:
-      | { tabId?: number | undefined; windowId?: number | undefined; url?: string | undefined }
-      | undefined,
-  ) => {
-    if (
-      !target ||
-      typeof chrome === "undefined" ||
-      (!chrome.tabs?.update && !chrome.tabs?.create)
-    ) {
-      setError(t("chat.error.focusTab"));
-      return;
-    }
-    const isReopenableUrl = (url: string | undefined): url is string => {
-      if (!url) return false;
-      try {
-        const parsed = new URL(url);
-        return parsed.protocol === "http:" || parsed.protocol === "https:";
-      } catch {
-        return false;
-      }
-    };
-    const focusTab = async (tabId: number, windowId?: number) => {
-      if (windowId !== undefined && chrome.windows?.update) {
-        await chrome.windows.update(windowId, { focused: true });
-      }
-      await chrome.tabs.update(tabId, { active: true });
-    };
-    const tryFocusTabId = async (
-      tabId: number | undefined,
-      fallbackWindowId?: number,
-    ): Promise<boolean> => {
-      if (tabId === undefined || !chrome.tabs?.update) return false;
-      try {
-        const liveTab = chrome.tabs.get ? await chrome.tabs.get(tabId) : undefined;
-        const liveUrl = liveTab?.url || liveTab?.pendingUrl;
-        const canFocusOriginal =
-          liveTab === undefined
-            ? !chrome.tabs.get
-            : !target.url || sameOriginUrl(liveUrl, target.url);
-        if (canFocusOriginal) {
-          await focusTab(tabId, liveTab?.windowId ?? fallbackWindowId);
-          return true;
-        }
-      } catch {
-        // 原标签页已关闭或不可访问。
-      }
-      return false;
-    };
-    void (async () => {
-      // 1. 优先聚焦任务记录的原标签页。
-      if (await tryFocusTabId(target.tabId, target.windowId)) return;
-
-      // 2. 若之前已为该任务 URL 重开过标签页，优先复用它，避免重复点一次开一个。
-      const rememberedTabId = target.url ? reopenedTabsRef.current.get(target.url) : undefined;
-      if (
-        rememberedTabId !== undefined &&
-        rememberedTabId !== target.tabId &&
-        (await tryFocusTabId(rememberedTabId))
-      ) {
-        return;
-      }
-      if (target.url && rememberedTabId !== undefined) {
-        reopenedTabsRef.current.delete(target.url);
-      }
-
-      // 3. 在当前已打开标签页中查找同 URL（或同搜索词）的标签页，避免重复打开。
-      if (
-        isReopenableUrl(target.url) &&
-        typeof chrome.tabs?.query === "function" &&
-        typeof chrome.tabs?.update === "function"
-      ) {
-        try {
-          const openTabs = await chrome.tabs.query({});
-          let canonicalMatch: chrome.tabs.Tab | undefined;
-          let exactMatch: chrome.tabs.Tab | undefined;
-          for (const candidate of openTabs) {
-            if (candidate.id === undefined) continue;
-            const kind = matchTargetUrl(candidate.url || candidate.pendingUrl, target.url);
-            if (kind === "exact") {
-              exactMatch = candidate;
-              break;
-            }
-            if (kind === "canonical" && !canonicalMatch) {
-              canonicalMatch = candidate;
-            }
-          }
-          const matched = exactMatch ?? canonicalMatch;
-          if (matched?.id !== undefined) {
-            rememberReopenedTab(target.url, matched.id);
-            await focusTab(matched.id, matched.windowId);
-            return;
-          }
-        } catch {
-          // 查询失败时回退到新建标签页。
-        }
-      }
-
-      // 4. 确实没有对应页面时，按原 URL 打开新标签页并记住 tabId。
-      if (isReopenableUrl(target.url) && chrome.tabs?.create) {
-        const created = await chrome.tabs.create({ url: target.url, active: true });
-        if (created?.id !== undefined) {
-          rememberReopenedTab(target.url, created.id);
-        }
-        return;
-      }
-      throw new Error("tab-unavailable");
-    })().catch(() => setError(t("chat.error.focusTab")));
-  };
-  const focusPage = (target: FollowedTab | undefined) => {
-    focusOrOpenTarget(
-      target ? { tabId: target.id, windowId: target.windowId, url: target.url } : undefined,
-    );
-  };
-  focusOrOpenTargetRef.current = focusOrOpenTarget;
   const lockedUnboundTask =
     startingUnbound ||
     (isTargetLocked(session) &&
@@ -2571,87 +1984,14 @@ export function SidePanelChat({
       startingUnbound ||
       (session?.run.status !== "paused" && isTargetLocked(session)));
   const displayedPage = taskPage ?? browsedTab;
-  const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId, t);
-  const displayedPageUnavailable = displayedExtensionPage
-    ? t("chat.extensionPageUnsupported", {
-        label: displayedExtensionPage,
-        fallback: t("chat.pureChatFallback"),
-      })
-    : unavailablePageHint(displayedPage?.url, t);
-  const displayedPageIsPdf = Boolean(
-    !lockedUnboundTask &&
-      attachCurrentPage &&
-      displayedPageUnavailable === undefined &&
-      isPdfViewerUrl(displayedPage?.url),
-  );
-  const displayedPageRestricted = Boolean(
-    !lockedUnboundTask && attachCurrentPage && displayedPageUnavailable !== undefined,
-  );
-  const pureChatIdle =
-    !taskPage &&
-    !lockedUnboundTask &&
-    (!attachCurrentPage || displayedPageUnavailable !== undefined);
-  const displayedPageLabel = lockedUnboundTask
-    ? t("chat.pureChatTask")
-    : !attachCurrentPage && !taskPage
-      ? t("chat.pureChat")
-      : (displayedExtensionPage ??
-        (displayedPage ? pageLabel(displayedPage, t) : t("chat.readingCurrentPage")));
-  const pageLabelPrefix = lockedUnboundTask
-    ? t("chat.pureChat")
-    : taskPage
-      ? t("chat.taskPage")
-      : displayedPageRestricted
-        ? t("chat.restrictedPage")
-        : pureChatIdle
-          ? t("chat.pureChat")
-          : displayedPageIsPdf
-            ? t("chat.pdfPage")
-            : t("chat.currentPage");
-  const targetChipTitle = displayedPageRestricted
-    ? [displayedPageUnavailable, t("chat.clickToReturnTab"), displayedPage?.url]
-        .filter(Boolean)
-        .join("\n")
-    : displayedPageIsPdf
-      ? [t("chat.pdfNativeHint"), displayedPage?.url].filter(Boolean).join("\n")
-      : displayedPage?.url;
-  const completedTaskOrigin = (() => {
-    if (hasLockedTask || !session || session.messages.length === 0) return undefined;
-    const target = session.run.target;
-    if (!target?.url || !browsedTab) return undefined;
-    const rememberedTabId = reopenedTabsRef.current.get(target.url);
-    const alreadyOnReplyTab =
-      browsedTab.id === target.tabId ||
-      (rememberedTabId !== undefined &&
-        browsedTab.id === rememberedTabId &&
-        sameOriginUrl(browsedTab.url, target.url)) ||
-      matchTargetUrl(browsedTab.url, target.url) !== false;
-    if (alreadyOnReplyTab) return undefined;
-    try {
-      const parsed = new URL(target.url);
-      const label =
-        parsed.hostname ||
-        (parsed.protocol === "file:"
-          ? decodeURIComponent(parsed.pathname.split("/").filter(Boolean).at(-1) ?? "") ||
-            t("chat.localFile")
-          : "");
-      if (!label) return undefined;
-      return {
-        label,
-        url: target.url,
-        onOpen: () => focusOrOpenTarget(target),
-      };
-    } catch {
-      return undefined;
-    }
-  })();
-  const replyOriginPill =
-    completedTaskOrigin && session?.messages.some((message) => message.role === "assistant")
-      ? {
-          ...completedTaskOrigin,
-          tooltip: t("chat.jumpToReplyTab", { label: completedTaskOrigin.label }),
-        }
-      : undefined;
+  const { focusOrOpenTarget, focusPage, completedTaskOrigin, replyOriginPill } =
+    useSidePanelTabNavigation({
+      hasLockedTask,
+      session,
+      browsedTab,
+      onError: setError,
+    });
+  focusOrOpenTargetRef.current = focusOrOpenTarget;
 
   const startNewConversation = () => {
     if (editorStatus.current.busy) return;
@@ -2696,7 +2036,7 @@ export function SidePanelChat({
         if (version !== currentReadVersion.current) return;
         if (!sameTab(target, bound)) switchTarget(target);
         rememberRun(created?.run.id, target?.id, created?.conversation.id);
-        openedHistory.current = undefined;
+        setOpenedHistory(undefined);
         sessionRef.current = created;
         setSession(created);
         setContextReferences([]);
@@ -2707,8 +2047,6 @@ export function SidePanelChat({
       .catch((cause: unknown) => setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")))
       .finally(() => setChangingTask(false));
   };
-
-  const skillRpc = useMemo(() => createChromeRpcClient(), []);
 
   // Reconcile long-running active sessions periodically so dropped stream events never leave the UI stuck in Running.
   const activeRunId =
@@ -2733,120 +2071,21 @@ export function SidePanelChat({
     return () => window.clearInterval(timer);
   }, [activeRunId, source]);
 
-  const lastEpisodeArtifactPathRef = useRef<string | undefined>(undefined);
-
-  const triggerSkillSynthesis = useCallback(
-    (
-      synthesisPrompt: string,
-      recordedSession?: { episodeArtifact?: { path?: string | undefined } | undefined },
-    ) => {
-      if (recordedSession?.episodeArtifact?.path) {
-        lastEpisodeArtifactPathRef.current = recordedSession.episodeArtifact.path;
-      }
-      void onSend({
-        conversationId,
-        text: synthesisPrompt,
-        artifactIds: [],
-        revision: 0,
-        updatedAt: Date.now(),
-      });
-    },
-    [conversationId, onSend],
-  );
-
-  const handleTeachingError = useCallback(
-    (message: string) => {
-      toastPush.current?.({
-        kind: "error",
-        title: t("teach.startFailed", { error: message }),
-      });
-    },
-    [t],
-  );
-
-  const skillRecording = useSkillRecording({
+  const {
+    skillRecording,
+    handleStartTeaching,
+    handleTestRunSkill,
+    handlePublishSkill,
+    handleRepairSkill,
+  } = useSidePanelSkillTeaching({
     conversationId,
-    targetTabId: displayedPage?.id,
-    targetPageUrl: displayedPage?.url,
-    onSynthesisReady: triggerSkillSynthesis,
-    onError: handleTeachingError,
+    displayedPage,
+    onSend,
+    toastPush,
   });
 
-  const handleStartTeaching = useCallback(
-    (goal?: string) => {
-      if (skillRecording.session) {
-        if (skillRecording.session.status === "paused") {
-          void skillRecording.resume();
-        } else {
-          void skillRecording.pause();
-        }
-        return;
-      }
-      void skillRecording.start(goal);
-    },
-    [skillRecording],
-  );
-
-  const handleTestRunSkill = useCallback(
-    (skill: SkillDraftCardData) => {
-      const prompt = `请直接调用 \`run_skill_guide\`（传入 \`allowDraft: true\` 试跑草稿，不要在试跑前自动发布）试跑技能「${skill.name}」（scope: ${skill.scope}${skill.site ? `, site: ${skill.site}` : ""}），并在关键提交步骤前向我确认。`;
-      void onSend({
-        conversationId,
-        text: prompt,
-        artifactIds: [],
-        revision: 0,
-        updatedAt: Date.now(),
-      });
-    },
-    [conversationId, onSend],
-  );
-
-  const handlePublishSkill = useCallback(
-    async (skill: SkillDraftCardData): Promise<boolean> => {
-      try {
-        await skillRpc.call("settings.skills.publish", {
-          name: skill.name,
-          scope: skill.scope,
-          ...(skill.site ? { site: skill.site } : {}),
-        });
-        toastPush.current?.({
-          kind: "success",
-          title: `${skill.name} · ${t("teach.publishedBadge")}`,
-        });
-        return true;
-      } catch (cause) {
-        toastPush.current?.({
-          kind: "error",
-          title: errorText(cause, "发布技能失败"),
-        });
-        return false;
-      }
-    },
-    [skillRpc, t],
-  );
-
-  const handleRepairSkill = useCallback(
-    (skill: SkillDraftCardData) => {
-      const prompt = buildSkillRepairPrompt({
-        skillName: skill.name,
-        scope: skill.scope,
-        site: skill.site,
-        failureSummary: "部分步骤未按预期命中或筛选条件需要调整",
-        episodeArtifactPath: lastEpisodeArtifactPathRef.current,
-      });
-      void onSend({
-        conversationId,
-        text: prompt,
-        artifactIds: [],
-        revision: 0,
-        updatedAt: Date.now(),
-      });
-    },
-    [conversationId, onSend],
-  );
-
   return (
-    <section ref={panelRef} className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
+    <section className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       <ChatShell
         beforeComposer={
           skillRecording.session || skillRecording.analysis ? (
@@ -2896,77 +2135,20 @@ export function SidePanelChat({
         onToastReady={captureToastPush}
         completedTaskOrigin={completedTaskOrigin}
         targetChip={
-          <>
-            <div className="wa-target-chips-row">
-              {replyOriginPill ? (
-                <button
-                  type="button"
-                  className="wa-target-reply-pill"
-                  aria-label={replyOriginPill.tooltip}
-                  data-tip={replyOriginPill.tooltip}
-                  disabled={editorStatus.current.busy}
-                  onClick={replyOriginPill.onOpen}
-                >
-                  <ArrowUpRight aria-hidden="true" size={11} strokeWidth={2.25} />
-                  <span>{t("chat.replyTabBadge")}</span>
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={`wa-target-chip${hasLockedTask ? " is-task-pill" : ""}${isTaskSpinning ? " is-running" : ""}${displayedPageIsPdf && !hasLockedTask ? " is-pdf" : ""}${displayedPageRestricted && !hasLockedTask ? " is-restricted" : ""}`}
-                aria-label={t("chat.returnToPage")}
-                aria-describedby={targetDescriptionId}
-                title={targetChipTitle}
-                disabled={!displayedPage || lockedUnboundTask || editorStatus.current.busy}
-                onClick={() => focusPage(displayedPage)}
-              >
-                <span id={targetDescriptionId} className="wa-sr-only">
-                  {pageLabelPrefix}：{displayedPageLabel}
-                  {displayedPageRestricted ? `。${displayedPageUnavailable}` : ""}
-                </span>
-                {hasLockedTask ? (
-                  <span
-                    className={`wa-target-run-indicator${isTaskSpinning ? " is-spinning" : ""}`}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                  displayedPageIsPdf ? (
-                    <span className="wa-target-pdf-icon" aria-hidden="true">
-                      <FileText size={12} strokeWidth={2.1} />
-                    </span>
-                  ) : (
-                    <TargetFavicon
-                      key={`${displayedPage.id}:${displayedPage.url}:${displayedPage.favIconUrl ?? ""}`}
-                      tab={displayedPage}
-                    />
-                  )
-                ) : null}
-                <span className="wa-target-label">
-                  {displayedPage?.url && !lockedUnboundTask && attachCurrentPage ? (
-                    displayedPageIsPdf && !hasLockedTask ? (
-                      <span className="wa-target-context is-pdf-badge">{pageLabelPrefix}</span>
-                    ) : displayedPageRestricted && !hasLockedTask ? (
-                      <span className="wa-target-context is-restricted-badge">
-                        {pageLabelPrefix}
-                      </span>
-                    ) : (
-                      <span className="wa-target-context">{pageLabelPrefix} · </span>
-                    )
-                  ) : null}
-                  {displayedPageLabel}
-                </span>
-                {displayedPageRestricted ? (
-                  <span className="wa-target-restricted-icon" aria-hidden="true">
-                    <CircleAlert size={12} strokeWidth={2.1} />
-                  </span>
-                ) : null}
-              </button>
-            </div>
-            {pageNotice ? (
-              <InlineNotice notice={pageNotice} onDismiss={dismissPageNotice} role="alert" />
-            ) : null}
-          </>
+          <SidePanelTargetChip
+            displayedPage={displayedPage}
+            taskPage={taskPage}
+            lockedUnboundTask={lockedUnboundTask}
+            hasLockedTask={hasLockedTask}
+            isTaskSpinning={isTaskSpinning}
+            attachCurrentPage={attachCurrentPage}
+            ownExtensionId={ownExtensionId}
+            editorBusy={editorStatus.current.busy}
+            replyOriginPill={replyOriginPill}
+            pageNotice={pageNotice}
+            onDismissPageNotice={dismissPageNotice}
+            onFocusPage={focusPage}
+          />
         }
         starterTemplates={starterTemplates}
         onManageStarterTemplates={hasChrome ? () => openOptions("starter-templates") : undefined}
@@ -3016,7 +2198,7 @@ export function SidePanelChat({
                     }
                 : browsed;
               if (!sameTab(target, targetRef.current)) switchTarget(target);
-              openedHistory.current = snapshot.conversation.id;
+              setOpenedHistory(snapshot.conversation.id);
               if (target) setLoadRequest({ tabId: target.id, empty: true });
               sessionRef.current = snapshot;
               setSession(snapshot);
@@ -3087,7 +2269,7 @@ export function SidePanelChat({
             setHistory((current) => current.filter((entry) => entry.run.id !== runId));
             if (sessionRef.current?.run.id === runId) {
               sessionRef.current = undefined;
-              openedHistory.current = undefined;
+              setOpenedHistory(undefined);
               setSession(undefined);
               setDraftConversationId(newConversationId());
               const tabId = tabRef.current?.id;
@@ -3354,395 +2536,33 @@ export function SidePanelChat({
               }
             : undefined
         }
-        onModel={
-          (
-            session
-              ? (activeSource ?? source)
-              : attachCurrentPage && tabReadable
-                ? source
-                : (historySource ?? source)
-          )
-            ? async (command) => {
-                const targetSource = sessionRef.current
-                  ? (activeSource ?? source)
-                  : attachCurrentPage && tabReadable
-                    ? source
-                    : (historySource ?? source);
-                if (!targetSource) throw new Error(t("chat.error.cannotSetModel"));
-                const target = permissionContext.current;
-                const isCurrent = () =>
-                  permissionContext.current.tabId === target.tabId &&
-                  permissionContext.current.conversationId === target.conversationId;
-                let current = sessionRef.current;
-                if (!current) {
-                  current = await createDraftSafely(targetSource, target.conversationId);
-                  if (!isCurrent()) return true;
-                  sessionRef.current = current;
-                  setSession(current);
-                }
-                const runId = current.run.id;
-                if (command.kind === "get") {
-                  if (!targetSource.getConversationModel)
-                    throw new Error(t("chat.error.modelUnavailable"));
-                  const model = await targetSource.getConversationModel(runId);
-                  if (sessionRef.current?.run.id !== runId) return true;
-                  toastPush.current?.({
-                    kind: "info",
-                    persistent: true,
-                    title: t("chat.toast.sessionModel", {
-                      model: model.model,
-                      source:
-                        model.source === "default"
-                          ? t("chat.toast.sessionModelDefault")
-                          : t("chat.toast.sessionModelOverride"),
-                    }),
-                  });
-                  return true;
-                }
-                if (!targetSource.setConversationModel)
-                  throw new Error(t("chat.error.cannotSetModel"));
-                const updated = await targetSource.setConversationModel(
-                  runId,
-                  command.kind === "clear" ? undefined : command.model,
-                );
-                if (sessionRef.current?.run.id !== runId) return true;
-                applySessionReceipt(updated);
-                toastPush.current?.({
-                  kind: "success",
-                  title:
-                    command.kind === "clear"
-                      ? t("chat.toast.modelRestored")
-                      : t("chat.toast.modelSwitched", { model: command.model ?? "" }),
-                });
-                return true;
-              }
-            : undefined
-        }
-        modelControl={
-          providerConfigured !== false &&
-          (session
-            ? (activeSource ?? source)
-            : attachCurrentPage && tabReadable
-              ? source
-              : (historySource ?? source))
-            ? {
-                modelOverride: session?.conversation.modelOverride,
-                defaultModel,
-                availableModels,
-                reasoningEffort: session?.conversation.reasoningEffort,
-                disabled: changingTask || editorStatus.current.busy,
-                ...((readinessSource ?? chromePanelReadiness).listModels
-                  ? {
-                      onLoadModels: (options?: { refresh?: boolean }) => {
-                        const listModels = (readinessSource ?? chromePanelReadiness).listModels;
-                        if (!listModels) {
-                          return Promise.resolve({
-                            models: availableModels ? [...availableModels] : [],
-                            source: "configured" as const,
-                          });
-                        }
-                        const effectiveSite =
-                          session?.run.target?.url ??
-                          (attachCurrentPage && tabReadable ? tab?.url : undefined);
-                        return listModels({
-                          ...(options?.refresh ? { refresh: true } : {}),
-                          ...(effectiveSite ? { site: effectiveSite } : {}),
-                        });
-                      },
-                    }
-                  : {}),
-                providerScopeKey:
-                  session?.run.target?.url ??
-                  (attachCurrentPage && tabReadable ? tab?.url : undefined) ??
-                  defaultModel ??
-                  "default",
-                onChangeModel: async (nextModel) => {
-                  const targetSource = sessionRef.current
-                    ? (activeSource ?? source)
-                    : attachCurrentPage && tabReadable
-                      ? source
-                      : (historySource ?? source);
-                  if (!targetSource?.setConversationModel)
-                    throw new Error(t("chat.error.cannotSetModel"));
-                  const target = permissionContext.current;
-                  const isCurrent = () =>
-                    permissionContext.current.tabId === target.tabId &&
-                    permissionContext.current.conversationId === target.conversationId;
-                  let current = sessionRef.current;
-                  if (!current) {
-                    current = await createDraftSafely(targetSource, target.conversationId);
-                    if (!isCurrent()) return;
-                    sessionRef.current = current;
-                    setSession(current);
-                  }
-                  const runId = current.run.id;
-                  const updated = await targetSource.setConversationModel(runId, nextModel);
-                  if (sessionRef.current?.run.id !== runId) return;
-                  applySessionReceipt(updated);
-                },
-                onChangeReasoningEffort: async (nextEffort) => {
-                  const targetSource = sessionRef.current
-                    ? (activeSource ?? source)
-                    : attachCurrentPage && tabReadable
-                      ? source
-                      : (historySource ?? source);
-                  if (!targetSource?.setConversationReasoningEffort)
-                    throw new Error(t("chat.error.cannotSetModel"));
-                  const target = permissionContext.current;
-                  const isCurrent = () =>
-                    permissionContext.current.tabId === target.tabId &&
-                    permissionContext.current.conversationId === target.conversationId;
-                  let current = sessionRef.current;
-                  if (!current) {
-                    current = await createDraftSafely(targetSource, target.conversationId);
-                    if (!isCurrent()) return;
-                    sessionRef.current = current;
-                    setSession(current);
-                  }
-                  const runId = current.run.id;
-                  const updated = await targetSource.setConversationReasoningEffort(
-                    runId,
-                    nextEffort,
-                  );
-                  if (sessionRef.current?.run.id !== runId) return;
-                  applySessionReceipt(updated);
-                },
-              }
-            : undefined
-        }
-        onAutoSteerPrompt={
-          (
-            session
-              ? (activeSource ?? source)
-              : attachCurrentPage && tabReadable
-                ? source
-                : (historySource ?? source)
-          )
-            ? async (command) => {
-                const targetSource = sessionRef.current
-                  ? (activeSource ?? source)
-                  : attachCurrentPage && tabReadable
-                    ? source
-                    : (historySource ?? source);
-                if (!targetSource) return false;
-                const target = permissionContext.current;
-                const isCurrent = () =>
-                  permissionContext.current.tabId === target.tabId &&
-                  permissionContext.current.conversationId === target.conversationId;
-                let current = sessionRef.current;
-                if (!current) {
-                  current = await createDraftSafely(targetSource, target.conversationId);
-                  if (!isCurrent()) return true;
-                  sessionRef.current = current;
-                  setSession(current);
-                }
-                const runId = current.run.id;
-                if (command.kind === "get") {
-                  const promptState = await targetSource.getAutoSteeringPrompt(runId);
-                  if (sessionRef.current?.run.id !== runId) return true;
-                  toastPush.current?.({
-                    kind: "info",
-                    persistent: true,
-                    title: t("chat.toast.autoSteerCurrent", {
-                      source: promptState.source,
-                      text: promptState.text || t("chat.toast.autoSteerUnset"),
-                    }),
-                  });
-                  return true;
-                }
-                const updated = await targetSource.setAutoSteeringPrompt(
-                  runId,
-                  command.kind === "clear" ? undefined : command.prompt,
-                );
-                if (sessionRef.current?.run.id !== runId) return true;
-                applySessionReceipt(updated);
-                toastPush.current?.({
-                  kind: "success",
-                  title:
-                    command.kind === "clear"
-                      ? t("chat.toast.autoSteerCleared")
-                      : t("chat.toast.autoSteerUpdated"),
-                });
-                return true;
-              }
-            : undefined
-        }
+        onModel={onModel}
+        modelControl={modelControl}
+        onAutoSteerPrompt={onAutoSteerPrompt}
         conversationId={conversationId}
         draftController={draftController}
         permission={permission}
         onSend={onSend}
         composerFocusRequest={composerFocusRequest}
         contextReferences={displayedContextReferences}
-        onRemoveContextReference={(id) => {
-          if (liveSelectionReference && id === liveSelectionReference.id && activeLiveSelection) {
-            dismissedSelectionKeyRef.current = liveSelectionKey(activeLiveSelection);
-            setLiveSelection(undefined);
-            return;
-          }
-          setContextReferences((current) => current.filter((item) => item.id !== id));
-        }}
-        onQuoteReply={({ messageId, text }) => {
-          const normalized = normalizeSelectionText(text);
-          if (!normalized) return;
-          const reference: ComposerContextReference = {
-            id: `reply:${messageId}:${crypto.randomUUID()}`,
-            kind: "reply",
-            label: t("chat.ref.reply", { text: truncateLabel(normalized, 34) }),
-            text: normalized,
-            sourceMessageId: messageId,
-          };
-          setContextReferences((current) => {
-            const withoutDup = current.filter(
-              (item) =>
-                !(
-                  item.kind === "reply" &&
-                  item.sourceMessageId === messageId &&
-                  item.text !== undefined &&
-                  normalizeSelectionText(item.text) === normalized
-                ),
-            );
-            return [...withoutDup, reference].slice(-MAX_CONTEXT_REFERENCES);
-          });
-          setComposerFocusRequest((count) => count + 1);
-        }}
-        onLocateReference={(reference: AgentContextReference) => {
-          const targetUrl = reference.sourceUrl || reference.url;
-          if (!targetUrl || typeof chrome === "undefined") return;
-          const normalizedTarget = (() => {
-            try {
-              const u = new URL(targetUrl);
-              if (!["http:", "https:", "file:"].includes(u.protocol)) return undefined;
-              u.hash = "";
-              return u.href;
-            } catch {
-              return undefined;
-            }
-          })();
-          if (!normalizedTarget) return;
-          const revealText = reference.text?.trim();
-          void (async () => {
-            const openTabs = chrome.tabs?.query ? await chrome.tabs.query({}).catch(() => []) : [];
-            const match =
-              openTabs.find((item) => item.id !== undefined && item.url === targetUrl) ??
-              openTabs.find((item) => {
-                if (item.id === undefined || !item.url) return false;
-                try {
-                  const u = new URL(item.url);
-                  u.hash = "";
-                  return u.href === normalizedTarget;
-                } catch {
-                  return false;
-                }
-              });
-            if (match?.id !== undefined && chrome.tabs?.update) {
-              if (match.windowId !== undefined && chrome.windows?.update) {
-                await chrome.windows
-                  .update(match.windowId, { focused: true })
-                  .catch(() => undefined);
-              }
-              await chrome.tabs.update(match.id, { active: true }).catch(() => undefined);
-              if (
-                revealText &&
-                chrome.tabs?.sendMessage &&
-                !isPdfViewerUrl(match.url ?? targetUrl)
-              ) {
-                const payload = {
-                  type: "duoflow.shell.reveal-text",
-                  text: revealText,
-                  ...(reference.prefix ? { prefix: reference.prefix } : {}),
-                  ...(reference.suffix ? { suffix: reference.suffix } : {}),
-                };
-                const readFound = (response: unknown): boolean =>
-                  typeof response === "object" &&
-                  response !== null &&
-                  "found" in response &&
-                  (response as { found?: unknown }).found === true;
-                let found = readFound(
-                  await chrome.tabs
-                    .sendMessage(match.id, payload, { frameId: 0 })
-                    .catch(() => undefined),
-                );
-                if (!found && chrome.webNavigation?.getAllFrames) {
-                  const frames = await chrome.webNavigation
-                    .getAllFrames({ tabId: match.id })
-                    .catch(() => []);
-                  for (const frame of frames ?? []) {
-                    if (frame.frameId === 0) continue;
-                    const frameResponse = await chrome.tabs
-                      .sendMessage(match.id, payload, { frameId: frame.frameId })
-                      .catch(() => undefined);
-                    if (readFound(frameResponse)) {
-                      found = true;
-                      break;
-                    }
-                  }
-                }
-                if (!found) {
-                  toastPush.current?.({
-                    kind: "info",
-                    title: t("chat.quoteTag.notFound"),
-                  });
-                }
-              }
-              return;
-            }
-            if (chrome.tabs?.create) {
-              const openUrl = revealText ? buildTextFragmentUrl(targetUrl, revealText) : targetUrl;
-              await chrome.tabs.create({ url: openUrl, active: true }).catch(() => undefined);
-            }
-          })();
-        }}
+        onRemoveContextReference={onRemoveContextReference}
+        onQuoteReply={onQuoteReply}
+        onLocateReference={onLocateReference}
         onListContextTabs={contextSource?.listContextTabs}
         onReadContextTab={contextSource?.readContextTab}
       />
-      {closedTabRecovery ? (
-        <div className="wa-sidepanel-load-error is-inline is-recovery" role="alert">
-          <span>{t("chat.closedTabRecovery.prompt")}</span>
-          <div className="wa-sidepanel-load-error-actions">
-            {browsedTab?.url && !unavailablePageHint(browsedTab.url) ? (
-              <button type="button" onClick={() => void handleClosedTabRecovery("current")}>
-                {t("chat.closedTabRecovery.continueOnCurrent")}
-              </button>
-            ) : null}
-            <button type="button" onClick={() => void handleClosedTabRecovery("unbound")}>
-              {t("chat.closedTabRecovery.continueUnbound")}
-            </button>
-            <button
-              type="button"
-              className="wa-sidepanel-load-error-dismiss"
-              aria-label={t("common.close")}
-              onClick={() => setClosedTabRecovery(undefined)}
-            >
-              <X aria-hidden="true" size={14} />
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {loadError !== undefined && error === undefined ? (
-        <div className="wa-sidepanel-load-error is-inline" role="alert">
-          <span>{loadError}</span>
-          <div className="wa-sidepanel-load-error-actions">
-            <button type="button" onClick={retryLoad}>
-              {t("common.retry")}
-            </button>
-            <button
-              type="button"
-              className="wa-sidepanel-load-error-dismiss"
-              aria-label={t("common.close")}
-              onClick={() => setLoadError(undefined)}
-            >
-              <X aria-hidden="true" size={14} />
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {previewArtifact ? (
-        <ArtifactPreviewDialog
-          artifact={previewArtifact}
-          onClose={() => setPreviewArtifact(undefined)}
-          onDownload={() => downloadArtifactFile(previewArtifact)}
-        />
-      ) : null}
+      <SidePanelInlineAlerts
+        closedTabRecoveryActive={Boolean(closedTabRecovery)}
+        browsedTab={browsedTab}
+        onClosedTabRecovery={(mode) => void handleClosedTabRecovery(mode)}
+        onDismissClosedTabRecovery={() => setClosedTabRecovery(undefined)}
+        loadError={loadError}
+        hasError={error !== undefined}
+        onRetryLoad={retryLoad}
+        onDismissLoadError={() => setLoadError(undefined)}
+        previewArtifact={previewArtifact}
+        onClosePreviewArtifact={() => setPreviewArtifact(undefined)}
+      />
     </section>
   );
 }

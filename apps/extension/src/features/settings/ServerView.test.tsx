@@ -1,5 +1,4 @@
 import { changeSelect } from "../../../tests/select-option";
-import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +8,7 @@ import { ServerView } from "./ServerView";
 
 afterEach(cleanup);
 
-function setup(sidepanel = false) {
+function setup() {
   let resolve!: (value: ServerConnectionStatus) => void;
   let reject!: (reason: Error) => void;
   const pending = new Promise<ServerConnectionStatus>((done, fail) => {
@@ -21,20 +20,18 @@ function setup(sidepanel = false) {
     health: vi.fn(async () => ({ ok: true as const, version: "old", capabilities: [] })),
   };
   render(
-    <SettingsDesignContext value={sidepanel}>
-      <ServerView
-        settings={{
-          url: "https://old.example",
-          authMode: "token",
-          token: "",
-          username: "",
-          password: "",
-        }}
-        source={source}
-        onSave={async () => undefined}
-        onRestore={() => undefined}
-      />
-    </SettingsDesignContext>,
+    <ServerView
+      settings={{
+        url: "https://old.example",
+        authMode: "token",
+        token: "",
+        username: "",
+        password: "",
+      }}
+      source={source}
+      onSave={async () => undefined}
+      onRestore={() => undefined}
+    />,
   );
   return { resolve, reject, source };
 }
@@ -45,13 +42,11 @@ describe("ServerView connection lifecycle", () => {
       health: vi.fn(async () => ({ ok: true as const, version: "0.5.0", capabilities: [] })),
     };
     render(
-      <SettingsDesignContext value={false}>
-        <ServerView
-          settings={{ url: "", authMode: "token", token: "", username: "", password: "" }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{ url: "", authMode: "token", token: "", username: "", password: "" }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     const status = screen.getByRole("status");
@@ -75,19 +70,17 @@ describe("ServerView connection lifecycle", () => {
       health: vi.fn(async () => ({ ok: true as const, version: "0.12.0", capabilities: ["vps"] })),
     };
     render(
-      <SettingsDesignContext value={false}>
-        <ServerView
-          settings={{
-            url: "https://server.example",
-            authMode: "token",
-            token: "",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     const status = screen.getByRole("status");
@@ -96,27 +89,24 @@ describe("ServerView connection lifecycle", () => {
     expect(status.querySelector(".wa-service-status-dot")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it.each([false, true])(
-    "ignores a successful probe after the server address changes (sidepanel=%s)",
-    async (sidepanel) => {
-      const { resolve, source } = setup(sidepanel);
-      fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
-      await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
-      fireEvent.change(screen.getByLabelText("Server 地址"), {
-        target: { value: "https://new.example" },
-      });
-      await act(async () =>
-        resolve({
-          health: { ok: true, version: "old-server-version", capabilities: [] },
-          toolCount: 6,
-          toolDiagnostics: [],
-          generation: 1,
-        }),
-      );
-      expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
-      expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
-    },
-  );
+  it("ignores a successful probe after the server address changes", async () => {
+    const { resolve, source } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Server 地址"), {
+      target: { value: "https://new.example" },
+    });
+    await act(async () =>
+      resolve({
+        health: { ok: true, version: "old-server-version", capabilities: [] },
+        toolCount: 6,
+        toolDiagnostics: [],
+        generation: 1,
+      }),
+    );
+    expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
+  });
 
   it("ignores a failed probe after the server address changes", async () => {
     const { reject, source } = setup();
@@ -172,19 +162,17 @@ describe("ServerView probe failure", () => {
       }),
     };
     render(
-      <SettingsDesignContext value={false}>
-        <ServerView
-          settings={{
-            url: "https://server.example",
-            authMode: "token",
-            token: "",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     const status = screen.getByRole("status");
@@ -193,32 +181,6 @@ describe("ServerView probe failure", () => {
     await waitFor(() => expect(status).toHaveTextContent("连接失败"));
     expect(screen.getByText("Server 连接失败")).toHaveClass("is-error");
     expect(status).toHaveClass("is-error");
-  });
-
-  it("reports a failed probe in the side panel status row", async () => {
-    const source: ServerSource = {
-      health: vi.fn(async () => {
-        throw new Error("boom");
-      }),
-    };
-    render(
-      <SettingsDesignContext value={true}>
-        <ServerView
-          settings={{
-            url: "https://server.example",
-            authMode: "token",
-            token: "",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Server 连接失败");
   });
 
   it("clears a failed probe once the address changes", async () => {
@@ -231,19 +193,17 @@ describe("ServerView probe failure", () => {
       }),
     };
     render(
-      <SettingsDesignContext value={false}>
-        <ServerView
-          settings={{
-            url: "https://server.example",
-            authMode: "token",
-            token: "",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
@@ -307,19 +267,17 @@ describe("ServerView probe failure", () => {
     };
 
     render(
-      <SettingsDesignContext value={false}>
-        <ServerView
-          settings={{
-            url: "https://server.example",
-            authMode: "token",
-            token: "secret-token",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "secret-token",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     const manageBtn = await screen.findByRole("button", { name: "管理备份 (1)" });
@@ -351,19 +309,17 @@ describe("ServerView probe failure", () => {
     };
 
     render(
-      <SettingsDesignContext value={true}>
-        <ServerView
-          settings={{
-            url: "https://server.example/duoflow",
-            authMode: "token",
-            token: "tok-secret-123456",
-            username: "",
-            password: "",
-          }}
-          source={source}
-          onSave={async () => undefined}
-        />
-      </SettingsDesignContext>,
+      <ServerView
+        settings={{
+          url: "https://server.example/duoflow",
+          authMode: "token",
+          token: "tok-secret-123456",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+      />,
     );
 
     const manageBtn = await screen.findByRole("button", { name: "管理备份" });

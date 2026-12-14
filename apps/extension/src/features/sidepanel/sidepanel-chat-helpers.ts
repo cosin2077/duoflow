@@ -7,6 +7,7 @@ import {
   createId,
 } from "@duoflow/contracts";
 import type { TranslateFn } from "@duoflow/i18n";
+import type { LivePageSelection } from "../../platform/page-selection";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import type { ComposerContextReference } from "../chat/Composer";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
@@ -17,6 +18,7 @@ import {
   resolvePdfFetchUrl,
 } from "../pdf/url";
 import type { FollowedTab } from "./active-tab";
+import { pageIdentity } from "./target-identity";
 
 export const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
 
@@ -34,11 +36,55 @@ export function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined):
 
 export function sameOrigin(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
+  if (a === b) return true;
   try {
-    return new URL(a).origin === new URL(b).origin;
+    const originA = new URL(a).origin;
+    const originB = new URL(b).origin;
+    return originA !== "null" && originA === originB;
   } catch {
     return false;
   }
+}
+
+export function matchTargetUrl(
+  candidateUrl: string | undefined,
+  targetUrl: string,
+): "exact" | "canonical" | false {
+  if (!candidateUrl) return false;
+  if (candidateUrl === targetUrl) return "exact";
+  try {
+    const cand = new URL(candidateUrl);
+    const targ = new URL(targetUrl);
+    if (cand.origin !== targ.origin || cand.pathname !== targ.pathname) return false;
+    if (cand.search === targ.search) return "exact";
+    // 搜索结果页（如 Google /search?q=...&sei=...）重开或刷新后会变化追踪参数，按同路径 + 同 q 复用。
+    const targQ = targ.searchParams.get("q");
+    if (targQ && cand.searchParams.get("q") === targQ) return "canonical";
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function isSavedPageAvailable(
+  target: FollowedTab | undefined,
+  browsed: FollowedTab | undefined,
+): Promise<boolean> {
+  const identity = pageIdentity(target?.url);
+  if (!target || !identity) return false;
+  if (typeof chrome !== "undefined" && chrome.tabs?.get) {
+    const live = await chrome.tabs.get(target.id).catch(() => undefined);
+    return !!live && pageIdentity(live.url) === identity;
+  }
+  return browsed?.id === target.id && pageIdentity(browsed.url) === identity;
+}
+
+export function liveSelectionKey(selection: LivePageSelection): string {
+  return `${selection.tabId}\0${selection.url}\0${selection.text}`;
+}
+
+export function isTargetUnavailableError(cause: unknown): boolean {
+  return cause instanceof Error && cause.message.includes("The followed tab is not available");
 }
 
 export function historySourceLabel(rawUrl: string | undefined, t?: TranslateFn): string {

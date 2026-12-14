@@ -1,22 +1,12 @@
 import { Database, Download, FileJson, FileWarning, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { ConfigImportMode } from "../backup/config-portable";
 import { type BackupSource, createChromeBackupSource } from "../backup/source";
 import { createChromeDiagnosticSource, type DiagnosticSource } from "../diagnostics/source";
 import { SecretInput } from "./SecretInput";
-import {
-  SettingsButton,
-  SettingsField,
-  SettingsSection,
-  useSettingsDesign,
-} from "./SettingsDesign";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { SettingsButton, SettingsField, SettingsSection } from "./SettingsDesign";
 
 /**
  * `domainError()` builds a plain `{ code, message, retryable }` object, not an `Error`, so an
@@ -40,7 +30,6 @@ export function DataSettingsView({
   diagnosticsSource?: DiagnosticSource;
 }) {
   const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
   const [passphrase, setPassphrase] = useState("");
   const [file, setFile] = useState<File>();
   const [configFile, setConfigFile] = useState<File>();
@@ -70,7 +59,6 @@ export function DataSettingsView({
     <SettingsSection
       className="wa-service-block wa-data-service"
       title={t("settings.data.title")}
-      note={sidepanel ? t("settings.data.sideNote") : undefined}
       heading={
         <header>
           <span>03</span>
@@ -102,7 +90,6 @@ export function DataSettingsView({
         </SettingsField>
         <div className="wa-data-actions">
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
             onClick={() =>
               run(async () => {
@@ -136,7 +123,6 @@ export function DataSettingsView({
             </button>
           </fieldset>
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
             disabled={!configFile}
             onClick={() =>
@@ -197,7 +183,6 @@ export function DataSettingsView({
         </SettingsField>
         <div className="wa-data-actions">
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
             onClick={() =>
               run(async () => {
@@ -213,7 +198,6 @@ export function DataSettingsView({
             {t("settings.data.exportBackupBtn")}
           </button>
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
             disabled={!file}
             onClick={() =>
@@ -228,7 +212,6 @@ export function DataSettingsView({
             {t("settings.data.importBackupBtn")}
           </button>
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
             onClick={() =>
               run(async () => {
@@ -241,9 +224,8 @@ export function DataSettingsView({
             {t("settings.data.checkStorageBtn")}
           </button>
           <button
-            className={sidepanel ? "wa-set-btn" : undefined}
             type="button"
-            {...(sidepanel ? {} : { "data-settings-level": "advanced" })}
+            data-settings-level="advanced"
             onClick={() =>
               run(async () => {
                 const result = await diagnosticSource().exportDiagnostics();

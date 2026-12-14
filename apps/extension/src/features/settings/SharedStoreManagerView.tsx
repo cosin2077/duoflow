@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SettingsField, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { downloadBlob } from "../../platform/download";
+import { SettingsSection } from "./SettingsDesign";
 
 import {
   chromeSharedStoreManagerSource,
@@ -35,12 +36,10 @@ function formatDate(timestamp: number) {
 }
 
 function saveDownload(filename: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: "application/json;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename.replace(/[\\/:*?"<>|]/gu, "_").slice(0, 180);
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  downloadBlob(
+    new Blob([content], { type: "application/json;charset=utf-8" }),
+    filename.replace(/[\\/:*?"<>|]/gu, "_").slice(0, 180),
+  );
 }
 
 export function SharedStoreManagerView({
@@ -48,7 +47,6 @@ export function SharedStoreManagerView({
 }: {
   source?: SharedStoreManagerSource;
 }) {
-  const sidepanel = useSettingsDesign();
   const [kind, setKind] = useState<"data" | "memo">("data");
   const [queryDraft, setQueryDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -236,7 +234,6 @@ export function SharedStoreManagerView({
       <label className="wa-shared-store-search">
         <Search aria-hidden="true" />
         <input
-          id={sidepanel ? "wa-shared-store-search-input" : undefined}
           type="search"
           aria-label={kind === "data" ? "搜索共享数据" : "搜索备忘录"}
           placeholder={kind === "data" ? "搜索键名或说明" : "搜索标题、说明或正文"}
@@ -244,13 +241,13 @@ export function SharedStoreManagerView({
           onChange={(event) => setQueryDraft(event.currentTarget.value)}
         />
       </label>
-      <button type="submit" className={sidepanel ? "wa-set-btn" : "wa-shared-store-command"}>
+      <button type="submit" className="wa-shared-store-command">
         搜索
       </button>
       {query ? (
         <button
           type="button"
-          className={sidepanel ? "wa-set-btn" : "wa-shared-store-command"}
+          className="wa-shared-store-command"
           onClick={() => {
             setQueryDraft("");
             setQuery("");
@@ -291,30 +288,8 @@ export function SharedStoreManagerView({
         </header>
       }
     >
-      {sidepanel ? (
-        <SettingsRow
-          title="当前占用"
-          description={
-            info
-              ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} KiB`
-              : "读取中"
-          }
-        >
-          <button type="button" className="wa-set-btn" aria-label="刷新共享资料" onClick={refresh}>
-            <RefreshCw aria-hidden="true" />
-            刷新
-          </button>
-        </SettingsRow>
-      ) : null}
-
-      {sidepanel ? <SettingsRow title="资料类型">{categoryTabs}</SettingsRow> : categoryTabs}
-      {sidepanel ? (
-        <SettingsField label="搜索资料" id="wa-shared-store-search-input">
-          {searchToolbar}
-        </SettingsField>
-      ) : (
-        searchToolbar
-      )}
+      {categoryTabs}
+      {searchToolbar}
       {error ? (
         <p className="wa-shared-store-error" role="alert">
           {error}

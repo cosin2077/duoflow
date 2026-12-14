@@ -1,0 +1,259 @@
+import { PRODUCT_NAME } from "@duoflow/brand";
+import { type AgentRun, ConversationIdSchema, type ShortcutSettings } from "@duoflow/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  SKILL_RECORDING_FINISH_EVENT,
+  type SkillRecordingFinishDetail,
+} from "../../content/skill-recording-bar";
+import {
+  type OperationPointerSessionSource,
+  selectOperationPointerActivity,
+} from "../../features/agent/operation-pointer-state";
+import type { AgentSource, AgentStatusSummary } from "../../features/agent/source";
+import {
+  clampLauncher,
+  createDefaultLauncher,
+  type LauncherPosition,
+  snapLauncher,
+} from "../../features/chat/panel-geometry";
+import {
+  dismissToast,
+  type PageToast,
+  upsertToast,
+} from "../../features/notifications/page-toasts";
+import { forwardPageNotification } from "../../features/notifications/sidepanel-notifications";
+import type { PublicSettingsSource } from "../../features/settings/public";
+import type { ExtensionSource } from "../../features/shell/source";
+import type { OpenSidePanelResult } from "../../platform/open-side-panel";
+import type { SidePanelIntent } from "../../platform/side-panel-intent";
+import { DEFAULT_SHORTCUTS, viewport } from "./overlay-helpers";
+
+export interface UseOverlayShellStateOptions {
+  agent: AgentSource | undefined;
+  settings: PublicSettingsSource | undefined;
+  extSource: ExtensionSource | undefined;
+  operationPointerSource: OperationPointerSessionSource | undefined;
+  openSidePanel: (intent?: SidePanelIntent) => Promise<OpenSidePanelResult>;
+}
+
+export function useOverlayShellState({
+  agent,
+  settings,
+  extSource,
+  operationPointerSource,
+  openSidePanel,
+}: UseOverlayShellStateOptions) {
+  const [extensionEnabled, setExtensionEnabled] = useState(true);
+  const [fabEnabled, setFabEnabled] = useState(true);
+  const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
+  const [shortcuts, setShortcuts] = useState<ShortcutSettings>(DEFAULT_SHORTCUTS);
+  const [launcher, setLauncher] = useState<LauncherPosition>(() =>
+    createDefaultLauncher(viewport()),
+  );
+  const launcherEdgeRef = useRef<"left" | "right">("right");
+  const [pageViewportWidth, setPageViewportWidth] = useState(() => viewport().width);
+  const [statusSummary, setStatusSummary] = useState<AgentStatusSummary>();
+  const [toasts, setToasts] = useState<PageToast[]>([]);
+
+  const pushPageToast = useCallback((kind: PageToast["kind"], title: string) => {
+    const toast: PageToast = {
+      id: `page:${crypto.randomUUID()}`,
+      kind,
+      title,
+    };
+    void forwardPageNotification(toast).then((delivered) => {
+      if (!delivered) setToasts((current) => upsertToast(current, toast));
+    });
+  }, []);
+
+  const dismissPageToast = useCallback((id: string) => {
+    setToasts((current) => dismissToast(current, id));
+  }, []);
+
+  const clearPageToasts = useCallback(() => {
+    setToasts([]);
+  }, []);
+
+  const triggerOpenSidePanel = useCallback(
+    async (intent?: SidePanelIntent, stagedNotice?: string) => {
+      const result = await openSidePanel(intent);
+      if (!result.ok) {
+        pushPageToast(
+          "info",
+          stagedNotice ?? `无法自动展开侧边栏，请点击右上角 ${PRODUCT_NAME} 图标打开`,
+        );
+      }
+      return result.ok;
+    },
+    [openSidePanel, pushPageToast],
+  );
+
+  // Load public settings & subscribe to settings changes.
+  const loadSettings = useCallback(async () => {
+    if (!settings) return;
+    try {
+      const loaded = await settings.load();
+      setExtensionEnabled(loaded.agent.extensionEnabled);
+      setFabEnabled(loaded.agent.fabEnabled);
+      setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
+      if (loaded.pageLayout.launcher) {
+        const vp = viewport();
+        const clamped = clampLauncher(loaded.pageLayout.launcher, vp);
+        launcherEdgeRef.current = clamped.x + 32 < vp.width / 2 ? "left" : "right";
+        setLauncher(clamped);
+      }
+      if (extSource?.readiness) {
+        const readiness = await extSource.readiness().catch(() => undefined);
+        if (readiness && typeof readiness.holdToExplainEnabled === "boolean") {
+          setHoldToExplainEnabled(readiness.holdToExplainEnabled);
+        }
+      }
+    } catch {
+      // Preserve defaults if background settings are temporarily unavailable.
+    }
+  }, [extSource, settings]);
+
+  useEffect(() => {
+    void loadSettings();
+    const onChanged = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail && typeof event.detail === "object") {
+        const detail = event.detail as { extensionEnabled?: unknown; fabEnabled?: unknown };
+        if (typeof detail.extensionEnabled === "boolean") {
+          setExtensionEnabled(detail.extensionEnabled);
+        }
+        if (typeof detail.fabEnabled === "boolean") {
+          setFabEnabled(detail.fabEnabled);
+        }
+      }
+      void loadSettings();
+    };
+    window.addEventListener("__wa_sc", onChanged);
+    return () => window.removeEventListener("__wa_sc", onChanged);
+  }, [loadSettings]);
+
+  // Lightweight status summary for minimal FAB & operation pointer (no full transcripts fetched).
+  const refreshStatusSummary = useCallback(() => {
+    if (!agent?.getStatusSummary) return;
+    void agent
+      .getStatusSummary()
+      .then(setStatusSummary)
+      .catch(() => undefined);
+  }, [agent]);
+
+  const hideOperationPointer = useCallback(async () => {
+    if (!settings?.patch) return false;
+    try {
+      await settings.patch({ capabilities: { agentOperationPointerEnabled: false } });
+      window.dispatchEvent(new CustomEvent("__wa_sc"));
+      return true;
+    } catch {
+      return false;
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    if (!agent) return;
+    let cancelled = false;
+    const syncPointerForRun = (run: AgentRun | undefined) => {
+      if (!operationPointerSource || !run) return;
+      const localDocumentId = operationPointerSource.documentId;
+      if (localDocumentId !== undefined && run.target?.documentId !== localDocumentId) {
+        return;
+      }
+      const activity = selectOperationPointerActivity({ main: run });
+      operationPointerSource.update(activity, {
+        hide: hideOperationPointer,
+      });
+    };
+    refreshStatusSummary();
+    if (operationPointerSource && agent.current) {
+      void agent
+        .current()
+        .then((snapshot) => {
+          if (!cancelled && snapshot?.run) {
+            syncPointerForRun(snapshot.run);
+          }
+        })
+        .catch(() => undefined);
+    }
+    let summaryTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefreshStatusSummary = () => {
+      if (summaryTimer !== undefined) return;
+      summaryTimer = setTimeout(() => {
+        summaryTimer = undefined;
+        if (!cancelled) refreshStatusSummary();
+      }, 250);
+    };
+    const unsubscribe = agent.subscribe(
+      (run, eventType) => {
+        if (eventType === "transcript_updated") return;
+        scheduleRefreshStatusSummary();
+        syncPointerForRun(run);
+      },
+      (_rawRun, eventType) => eventType !== "transcript_updated",
+    );
+    return () => {
+      cancelled = true;
+      if (summaryTimer !== undefined) clearTimeout(summaryTimer);
+      unsubscribe();
+    };
+  }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);
+
+  useEffect(() => {
+    if (!agent) return;
+    const onFinish = (event: Event) => {
+      const detail = (event as CustomEvent<SkillRecordingFinishDetail>).detail;
+      if (!detail || typeof detail.conversationId !== "string") return;
+      const parsedId = ConversationIdSchema.safeParse(detail.conversationId);
+      if (!parsedId.success) return;
+      const goalNote = detail.goal?.trim() ? `，目标：${detail.goal.trim()}` : "";
+      const prompt = `我已完成页面操作演示（共记录 ${detail.stepCount} 步${goalNote}）。请立即调用 manage_skill_recording（action: "stop"）保存演示记录，然后整理成一个可复用的 skill。`;
+      void agent
+        .start(prompt, undefined, undefined, undefined, parsedId.data)
+        .catch(() => undefined);
+    };
+    window.addEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
+    return () => window.removeEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
+  }, [agent]);
+
+  // Keep launcher docked to its remembered edge & inside viewport on resize.
+  useEffect(() => {
+    const onResize = () => {
+      const next = viewport();
+      setPageViewportWidth(next.width);
+      setLauncher((current) => {
+        const edge = launcherEdgeRef.current;
+        const dockedX = edge === "left" ? 0 : next.width;
+        return clampLauncher(snapLauncher({ x: dockedX, y: current.y }, next), next);
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const saveLauncherPosition = useCallback(
+    (position: LauncherPosition) => {
+      const vp = viewport();
+      launcherEdgeRef.current = position.x + 32 < vp.width / 2 ? "left" : "right";
+      setLauncher(position);
+      void settings?.patch({ pageLayout: { launcher: position } }).catch(() => undefined);
+    },
+    [settings],
+  );
+
+  return {
+    extensionEnabled,
+    fabEnabled,
+    holdToExplainEnabled,
+    shortcuts,
+    launcher,
+    pageViewportWidth,
+    statusSummary,
+    toasts,
+    pushPageToast,
+    dismissPageToast,
+    clearPageToasts,
+    triggerOpenSidePanel,
+    saveLauncherPosition,
+  };
+}
