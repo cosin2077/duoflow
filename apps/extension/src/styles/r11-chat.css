@@ -1793,14 +1793,14 @@
   }
 }
 @media (max-width: 460px) {
-  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn:not(.is-recording) {
+  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn {
     flex: none;
     width: 34px;
     min-width: 34px;
     padding: 0;
     justify-content: center;
   }
-  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn:not(.is-recording) > span {
+  .wa-chat-shell.is-sidepanel .wa-composer-teach-btn > span {
     display: none;
   }
 }
@@ -2701,7 +2701,7 @@
   .wa-chat-shell .wa-composer .wa-composer-card .wa-attach-button,
   .wa-chat-shell .wa-composer .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-chat-shell .wa-composer-page-context,
-  .wa-chat-shell .wa-composer-teach-btn {
+  .wa-chat-shell .wa-composer-teach-btn:not(.is-recording) {
     border-color: var(--wa-line);
     background: var(--wa-paper-muted);
     color: var(--wa-ink-soft);
@@ -2709,7 +2709,7 @@
   .wa-chat-shell .wa-composer-card .wa-attach-button:hover:not(:disabled),
   .wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button:hover:not(:disabled),
   .wa-chat-shell .wa-composer-page-context:hover:not(:disabled),
-  .wa-chat-shell .wa-composer-teach-btn:hover:not(:disabled) {
+  .wa-chat-shell .wa-composer-teach-btn:not(.is-recording):hover:not(:disabled) {
     border-color: var(--wa-line-strong, var(--wa-line));
     background: var(--wa-fill);
     color: var(--wa-ink);
@@ -2730,7 +2730,7 @@
     .wa-attach-button,
     .wa-permission-control .wa-more-button,
     .wa-composer-page-context,
-    .wa-composer-teach-btn
+    .wa-composer-teach-btn:not(.is-recording)
   ),
 [data-wa-theme="dark"]
   .wa-chat-shell
@@ -2740,7 +2740,7 @@
     .wa-attach-button,
     .wa-permission-control .wa-more-button,
     .wa-composer-page-context,
-    .wa-composer-teach-btn
+    .wa-composer-teach-btn:not(.is-recording)
   ) {
   border-color: var(--wa-line);
   background: var(--wa-paper-muted);
