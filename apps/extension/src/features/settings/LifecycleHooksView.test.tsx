@@ -1,4 +1,3 @@
-import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -37,18 +36,14 @@ function hook(id: string, name: string) {
   };
 }
 
-function renderView(hooks: ReturnType<typeof hook>[], sidepanel = true) {
+function renderView(hooks: ReturnType<typeof hook>[]) {
   rpc.call.mockImplementation(async (method: string) => {
     if (method === "settings.lifecycle-hooks.load") return hooks;
     if (method === "settings.lifecycle-hooks.tools") return [];
     if (method === "settings.lifecycle-hooks.audit") return [];
     return undefined;
   });
-  render(
-    <SettingsDesignContext value={sidepanel}>
-      <LifecycleHooksView />
-    </SettingsDesignContext>,
-  );
+  render(<LifecycleHooksView />);
 }
 
 describe("uniqueScriptName", () => {
@@ -64,14 +59,11 @@ describe("uniqueScriptName", () => {
 });
 
 describe("LifecycleHooksView default script names", () => {
-  it.each([false, true])(
-    "disambiguates the default name for a new script (sidepanel=%s)",
-    async (sidepanel) => {
-      renderView([hook("hook_1", "新建页面脚本")], sidepanel);
-      fireEvent.click(await screen.findByRole("button", { name: "新建脚本" }));
-      expect(await screen.findByLabelText("脚本名称")).toHaveValue("新建页面脚本 2");
-    },
-  );
+  it("disambiguates the default name for a new script", async () => {
+    renderView([hook("hook_1", "新建页面脚本")]);
+    fireEvent.click(await screen.findByRole("button", { name: "新建脚本" }));
+    expect(await screen.findByLabelText("脚本名称")).toHaveValue("新建页面脚本 2");
+  });
 
   it("uses the plain default when no script holds it", async () => {
     renderView([hook("hook_1", "已有脚本")]);

@@ -10,7 +10,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isPlausibleBaseUrl, ProviderForm } from "./ProviderForm";
-import { SettingsDesignContext } from "./SettingsDesign";
 
 afterEach(cleanup);
 
@@ -28,21 +27,18 @@ function renderForm(
   onTest: (profile: ProviderProfile) => Promise<{ latencyMs: number }> = vi.fn(async () => ({
     latencyMs: 12,
   })),
-  sidepanel = false,
 ) {
   render(
-    <SettingsDesignContext.Provider value={sidepanel}>
-      <ProviderForm
-        profile={profile}
-        agent={AgentBehaviorSettingsSchema.parse({})}
-        onSave={onSave}
-        onTest={onTest}
-        onAgentChange={vi.fn()}
-        search={{ provider: "tavily", apiKey: "", endpoint: "" }}
-        onSearchSave={vi.fn()}
-        onConversationCount={vi.fn(async () => 0)}
-      />
-    </SettingsDesignContext.Provider>,
+    <ProviderForm
+      profile={profile}
+      agent={AgentBehaviorSettingsSchema.parse({})}
+      onSave={onSave}
+      onTest={onTest}
+      onAgentChange={vi.fn()}
+      search={{ provider: "tavily", apiKey: "", endpoint: "" }}
+      onSearchSave={vi.fn()}
+      onConversationCount={vi.fn(async () => 0)}
+    />,
   );
 }
 
@@ -81,30 +77,27 @@ describe("ProviderForm API Base persistence [WA-022]", () => {
     expect(input).not.toHaveAttribute("aria-invalid", "true");
   });
 
-  it.each([false, true])(
-    "summarizes provider errors and shows redacted gateway details on hover on sidepanel=%s",
-    async (sidepanel) => {
-      const rawError =
-        "连接测试失败，请检查 API 地址、密钥和模型（HTTP 503: no available provider · no_available_provider · 0 · 0 · 9999 · 10000 · provider-secret）";
-      const onTest = vi.fn(async () => {
-        throw new Error(rawError);
-      });
-      const user = userEvent.setup();
-      renderForm(vi.fn(), onTest, sidepanel);
+  it("summarizes provider errors and shows redacted gateway details on hover", async () => {
+    const rawError =
+      "连接测试失败，请检查 API 地址、密钥和模型（HTTP 503: no available provider · no_available_provider · 0 · 0 · 9999 · 10000 · provider-secret）";
+    const onTest = vi.fn(async () => {
+      throw new Error(rawError);
+    });
+    const user = userEvent.setup();
+    renderForm(vi.fn(), onTest);
 
-      await user.click(screen.getByRole("button", { name: "测试连接" }));
-      const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent("网关没有该模型的可用服务，请检查模型名称或网关配置");
-      expect(alert).not.toHaveTextContent(/503|no_available_provider|9999|10000|provider-secret/u);
+    await user.click(screen.getByRole("button", { name: "测试连接" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("网关没有该模型的可用服务，请检查模型名称或网关配置");
+    expect(alert).not.toHaveTextContent(/503|no_available_provider|9999|10000|provider-secret/u);
 
-      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-      await user.hover(screen.getByRole("button", { name: "诊断详情" }));
-      const details = await screen.findByRole("tooltip");
-      expect(details).toHaveTextContent("9999");
-      expect(details).toHaveTextContent("[redacted]");
-      expect(details).not.toHaveTextContent("provider-secret");
-    },
-  );
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.hover(screen.getByRole("button", { name: "诊断详情" }));
+    const details = await screen.findByRole("tooltip");
+    expect(details).toHaveTextContent("9999");
+    expect(details).toHaveTextContent("[redacted]");
+    expect(details).not.toHaveTextContent("provider-secret");
+  });
 
   it("keeps a successful connection result visible when saving that profile fails", async () => {
     const onSave = vi.fn().mockRejectedValue(new Error("storage unavailable"));
@@ -112,7 +105,6 @@ describe("ProviderForm API Base persistence [WA-022]", () => {
     renderForm(
       onSave,
       vi.fn(async () => ({ latencyMs: 12 })),
-      true,
     );
 
     await user.click(screen.getByRole("button", { name: "测试连接" }));

@@ -62,8 +62,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.97.89 adds user quote tag locate buttons (reply/web) and assistant reply selection toolbar actions (quote/copy) (+4); 432 now.
     // 0.97.95 adds structured /help sheet close + command buttons and aborted-turn regenerate action (+3); 435 now.
     // 0.97.99 adds unified platform/ui primitives (Button, IconButton, CopyButton = +3) while keeping 0 nameless buttons; 438 now.
-    438,
-    "Expected exactly 438 buttons across src and entrypoints",
+    // 0.97.107 purges unreachable `sidepanel` branches and dead exported views from Options-only settings components (-22); 416 now.
+    416,
+    "Expected exactly 416 buttons across src and entrypoints",
   );
 });
 

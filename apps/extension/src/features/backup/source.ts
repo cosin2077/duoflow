@@ -1,3 +1,4 @@
+import { downloadBlob } from "../../platform/download";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import {
@@ -22,16 +23,7 @@ export interface BackupSource {
 }
 
 function triggerDownload(bytes: Uint8Array, fileName: string, mimeType = "application/json") {
-  const blob = new Blob([bytes as BlobPart], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  downloadBlob(new Blob([bytes as BlobPart], { type: mimeType }), fileName);
 }
 
 export function createChromeBackupSource(

@@ -4,15 +4,14 @@ import {
   ExtensionSettingsSchema,
 } from "@duoflow/contracts";
 import { MessageSquare, Puzzle } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
-import { Select } from "../../platform/ui/Select";
 import { AgentMemoriesPanel } from "./AgentMemoriesPanel";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
-import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSection } from "./SettingsDesign";
 import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -102,7 +101,6 @@ export function ExtensionsView({
   resetSignal?: number;
 }) {
   const confirmDialog = useConfirmDialog();
-  const sidepanel = useSettingsDesign();
   const [skillSites, setSkillSites] = useState<string[]>([]);
   const [memorySites, setMemorySites] = useState<string[]>([]);
   const [hookSites, setHookSites] = useState<string[]>([]);
@@ -308,12 +306,6 @@ export function ExtensionsView({
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
       title="自定义扩展"
-      groupedChildren={sidepanel}
-      note={
-        sidepanel
-          ? "仅保存可信脚本，执行受权限和中止规则约束；长期记忆可由 Agent 追加或在此编辑。"
-          : undefined
-      }
       heading={
         <header className="wa-section-heading">
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -321,144 +313,115 @@ export function ExtensionsView({
         </header>
       }
     >
-      {sidepanel ? (
-        <SettingsGroup>
-          <SettingsRow title="扩展类型">
-            <Select
-              aria-label="扩展配置导航"
-              className="wa-set-select"
-              value={activeSection}
-              options={[
-                { value: "tools", label: "Tools" },
-                { value: "skills", label: "Skills" },
-                { value: "prompt", label: "System Prompt" },
-                { value: "scripts", label: "JS 脚本" },
-                { value: "memory", label: "记忆" },
-              ]}
-              onChange={(value) => navigate(value as ExtensionSection)}
-            />
-          </SettingsRow>
-        </SettingsGroup>
-      ) : (
-        <nav className="wa-settings-tabs" aria-label="扩展配置导航">
-          {(
-            [
-              ["tools", "Tools"],
-              ["skills", "Skills"],
-              ["prompt", "System Prompt"],
-              ["scripts", "JS 脚本"],
-              ["memory", "记忆"],
-            ] as const
-          ).map(([section, label]) => (
-            <button
-              key={section}
-              type="button"
-              aria-current={activeSection === section ? "location" : undefined}
-              onClick={() => navigate(section)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-      )}
-      {!sidepanel ? (
-        <section className="wa-extension-site-bar" aria-label="站点作用域管理">
-          <div className="wa-extension-site-bar-head">
-            <div className="wa-extension-site-bar-meta">
-              <span className="wa-extension-site-bar-title">查看范围</span>
-              <fieldset className="wa-extension-site-pills" aria-label="已保存站点">
-                <button
-                  type="button"
-                  aria-pressed={!siteKey}
-                  className={`wa-extension-site-pill${!siteKey ? " is-active" : ""}`}
-                  onClick={() => setSelectedSiteKey(undefined)}
-                >
-                  <span>仅全局</span>
-                </button>
-                {knownSites.map((host) => {
-                  const tags = siteTagsFor(host);
-                  const selected = host === siteKey;
-                  return (
-                    <button
-                      key={host}
-                      type="button"
-                      aria-pressed={selected}
-                      className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
-                      onClick={() => setSelectedSiteKey(host)}
-                    >
-                      <span className="wa-extension-site-pill-host">{host}</span>
-                      {tags.length > 0 ? (
-                        <span className="wa-extension-site-pill-tags">{tags.join(" · ")}</span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </fieldset>
-            </div>
-            <button
-              type="button"
-              className="wa-memory-action-btn"
-              onClick={() => {
-                setAddingSite((open) => !open);
-                setNewSiteError("");
-              }}
-            >
-              {addingSite ? "收起" : "+ 添加站点"}
-            </button>
-          </div>
-          {addingSite ? (
-            <div className="wa-extension-site-add">
-              <input
-                type="text"
-                className={`wa-input-f${newSiteError ? " is-invalid" : ""}`}
-                aria-label="添加站点域名"
-                aria-invalid={Boolean(newSiteError)}
-                placeholder="输入域名，如 x.com 或 github.com"
-                value={newSiteInput}
-                onChange={(event) => {
-                  setNewSiteInput(event.currentTarget.value);
-                  if (newSiteError) setNewSiteError("");
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    handleAddSite();
-                  }
-                }}
-              />
+      <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+        {(
+          [
+            ["tools", "Tools"],
+            ["skills", "Skills"],
+            ["prompt", "System Prompt"],
+            ["scripts", "JS 脚本"],
+            ["memory", "记忆"],
+          ] as const
+        ).map(([section, label]) => (
+          <button
+            key={section}
+            type="button"
+            aria-current={activeSection === section ? "location" : undefined}
+            onClick={() => navigate(section)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <section className="wa-extension-site-bar" aria-label="站点作用域管理">
+        <div className="wa-extension-site-bar-head">
+          <div className="wa-extension-site-bar-meta">
+            <span className="wa-extension-site-bar-title">查看范围</span>
+            <fieldset className="wa-extension-site-pills" aria-label="已保存站点">
               <button
                 type="button"
-                className="wa-settings-button wa-extension-site-add-btn"
-                onClick={handleAddSite}
+                aria-pressed={!siteKey}
+                className={`wa-extension-site-pill${!siteKey ? " is-active" : ""}`}
+                onClick={() => setSelectedSiteKey(undefined)}
               >
-                添加
+                <span>仅全局</span>
               </button>
-            </div>
-          ) : knownSites.length === 0 ? (
-            <p className="wa-extension-site-hint">
-              对话中按站点生成的记忆、Skills、Tools 会自动归档到这里；当前展示全局配置。
-            </p>
-          ) : null}
-          {newSiteError ? (
-            <p className="wa-extension-site-error" role="alert">
-              {newSiteError}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-      {sidepanel || activeSection === "tools" ? (
-        <ExtensionBlock
-          ref={toolsRef}
-          id="wa-extension-tools"
-          title="Tools"
-          badge="下一次 Agent run 生效"
-        >
-          {!sidepanel ? (
-            <div className="wa-extension-block-title">
-              <strong>Tools · 具名可调用能力</strong>
-              <span className="wa-extension-count">下一次 Agent run 生效</span>
-            </div>
-          ) : null}
+              {knownSites.map((host) => {
+                const tags = siteTagsFor(host);
+                const selected = host === siteKey;
+                return (
+                  <button
+                    key={host}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`wa-extension-site-pill${selected ? " is-active" : ""}`}
+                    onClick={() => setSelectedSiteKey(host)}
+                  >
+                    <span className="wa-extension-site-pill-host">{host}</span>
+                    {tags.length > 0 ? (
+                      <span className="wa-extension-site-pill-tags">{tags.join(" · ")}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
+          <button
+            type="button"
+            className="wa-memory-action-btn"
+            onClick={() => {
+              setAddingSite((open) => !open);
+              setNewSiteError("");
+            }}
+          >
+            {addingSite ? "收起" : "+ 添加站点"}
+          </button>
+        </div>
+        {addingSite ? (
+          <div className="wa-extension-site-add">
+            <input
+              type="text"
+              className={`wa-input-f${newSiteError ? " is-invalid" : ""}`}
+              aria-label="添加站点域名"
+              aria-invalid={Boolean(newSiteError)}
+              placeholder="输入域名，如 x.com 或 github.com"
+              value={newSiteInput}
+              onChange={(event) => {
+                setNewSiteInput(event.currentTarget.value);
+                if (newSiteError) setNewSiteError("");
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleAddSite();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="wa-settings-button wa-extension-site-add-btn"
+              onClick={handleAddSite}
+            >
+              添加
+            </button>
+          </div>
+        ) : knownSites.length === 0 ? (
+          <p className="wa-extension-site-hint">
+            对话中按站点生成的记忆、Skills、Tools 会自动归档到这里；当前展示全局配置。
+          </p>
+        ) : null}
+        {newSiteError ? (
+          <p className="wa-extension-site-error" role="alert">
+            {newSiteError}
+          </p>
+        ) : null}
+      </section>
+      {activeSection === "tools" ? (
+        <ExtensionBlock ref={toolsRef} id="wa-extension-tools">
+          <div className="wa-extension-block-title">
+            <strong>Tools · 具名可调用能力</strong>
+            <span className="wa-extension-count">下一次 Agent run 生效</span>
+          </div>
           <div className="wa-extension-hint">
             JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
             Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
@@ -473,13 +436,12 @@ export function ExtensionsView({
               onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
               onBlur={flush}
             />
-            {sidepanel || siteKey ? (
+            {siteKey ? (
               <CustomToolsEditor
-                label={siteKey ? `站点工具 · ${siteKey}` : "站点工具（请先选择站点）"}
+                label={`站点工具 · ${siteKey}`}
                 accessibleLabel="本站工具 JSON"
                 placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
-                disabled={!siteKey}
-                value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
+                value={draft.siteToolsRaw[siteKey] ?? ""}
                 onChange={(value) => saveSite("siteToolsRaw", value)}
                 onBlur={flush}
               />
@@ -487,25 +449,17 @@ export function ExtensionsView({
           </div>
         </ExtensionBlock>
       ) : null}
-      {sidepanel || activeSection === "skills" ? (
-        <ExtensionBlock
-          ref={skillsRef}
-          id="wa-extension-skills"
-          title="Skills · 流程指南"
-          badge="草稿与发布"
-          note="组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
-        >
+      {activeSection === "skills" ? (
+        <ExtensionBlock ref={skillsRef} id="wa-extension-skills">
           <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
         </ExtensionBlock>
       ) : null}
-      {sidepanel || activeSection === "prompt" ? (
-        <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
-          {!sidepanel ? (
-            <div className="wa-extension-block-title">
-              <strong>System Prompt · 用户指令</strong>
-              <span className="wa-extension-count">全局与站点叠加</span>
-            </div>
-          ) : null}
+      {activeSection === "prompt" ? (
+        <ExtensionBlock ref={promptRef} id="wa-extension-prompt">
+          <div className="wa-extension-block-title">
+            <strong>System Prompt · 用户指令</strong>
+            <span className="wa-extension-count">全局与站点叠加</span>
+          </div>
           <div className="wa-extension-grid">
             <label className="wa-extension-field">
               <span>全局用户指令</span>
@@ -521,13 +475,12 @@ export function ExtensionsView({
                 onBlur={flush}
               />
             </label>
-            {sidepanel || siteKey ? (
+            {siteKey ? (
               <label className="wa-extension-field">
                 <span>站点配置 · {siteLabel}</span>
                 <textarea
                   className="wa-input-f wa-textarea"
-                  disabled={!siteKey}
-                  value={siteKey ? (draft.sitePrompts[siteKey] ?? "") : ""}
+                  value={draft.sitePrompts[siteKey] ?? ""}
                   placeholder="例如：本站回答必须引用页面内数据…"
                   spellCheck={false}
                   onChange={(event) => updateSitePrompt(event.currentTarget.value)}
@@ -538,35 +491,27 @@ export function ExtensionsView({
           </div>
         </ExtensionBlock>
       ) : null}
-      {sidepanel || activeSection === "scripts" ? (
-        <div
-          ref={scriptsRef}
-          id="wa-extension-scripts"
-          className={sidepanel ? "wa-set-hook-section" : "wa-extension-block"}
-        >
+      {activeSection === "scripts" ? (
+        <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
           <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
-          {!sidepanel ? (
-            <div className="wa-info-band" role="note">
-              <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>
-                生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
-                根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
-              </span>
-            </div>
-          ) : null}
+          <div className="wa-info-band" role="note">
+            <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+              根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+            </span>
+          </div>
         </div>
       ) : null}
-      {sidepanel || activeSection === "memory" ? (
-        <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
+      {activeSection === "memory" ? (
+        <ExtensionBlock ref={memoryRef} id="wa-extension-memory">
           <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
-          {!sidepanel ? (
-            <div className="wa-extension-block-title">
-              <strong>手动补充长期记忆</strong>
-              <span className="wa-extension-count">
-                静态只读偏好（Agent 无法经 manage_memory 修改）
-              </span>
-            </div>
-          ) : null}
+          <div className="wa-extension-block-title">
+            <strong>手动补充长期记忆</strong>
+            <span className="wa-extension-count">
+              静态只读偏好（Agent 无法经 manage_memory 修改）
+            </span>
+          </div>
           <div className="wa-extension-grid">
             <label className="wa-extension-field">
               <span>长期记忆 · 全局</span>
@@ -582,13 +527,12 @@ export function ExtensionsView({
                 onBlur={flush}
               />
             </label>
-            {sidepanel || siteKey ? (
+            {siteKey ? (
               <label className="wa-extension-field">
-                <span>{siteKey ? `长期记忆 · ${siteKey}` : "长期记忆 · 未选择站点"}</span>
+                <span>{`长期记忆 · ${siteKey}`}</span>
                 <textarea
                   className="wa-input-f wa-textarea wa-memory-textarea"
                   aria-label="本站长期记忆"
-                  disabled={!siteKey}
                   value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
                   placeholder="- 本站操作流程：定位回复区域后插入…"
                   spellCheck={false}
@@ -614,36 +558,17 @@ export function ExtensionsView({
 }
 
 function ExtensionBlock({
-  title,
   children,
   ref,
   id,
-  badge,
-  note,
 }: {
-  title: string;
-  badge?: string;
-  note?: string;
   children: ReactNode;
   ref: Ref<HTMLElement>;
   id: string;
 }) {
-  const sidepanel = useSettingsDesign();
-  const heading = useId();
-  if (!sidepanel)
-    return (
-      <section ref={ref} id={id} className="wa-extension-block">
-        {children}
-      </section>
-    );
   return (
-    <section ref={ref} id={id} className="wa-set-group" aria-labelledby={heading}>
-      <h2 className="wa-set-group-title wa-set-extension-heading" id={heading}>
-        <span>{title}</span>
-        {badge ? <span className="wa-set-group-badge">{badge}</span> : null}
-      </h2>
-      <div className="wa-set-group-box">{children}</div>
-      {note ? <p className="wa-set-group-note">{note}</p> : null}
+    <section ref={ref} id={id} className="wa-extension-block">
+      {children}
     </section>
   );
 }

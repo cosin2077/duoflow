@@ -2,7 +2,6 @@ import { deriveConversationActivity } from "@duoflow/agent-core";
 import {
   type AgentContextReference,
   type CanonicalMessage,
-  type CanonicalToolCall,
   type ConversationActivityState,
   DEFAULT_STARTER_TEMPLATES,
   type RunStatus,
@@ -12,22 +11,18 @@ import {
   ArrowDown,
   ArrowUpRight,
   Check,
-  ChevronDown,
   ChevronUp,
   Copy,
   CornerUpLeft,
   Download,
-  Eye,
   GitFork,
   Globe,
   Image as ImageIcon,
   Link2,
-  Paperclip,
   Pencil,
   Quote,
   RefreshCw,
   RotateCcw,
-  Square,
 } from "lucide-react";
 import {
   Fragment,
@@ -35,14 +30,12 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { normalizeSelectionText } from "../../platform/page-selection";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
@@ -51,515 +44,42 @@ import {
   SkillDraftCard,
   type SkillDraftCardData,
 } from "../skill-recording/SkillDraftCard";
+import { CollapsibleAssistantContent } from "./CollapsibleAssistantContent";
 import {
   CompactionBoundaryMarker,
   CompactionFeedback,
   type CompactionFeedbackState,
   ContextSummaryCard,
 } from "./CompactionFeedback";
+import { ConversationEmptyState } from "./ConversationEmptyState";
+import { ConversationProgressRow } from "./ConversationProgressRow";
 import { copyText } from "./conversation-download";
-import { presentError } from "./error-presentation";
+import { ErrorNotice } from "./ErrorNotice";
+import { MessageArtifactPreview } from "./MessageArtifactPreview";
 import {
-  providerOnboardingAction,
-  providerOnboardingHint,
-  providerOnboardingPermissions,
-  providerOnboardingTitle,
-} from "./provider-onboarding";
+  type ConversationScrollState,
+  deriveReplyPresentation,
+  formatMessageTime,
+  formatSkillRecordingUserSummary,
+  formatUserInputAnswerSummary,
+  groupCompactDisplayMessages,
+  loadPersistedScrollStates,
+  MAX_CONVERSATION_SCROLL_STATES,
+  MESSAGE_RENDER_BATCH,
+  persistScrollStates,
+  projectMessagesForDisplay,
+  replyCopyText,
+  SHORT_TIME_FORMATTER,
+  scrollMessageListToBottom,
+  shouldShowAssistantTrace,
+} from "./message-list-projection";
 import { SafeMarkdown } from "./SafeMarkdown";
-import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
-import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
+import { toolOutputSourceLabel } from "./tool-presentation";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
-
-const MESSAGE_RENDER_BATCH = 100;
-/** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
-const MAX_CONVERSATION_SCROLL_STATES = 64;
-const CONVERSATION_SCROLL_STORAGE_KEY = "duoflow:conversation-scroll-positions:v1";
-
-interface ConversationScrollState {
-  scrollTop: number;
-  following: boolean;
-}
-
-function loadPersistedScrollStates(): Map<string, ConversationScrollState> {
-  const states = new Map<string, ConversationScrollState>();
-  if (typeof window === "undefined") return states;
-  try {
-    const raw = window.sessionStorage?.getItem(CONVERSATION_SCROLL_STORAGE_KEY);
-    if (!raw) return states;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return states;
-    for (const entry of parsed) {
-      if (
-        Array.isArray(entry) &&
-        typeof entry[0] === "string" &&
-        entry[0] &&
-        entry[0] !== "default" &&
-        entry[1] &&
-        typeof entry[1] === "object"
-      ) {
-        const record = entry[1] as { scrollTop?: unknown; following?: unknown };
-        if (
-          typeof record.scrollTop === "number" &&
-          Number.isFinite(record.scrollTop) &&
-          record.scrollTop >= 0 &&
-          typeof record.following === "boolean"
-        ) {
-          states.set(entry[0], { scrollTop: record.scrollTop, following: record.following });
-        }
-      }
-    }
-  } catch {
-    // Ignore storage read failures in restricted environments.
-  }
-  return states;
-}
-
-function persistScrollStates(states: Map<string, ConversationScrollState>): void {
-  if (typeof window === "undefined") return;
-  try {
-    const entries = [...states.entries()]
-      .filter(([key]) => key !== "default")
-      .slice(-MAX_CONVERSATION_SCROLL_STATES);
-    window.sessionStorage?.setItem(CONVERSATION_SCROLL_STORAGE_KEY, JSON.stringify(entries));
-  } catch {
-    // Ignore storage quota or access errors.
-  }
-}
-const SHORT_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+import { ReplySelectionPopover, useReplySelection } from "./use-reply-selection";
 
 export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
-
-function scrollMessageListToBottom(boundary: HTMLElement, smooth: boolean): void {
-  const reducedMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (smooth && !reducedMotion && typeof boundary.scrollTo === "function") {
-    boundary.scrollTo({ top: boundary.scrollHeight, behavior: "smooth" });
-  } else {
-    boundary.scrollTop = boundary.scrollHeight;
-  }
-}
-
-import { toolOutputSourceLabel } from "./tool-presentation";
-
-function formatSkillRecordingUserSummary(content: string): string | null {
-  const continueMatch = content
-    .trim()
-    .match(/^我已完成网页演示教学并希望你照此继续完成剩余项（目标：(.+?)，共\s*(\d+)\s*步）。/u);
-  if (continueMatch) {
-    const [, goal, count] = continueMatch;
-    return `演示完毕，继续执行剩余项：${goal}（共 ${count} 步）`;
-  }
-  const match = content.trim().match(/^我已完成网页演示教学（目标：(.+?)，共\s*(\d+)\s*步）。/u);
-  if (!match) return null;
-  const [, goal, count] = match;
-  return `已完成演示教学：${goal}（共 ${count} 步）`;
-}
-
-function formatUserInputAnswerSummary(
-  content: string,
-  t: ReturnType<typeof useI18n>["t"],
-): string | null {
-  const trimmed = content.trim();
-  if (
-    !trimmed.startsWith("{") ||
-    !trimmed.includes('"requestId"') ||
-    !trimmed.includes('"answers"')
-  ) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(trimmed) as {
-      requestId?: unknown;
-      answers?: Record<string, unknown>;
-    };
-    if (
-      typeof parsed.requestId !== "string" ||
-      !parsed.answers ||
-      typeof parsed.answers !== "object" ||
-      Array.isArray(parsed.answers)
-    ) {
-      return null;
-    }
-    const entries = Object.entries(parsed.answers);
-    const hasProtectedFill = entries.some(
-      ([, v]) =>
-        typeof v === "object" &&
-        v !== null &&
-        "filled" in v &&
-        (v as { filled?: unknown }).filled === true,
-    );
-    return hasProtectedFill
-      ? t("chat.userInputProtectedSubmitted", { count: entries.length })
-      : t("chat.userInputSubmitted", { count: entries.length });
-  } catch {
-    return null;
-  }
-}
-
-function formatMessageTime(timestamp: number): string {
-  if (!timestamp) return "";
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
-function formatConversationProgressElapsed(elapsedMs: number): string {
-  const seconds = Math.max(0, Math.floor(elapsedMs / 1_000));
-  if (seconds >= 3_600)
-    return `${Math.floor(seconds / 3_600)}小时${Math.floor((seconds % 3_600) / 60)}分`;
-  if (seconds >= 60) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
-  return `${seconds}秒`;
-}
-
-/**
- * Owns the 1s elapsed-time ticker in isolation so `MessageList` does not re-render every second
- * while an Agent run is active.
- */
-function ConversationProgressElapsed({
-  startedAt,
-  runStartedAt,
-  compact,
-  label,
-}: {
-  startedAt: number;
-  runStartedAt?: number | undefined;
-  compact: boolean;
-  label: string;
-}) {
-  const [now, setNow] = useState(() => Date.now());
-  const anchor = compact && runStartedAt !== undefined ? runStartedAt : startedAt;
-  useEffect(() => {
-    void anchor;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [anchor]);
-  return (
-    <time>
-      {label} {formatConversationProgressElapsed(Math.max(0, now - anchor))}
-    </time>
-  );
-}
-
-function shouldShowAssistantTrace(message: CanonicalMessage, streaming: boolean): boolean {
-  return (
-    streaming ||
-    Boolean(message.reasoning?.trim()) ||
-    Boolean(message.toolCalls?.length) ||
-    Boolean(message.traceError) ||
-    Boolean(message.incompleteReason) ||
-    message.runOutcome === "aborted" ||
-    message.runOutcome === "error" ||
-    message.runOutcome === "limit"
-  );
-}
-
-interface RenderMessage {
-  message: CanonicalMessage;
-  toolResults: CanonicalMessage[];
-}
-
-function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[] {
-  const projected: RenderMessage[] = [];
-  for (const message of messages) {
-    if (
-      message.role === "system" &&
-      message.kind !== "notice" &&
-      message.contextSummary === undefined
-    ) {
-      continue;
-    }
-    const providerCallId = message.toolResult?.toolCallId;
-    if (message.role === "tool" && providerCallId !== undefined) {
-      let owner: RenderMessage | undefined;
-      for (let index = projected.length - 1; index >= 0; index -= 1) {
-        const candidate = projected[index];
-        if (
-          candidate?.message.role === "assistant" &&
-          candidate.message.toolCalls?.some(({ id }) => id === providerCallId)
-        ) {
-          owner = candidate;
-          break;
-        }
-      }
-      if (owner) {
-        owner.toolResults.push(message);
-        continue;
-      }
-    }
-    projected.push({ message, toolResults: [] });
-  }
-  return projected;
-}
-
-/**
- * One complete Agent reply spans several persisted assistant messages — one per model round
- * (thinking/tool rounds plus the final text round). The reply presents as one unit: the
- * "Agent" speaker marks the first step, and the persistent actions+time bar renders once,
- * after the reply's last step (even when that step is trace/error-only), with copy reading
- * the whole reply. Boundaries follow the real transcript data: a user message starts a new
- * reply, an assistant message carrying a terminal `runOutcome` ends one (each run stamps its
- * last step), and replies whose steps never produce text keep no action bar.
- */
-interface ReplyPresentation {
-  speakerIds: ReadonlySet<string>;
-  stepsByBarId: ReadonlyMap<string, CanonicalMessage[]>;
-}
-
-function deriveReplyPresentation(
-  messages: CanonicalMessage[],
-  streamingAssistantId?: string,
-): ReplyPresentation {
-  const speakerIds = new Set<string>();
-  const stepsByBarId = new Map<string, CanonicalMessage[]>();
-  let steps: CanonicalMessage[] = [];
-  const settle = () => {
-    const last = steps.at(-1);
-    if (!last) return;
-    speakerIds.add(steps[0]!.id);
-    const activeReply =
-      streamingAssistantId !== undefined &&
-      last.runOutcome === undefined &&
-      steps.some((step) => step.id === streamingAssistantId);
-    if (!activeReply && steps.some((step) => step.content.trim())) {
-      stepsByBarId.set(last.id, steps);
-    }
-    steps = [];
-  };
-  for (const message of messages) {
-    if (message.role === "user" && message.kind !== "background-tab-outcome") settle();
-    else if (message.role === "assistant") {
-      steps.push(message);
-      // runOutcome is the per-run terminal marker; never merge independent replies across it.
-      if (message.runOutcome !== undefined) settle();
-    }
-    // tool entries fold into their step; notices and background outcomes interleave without
-    // cutting the active reply.
-  }
-  settle();
-  return { speakerIds, stepsByBarId };
-}
-
-function replyCopyText(steps: readonly CanonicalMessage[]): string {
-  return steps
-    .map((step) => step.content.trim())
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-function MessageContentParagraph({ children }: { children?: ReactNode }) {
-  return <p className="wa-message-content">{children}</p>;
-}
-
-const ASSISTANT_MARKDOWN_COMPONENTS = { p: MessageContentParagraph };
-
-/** Streaming UI re-renders are throttled to this cadence; idle messages parse once. */
-const STREAM_CONTENT_SYNC_INTERVAL_MS = 250;
-
-const CollapsibleAssistantContent = memo(
-  function CollapsibleAssistantContent({
-    message,
-    streaming,
-    onToggle,
-  }: {
-    message: CanonicalMessage;
-    streaming: boolean;
-    onToggle?: ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult) | undefined;
-  }) {
-    const contentRef = useRef<HTMLDivElement>(null);
-    const [long, setLong] = useState(false);
-    const [collapsed, setCollapsed] = useState(message.collapsed ?? true);
-    const [contentHeight, setContentHeight] = useState(0);
-    /** True only while the 220ms max-height transition runs; the cap is released afterwards. */
-    const [expanding, setExpanding] = useState(false);
-    const expandTimer = useRef<number | undefined>(undefined);
-    const [saving, setSaving] = useState(false);
-    const contentId = useId();
-    // The streaming message grows per checkpoint; re-parsing the whole markdown on every one is
-    // the dominant CPU cost of a running turn. Show content on a bounded cadence instead: one
-    // leading sync, then at most one trailing sync per window with the newest text.
-    const [displayedContent, setDisplayedContent] = useState(message.content);
-    const lastSyncAtRef = useRef(0);
-    const syncTimerRef = useRef<number | undefined>(undefined);
-    const latestContentRef = useRef(message.content);
-    useEffect(() => {
-      latestContentRef.current = message.content;
-      if (!streaming) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = undefined;
-        setDisplayedContent(message.content);
-        return;
-      }
-      const elapsed = Date.now() - lastSyncAtRef.current;
-      if (elapsed >= STREAM_CONTENT_SYNC_INTERVAL_MS) {
-        lastSyncAtRef.current = Date.now();
-        setDisplayedContent(message.content);
-        return;
-      }
-      if (syncTimerRef.current === undefined) {
-        syncTimerRef.current = window.setTimeout(() => {
-          syncTimerRef.current = undefined;
-          lastSyncAtRef.current = Date.now();
-          setDisplayedContent(latestContentRef.current);
-        }, STREAM_CONTENT_SYNC_INTERVAL_MS - elapsed);
-      }
-    }, [message.content, streaming]);
-    useEffect(() => () => window.clearTimeout(syncTimerRef.current), []);
-    // The memo comparator ignores callback identity on purpose; keep the newest reachable here.
-    const onToggleRef = useRef(onToggle);
-    onToggleRef.current = onToggle;
-
-    useLayoutEffect(() => {
-      const content = contentRef.current;
-      if (!content) return;
-      // Measuring while streaming forces a synchronous layout per delta and cannot conclude
-      // anything: the only reachable outcome would be `setLong(false)`. Observers are attached
-      // once the stream settles, which is when the collapse decision becomes final.
-      if (streaming) {
-        setLong(false);
-        return;
-      }
-      const measure = () => {
-        const range = content.ownerDocument.createRange();
-        range.selectNodeContents(content);
-        const rangeHeight =
-          typeof range.getBoundingClientRect === "function"
-            ? range.getBoundingClientRect().height
-            : 0;
-        const height = rangeHeight || content.scrollHeight;
-        setContentHeight(content.scrollHeight);
-        setLong(!streaming && message.content.length > 0 && height > 480);
-      };
-      measure();
-      const resize =
-        typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
-      resize?.observe(content);
-      const intersection =
-        typeof IntersectionObserver === "undefined"
-          ? undefined
-          : new IntersectionObserver((entries) => {
-              if (entries.some((entry) => entry.isIntersecting)) measure();
-            });
-      intersection?.observe(content);
-      content.addEventListener("load", measure, true);
-      return () => {
-        resize?.disconnect();
-        intersection?.disconnect();
-        content.removeEventListener("load", measure, true);
-      };
-    }, [streaming, message.content]);
-
-    useEffect(() => {
-      setCollapsed(message.collapsed ?? true);
-    }, [message.collapsed]);
-
-    useEffect(() => () => window.clearTimeout(expandTimer.current), []);
-
-    const changeCollapsed = async () => {
-      if (saving) return;
-      const next = !collapsed;
-      setCollapsed(next);
-      // Expanding animates max-height 300px→measured height, then drops the cap entirely so
-      // later layout changes (images, fonts, resized embeds) are not clipped by a stale number.
-      window.clearTimeout(expandTimer.current);
-      if (!next && long) {
-        setExpanding(true);
-        expandTimer.current = window.setTimeout(() => {
-          setExpanding(false);
-          expandTimer.current = undefined;
-        }, 220);
-      } else {
-        setExpanding(false);
-      }
-      if (next && typeof contentRef.current?.scrollIntoView === "function") {
-        contentRef.current.scrollIntoView({ block: "nearest" });
-      }
-      if (!onToggleRef.current) return;
-      setSaving(true);
-      try {
-        if ((await onToggleRef.current(message, next)) === false) setCollapsed(!next);
-      } catch {
-        setCollapsed(!next);
-      } finally {
-        setSaving(false);
-      }
-    };
-
-    return (
-      <div className={`wa-message-content-wrap${collapsed && long ? " is-collapsed" : ""}`}>
-        <div
-          id={contentId}
-          ref={contentRef}
-          className="wa-message-content-inner"
-          // Collapsed: fixed 300px cap. Expanding: the measured height so the 220ms transition
-          // has a target. Expanded afterwards: no cap at all — content that grows later (images)
-          // would otherwise be clipped at the height measured before it arrived.
-          style={
-            !long
-              ? undefined
-              : collapsed
-                ? { maxHeight: 300 }
-                : expanding
-                  ? { maxHeight: contentHeight }
-                  : undefined
-          }
-        >
-          <SafeMarkdown components={ASSISTANT_MARKDOWN_COMPONENTS} streaming={streaming}>
-            {streaming ? displayedContent : message.content}
-          </SafeMarkdown>
-        </div>
-        {long ? (
-          <button
-            className={`wa-message-content-toggle${collapsed ? "" : " is-expanded"}`}
-            type="button"
-            aria-label={collapsed ? "展开全文" : "收起"}
-            aria-expanded={!collapsed}
-            aria-controls={contentId}
-            disabled={saving}
-            onClick={() => void changeCollapsed()}
-          >
-            {collapsed ? (
-              <ChevronDown aria-hidden="true" size={14} />
-            ) : (
-              <ChevronUp aria-hidden="true" size={14} />
-            )}
-            <span>{collapsed ? "展开全文" : "收起"}</span>
-            {collapsed ? (
-              <span className="wa-message-content-lines">
-                · 约 {Math.max(1, Math.round(contentHeight / 22))} 行
-              </span>
-            ) : null}
-          </button>
-        ) : null}
-      </div>
-    );
-  },
-  function areAssistantContentsEquivalent(prevProps, nextProps) {
-    if (prevProps.streaming !== nextProps.streaming) return false;
-    // Callback identity is deliberately ignored (latest-ref pattern above). Message records are
-    // recreated per snapshot; comparing persisted fields keeps unchanged assistant messages from
-    // re-parsing their markdown on every streaming flush.
-    const a = prevProps.message;
-    const b = nextProps.message;
-    return (
-      a.id === b.id &&
-      a.updatedAt === b.updatedAt &&
-      a.status === b.status &&
-      a.runOutcome === b.runOutcome &&
-      a.content === b.content &&
-      a.reasoning === b.reasoning &&
-      a.collapsed === b.collapsed
-    );
-  },
-);
 
 export interface MessageListProps {
   compact?: boolean;
@@ -612,155 +132,6 @@ export interface MessageListProps {
   pageUnavailable?: boolean | undefined;
 }
 
-interface MergedCompactTrace {
-  reasoning?: string | undefined;
-  toolCalls: CanonicalToolCall[];
-  toolResults: CanonicalMessage[];
-  runOutcome?: CanonicalMessage["runOutcome"] | undefined;
-  incompleteReason?: string | undefined;
-  traceError?: string | undefined;
-  traceDurationMs?: number | undefined;
-  runDurationMs?: number | undefined;
-  streaming: boolean;
-  thinking: boolean;
-}
-
-interface DisplayMessageEntry {
-  message: CanonicalMessage;
-  toolResults: CanonicalMessage[];
-  mergedTrace?: MergedCompactTrace | undefined;
-}
-
-function mergeCompactTraceEntries(
-  entries: ReadonlyArray<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }>,
-  streamingAssistantId: string | undefined,
-): MergedCompactTrace {
-  const reasonings: string[] = [];
-  const toolCalls: CanonicalToolCall[] = [];
-  const toolResults: CanonicalMessage[] = [];
-  let traceDurationMs: number | undefined;
-  let runDurationMs: number | undefined;
-  let runOutcome: CanonicalMessage["runOutcome"] | undefined;
-  let incompleteReason: string | undefined;
-  let traceError: string | undefined;
-  let streaming = false;
-
-  for (const { message, toolResults: results } of entries) {
-    const r = message.reasoning?.trim();
-    if (r && reasonings[reasonings.length - 1] !== r) reasonings.push(r);
-    if (message.toolCalls?.length) toolCalls.push(...message.toolCalls);
-    if (results.length) toolResults.push(...results);
-    if (typeof message.traceDurationMs === "number") {
-      traceDurationMs = (traceDurationMs ?? 0) + message.traceDurationMs;
-    }
-    if (typeof message.runDurationMs === "number") runDurationMs = message.runDurationMs;
-    if (message.runOutcome !== undefined) runOutcome = message.runOutcome;
-    if (message.incompleteReason !== undefined) incompleteReason = message.incompleteReason;
-    if (message.traceError !== undefined) traceError = message.traceError;
-    if (message.id === streamingAssistantId) streaming = true;
-  }
-
-  const last = entries[entries.length - 1]?.message;
-  const lastStreaming = last?.id === streamingAssistantId;
-  const thinking = Boolean(
-    lastStreaming && last?.reasoning?.trim() && !last.content.trim() && !last.toolCalls?.length,
-  );
-
-  return {
-    reasoning: reasonings.length ? reasonings.join("\n\n") : undefined,
-    toolCalls,
-    toolResults,
-    runOutcome,
-    incompleteReason,
-    traceError,
-    traceDurationMs,
-    runDurationMs,
-    streaming,
-    thinking,
-  };
-}
-
-function groupCompactDisplayMessages(
-  entries: ReadonlyArray<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }>,
-  compact: boolean,
-  streamingAssistantId: string | undefined,
-  hasSkillDraftHandler: boolean,
-): DisplayMessageEntry[] {
-  if (!compact) return entries.map((entry) => ({ ...entry }));
-  const result: DisplayMessageEntry[] = [];
-  let pending: Array<{ message: CanonicalMessage; toolResults: CanonicalMessage[] }> = [];
-
-  const isMergeableTraceOnly = (entry: {
-    message: CanonicalMessage;
-    toolResults: CanonicalMessage[];
-  }): boolean => {
-    const { message, toolResults } = entry;
-    if (message.role !== "assistant") return false;
-    if (message.contextSummary) return false;
-    if (message.kind === "notice" || message.kind === "background-tab-outcome") return false;
-    if (message.content.trim().length > 0) return false;
-    if (message.artifactIds.length > 0 || toolResults.some((item) => item.artifactIds.length > 0)) {
-      return false;
-    }
-    if (
-      hasSkillDraftHandler &&
-      toolResults.some((item) =>
-        message.toolCalls?.some(
-          (call) => call.id === item.toolResult?.toolCallId && call.name === "manage_skills",
-        ),
-      )
-    ) {
-      return false;
-    }
-    return shouldShowAssistantTrace(message, message.id === streamingAssistantId);
-  };
-
-  const flushPending = () => {
-    if (pending.length === 0) return;
-    if (pending.length === 1) {
-      const only = pending[0];
-      if (only) result.push({ ...only });
-    } else {
-      const anchor = pending[pending.length - 1];
-      if (anchor) {
-        result.push({
-          message: anchor.message,
-          toolResults: anchor.toolResults,
-          mergedTrace: mergeCompactTraceEntries(pending, streamingAssistantId),
-        });
-      }
-    }
-    pending = [];
-  };
-
-  for (const entry of entries) {
-    if (isMergeableTraceOnly(entry)) {
-      pending.push(entry);
-      continue;
-    }
-    const canAttachToAssistantReply =
-      pending.length > 0 &&
-      entry.message.role === "assistant" &&
-      !entry.message.contextSummary &&
-      entry.message.kind !== "notice" &&
-      entry.message.kind !== "background-tab-outcome";
-    if (canAttachToAssistantReply) {
-      const combined = [...pending, entry];
-      pending = [];
-      result.push({
-        message: entry.message,
-        toolResults: entry.toolResults,
-        mergedTrace: mergeCompactTraceEntries(combined, streamingAssistantId),
-      });
-      continue;
-    }
-    flushPending();
-    result.push({ ...entry });
-  }
-  flushPending();
-  return result;
-}
-
 export const MessageList = memo(function MessageList({
   compact = false,
   footer,
@@ -801,16 +172,6 @@ export const MessageList = memo(function MessageList({
   runStatus,
   pageUnavailable = false,
 }: MessageListProps) {
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const keyedStarterTemplates = useMemo(() => {
-    const occurrences = new Map<string, number>();
-    return starterTemplates.map((template) => {
-      const identity = JSON.stringify([template.label, template.prompt]);
-      const occurrence = occurrences.get(identity) ?? 0;
-      occurrences.set(identity, occurrence + 1);
-      return { ...template, key: JSON.stringify([identity, occurrence]) };
-    });
-  }, [starterTemplates]);
   const [editingId, setEditingId] = useState<string>();
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const [copiedId, setCopiedId] = useState<string>();
@@ -844,15 +205,6 @@ export const MessageList = memo(function MessageList({
   const [localJumpTarget, setLocalJumpTarget] = useState<
     { messageId: CanonicalMessage["id"]; request: number } | undefined
   >();
-  const [replySelection, setReplySelection] = useState<
-    | {
-        messageId: CanonicalMessage["id"];
-        text: string;
-        left: number;
-        top: number;
-      }
-    | undefined
-  >();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -862,6 +214,12 @@ export const MessageList = memo(function MessageList({
   const [streamingHasNewContent, setStreamingHasNewContent] = useState(false);
   const scrollWrapRef = useRef<HTMLDivElement>(null);
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
+  const { replySelection, setReplySelection } = useReplySelection({
+    scrollWrapRef,
+    scrollBoundaryRef,
+    conversationKey,
+    onQuoteReply,
+  });
   const localJumpCounterRef = useRef(0);
   const locateLocalMessage = useCallback((messageId: CanonicalMessage["id"]) => {
     localJumpCounterRef.current += 1;
@@ -1290,111 +648,6 @@ export const MessageList = memo(function MessageList({
     return () => window.clearTimeout(timer);
   }, [activeScrollState, effectiveJumpTarget, targetIndex]);
 
-  useEffect(() => {
-    if (!onQuoteReply) {
-      setReplySelection(undefined);
-      return;
-    }
-    const readSelection = (): Selection | null => {
-      const root = scrollWrapRef.current?.getRootNode();
-      if (
-        root &&
-        "getSelection" in root &&
-        typeof (root as { getSelection?: () => Selection | null }).getSelection === "function"
-      ) {
-        const shadowSel = (root as { getSelection: () => Selection | null }).getSelection();
-        if (shadowSel && shadowSel.rangeCount > 0) return shadowSel;
-      }
-      return document.getSelection();
-    };
-    const syncReplySelection = () => {
-      const boundary = scrollBoundaryRef.current;
-      const wrap = scrollWrapRef.current;
-      if (!boundary || !wrap) {
-        setReplySelection(undefined);
-        return;
-      }
-      const selection = readSelection();
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        setReplySelection(undefined);
-        return;
-      }
-      const range = selection.getRangeAt(0);
-      const toElement = (node: Node): Element | null =>
-        node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-      const startEl = toElement(range.startContainer);
-      const endEl = toElement(range.endContainer);
-      if (!startEl || !endEl || !boundary.contains(startEl) || !boundary.contains(endEl)) {
-        setReplySelection(undefined);
-        return;
-      }
-      if (
-        startEl.closest(
-          "button, input, textarea, .wa-message-actions, .wa-reply-selection-popover",
-        ) ||
-        endEl.closest("button, input, textarea, .wa-message-actions, .wa-reply-selection-popover")
-      ) {
-        setReplySelection(undefined);
-        return;
-      }
-      const startMessage = startEl.closest<HTMLElement>("li.wa-message-assistant[data-message-id]");
-      const endMessage = endEl.closest<HTMLElement>("li.wa-message-assistant[data-message-id]");
-      const messageId = startMessage?.dataset.messageId as CanonicalMessage["id"] | undefined;
-      if (!startMessage || startMessage !== endMessage || !messageId) {
-        setReplySelection(undefined);
-        return;
-      }
-      const text = normalizeSelectionText(selection.toString());
-      if (!text) {
-        setReplySelection(undefined);
-        return;
-      }
-      const rect =
-        typeof range.getBoundingClientRect === "function"
-          ? range.getBoundingClientRect()
-          : startEl.getBoundingClientRect();
-      const wrapRect = wrap.getBoundingClientRect();
-      const halfWidth = 76;
-      const rawLeft =
-        rect.width > 0 || rect.height > 0
-          ? rect.left + rect.width / 2 - wrapRect.left
-          : wrapRect.width / 2;
-      const left = Math.min(
-        Math.max(halfWidth, rawLeft),
-        Math.max(halfWidth, wrapRect.width - halfWidth),
-      );
-      const rawTop = rect.width > 0 || rect.height > 0 ? rect.top - wrapRect.top - 36 : 12;
-      const top =
-        rawTop >= 6
-          ? rawTop
-          : Math.min(
-              Math.max(6, rect.bottom - wrapRect.top + 6),
-              Math.max(6, wrapRect.height - 38),
-            );
-      setReplySelection({ messageId, text, left, top });
-    };
-    const onSelectionChange = () => {
-      const selection = readSelection();
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        setReplySelection(undefined);
-      }
-    };
-    const boundary = scrollBoundaryRef.current;
-    boundary?.addEventListener("pointerup", syncReplySelection);
-    boundary?.addEventListener("keyup", syncReplySelection);
-    document.addEventListener("selectionchange", onSelectionChange);
-    return () => {
-      boundary?.removeEventListener("pointerup", syncReplySelection);
-      boundary?.removeEventListener("keyup", syncReplySelection);
-      document.removeEventListener("selectionchange", onSelectionChange);
-    };
-  }, [onQuoteReply]);
-
-  useEffect(() => {
-    void conversationKey;
-    setReplySelection(undefined);
-  }, [conversationKey]);
-
   return (
     <div ref={scrollWrapRef} className="wa-message-scroll-wrap">
       <div
@@ -1422,97 +675,16 @@ export const MessageList = memo(function MessageList({
         }}
       >
         {messages.length === 0 && !showConversationProgress ? (
-          <div className="wa-conversation-empty-state">
-            {providerNotConfigured ? (
-              (() => {
-                const onboardingLang = locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
-                return (
-                  <div className="wa-provider-connect" role="status">
-                    <strong>{providerOnboardingTitle(onboardingLang)}</strong>
-                    <span>{providerOnboardingHint(onboardingLang)}</span>
-                    {onConnectModel ? (
-                      <button type="button" onClick={onConnectModel}>
-                        {providerOnboardingAction(onboardingLang)}
-                      </button>
-                    ) : null}
-                    <details className="wa-onboarding-permissions">
-                      <summary>{t("chat.empty.permissionsSummary")}</summary>
-                      <p>{providerOnboardingPermissions(onboardingLang)}</p>
-                    </details>
-                  </div>
-                );
-              })()
-            ) : (
-              <>
-                <strong className="wa-welcome-title">
-                  {editStarterTemplatesInSettings
-                    ? t("chat.empty.title")
-                    : t("chat.empty.titlePage")}
-                </strong>
-                <strong className="wa-welcome-title-compact">{t("chat.empty.titleCompact")}</strong>
-                <span className="wa-r9-empty-hint">
-                  {pageUnavailable
-                    ? t("chat.empty.subtitlePureChat")
-                    : editStarterTemplatesInSettings
-                      ? t("chat.empty.subtitle")
-                      : t("chat.empty.subtitlePage")}
-                </span>
-                <span className="wa-welcome-hint-compact">
-                  {pageUnavailable
-                    ? t("chat.empty.subtitlePureChatCompact")
-                    : t("chat.empty.subtitleCompact")}
-                </span>
-                <div className="wa-r9-template-heading">
-                  <span>{t("chat.empty.quickStart")}</span>
-                  {onManageStarterTemplates || onSaveStarterTemplates ? (
-                    <button
-                      type="button"
-                      aria-label={t("chat.empty.manageTemplatesAria")}
-                      aria-haspopup={onManageStarterTemplates ? undefined : "dialog"}
-                      onClick={onManageStarterTemplates ?? (() => setTemplatesOpen(true))}
-                    >
-                      {!editStarterTemplatesInSettings ? (
-                        <Pencil aria-hidden="true" size={13} />
-                      ) : null}
-                      {t("chat.empty.edit")}
-                    </button>
-                  ) : null}
-                </div>
-                <div className="wa-r9-template-list">
-                  {keyedStarterTemplates.map(({ key, label, prompt }, index) => {
-                    const visual = starterTemplateVisual(label, prompt, index, t);
-                    const TemplateIcon = visual.icon;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-label={visual.accessibleName}
-                        onClick={() => onEmptyPrompt?.(visual.displayPrompt)}
-                      >
-                        <TemplateIcon aria-hidden="true" size={16} strokeWidth={1.6} />
-                        <span>
-                          <span className="wa-starter-title-row">
-                            <b>{visual.displayLabel}</b>
-                            {visual.badge ? (
-                              <em className="wa-starter-badge">{visual.badge}</em>
-                            ) : null}
-                          </span>
-                          <i>{visual.desc ?? visual.displayPrompt}</i>
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {templatesOpen && onSaveStarterTemplates ? (
-                    <StarterTemplatesDialog
-                      templates={starterTemplates}
-                      onSave={onSaveStarterTemplates}
-                      onClose={() => setTemplatesOpen(false)}
-                    />
-                  ) : null}
-                </div>
-              </>
-            )}
-          </div>
+          <ConversationEmptyState
+            providerNotConfigured={providerNotConfigured}
+            editStarterTemplatesInSettings={editStarterTemplatesInSettings}
+            pageUnavailable={pageUnavailable}
+            starterTemplates={starterTemplates}
+            onConnectModel={onConnectModel}
+            onManageStarterTemplates={onManageStarterTemplates}
+            onSaveStarterTemplates={onSaveStarterTemplates}
+            onEmptyPrompt={onEmptyPrompt}
+          />
         ) : (
           <>
             {visibleStart > 0 ? (
@@ -2066,91 +1238,26 @@ export const MessageList = memo(function MessageList({
               ) : null}
               {footer ? <li className="wa-message-approval">{footer}</li> : null}
               {showConversationProgress ? (
-                <li
-                  className="wa-conversation-progress"
-                  data-phase={activityProjection.phase}
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  aria-label="Agent 活动"
-                >
-                  <span className="wa-conversation-progress-status">
-                    <span className="wa-conversation-progress-label">
-                      {/* Review: a real node so the pulse is directly sampleable via getComputedStyle. */}
-                      <span className="wa-conversation-progress-dot" aria-hidden="true" />
-                      {compact
-                        ? activityProjection.phase === "approval"
-                          ? "等待你的确认"
-                          : progressDetail || activityProjection.label
-                        : activityProjection.label}
-                    </span>
-                    {!compact && progressDetail ? (
-                      <span className="wa-conversation-progress-detail">{progressDetail}</span>
-                    ) : null}
-                  </span>
-                  {activityProjection.startedAt > 0 ? (
-                    <ConversationProgressElapsed
-                      startedAt={activityProjection.startedAt}
-                      runStartedAt={runStartedAt}
-                      compact={compact}
-                      label={compact ? "· 已运行" : progressElapsedLabel}
-                    />
-                  ) : null}
-                  {onStop ? (
-                    <button
-                      type="button"
-                      className="wa-conversation-progress-stop"
-                      aria-label="停止当前任务"
-                      data-tip="停止当前任务"
-                      disabled={stopping}
-                      onClick={onStop}
-                    >
-                      <Square aria-hidden="true" size={11} fill="currentColor" />
-                    </button>
-                  ) : null}
-                </li>
+                <ConversationProgressRow
+                  activityProjection={activityProjection}
+                  progressDetail={progressDetail}
+                  progressElapsedLabel={progressElapsedLabel}
+                  runStartedAt={runStartedAt}
+                  compact={compact}
+                  stopping={stopping}
+                  onStop={onStop}
+                />
               ) : null}
             </ol>
           </>
         )}
       </div>
       {replySelection && onQuoteReply ? (
-        <div
-          className="wa-reply-selection-popover"
-          role="toolbar"
-          aria-label={t("chat.quoteReply.toolbarAria")}
-          style={{ left: `${replySelection.left}px`, top: `${replySelection.top}px` }}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <button
-            type="button"
-            className="wa-reply-selection-btn is-primary"
-            onClick={() => {
-              onQuoteReply({
-                messageId: replySelection.messageId,
-                text: replySelection.text,
-              });
-              document.getSelection()?.removeAllRanges();
-              setReplySelection(undefined);
-            }}
-          >
-            <CornerUpLeft aria-hidden="true" size={12} />
-            <span>{t("chat.quoteReply.action")}</span>
-          </button>
-          <span className="wa-reply-selection-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="wa-reply-selection-btn"
-            onClick={() => {
-              void copyText(replySelection.text);
-              document.getSelection()?.removeAllRanges();
-              setReplySelection(undefined);
-            }}
-          >
-            <Copy aria-hidden="true" size={12} />
-            <span>{t("chat.quoteReply.copy")}</span>
-          </button>
-        </div>
+        <ReplySelectionPopover
+          replySelection={replySelection}
+          onQuoteReply={onQuoteReply}
+          onClear={() => setReplySelection(undefined)}
+        />
       ) : null}
       {scrollButtonRendered ? (
         <button
@@ -2196,143 +1303,3 @@ export const MessageList = memo(function MessageList({
     </div>
   );
 });
-
-function MessageArtifactPreview({
-  artifactId,
-  index,
-  onLoad,
-  onPreview,
-}: {
-  artifactId: string;
-  index: number;
-  onLoad?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
-  onPreview?: ((artifactId: string) => void) | undefined;
-}) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const [artifact, setArtifact] = useState<ResolvedArtifact>();
-  const [imageUrl, setImageUrl] = useState<string>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!onLoad) return;
-    let active = true;
-    let objectUrl: string | undefined;
-    const load = () => {
-      void onLoad(artifactId)
-        .then((value) => {
-          if (!active) return;
-          setArtifact(value);
-          if (value.mimeType.startsWith("image/")) {
-            objectUrl = URL.createObjectURL(value.blob);
-            setImageUrl(objectUrl);
-          }
-        })
-        .catch(() => {
-          if (active) setFailed(true);
-        });
-    };
-    if (typeof IntersectionObserver === "undefined") {
-      load();
-    } else {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return;
-          observer.disconnect();
-          load();
-        },
-        { rootMargin: "240px" },
-      );
-      if (ref.current) observer.observe(ref.current);
-      return () => {
-        active = false;
-        observer.disconnect();
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      };
-    }
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [artifactId, onLoad]);
-
-  const label = artifact?.name || `附件 ${index + 1}`;
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className={`wa-message-attachment-preview${imageUrl ? " is-image" : ""}`}
-      aria-label={`预览附件 ${index + 1}${artifact?.name ? `：${artifact.name}` : ""}`}
-      onClick={() => onPreview?.(artifactId)}
-    >
-      {imageUrl ? (
-        <img src={imageUrl} alt={label} loading="lazy" />
-      ) : (
-        <Paperclip aria-hidden="true" size={13} />
-      )}
-      <span>{failed ? `附件 ${index + 1}` : label}</span>
-      {!imageUrl ? <Eye aria-hidden="true" size={13} /> : null}
-    </button>
-  );
-}
-
-function ErrorNotice({
-  message,
-  latest,
-  onRetry,
-  onEditResend,
-  onOpenSettings,
-}: {
-  message: CanonicalMessage;
-  latest: boolean;
-  onRetry?: (() => MessageActionResult) | undefined;
-  onEditResend?: (() => void) | undefined;
-  onOpenSettings?: (() => void) | undefined;
-}) {
-  const presented = presentError(message.content);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  return (
-    <div className="wa-error-card">
-      <strong>{presented.summary}</strong>
-      {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
-      {latest ? (
-        <div className="wa-error-actions">
-          {onRetry ? (
-            <button
-              type="button"
-              className="wa-error-action-primary"
-              disabled={retrying}
-              onClick={() => {
-                setRetrying(true);
-                void Promise.resolve(onRetry()).finally(() => setRetrying(false));
-              }}
-            >
-              {retrying ? "重试中…" : "重试"}
-            </button>
-          ) : null}
-          {onEditResend ? (
-            <button type="button" className="wa-error-action-secondary" onClick={onEditResend}>
-              编辑后重发
-            </button>
-          ) : null}
-          {onOpenSettings && presented.settingsRelated ? (
-            <button type="button" className="wa-error-action-secondary" onClick={onOpenSettings}>
-              打开设置
-            </button>
-          ) : null}
-          {presented.detail && presented.detail !== presented.summary ? (
-            <button
-              type="button"
-              className="wa-error-action-quiet"
-              aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen((open) => !open)}
-            >
-              {detailsOpen ? "收起详情" : "详情"}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {detailsOpen ? <pre className="wa-error-detail">{presented.detail}</pre> : null}
-    </div>
-  );
-}

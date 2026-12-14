@@ -1,4 +1,3 @@
-import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
 import { SettingsSnapshotSchema } from "@duoflow/contracts";
@@ -22,83 +21,71 @@ const services = SettingsSnapshotSchema.parse({
 }).services;
 
 describe("DriveView", () => {
-  it.each([false, true])(
-    "shows skipped archive fields in the restore result (sidepanel=%s)",
-    async (sidepanel) => {
-      const user = userEvent.setup();
-      vi.spyOn(window, "confirm").mockReturnValue(true);
-      const source = {
-        status: vi.fn(async () => ({ state: "connected" as const })),
-        connect: vi.fn(),
-        startManual: vi.fn(),
-        completeManual: vi.fn(),
-        test: vi.fn(),
-        disconnect: vi.fn(),
-        backup: vi.fn(),
-        restore: vi.fn(),
-        archiveBackup: vi.fn(),
-        archiveList: vi.fn(async () => [
-          {
-            id: "snapshot_test",
-            version: 5 as const,
-            createdAt: 1,
-            sites: 0,
-            counts: { conversations: 0, annotations: 0, attachments: 0, tasks: 0 },
-            coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
-          },
-        ]),
-        archiveRestore: vi.fn(async () => ({
-          restored: true as const,
-          skipped: ["globalToolsRaw", "siteToolsRaw:evil.test", "apiBase", "lifecycleHooks"],
-        })),
-      };
-      render(
-        <SettingsDesignContext value={sidepanel}>
-          <DriveView variant="shared" settings={services.drive} onSave={vi.fn()} source={source} />
-        </SettingsDesignContext>,
-      );
-      await waitFor(() => expect(screen.getByRole("button", { name: "归档历史" })).toBeEnabled());
-      await user.click(screen.getByRole("button", { name: "归档历史" }));
-      await user.click(await screen.findByRole("button", { name: "恢复选中归档" }));
-      expect(window.confirm).toHaveBeenCalledWith(
-        expect.stringContaining("生命周期 Hook 和自定义工具脚本不会导入"),
-      );
-      expect(
-        await screen.findByText(
-          "已从归档恢复；已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase、lifecycleHooks",
-          { exact: true },
-        ),
-      ).toHaveAttribute("role", "status");
-    },
-  );
-  it.each([false, true])(
-    "uses real connection status and executes an encrypted backup (sidepanel=%s)",
-    async (sidepanel) => {
-      const user = userEvent.setup();
-      const source = {
-        status: vi.fn(async () => ({ state: "connected" as const, account: "user@example.test" })),
-        connect: vi.fn(),
-        startManual: vi.fn(),
-        completeManual: vi.fn(),
-        test: vi.fn(async () => ({ state: "connected" as const })),
-        disconnect: vi.fn(),
-        backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
-        restore: vi.fn(),
-      };
-      render(
-        <SettingsDesignContext value={sidepanel}>
-          <DriveView settings={services.drive} onSave={vi.fn()} source={source} />
-        </SettingsDesignContext>,
-      );
+  it("shows skipped archive fields in the restore result", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const source = {
+      status: vi.fn(async () => ({ state: "connected" as const })),
+      connect: vi.fn(),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
+      test: vi.fn(),
+      disconnect: vi.fn(),
+      backup: vi.fn(),
+      restore: vi.fn(),
+      archiveBackup: vi.fn(),
+      archiveList: vi.fn(async () => [
+        {
+          id: "snapshot_test",
+          version: 5 as const,
+          createdAt: 1,
+          sites: 0,
+          counts: { conversations: 0, annotations: 0, attachments: 0, tasks: 0 },
+          coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
+        },
+      ]),
+      archiveRestore: vi.fn(async () => ({
+        restored: true as const,
+        skipped: ["globalToolsRaw", "siteToolsRaw:evil.test", "apiBase", "lifecycleHooks"],
+      })),
+    };
+    render(
+      <DriveView variant="shared" settings={services.drive} onSave={vi.fn()} source={source} />,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "归档历史" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "归档历史" }));
+    await user.click(await screen.findByRole("button", { name: "恢复选中归档" }));
+    expect(window.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("生命周期 Hook 和自定义工具脚本不会导入"),
+    );
+    expect(
+      await screen.findByText(
+        "已从归档恢复；已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase、lifecycleHooks",
+        { exact: true },
+      ),
+    ).toHaveAttribute("role", "status");
+  });
+  it("uses real connection status and executes an encrypted backup", async () => {
+    const user = userEvent.setup();
+    const source = {
+      status: vi.fn(async () => ({ state: "connected" as const, account: "user@example.test" })),
+      connect: vi.fn(),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
+      test: vi.fn(async () => ({ state: "connected" as const })),
+      disconnect: vi.fn(),
+      backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
+      restore: vi.fn(),
+    };
+    render(<DriveView settings={services.drive} onSave={vi.fn()} source={source} />);
 
-      expect(await screen.findByText("已连接 user@example.test")).toBeInTheDocument();
-      await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
-      await user.click(screen.getByRole("button", { name: "立即备份" }));
+    expect(await screen.findByText("已连接 user@example.test")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
+    await user.click(screen.getByRole("button", { name: "立即备份" }));
 
-      expect(source.backup).toHaveBeenCalledWith("long-passphrase");
-      expect(await screen.findByRole("status")).toHaveTextContent("已备份 42 B");
-    },
-  );
+    expect(source.backup).toHaveBeenCalledWith("long-passphrase");
+    expect(await screen.findByRole("status")).toHaveTextContent("已备份 42 B");
+  });
 
   it("connects with the configured client ID and enables connected actions", async () => {
     const user = userEvent.setup();

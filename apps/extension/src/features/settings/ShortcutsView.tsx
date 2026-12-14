@@ -7,7 +7,7 @@ import { Keyboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
-import { SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSection } from "./SettingsDesign";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -37,7 +37,6 @@ export function ShortcutsView({
   onOpenChromeShortcuts?: () => void;
 }) {
   const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
     onCommit: onSave,
@@ -188,7 +187,7 @@ export function ShortcutsView({
               {chromeCommands.map((command) => (
                 <li key={command.name}>
                   <span>
-                    {!sidepanel && command.name === "_execute_action"
+                    {command.name === "_execute_action"
                       ? t("settings.shortcuts.openAction")
                       : command.description || command.name}
                   </span>

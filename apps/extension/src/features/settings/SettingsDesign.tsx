@@ -285,13 +285,13 @@ export function SettingsSwitchRow({
   );
 }
 
-/** A single group structure for every sidepanel category; options keeps its existing header. */
+/** Options settings section wrapper; preserves native `<section>` semantics. */
 export function SettingsSection({
   heading,
-  title,
+  title: _title,
   children,
-  note,
-  groupedChildren = false,
+  note: _note,
+  groupedChildren: _groupedChildren = false,
   ...props
 }: import("react").ComponentPropsWithoutRef<"section"> & {
   heading: ReactNode;
@@ -299,34 +299,10 @@ export function SettingsSection({
   note?: ReactNode;
   groupedChildren?: boolean;
 }) {
-  const sidepanel = useSettingsDesign();
-  const generated = useId();
-  const headingId = props["aria-labelledby"] ?? generated;
-  if (!sidepanel)
-    return (
-      <section {...props}>
-        {heading}
-        {children}
-      </section>
-    );
-  if (groupedChildren)
-    return (
-      <section {...props} aria-label={title} aria-labelledby={undefined} className="wa-set-page">
-        {children}
-        {note ? <p className="wa-set-group-note">{note}</p> : null}
-      </section>
-    );
   return (
-    <section {...props} className="wa-settings-section wa-set-group" aria-labelledby={headingId}>
-      <h2 className="wa-set-group-title" id={headingId}>
-        {title}
-      </h2>
-      <div className="wa-set-group-box">{children}</div>
-      {note ? (
-        <p className="wa-set-group-note" role="note">
-          {note}
-        </p>
-      ) : null}
+    <section {...props}>
+      {heading}
+      {children}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import type { ServerSource } from "../features/server/source";
 import type { SettingsContext } from "../features/settings/contracts";
 import { SettingsView } from "../features/settings/SettingsView";
+import { resolveOptionsFocus } from "../features/settings/settings-registry";
 import type { SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource } from "../features/shell/source";
 import { ChromeI18nProvider, useI18n } from "../platform/i18n/I18nContext";
@@ -28,18 +29,6 @@ function readSiteContext(origin: string | null | undefined): SettingsContext | u
   }
 }
 
-const focusSections: Partial<
-  Record<OptionsFocus, { initialCategory: string; initialSection?: string }>
-> = {
-  model: { initialCategory: "model", initialSection: "provider" },
-  agent: { initialCategory: "agent", initialSection: "capabilities" },
-  commands: { initialCategory: "extensions", initialSection: "slash-commands" },
-  "starter-templates": { initialCategory: "extensions", initialSection: "starter-templates" },
-  general: { initialCategory: "services", initialSection: "extension-state" },
-  "page-source": { initialCategory: "extensions", initialSection: "page-source-control" },
-  trajectory: { initialCategory: "interaction", initialSection: "trajectory" },
-};
-
 export function OptionsApp({
   settingsSource,
   serverSource,
@@ -58,10 +47,7 @@ export function OptionsApp({
   const params =
     typeof window === "undefined" ? undefined : new URLSearchParams(window.location.search);
   const requestedFocus = focus ?? params?.get("focus");
-  const section =
-    requestedFocus && Object.hasOwn(focusSections, requestedFocus)
-      ? focusSections[requestedFocus as OptionsFocus]
-      : undefined;
+  const focusTarget = resolveOptionsFocus(requestedFocus);
   const initialSiteContext =
     surface === "options" ? readSiteContext(params?.get("siteOrigin")) : undefined;
   const trajectoryConversationId = params?.get("conversationId") ?? undefined;
@@ -76,18 +62,10 @@ export function OptionsApp({
                 chromeExtensionSource.openSettings({ focus: destination, siteScope: true }),
             }
           : {})}
-        {...section}
+        {...focusTarget}
         {...(initialSiteContext === undefined ? {} : { initialSiteContext })}
-        {...(requestedFocus === "trajectory"
-          ? {
-              initialTrajectoryManagerOpen: true,
-              ...(trajectoryConversationId === undefined
-                ? {}
-                : { initialTrajectoryConversationId: trajectoryConversationId }),
-            }
-          : {})}
-        {...(requestedFocus === "custom-tools"
-          ? { initialCategory: "extensions", initialExtensionSection: "tools" as const }
+        {...(requestedFocus === "trajectory" && trajectoryConversationId !== undefined
+          ? { initialTrajectoryConversationId: trajectoryConversationId }
           : {})}
         {...(onClose === undefined ? {} : { onClose })}
         {...(onAskAgentConfig === undefined ? {} : { onAskAgentConfig })}

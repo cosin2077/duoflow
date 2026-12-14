@@ -1,4 +1,4 @@
-import { conversationActivityLabels, deriveConversationActivity } from "@duoflow/agent-core";
+import { deriveConversationActivity } from "@duoflow/agent-core";
 import {
   type AgentRun,
   type AgentTaskError,
@@ -14,16 +14,12 @@ import {
   Check,
   Clock3,
   Download,
-  Eye,
   FileText,
   Menu,
   Pencil,
   Pin,
   PinOff,
-  Play,
-  RotateCcw,
   Search,
-  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -34,10 +30,19 @@ import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
-import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
+import {
+  ACTIVE_CONVERSATION_STATUSES,
+  formatConversationClock,
+  formatConversationDay,
+  formatWorkbenchDate,
+  isEmptyDraftConversation,
+} from "./conversation-list-helpers";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
+import { type TaskConversationItem, WorkbenchTasksPane } from "./WorkbenchTasksPane";
+
+export { formatConversationClock, formatConversationDay, isEmptyDraftConversation };
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
@@ -116,19 +121,7 @@ interface ConversationSearchResult {
   messageId?: CanonicalMessage["id"] | undefined;
 }
 
-interface TaskConversationItem {
-  conversation: ConversationListItem;
-  recoveryPending: boolean;
-  taskError?: AgentTaskError | undefined;
-  activity?: ReturnType<typeof deriveConversationActivity> | undefined;
-}
-
-const activeStatuses: RunStatus[] = [
-  "running",
-  "waiting_model",
-  "waiting_tool",
-  "waiting_document",
-];
+const activeStatuses = ACTIVE_CONVERSATION_STATUSES;
 const conversationListBatchSize = 100;
 
 export const ConversationMenu = memo(function ConversationMenu({
@@ -1240,181 +1233,21 @@ export const ConversationMenu = memo(function ConversationMenu({
                   onDelete={(entry) => onDeleteClip?.(entry)}
                 />
               </div>
-              <div
-                id="wa-task-library-panel"
-                className="wa-task-pane"
-                role="tabpanel"
-                aria-label="任务"
+              <WorkbenchTasksPane
                 hidden={view !== "tasks"}
-              >
-                <div className="wa-task-list" aria-live="polite">
-                  {taskConversations.length === 0 && visibleRuntimeTasks.length === 0 ? (
-                    <p className="wa-task-empty">当前没有运行、排队或待恢复任务</p>
-                  ) : (
-                    <>
-                      {taskConversations.map(
-                        ({ conversation, activity, recoveryPending, taskError }) => (
-                          <article
-                            key={conversation.runId}
-                            className={`wa-task-item${conversation.runId === activeRunId ? " is-current" : ""}${taskError ? " is-error" : ""}`}
-                            aria-label={conversation.title}
-                          >
-                            <div className="wa-task-copy">
-                              <strong>{conversation.title}</strong>
-                              <span>
-                                {recoveryPending
-                                  ? "等待恢复"
-                                  : taskError
-                                    ? "运行失败"
-                                    : activity
-                                      ? conversationActivityLabels[activity.phase]
-                                      : "等待运行"}
-                              </span>
-                              {recoveryPending ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="wa-task-action"
-                                    aria-label={`继续任务：${conversation.title}`}
-                                    data-tip="继续任务"
-                                    onClick={() =>
-                                      onResolveRecovery?.(conversation.runId, "resume")
-                                    }
-                                  >
-                                    <RotateCcw aria-hidden="true" size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wa-task-action"
-                                    aria-label={`放弃任务：${conversation.title}`}
-                                    data-tip="放弃任务"
-                                    onClick={() =>
-                                      onResolveRecovery?.(conversation.runId, "discard")
-                                    }
-                                  >
-                                    <Trash2 aria-hidden="true" size={13} />
-                                  </button>
-                                </>
-                              ) : taskError ? (
-                                <small>{taskError.message}</small>
-                              ) : activity?.detail ? (
-                                <small>{activity.detail}</small>
-                              ) : null}
-                            </div>
-                            <div className="wa-task-actions">
-                              <button
-                                type="button"
-                                className="wa-task-action"
-                                aria-label={`打开会话：${conversation.title}`}
-                                data-tip="打开会话"
-                                onClick={() => {
-                                  onSelect?.(conversation.runId);
-                                  setOpen(false);
-                                }}
-                              >
-                                <Eye aria-hidden="true" size={13} />
-                              </button>
-                              {taskError ? (
-                                <>
-                                  {taskError.retry.kind === "rerun" && onRetryTask ? (
-                                    <button
-                                      type="button"
-                                      className="wa-task-action"
-                                      aria-label={`重试任务：${conversation.title}`}
-                                      data-tip="重试任务"
-                                      onClick={() => {
-                                        if (taskError.retry.kind !== "rerun") return;
-                                        onRetryTask(conversation.runId, taskError.retry.messageId);
-                                      }}
-                                    >
-                                      <RotateCcw aria-hidden="true" size={13} />
-                                    </button>
-                                  ) : taskError.retry.kind === "save" && onRetrySave ? (
-                                    <button
-                                      type="button"
-                                      className="wa-task-action"
-                                      aria-label={`重试保存：${conversation.title}`}
-                                      data-tip="重试保存"
-                                      onClick={() => onRetrySave(conversation.runId)}
-                                    >
-                                      <RotateCcw aria-hidden="true" size={13} />
-                                    </button>
-                                  ) : null}
-                                  {onDismissTaskError ? (
-                                    <button
-                                      type="button"
-                                      className="wa-task-action"
-                                      aria-label={`清除错误：${conversation.title}`}
-                                      data-tip="清除错误"
-                                      onClick={() => onDismissTaskError(conversation.runId)}
-                                    >
-                                      <X aria-hidden="true" size={13} />
-                                    </button>
-                                  ) : null}
-                                </>
-                              ) : activeStatuses.includes(conversation.status) && onStop ? (
-                                <button
-                                  type="button"
-                                  className="wa-task-action"
-                                  aria-label={`停止任务：${conversation.title}`}
-                                  data-tip="停止任务"
-                                  onClick={() => onStop(conversation.runId)}
-                                >
-                                  <Square aria-hidden="true" size={12} fill="currentColor" />
-                                </button>
-                              ) : (conversation.queueCount ?? 0) > 0 && onRunQueued ? (
-                                <button
-                                  type="button"
-                                  className="wa-task-action"
-                                  aria-label={`运行队首消息：${conversation.title}`}
-                                  data-tip="运行队首消息"
-                                  onClick={() => onRunQueued(conversation.runId)}
-                                >
-                                  <Play aria-hidden="true" size={13} />
-                                </button>
-                              ) : null}
-                            </div>
-                          </article>
-                        ),
-                      )}
-                      {visibleRuntimeTasks.map((task) => {
-                        const title =
-                          task.action.type === "agent"
-                            ? task.action.instruction
-                            : task.action.event;
-                        return (
-                          <article
-                            key={`runtime:${task.id}`}
-                            className="wa-task-item wa-task-runtime"
-                            aria-label={title}
-                          >
-                            <div className="wa-task-copy">
-                              <strong>{title}</strong>
-                              <span>{runtimeTaskStatusLabel[task.lastStatus]}</span>
-                              <small>
-                                {task.nextRunAt === null
-                                  ? "已结束"
-                                  : `下次 ${new Date(task.nextRunAt).toLocaleString()}`}
-                              </small>
-                            </div>
-                            <div className="wa-task-actions">
-                              <button
-                                type="button"
-                                className="wa-task-action"
-                                aria-label={`停用定时任务：${title}`}
-                                data-tip="停用定时任务"
-                                onClick={() => onDisableRuntimeTask?.(task.id)}
-                              >
-                                <X aria-hidden="true" size={13} />
-                              </button>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </>
-                  )}
-                </div>
-              </div>
+                activeRunId={activeRunId}
+                taskConversations={taskConversations}
+                visibleRuntimeTasks={visibleRuntimeTasks}
+                onSelect={onSelect}
+                onClose={() => setOpen(false)}
+                onStop={onStop}
+                onRunQueued={onRunQueued}
+                onRetryTask={onRetryTask}
+                onRetrySave={onRetrySave}
+                onDismissTaskError={onDismissTaskError}
+                onResolveRecovery={onResolveRecovery}
+                onDisableRuntimeTask={onDisableRuntimeTask}
+              />
             </>
           ) : null}
           {!sidepanel ? (
@@ -1449,47 +1282,3 @@ export const ConversationMenu = memo(function ConversationMenu({
     </div>
   );
 });
-
-/** A never-used 新对话 (no user message, nothing queued, not running) is noise in history. */
-export function isEmptyDraftConversation(
-  conversation: ConversationListItem,
-  activeRunId?: string,
-): boolean {
-  if (conversation.runId === activeRunId) return false;
-  if (activeStatuses.includes(conversation.status)) return false;
-  if ((conversation.queueCount ?? 0) > 0 || (conversation.fileCount ?? 0) > 0) return false;
-  if (conversation.messages !== undefined && conversation.messages.length > 0) {
-    return !conversation.messages.some((message) => message.role === "user");
-  }
-  if (conversation.hasMessages !== undefined) return !conversation.hasMessages;
-  if (conversation.messages === undefined) return false;
-  return true;
-}
-
-export function formatConversationClock(timestamp: number): string {
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function formatWorkbenchDate(timestamp: number): string {
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
-
-/** History headers always carry the calendar date; 今天/昨天 stay as a prefix for scanning. */
-export function formatConversationDay(timestamp: number, now = Date.now()): string {
-  const date = new Date(timestamp);
-  const day = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
-  if (date.toDateString() === new Date(now).toDateString()) return `今天 · ${day}`;
-  if (date.toDateString() === new Date(now - 86_400_000).toDateString()) return `昨天 · ${day}`;
-  const weekStart = new Date(now);
-  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
-  weekStart.setHours(0, 0, 0, 0);
-  // This week still reads as a weekday, but the exact date stays visible next to it.
-  if (date.getTime() >= weekStart.getTime()) return `${WEEKDAYS[date.getDay()] ?? ""} · ${day}`;
-  return day;
-}

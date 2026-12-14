@@ -1,7 +1,6 @@
 import { Box } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
 interface BuildInfo {
   buildId?: string;
@@ -29,7 +28,6 @@ export function AboutView({
   loadBuildInfo?: () => Promise<BuildInfo | undefined>;
 }) {
   const { t } = useI18n();
-  const sidepanel = useSettingsDesign();
   const [build, setBuild] = useState<BuildInfo>();
   useEffect(() => {
     let active = true;
@@ -40,29 +38,6 @@ export function AboutView({
       active = false;
     };
   }, [loadBuildInfo]);
-  if (sidepanel)
-    return (
-      <SettingsGroup title={t("settings.about.title")} id="wa-about-title" section="about">
-        <SettingsRow title={t("settings.about.version")}>
-          <span className="wa-set-row-value">{version}</span>
-        </SettingsRow>
-        <div data-settings-level="advanced">
-          {" "}
-          {build?.buildId ? (
-            <SettingsRow title="Build ID">
-              <span className="wa-set-row-value" title={build.buildId}>
-                {build.buildId}
-              </span>
-            </SettingsRow>
-          ) : null}
-          {build?.sourceCommit ? (
-            <SettingsRow title="Commit">
-              <span className="wa-set-row-value">{build.sourceCommit.slice(0, 12)}</span>
-            </SettingsRow>
-          ) : null}
-        </div>{" "}
-      </SettingsGroup>
-    );
   return (
     <section
       className="wa-settings-section wa-settings-about"

@@ -1,6 +1,7 @@
 import type { ServiceSettings } from "@duoflow/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { formatBytes } from "../../platform/format-bytes";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
 
@@ -8,20 +9,8 @@ import type { ArchiveSummary } from "../backup/archive";
 import type { DriveConnectionStatus } from "../drive/contracts";
 import { chromeDriveSource, type DriveSource } from "../drive/source";
 import { SecretInput } from "./SecretInput";
-import {
-  SettingsField,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSwitchRow,
-  useSettingsDesign,
-} from "./SettingsDesign";
+import { SettingsField } from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function statusLabel(status: DriveConnectionStatus): string {
   if (status.state === "not-configured") return "未配置";
@@ -45,7 +34,6 @@ export function DriveView({
   variant?: "shared" | "native";
 }) {
   const confirmDialog = useConfirmDialog();
-  const sidepanel = useSettingsDesign();
   const fieldId = useId();
   const {
     draft: drive,
@@ -154,236 +142,6 @@ export function DriveView({
       setSelectedArchive(parsed[0] ? archiveSelectionKey(parsed[0]) : "");
     });
   };
-  if (sidepanel)
-    return (
-      <>
-        <SettingsGroup title="Google Drive 备份" note="OAuth 授权后，可手动或自动备份配置与会话。">
-          {variant === "native" ? (
-            <SettingsField label="OAuth Client ID" id={`${fieldId}-client`}>
-              <input
-                id={`${fieldId}-client`}
-                value={drive.clientId}
-                placeholder="Google OAuth Client ID"
-                onChange={(event) => setDraft({ ...drive, clientId: event.currentTarget.value })}
-                onBlur={flush}
-              />
-            </SettingsField>
-          ) : null}
-          <SettingsRow title="连接状态" description={statusLabel(connection)}>
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={(variant === "native" && !configured) || connected || busy !== undefined}
-              onClick={() =>
-                execute(variant === "shared" ? "manualStart" : "connect", async () => {
-                  flush();
-                  if (variant === "shared") {
-                    await source.startManual(drive.clientId);
-                    setResult("授权后请粘贴回调 URL 中的 code 参数");
-                  } else setConnection(await source.connect(drive.clientId));
-                })
-              }
-            >
-              {busy === "manualStart" || busy === "connect" ? "连接中" : "连接"}
-            </button>
-          </SettingsRow>
-          {variant === "shared" && !connected ? (
-            <SettingsField
-              label="Google Drive OAuth 授权码"
-              id={`${fieldId}-code`}
-              help="粘贴授权回调 URL 中 code= 的参数。"
-            >
-              <input
-                id={`${fieldId}-code`}
-                aria-label="Google Drive OAuth 授权码"
-                value={authorizationCode}
-                placeholder="OAuth 授权码"
-                spellCheck={false}
-                disabled={busy !== undefined}
-                onChange={(event) => setAuthorizationCode(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) submitManualCode();
-                }}
-              />
-            </SettingsField>
-          ) : null}
-          {variant === "shared" && !connected ? (
-            <SettingsRow title="完成授权">
-              <button
-                className="wa-set-btn"
-                type="button"
-                disabled={busy !== undefined || !authorizationCode.trim()}
-                onClick={submitManualCode}
-              >
-                {busy === "manualComplete" ? "提交中" : "提交"}
-              </button>
-            </SettingsRow>
-          ) : null}
-          <SettingsRow title="测试连接">
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={!connected || busy !== undefined}
-              onClick={() =>
-                execute("test", async () => {
-                  setConnection(await source.test());
-                  setResult("连接正常");
-                })
-              }
-            >
-              {busy === "test" ? "测试中" : "测试"}
-            </button>
-          </SettingsRow>
-          <SettingsRow title="断开连接">
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={!connected || busy !== undefined}
-              onClick={disconnect}
-            >
-              {busy === "disconnect" ? "断开中" : "断开"}
-            </button>
-          </SettingsRow>
-          <SecretInput
-            id={`${fieldId}-password`}
-            label="Drive 备份密码"
-            autoComplete="new-password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.currentTarget.value)}
-          />
-          {archiveAvailable ? (
-            <>
-              <SettingsRow title="Archive v5 归档">
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!connected || busy !== undefined}
-                  onClick={() =>
-                    execute("archiveBackup", async () => {
-                      const result = await source.archiveBackup?.();
-                      setResult(
-                        result
-                          ? `已创建归档 ${result.sites} 个站点 · ${formatBytes(result.bytes)}`
-                          : "已创建归档",
-                      );
-                    })
-                  }
-                >
-                  {busy === "archiveBackup" ? "归档中" : "立即归档"}
-                </button>
-              </SettingsRow>
-              <SettingsRow title="归档版本">
-                <button
-                  className="wa-set-btn"
-                  type="button"
-                  disabled={!connected || busy !== undefined}
-                  onClick={refreshArchiveHistory}
-                >
-                  {busy === "archiveList" ? "读取中" : "归档历史"}
-                </button>
-              </SettingsRow>
-            </>
-          ) : null}
-          <SettingsRow title="加密备份">
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={!connected || passphrase.length < 8 || busy !== undefined}
-              onClick={() =>
-                execute("backup", async () => {
-                  const result = await source.backup(passphrase);
-                  setResult(`已备份 ${formatBytes(result.bytes)}`);
-                })
-              }
-            >
-              {busy === "backup" ? "备份中" : "立即备份"}
-            </button>
-          </SettingsRow>
-          <SettingsRow title="恢复加密备份">
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={!connected || passphrase.length < 8 || busy !== undefined}
-              onClick={restore}
-            >
-              {busy === "restore" ? "恢复中" : "从云端恢复"}
-            </button>
-          </SettingsRow>
-          <SettingsSwitchRow
-            label="会话变更后自动备份到 Google Drive"
-            checked={drive.autoBackup}
-            onChange={(autoBackup) => commitNow({ ...drive, autoBackup })}
-          />
-          {result || error ? (
-            <SettingsRow
-              title="操作结果"
-              description={
-                <span role={error ? "alert" : "status"} title={error ?? result}>
-                  {error ?? result}
-                </span>
-              }
-            />
-          ) : null}
-        </SettingsGroup>
-        {archiveAvailable && archiveHistory.length ? (
-          <SettingsGroup title="归档历史">
-            <SettingsRow title="选择归档版本">
-              <Select
-                className="wa-set-select"
-                aria-label="选择归档版本"
-                value={selectedArchive}
-                onChange={setSelectedArchive}
-              >
-                {archiveHistory.map((archive) => (
-                  <option key={archiveSelectionKey(archive)} value={archiveSelectionKey(archive)}>
-                    {new Date(archive.createdAt).toLocaleString()} · {archive.sites} 个站点
-                  </option>
-                ))}
-              </Select>
-            </SettingsRow>
-            {archiveHistory
-              .filter((archive) => archiveSelectionKey(archive) === selectedArchive)
-              .map((archive) => (
-                <SettingsRow
-                  key={archive.id}
-                  title="归档预览"
-                  description={`${archive.sites} 个站点 · ${archive.counts.conversations} 个会话`}
-                >
-                  <button
-                    className="wa-set-btn"
-                    type="button"
-                    disabled={!connected || busy !== undefined}
-                    onClick={() => {
-                      void (async () => {
-                        if (
-                          !(await confirmDialog(
-                            `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
-                          ))
-                        )
-                          return;
-                        execute("archiveRestore", async () => {
-                          const restored = await source.archiveRestore?.(
-                            archive.id,
-                            archive.sourceId,
-                          );
-                          await onRestore?.();
-                          setResult(
-                            restored?.skipped?.length
-                              ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
-                              : "已从归档恢复",
-                          );
-                        });
-                      })();
-                    }}
-                  >
-                    {busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}
-                  </button>
-                </SettingsRow>
-              ))}
-          </SettingsGroup>
-        ) : null}
-      </>
-    );
   if (variant === "shared") {
     return (
       <div className="wa-service-box">
