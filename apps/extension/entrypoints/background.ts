@@ -2479,7 +2479,97 @@ export default defineBackground(() => {
           )) === "unsupported",
         monitor: monitorRuntime,
         requestCompaction: async (runId, mode) => (await workflow).requestCompaction(runId, mode),
-        openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),
+        openBackgroundTask: (runId, input, signal) =>
+          backgroundTabTasks.dispatch(runId, input, signal),
+        switchTab: async (runId, { tabId, activate }, signal) => {
+          signal?.throwIfAborted();
+          let tab: chrome.tabs.Tab;
+          try {
+            tab = await chrome.tabs.get(tabId);
+          } catch {
+            throw domainError("NOT_FOUND", `目标标签页 ${tabId} 不存在或已关闭`);
+          }
+          const rawUrl = tab.url || tab.pendingUrl || "";
+          if (!rawUrl || !/^https?:\/\//iu.test(rawUrl)) {
+            throw domainError(
+              "PROTECTED_TARGET",
+              "仅支持切换到普通 HTTP(S) 网页标签页（不支持受保护浏览器页或扩展页）",
+            );
+          }
+          if (activate) {
+            await chrome.tabs.update(tabId, { active: true });
+            if (tab.windowId !== undefined) {
+              await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+            }
+          }
+          signal?.throwIfAborted();
+          let binding = documents.get(tabId, 0);
+          const pendingNewUrl =
+            tab.status === "loading" &&
+            typeof tab.pendingUrl === "string" &&
+            tab.pendingUrl.length > 0 &&
+            binding?.url !== tab.pendingUrl;
+          if (!binding && tab.status === "complete") {
+            try {
+              const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+              if (frame?.url && /^https?:\/\//iu.test(frame.url)) {
+                await recoverRegisteredDocument({
+                  tabId,
+                  frameId: 0,
+                  ...(frame.documentId === undefined ? {} : { chromeDocumentId: frame.documentId }),
+                  url: frame.url,
+                });
+                binding = documents.get(tabId, 0);
+              }
+            } catch {
+              /* Fall through to waitFor below. */
+            }
+          }
+          if (!binding || pendingNewUrl) {
+            const waitController = new AbortController();
+            const onAbort = () => waitController.abort();
+            signal?.addEventListener("abort", onAbort, { once: true });
+            const timer = setTimeout(() => waitController.abort(), 15_000);
+            try {
+              binding = await documents.waitFor(tabId, 0, waitController.signal);
+            } catch {
+              signal?.throwIfAborted();
+              binding = documents.get(tabId, 0);
+            } finally {
+              clearTimeout(timer);
+              signal?.removeEventListener("abort", onAbort);
+            }
+          }
+          if (!binding) {
+            throw domainError(
+              "STALE_TARGET",
+              `标签页 ${tabId} 页面文档未就绪，请等待加载完成或刷新后重试`,
+            );
+          }
+          const nextTarget = pageTargetFromDocument(binding);
+          const readySupervisor = await supervisor;
+          const previousRun = await readySupervisor.getRun(runId);
+          await readySupervisor.transitionWith(
+            runId,
+            "document_rebound",
+            { target: nextTarget, source: "tab-switch" },
+            (next) => AgentRunSchema.parse({ ...next, target: nextTarget }),
+          );
+          const latestTab = await chrome.tabs.get(tabId).catch(() => tab);
+          return {
+            switched: true,
+            ...(previousRun?.target?.tabId === undefined
+              ? {}
+              : { previousTabId: previousRun.target.tabId }),
+            ...(previousRun?.target?.url === undefined
+              ? {}
+              : { previousUrl: previousRun.target.url }),
+            tabId: nextTarget.tabId,
+            documentId: nextTarget.documentId,
+            url: nextTarget.url,
+            title: latestTab.title ?? "",
+          };
+        },
         isPageModificationEnabled: async () =>
           (await settings.getSnapshot()).capabilities.domToolsEnabled,
         resolveUiToolDefinition: (name, context) => resolveUiToolDefinition(name, context),

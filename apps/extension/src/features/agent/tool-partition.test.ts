@@ -59,7 +59,8 @@ describe("partitionDirectAndDeferredTools", () => {
   });
 
   it("keeps CORE_DIRECT_TOOL_NAMES bounded and aligned with registered browserControlToolNames", () => {
-    expect(CORE_DIRECT_TOOL_NAMES.size).toBeLessThanOrEqual(35);
+    expect(CORE_DIRECT_TOOL_NAMES.size).toBeLessThanOrEqual(36);
+    expect(CORE_DIRECT_TOOL_NAMES.has("switch_tab")).toBe(true);
     expect(CORE_DIRECT_TOOL_NAMES.has("browser_tab_create")).toBe(false);
     expect(CORE_DIRECT_TOOL_NAMES.has("browser_tab_close")).toBe(false);
     for (const name of browserControlToolNames) {

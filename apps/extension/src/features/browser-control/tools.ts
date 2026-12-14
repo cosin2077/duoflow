@@ -228,7 +228,7 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         "browser_tab_open",
-        "原生打开 HTTP(S) 网页或本地 file:// 文件；不支持受保护浏览器页面、扩展页、javascript: 或 data: 地址。注意：新开或切换标签页不会改变当前会话绑定的页面目标（run_js/页面工具仍作用于原绑定页）；如需在新页面执行自动化请用 open_tab，跨源请求请直接用 fetch_url",
+        "原生打开 HTTP(S) 网页或本地 file:// 文件；不支持受保护浏览器页面、扩展页、javascript: 或 data: 地址。注意：新开标签页不会自动改变当前绑定目标；如需亲自操作或查看该标签页而不破坏原页面状态，调用 switch_tab({ tab_id }) 切过去并在完成后切回原 tab_id；如需在后台并行派发独立子任务则用 open_tab，跨源请求请直接用 fetch_url",
         objectParameters({
           url: { type: "string" },
           active: { type: "boolean", default: true },
