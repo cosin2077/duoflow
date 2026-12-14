@@ -151,7 +151,7 @@ describe("ContentPageExecutor", () => {
     const executor = new ContentPageExecutor(document, "pointer-toggle-doc");
     try {
       executor.operationPointerSource.update(
-        { phase: "streaming", label: "Agent · 模型处理中", active: true, canPause: false },
+        { phase: "streaming", active: true },
         {},
       );
       const firstRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
@@ -186,9 +186,7 @@ describe("ContentPageExecutor", () => {
         {
           runId: createId("run"),
           phase: "waiting",
-          label: "Agent · 已暂停",
           active: false,
-          canPause: false,
         },
         {},
       );
@@ -200,9 +198,7 @@ describe("ContentPageExecutor", () => {
       ).toBe(true);
       const pointer = document.querySelector<HTMLElement>("#webassist-agent-pointer");
       expect(pointer?.getAttribute("data-agent-phase")).toBe("waiting");
-      expect(
-        pointer?.shadowRoot?.querySelector(".wa-agent-operation-pointer__status-text")?.textContent,
-      ).toBe("Agent · 已暂停");
+      expect(pointer?.shadowRoot?.querySelector(".wa-agent-operation-pointer__status")).toBeNull();
     } finally {
       executor.dispose();
     }
@@ -2741,7 +2737,7 @@ describe("ContentPageExecutor", () => {
       executor.setOperationPointerEnabled(true);
       executor.setOperationPointerPace("demo");
       executor.operationPointerSource.update(
-        { phase: "tool", label: "Agent · 执行工具 · click_at", active: true, canPause: true },
+        { phase: "tool", active: true },
         {},
       );
       let resolved = false;
@@ -2786,7 +2782,7 @@ describe("ContentPageExecutor", () => {
     try {
       executor.setOperationPointerEnabled(true);
       executor.operationPointerSource.update(
-        { phase: "tool", label: "Agent · 执行工具 · run_js", active: true, canPause: true },
+        { phase: "tool", active: true },
         {},
       );
       // 1. Script that clicks an element: observer catches untrusted click & highlights target.

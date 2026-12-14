@@ -101,16 +101,17 @@ async function expectPoint(page: Page, point: { x: number; y: number }) {
   await expect
     .poll(async () =>
       pointer.evaluate((host, point) => {
-        const transform =
-          host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")?.style
-            .transform ?? "";
-        const match = transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/u);
-        return match
-          ? Math.max(
-              Math.abs(Number(match[1]) + 5 - point.x),
-              Math.abs(Number(match[2]) + 3 - point.y),
-            )
-          : 9999;
+        const cursor = host.shadowRoot?.querySelector<HTMLElement>(
+          ".wa-agent-operation-pointer__cursor",
+        );
+        if (!cursor) return Infinity;
+        const rect = cursor.getBoundingClientRect();
+        // Compare the rendered hotspot, including the cursor transition, to the actual frame point.
+        const [x, y] = getComputedStyle(cursor).transformOrigin.split(" ").map(Number.parseFloat);
+        return Math.max(
+          Math.abs(rect.left + (x ?? NaN) - point.x),
+          Math.abs(rect.top + (y ?? NaN) - point.y),
+        );
       }, point),
     )
     .toBeLessThan(1);
@@ -344,6 +345,14 @@ test("off-center clickAt relays the actual click point and preserves the element
     const rect = element.getBoundingClientRect();
     return { x: rect.left + 17, y: rect.top + 23 };
   });
+  const box = await button.evaluate((element) => {
+    const r = element.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+  const start = await pointInTop(frame, { x: box.left, y: box.top });
+  const end = await pointInTop(frame, { x: box.right, y: box.bottom });
+  const expected = await pointInTop(frame, point);
+  await page.bringToFront();
   await execute(extension, "click-point", {
     type: "clickAt",
     x: point.x,
@@ -352,13 +361,6 @@ test("off-center clickAt relays the actual click point and preserves the element
   });
   await expect(button).toHaveAttribute("data-click-count", "1");
   await expect(button).toHaveAttribute("data-click-point", `${point.x},${point.y}`);
-  await expectPoint(page, await pointInTop(frame, point));
-  const box = await button.evaluate((element) => {
-    const r = element.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-  });
-  const start = await pointInTop(frame, { x: box.left, y: box.top });
-  const end = await pointInTop(frame, { x: box.right, y: box.bottom });
   const highlight = page.locator(
     "#webassist-agent-pointer .wa-agent-operation-pointer__highlight-rect",
   );
@@ -373,5 +375,6 @@ test("off-center clickAt relays the actual click point and preserves the element
   expect(geometry.top).toBeCloseTo(start.y, 1);
   expect(geometry.width).toBeCloseTo(end.x - start.x, 1);
   expect(geometry.height).toBeCloseTo(end.y - start.y, 1);
+  await expectPoint(page, expected);
   await page.screenshot({ path: testInfo.outputPath("off-center.png") });
 });

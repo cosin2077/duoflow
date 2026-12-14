@@ -908,6 +908,7 @@ test("excludes real editable contents and owned pointer controls while retaining
   providerServer,
 }) => {
   providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt === "POINTER_PRIVACY") return { hold: true, progress: "Reading" };
     if (prompt !== "NETWORK_EDITABLE_PRIVACY" && prompt !== "NETWORK_EDITABLE_PRIVACY_CLEAR")
       return undefined;
     const user = messages.findLastIndex(
@@ -922,9 +923,29 @@ test("excludes real editable contents and owned pointer controls while retaining
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
-    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-    await clearNetwork(extension, "NETWORK_EDITABLE_PRIVACY_CLEAR");
-    await extension.page.getByRole("button", { name: `关闭 ${PRODUCT_NAME}` }).click();
+    // The initial fixture tab can load before the optional document_start hook registers.
+    const worker = await extension.worker();
+    await expect
+      .poll(() =>
+        worker.evaluate(async () =>
+          (await chrome.scripting.getRegisteredContentScripts()).some(
+            (script) => script.id === "duoflow-network-capture",
+          ),
+        ),
+      )
+      .toBe(true);
+    await extension.page.reload();
+    const panel = await extension.openExtensionPage("sidepanel.html");
+    const submit = async (prompt: string) => {
+      const input = panel.locator("textarea[role=combobox]").first();
+      await input.fill(prompt);
+      await input.press("Enter");
+    };
+    await submit("NETWORK_EDITABLE_PRIVACY_CLEAR");
+    await expect.poll(() => extension.runStatuses(), { timeout: 25000 }).toContain("completed");
+    await submit("POINTER_PRIVACY");
+    const pointer = extension.page.locator("#webassist-agent-pointer");
+    await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
     await extension.page.evaluate(() => {
       const article = document.createElement("article");
       article.setAttribute("aria-label", "Public card label");
@@ -940,17 +961,10 @@ test("excludes real editable contents and owned pointer controls while retaining
       .getByRole("textbox", { name: "Public editor label" })
       .fill("fixture-private-live-edited-content");
     await extension.page.getByRole("textbox", { name: "Public editor label" }).click();
-    const pointer = extension.page.locator("#webassist-agent-pointer");
-    await expect(pointer).not.toHaveClass(/is-visible/);
-    await extension.page.evaluate(() => {
-      const root = document.getElementById("webassist-agent-pointer");
-      root?.classList.add("is-visible");
-      root?.style.setProperty("opacity", "1", "important");
-      root?.style.setProperty("visibility", "visible", "important");
-    });
-    await pointer.locator(".wa-agent-operation-pointer__status").hover();
+    const arrow = await pointer.locator(".wa-agent-operation-pointer__icon").boundingBox();
+    if (!arrow) throw Error("Missing operation pointer");
+    await extension.page.mouse.move(arrow.x + 20, arrow.y + 22);
     await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
-    await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
     const marker = crypto.randomUUID();
     await extension.page.evaluate(async (marker) => {
       const publicNode = document.createElement("p");
@@ -958,8 +972,17 @@ test("excludes real editable contents and owned pointer controls while retaining
       document.body.append(publicNode);
       await (await fetch(`/network-data?marker=${marker}`)).text();
     }, marker);
-    await extension.page.getByRole("button", { name: `打开 ${PRODUCT_NAME}` }).click();
-    const observation = await readNetwork(extension, "NETWORK_EDITABLE_PRIVACY");
+    await expect(pointer).toHaveCount(0);
+    await panel.getByRole("button", { name: "停止任务", exact: true }).click();
+    await panel.getByRole("button", { name: "确认停止", exact: true }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("aborted");
+    await submit("NETWORK_EDITABLE_PRIVACY");
+    const read = async () =>
+      (await extension.toolCalls("network_log")).find((call) =>
+        call.observation?.includes("network-fixture-response"),
+      )?.observation ?? "";
+    await expect.poll(read).toContain("network-fixture-response");
+    const observation = await read();
     expect(observation).not.toContain("fixture-private-");
     expect(observation).toContain("Public card label");
     expect(observation).toContain("Public editor label");
