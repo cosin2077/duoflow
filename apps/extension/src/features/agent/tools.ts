@@ -165,6 +165,7 @@ export interface BrowserToolDependencies {
   withScreenshotUiHidden?: ResearchToolDependencies["withScreenshotUiHidden"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
+  switchTab?: BrowserRuntimeToolDependencies["switchTab"];
   renameConversation?: (
     id: Conversation["id"],
     title: string,
@@ -245,6 +246,7 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "web_extract",
   "fetch_url",
   "open_tab",
+  "switch_tab",
   "browser_tabs_list",
   "browser_tab_open",
   "browser_tab_update",
@@ -563,6 +565,7 @@ export function createBrowserToolRegistry(
     ...(dependencies.openBackgroundTask === undefined
       ? {}
       : { openBackgroundTask: dependencies.openBackgroundTask }),
+    ...(dependencies.switchTab === undefined ? {} : { switchTab: dependencies.switchTab }),
   });
   if (dependencies.browserControl) {
     registerBrowserControlTools(
