@@ -1,8 +1,12 @@
 {
   "name": "@duoflow/extension",
-  "version": "0.97.107",
+  "version": "0.97.108",
   "private": true,
   "type": "module",
+  "description": "DuoFlow Chrome Manifest V3 extension",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "build": "wxt build && node scripts/build-info.mjs",
     "dev": "wxt",
@@ -11,19 +15,19 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "wxt prepare && tsc --noEmit",
-    "e2e:server": "npx -y tsx scripts/server-e2e.mts"
+    "e2e:server": "tsx scripts/server-e2e.mts"
   },
   "dependencies": {
-    "@duoflow/agent-core": "workspace:^",
+    "@duoflow/agent-core": "workspace:*",
     "@duoflow/brand": "workspace:*",
     "@duoflow/contracts": "workspace:*",
     "@duoflow/i18n": "workspace:*",
     "@wxt-dev/module-react": "1.2.2",
-    "acorn": "^8.18.0",
+    "acorn": "8.18.0",
     "dexie": "4.4.5",
     "lucide-react": "1.33.0",
-    "parse5": "^8.0.1",
-    "pdfjs-dist": "^6.5.438",
+    "parse5": "8.0.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-hook-form": "7.85.0",
@@ -32,7 +36,7 @@
     "remark-parse": "11.0.0",
     "unified": "11.0.5",
     "wxt": "0.21.4",
-    "zod": "4.6.6"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",
@@ -48,7 +52,8 @@
     "jsdom": "26.1.0",
     "pixelmatch": "7.1.0",
     "pngjs": "7.0.0",
-    "vitest": "4.1.12"
+    "tsx": "catalog:",
+    "vitest": "catalog:"
   },
   "license": "MIT"
 }

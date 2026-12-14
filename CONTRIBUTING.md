@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-- Node.js 22+（CI 使用 22，本地 24 亦可）
+- Node.js 22.18+（CI 使用 22，本地 24 亦可）
 - pnpm 9.15.9（`packageManager` 已锁定，建议用 Corepack）
 - Chrome 138+（加载扩展与运行 e2e）
 

@@ -4,6 +4,27 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@biomejs/biome':
+      specifier: 2.5.9
+      version: 2.5.9
+    '@types/node':
+      specifier: 24.10.1
+      version: 24.10.1
+    tsx:
+      specifier: 4.23.13
+      version: 4.23.13
+    typescript:
+      specifier: 5.9.3
+      version: 5.9.3
+    vitest:
+      specifier: 4.1.12
+      version: 4.1.12
+    zod:
+      specifier: 4.6.6
+      version: 4.6.6
+
 overrides:
   fast-uri@3: 3.1.9
   fast-uri@4: 4.2.3
@@ -15,13 +36,13 @@ importers:
   .:
     devDependencies:
       '@biomejs/biome':
-        specifier: 2.5.9
+        specifier: 'catalog:'
         version: 2.5.9
       '@resvg/resvg-js':
         specifier: 2.6.2
         version: 2.6.2
       typescript:
-        specifier: 5.9.3
+        specifier: 'catalog:'
         version: 5.9.3
 
   apps/companion:
@@ -30,26 +51,26 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       zod:
-        specifier: 4.6.6
+        specifier: 'catalog:'
         version: 4.6.6
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       esbuild:
         specifier: 0.27.0
         version: 0.27.0
       typescript:
-        specifier: 5.9.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
   apps/extension:
     dependencies:
       '@duoflow/agent-core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/agent-core
       '@duoflow/brand':
         specifier: workspace:*
@@ -64,7 +85,7 @@ importers:
         specifier: 1.2.2
         version: 1.2.2(vite@7.3.7(@types/node@26.4.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))(wxt@0.21.4(esbuild@0.28.2)(rollup@4.62.4)(typescript@7.0.2)(vite@7.3.7(@types/node@26.4.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1)))
       acorn:
-        specifier: ^8.18.0
+        specifier: 8.18.0
         version: 8.18.0
       dexie:
         specifier: 4.4.5
@@ -73,10 +94,10 @@ importers:
         specifier: 1.33.0
         version: 1.33.0(react@19.2.8)
       parse5:
-        specifier: ^8.0.1
+        specifier: 8.0.1
         version: 8.0.1
       pdfjs-dist:
-        specifier: ^6.5.438
+        specifier: 6.5.438
         version: 6.5.438
       react:
         specifier: 19.2.8
@@ -103,7 +124,7 @@ importers:
         specifier: 0.21.4
         version: 0.21.4(esbuild@0.28.2)(rollup@4.62.4)(typescript@7.0.2)(vite@7.3.7(@types/node@26.4.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
       zod:
-        specifier: 4.6.6
+        specifier: 'catalog:'
         version: 4.6.6
     devDependencies:
       '@playwright/test':
@@ -145,8 +166,11 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.13
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@26.4.0)(jsdom@26.1.0)(vite@7.3.7(@types/node@26.4.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
   apps/server:
@@ -170,26 +194,20 @@ importers:
         specifier: 8.21.3
         version: 8.21.3
       zod:
-        specifier: 4.6.6
+        specifier: 'catalog:'
         version: 4.6.6
     devDependencies:
-      '@biomejs/biome':
-        specifier: 2.5.9
-        version: 2.5.9
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       '@types/ws':
         specifier: 8.18.1
         version: 8.18.1
-      fake-indexeddb:
-        specifier: 6.2.5
-        version: 6.2.5
       tsx:
-        specifier: 4.23.13
+        specifier: 'catalog:'
         version: 4.23.13
       typescript:
-        specifier: 5.9.3
+        specifier: 'catalog:'
         version: 5.9.3
 
   apps/website:
@@ -199,7 +217,7 @@ importers:
         version: link:../../packages/brand
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       vite:
         specifier: 7.3.7
@@ -214,23 +232,23 @@ importers:
         specifier: 3.0.6
         version: 3.0.6
       zod:
-        specifier: 4.6.6
+        specifier: 'catalog:'
         version: 4.6.6
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
   packages/brand:
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
   packages/contracts:
@@ -239,23 +257,23 @@ importers:
         specifier: workspace:*
         version: link:../brand
       zod:
-        specifier: 4.6.6
+        specifier: 'catalog:'
         version: 4.6.6
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
   packages/i18n:
     devDependencies:
       '@types/node':
-        specifier: 24.10.1
+        specifier: 'catalog:'
         version: 24.10.1
       vitest:
-        specifier: 4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@types/node@24.10.1)(jsdom@26.1.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
 packages:
@@ -3588,7 +3606,7 @@ snapshots:
 
   '@types/ws@8.18.1':
     dependencies:
-      '@types/node': 24.10.1
+      '@types/node': 26.4.0
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true

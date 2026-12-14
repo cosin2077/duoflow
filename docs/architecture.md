@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-11-24 按当前主干核对。安全与权限边界见 [security](security.md)，常见使用场景见 [usecases](usecases.md)。
+2026-12-14 按当前主干核对。安全与权限边界见 [security](security.md)，常见使用场景见 [usecases](usecases.md)。
 
 ## 工作区与职责
 
@@ -10,6 +10,7 @@
 | `packages/agent-core` | Provider 流协议、模型轮次、上下文投影、子任务与恢复分类 |
 | `packages/contracts` | Zod 合同、ID、消息、工具、Run、设置、远控 WS 帧与持久记录 |
 | `packages/brand` | 统一产品品牌名称、描述与文案组合常量 |
+| `packages/i18n` | 中英文文案目录与本地化格式化辅助 |
 | `apps/server` | Fastify + ws 服务；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
 | `apps/website` | 独立官网 Web App（中英文首页、交互演示与安装页） |
@@ -90,14 +91,15 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 - **Drive Apps**：授权、连接 epoch、资源范围、mutation journal、只读核验；与旧 `drive.file` 加密备份分开。
 - **Companion**：Zod Native 协议、命名文件根、公网 HTTP、macOS 系统 TTS、加密备份、非 shell 动态工具。浏览器内任务不依赖它启动。
 
-## 0.89—0.90 架构演进
+## 0.89—0.97 架构演进
 
 - **单主界面收敛（0.89.0）**：完整对话、历史、任务、设置、摘录库与受保护填写统一收敛至原生 **Side Panel**，彻底移除早期 `PageAgentApp`、`MiniHud`、`InlineAgentCard` 与 `EditorHandoff`；网页内仅保留极简 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx)（状态浮标 FAB、划词工具栏、翻译/解释卡片、高亮批注、按住解释、框选截图与操作指针）。
 - **纯对话模式与会话体验（0.88.20—0.89.2）**：支持无文档绑定的 `contextScope: "unbound"` 纯对话并在同一会话内自由切回网页执行；Side Panel 按窗口在 `chrome.storage.session` 持久化活动会话；最后选择的权限保存为新会话默认并在 Run 启动时冻结；历史列表按天分组并提供 sticky 日期带。
 - **Remote Control WebSocket 化（0.90.0）**：扩展后台通过 `RemoteControlWsClient` 与 `apps/server` 建立单一复用 WebSocket 连接（`ws-ticket` 一次性票据鉴权 + 25s 心跳 + 异常断线 90s TTL 恢复 + HTTP `/pull` 降级），支持任务终态 `result` 自动回传、SSE `/tasks/:taskId/stream` 实时流及 `/clients/:clientId/conversations` 按需会话 RPC。
+- **UI/UX 工程统一与大文件模块化拆分（0.97.99—0.97.107）**：建立 `platform/ui` 共享基础原语与统一表面引导；将设置页收敛为声明式 [settings-registry.ts](../apps/extension/src/features/settings/settings-registry.ts) + [use-settings-controller.ts](../apps/extension/src/features/settings/use-settings-controller.ts) + 侧栏快捷配置 [SidePanelQuickSettings.tsx](../apps/extension/src/features/settings/SidePanelQuickSettings.tsx) 并清理不可达分支；将任务视图独立至 [RunsView.tsx](../apps/extension/src/features/runs/RunsView.tsx)；将 [PageOverlayApp.tsx](../apps/extension/src/app/PageOverlayApp.tsx) 拆分为 `app/overlay/` 下 6 个低耦合 Hook/Helper 模块，并对 `SidePanelChat`、`MessageList`、`ChatShell`、`ConversationMenu` 完成职责拆分。
 
 ## 当前工程边界
 
-源码按模块组织，原 5,900+ 行的 `PageAgentApp.tsx` 已收敛拆替为精简的 [PageOverlayApp.tsx](../apps/extension/src/app/PageOverlayApp.tsx)，完整对话与摘录能力集中在 `SidePanelApp` / `SidePanelChat` / `SidePanelClipsView`；但 `background.ts` 与 `workflow.ts` 仍各有数千行，不能写成“入口只含薄装配”，后续拆分优先保留现有合同。
+源码按模块组织，原 5,900+ 行的 `PageAgentApp.tsx` 已拆分为精简的 [PageOverlayApp.tsx](../apps/extension/src/app/PageOverlayApp.tsx) + `app/overlay/`，设置与对话核心容器（`SettingsView`、`SidePanelApp`、`SidePanelChat`、`MessageList`、`ChatShell`、`ConversationMenu`）已完成阶段性解耦；但 `background.ts` 与 `workflow.ts` 仍各有数千行，不能写成“入口只含薄装配”，后续拆分优先保留现有合同。
 
 Rich text 使用 `react-markdown` + `remark-gfm`，包含安全表格容器及链接/图片 URL 守卫；未接入 `rehype-raw`/`rehype-sanitize`，原始 HTML 不作为可执行标记渲染。演示步骤录制和录制v3已实现；TaskOutcome按用户声明条件独立读取证据，历史结果进入ZIP/分析/回放，Skill加载版本与核验Run关联。rrweb/视频及通用外部写入对账仍属后续增强。
