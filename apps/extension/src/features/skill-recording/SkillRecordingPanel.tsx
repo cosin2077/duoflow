@@ -163,19 +163,8 @@ export function SkillRecordingPanel({
           <span className="wa-teach-timer">
             {formatElapsed(session.startedAt, paused ? session.updatedAt : nowMs)}
           </span>
-          <span
-            className={`wa-teach-mode-badge${session.videoMode === "tab_capture" ? " is-video" : ""}`}
-          >
-            {session.videoMode === "tab_capture" ? (
-              <Film size={10} aria-hidden="true" />
-            ) : (
-              <Layers size={10} aria-hidden="true" />
-            )}
-            <span>{captureBadgeLabel}</span>
-          </span>
         </div>
         <div className="wa-teach-header-actions">
-          <span className="wa-teach-count">{t("teach.stepCount", { count: stepCount })}</span>
           <button
             type="button"
             className="wa-teach-btn"
@@ -202,6 +191,25 @@ export function SkillRecordingPanel({
         </div>
       </div>
 
+      <div className="wa-teach-meta-row">
+        <span
+          className={`wa-teach-mode-badge${session.videoMode === "tab_capture" ? " is-video" : ""}`}
+        >
+          {session.videoMode === "tab_capture" ? (
+            <Film size={10} aria-hidden="true" />
+          ) : (
+            <Layers size={10} aria-hidden="true" />
+          )}
+          <span>{captureBadgeLabel}</span>
+        </span>
+        <span className="wa-teach-count">{t("teach.stepCount", { count: stepCount })}</span>
+        <span className="wa-teach-telemetry-meta">
+          {pointerCount > 0 || domCount > 0
+            ? t("teach.telemetryCount", { events: pointerCount, doms: domCount })
+            : t("teach.tip")}
+        </span>
+      </div>
+
       {onUpdateGoal ? (
         <input
           type="text"
@@ -219,11 +227,6 @@ export function SkillRecordingPanel({
       ) : null}
 
       <div className="wa-teach-footer-actions">
-        <span className="wa-teach-telemetry-meta">
-          {pointerCount > 0 || domCount > 0
-            ? t("teach.telemetryCount", { events: pointerCount, doms: domCount })
-            : t("teach.tip")}
-        </span>
         <div className="wa-teach-finish-group">
           <button
             type="button"
