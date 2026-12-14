@@ -23,11 +23,13 @@ import {
   FileJson,
   FolderOpen,
   History,
+  Link2,
   ListChecks,
   LoaderCircle,
   Maximize2,
   Minimize2,
   Minus,
+  PenLine,
   Pin,
   Plus,
   ScrollText,
@@ -69,19 +71,17 @@ import { Composer, type ComposerContextReference, type ComposerProps } from "./C
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { conversationMarkdown, downloadText, exportFileBase } from "./conversation-download";
 import { displayConversationTitle } from "./display-title";
-import { DraftComposerSlot } from "./DraftComposerSlot";
 import type { ConversationDraftController } from "./draft-controller";
+import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
-import { FollowCard } from "./FollowCard";
 import { InlineNotice, useInlineNotice } from "./InlineNotice";
 import { type MessageActionResult, MessageList, type MessageListProps } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
-import { RunErrorBar } from "./RunErrorBar";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { COMPOSER_SLASH_COMMANDS, parseComposerSlashCommand } from "./slash-commands";
 import { starterTemplateVisual } from "./starter-template-visual";
-import { UsageSummaryBar } from "./UsageSummaryBar";
 import type { UserInputChange } from "./UserInputCard";
+import { useConversationDraftState } from "./use-conversation-draft";
 
 export interface ChatShellProps {
   runStartedAt?: number | undefined;
@@ -282,9 +282,221 @@ export interface ChatShellProps {
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
 const TERMINAL_RUN_STATUSES: RunStatus[] = ["completed", "failed", "aborted", "uncertain"];
 
+function formatUsageTokens(value: number): string {
+  const tokens = Math.max(0, value || 0);
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
+}
+
+function formatUsageLatency(milliseconds: number): string {
+  return milliseconds >= 1_000
+    ? `${(milliseconds / 1_000).toFixed(1)}s`
+    : `${Math.round(milliseconds)}ms`;
+}
+
 function openSidePanelHistory(source: Element): void {
   const root = source.getRootNode() as Document | ShadowRoot;
   root.querySelector<HTMLButtonElement>(".wa-chat-header .wa-conversation-menu > button")?.click();
+}
+
+/**
+ * Run-level failure strip: one Chinese summary, an actionable hint, and the raw provider text
+ * only behind "详情". Configuration failures also offer the settings shortcut so a wrong API
+ * base does not leave the user guessing. Reuses the message-level error card styling.
+ */
+function RunErrorBar({
+  error,
+  onOpenSettings,
+  onDismiss,
+}: {
+  error: string;
+  onOpenSettings?: (() => void) | undefined;
+  onDismiss: () => void;
+}) {
+  const { t } = useI18n();
+  const presented = presentError(error);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
+  const showSettings = onOpenSettings !== undefined && presented.settingsRelated;
+  return (
+    <div className="wa-agent-error has-card" role="alert">
+      <div className="wa-error-card">
+        <strong>{presented.summary}</strong>
+        <button
+          type="button"
+          className="wa-error-dismiss"
+          aria-label={t("chat.errorDismiss")}
+          onClick={onDismiss}
+        >
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
+        {showSettings || showDetail ? (
+          <div className="wa-error-actions">
+            {showSettings ? (
+              <button type="button" onClick={onOpenSettings}>
+                {t("chat.errorOpenModelSettings")}
+              </button>
+            ) : null}
+            {showDetail ? (
+              <button
+                type="button"
+                aria-expanded={detailsOpen}
+                onClick={() => setDetailsOpen((open) => !open)}
+              >
+                {detailsOpen ? t("chat.errorHideDetail") : t("chat.errorShowDetail")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {detailsOpen ? <pre className="wa-error-detail">{presented.detail}</pre> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * R7/P3: replaces the composer on the surface that does not own the draft. It is deliberately
+ * not dismissible — it is the only way back — and it carries no stop button, since stopping
+ * lives once in the progress row / composer.
+ */
+function FollowCard({
+  variant,
+  busy,
+  notice,
+  connectionLost,
+  continueLabel,
+  onContinue,
+  onRetry,
+  onReconnect,
+}: {
+  variant: "page" | "sidepanel";
+  busy: boolean;
+  notice?: string | undefined;
+  connectionLost: boolean;
+  continueLabel?: string | undefined;
+  onContinue?: (() => void) | undefined;
+  onRetry?: (() => void | Promise<void>) | undefined;
+  onReconnect?: (() => void | Promise<void>) | undefined;
+}) {
+  const { t } = useI18n();
+  const otherSurface = variant === "page" ? t("chat.surfaceSidebar") : t("chat.surfacePagePanel");
+  const lost = connectionLost;
+  const title = lost
+    ? t("chat.followDisconnected", { surface: otherSurface })
+    : busy
+      ? (notice ?? t("chat.followTakingOver"))
+      : t("chat.followTypingIn", { surface: otherSurface });
+  const description = lost
+    ? t("chat.followLostDesc")
+    : busy && notice
+      ? t("chat.followLoadingHistory")
+      : (notice ?? (busy ? t("chat.followWaitingSync") : t("chat.followLiveSync")));
+  const actionLabel = lost ? t("chat.followReconnect") : continueLabel;
+  const action = lost ? onReconnect : onContinue;
+  return (
+    <section
+      className={`wa-handoff-card${lost ? " is-lost" : ""}`}
+      // Restored from the old handoff notice: the lock/unlock and connection state must be
+      // announced, and the card is not a focus-trapping dialog.
+      role="status"
+      aria-live="polite"
+      aria-label={title}
+      data-busy={busy || undefined}
+    >
+      <span className="wa-handoff-icon" aria-hidden="true">
+        {lost ? (
+          <Link2 size={16} />
+        ) : busy ? (
+          <LoaderCircle size={16} className="wa-handoff-spinner" />
+        ) : (
+          <PenLine size={16} />
+        )}
+      </span>
+      <div className="wa-handoff-copy">
+        <strong>{title}</strong>
+        <span>{description}</span>
+      </div>
+      <div className="wa-handoff-actions">
+        {onRetry ? (
+          <button type="button" className="is-secondary" onClick={() => void onRetry()}>
+            {t("chat.followRetryConfirm")}
+          </button>
+        ) : null}
+        {action && actionLabel ? (
+          <button
+            type="button"
+            className={lost ? "is-secondary" : "is-primary"}
+            disabled={busy && !lost}
+            onClick={() => void action()}
+          >
+            {lost ? null : <PenLine size={12} aria-hidden="true" />}
+            {actionLabel}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+interface DraftComposerSlotProps extends Omit<ComposerProps, "draft" | "attachments"> {
+  providerNotConfigured?: boolean | undefined;
+  onDraftReadyChange: (ready: boolean) => void;
+}
+
+/**
+ * Owns `useConversationDraftState` at the composer boundary so typing in the textarea does not
+ * re-render `ChatShell`, `MessageList`, or `ConversationMenu` on every keystroke.
+ */
+function DraftComposerSlot({
+  providerNotConfigured,
+  onDraftReadyChange,
+  draftController,
+  conversationId,
+  ...composerProps
+}: DraftComposerSlotProps) {
+  const { t } = useI18n();
+  const {
+    view: draftView,
+    error: draftLoadError,
+    retry: retryDraft,
+  } = useConversationDraftState(draftController, conversationId);
+  const ready = Boolean(draftView);
+  useEffect(() => {
+    onDraftReadyChange(ready);
+  }, [ready, onDraftReadyChange]);
+  if (draftView && !providerNotConfigured) {
+    return (
+      <Composer
+        {...composerProps}
+        conversationId={conversationId}
+        draftController={draftController}
+        draft={draftView.draft}
+        attachments={draftView.attachments}
+      />
+    );
+  }
+  if (providerNotConfigured) return null;
+  return (
+    <div className="wa-composer wa-composer-loading">
+      <textarea
+        aria-label={draftLoadError ? t("composer.label") : t("chat.draftLoadingLabel")}
+        disabled
+        placeholder={
+          draftLoadError ? t("chat.draftLoadErrorPlaceholder") : t("chat.draftLoadingPlaceholder")
+        }
+      />
+      <div role={draftLoadError ? "alert" : "status"}>
+        {draftLoadError ? t("chat.draftLoadErrorNotice") : t("chat.draftLoadingPlaceholder")}
+        {draftLoadError ? (
+          <button type="button" onClick={retryDraft}>
+            {t("chat.draftRetry")}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 const EMPTY_ARRAY: never[] = [];
@@ -1309,7 +1521,54 @@ export function ChatShell({
       ) : null}
 
       {usage && usageLimits ? (
-        <UsageSummaryBar usage={usage} usageLimits={usageLimits} />
+        <div className="wa-usage-summary" role="status" aria-label={t("chat.usageLabel")}>
+          <span title={t("chat.usageTurnsTitle")}>
+            {t("chat.usageTurns")}{" "}
+            {usage.taskUsage
+              ? `${usage.taskUsage.turnsComplete ? "" : "≥"}${usage.taskUsage.turns}`
+              : usage.hasTask
+                ? "—"
+                : "0"}
+          </span>
+          <span title={t("chat.usageContextTitle")}>
+            {t("chat.usageContext")}{" "}
+            {usage.context?.tokens == null
+              ? "—"
+              : `${usage.context.estimated ? "~" : ""}${formatUsageTokens(usage.context.tokens)}`}
+            /{formatUsageTokens(usage.context?.contextWindow ?? usageLimits.contextWindow)}
+          </span>
+          <span title={t("chat.usageTokensTitle")}>
+            {t("chat.usageTokens")}{" "}
+            {usage.taskUsage
+              ? usage.taskUsage.hasUsage ||
+                (usage.taskUsage.tokensComplete && !usage.taskUsage.pending)
+                ? `${usage.taskUsage.tokensComplete && !usage.taskUsage.pending ? "" : "≥"}${formatUsageTokens(usage.taskUsage.totalTokens)} tok`
+                : "—"
+              : usage.hasTask
+                ? "—"
+                : "0 tok"}
+          </span>
+          {usage.taskUsage?.lastLatencyMs == null ? null : (
+            <span>
+              {t("chat.usageLastLatency", {
+                latency: formatUsageLatency(usage.taskUsage.lastLatencyMs),
+              })}
+            </span>
+          )}
+          <details className="wa-stats-details">
+            <summary>{t("chat.usageDetails")}</summary>
+            <div>
+              {t("chat.usageCumulative", {
+                turns: usage.turns,
+                tokens: formatUsageTokens(usage.totalTokens),
+              })}
+            </div>
+            <div>{t("chat.usageFootnote")}</div>
+            {usage.hasTask && !usage.taskUsage?.turnsComplete ? (
+              <div>{t("chat.usageLegacyNotice")}</div>
+            ) : null}
+          </details>
+        </div>
       ) : null}
       {hasConversationProgress || recoveryPending ? null : (
         <ActivityBar
