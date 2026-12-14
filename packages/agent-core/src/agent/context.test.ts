@@ -572,6 +572,101 @@ describe("projectModelContext", () => {
 
     expect(projected.map(({ id }) => id)).toEqual([summary.id, latest.id]);
   });
+
+  it("folds older large page_snapshot and get_page_html receipts while keeping the latest 2 intact", () => {
+    const makeReceipt = (name: "page_snapshot" | "get_page_html", rev: number, payload: string) => {
+      const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+      const call = CanonicalMessageSchema.parse({
+        ...message("assistant", ""),
+        toolCallIds: [toolCallId],
+        toolCalls: [{ id: `call-${name}-${rev}`, name, arguments: {} }],
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        ...message("tool", payload, { toolCallIds: [toolCallId] }),
+        status: "complete",
+        toolResult: {
+          toolCallId,
+          name,
+          result: payload,
+          outputTrust: "page",
+          status: "completed",
+        },
+      });
+      return { call, receipt };
+    };
+    const bigSnapshot = (rev: number) =>
+      JSON.stringify({
+        documentId: `doc-${rev}`,
+        revision: rev,
+        url: `https://example.test/step-${rev}`,
+        title: `Step ${rev}`,
+        truncated: false,
+        alerts: rev === 1 ? ["Validation error"] : [],
+        nodes: Array.from({ length: 12 }, (_, idx) => ({
+          index: idx + 1,
+          tag: "button",
+          role: "button",
+          name: `Action ${rev}-${idx + 1} ${"x".repeat(30)}`,
+        })),
+      });
+    const bigHtml = (rev: number) =>
+      JSON.stringify({ html: `<div id="step-${rev}">${"a".repeat(800)}</div>` });
+
+    const s1 = makeReceipt("page_snapshot", 1, bigSnapshot(1));
+    const s2 = makeReceipt("page_snapshot", 2, bigSnapshot(2));
+    const s3 = makeReceipt("page_snapshot", 3, bigSnapshot(3));
+    const s4 = makeReceipt("page_snapshot", 4, bigSnapshot(4));
+    const h1 = makeReceipt("get_page_html", 1, bigHtml(1));
+    const h2 = makeReceipt("get_page_html", 2, bigHtml(2));
+    const h3 = makeReceipt("get_page_html", 3, bigHtml(3));
+    const h4 = makeReceipt("get_page_html", 4, bigHtml(4));
+
+    const projected = projectModelContext(
+      [
+        message("user", "Fill the multi-step form"),
+        s1.call,
+        s1.receipt,
+        s2.call,
+        s2.receipt,
+        s3.call,
+        s3.receipt,
+        s4.call,
+        s4.receipt,
+        h1.call,
+        h1.receipt,
+        h2.call,
+        h2.receipt,
+        h3.call,
+        h3.receipt,
+        h4.call,
+        h4.receipt,
+      ],
+      { contextWindow: 100_000 },
+    );
+
+    const byId = new Map(projected.map((m) => [m.id, m]));
+    const s1Folded = JSON.parse(byId.get(s1.receipt.id)?.content ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(s1Folded).toMatchObject({
+      folded: true,
+      url: "https://example.test/step-1",
+      title: "Step 1",
+      revision: 1,
+      nodeCount: 12,
+      alerts: ["Validation error"],
+    });
+    expect(byId.get(s2.receipt.id)?.content).toContain('"folded":true');
+    // Latest 2 snapshots stay verbatim
+    expect(byId.get(s3.receipt.id)?.content).toBe(s3.receipt.content);
+    expect(byId.get(s4.receipt.id)?.content).toBe(s4.receipt.content);
+    // Older HTML reads are folded while latest 2 stay verbatim
+    expect(byId.get(h1.receipt.id)?.content).toContain('"folded":true');
+    expect(byId.get(h2.receipt.id)?.content).toContain('"folded":true');
+    expect(byId.get(h3.receipt.id)?.content).toBe(h3.receipt.content);
+    expect(byId.get(h4.receipt.id)?.content).toBe(h4.receipt.content);
+  });
 });
 
 it("reserves fixed provider input outside the calibrated history budget", () => {

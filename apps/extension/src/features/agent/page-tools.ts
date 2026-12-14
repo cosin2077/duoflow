@@ -1219,7 +1219,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "input_text",
-        "向页面输入控件写入文本（支持常规输入框、同源富文本 iframe 编辑器如 TinyMCE/CKEditor、登录密码/验证码等表单输入；省略 idx 时直接向当前已聚焦元素或 iframe 光标处插入文本）",
+        "向页面输入控件写入文本（支持常规输入框、同源富文本 iframe 编辑器如 TinyMCE/CKEditor、登录密码/验证码等表单输入；省略 idx 时直接向当前已聚焦元素或 iframe 光标处插入文本）。同一静态表单的多个独立输入框可在同一轮连续发出多个 input_text 调用并依据返回 readback 确认，无需每填一格就重复 page_snapshot",
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),

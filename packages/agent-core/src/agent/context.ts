@@ -13,6 +13,48 @@ import { stringifyPromptEnvelope } from "./prompt-envelope";
 
 const PAGE_STATE_TOOLS = new Set(["page_snapshot", "get_page_text", "resolve_text"]);
 const STALE_PAGE_STATE_RESULT = "[历史页面状态已过期，如需最新状态请重新调用 page_snapshot]";
+const SNAPSHOT_FOLD_TRIGGER_COUNT = 4;
+const SNAPSHOT_FOLD_KEEP_RECENT = 2;
+const SNAPSHOT_FOLD_MIN_CHARS = 400;
+const HTML_FOLD_TRIGGER_COUNT = 4;
+const HTML_FOLD_KEEP_RECENT = 2;
+const HTML_FOLD_MIN_CHARS = 600;
+
+function foldHistoricalPageSnapshot(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const nodes = Array.isArray(parsed.nodes) ? parsed.nodes : undefined;
+      const alerts = Array.isArray(parsed.alerts)
+        ? parsed.alerts.filter((item): item is string => typeof item === "string").slice(0, 3)
+        : undefined;
+      return JSON.stringify({
+        folded: true,
+        ...(typeof parsed.url === "string" ? { url: parsed.url.slice(0, 300) } : {}),
+        ...(typeof parsed.title === "string" ? { title: parsed.title.slice(0, 120) } : {}),
+        ...(typeof parsed.revision === "number" ? { revision: parsed.revision } : {}),
+        ...(nodes === undefined ? {} : { nodeCount: nodes.length }),
+        ...(alerts && alerts.length > 0 ? { alerts } : {}),
+        note: "历史页面快照节点已折叠，如需操作或获取最新编号请重新调用 page_snapshot",
+      });
+    }
+  } catch {
+    /* Non-JSON snapshot output falls back to a generic folded stub. */
+  }
+  return JSON.stringify({
+    folded: true,
+    chars: raw.length,
+    note: "历史页面快照已折叠，如需最新状态请重新调用 page_snapshot",
+  });
+}
+
+function foldHistoricalPageHtml(raw: string): string {
+  return JSON.stringify({
+    folded: true,
+    chars: raw.length,
+    note: "历史页面 HTML 已折叠，如需最新 DOM 请重新调用 get_page_html",
+  });
+}
 
 export interface ContextProjectionOptions {
   contextWindow: number;
@@ -357,6 +399,41 @@ export function projectModelContext(
     }
   }
 
+  const foldedToolResults = new Map<string, string>();
+  const completedSnapshots: CanonicalMessage[] = [];
+  const completedHtmlReads: CanonicalMessage[] = [];
+  for (const message of selectedMessages) {
+    if (
+      message.role !== "tool" ||
+      message.status !== "complete" ||
+      message.toolResult?.status !== "completed" ||
+      stalePageStateMessageIds.has(message.id)
+    ) {
+      continue;
+    }
+    if (message.toolResult.name === "page_snapshot") {
+      completedSnapshots.push(message);
+    } else if (message.toolResult.name === "get_page_html") {
+      completedHtmlReads.push(message);
+    }
+  }
+  if (completedSnapshots.length >= SNAPSHOT_FOLD_TRIGGER_COUNT) {
+    for (const message of completedSnapshots.slice(0, -SNAPSHOT_FOLD_KEEP_RECENT)) {
+      const raw = message.toolResult?.result ?? message.content;
+      if (raw.length > SNAPSHOT_FOLD_MIN_CHARS) {
+        foldedToolResults.set(message.id, foldHistoricalPageSnapshot(raw));
+      }
+    }
+  }
+  if (completedHtmlReads.length >= HTML_FOLD_TRIGGER_COUNT) {
+    for (const message of completedHtmlReads.slice(0, -HTML_FOLD_KEEP_RECENT)) {
+      const raw = message.toolResult?.result ?? message.content;
+      if (raw.length > HTML_FOLD_MIN_CHARS) {
+        foldedToolResults.set(message.id, foldHistoricalPageHtml(raw));
+      }
+    }
+  }
+
   return [...required, ...selectedMessages].map((message) => {
     if (
       stalePageStateMessageIds.has(message.id) &&
@@ -367,6 +444,14 @@ export function projectModelContext(
         ...message,
         content: STALE_PAGE_STATE_RESULT,
         toolResult: { ...message.toolResult, result: STALE_PAGE_STATE_RESULT },
+      };
+    }
+    const folded = foldedToolResults.get(message.id);
+    if (folded !== undefined && message.role === "tool" && message.toolResult !== undefined) {
+      return {
+        ...message,
+        content: folded,
+        toolResult: { ...message.toolResult, result: folded },
       };
     }
     if (message.contextSummary !== undefined) {
