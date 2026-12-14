@@ -2,6 +2,11 @@
   "name": "duoflow-workspace",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "description": "DuoFlow monorepo workspace (Chrome MV3 extension, Server, Companion, Website)",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/cosin2077/duoflow.git"
@@ -20,6 +25,9 @@
     "check": "biome check .",
     "check:write": "biome check --write .",
     "dev": "pnpm --filter @duoflow/extension dev",
+    "server:dev": "pnpm --filter @duoflow/server dev",
+    "server:build": "pnpm --filter @duoflow/server build",
+    "server:test": "pnpm --filter @duoflow/server test",
     "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
     "eval:agent:micro": "pnpm --filter @duoflow/extension exec vitest run --config vitest.eval.config.ts",
     "eval:compaction": "pnpm --filter @duoflow/extension exec vitest run --config vitest.compaction.config.ts",
@@ -44,9 +52,9 @@
     "website:release": "pnpm branding:check && pnpm --filter @duoflow/website release"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.9",
+    "@biomejs/biome": "catalog:",
     "@resvg/resvg-js": "2.6.2",
-    "typescript": "5.9.3"
+    "typescript": "catalog:"
   },
   "pnpm": {
     "overrides": {

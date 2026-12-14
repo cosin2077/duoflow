@@ -3,6 +3,10 @@
   "version": "0.1.3",
   "private": true,
   "type": "module",
+  "description": "DuoFlow Native Messaging companion host",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "bin": {
     "duoflow-companion": "./dist/index.js"
   },
@@ -13,13 +17,13 @@
   },
   "dependencies": {
     "@duoflow/contracts": "workspace:*",
-    "zod": "4.6.6"
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
+    "@types/node": "catalog:",
     "esbuild": "0.27.0",
-    "typescript": "5.9.3",
-    "vitest": "4.1.12"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "license": "MIT"
 }

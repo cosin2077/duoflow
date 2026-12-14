@@ -23,7 +23,6 @@ deploy/browser-node/data/
 # 走查/截图临时产物（保留在磁盘，不入库）
 .verify-proofs/
 /artifacts/
-/.verify-proofs/
 /docs/reviews/
 /docs/qa-live-*/
 /*-qa.md

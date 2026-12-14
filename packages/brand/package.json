@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "DuoFlow shared product branding constants and copy",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,8 +15,8 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
-    "vitest": "4.1.12"
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
   },
   "license": "MIT"
 }

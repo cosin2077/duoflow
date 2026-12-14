@@ -4,14 +4,10 @@ WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
-COPY packages/brand/package.json packages/brand/package.json
-COPY packages/contracts/package.json packages/contracts/package.json
 COPY apps/server/package.json apps/server/package.json
 
 RUN pnpm install --frozen-lockfile --filter @duoflow/server...
 
-COPY packages/brand packages/brand
-COPY packages/contracts packages/contracts
 COPY apps/server apps/server
 
 RUN pnpm --filter @duoflow/server build

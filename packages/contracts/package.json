@@ -3,6 +3,10 @@
   "version": "0.1.11",
   "private": true,
   "type": "module",
+  "description": "DuoFlow shared Zod schemas and protocol contracts",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -12,11 +16,11 @@
   },
   "dependencies": {
     "@duoflow/brand": "workspace:*",
-    "zod": "4.6.6"
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
-    "vitest": "4.1.12"
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
   },
   "license": "MIT"
 }

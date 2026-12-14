@@ -150,10 +150,7 @@ describe("ContentPageExecutor", () => {
     const removeListener = vi.spyOn(window, "removeEventListener");
     const executor = new ContentPageExecutor(document, "pointer-toggle-doc");
     try {
-      executor.operationPointerSource.update(
-        { phase: "streaming", active: true },
-        {},
-      );
+      executor.operationPointerSource.update({ phase: "streaming", active: true }, {});
       const firstRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
       const firstShadow = firstRoot?.shadowRoot;
       expect(firstRoot).not.toBeNull();
@@ -2736,10 +2733,7 @@ describe("ContentPageExecutor", () => {
     try {
       executor.setOperationPointerEnabled(true);
       executor.setOperationPointerPace("demo");
-      executor.operationPointerSource.update(
-        { phase: "tool", active: true },
-        {},
-      );
+      executor.operationPointerSource.update({ phase: "tool", active: true }, {});
       let resolved = false;
       const pending = executor
         .execute({
@@ -2781,10 +2775,7 @@ describe("ContentPageExecutor", () => {
     const executor = new ContentPageExecutor(document, "script-observer-doc");
     try {
       executor.setOperationPointerEnabled(true);
-      executor.operationPointerSource.update(
-        { phase: "tool", active: true },
-        {},
-      );
+      executor.operationPointerSource.update({ phase: "tool", active: true }, {});
       // 1. Script that clicks an element: observer catches untrusted click & highlights target.
       await executor.execute({
         type: "pointerCue",
