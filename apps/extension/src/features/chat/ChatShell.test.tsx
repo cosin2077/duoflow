@@ -3697,7 +3697,7 @@ describe("ChatShell", () => {
     expect(screen.getByText("我能阅读并操作当前页面，具体权限由当前会话设置决定。")).toBeVisible();
     const starters = document.querySelector(".wa-r9-template-list");
     if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    expect(within(starters).getByRole("button", { name: "通俗讲解这篇内容" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "认知脚手架精学" })).toBeVisible();
     expect(within(starters).getByRole("button", { name: "精炼总结当前页面" })).toBeVisible();
     expect(within(starters).getByRole("button", { name: "深度调研当前主题" })).toBeVisible();
     expect(within(starters).getByRole("button", { name: "提取关键信息与要点" })).toBeVisible();
@@ -3796,7 +3796,7 @@ describe("ChatShell", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
     expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作共用同一个模型");
-    expect(screen.queryByRole("button", { name: "通俗讲解这篇内容" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "认知脚手架精学" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Read and change all your data on all websites",

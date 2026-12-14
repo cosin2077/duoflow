@@ -617,10 +617,10 @@ export const en = {
 
   // Starter templates (built-in + management)
   "starter.iconForm": "Form",
-  "starter.builtin.explain.label": "Explain in plain terms",
-  "starter.builtin.explain.desc": "Break down complex ideas in simple language",
+  "starter.builtin.explain.label": "Learn step by step",
+  "starter.builtin.explain.desc": "Build core intuition first, then master the full framework",
   "starter.builtin.explain.prompt":
-    "Explain the current page in plain, easy-to-understand language, using concrete examples for complex concepts.",
+    "Help me genuinely understand and learn the content of the current page. Act as a cognitive scaffold and guide me through four stages:\n1. Big-picture intuition: In 1-2 plain sentences, explain what problem this addresses and its core idea.\n2. Step-by-step breakdown: Unpack key concepts and reasoning from simple to deep, using relatable analogies or concrete examples for technical terms.\n3. Systematic framework: Connect the core ideas into a clear mental model (relationships, boundaries, and common misconceptions).\n4. Check & next steps: Finish with 2-3 brief self-check questions or follow-up directions to confirm real mastery.",
   "starter.builtin.conciseSummary.label": "Summarize this page",
   "starter.builtin.conciseSummary.desc": "Distill core points and key takeaways concisely",
   "starter.builtin.conciseSummary.prompt":

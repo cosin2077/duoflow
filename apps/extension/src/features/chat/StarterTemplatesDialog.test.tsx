@@ -32,7 +32,7 @@ describe("starter templates", () => {
     render(<Harness />);
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
-    await user.click(within(dialog).getByRole("button", { name: "通俗讲解这篇内容" }));
+    await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
     const firstName = within(dialog).getAllByLabelText(/名称/u)[0];
     const firstPrompt = within(dialog).getAllByLabelText(/提示词/u)[0];
     if (!firstName || !firstPrompt) throw new Error("template fields missing");
@@ -68,7 +68,7 @@ describe("starter templates", () => {
     render(<MessageList messages={[]} onSaveStarterTemplates={save} />);
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
-    await user.click(within(dialog).getByRole("button", { name: "通俗讲解这篇内容" }));
+    await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
     await user.click(within(dialog).getByRole("button", { name: /删除模板/u }));
     await user.click(within(dialog).getByRole("button", { name: "精炼总结当前页面" }));
     expect(within(dialog).getAllByLabelText(/名称/u)[0]).toHaveValue("精炼总结当前页面");
@@ -89,11 +89,11 @@ describe("starter templates", () => {
     );
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
-    await user.click(within(dialog).getByRole("button", { name: "通俗讲解这篇内容" }));
+    await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
     await user.click(within(dialog).getByRole("button", { name: "完成" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("保存失败");
-    await user.click(within(dialog).getByRole("button", { name: "通俗讲解这篇内容" }));
-    expect(within(dialog).getAllByLabelText(/名称/u)[0]).toHaveValue("通俗讲解这篇内容");
+    await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
+    expect(within(dialog).getAllByLabelText(/名称/u)[0]).toHaveValue("认知脚手架精学");
   });
 });
