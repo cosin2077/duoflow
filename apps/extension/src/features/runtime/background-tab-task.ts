@@ -480,7 +480,7 @@ export class BackgroundTabTaskService {
               runId: child.id,
               message: "等待超时，任务仍在后台执行",
             });
-          }, 5 * 60_000);
+          }, 4 * 60_000);
         }),
       ]);
     } finally {

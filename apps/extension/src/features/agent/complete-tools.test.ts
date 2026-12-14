@@ -137,6 +137,7 @@ function createRegistry(
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
     captureVisibleViewport?: BrowserToolDependencies["captureVisibleViewport"];
     openBackgroundTask?: BrowserToolDependencies["openBackgroundTask"];
+    switchTab?: BrowserToolDependencies["switchTab"];
     crossTab?: BrowserToolDependencies["crossTab"];
     pageSource?: Pick<
       PageSourceWorkspaceApi,
@@ -236,6 +237,7 @@ function createRegistry(
       ...(overrides.openBackgroundTask === undefined
         ? {}
         : { openBackgroundTask: overrides.openBackgroundTask }),
+      ...(overrides.switchTab === undefined ? {} : { switchTab: overrides.switchTab }),
       ...(overrides.pageSource === undefined ? {} : { pageSource: overrides.pageSource }),
       ...(overrides.crossTab === undefined ? {} : { crossTab: overrides.crossTab }),
       isPageModificationEnabled: vi.fn(async () => true),
@@ -3912,11 +3914,44 @@ describe("complete browser Agent tools", () => {
         sourceRunId,
       ),
     ).resolves.toMatchObject({ observation: expect.stringContaining('"status":"dispatched"') });
-    expect(openBackgroundTask).toHaveBeenCalledWith(sourceRunId, {
-      url: "https://child.example/task",
-      instruction: "完成签到",
-      wait: true,
+    expect(openBackgroundTask).toHaveBeenCalledWith(
+      sourceRunId,
+      {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+      },
+      undefined,
+    );
+  });
+
+  it("dispatches switch_tab with validated tab_id and activate defaults", async () => {
+    const database = new DuoFlowDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const switchTab = vi.fn(async () => ({
+      switched: true,
+      previousTabId: 10,
+      tabId: 42,
+      url: "http://127.0.0.1:18765/inbox",
+      title: "Inbox",
+    }));
+    const registry = createRegistry(database, { switchTab });
+    const sourceRunId = createId("run");
+
+    await expect(
+      execute(registry, "switch_tab", { tab_id: -1 }, sourceRunId),
+    ).rejects.toBeInstanceOf(z.ZodError);
+    expect(switchTab).not.toHaveBeenCalled();
+
+    const result = await execute(registry, "switch_tab", { tab_id: 42 }, sourceRunId);
+    expect(result).toMatchObject({
+      observation: expect.stringContaining('"previousTabId":10'),
     });
+    expect(switchTab).toHaveBeenCalledWith(
+      sourceRunId,
+      { tabId: 42, activate: true },
+      expect.any(AbortSignal),
+    );
   });
 
   it("exposes AnySearch batch queries and vertical-domain discovery to the Agent", async () => {

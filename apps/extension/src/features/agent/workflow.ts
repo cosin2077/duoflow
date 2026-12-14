@@ -581,6 +581,7 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "manage_page_automations",
   "cross_page",
   "open_tab",
+  "switch_tab",
   "manage_cookies",
   "browser_capture_visible",
 ]);
@@ -3039,7 +3040,7 @@ export class AgentWorkflow {
     }
 
     const writeTabIds = new Set<number>();
-    if (call.name === "browser_tab_update") {
+    if (call.name === "browser_tab_update" || call.name === "switch_tab") {
       const args = call.arguments as { tab_id?: unknown; tab_ids?: unknown };
       const singleId = parseTabId(args.tab_id);
       if (singleId !== undefined) writeTabIds.add(singleId);
@@ -3068,6 +3069,18 @@ export class AgentWorkflow {
             `标签页 ${tabId} 正被另一个运行中的任务执行页面操作，禁止同时修改或导航；如需访问其他网页，请改用 browser_tab_open({ active: false }) 新开后台标签页。`,
           ),
         };
+      }
+      if (call.name === "switch_tab") {
+        const occupying = await this.findActiveRunOnTab(tabId, run.conversationId);
+        if (occupying) {
+          return {
+            ok: false,
+            error: domainError(
+              "CONVERSATION_BUSY",
+              `标签页 ${tabId} 正被另一个运行中的任务占用，禁止切换绑定；请等待其完成或新开独立标签页。`,
+            ),
+          };
+        }
       }
     }
     for (const tabId of writeTabIds) {

@@ -36,6 +36,15 @@ export interface BrowserRuntimeToolDependencies {
       instruction: string;
       wait: boolean;
     },
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>>;
+  switchTab?(
+    runId: RunId,
+    input: {
+      tabId: number;
+      activate: boolean;
+    },
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>>;
 }
 
@@ -85,6 +94,12 @@ const OpenTabSchema = z
     url: z.url().refine((value) => /^https?:\/\//iu.test(value), "HTTP(S) required"),
     instruction: z.string().trim().min(1).max(32_000),
     wait: z.boolean().default(true),
+  })
+  .strict();
+const SwitchTabSchema = z
+  .object({
+    tab_id: z.number().int().min(0),
+    activate: z.boolean().default(true),
   })
   .strict();
 
@@ -308,18 +323,75 @@ export function registerBrowserRuntimeTools(
           },
         },
       ),
-      async (call) => {
+      async (call, context) => {
         if (!dependencies.openBackgroundTask) {
           throw domainError("INVALID_CONFIGURATION", "后台标签页任务能力不可用");
         }
         const input = OpenTabSchema.parse(call.arguments);
         return {
           observation: JSON.stringify(
-            await dependencies.openBackgroundTask(call.runId, {
-              url: input.url,
-              instruction: input.instruction,
-              wait: input.wait,
-            }),
+            await dependencies.openBackgroundTask(
+              call.runId,
+              {
+                url: input.url,
+                instruction: input.instruction,
+                wait: input.wait,
+              },
+              context.signal,
+            ),
+          ),
+        };
+      },
+    )
+    .register(
+      defineTool(
+        "switch_tab",
+        "将当前会话的页面操作目标无损切换到指定标签页（不导航或破坏原标签页状态），并返回 previousTabId 便于完成后切回。适合需要查收邮件验证码、查看新打开的弹窗/参考页或多页对照而不丢失原 SPA 表单状态的场景；仅支持普通 HTTP(S) 网页，禁止抢占其他运行中任务的标签页",
+        objectParameters(
+          {
+            tab_id: {
+              type: "integer",
+              minimum: 0,
+              description: "目标标签页 ID（来自 browser_tab_open 或 browser_tabs_list）",
+            },
+            activate: {
+              type: "boolean",
+              default: true,
+              description: "是否同时将该标签页切到前台（默认 true，确保截图与视口交互正常）",
+            },
+          },
+          ["tab_id"],
+        ),
+        {
+          scope: "browser",
+          effect: "reversible-write",
+          risk: "low",
+          executor: "background",
+          replay: "safe",
+          permissions: ["tabs"],
+          runtime: {
+            outputTrust: "trusted-status",
+            timeoutMs: 30_000,
+            surfaces: ["agent"],
+          },
+        },
+      ),
+      async (call, context) => {
+        if (!dependencies.switchTab) {
+          throw domainError("INVALID_CONFIGURATION", "切换绑定标签页能力不可用");
+        }
+        const input = SwitchTabSchema.parse(call.arguments);
+        const signal = toolAbortSignal(context, 25_000);
+        return {
+          observation: JSON.stringify(
+            await dependencies.switchTab(
+              call.runId,
+              {
+                tabId: input.tab_id,
+                activate: input.activate,
+              },
+              signal,
+            ),
           ),
         };
       },
