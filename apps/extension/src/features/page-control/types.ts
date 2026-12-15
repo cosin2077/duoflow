@@ -768,6 +768,101 @@ const MonitorObserveCommandSchema = z
   .object({ type: z.literal("observeMonitor"), selector: z.string().trim().min(1).max(1000) })
   .strict();
 
+export const BatchActionStepSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("input"),
+      idx: z.number().int().positive().optional(),
+      revision: z.number().int().positive().optional(),
+      text: z.string().max(200_000),
+      expectValue: z.string().max(500).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("select"),
+      idx: z.number().int().positive(),
+      revision: z.number().int().positive().optional(),
+      values: z.array(z.string()).min(1).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("check"),
+      idx: z.number().int().positive(),
+      revision: z.number().int().positive().optional(),
+      checked: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("click"),
+      idx: z.number().int().positive(),
+      revision: z.number().int().positive().optional(),
+      button: z.enum(["left", "right", "middle"]).default("left"),
+      clickCount: z.number().int().min(1).max(3).default(1),
+      modifiers: z.array(ModifierSchema).max(4).default([]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("pressKey"),
+      idx: z.number().int().positive().optional(),
+      revision: z.number().int().positive().optional(),
+      key: z.string().min(1).max(64),
+      modifiers: z.array(ModifierSchema).max(4).default([]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("hover"),
+      idx: z.number().int().positive(),
+      revision: z.number().int().positive().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("scroll"),
+      idx: z.number().int().positive().optional(),
+      revision: z.number().int().positive().optional(),
+      direction: z.enum(["up", "down", "top", "bottom"]).optional(),
+      x: z.number().finite().optional(),
+      y: z.number().finite().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("waitFor"),
+      selector: z.string().min(1).max(4_000),
+      state: z.enum(["present", "visible", "hidden", "gone", "clickable"]).default("visible"),
+      timeoutMs: z.number().int().min(0).max(15_000).default(5_000),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("waitNetwork"),
+      urlIncludes: z.string().min(1).max(500).optional(),
+      method: z.string().min(1).max(20).optional(),
+      statusMin: z.number().int().min(100).max(599).optional(),
+      statusMax: z.number().int().min(100).max(599).optional(),
+      timeoutMs: z.number().int().min(0).max(15_000).default(5_000),
+    })
+    .strict(),
+]);
+
+export const BatchActionsCommandSchema = z
+  .object({
+    type: z.literal("batchActions"),
+    revision: z.number().int().positive().optional(),
+    steps: z.array(BatchActionStepSchema).min(1).max(12),
+    onError: z.enum(["abort", "skip"]).default("abort"),
+    stopOnUrlChange: z.boolean().default(true),
+    settleMs: z.number().int().min(0).max(2_000).default(320),
+    /** Set by background only when policy approved commit steps inside the batch. */
+    commitApproved: z.boolean().optional(),
+  })
+  .strict();
+
 /** Read-only risk probe used by the approval policy before click_element / press_key. */
 export const ClassifyTargetCommandSchema = z
   .object({
@@ -847,7 +942,11 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ManagePageAutomationsCommandSchema,
   ManageLifecycleHooksCommandSchema,
   ManageSkillRecordingCommandSchema,
+  BatchActionsCommandSchema,
 ]);
+
+export type BatchActionStep = z.infer<typeof BatchActionStepSchema>;
+export type BatchActionsCommand = z.infer<typeof BatchActionsCommandSchema>;
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;
 export type ClickAtCommand = Omit<z.infer<typeof ClickAtCommandSchema>, "type">;

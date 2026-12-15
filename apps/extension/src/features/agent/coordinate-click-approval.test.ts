@@ -5,7 +5,10 @@ import {
   toolDefinitionDigest,
 } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { evaluateCoordinateClickApproval } from "./coordinate-click-approval";
+import {
+  evaluateCommitActionApproval,
+  evaluateCoordinateClickApproval,
+} from "./coordinate-click-approval";
 import type { PageCommandSender } from "./page-tools";
 
 const definition = ToolDefinitionSchema.parse({
@@ -65,5 +68,65 @@ describe("evaluateCoordinateClickApproval", () => {
       y: 30,
       space: "viewport",
     });
+  });
+
+  it("evaluates page_batch_actions steps and requires guarded approval when any click/Enter step is page-commit", async () => {
+    const send = vi.fn<PageCommandSender>(async (_target, command) => {
+      if (command.type === "classifyTarget" && command.index === 5) {
+        return {
+          risk: "page-commit",
+          hit: "button#submit-order",
+          label: "提交订单",
+        };
+      }
+      return {
+        risk: "page-reversible",
+        hit: "button#filter",
+      };
+    });
+    const batchDef = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "page_batch_actions",
+      description: "Batch page actions",
+    });
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "page_batch_actions",
+      arguments: {
+        revision: 3,
+        steps: [
+          { action: "input", idx: 1, text: "hello" },
+          { action: "click", idx: 2 },
+          { action: "click", idx: 5 },
+        ],
+      },
+      capability: batchDef.capability,
+      definitionDigest: await toolDefinitionDigest(batchDef),
+      status: "planned",
+      idempotencyKey: "batch-approval",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const target = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/checkout",
+    };
+
+    const result = await evaluateCommitActionApproval(send, call, {
+      mode: "guarded",
+      site: target.url,
+      target,
+    });
+    expect(result).toMatchObject({
+      context: {
+        kind: "page_commit",
+        target: "button#submit-order",
+        action: expect.stringContaining("提交订单"),
+      },
+    });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 });

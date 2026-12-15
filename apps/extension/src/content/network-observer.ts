@@ -21,7 +21,7 @@ export const PAGE_OBSERVER_CHANNEL = "__wa_net_v1";
 
 export type NetworkObservationType = "resource" | "fetch" | "xhr" | "ws" | "sse" | "click" | "dom";
 
-interface PageNetworkObservation {
+export interface PageNetworkObservation {
   type: "fetch" | "xhr" | "ws" | "sse";
   phase: "request" | "response" | "open" | "message" | "close" | "error";
   method?: string;
@@ -437,6 +437,7 @@ interface NetworkBarrierWaiter {
 export class NetworkObserver {
   private readonly entries: BufferedObservation[] = [];
   private readonly barriers = new Map<string, NetworkBarrierWaiter>();
+  private readonly entryListeners = new Set<(entry: NetworkObservation, order: number) => void>();
   private clearedPageSequence = 0;
   private capturedPageSequence = 0;
   private disposed = false;
@@ -598,6 +599,7 @@ export class NetworkObserver {
       barrier.reject(new Error("Network observer has been disposed"));
     }
     this.barriers.clear();
+    this.entryListeners.clear();
     this.target.removeEventListener("message", this.onMessage);
     this.document.removeEventListener("click", this.onClick, true);
     this.mutationObserver?.disconnect();
@@ -637,15 +639,113 @@ export class NetworkObserver {
   }
   private totalBufferChars = 0;
 
+  cursor(): number {
+    return this.observationOrder;
+  }
+
+  entriesSince(
+    sinceOrder: number,
+    options?: { types?: readonly NetworkObservationType[]; limit?: number },
+  ): NetworkObservation[] {
+    const allowedTypes = options?.types ? new Set(options.types) : undefined;
+    const matched: NetworkObservation[] = [];
+    for (const item of this.entries) {
+      if (item.order <= sinceOrder) continue;
+      if (allowedTypes && !allowedTypes.has(item.entry.type)) continue;
+      matched.push(item.entry);
+    }
+    if (options?.limit !== undefined && options.limit > 0 && matched.length > options.limit) {
+      return matched.slice(-options.limit);
+    }
+    return matched;
+  }
+
+  subscribe(listener: (entry: NetworkObservation, order: number) => void): () => void {
+    this.entryListeners.add(listener);
+    return () => {
+      this.entryListeners.delete(listener);
+    };
+  }
+
+  async waitForNetworkMatch(options: {
+    sinceOrder: number;
+    urlIncludes?: string | undefined;
+    method?: string | undefined;
+    statusMin?: number | undefined;
+    statusMax?: number | undefined;
+    timeoutMs: number;
+    signal?: AbortSignal | undefined;
+  }): Promise<{ matched: boolean; entry?: PageNetworkObservation; elapsedMs: number }> {
+    const started = Date.now();
+    const urlNeedle = options.urlIncludes?.trim().toLowerCase();
+    const methodNeedle = options.method?.trim().toUpperCase();
+    const matchesEntry = (entry: NetworkObservation): entry is PageNetworkObservation => {
+      if (entry.type !== "fetch" && entry.type !== "xhr") return false;
+      if (entry.phase !== "response" && entry.phase !== "error") return false;
+      if (urlNeedle && !entry.url.toLowerCase().includes(urlNeedle)) return false;
+      if (methodNeedle && (entry.method ?? "").toUpperCase() !== methodNeedle) return false;
+      if (options.statusMin !== undefined) {
+        if (entry.status === undefined || entry.status < options.statusMin) return false;
+      }
+      if (options.statusMax !== undefined) {
+        if (entry.status === undefined || entry.status > options.statusMax) return false;
+      }
+      return true;
+    };
+
+    const existing = this.entriesSince(options.sinceOrder, { types: ["fetch", "xhr"] }).find(
+      matchesEntry,
+    );
+    if (existing) {
+      return { matched: true, entry: existing, elapsedMs: 0 };
+    }
+    if (options.timeoutMs <= 0 || this.disposed || options.signal?.aborted) {
+      return { matched: false, elapsedMs: Date.now() - started };
+    }
+
+    return await new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let unsubscribe: (() => void) | undefined;
+      const finish = (matched: boolean, entry?: PageNetworkObservation) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        unsubscribe?.();
+        options.signal?.removeEventListener("abort", onAbort);
+        resolve({
+          matched,
+          ...(entry ? { entry } : {}),
+          elapsedMs: Date.now() - started,
+        });
+      };
+      const onAbort = () => finish(false);
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      unsubscribe = this.subscribe((entry, order) => {
+        if (order <= options.sinceOrder) return;
+        if (matchesEntry(entry)) finish(true, entry);
+      });
+      timer = setTimeout(() => finish(false), options.timeoutMs);
+    });
+  }
+
   private push(entry: NetworkObservation, pageSequence?: number, capture = true): void {
     if (capture) this.notify(entry, pageSequence);
     const size = entrySize(entry);
+    const order = ++this.observationOrder;
     this.entries.push({
       entry,
-      order: ++this.observationOrder,
+      order,
       size,
       ...(pageSequence === undefined ? {} : { pageSequence }),
     });
+    for (const listener of this.entryListeners) {
+      try {
+        listener(entry, order);
+      } catch {
+        /* Listener failure must never disrupt network capture. */
+      }
+    }
     this.totalBufferChars += size;
     while (
       this.entries.length > MAX_ENTRIES ||

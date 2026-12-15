@@ -48,7 +48,13 @@ export async function evaluateCommitActionApproval(
   context: DispatchContext,
 ): Promise<false | true | { context: NonNullable<ToolCall["approvalContext"]> }> {
   if (context.mode !== "guarded" || !context.target) return false;
-  if (call.name !== "click_element" && call.name !== "press_key") return false;
+  if (
+    call.name !== "click_element" &&
+    call.name !== "press_key" &&
+    call.name !== "page_batch_actions"
+  ) {
+    return false;
+  }
   if (
     context.fullAccessEnabled === true &&
     (context.surface ?? "agent") === "agent" &&
@@ -57,6 +63,44 @@ export async function evaluateCommitActionApproval(
     return false;
   }
   const args = (call.arguments ?? {}) as Record<string, unknown>;
+  if (call.name === "page_batch_actions") {
+    const rawSteps = Array.isArray(args.steps) ? args.steps : [];
+    const batchRevision = typeof args.revision === "number" ? args.revision : undefined;
+    for (const rawStep of rawSteps) {
+      if (!rawStep || typeof rawStep !== "object") continue;
+      const step = rawStep as Record<string, unknown>;
+      const action = step.action;
+      if (action !== "click" && action !== "pressKey") continue;
+      const key = action === "pressKey" && typeof step.key === "string" ? step.key : undefined;
+      if (action === "pressKey" && (key === undefined || !/^(enter|numpadenter)$/iu.test(key))) {
+        continue;
+      }
+      const index = typeof step.idx === "number" ? step.idx : undefined;
+      const revision = typeof step.revision === "number" ? step.revision : batchRevision;
+      const modifiers = Array.isArray(step.modifiers)
+        ? step.modifiers.filter((value): value is "shift" | "ctrl" | "alt" | "meta" =>
+            ["shift", "ctrl", "alt", "meta"].includes(String(value)),
+          )
+        : [];
+      try {
+        const result = TargetRiskSchema.parse(
+          await send(context.target, {
+            type: "classifyTarget",
+            ...(index === undefined ? {} : { index }),
+            ...(revision === undefined ? {} : { revision }),
+            ...(key === undefined ? {} : { key }),
+            modifiers,
+          }),
+        );
+        if (result.risk === "page-commit") {
+          return { context: pageCommitApprovalContext(result, key, context.target.documentId) };
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
   const index = typeof args.idx === "number" ? args.idx : undefined;
   const revision = typeof args.revision === "number" ? args.revision : undefined;
   const key = call.name === "press_key" && typeof args.key === "string" ? args.key : undefined;

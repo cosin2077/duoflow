@@ -3365,4 +3365,160 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("executes page_batch_actions micro-transaction with form fill, click, waitFor, and causalDelta", async () => {
+    document.body.innerHTML = `
+      <form id="search-form">
+        <input id="q" aria-label="Keyword" type="text" />
+        <select id="cat" aria-label="Category">
+          <option value="all">All</option>
+          <option value="books">Books</option>
+        </select>
+        <input id="in-stock" aria-label="In Stock" type="checkbox" />
+        <button id="apply-btn" type="button">Apply Filter</button>
+      </form>
+      <div id="results"></div>
+    `;
+    const applyBtn = document.getElementById("apply-btn") as HTMLButtonElement;
+    applyBtn.addEventListener("click", () => {
+      const toast = document.createElement("div");
+      toast.setAttribute("role", "status");
+      toast.textContent = "Showing 3 books in stock";
+      document.getElementById("results")!.appendChild(toast);
+      const item = document.createElement("div");
+      item.className = "result-ready";
+      item.textContent = "Book A";
+      document.getElementById("results")!.appendChild(item);
+    });
+
+    const executor = new ContentPageExecutor(document, "batch-doc-1");
+    try {
+      const snap = executor.snapshot();
+      const inputIdx = snap.nodes.find((n) => n.name === "Keyword")!.index;
+      const selectIdx = snap.nodes.find((n) => n.name === "Category")!.index;
+      const checkIdx = snap.nodes.find((n) => n.name === "In Stock")!.index;
+      const btnIdx = snap.nodes.find((n) => n.name === "Apply Filter")!.index;
+
+      const result = (await executor.execute({
+        type: "batchActions",
+        revision: snap.revision,
+        settleMs: 80,
+        steps: [
+          { action: "input", idx: inputIdx, text: "Rust", expectValue: "Rust" },
+          { action: "select", idx: selectIdx, values: ["books"] },
+          { action: "check", idx: checkIdx, checked: true },
+          { action: "click", idx: btnIdx },
+          { action: "waitFor", selector: ".result-ready", state: "present", timeoutMs: 500 },
+        ],
+      })) as {
+        ok: boolean;
+        completedCount: number;
+        totalSteps: number;
+        steps: Array<{ action: string; ok: boolean }>;
+        causalDelta: { added: string[]; toasts?: string[] };
+      };
+
+      expect(result.ok).toBe(true);
+      expect(result.completedCount).toBe(5);
+      expect(result.totalSteps).toBe(5);
+      expect((document.getElementById("q") as HTMLInputElement).value).toBe("Rust");
+      expect((document.getElementById("cat") as HTMLSelectElement).value).toBe("books");
+      expect((document.getElementById("in-stock") as HTMLInputElement).checked).toBe(true);
+      expect(result.causalDelta.toasts).toContain("Showing 3 books in stock");
+      expect(result.causalDelta.added).toContain("Book A");
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("fails closed when batchActions contains an unapproved page-commit click or submit key", async () => {
+    document.body.innerHTML = `
+      <form action="/pay" method="post">
+        <input id="note" aria-label="Note" type="text" />
+        <button id="pay-btn" type="submit">确认支付</button>
+      </form>
+    `;
+    const executor = new ContentPageExecutor(document, "batch-commit-doc");
+    try {
+      const snap = executor.snapshot();
+      const noteIdx = snap.nodes.find((n) => n.name === "Note")!.index;
+      const payIdx = snap.nodes.find((n) => n.name === "确认支付")!.index;
+
+      await expect(
+        executor.execute({
+          type: "batchActions",
+          revision: snap.revision,
+          steps: [
+            { action: "input", idx: noteIdx, text: "order-1" },
+            { action: "click", idx: payIdx },
+          ],
+        }),
+      ).rejects.toThrow(/需要用户批准/);
+
+      // With commitApproved: true, it proceeds
+      const approved = (await executor.execute({
+        type: "batchActions",
+        revision: snap.revision,
+        commitApproved: true,
+        settleMs: 50,
+        steps: [
+          { action: "input", idx: noteIdx, text: "order-2" },
+          { action: "click", idx: payIdx },
+        ],
+      })) as { ok: boolean; completedCount: number };
+      expect(approved.ok).toBe(true);
+      expect(approved.completedCount).toBe(2);
+    } finally {
+      executor.dispose();
+    }
+  });
+
+  it("aborts batchActions on step error under onError='abort' and skips under onError='skip'", async () => {
+    document.body.innerHTML = `
+      <input id="first" aria-label="First" type="text" />
+      <input id="second" aria-label="Second" type="text" />
+    `;
+    const executor = new ContentPageExecutor(document, "batch-err-doc");
+    try {
+      const snap = executor.snapshot();
+      const firstIdx = snap.nodes.find((n) => n.name === "First")!.index;
+      const secondIdx = snap.nodes.find((n) => n.name === "Second")!.index;
+
+      const aborted = (await executor.execute({
+        type: "batchActions",
+        revision: snap.revision,
+        onError: "abort",
+        settleMs: 20,
+        steps: [
+          { action: "input", idx: firstIdx, text: "A" },
+          { action: "input", idx: 9999, text: "Missing" },
+          { action: "input", idx: secondIdx, text: "B" },
+        ],
+      })) as { ok: boolean; completedCount: number; failedStepIndex?: number };
+
+      expect(aborted.ok).toBe(false);
+      expect(aborted.completedCount).toBe(1);
+      expect(aborted.failedStepIndex).toBe(1);
+      expect((document.getElementById("second") as HTMLInputElement).value).toBe("");
+
+      const skipped = (await executor.execute({
+        type: "batchActions",
+        revision: snap.revision,
+        onError: "skip",
+        settleMs: 20,
+        steps: [
+          { action: "input", idx: 9999, text: "Missing" },
+          { action: "input", idx: secondIdx, text: "B" },
+        ],
+      })) as { ok: boolean; completedCount: number; steps: Array<{ ok: boolean }> };
+
+      expect(skipped.ok).toBe(true);
+      expect(skipped.completedCount).toBe(1);
+      expect(skipped.steps[0]?.ok).toBe(false);
+      expect(skipped.steps[1]?.ok).toBe(true);
+      expect((document.getElementById("second") as HTMLInputElement).value).toBe("B");
+    } finally {
+      executor.dispose();
+    }
+  });
 });
