@@ -444,7 +444,7 @@ async function collectRound(
   signal: AbortSignal,
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
   onResponseStarted?: () => void,
-  onGenerationProgress?: () => void,
+  onGenerationProgress?: (kind?: "text" | "reasoning" | "tool") => void,
   onUsageObserved?: (usage: Usage) => void,
 ): Promise<CollectedRound> {
   const startedAt = Date.now();
@@ -456,18 +456,21 @@ async function collectRound(
   const calls: CollectedRound["calls"] = [];
   for await (const event of provider.stream(request, signal, undefined, onResponseStarted)) {
     let changed = false;
+    let progressKind: "text" | "reasoning" | "tool" | undefined;
     switch (event.type) {
       case "text":
         content += event.delta;
         changed = event.delta.length > 0;
+        if (changed) progressKind = "text";
         break;
       case "reasoning":
         reasoning += event.delta;
         changed = event.delta.length > 0;
+        if (changed) progressKind = "reasoning";
         break;
       case "tool-call-progress":
         toolCallsPresent = true;
-        onGenerationProgress?.();
+        onGenerationProgress?.("tool");
         break;
       case "tool-call":
         if (calls.length >= 128) {
@@ -475,6 +478,7 @@ async function collectRound(
         }
         calls.push(event);
         changed = true;
+        progressKind = "tool";
         break;
       case "usage":
         if (!signal.aborted) {
@@ -488,7 +492,9 @@ async function collectRound(
         break;
     }
     if (changed) {
-      if (content.length > 0 || reasoning.length > 0 || calls.length > 0) onGenerationProgress?.();
+      if (content.length > 0 || reasoning.length > 0 || calls.length > 0) {
+        onGenerationProgress?.(progressKind);
+      }
       await onProgress?.({ content, reasoning, calls: [...calls] });
     }
   }
@@ -540,6 +546,15 @@ function retryableProviderFailure(error: unknown): boolean {
     "retryable" in error &&
     (error as { retryable?: unknown }).retryable === true
   );
+}
+
+function isMalformedProviderJsonError(error: unknown): boolean {
+  if (!retryableProviderFailure(error)) return false;
+  const message =
+    typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : "";
+  return /malformed JSON/iu.test(message);
 }
 
 export function computeModelRetryDelayMs(attempt: number, error: unknown): number {
@@ -621,6 +636,7 @@ async function collectRoundWithRetry(
     const attemptController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let progressed = false;
+    let visibleTextProgressed = false;
     let responseStarted = false;
     let timeoutError: ProviderStreamError | undefined;
     let lastUsage: Usage | undefined;
@@ -670,8 +686,9 @@ async function collectRoundWithRetry(
       attemptController.signal,
       onProgress,
       onResponseStarted,
-      () => {
+      (kind) => {
         progressed = true;
+        if (kind === "text") visibleTextProgressed = true;
         onGenerationProgress?.();
         scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
       },
@@ -707,7 +724,13 @@ async function collectRoundWithRetry(
               : maxRetries;
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
-      if (progressed || !retryableProviderFailure(lastError) || attempt >= effectiveRetryLimit) {
+      const canRetryMalformedPreText =
+        !visibleTextProgressed && isMalformedProviderJsonError(lastError);
+      if (
+        (progressed && !canRetryMalformedPreText) ||
+        !retryableProviderFailure(lastError) ||
+        attempt >= effectiveRetryLimit
+      ) {
         // Never rewrite the shared error object: the same instance may already be in a
         // log and in the UI, where a second pass would append the suffix twice.
         throw attempt > 0 ? withRetryAttempts(lastError, attempt) : lastError;

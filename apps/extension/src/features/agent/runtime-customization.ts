@@ -25,6 +25,20 @@ const MEMORY_DIRECTORY_MAX_ITEMS = 20;
 const MEMORY_ENTRY_PREVIEW_MAX_CHARS = 180;
 const PAGE_CUSTOM_TOOL_EXECUTIONS = "__webAssistPageCustomToolExecutions";
 
+function formatCurrentLocalDateContext(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const weekday = weekdays[now.getDay()] ?? "";
+  const offsetMin = -now.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const absMin = Math.abs(offsetMin);
+  const hh = String(Math.floor(absMin / 60)).padStart(2, "0");
+  const mm = String(absMin % 60).padStart(2, "0");
+  return `当前日期：${year}-${month}-${day}（${weekday}，UTC${sign}${hh}:${mm}）；处理“今天/明天/后天/下周”等相对日期时直接以此为准，无需调用外部时间 API。`;
+}
+
 function buildBaseSystemPrompt(options: {
   hasPageTarget: boolean;
   enhancedControlEnabled: boolean;
@@ -32,6 +46,7 @@ function buildBaseSystemPrompt(options: {
   const sections: string[] = [
     [
       `你是 ${PRODUCT_NAME}，一个运行在 Chrome 原生扩展中的通用浏览器 Agent。`,
+      formatCurrentLocalDateContext(),
       "始终使用与用户输入一致的语言回复（英文问则英文答，中文问则中文答），表达直接、准确、克制：操作类任务用简短步骤说明结果，信息读取与分析类任务用结构化要点呈现，不输出空话或未核实的结论。",
     ].join("\n"),
   ];
@@ -58,8 +73,9 @@ function buildBaseSystemPrompt(options: {
         "- **观察→操作→复核**：操作页面元素前先调用 `page_snapshot`；页面发生 DOM 大变更、`navigate`、`go_back` 或链接跳转后必须重新获取快照，严禁复用旧文档元素编号。",
         "- **高效收敛、批量填表**：当同一页面表单的多个独立字段（如姓名、邮箱、密码、标题、下拉框、复选框）已在当前 `page_snapshot` 中列出时，**在同一轮内按顺序连续发出多个 `input_text` / `select_option` / `check_element` 调用**（依赖各工具返回的 `readback` 与 `domDiff` 确认结果，不要每填一个框就重新 `page_snapshot`）；遇到会弹出自动补全/日期浮层或动态级联选项的字段时再单独点选或刷新快照。若 `click_element` 的 `domDiff` 或 `dialog` 已证实目标达成，直接汇报结束。",
         "- **多标签页保活**：当当前页面存在未提交表单、登录/注册/验证码等待态或需要对照多个网页时，不要在当前绑定标签页直接 `navigate` 离开（否则会丢失原页 SPA 内存状态）；应先用 `browser_tab_open` 新开标签页并用 `switch_tab({ tab_id })` 切过去查看/操作，完成后再 `switch_tab({ tab_id: previousTabId })` 切回原页继续。",
+        "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，优先操作网站页面自带的筛选与排序 UI 控件，不要仅把条件堆进搜索框替代筛选；已有可交互网页时优先通过页面导航、搜索与筛选 UI 完成操作，不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
+        "- **精准定位、减少无效截图循环**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`。",
         "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转。",
-        "- 遇到视觉布局、图表或渲染异常问题，调用 `take_screenshot` 核实，不要仅凭 DOM 文本臆断。",
         ...(enhancedLine ? [enhancedLine] : []),
       ].join("\n"),
     );
