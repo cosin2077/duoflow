@@ -32,11 +32,37 @@ const SkillStepTargetSchema = z
     type: z.string().max(32).optional(),
   })
   .strict();
+export const SkillStepLocatorCandidateSchema = z
+  .object({
+    role: z.string().max(80).optional(),
+    name: z.string().max(160).optional(),
+    testId: z.string().max(120).optional(),
+    label: z.string().max(160).optional(),
+    placeholder: z.string().max(100).optional(),
+    css: z.string().max(240).optional(),
+    textAnchor: z.string().max(160).optional(),
+  })
+  .strict();
+
+export const SkillStepPostConditionSchema = z
+  .object({
+    urlIncludes: z.string().max(240).optional(),
+    selectorVisible: z.string().max(240).optional(),
+    networkStatus: z.number().int().min(100).max(599).optional(),
+    valueEquals: z.string().max(200).optional(),
+  })
+  .strict();
+
+export const SkillStepRiskHintSchema = z.enum(["read", "reversible-write", "commit"]);
+
 export const SkillGuideStepSchema = z
   .object({
     action: SkillStepActionSchema,
     instruction: z.string().max(2_000).optional(),
     target: SkillStepTargetSchema.optional(),
+    locatorCandidates: z.array(SkillStepLocatorCandidateSchema).max(5).optional(),
+    postCondition: SkillStepPostConditionSchema.optional(),
+    riskHint: SkillStepRiskHintSchema.optional(),
     parameter: z
       .string()
       .regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/)
@@ -108,6 +134,9 @@ export const SkillGuideSchema = z
 
 export type SkillGuide = z.infer<typeof SkillGuideSchema>;
 export type SkillGuideStep = z.infer<typeof SkillGuideStepSchema>;
+export type SkillStepLocatorCandidate = z.infer<typeof SkillStepLocatorCandidateSchema>;
+export type SkillStepPostCondition = z.infer<typeof SkillStepPostConditionSchema>;
+export type SkillStepRiskHint = z.infer<typeof SkillStepRiskHintSchema>;
 
 const transientKeys = new Set([
   "idx",
@@ -550,6 +579,70 @@ export function sanitizeSkillGuideDraft(input: {
       ...(instruction ? { instruction } : {}),
       ...(Object.keys(target).length ? { target } : {}),
     };
+    if (Array.isArray(source.locatorCandidates)) {
+      const sanitizedCandidates: SkillStepLocatorCandidate[] = [];
+      for (const rawCandidate of source.locatorCandidates.slice(0, 5)) {
+        if (!rawCandidate || typeof rawCandidate !== "object" || Array.isArray(rawCandidate))
+          continue;
+        const cand = rawCandidate as Record<string, unknown>;
+        const next: SkillStepLocatorCandidate = {};
+        for (const key of [
+          "role",
+          "name",
+          "testId",
+          "label",
+          "placeholder",
+          "css",
+          "textAnchor",
+        ] as const) {
+          if (cand[key] === undefined || cand[key] === null) continue;
+          const val = sanitizeSkillGuideText(cand[key], key === "css" ? 240 : 160);
+          if (!val) continue;
+          if (key === "css" && /:nth-(?:child|of-type)|:eq\(|#webassist/iu.test(val)) continue;
+          next[key] = val;
+        }
+        if (Object.keys(next).length > 0) sanitizedCandidates.push(next);
+      }
+      if (sanitizedCandidates.length > 0) step.locatorCandidates = sanitizedCandidates;
+    }
+    if (
+      source.postCondition &&
+      typeof source.postCondition === "object" &&
+      !Array.isArray(source.postCondition)
+    ) {
+      const rawPost = source.postCondition as Record<string, unknown>;
+      const post: SkillStepPostCondition = {};
+      if (typeof rawPost.urlIncludes === "string") {
+        const val = sanitizeSkillGuideText(rawPost.urlIncludes, 240);
+        if (val) post.urlIncludes = val;
+      }
+      if (typeof rawPost.selectorVisible === "string") {
+        const val = sanitizeSkillGuideText(rawPost.selectorVisible, 240);
+        if (val && !/:nth-(?:child|of-type)|:eq\(|#webassist/iu.test(val)) {
+          post.selectorVisible = val;
+        }
+      }
+      if (
+        typeof rawPost.networkStatus === "number" &&
+        Number.isInteger(rawPost.networkStatus) &&
+        rawPost.networkStatus >= 100 &&
+        rawPost.networkStatus <= 599
+      ) {
+        post.networkStatus = rawPost.networkStatus;
+      }
+      if (typeof rawPost.valueEquals === "string") {
+        const val = sanitizeSkillGuideText(rawPost.valueEquals, 200);
+        if (val) post.valueEquals = val;
+      }
+      if (Object.keys(post).length > 0) step.postCondition = post;
+    }
+    if (
+      source.riskHint === "read" ||
+      source.riskHint === "reversible-write" ||
+      source.riskHint === "commit"
+    ) {
+      step.riskHint = source.riskHint;
+    }
     if (parsedAction.data === "input" || parsedAction.data === "select") {
       parameterIndex += 1;
       const fallbackParam =

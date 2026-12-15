@@ -1,4 +1,10 @@
 import type {
+  SkillGuideStep,
+  SkillStepLocatorCandidate,
+  SkillStepPostCondition,
+  SkillStepRiskHint,
+} from "../agent/skill-guides";
+import type {
   SkillRecordingCandidate,
   SkillRecordingKeyframe,
   SkillRecordingPageContext,
@@ -46,6 +52,9 @@ export interface CompactedEpisodeStep {
   note?: string;
   candidates?: SkillRecordingCandidate[];
   keyframeId?: string;
+  locatorCandidates?: SkillStepLocatorCandidate[];
+  postCondition?: SkillStepPostCondition;
+  riskHint?: SkillStepRiskHint;
 }
 
 export interface DemonstrationEpisode {
@@ -370,6 +379,12 @@ export function compactRecordingEpisode(session: SkillRecordingSession): Demonst
     if (step.note) item.note = step.note;
     if (step.keyframeId) item.keyframeId = step.keyframeId;
 
+    const locatorCandidates = buildLocatorCandidates(step);
+    if (locatorCandidates.length > 0) item.locatorCandidates = locatorCandidates;
+    const postCondition = inferPostCondition(step, urlPattern);
+    if (postCondition) item.postCondition = postCondition;
+    item.riskHint = inferStepRiskHint(step);
+
     if (step.candidates && step.candidates.length > 0) {
       item.candidates = step.candidates;
       const selected = step.candidates.filter((c) => c.selected).map((c) => c.text);
@@ -530,4 +545,110 @@ export function formatEpisodeForPrompt(episode: DemonstrationEpisode, maxChars =
   const joined = lines.join("\n");
   if (joined.length <= maxChars) return joined;
   return `${joined.slice(0, maxChars - 40)}\n…（后续上下文已按预算截断）`;
+}
+
+const COMMIT_VERB_PATTERN =
+  /(?:submit|send|pay|checkout|purchase|order|delete|remove|publish|confirm|post|save\s+and\s+publish|提交|发送|支付|结算|下单|删除|移除|发布|确认提交|确认购买)/iu;
+
+function buildLocatorCandidates(step: SkillRecordingStep): SkillStepLocatorCandidate[] {
+  const t = step.target;
+  if (!t) return [];
+  const candidate: SkillStepLocatorCandidate = {};
+  if (t.role) candidate.role = t.role.slice(0, 80);
+  if (t.name) candidate.name = t.name.slice(0, 160);
+  if (t.label) candidate.label = t.label.slice(0, 160);
+  if (t.placeholder) candidate.placeholder = t.placeholder.slice(0, 100);
+  if (t.anchor) candidate.textAnchor = t.anchor.slice(0, 160);
+  if (t.selector && !/:nth-(?:child|of-type)|:eq\(|#webassist/iu.test(t.selector)) {
+    candidate.css = t.selector.slice(0, 240);
+  }
+  return Object.keys(candidate).length > 0 ? [candidate] : [];
+}
+
+function inferPostCondition(
+  step: SkillRecordingStep,
+  urlPattern: string,
+): SkillStepPostCondition | undefined {
+  const post: SkillStepPostCondition = {};
+  if (step.action === "navigate" && urlPattern) {
+    const pathPart = urlPattern.includes("/") ? urlPattern.slice(urlPattern.indexOf("/")) : "";
+    if (pathPart && !pathPart.includes(":")) {
+      post.urlIncludes = pathPart.slice(0, 240);
+    }
+  }
+  if (step.effect && /url|跳转|导航/iu.test(step.effect) && urlPattern) {
+    const pathPart = urlPattern.includes("/") ? urlPattern.slice(urlPattern.indexOf("/")) : "";
+    if (pathPart && !pathPart.includes(":")) {
+      post.urlIncludes = pathPart.slice(0, 240);
+    }
+  }
+  return Object.keys(post).length > 0 ? post : undefined;
+}
+
+function inferStepRiskHint(step: SkillRecordingStep): SkillStepRiskHint {
+  if (
+    step.action === "scroll" ||
+    step.action === "hover" ||
+    step.action === "copy_selection" ||
+    step.action === "navigate" ||
+    step.action === "tab_switch" ||
+    step.action === "history_nav"
+  ) {
+    return "read";
+  }
+  const probeText = [step.instruction, step.target?.name, step.target?.label, step.target?.anchor]
+    .filter(Boolean)
+    .join(" ");
+  if (
+    (step.action === "click" || step.action === "dblclick" || step.action === "keypress") &&
+    COMMIT_VERB_PATTERN.test(probeText)
+  ) {
+    return "commit";
+  }
+  return "reversible-write";
+}
+
+export function compileEpisodeToSkillSteps(episode: DemonstrationEpisode): SkillGuideStep[] {
+  const mapped: SkillGuideStep[] = [];
+  for (const step of episode.steps) {
+    const actionMap: Partial<Record<CompactedEpisodeStep["action"], SkillGuideStep["action"]>> = {
+      click: "click",
+      dblclick: "dblclick",
+      right_click: "right_click",
+      hover: "hover",
+      drag: "drag",
+      scroll: "scroll",
+      input: "input",
+      select: "select",
+      check: "check",
+      upload: "upload",
+      navigate: "navigate",
+      keypress: "keypress",
+    };
+    const skillAction = actionMap[step.action];
+    if (!skillAction) continue;
+    const primaryLocator = step.locatorCandidates?.[0];
+    const target = primaryLocator
+      ? {
+          ...(primaryLocator.role ? { role: primaryLocator.role } : {}),
+          ...(primaryLocator.name ? { name: primaryLocator.name } : {}),
+          ...(primaryLocator.label ? { label: primaryLocator.label } : {}),
+          ...(primaryLocator.placeholder ? { placeholder: primaryLocator.placeholder } : {}),
+          ...(primaryLocator.css ? { selector: primaryLocator.css } : {}),
+          ...(primaryLocator.textAnchor ? { anchor: primaryLocator.textAnchor } : {}),
+        }
+      : undefined;
+    mapped.push({
+      action: skillAction,
+      instruction: step.instruction,
+      ...(target && Object.keys(target).length > 0 ? { target } : {}),
+      ...(step.locatorCandidates && step.locatorCandidates.length > 0
+        ? { locatorCandidates: step.locatorCandidates }
+        : {}),
+      ...(step.postCondition ? { postCondition: step.postCondition } : {}),
+      ...(step.riskHint ? { riskHint: step.riskHint } : {}),
+      ...(step.parameter ? { parameter: step.parameter } : {}),
+    });
+  }
+  return mapped;
 }
