@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { type AgentRun, ConversationIdSchema, type ShortcutSettings } from "@duoflow/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { COACH_STEP_EXECUTE_EVENT, type CoachStepExecuteDetail } from "../../content/coach-overlay";
 import {
   SKILL_RECORDING_FINISH_EVENT,
   type SkillRecordingFinishDetail,
@@ -163,6 +164,14 @@ export function useOverlayShellState({
       const activity = selectOperationPointerActivity({ main: run });
       operationPointerSource.update(activity, {
         hide: hideOperationPointer,
+        cancel: async () => {
+          try {
+            await agent.stop(run.id);
+            return true;
+          } catch {
+            return false;
+          }
+        },
       });
     };
     refreshStatusSummary();
@@ -214,6 +223,18 @@ export function useOverlayShellState({
     };
     window.addEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
     return () => window.removeEventListener(SKILL_RECORDING_FINISH_EVENT, onFinish);
+  }, [agent]);
+
+  useEffect(() => {
+    if (!agent) return;
+    const onCoachExecute = (event: Event) => {
+      const detail = (event as CustomEvent<CoachStepExecuteDetail>).detail;
+      if (!detail || typeof detail.label !== "string") return;
+      const prompt = `请帮我执行刚才页面指引的第 ${detail.stepNumber} 步：「${detail.label}」（参考元素 idx=${detail.idx}，说明：${detail.note}）。只执行这一步并回报结果，执行后清除指引叠层。`;
+      void agent.start(prompt).catch(() => undefined);
+    };
+    window.addEventListener(COACH_STEP_EXECUTE_EVENT, onCoachExecute);
+    return () => window.removeEventListener(COACH_STEP_EXECUTE_EVENT, onCoachExecute);
   }, [agent]);
 
   // Keep launcher docked to its remembered edge & inside viewport on resize.

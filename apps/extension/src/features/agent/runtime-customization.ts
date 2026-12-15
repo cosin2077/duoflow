@@ -76,7 +76,7 @@ function buildBaseSystemPrompt(options: {
         "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，优先操作网站页面自带的筛选与排序 UI 控件，不要仅把条件堆进搜索框替代筛选；已有可交互网页时优先通过页面导航、搜索与筛选 UI 完成操作，不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
         "- **已观测 JSON API 优先（Network-First）**：面对列表、表格、分页或 SPA 数据页时，若 `page_snapshot.observedJsonApis` 或 `network_log` 已捕获页面自身加载的同源 JSON 响应，优先用 `network_log(action='inspect', network_id=...)` 直接消费结构化 JSON 或用 `page_replay_observed_get` 安全复用该已观测 GET 接口按页提取（大结果直写 `output_file`），跳过低效的逐页滚动与 DOM 扒皮。",
         "- **精准定位、减少无效截图循环**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`。",
-        "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转。",
+        "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转；当用户询问“在哪点/怎么操作/教我怎么做”而不要求直接代点时，可按需通过 `guide_overlay` 在页面上画圈标号指路。",
         ...(enhancedLine ? [enhancedLine] : []),
       ].join("\n"),
     );

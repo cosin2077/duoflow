@@ -880,6 +880,31 @@ export const BatchActionStepSchema = z.discriminatedUnion("action", [
     .strict(),
 ]);
 
+export const GuideOverlayStepSchema = z
+  .object({
+    idx: z.number().int().positive(),
+    revision: z.number().int().positive().optional(),
+    label: z.string().trim().min(1).max(80),
+    note: z.string().trim().min(1).max(240),
+    allowExecute: z.boolean().default(true),
+  })
+  .strict();
+
+export const GuideOverlayCommandSchema = z
+  .object({
+    type: z.literal("guideOverlay"),
+    action: z.enum(["show", "clear"]),
+    title: z.string().trim().min(1).max(80).optional(),
+    revision: z.number().int().positive().optional(),
+    steps: z.array(GuideOverlayStepSchema).min(1).max(8).optional(),
+  })
+  .strict()
+  .refine(
+    (command) =>
+      command.action !== "show" || (command.steps !== undefined && command.steps.length > 0),
+    "Showing coach guide overlay requires at least one step",
+  );
+
 export const BatchActionsCommandSchema = z
   .object({
     type: z.literal("batchActions"),
@@ -974,6 +999,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ManageLifecycleHooksCommandSchema,
   ManageSkillRecordingCommandSchema,
   BatchActionsCommandSchema,
+  GuideOverlayCommandSchema,
 ]);
 
 export type BatchActionStep = z.infer<typeof BatchActionStepSchema>;

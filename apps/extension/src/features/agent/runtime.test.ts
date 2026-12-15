@@ -910,6 +910,7 @@ describe("page tool registry", () => {
         "get_page_text",
         "global_store",
         "go_back",
+        "guide_overlay",
         "hover_element",
         "inject_css",
         "input_text",
