@@ -268,6 +268,7 @@ export const VerifyElementHitCommandSchema = z
     ...IndexedCommandFields,
     x: z.number().finite(),
     y: z.number().finite(),
+    dismissActiveInput: z.boolean().optional(),
   })
   .strict();
 export const VerifyElementFocusCommandSchema = z
@@ -872,6 +873,7 @@ export interface SnapshotNode {
   invalid?: boolean;
   error?: string;
   frameBoundary?: boolean;
+  scrollable?: true;
 }
 
 export interface PageSnapshot {

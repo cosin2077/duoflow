@@ -585,23 +585,29 @@ describe("runAgent", () => {
     ).toBe(true);
   });
 
-  it("nudges at 4 and stops at 6 repeated navigations to the same remote URL path while allowing localhost polling", async () => {
+  it("nudges at 4 and stops at 6 repeated navigations to the same remote URL while allowing distinct search queries and localhost polling", async () => {
     const navigateTool = {
       ...snapshotTool,
       name: "navigate",
       description: "Navigate to URL",
       parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
     };
-    // Remote reload loop: 6 navigations to the same path with varying query strings
+    // Remote reload loop: 6 navigations to the exact same canonical URL (query param order invariant)
     const remoteRounds: ModelEvent[][] = Array.from({ length: 6 }, (_, index): ModelEvent[] => [
       {
         type: "tool-call",
         id: `nav-${index}`,
         name: "navigate",
-        arguments: { url: `https://example.test/register/free?attempt=${index}` },
+        arguments: {
+          url:
+            index % 2 === 0
+              ? "https://example.test/register/free?a=1&b=2#top"
+              : "https://example.test/register/free?b=2&a=1",
+        },
       },
       { type: "finish", reason: "tool_calls" },
     ]);
+    const remoteNotices: string[] = [];
     const remoteResult = await runAgent({
       runId: createId("run"),
       messages: [userMessage()],
@@ -612,7 +618,9 @@ describe("runAgent", () => {
           return { ok: true, observation: `已导航到 ${String(call.arguments.url)}` };
         },
       },
-      async checkpoint() {},
+      async checkpoint(cp) {
+        if (cp.type === "notice") remoteNotices.push(cp.message.content);
+      },
     });
     expect(remoteResult).toMatchObject({
       status: "incomplete-response",
@@ -624,6 +632,37 @@ describe("runAgent", () => {
         (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
       ),
     ).toBe(true);
+    expect(remoteNotices.some((text) => text.includes("重复加载同一页面"))).toBe(true);
+
+    // Distinct search queries on the same /search path must NOT trigger reload-loop stop
+    const searchRounds: ModelEvent[][] = [
+      ...Array.from({ length: 6 }, (_, index): ModelEvent[] => [
+        {
+          type: "tool-call",
+          id: `search-${index}`,
+          name: "navigate",
+          arguments: { url: `https://example.test/search?q=query-${index}` },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "text", delta: "Found the right course." },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    const searchResult = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [navigateTool],
+      provider: new FixtureProvider(searchRounds),
+      dispatcher: {
+        async dispatch(call) {
+          return { ok: true, observation: `已导航到 ${String(call.arguments.url)}` };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(searchResult).toMatchObject({ status: "completed", turns: 7, toolCalls: 6 });
 
     // Loopback polling (e.g. local inbox) must NOT trigger the remote reload guard
     const localRounds: ModelEvent[][] = [
@@ -1349,6 +1388,45 @@ describe("runAgent", () => {
       });
       expect(result).toMatchObject({ status: "incomplete-response", incompleteReason: code });
     }
+  });
+
+  it("auto-recovers once from a mid-run reasoning-only turn after tool calls", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "snap-1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "reasoning", delta: "thinking about the next step but forgot output" },
+        { type: "finish", reason: "stop" },
+      ],
+      [
+        { type: "text", delta: "Recovered and finished." },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"url":"https://example.test/app"}' };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result).toMatchObject({ status: "completed", turns: 3, toolCalls: 1 });
+    expect(provider.requests).toHaveLength(3);
+    expect(
+      provider.requests[2]?.messages.some(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.includes('source="reasoning-only-recovery"'),
+      ),
+    ).toBe(true);
   });
 
   it("rebuilds an output-free request after a provider context-window rejection", async () => {

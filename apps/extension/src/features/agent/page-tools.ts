@@ -1561,7 +1561,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "scroll",
-        "滚动页面或指定 idx 的快照元素；direction 始终必填，有 idx 时优先滚动该元素并指向目标中心",
+        "滚动页面或内部可滚动容器（如自定义下拉菜单、虚拟列表、弹窗）；direction 始终必填。传 idx 时：若该元素或其内部/祖先为可滚动容器，则按 direction 滚动该容器并返回 moved/scrollTop/maxScrollTop，否则将该元素滚入视口中心；不传 idx 但同时传视口坐标 x/y(>0) 时，优先滚动 (x,y) 命中的局部可滚动容器；仅传 direction（可选 y 为像素步长）时滚动主页面。",
         objectParameters(
           {
             idx: { type: "integer", minimum: 1 },

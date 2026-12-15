@@ -302,6 +302,8 @@ function incompleteNotice(
     unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
     empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
     no_progress: "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
+    reload_loop:
+      "检测到多次重复加载同一页面但未推进任务，本次运行已自动停止。请检查页面是否受阻或调整操作路径。",
     noop_loop:
       "检测到连续多轮重复空转（相同工具调用与页面状态无变化），已自动中止。请调整操作策略后再继续。",
   };
@@ -822,11 +824,41 @@ function normalizeRemoteUrlPath(rawUrl: unknown): string | undefined {
   }
 }
 
+function normalizeRemoteUrlForReloadLoop(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") {
+      return undefined;
+    }
+    const pathname = parsed.pathname.replace(/\/+$/u, "");
+    const entries = [...parsed.searchParams.entries()].sort(([ak, av], [bk, bv]) =>
+      ak === bk ? av.localeCompare(bv) : ak.localeCompare(bk),
+    );
+    const canonicalSearch = entries.length > 0 ? `?${new URLSearchParams(entries).toString()}` : "";
+    return `${parsed.origin.toLowerCase()}${pathname}${canonicalSearch}`;
+  } catch {
+    return undefined;
+  }
+}
+
 function extractSnapshotUrlPath(observation: string | undefined): string | undefined {
   if (!observation?.startsWith("{")) return undefined;
   try {
     const parsed = JSON.parse(observation) as Record<string, unknown>;
     return normalizeRemoteUrlPath(parsed.url);
+  } catch {
+    return undefined;
+  }
+}
+
+function extractSnapshotReloadKey(observation: string | undefined): string | undefined {
+  if (!observation?.startsWith("{")) return undefined;
+  try {
+    const parsed = JSON.parse(observation) as Record<string, unknown>;
+    return normalizeRemoteUrlForReloadLoop(parsed.url);
   } catch {
     return undefined;
   }
@@ -848,6 +880,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const maxToolCalls = options.maxToolCalls ?? 300;
   let toolCalls = 0;
   let outputLimitRecoveries = 0;
+  let reasoningOnlyRecoveries = 0;
   let monitorHandoffUserId: string | undefined;
   let outputRecovery: ModelMessage | undefined;
   let repeatedFailureKey = "";
@@ -857,6 +890,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let consecutiveMetaOnlyTurns = 0;
   let consecutiveObservationOnlyTurns = 0;
   let lastObservedPagePath: string | undefined;
+  let lastObservedReloadKey: string | undefined;
   const samePathNavCounts = new Map<string, number>();
   let toolErrorStreakKey = "";
   let toolErrorStreakCount = 0;
@@ -1470,6 +1504,23 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       });
       continue;
     }
+    if (
+      incompleteReason === "reasoning_only" &&
+      toolCalls > 0 &&
+      reasoningOnlyRecoveries < 1 &&
+      turns < maxTurns &&
+      !options.steering?.hasPending() &&
+      !(await options.hasQueuedInstructions?.())
+    ) {
+      await verifyAuthority();
+      signal.throwIfAborted();
+      reasoningOnlyRecoveries += 1;
+      outputRecovery = {
+        role: "user",
+        content: `<wa_control source="reasoning-only-recovery">上一轮只输出了思考过程，没有发出工具调用或正文答复。请立即直接发出下一步工具调用，或直接向用户说明当前结果/阻断原因。</wa_control>`,
+      };
+      continue;
+    }
     if (incompleteReason !== undefined) {
       await options.checkpoint({
         type: "notice",
@@ -1708,30 +1759,40 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           }
           if (call.name === "page_snapshot") {
             const snapPath = extractSnapshotUrlPath(result.observation);
+            const snapReloadKey = extractSnapshotReloadKey(result.observation);
+            if (snapReloadKey) {
+              lastObservedReloadKey = snapReloadKey;
+            }
             if (snapPath && snapPath !== lastObservedPagePath) {
               lastObservedPagePath = snapPath;
               pagePathChangedThisTurn = true;
             }
           } else if (call.name === "navigate") {
             const navPath = normalizeRemoteUrlPath(call.arguments.url);
-            if (navPath) {
-              if (navPath !== lastObservedPagePath) {
-                lastObservedPagePath = navPath;
+            const navReloadKey = normalizeRemoteUrlForReloadLoop(call.arguments.url);
+            if (navPath && navPath !== lastObservedPagePath) {
+              lastObservedPagePath = navPath;
+              pagePathChangedThisTurn = true;
+            }
+            if (navReloadKey) {
+              if (navReloadKey !== lastObservedReloadKey) {
+                lastObservedReloadKey = navReloadKey;
                 pagePathChangedThisTurn = true;
               }
-              const nextCount = (samePathNavCounts.get(navPath) ?? 0) + 1;
-              samePathNavCounts.set(navPath, nextCount);
+              const nextCount = (samePathNavCounts.get(navReloadKey) ?? 0) + 1;
+              samePathNavCounts.set(navReloadKey, nextCount);
               if (nextCount === SAME_PATH_NAV_WARN_THRESHOLD) {
                 stagnationWarning =
-                  "你已多次重新加载或返回同一页面路径但未推进到下一步。若页面反复报错、清空表单或出现人机验证（CAPTCHA）/反爬拦截，请立即停止重复重试，直接向用户说明阻断原因或请求人工接管。";
+                  "你已多次重新加载或返回同一页面但未推进到下一步。若页面反复报错、清空表单或出现人机验证（CAPTCHA）/反爬拦截，请立即停止重复重试，直接向用户说明阻断原因或请求人工接管。";
               } else if (nextCount >= SAME_PATH_NAV_STOP_THRESHOLD) {
                 samePathNavHitStop = true;
               }
             }
           } else if (call.name === "browser_tab_update" && call.arguments.action === "reload") {
-            if (lastObservedPagePath) {
-              const nextCount = (samePathNavCounts.get(lastObservedPagePath) ?? 0) + 1;
-              samePathNavCounts.set(lastObservedPagePath, nextCount);
+            const reloadKey = lastObservedReloadKey ?? lastObservedPagePath;
+            if (reloadKey) {
+              const nextCount = (samePathNavCounts.get(reloadKey) ?? 0) + 1;
+              samePathNavCounts.set(reloadKey, nextCount);
               if (nextCount === SAME_PATH_NAV_WARN_THRESHOLD) {
                 stagnationWarning =
                   "你已多次刷新同一页面但未推进到下一步。若页面反复报错、清空表单或出现人机验证（CAPTCHA）/反爬拦截，请立即停止重复重试，直接向用户说明阻断原因或请求人工接管。";
@@ -1745,7 +1806,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       if (noProgressStop || samePathNavHitStop) {
         await options.checkpoint({
           type: "notice",
-          message: incompleteNotice(conversationId, "no_progress"),
+          message: incompleteNotice(
+            conversationId,
+            samePathNavHitStop && !noProgressStop ? "reload_loop" : "no_progress",
+          ),
         });
         return {
           status: "incomplete-response",

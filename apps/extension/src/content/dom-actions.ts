@@ -327,7 +327,10 @@ export function pressElementKey(element: Element, key: string, modifiers: Modifi
 
 export function selectElementOptions(element: Element, values: string[]): void {
   if (!(element instanceof HTMLSelectElement)) {
-    throw new PageControlError("NOT_FOUND", "The target is not a select element");
+    throw new PageControlError(
+      "NOT_FOUND",
+      "The target is not a select element (for custom dropdowns or comboboxes, use click_element to open the menu and click or scroll to an option)",
+    );
   }
   const options = [...element.options];
   const findMatchingOption = (requestedValue: string): HTMLOptionElement | undefined => {

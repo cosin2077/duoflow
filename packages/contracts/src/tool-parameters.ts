@@ -239,8 +239,10 @@ export function validateToolArguments(
     if (schema === false) argumentError(path, "不允许此值");
     if (schema.$ref !== undefined) check(value, reference(root, schema.$ref), path, depth + 1);
     const types = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : [];
-    if (types.length && !types.some((type) => matches(value, type)))
-      argumentError(path, "类型不符合schema");
+    if (types.length && !types.some((type) => matches(value, type))) {
+      const actualType = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+      argumentError(path, `类型不符合schema（期望 ${types.join("|")}，实际为 ${actualType}）`);
+    }
     if (
       Array.isArray(schema.enum) &&
       !schema.enum.some((option) => identity(option) === identity(value))

@@ -3183,4 +3183,186 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("scrolls nested scrollable dropdowns and listboxes by idx+direction and point+(x,y) with displacement telemetry", async () => {
+    document.body.innerHTML = `
+      <div id="activity-type-dd" tabindex="0">
+        <div class="selection">Run</div>
+        <ul id="sport-menu" class="options open-menu" style="overflow-y:auto; height:100px">
+          <li data-value="Run"><a>Run</a></li>
+          <li data-value="Yoga"><a>Yoga</a></li>
+        </ul>
+      </div>
+      <div id="country-list" role="listbox" style="overflow-y:auto; height:100px">
+        <div role="option">Germany</div>
+      </div>
+    `;
+    const menu = document.getElementById("sport-menu") as HTMLElement;
+    const list = document.getElementById("country-list") as HTMLElement;
+    for (const el of [menu, list]) {
+      Object.defineProperty(el, "scrollHeight", { configurable: true, value: 500 });
+      Object.defineProperty(el, "clientHeight", { configurable: true, value: 100 });
+      el.scrollTop = 0;
+      el.getBoundingClientRect = () =>
+        ({ left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100 }) as DOMRect;
+    }
+    // Simulate a taller document so docScrollable is true
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      configurable: true,
+      value: 3000,
+    });
+
+    const executor = new ContentPageExecutor(document, "doc-nested-scroll");
+    const snap = executor.snapshot();
+    const ddNode = snap.nodes.find((n) => n.tag === "div" && n.name.includes("Run"));
+    const optionNode = snap.nodes.find((n) => n.name === "Germany");
+    expect(ddNode).toBeDefined();
+    expect(optionNode).toBeDefined();
+
+    // 1. idx on wrapper + direction="down" scrolls child scrollable ul#sport-menu
+    const res1 = (await executor.execute({
+      type: "scroll",
+      index: ddNode!.index,
+      revision: snap.revision,
+      direction: "down",
+      x: 0,
+      y: 0,
+    })) as Record<string, unknown>;
+    expect(res1).toMatchObject({
+      scrolled: true,
+      moved: true,
+      scrollTop: 80,
+      maxScrollTop: 400,
+      atTop: false,
+      atBottom: false,
+    });
+    expect(menu.scrollTop).toBe(80);
+
+    // 2. idx on item inside scrollable ancestor + direction="bottom" scrolls ancestor div#country-list
+    const res2 = (await executor.execute({
+      type: "scroll",
+      index: optionNode!.index,
+      revision: snap.revision,
+      direction: "bottom",
+      x: 0,
+      y: 0,
+    })) as Record<string, unknown>;
+    expect(res2).toMatchObject({
+      scrolled: true,
+      moved: true,
+      scrollTop: 400,
+      maxScrollTop: 400,
+      atBottom: true,
+    });
+    expect(list.scrollTop).toBe(400);
+
+    // 3. direction + viewport point (x, y) scrolls scrollable container at that point even when page is scrollable
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => menu;
+    try {
+      const res3 = (await executor.execute({
+        type: "scroll",
+        direction: "down",
+        x: 100,
+        y: 60,
+      })) as Record<string, unknown>;
+      expect(res3).toMatchObject({ scrolled: true, moved: true, scrollTop: 160 });
+      expect(menu.scrollTop).toBe(160);
+    } finally {
+      document.elementFromPoint = origEfp;
+      executor.dispose();
+    }
+  });
+
+  it("rejects normalized 0..1 coordinates when clickAt uses space=viewport and guides non-select selectOption", async () => {
+    document.body.innerHTML = `<div role="combobox" tabindex="0">Country</div>`;
+    const executor = new ContentPageExecutor(document, "doc-coord-guard");
+    const snap = executor.snapshot();
+
+    await expect(
+      executor.execute({
+        type: "clickAt",
+        x: 0.654,
+        y: 0.578,
+        space: "viewport",
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      }),
+    ).rejects.toThrow(/space="normalized"/);
+
+    await expect(
+      executor.execute({
+        type: "selectOption",
+        index: snap.nodes[0]!.index,
+        revision: snap.revision,
+        values: ["Canada"],
+      }),
+    ).rejects.toThrow(/click_element/);
+    executor.dispose();
+  });
+
+  it("blurs previously focused input on verifyElementHit retry to clear non-modal autocomplete popups without bypassing modals", async () => {
+    document.body.innerHTML = `
+      <input id="first" type="text" />
+      <input id="second" type="text" />
+      <div id="autocomplete-chip">suggestion</div>
+      <div role="dialog" aria-modal="true"><div id="modal-blocker">Cookie</div></div>
+    `;
+    const first = document.getElementById("first") as HTMLInputElement;
+    const second = document.getElementById("second") as HTMLInputElement;
+    const chip = document.getElementById("autocomplete-chip") as HTMLDivElement;
+    const modalBlocker = document.getElementById("modal-blocker") as HTMLDivElement;
+
+    const executor = new ContentPageExecutor(document, "doc-dismiss-autocomplete");
+    const snap = executor.snapshot();
+    const secondNode = snap.nodes.find((n) => n.tag === "input" && n.index === 2);
+    expect(secondNode).toBeDefined();
+
+    let blurred = false;
+    first.blur = () => {
+      blurred = true;
+    };
+    const origEfp = document.elementFromPoint;
+    Object.defineProperty(document, "activeElement", {
+      configurable: true,
+      get: () => (blurred ? document.body : first),
+    });
+    document.elementFromPoint = () => (blurred ? second : chip);
+    try {
+      await expect(
+        executor.execute({
+          type: "verifyElementHit",
+          index: secondNode!.index,
+          revision: snap.revision,
+          x: 50,
+          y: 50,
+          dismissActiveInput: true,
+        }),
+      ).resolves.toMatchObject({ verified: true });
+      expect(blurred).toBe(true);
+
+      // Modal blockers must NOT be dismissed
+      blurred = false;
+      document.elementFromPoint = () => modalBlocker;
+      await expect(
+        executor.execute({
+          type: "verifyElementHit",
+          index: secondNode!.index,
+          revision: snap.revision,
+          x: 50,
+          y: 50,
+          dismissActiveInput: true,
+        }),
+      ).rejects.toThrow(/covered by/);
+      expect(blurred).toBe(false);
+    } finally {
+      document.elementFromPoint = origEfp;
+      Object.defineProperty(document, "activeElement", {
+        configurable: true,
+        value: document.body,
+      });
+      executor.dispose();
+    }
+  });
 });
