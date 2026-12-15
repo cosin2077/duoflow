@@ -1034,13 +1034,28 @@ export function registerResearchTools(
         const captureVisibleViewport = dependencies.captureVisibleViewport;
         if (area === "viewport" && captureVisibleViewport) {
           // Round 3: avoid attaching the debugger (and its infobar) for plain viewport shots.
-          const captured = await captureWithScreenshotUiHidden(async () => {
-            try {
-              return await captureVisibleViewport(target.tabId, maxWidth);
-            } catch {
-              return undefined;
-            }
-          });
+          // Bound captureVisibleViewport with signal + 25s cap so a frozen renderer cannot wedge the run.
+          const raceCapture = <T>(promise: Promise<T>): Promise<T | undefined> =>
+            new Promise<T | undefined>((resolve) => {
+              let settled = false;
+              const finish = (value: T | undefined) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                signal.removeEventListener("abort", onAbort);
+                resolve(value);
+              };
+              const onAbort = () => finish(undefined);
+              const timer = setTimeout(() => finish(undefined), 25_000);
+              signal.addEventListener("abort", onAbort, { once: true });
+              promise.then(
+                (val) => finish(val),
+                () => finish(undefined),
+              );
+            });
+          const captured = await captureWithScreenshotUiHidden(() =>
+            raceCapture(captureVisibleViewport(target.tabId, maxWidth)),
+          );
           signal.throwIfAborted();
           if (captured) {
             const artifact = await dependencies.artifacts.create(

@@ -942,6 +942,7 @@ describe("page tool registry", () => {
         "set_style",
         "spawn_sub_agent",
         "storage",
+        "switch_tab",
         "take_screenshot",
         "update_agent_status",
         "upload_files",

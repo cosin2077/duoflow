@@ -2767,6 +2767,42 @@ describe("runAgent", () => {
     expect(attempts).toBe(1);
   });
 
+  it("retries once on malformed provider JSON when only hidden reasoning/tool deltas arrived before failure", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        attempts += 1;
+        if (attempts === 1) {
+          yield { type: "reasoning", delta: "checking results" };
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "The model provider returned malformed JSON",
+            true,
+          );
+        }
+        yield { type: "text", delta: "Recovered cleanly." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { retryDelayMs: 0 },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+    expect(result.messages.at(-1)?.content).toBe("Recovered cleanly.");
+  });
+
   it("retries an OpenAI-compatible role-only EOF before output", async () => {
     const fetch = vi
       .fn()
