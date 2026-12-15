@@ -25,6 +25,7 @@ import {
 } from "../search/provider";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
+import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
 import type { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
@@ -38,6 +39,7 @@ export interface ResearchToolDependencies {
     PageAnnotationService,
     "previewBatch" | "applyBatch" | "list" | "get" | "verify" | "reconcile" | "reveal" | "undo"
   >;
+  fileSystem?: FileSystemService;
   modelProcessing?: ModelProcessingService;
   resolveAnnotationTarget?: (
     target: ModelBindingTarget,
@@ -1225,8 +1227,13 @@ export function registerResearchTools(
     .register(
       defineTool(
         "network_log",
-        "读取或清空当前文档最近的已脱敏请求、资源、用户点击与 DOM 变化记录。原生扩展始终脱敏，mask=false 不会显示敏感值。",
+        "读取、筛选、结构化检查或清空当前文档最近的已脱敏请求、资源、用户点击与 DOM 变化记录。支持按 url_includes/method/status_range/has_json_body 过滤，或用 action='inspect' + network_id 解析 JSON 响应结构、提取 json_path/fields 并可选直写工作区 output_file。原生扩展始终脱敏，mask=false 不会显示敏感值。",
         objectParameters({
+          action: {
+            type: "string",
+            enum: ["snapshot", "clear", "inspect"],
+            description: "默认 snapshot；clear 清空；inspect 按 network_id 检查结构化 JSON 响应",
+          },
           clear: { type: "boolean", default: false },
           mask: {
             type: "boolean",
@@ -1238,6 +1245,20 @@ export function registerResearchTools(
             enum: ["resource", "fetch", "xhr", "ws", "sse", "click", "dom"],
           },
           limit: { type: "integer", minimum: 1, maximum: 100, default: 30 },
+          url_includes: { type: "string", maxLength: 500 },
+          method: { type: "string", maxLength: 20 },
+          status_range: { type: "string", enum: ["2xx", "3xx", "4xx", "5xx", "4xx-5xx"] },
+          since_ms: { type: "integer", minimum: 1, maximum: 86_400_000 },
+          has_json_body: { type: "boolean" },
+          network_id: { type: "string", maxLength: 160 },
+          json_path: { type: "string", maxLength: 200 },
+          fields: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 24 },
+          sample_limit: { type: "integer", minimum: 1, maximum: 20 },
+          output_file: {
+            type: "string",
+            maxLength: 500,
+            description: "可选（仅 action='inspect'）：将脱敏后的完整投影 JSON 写入工作区文件路径",
+          },
         }),
         pageRead,
       ),
@@ -1246,23 +1267,184 @@ export function registerResearchTools(
           throw domainError("STALE_TARGET", "The target page is not bound");
         const input = z
           .object({
+            action: z.enum(["snapshot", "clear", "inspect"]).optional(),
             clear: z.boolean().default(false),
             mask: z.boolean().default(true),
             type: z.enum(["resource", "fetch", "xhr", "ws", "sse", "click", "dom"]).optional(),
             limit: z.number().int().min(1).max(100).default(30),
+            url_includes: z.string().min(1).max(500).optional(),
+            method: z.string().min(1).max(20).optional(),
+            status_range: z.enum(["2xx", "3xx", "4xx", "5xx", "4xx-5xx"]).optional(),
+            since_ms: z.number().int().min(1).max(86_400_000).optional(),
+            has_json_body: z.boolean().optional(),
+            network_id: z.string().min(1).max(160).optional(),
+            json_path: z.string().min(1).max(200).optional(),
+            fields: z.array(z.string().min(1).max(100)).max(24).optional(),
+            sample_limit: z.number().int().min(1).max(20).optional(),
+            output_file: z.string().trim().min(1).max(500).optional(),
           })
           .strict()
           .parse(call.arguments);
-        return {
-          observation: JSON.stringify(
-            await send(context.target, {
-              type: "networkLog",
-              action: input.clear ? "clear" : "snapshot",
-              ...(input.type === undefined ? {} : { entryType: input.type }),
-              limit: input.limit,
+        const resolvedAction = input.action ?? (input.clear ? "clear" : "snapshot");
+        const includeFullProjected =
+          resolvedAction === "inspect" &&
+          input.output_file !== undefined &&
+          dependencies.fileSystem !== undefined;
+        const result = (await send(context.target, {
+          type: "networkLog",
+          action: resolvedAction,
+          ...(input.type === undefined ? {} : { entryType: input.type }),
+          limit: input.limit,
+          ...(input.url_includes === undefined ? {} : { urlIncludes: input.url_includes }),
+          ...(input.method === undefined ? {} : { method: input.method }),
+          ...(input.status_range === undefined ? {} : { statusRange: input.status_range }),
+          ...(input.since_ms === undefined ? {} : { sinceMs: input.since_ms }),
+          ...(input.has_json_body === undefined ? {} : { hasJsonBody: input.has_json_body }),
+          ...(input.network_id === undefined ? {} : { networkId: input.network_id }),
+          ...(input.json_path === undefined ? {} : { jsonPath: input.json_path }),
+          ...(input.fields === undefined ? {} : { fields: input.fields }),
+          ...(input.sample_limit === undefined ? {} : { sampleLimit: input.sample_limit }),
+          ...(includeFullProjected ? { includeFullProjected: true } : {}),
+        })) as Record<string, unknown>;
+
+        if (
+          includeFullProjected &&
+          input.output_file &&
+          dependencies.fileSystem &&
+          result &&
+          typeof result === "object" &&
+          "fullData" in result
+        ) {
+          const { fullData, ...summaryResult } = result;
+          const workspaceId = conversationFileSystemWorkspaceId(
+            context.conversationId,
+            context.workspaceOrigin ?? context.site,
+          );
+          const written = (await dependencies.fileSystem.execute(
+            {
+              action: "write",
+              path: input.output_file,
+              content: JSON.stringify(fullData, null, 2),
+              contentType: "application/json",
+              mode: "replace",
+            },
+            { workspaceId },
+          )) as { file?: Record<string, unknown> };
+          return {
+            observation: JSON.stringify({
+              ...summaryResult,
+              savedFile: written.file ?? { path: input.output_file },
             }),
-          ),
-        };
+          };
+        }
+        return { observation: JSON.stringify(result) };
+      },
+    )
+    .register(
+      defineTool(
+        "page_replay_observed_get",
+        "严格基于当前文档已捕获的同源只读 GET 接口（来自 page_snapshot.observedJsonApis 或 network_log 的 network_id）批量替换分页/筛选查询参数拉取 JSON 数据，避免低效人工翻页与 DOM 扒皮。仅允许同源 GET、锁定原 host+pathname、最多 10 组查询、最大并发 3、遇 401/403/429 自动熔断且全程脱敏；支持 json_path/fields 投影与 output_file 直写工作区文件。",
+        objectParameters(
+          {
+            network_id: {
+              type: "string",
+              maxLength: 160,
+              description: "当前页面已观测到的同源 GET 请求 networkId",
+            },
+            query_variants: {
+              type: "array",
+              minItems: 1,
+              maxItems: 10,
+              description: "每页/每组要覆盖的查询参数对象（例如 [{page: 2}, {page: 3}]）",
+              items: {
+                type: "object",
+                additionalProperties: {
+                  type: ["string", "number", "boolean"],
+                },
+              },
+            },
+            json_path: { type: "string", maxLength: 200 },
+            fields: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 24 },
+            max_concurrency: { type: "integer", minimum: 1, maximum: 3, default: 2 },
+            output_file: {
+              type: "string",
+              maxLength: 500,
+              description: "可选：将合并脱敏后的完整 JSON 数组写入工作区文件路径",
+            },
+          },
+          ["network_id", "query_variants"],
+        ),
+        pageRead,
+      ),
+      async (call, context) => {
+        if (!context.target?.documentId)
+          throw domainError("STALE_TARGET", "The target page is not bound");
+        const input = z
+          .object({
+            network_id: z.string().min(1).max(160),
+            query_variants: z
+              .array(
+                z.record(
+                  z.string().min(1).max(80),
+                  z.union([z.string().max(500), z.number().finite(), z.boolean()]),
+                ),
+              )
+              .min(1)
+              .max(10),
+            json_path: z.string().min(1).max(200).optional(),
+            fields: z.array(z.string().min(1).max(100)).max(24).optional(),
+            max_concurrency: z.number().int().min(1).max(3).default(2),
+            output_file: z.string().trim().min(1).max(500).optional(),
+          })
+          .strict()
+          .parse(call.arguments);
+        const includeFullMerged =
+          input.output_file !== undefined && dependencies.fileSystem !== undefined;
+        const result = (await send(
+          context.target,
+          {
+            type: "replayObservedGet",
+            networkId: input.network_id,
+            queryVariants: input.query_variants,
+            ...(input.json_path === undefined ? {} : { jsonPath: input.json_path }),
+            ...(input.fields === undefined ? {} : { fields: input.fields }),
+            maxConcurrency: input.max_concurrency,
+            ...(includeFullMerged ? { includeFullMerged: true } : {}),
+          },
+          context.signal,
+        )) as Record<string, unknown>;
+
+        if (
+          includeFullMerged &&
+          input.output_file &&
+          dependencies.fileSystem &&
+          result &&
+          typeof result === "object" &&
+          "fullMerged" in result
+        ) {
+          const { fullMerged, ...summaryResult } = result;
+          const workspaceId = conversationFileSystemWorkspaceId(
+            context.conversationId,
+            context.workspaceOrigin ?? context.site,
+          );
+          const written = (await dependencies.fileSystem.execute(
+            {
+              action: "write",
+              path: input.output_file,
+              content: JSON.stringify(fullMerged, null, 2),
+              contentType: "application/json",
+              mode: "replace",
+            },
+            { workspaceId },
+          )) as { file?: Record<string, unknown> };
+          return {
+            observation: JSON.stringify({
+              ...summaryResult,
+              savedFile: written.file ?? { path: input.output_file },
+            }),
+          };
+        }
+        return { observation: JSON.stringify(result) };
       },
     )
     .register(

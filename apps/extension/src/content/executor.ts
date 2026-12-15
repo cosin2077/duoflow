@@ -65,7 +65,7 @@ import {
 } from "./dom-snapshot";
 import { observeMonitor } from "./monitor-observation";
 import { MouseActivityTracker } from "./mouse-activity";
-import { type NetworkObservation, NetworkObserver } from "./network-observer";
+import { type NetworkObservation, NetworkObserver, NetworkReplayError } from "./network-observer";
 import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
@@ -914,7 +914,8 @@ export class ContentPageExecutor {
       if (oldest === undefined) break;
       this.snapshotHistory.delete(oldest);
     }
-    return result.snapshot;
+    const observedJsonApis = this.network.summarizeObservedJsonApis(5);
+    return observedJsonApis.length > 0 ? { ...result.snapshot, observedJsonApis } : result.snapshot;
   }
 
   dispose(): void {
@@ -2561,10 +2562,50 @@ export class ContentPageExecutor {
         return { removed: this.modifications.cleanup(command.ownerId) };
       case "networkLog":
         if (command.action === "clear") return this.network.clear();
+        if (command.action === "inspect") {
+          if (!command.networkId) {
+            throw new PageControlError("NOT_FOUND", "inspect 操作需要指定 networkId");
+          }
+          return this.network.inspect({
+            networkId: command.networkId,
+            ...(command.jsonPath === undefined ? {} : { jsonPath: command.jsonPath }),
+            ...(command.fields === undefined ? {} : { fields: command.fields }),
+            ...(command.sampleLimit === undefined ? {} : { sampleLimit: command.sampleLimit }),
+            ...(command.includeFullProjected === undefined
+              ? {}
+              : { includeFullProjected: command.includeFullProjected }),
+          });
+        }
         return this.network.read({
           ...(command.entryType === undefined ? {} : { type: command.entryType }),
           limit: command.limit,
+          ...(command.urlIncludes === undefined ? {} : { urlIncludes: command.urlIncludes }),
+          ...(command.method === undefined ? {} : { method: command.method }),
+          ...(command.statusRange === undefined ? {} : { statusRange: command.statusRange }),
+          ...(command.sinceMs === undefined ? {} : { sinceMs: command.sinceMs }),
+          ...(command.hasJsonBody === undefined ? {} : { hasJsonBody: command.hasJsonBody }),
         });
+      case "replayObservedGet":
+        try {
+          return await this.network.replayObservedGet(
+            {
+              networkId: command.networkId,
+              queryVariants: command.queryVariants,
+              ...(command.jsonPath === undefined ? {} : { jsonPath: command.jsonPath }),
+              ...(command.fields === undefined ? {} : { fields: command.fields }),
+              maxConcurrency: command.maxConcurrency,
+              ...(command.includeFullMerged === undefined
+                ? {}
+                : { includeFullMerged: command.includeFullMerged }),
+            },
+            this.operationSignal(signal),
+          );
+        } catch (error) {
+          if (error instanceof NetworkReplayError) {
+            throw new PageControlError(error.code, error.message);
+          }
+          throw error;
+        }
       case "verifyCode":
         return verifyInSandbox(this.document, {
           signal: signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal,

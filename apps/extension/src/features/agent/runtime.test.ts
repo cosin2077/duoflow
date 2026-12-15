@@ -928,6 +928,7 @@ describe("page tool registry", () => {
         "network_log",
         "open_tab",
         "page_batch_actions",
+        "page_replay_observed_get",
         "page_snapshot",
         "press_key",
         "read_result",

@@ -702,9 +702,39 @@ export const CleanupModificationsCommandSchema = z
 export const NetworkLogCommandSchema = z
   .object({
     type: z.literal("networkLog"),
-    action: z.enum(["snapshot", "clear"]).default("snapshot"),
+    action: z.enum(["snapshot", "clear", "inspect"]).default("snapshot"),
     entryType: z.enum(["resource", "fetch", "xhr", "ws", "sse", "click", "dom"]).optional(),
     limit: z.number().int().min(1).max(100).default(30),
+    urlIncludes: z.string().min(1).max(500).optional(),
+    method: z.string().min(1).max(20).optional(),
+    statusRange: z.enum(["2xx", "3xx", "4xx", "5xx", "4xx-5xx"]).optional(),
+    sinceMs: z.number().int().min(1).max(86_400_000).optional(),
+    hasJsonBody: z.boolean().optional(),
+    networkId: z.string().min(1).max(160).optional(),
+    jsonPath: z.string().min(1).max(200).optional(),
+    fields: z.array(z.string().min(1).max(100)).max(24).optional(),
+    sampleLimit: z.number().int().min(1).max(20).optional(),
+    includeFullProjected: z.boolean().optional(),
+  })
+  .strict();
+
+export const ReplayObservedGetCommandSchema = z
+  .object({
+    type: z.literal("replayObservedGet"),
+    networkId: z.string().min(1).max(160),
+    queryVariants: z
+      .array(
+        z.record(
+          z.string().min(1).max(80),
+          z.union([z.string().max(500), z.number().finite(), z.boolean()]),
+        ),
+      )
+      .min(1)
+      .max(10),
+    jsonPath: z.string().min(1).max(200).optional(),
+    fields: z.array(z.string().min(1).max(100)).max(24).optional(),
+    maxConcurrency: z.number().int().min(1).max(3).default(2),
+    includeFullMerged: z.boolean().optional(),
   })
   .strict();
 export const VerifyCodeCommandSchema = z
@@ -936,6 +966,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   CreateUiCommandSchema,
   CleanupModificationsCommandSchema,
   NetworkLogCommandSchema,
+  ReplayObservedGetCommandSchema,
   VerifyCodeCommandSchema,
   CloseVerificationCommandSchema,
   ScrollVerificationCommandSchema,
@@ -975,6 +1006,16 @@ export interface SnapshotNode {
   scrollable?: true;
 }
 
+export interface PageSnapshotObservedApi {
+  networkId: string;
+  method: string;
+  path: string;
+  status: number;
+  arrayPath?: string;
+  itemCount?: number;
+  itemKeys?: string[];
+}
+
 export interface PageSnapshot {
   documentId: string;
   revision: number;
@@ -982,6 +1023,7 @@ export interface PageSnapshot {
   title: string;
   truncated: boolean;
   alerts?: string[];
+  observedJsonApis?: PageSnapshotObservedApi[];
   nodes: SnapshotNode[];
 }
 
