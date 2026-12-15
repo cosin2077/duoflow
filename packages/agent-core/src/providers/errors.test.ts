@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyTransportFailure, normalizeProviderError } from "./errors";
+import { classifyTransportFailure, normalizeProviderError, providerStreamError } from "./errors";
 
 describe("normalizeProviderError transport classification", () => {
   it("keeps a DNS failure identifiable instead of a generic retryable error", () => {
@@ -39,5 +39,44 @@ describe("normalizeProviderError transport classification", () => {
     expect(error).toMatchObject({ code: "PROVIDER_ERROR", retryable: true });
     expect(error.failureKind).toBeUndefined();
     expect(error.message).toBe("The model provider request failed");
+  });
+});
+
+describe("providerStreamError retry classification", () => {
+  it("marks nested Anthropic api_error / overloaded_error / 502 payloads as retryable", () => {
+    const apiErr = providerStreamError({
+      type: "error",
+      error: {
+        type: "api_error",
+        message: "The model provider failed while generating this response (code: 502).",
+      },
+    });
+    expect(apiErr.retryable).toBe(true);
+
+    const overloaded = providerStreamError({
+      type: "error",
+      error: { type: "overloaded_error", message: "Overloaded" },
+    });
+    expect(overloaded.retryable).toBe(true);
+
+    const nested502 = providerStreamError({
+      error: { status: 502, message: "Bad gateway" },
+    });
+    expect(nested502.retryable).toBe(true);
+  });
+
+  it("keeps non-transient client stream errors non-retryable and respects explicit retryable=false", () => {
+    const badReq = providerStreamError({
+      type: "error",
+      error: { type: "invalid_request_error", message: "Invalid parameter" },
+    });
+    expect(badReq.retryable).toBe(false);
+
+    const explicitFalse = providerStreamError({
+      type: "error",
+      retryable: false,
+      error: { type: "api_error", message: "Do not retry" },
+    });
+    expect(explicitFalse.retryable).toBe(false);
   });
 });

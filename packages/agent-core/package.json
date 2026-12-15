@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/agent-core",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "type": "module",
   "description": "DuoFlow provider streaming, turn loop, and context projection core",

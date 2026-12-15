@@ -349,7 +349,7 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         BROWSER_TABS_CLOSE_TOOL_NAME,
-        "关闭预先解析出的精确标签页 ID 集合；返回已关闭和执行前已消失的 ID",
+        "关闭预先解析出的精确标签页 ID 集合；返回已关闭和执行前已消失的 ID。不能关闭当前任务正在绑定的标签页（关闭会导致任务中止），如需关闭请先调用 switch_tab 切换到其他存活标签页",
         objectParameters(
           {
             tab_ids: {

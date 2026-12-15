@@ -370,6 +370,75 @@ describe("tools-review.md verification suite", () => {
     await workflow.waitForIdle(runA.run.id);
   });
 
+  it("blocks browser_tabs_close from closing the run's own currently bound tab", async () => {
+    const database = createDatabase();
+    const grants = new GrantService(createSessionStorage());
+    const fakeTabController = {
+      list: vi.fn(async () => []),
+      open: vi.fn(),
+      activate: vi.fn(),
+      update: vi.fn(),
+      reload: vi.fn(),
+      duplicate: vi.fn(),
+      move: vi.fn(),
+      group: vi.fn(),
+      ungroup: vi.fn(),
+      discard: vi.fn(),
+      close: vi.fn(async (tabIds: number[]) => ({ closed: tabIds, vanished: [] })),
+      captureVisible: vi.fn(),
+    };
+    const registry = registerBrowserControlTools(new ToolRegistry(), fakeTabController as never);
+    const dispatcher = new ToolDispatcher(registry, grants);
+    const supervisor = await AgentSupervisor.open(database);
+
+    let turn = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => testProfile,
+      loadAgentSettings: async () => ({ executionMode: "autonomous" }),
+      tools: registry.definitions(),
+      preflightTool: (call, ctx) => dispatcher.preflight(call, ctx),
+      classifyToolCapability: (call, ctx) => dispatcher.classifyCapability(call, ctx),
+      dispatchTool: (call, ctx) => dispatcher.dispatch(call, ctx),
+      createProvider: (): ModelProvider => ({
+        profile: testProfile,
+        async *stream() {
+          turn += 1;
+          if (turn === 1) {
+            yield {
+              type: "tool-call",
+              id: "call_close_self",
+              name: BROWSER_TABS_CLOSE_TOOL_NAME,
+              arguments: { tab_ids: [20, 25] },
+            };
+            yield { type: "finish", reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text", delta: "Kept bound tab open and finished answer." };
+          yield { type: "finish", reason: "completed" };
+        },
+      }),
+    });
+
+    const started = await workflow.start({
+      prompt: "整理标签页并汇报结论",
+      target: makeTarget(20, "https://example.test/work"),
+      mode: "autonomous",
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(fakeTabController.close).not.toHaveBeenCalled();
+    const snap = await workflow.getSnapshot(started.run.id);
+    expect(snap?.run.status).toBe("completed");
+    expect(
+      snap?.messages.some(
+        (m) => m.role === "tool" && m.content.includes("不能关闭当前任务正在绑定的标签页 20"),
+      ),
+    ).toBe(true);
+    expect(snap?.messages.at(-1)?.content).toBe("Kept bound tab open and finished answer.");
+  });
+
   it("[P1-3] persists action-computed replay policy from real planner calls and recovers read/write/remove as retry/reconcile/uncertain", async () => {
     const runScenario = async (
       actionArgs: Record<string, unknown>,

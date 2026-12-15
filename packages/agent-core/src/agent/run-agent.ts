@@ -548,15 +548,6 @@ function retryableProviderFailure(error: unknown): boolean {
   );
 }
 
-function isMalformedProviderJsonError(error: unknown): boolean {
-  if (!retryableProviderFailure(error)) return false;
-  const message =
-    typeof error === "object" && error !== null && "message" in error
-      ? String((error as { message?: unknown }).message ?? "")
-      : "";
-  return /malformed JSON/iu.test(message);
-}
-
 export function computeModelRetryDelayMs(attempt: number, error: unknown): number {
   const record =
     typeof error === "object" && error !== null ? (error as Record<string, unknown>) : {};
@@ -636,7 +627,7 @@ async function collectRoundWithRetry(
     const attemptController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let progressed = false;
-    let visibleTextProgressed = false;
+    let outputOrToolProgressed = false;
     let responseStarted = false;
     let timeoutError: ProviderStreamError | undefined;
     let lastUsage: Usage | undefined;
@@ -688,7 +679,7 @@ async function collectRoundWithRetry(
       onResponseStarted,
       (kind) => {
         progressed = true;
-        if (kind === "text") visibleTextProgressed = true;
+        if (kind === "text" || kind === "tool") outputOrToolProgressed = true;
         onGenerationProgress?.();
         scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
       },
@@ -724,10 +715,12 @@ async function collectRoundWithRetry(
               : maxRetries;
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
-      const canRetryMalformedPreText =
-        !visibleTextProgressed && isMalformedProviderJsonError(lastError);
+      const canRetryReasoningOnlyFailure =
+        !outputOrToolProgressed &&
+        timeoutError === undefined &&
+        retryableProviderFailure(lastError);
       if (
-        (progressed && !canRetryMalformedPreText) ||
+        (progressed && !canRetryReasoningOnlyFailure) ||
         !retryableProviderFailure(lastError) ||
         attempt >= effectiveRetryLimit
       ) {
@@ -828,8 +821,8 @@ const OBSERVATION_ONLY_TOOLS = new Set([
 ]);
 const SAME_PATH_NAV_WARN_THRESHOLD = 4;
 const SAME_PATH_NAV_STOP_THRESHOLD = 6;
-const OBSERVATION_SPIN_WARN_THRESHOLD = 8;
-const OBSERVATION_SPIN_REPEAT_WARN_THRESHOLD = 12;
+const OBSERVATION_SPIN_WARN_THRESHOLD = 5;
+const OBSERVATION_SPIN_REPEAT_WARN_THRESHOLD = 9;
 
 function normalizeRemoteUrlPath(rawUrl: unknown): string | undefined {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
@@ -914,6 +907,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let consecutiveObservationOnlyTurns = 0;
   let lastObservedPagePath: string | undefined;
   let lastObservedReloadKey: string | undefined;
+  const visitedNavKeys = new Set<string>();
   const samePathNavCounts = new Map<string, number>();
   let toolErrorStreakKey = "";
   let toolErrorStreakCount = 0;
@@ -934,6 +928,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       outputRecovery = undefined;
       monitorHandoffUserId = undefined;
       consecutiveObservationOnlyTurns = 0;
+      visitedNavKeys.clear();
       samePathNavCounts.clear();
     }
     for (const steer of options.steering?.drain() ?? []) {
@@ -1784,6 +1779,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             const snapPath = extractSnapshotUrlPath(result.observation);
             const snapReloadKey = extractSnapshotReloadKey(result.observation);
             if (snapReloadKey) {
+              if (!visitedNavKeys.has(snapReloadKey)) {
+                visitedNavKeys.add(snapReloadKey);
+                samePathNavCounts.clear();
+              }
               lastObservedReloadKey = snapReloadKey;
             }
             if (snapPath && snapPath !== lastObservedPagePath) {
@@ -1801,6 +1800,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               if (navReloadKey !== lastObservedReloadKey) {
                 lastObservedReloadKey = navReloadKey;
                 pagePathChangedThisTurn = true;
+              }
+              if (!visitedNavKeys.has(navReloadKey)) {
+                visitedNavKeys.add(navReloadKey);
+                samePathNavCounts.clear();
               }
               const nextCount = (samePathNavCounts.get(navReloadKey) ?? 0) + 1;
               samePathNavCounts.set(navReloadKey, nextCount);
