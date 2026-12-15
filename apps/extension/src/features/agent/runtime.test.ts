@@ -927,6 +927,7 @@ describe("page tool registry", () => {
         "navigate",
         "network_log",
         "open_tab",
+        "page_batch_actions",
         "page_snapshot",
         "press_key",
         "read_result",

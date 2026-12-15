@@ -71,7 +71,7 @@ function buildBaseSystemPrompt(options: {
       [
         "## 页面观察与操作",
         "- **观察→操作→复核**：操作页面元素前先调用 `page_snapshot`；页面发生 DOM 大变更、`navigate`、`go_back` 或链接跳转后必须重新获取快照，严禁复用旧文档元素编号。",
-        "- **高效收敛、批量填表**：当同一页面表单的多个独立字段（如姓名、邮箱、密码、标题、下拉框、复选框）已在当前 `page_snapshot` 中列出时，**在同一轮内按顺序连续发出多个 `input_text` / `select_option` / `check_element` 调用**（依赖各工具返回的 `readback` 与 `domDiff` 确认结果，不要每填一个框就重新 `page_snapshot`）；遇到会弹出自动补全/日期浮层或动态级联选项的字段时再单独点选或刷新快照。若 `click_element` 的 `domDiff` 或 `dialog` 已证实目标达成，直接汇报结束。",
+        "- **高效收敛、批量微事务**：当同一页面存在多个独立输入/下拉/勾选控件，或需要“连续筛选/填表 → 点击 → 等待 DOM 或网络请求完成”时，**优先使用单次 `page_batch_actions` 合并执行**（或在静态表单上同一轮并发多个 `input_text` / `select_option` / `check_element`），直接依据返回的 `causalDelta`（`added`、`toasts`、`validationErrors`、`network`、`urlChanged`）与 `domDiff` 判断成败，不要每操作一步就重复 `page_snapshot`；遇到动态弹出自动补全/日期浮层或级联选项时再单独点选或刷新快照。若 `causalDelta`、`domDiff` 或 `dialog` 已证实目标达成，直接汇报结束。",
         "- **多标签页保活**：当当前页面存在未提交表单、登录/注册/验证码等待态或需要对照多个网页时，不要在当前绑定标签页直接 `navigate` 离开（否则会丢失原页 SPA 内存状态）；应先用 `browser_tab_open` 新开标签页并用 `switch_tab({ tab_id })` 切过去查看/操作，完成后再 `switch_tab({ tab_id: previousTabId })` 切回原页继续。",
         "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，优先操作网站页面自带的筛选与排序 UI 控件，不要仅把条件堆进搜索框替代筛选；已有可交互网页时优先通过页面导航、搜索与筛选 UI 完成操作，不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
         "- **精准定位、减少无效截图循环**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`。",

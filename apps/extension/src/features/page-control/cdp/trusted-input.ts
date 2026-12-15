@@ -485,19 +485,20 @@ export function createTrustedPageCommandSender(
   const collectClickDiff = async (
     target: PageTarget,
     started: boolean,
-  ): Promise<{ added?: string[]; targetState?: Record<string, string | boolean> } | undefined> => {
+  ): Promise<Record<string, unknown> | undefined> => {
     try {
       const diffRaw = await synthetic(target, {
         type: "observeClickDiff",
         ...(started ? { phase: "collect" as const } : {}),
       });
       if (diffRaw && typeof diffRaw === "object") {
-        const added = Array.isArray((diffRaw as { added?: unknown }).added)
-          ? ((diffRaw as { added: unknown[] }).added.filter(
+        const record = diffRaw as Record<string, unknown>;
+        const added = Array.isArray(record.added)
+          ? record.added.filter(
               (item): item is string => typeof item === "string" && item.length > 0,
-            ) as string[])
+            )
           : [];
-        const rawTargetState = (diffRaw as { targetState?: unknown }).targetState;
+        const rawTargetState = record.targetState;
         const targetState =
           rawTargetState &&
           typeof rawTargetState === "object" &&
@@ -505,10 +506,36 @@ export function createTrustedPageCommandSender(
           Object.keys(rawTargetState).length > 0
             ? (rawTargetState as Record<string, string | boolean>)
             : undefined;
-        if (added.length > 0 || targetState) {
+        const toasts = Array.isArray(record.toasts)
+          ? record.toasts.filter(
+              (item): item is string => typeof item === "string" && item.length > 0,
+            )
+          : [];
+        const validationErrors = Array.isArray(record.validationErrors)
+          ? record.validationErrors.filter(
+              (item): item is string => typeof item === "string" && item.length > 0,
+            )
+          : [];
+        const network = Array.isArray(record.network) ? record.network : [];
+        const urlChanged =
+          record.urlChanged && typeof record.urlChanged === "object"
+            ? record.urlChanged
+            : undefined;
+        if (
+          added.length > 0 ||
+          targetState ||
+          toasts.length > 0 ||
+          validationErrors.length > 0 ||
+          network.length > 0 ||
+          urlChanged
+        ) {
           return {
             ...(added.length > 0 ? { added } : {}),
             ...(targetState ? { targetState } : {}),
+            ...(toasts.length > 0 ? { toasts } : {}),
+            ...(validationErrors.length > 0 ? { validationErrors } : {}),
+            ...(network.length > 0 ? { network } : {}),
+            ...(urlChanged ? { urlChanged } : {}),
           };
         }
       }

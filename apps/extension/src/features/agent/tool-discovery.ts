@@ -121,6 +121,8 @@ const BILINGUAL_ALIASES: Record<string, readonly string[]> = {
   record: ["recording", "manage_skill_recording", "录制"],
   notify: ["notification", "notify_user", "通知"],
   clipboard: ["copy", "copy_text", "剪贴板"],
+  batch: ["page_batch_actions", "form", "批量", "填表", "事务"],
+  form: ["page_batch_actions", "input_text", "select_option", "表单", "填表"],
 };
 
 function searchableText(definition: ToolDefinition): string {

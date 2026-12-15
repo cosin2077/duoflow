@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 import { abortableDelay } from "../../platform/async/abortable-delay";
 import { RpcClientError } from "../../platform/messaging/client";
-import { type PageCommand, UploadTargetSchema } from "../page-control/types";
+import { BatchActionStepSchema, type PageCommand, UploadTargetSchema } from "../page-control/types";
 import {
   base64ByteLength,
   MAX_UPLOAD_FILE_BYTES,
@@ -76,6 +76,10 @@ const contentWrite = {
   replay: "reconcile",
   permissions: [],
   runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
+} as const;
+const contentBatchWrite = {
+  ...contentWrite,
+  runtime: { outputTrust: "page", timeoutMs: 65_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const sensitivePageWrite = {
   scope: "page",
@@ -161,6 +165,26 @@ const PressKeySchema = z.object({
 });
 const SelectSchema = IndexedSchema.extend({ value: z.string().max(50_000) });
 const CheckSchema = IndexedSchema.extend({ checked: z.boolean().optional() });
+const BatchStepInputSchema = z.preprocess((raw) => {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (obj.action === "select" && typeof obj.value === "string" && obj.values === undefined) {
+      const { value, ...rest } = obj;
+      return { ...rest, values: [value] };
+    }
+  }
+  return raw;
+}, BatchActionStepSchema);
+const BatchActionsArgumentsSchema = z
+  .object({
+    steps: z.array(BatchStepInputSchema).min(1).max(12),
+    revision: z.number().int().positive().optional(),
+    onError: z.enum(["abort", "skip"]).default("abort"),
+    stopOnUrlChange: z.boolean().default(true),
+    settleMs: z.number().int().min(0).max(2_000).default(320),
+    confirmed: z.boolean().optional(),
+  })
+  .strict();
 const DragSchema = z
   .object({
     from_idx: z.number().int().positive(),
@@ -1316,6 +1340,88 @@ export function registerPageTools(
           type: "check",
           ...indexed(input),
           ...(input.checked === undefined ? {} : { checked: input.checked }),
+        });
+      },
+    )
+    .register(
+      defineTool(
+        "page_batch_actions",
+        "在当前页面一次顺序执行 1–12 步微事务操作（如批量填表、勾选筛选、点击并等待 DOM/网络请求完成），并在结尾返回统一因果增量回执（DOM 新增、Toast 提示、表单校验报错、触发的 XHR/Fetch 响应与 URL/焦点变化）。遇到错误或 URL 跳转时默认自动中止并返回已完成步骤与现场增量；适合多字段填表、连续筛选与“点击→等待请求完成”场景，显著减少多轮往返。",
+        objectParameters(
+          {
+            steps: {
+              type: "array",
+              minItems: 1,
+              maxItems: 12,
+              items: {
+                type: "object",
+                properties: {
+                  action: {
+                    type: "string",
+                    enum: [
+                      "input",
+                      "select",
+                      "check",
+                      "click",
+                      "pressKey",
+                      "hover",
+                      "scroll",
+                      "waitFor",
+                      "waitNetwork",
+                    ],
+                  },
+                  idx: { type: "integer", minimum: 1 },
+                  revision: { type: "integer", minimum: 1 },
+                  text: { type: "string" },
+                  expectValue: { type: "string" },
+                  value: { type: "string" },
+                  values: { type: "array", items: { type: "string" }, minItems: 1 },
+                  checked: { type: "boolean" },
+                  button: { type: "string", enum: ["left", "right", "middle"] },
+                  clickCount: { type: "integer", minimum: 1, maximum: 3 },
+                  key: { type: "string" },
+                  modifiers: {
+                    type: "array",
+                    items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] },
+                    maxItems: 4,
+                  },
+                  direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+                  x: { type: "number" },
+                  y: { type: "number" },
+                  selector: { type: "string" },
+                  state: {
+                    type: "string",
+                    enum: ["present", "visible", "hidden", "gone", "clickable"],
+                  },
+                  urlIncludes: { type: "string" },
+                  method: { type: "string" },
+                  statusMin: { type: "integer", minimum: 100, maximum: 599 },
+                  statusMax: { type: "integer", minimum: 100, maximum: 599 },
+                  timeoutMs: { type: "integer", minimum: 0, maximum: 15_000 },
+                },
+                required: ["action"],
+              },
+            },
+            revision: { type: "integer", minimum: 1 },
+            onError: { type: "string", enum: ["abort", "skip"], default: "abort" },
+            stopOnUrlChange: { type: "boolean", default: true },
+            settleMs: { type: "integer", minimum: 0, maximum: 2_000, default: 320 },
+            confirmed: { type: "boolean" },
+          },
+          ["steps"],
+        ),
+        contentBatchWrite,
+      ),
+      async (call, context) => {
+        const input = BatchActionsArgumentsSchema.parse(call.arguments);
+        return execute(context, {
+          type: "batchActions",
+          steps: input.steps,
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          onError: input.onError,
+          stopOnUrlChange: input.stopOnUrlChange,
+          settleMs: input.settleMs,
+          commitApproved: context.approvalGranted === true,
         });
       },
     )

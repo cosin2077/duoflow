@@ -11,6 +11,7 @@ import type {
 } from "../features/agent/page-automation";
 import type { NativeHttpSource } from "../features/page-control/native-http-observer";
 import {
+  type BatchActionsCommand,
   type ClickAtCommand,
   type ClickAtTargetResolution,
   type ClickCommand,
@@ -37,6 +38,12 @@ import { createTextQuoteForText } from "../features/research/text-quote";
 import { abortableDelay } from "../platform/async/abortable-delay";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
+import {
+  type ActionCausalDelta,
+  type CausalDeltaCapture,
+  type CausalDeltaNetworkItem,
+  startCausalDeltaCapture,
+} from "./action-causal-delta";
 import { waitForDocumentReady } from "./document-ready";
 import {
   checkElement,
@@ -85,6 +92,37 @@ interface ClickOutcome {
   navigation_pending?: true;
   hit?: string;
   message?: string;
+  toasts?: string[];
+  validationErrors?: string[];
+  network?: CausalDeltaNetworkItem[];
+}
+
+interface BatchStepReceipt {
+  index: number;
+  action: string;
+  ok: boolean;
+  label?: string;
+  value?: string;
+  length?: number;
+  selected?: string[];
+  checked?: boolean;
+  verified?: boolean;
+  pressed?: string;
+  elapsed?: number;
+  status?: number;
+  error?: string;
+}
+
+interface BatchActionsOutcome {
+  ok: boolean;
+  completedCount: number;
+  totalSteps: number;
+  stoppedReason?: "url_changed";
+  failedStepIndex?: number;
+  failedAction?: string;
+  error?: string;
+  steps: BatchStepReceipt[];
+  causalDelta: ActionCausalDelta;
 }
 
 export interface FrameOperationPointerAction {
@@ -1005,196 +1043,32 @@ export class ContentPageExecutor {
   }
 
   private stopScriptObserver: (() => void) | undefined;
-  private pendingClickDiff:
-    | {
-        collect(settleMs?: number): Promise<{
-          added: string[];
-          targetState?: Record<string, string | boolean>;
-        }>;
-        dispose(): void;
-      }
-    | undefined;
-
-  private captureTargetState(element: Element): Record<string, string | boolean | undefined> {
-    const disabled =
-      ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
-      element.matches(":disabled") ||
-      element.getAttribute("aria-disabled") === "true";
-    const text = isSensitiveField(element)
-      ? undefined
-      : (element.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 80) || undefined;
-    return {
-      ariaLabel: element.getAttribute("aria-label") || undefined,
-      ariaPressed: element.getAttribute("aria-pressed") || undefined,
-      ariaExpanded: element.getAttribute("aria-expanded") || undefined,
-      ariaChecked: element.getAttribute("aria-checked") || undefined,
-      disabled,
-      testId: element.getAttribute("data-testid") || undefined,
-      text,
-    };
-  }
+  private pendingClickDiff: CausalDeltaCapture | undefined;
 
   private startClickDiffObserver(targetElement?: Element): void {
     this.pendingClickDiff?.dispose();
     this.pendingClickDiff = undefined;
     if (this.document.visibilityState === "hidden") return;
-    const root = this.document.body ?? this.document.documentElement;
-    if (!root) return;
-    const MutationObserverCtor = this.document.defaultView?.MutationObserver ?? MutationObserver;
-    const addedSnippets: string[] = [];
-    const seen = new Set<string>();
-    const beforeState = targetElement ? this.captureTargetState(targetElement) : undefined;
-    let sawPageMutation = false;
-    let lastMutationAt = 0;
-    let onMutationNotify: (() => void) | undefined;
-    let disposed = false;
-
-    const collectText = (node: Node) => {
-      if (isExtensionMutationTarget(node)) return;
-      const raw = (node.textContent ?? "").replace(/\s+/gu, " ").trim();
-      if (!raw) return;
-      const snippet = raw.slice(0, 140);
-      if (!seen.has(snippet) && addedSnippets.length < 10) {
-        seen.add(snippet);
-        addedSnippets.push(snippet);
-      }
-    };
-
-    const observer = new MutationObserverCtor((records) => {
-      let mutated = false;
-      for (const record of records) {
-        if (isExtensionMutationTarget(record.target)) continue;
-        if (record.type === "childList") {
-          for (const node of record.addedNodes) {
-            collectText(node);
-            mutated = true;
-          }
-        } else if (record.type === "characterData") {
-          collectText(record.target);
-          mutated = true;
-        } else if (record.type === "attributes") {
-          mutated = true;
-        }
-      }
-      if (mutated) {
-        sawPageMutation = true;
-        lastMutationAt = Date.now();
-        onMutationNotify?.();
-      }
+    const capture = startCausalDeltaCapture(this.document, this.network, {
+      targetElement,
+      quietMs: 60,
+      maxLifetimeMs: 5_000,
     });
-    observer.observe(root, { childList: true, subtree: true, characterData: true });
-    const targetAttrObserver =
-      targetElement && targetElement.isConnected
-        ? new MutationObserverCtor((records) => {
-            if (records.length === 0) return;
-            sawPageMutation = true;
-            lastMutationAt = Date.now();
-            onMutationNotify?.();
-          })
-        : undefined;
-    targetAttrObserver?.observe(targetElement as Element, {
-      attributes: true,
-      attributeFilter: [
-        "aria-label",
-        "aria-pressed",
-        "aria-expanded",
-        "aria-checked",
-        "aria-disabled",
-        "disabled",
-        "data-testid",
-      ],
-    });
-
-    const computeTargetState = (): Record<string, string | boolean> | undefined => {
-      if (!targetElement || !beforeState) return undefined;
-      if (!targetElement.isConnected) return { removed: true };
-      const afterState = this.captureTargetState(targetElement);
-      const changes: Record<string, string | boolean> = {};
-      for (const key of Object.keys(afterState)) {
-        const nextVal = afterState[key];
-        if (nextVal !== beforeState[key] && nextVal !== undefined) {
-          changes[key] = nextVal;
-        }
-      }
-      return Object.keys(changes).length > 0 ? changes : undefined;
-    };
-
-    const dispose = () => {
-      if (disposed) return;
-      disposed = true;
-      clearTimeout(safetyTimer);
-      observer.disconnect();
-      targetAttrObserver?.disconnect();
-      onMutationNotify = undefined;
-    };
-    const safetyTimer = setTimeout(() => {
-      dispose();
-      if (this.pendingClickDiff?.dispose === dispose) {
-        this.pendingClickDiff = undefined;
-      }
-    }, 5_000);
-
     this.pendingClickDiff = {
-      dispose,
-      collect: async (settleMs) => {
-        if (disposed) {
-          const targetState = computeTargetState();
-          return { added: addedSnippets, ...(targetState ? { targetState } : {}) };
-        }
-        // Capture any synchronous mutations queued before collect() was invoked.
-        const pendingRecords = observer.takeRecords();
-        for (const record of pendingRecords) {
-          if (isExtensionMutationTarget(record.target)) continue;
-          if (record.type === "childList") {
-            for (const node of record.addedNodes) {
-              collectText(node);
-              sawPageMutation = true;
-              lastMutationAt = Date.now();
-            }
-          } else if (record.type === "characterData") {
-            collectText(record.target);
-            sawPageMutation = true;
-            lastMutationAt = Date.now();
-          }
-        }
-        if (targetAttrObserver && targetAttrObserver.takeRecords().length > 0) {
-          sawPageMutation = true;
-          lastMutationAt = Date.now();
-        }
-        const quietMs = 60;
-        const maxWaitMs = settleMs ?? 360;
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          let quietTimer: ReturnType<typeof setTimeout> | undefined;
-          let maxTimer: ReturnType<typeof setTimeout> | undefined;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            if (maxTimer !== undefined) clearTimeout(maxTimer);
-            if (quietTimer !== undefined) clearTimeout(quietTimer);
-            dispose();
-            resolve();
-          };
-          const scheduleQuiet = () => {
-            if (quietTimer !== undefined) clearTimeout(quietTimer);
-            quietTimer = setTimeout(finish, quietMs);
-          };
-          onMutationNotify = scheduleQuiet;
-          if (sawPageMutation) {
-            const elapsed = Date.now() - lastMutationAt;
-            if (elapsed >= quietMs) {
-              finish();
-              return;
-            }
-            quietTimer = setTimeout(finish, quietMs - elapsed);
-          }
-          maxTimer = setTimeout(finish, maxWaitMs);
-        });
-        if (this.pendingClickDiff?.dispose === dispose) {
+      dispose: () => {
+        capture.dispose();
+        if (this.pendingClickDiff?.dispose === capture.dispose) {
           this.pendingClickDiff = undefined;
         }
-        const targetState = computeTargetState();
-        return { added: addedSnippets, ...(targetState ? { targetState } : {}) };
+      },
+      collect: async (settleMs) => {
+        try {
+          return await capture.collect(settleMs);
+        } finally {
+          if (this.pendingClickDiff) {
+            this.pendingClickDiff = undefined;
+          }
+        }
       },
     };
   }
@@ -2316,6 +2190,15 @@ export class ContentPageExecutor {
             targetEl = undefined;
           }
         }
+        const formatClickDiff = (delta: ActionCausalDelta) => ({
+          added: delta.added,
+          ...(delta.targetState ? { targetState: delta.targetState } : {}),
+          ...(delta.toasts ? { toasts: delta.toasts } : {}),
+          ...(delta.validationErrors ? { validationErrors: delta.validationErrors } : {}),
+          ...(delta.network ? { network: delta.network } : {}),
+          ...(delta.urlChanged ? { urlChanged: delta.urlChanged } : {}),
+          ...(delta.focusMovedTo ? { focusMovedTo: delta.focusMovedTo } : {}),
+        });
         if (command.phase === "start") {
           this.operationPointer?.root.setAttribute("data-passthrough", "1");
           this.startClickDiffObserver(targetEl);
@@ -2325,14 +2208,14 @@ export class ContentPageExecutor {
           this.operationPointer?.root.removeAttribute("data-passthrough");
           const active = this.pendingClickDiff;
           if (!active) return { added: [] };
-          return active.collect(command.settleMs);
+          return formatClickDiff(await active.collect(command.settleMs));
         }
         if (this.document.visibilityState === "hidden") {
           return { added: [] };
         }
         this.startClickDiffObserver(targetEl);
         const active = this.pendingClickDiff;
-        return active ? active.collect(command.settleMs) : { added: [] };
+        return active ? formatClickDiff(await active.collect(command.settleMs)) : { added: [] };
       }
       case "getPageText": {
         this.getOperationPointer()?.setAction("正在阅读页面…", {
@@ -2720,6 +2603,264 @@ export class ContentPageExecutor {
         );
       case "manageSkillRecording":
         return this.manageSkillRecording(command);
+      case "batchActions":
+        return this.executeBatchActions(command, signal);
+    }
+  }
+
+  private async executeBatchActions(
+    command: BatchActionsCommand,
+    signal?: AbortSignal,
+  ): Promise<BatchActionsOutcome> {
+    const operationSignal = this.operationSignal(signal);
+    if (operationSignal.aborted) throw abortError(operationSignal);
+    const initialUrl = this.document.location.href;
+    const batchNetCursor = this.network.cursor();
+    const causalCapture = startCausalDeltaCapture(this.document, this.network, {
+      maxLifetimeMs: 30_000,
+    });
+    const steps: BatchStepReceipt[] = [];
+    let completedCount = 0;
+    let sawSettlingAction = false;
+    let stoppedReason: "url_changed" | undefined;
+
+    try {
+      for (let index = 0; index < command.steps.length; index += 1) {
+        if (operationSignal.aborted) throw abortError(operationSignal);
+        if (index > 0 && command.stopOnUrlChange && this.document.location.href !== initialUrl) {
+          stoppedReason = "url_changed";
+          break;
+        }
+        const step = command.steps[index]!;
+        const stepRevision =
+          "revision" in step && step.revision !== undefined ? step.revision : command.revision;
+
+        try {
+          if (step.action === "input") {
+            await this.input({
+              ...(step.idx === undefined ? {} : { index: step.idx }),
+              ...(stepRevision === undefined ? {} : { revision: stepRevision }),
+              value: step.text,
+              allowSensitive: true,
+            });
+            let label: string | undefined;
+            let readback: { value: string; length: number } | undefined;
+            let rawValue: string | undefined;
+            try {
+              const el =
+                step.idx === undefined
+                  ? this.resolveActiveInputTarget()
+                  : this.resolve(step.idx, stepRevision);
+              label = elementDisplayLabel(el);
+              const iframeEditable = editableIframeTarget(el);
+              const readableTarget = iframeEditable ?? el;
+              if (!isSensitiveField(readableTarget)) {
+                const raw = iframeEditable
+                  ? (iframeEditable.innerText || iframeEditable.textContent || "").trim()
+                  : fieldValue(el);
+                if (typeof raw === "string") {
+                  rawValue = raw;
+                  readback = {
+                    value: raw.length > 500 ? `${raw.slice(0, 500)}…` : raw,
+                    length: raw.length,
+                  };
+                }
+              }
+            } catch {
+              label = undefined;
+            }
+            if (
+              step.expectValue !== undefined &&
+              rawValue !== undefined &&
+              rawValue !== step.expectValue
+            ) {
+              throw new PageControlError(
+                "STALE_TARGET",
+                `输入回读不匹配: 期望 "${step.expectValue}"，实际 "${rawValue.slice(0, 80)}"`,
+              );
+            }
+            steps.push({
+              index,
+              action: "input",
+              ok: true,
+              ...(label ? { label } : {}),
+              ...(readback ? readback : {}),
+            });
+          } else if (step.action === "select") {
+            sawSettlingAction = true;
+            const target = this.resolve(step.idx, stepRevision);
+            this.showOperationPointer(target, "选择");
+            try {
+              selectElementOptions(target, step.values);
+            } finally {
+              this.hideOperationPointer();
+            }
+            steps.push({ index, action: "select", ok: true, selected: step.values });
+          } else if (step.action === "check") {
+            sawSettlingAction = true;
+            const target = this.resolve(step.idx, stepRevision);
+            this.showOperationPointer(target, step.checked ? "勾选" : "切换", true);
+            let checked = false;
+            try {
+              checked = checkElement(target, step.checked);
+            } finally {
+              this.hideOperationPointer();
+            }
+            steps.push({ index, action: "check", ok: true, checked });
+          } else if (step.action === "click") {
+            sawSettlingAction = true;
+            const outcome = await this.click(
+              {
+                index: step.idx,
+                ...(stepRevision === undefined ? {} : { revision: stepRevision }),
+                button: step.button,
+                clickCount: step.clickCount,
+                modifiers: step.modifiers,
+                commitApproved: command.commitApproved === true,
+              },
+              operationSignal,
+            );
+            steps.push({
+              index,
+              action: "click",
+              ok: true,
+              ...(outcome.label ? { label: outcome.label } : {}),
+              verified: outcome.verified,
+            });
+          } else if (step.action === "pressKey") {
+            sawSettlingAction = true;
+            const target =
+              step.idx === undefined
+                ? (this.document.activeElement ?? this.document.body)
+                : this.resolve(step.idx, stepRevision);
+            if (
+              !command.commitApproved &&
+              keyTargetRisk(target, step.key, step.modifiers) === "page-commit"
+            ) {
+              throw new PageControlError(
+                "PERMISSION_DENIED",
+                "该按键可能提交表单或发送内容，需要用户批准后执行",
+              );
+            }
+            const keyCombo = step.modifiers.length
+              ? `${step.modifiers.map((mod) => mod.toUpperCase()).join("+")}+${step.key}`
+              : step.key;
+            const keyLabel = `⌨ ${keyCombo}`;
+            if (step.idx !== undefined) {
+              this.showOperationPointer(target, keyLabel, true, undefined, "key", keyCombo);
+            } else {
+              const pointer = this.getOperationPointer();
+              pointer?.setAction(keyLabel, { effect: "key", detail: keyCombo });
+              pointer?.pulse("key", keyCombo);
+            }
+            try {
+              pressElementKey(target, step.key, step.modifiers);
+            } finally {
+              this.hideOperationPointer();
+            }
+            steps.push({ index, action: "pressKey", ok: true, pressed: step.key });
+          } else if (step.action === "hover") {
+            const target = this.resolve(step.idx, stepRevision);
+            this.showOperationPointer(target, "悬停");
+            try {
+              hoverElement(target);
+            } finally {
+              this.hideOperationPointer();
+            }
+            steps.push({ index, action: "hover", ok: true });
+          } else if (step.action === "scroll") {
+            await this.execute(
+              {
+                type: "scroll",
+                ...(step.idx === undefined ? {} : { index: step.idx }),
+                ...(stepRevision === undefined ? {} : { revision: stepRevision }),
+                ...(step.direction === undefined ? {} : { direction: step.direction }),
+                x: step.x ?? 0,
+                y: step.y ?? 0,
+              },
+              operationSignal,
+            );
+            steps.push({ index, action: "scroll", ok: true });
+          } else if (step.action === "waitFor") {
+            const waited = (await this.execute(
+              {
+                type: "waitFor",
+                selector: step.selector,
+                state: step.state,
+                timeout: step.timeoutMs,
+                poll: 100,
+              },
+              operationSignal,
+            )) as { matched: boolean; state: string; elapsed: number };
+            if (!waited.matched) {
+              throw new Error(`等待选择器 ${step.selector} (${step.state}) 超时`);
+            }
+            steps.push({ index, action: "waitFor", ok: true, elapsed: waited.elapsed });
+          } else if (step.action === "waitNetwork") {
+            const matched = await this.network.waitForNetworkMatch({
+              sinceOrder: batchNetCursor,
+              ...(step.urlIncludes === undefined ? {} : { urlIncludes: step.urlIncludes }),
+              ...(step.method === undefined ? {} : { method: step.method }),
+              ...(step.statusMin === undefined ? {} : { statusMin: step.statusMin }),
+              ...(step.statusMax === undefined ? {} : { statusMax: step.statusMax }),
+              timeoutMs: step.timeoutMs,
+              signal: operationSignal,
+            });
+            if (!matched.matched) {
+              throw new Error(
+                `等待网络请求${step.urlIncludes ? ` (${step.urlIncludes})` : ""}超时`,
+              );
+            }
+            steps.push({
+              index,
+              action: "waitNetwork",
+              ok: true,
+              elapsed: matched.elapsedMs,
+              ...(matched.entry?.status !== undefined ? { status: matched.entry.status } : {}),
+            });
+          }
+          completedCount += 1;
+        } catch (error) {
+          // Security/permission errors and aborts must always fail closed instead of being swallowed.
+          if (
+            (error instanceof PageControlError && error.code === "PERMISSION_DENIED") ||
+            operationSignal.aborted
+          ) {
+            causalCapture.dispose();
+            throw error;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          steps.push({ index, action: step.action, ok: false, error: message });
+          if (command.onError === "abort") {
+            const causalDelta = await causalCapture.collect(
+              sawSettlingAction ? Math.min(command.settleMs, 240) : 0,
+            );
+            return {
+              ok: false,
+              completedCount,
+              totalSteps: command.steps.length,
+              failedStepIndex: index,
+              failedAction: step.action,
+              error: message,
+              steps,
+              causalDelta,
+            };
+          }
+        }
+      }
+
+      const causalDelta = await causalCapture.collect(sawSettlingAction ? command.settleMs : 0);
+      return {
+        ok: true,
+        completedCount,
+        totalSteps: command.steps.length,
+        ...(stoppedReason ? { stoppedReason } : {}),
+        steps,
+        causalDelta,
+      };
+    } catch (error) {
+      causalCapture.dispose();
+      throw error;
     }
   }
 
@@ -3010,6 +3151,10 @@ export class ContentPageExecutor {
   ): Promise<ClickOutcome> {
     const beforeUrl = this.document.location.href;
     const beforeSignature = clickEffectSignature(target);
+    const causalCapture = startCausalDeltaCapture(this.document, this.network, {
+      targetElement: target,
+      maxLifetimeMs: 2_000,
+    });
     let observedMutation = false;
     const MutationObserverConstructor =
       this.document.defaultView?.MutationObserver ?? MutationObserver;
@@ -3036,16 +3181,21 @@ export class ContentPageExecutor {
     } finally {
       observer.disconnect();
     }
+    const delta = await causalCapture.collect(0);
     const verified =
       this.document.location.href !== beforeUrl ||
       clickEffectSignature(target) !== beforeSignature ||
-      observedMutation;
+      observedMutation ||
+      Boolean(delta.network?.length);
     const navigationPending = canNavigateCurrentTab && !defaultPrevented && !verified;
     return {
       clicked: true,
       verified,
       ...(navigationPending ? { navigation_pending: true as const } : {}),
       ...(hit === undefined ? {} : { hit }),
+      ...(delta.toasts ? { toasts: delta.toasts } : {}),
+      ...(delta.validationErrors ? { validationErrors: delta.validationErrors } : {}),
+      ...(delta.network ? { network: delta.network } : {}),
       ...(verified
         ? {}
         : {

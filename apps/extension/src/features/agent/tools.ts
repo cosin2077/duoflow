@@ -232,6 +232,7 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "select_option",
   "hover_element",
   "check_element",
+  "page_batch_actions",
   "upload_files",
   "scroll",
   "wait",
