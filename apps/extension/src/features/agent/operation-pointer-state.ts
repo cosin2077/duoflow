@@ -9,7 +9,10 @@ export type OperationPointerActivity = {
 };
 export interface OperationPointerSessionSource {
   readonly documentId?: string;
-  update(activity: OperationPointerActivity, actions: { hide?: () => Promise<boolean> }): void;
+  update(
+    activity: OperationPointerActivity,
+    actions: { hide?: () => Promise<boolean>; cancel?: () => Promise<boolean> },
+  ): void;
   clear(): void;
 }
 export function operationPointerPresentation(

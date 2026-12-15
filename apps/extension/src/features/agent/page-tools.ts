@@ -8,7 +8,12 @@ import {
 import { z } from "zod";
 import { abortableDelay } from "../../platform/async/abortable-delay";
 import { RpcClientError } from "../../platform/messaging/client";
-import { BatchActionStepSchema, type PageCommand, UploadTargetSchema } from "../page-control/types";
+import {
+  BatchActionStepSchema,
+  GuideOverlayStepSchema,
+  type PageCommand,
+  UploadTargetSchema,
+} from "../page-control/types";
 import {
   base64ByteLength,
   MAX_UPLOAD_FILE_BYTES,
@@ -185,6 +190,18 @@ const BatchActionsArgumentsSchema = z
     confirmed: z.boolean().optional(),
   })
   .strict();
+const GuideOverlayArgumentsSchema = z
+  .object({
+    action: z.enum(["show", "clear"]),
+    title: z.string().trim().min(1).max(80).optional(),
+    revision: z.number().int().positive().optional(),
+    steps: z.array(GuideOverlayStepSchema).min(1).max(8).optional(),
+  })
+  .strict()
+  .refine(
+    (input) => input.action !== "show" || (input.steps !== undefined && input.steps.length > 0),
+    "action='show' 需要至少 1 个步骤",
+  );
 const DragSchema = z
   .object({
     from_idx: z.number().int().positive(),
@@ -1422,6 +1439,47 @@ export function registerPageTools(
           stopOnUrlChange: input.stopOnUrlChange,
           settleMs: input.settleMs,
           commitApproved: context.approvalGranted === true,
+        });
+      },
+    )
+    .register(
+      defineTool(
+        "guide_overlay",
+        "在当前页面叠层展示“画圈指路”教学指引（给目标元素标号 ①②③ 并展示说明卡片，支持用户点击“定位”或一键“帮我执行这一步”），不修改网页业务状态；当用户问“在哪里点/怎么设置/教我怎么做”时优先用此工具直接指路。",
+        objectParameters(
+          {
+            action: { type: "string", enum: ["show", "clear"] },
+            title: { type: "string", maxLength: 80 },
+            revision: { type: "integer", minimum: 1 },
+            steps: {
+              type: "array",
+              minItems: 1,
+              maxItems: 8,
+              items: {
+                type: "object",
+                properties: {
+                  idx: { type: "integer", minimum: 1 },
+                  revision: { type: "integer", minimum: 1 },
+                  label: { type: "string", maxLength: 80 },
+                  note: { type: "string", maxLength: 240 },
+                  allowExecute: { type: "boolean", default: true },
+                },
+                required: ["idx", "label", "note"],
+              },
+            },
+          },
+          ["action"],
+        ),
+        contentRead,
+      ),
+      async (call, context) => {
+        const input = GuideOverlayArgumentsSchema.parse(call.arguments);
+        return execute(context, {
+          type: "guideOverlay",
+          action: input.action,
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          ...(input.steps === undefined ? {} : { steps: input.steps }),
         });
       },
     )

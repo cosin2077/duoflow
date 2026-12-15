@@ -44,6 +44,7 @@ import {
   type CausalDeltaNetworkItem,
   startCausalDeltaCapture,
 } from "./action-causal-delta";
+import { type CoachOverlay, createCoachOverlay } from "./coach-overlay";
 import { waitForDocumentReady } from "./document-ready";
 import {
   checkElement,
@@ -63,6 +64,7 @@ import {
   findUniqueReboundElement,
   fingerprintsMatch,
 } from "./dom-snapshot";
+import { createHumanTakeoverGuard, type HumanTakeoverGuard } from "./human-takeover-guard";
 import { observeMonitor } from "./monitor-observation";
 import { MouseActivityTracker } from "./mouse-activity";
 import { type NetworkObservation, NetworkObserver, NetworkReplayError } from "./network-observer";
@@ -833,6 +835,11 @@ export class ContentPageExecutor {
         this.operationPointerActions = actions;
         if (activity.active) this.clearFrameOperationPointerTimer();
         this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
+        if (activity.active) {
+          this.getHumanTakeoverGuard()?.setActive(true);
+        } else {
+          this.humanTakeoverGuard?.setActive(false);
+        }
       },
       clear: () => {
         this.operationPointerActions = {};
@@ -841,10 +848,13 @@ export class ContentPageExecutor {
           active: false,
         };
         this.operationPointer?.setAgentActivity(this.operationPointerActivity);
+        this.humanTakeoverGuard?.setActive(false);
       },
     };
   })();
   private operationPointerPace: "normal" | "demo" = "normal";
+  private humanTakeoverGuard: HumanTakeoverGuard | undefined;
+  private coachOverlay: CoachOverlay | undefined;
   private skillRecording: SkillRecordingController | undefined;
   private skillRecordingBar: SkillRecordingBar | undefined;
   private skillRecordingConversationId: string | undefined;
@@ -942,6 +952,10 @@ export class ContentPageExecutor {
     this.clearFrameOperationPointerTimer();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
+    this.humanTakeoverGuard?.dispose();
+    this.humanTakeoverGuard = undefined;
+    this.coachOverlay?.dispose();
+    this.coachOverlay = undefined;
     this.skillRecordingBar?.dispose();
     this.skillRecordingBar = undefined;
     this.skillRecording?.dispose();
@@ -1379,6 +1393,50 @@ export class ContentPageExecutor {
     if (!this.operationPointerEnabled) this.operationPointer?.hideNow();
   }
 
+  private getHumanTakeoverGuard(): HumanTakeoverGuard | undefined {
+    if (this.lifetime.signal.aborted) return undefined;
+    if (!this.humanTakeoverGuard) {
+      this.humanTakeoverGuard = createHumanTakeoverGuard({
+        document: this.document,
+        ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
+        onEmergencyStop: () => {
+          void this.operationPointerActions.cancel?.();
+        },
+      });
+    }
+    return this.humanTakeoverGuard;
+  }
+
+  private getCoachOverlay(): CoachOverlay {
+    if (!this.coachOverlay) {
+      this.coachOverlay = createCoachOverlay({
+        document: this.document,
+        ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
+      });
+    }
+    return this.coachOverlay;
+  }
+
+  private async guardForegroundWrite(
+    target: Element,
+    actionLabel: string,
+    signal: AbortSignal,
+    showPreview = true,
+  ): Promise<void> {
+    if (signal.aborted) throw abortError(signal);
+    const guard = this.humanTakeoverGuard;
+    if (!guard || this.document.visibilityState === "hidden") return;
+    await guard.waitIfPaused(signal);
+    if (showPreview && this.operationPointerActivity.active && this.operationPointerEnabled) {
+      const durationMs = this.operationPointerPace === "demo" ? 800 : 600;
+      const proceed = await guard.previewAction(target, actionLabel, { durationMs, signal });
+      if (!proceed) {
+        if (signal.aborted) throw abortError(signal);
+        await guard.waitIfPaused(signal);
+      }
+    }
+  }
+
   async click(command: ClickCommand, signal?: AbortSignal): Promise<ClickOutcome> {
     const operationSignal = this.operationSignal(signal);
     if (operationSignal.aborted) throw abortError(operationSignal);
@@ -1407,6 +1465,7 @@ export class ContentPageExecutor {
           : "click";
     const clickAction =
       clickEffect === "right-click" ? "右键点击" : clickEffect === "double-click" ? "双击" : "点击";
+    await this.guardForegroundWrite(target, clickAction, operationSignal);
     this.showOperationPointer(target, clickAction, true, undefined, clickEffect);
     await this.dwellForDemoPointer(operationSignal);
     try {
@@ -1514,6 +1573,22 @@ export class ContentPageExecutor {
         return resolution;
       }
       case "input": {
+        const operationSignal = this.operationSignal(signal);
+        const previewEl =
+          command.index === undefined
+            ? undefined
+            : (() => {
+                try {
+                  return this.resolve(command.index, command.revision);
+                } catch {
+                  return undefined;
+                }
+              })();
+        if (previewEl) {
+          await this.guardForegroundWrite(previewEl, "输入文本", operationSignal);
+        } else {
+          await this.humanTakeoverGuard?.waitIfPaused(operationSignal);
+        }
         await this.input(command);
         let label: string | undefined;
         let readback: { value: string; length: number } | undefined;
@@ -1582,7 +1657,9 @@ export class ContentPageExecutor {
         }
       }
       case "selectOption": {
+        const operationSignal = this.operationSignal(signal);
         const target = this.resolve(command.index, command.revision);
+        await this.guardForegroundWrite(target, "选择选项", operationSignal);
         this.showOperationPointer(target, "选择");
         try {
           selectElementOptions(target, command.values);
@@ -1602,7 +1679,13 @@ export class ContentPageExecutor {
         }
       }
       case "check": {
+        const operationSignal = this.operationSignal(signal);
         const target = this.resolve(command.index, command.revision);
+        await this.guardForegroundWrite(
+          target,
+          command.checked ? "勾选" : "切换勾选",
+          operationSignal,
+        );
         this.showOperationPointer(target, command.checked ? "勾选" : "切换", true);
         try {
           return { checked: checkElement(target, command.checked) };
@@ -2646,6 +2729,21 @@ export class ContentPageExecutor {
         return this.manageSkillRecording(command);
       case "batchActions":
         return this.executeBatchActions(command, signal);
+      case "guideOverlay": {
+        const overlay = this.getCoachOverlay();
+        if (command.action === "clear") {
+          return overlay.clear();
+        }
+        const resolvedSteps = (command.steps ?? []).map((step, i) => ({
+          number: i + 1,
+          idx: step.idx,
+          element: this.resolve(step.idx, step.revision ?? command.revision),
+          label: step.label,
+          note: step.note,
+          allowExecute: step.allowExecute,
+        }));
+        return overlay.show(resolvedSteps, command.title);
+      }
     }
   }
 
@@ -2668,6 +2766,7 @@ export class ContentPageExecutor {
     try {
       for (let index = 0; index < command.steps.length; index += 1) {
         if (operationSignal.aborted) throw abortError(operationSignal);
+        await this.humanTakeoverGuard?.waitIfPaused(operationSignal);
         if (index > 0 && command.stopOnUrlChange && this.document.location.href !== initialUrl) {
           stoppedReason = "url_changed";
           break;
