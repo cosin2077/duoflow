@@ -232,12 +232,31 @@ describe("NetworkObserver Network-First read & observed GET replay", () => {
         2,
       );
 
+      dispatchObservedFetch(
+        {
+          type: "fetch",
+          phase: "response",
+          networkId: "fetch-unknown-method",
+          url: `${origin}/api/mutate`,
+          status: 200,
+          summary: '{"ok":true}',
+          timestamp: Date.now(),
+        },
+        3,
+      );
+
       await expect(
         observer.replayObservedGet({ networkId: "missing-id", queryVariants: [{ page: 2 }] }),
       ).rejects.toThrow(/未在当前文档捕获/);
       await expect(
         observer.replayObservedGet({ networkId: "fetch-post", queryVariants: [{ page: 2 }] }),
       ).rejects.toThrow(/仅允许只读复用 GET/);
+      await expect(
+        observer.replayObservedGet({
+          networkId: "fetch-unknown-method",
+          queryVariants: [{ page: 2 }],
+        }),
+      ).rejects.toThrow(/无法确认该请求的 HTTP 方法为只读 GET/);
       await expect(
         observer.replayObservedGet({ networkId: "fetch-cross", queryVariants: [{ page: 2 }] }),
       ).rejects.toThrow(/拒绝跨域复用/);
