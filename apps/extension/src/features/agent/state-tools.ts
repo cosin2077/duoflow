@@ -23,12 +23,17 @@ import {
 } from "./extension-management-tools";
 import { extensionRevision } from "./extension-source-protection";
 import type { FileSystemService } from "./file-system";
+import type { PageCommandSender } from "./page-tools";
 import {
   SharedMemoActionSchema,
   SharedStoreActionSchema,
   SharedStoreService,
   sharedStoreToolCapability,
 } from "./shared-store";
+import {
+  executeDeterministicSkillGuide,
+  hasCompiledDeterministicPlan,
+} from "./skill-deterministic-runner";
 import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 import {
   renderSkillGuide,
@@ -1358,9 +1363,14 @@ export class ToolStateService {
       site?: string | undefined;
       parameters: Record<string, unknown>;
       allowDraft?: boolean | undefined;
+      mode?: "auto" | "deterministic" | "guide" | undefined;
     },
     pageUrl: string,
-    invocation?: { call: Pick<ToolCall, "id" | "runId">; context: ToolExecutionContext },
+    invocation?: {
+      call: Pick<ToolCall, "id" | "runId">;
+      context: ToolExecutionContext;
+      sendPageCommand?: PageCommandSender | undefined;
+    },
   ): Promise<string> {
     const explicitSite = (() => {
       const trimmed = input.site?.trim();
@@ -1413,11 +1423,12 @@ export class ToolStateService {
     if (parameterErrors.length) {
       throw domainError("INVALID_MESSAGE", parameterErrors.join("；"));
     }
-    const renderedBody = renderSkillGuide({ ...guide, parameters }, input.parameters);
-    const rendered =
-      guide.status !== "published"
-        ? `> ⚠️ 草稿试跑模式（status: ${guide.status}，尚未发布）。请按步骤试跑并在关键提交前向用户确认；试跑不会也不应自动发布该技能。\n\n${renderedBody}`
-        : renderedBody;
+    const mode = input.mode ?? "auto";
+    const shouldRunDeterministic =
+      (mode === "deterministic" || (mode === "auto" && hasCompiledDeterministicPlan(guide))) &&
+      invocation?.sendPageCommand !== undefined &&
+      invocation.context.target?.documentId !== undefined;
+
     if (invocation?.context.conversationId && invocation.context.taskCycleId) {
       invocation.context.signal?.throwIfAborted();
       const hash = await crypto.subtle.digest(
@@ -1447,6 +1458,23 @@ export class ToolStateService {
         updatedAt: receipt.observedAt,
       });
     }
+    if (shouldRunDeterministic && invocation?.sendPageCommand && invocation.context.target) {
+      const result = await executeDeterministicSkillGuide(
+        { ...guide, parameters },
+        input.parameters,
+        {
+          send: invocation.sendPageCommand,
+          target: invocation.context.target,
+          signal: invocation.context.signal,
+        },
+      );
+      return JSON.stringify(result);
+    }
+    const renderedBody = renderSkillGuide({ ...guide, parameters }, input.parameters);
+    const rendered =
+      guide.status !== "published"
+        ? `> ⚠️ 草稿试跑模式（status: ${guide.status}，尚未发布）。请按步骤试跑并在关键提交前向用户确认；试跑不会也不应自动发布该技能。\n\n${renderedBody}`
+        : renderedBody;
     return rendered;
   }
 }
@@ -1590,6 +1618,7 @@ export function registerStateTools(
     execute(runId: string, input: unknown, context: { source?: PageTarget }): Promise<unknown>;
   },
   filesystem?: FileSystemService,
+  sendPageCommand?: PageCommandSender,
 ): ToolRegistry {
   return registry
     .register(
@@ -1770,7 +1799,7 @@ export function registerStateTools(
     .register(
       defineTool(
         "run_skill_guide",
-        "调用结构化技能指南并返回脱敏步骤（默认仅限已发布技能；用户明确要求试跑草稿时可传 allowDraft: true）。此工具只提供指导，不代替逐步网页操作或其审批。",
+        "调用结构化技能指南（默认仅限已发布技能；用户明确要求试跑草稿时可传 allowDraft: true）。对于已编译多策略定位器的微技能，mode='auto'（默认）会优先确定性回放可逆步骤、遇高风险提交自动暂停交回审批，并在页面改版/断言失败时立即交回 LLM 做局部自愈；mode='guide' 仅返回脱敏步骤指南不执行网页操作。",
         objectParameters(
           {
             name: { type: "string" },
@@ -1783,6 +1812,13 @@ export function registerStateTools(
             allowDraft: {
               type: "boolean",
               description: "仅在用户明确要求试跑未发布草稿技能时设为 true；不会发布技能",
+            },
+            mode: {
+              type: "string",
+              enum: ["auto", "deterministic", "guide"],
+              default: "auto",
+              description:
+                "auto（默认）：有编译定位器的技能优先确定性回放，否则返回指南；deterministic：强制确定性回放；guide：仅返回步骤文本指南",
             },
           },
           ["name"],
@@ -1797,11 +1833,16 @@ export function registerStateTools(
             site: z.string().min(1).max(255).optional(),
             parameters: z.record(z.string(), z.unknown()).default({}),
             allowDraft: z.boolean().optional(),
+            mode: z.enum(["auto", "deterministic", "guide"]).default("auto"),
           })
           .strict()
           .parse(call.arguments);
         return {
-          observation: await state.useSkillGuide(input, context.site, { call, context }),
+          observation: await state.useSkillGuide(input, context.site, {
+            call,
+            context,
+            sendPageCommand,
+          }),
         };
       },
     )
