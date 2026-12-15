@@ -1824,101 +1824,181 @@ export class ContentPageExecutor {
         }
       }
       case "scroll": {
+        const view = this.document.defaultView;
+        const docEl = this.document.documentElement;
+        const isScrollableElement = (candidate: Element | null): candidate is HTMLElement => {
+          if (!view || !(candidate instanceof HTMLElement)) return false;
+          if (candidate === docEl || candidate === this.document.body) return false;
+          if (isExtensionMutationTarget(candidate)) return false;
+          if (candidate.scrollHeight <= candidate.clientHeight + 4) return false;
+          const style = view.getComputedStyle(candidate);
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            ["auto", "scroll", "overlay"].includes(style.overflowY)
+          );
+        };
+        const findScrollableForElement = (element: Element): HTMLElement | undefined => {
+          if (isScrollableElement(element)) return element;
+          let bestChild: HTMLElement | undefined;
+          let bestChildArea = 0;
+          for (const descendant of element.querySelectorAll("*")) {
+            if (!isScrollableElement(descendant)) continue;
+            const rect = descendant.getBoundingClientRect();
+            const area = Math.max(1, rect.width * rect.height);
+            if (area > bestChildArea) {
+              bestChildArea = area;
+              bestChild = descendant;
+            }
+          }
+          if (bestChild) return bestChild;
+          let current: Element | null = element.parentElement;
+          while (current) {
+            if (isScrollableElement(current)) return current;
+            const root = current.getRootNode();
+            current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+          }
+          return undefined;
+        };
+        const findScrollableAtPoint = (x: number, y: number): HTMLElement | undefined => {
+          let current: Element | null = deepElementFromPoint(this.document, x, y);
+          while (current) {
+            if (isScrollableElement(current)) return current;
+            const root = current.getRootNode();
+            current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+          }
+          return undefined;
+        };
+        const scrollContainerSync = (
+          container: HTMLElement,
+          direction: "up" | "down" | "top" | "bottom" | undefined,
+          stepY: number | undefined,
+        ) => {
+          const beforeTop = container.scrollTop;
+          const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+          let nextTop = beforeTop;
+          if (direction === "top") {
+            nextTop = 0;
+          } else if (direction === "bottom") {
+            nextTop = maxTop;
+          } else if (direction) {
+            const amount =
+              stepY ?? Math.round((container.clientHeight || view?.innerHeight || 400) * 0.8);
+            nextTop = beforeTop + (direction === "up" ? -amount : amount);
+          } else {
+            container.scrollLeft += command.x ?? 0;
+            nextTop = beforeTop + (command.y ?? 0);
+          }
+          const clamped = Math.max(0, Math.min(maxTop, Math.round(nextTop)));
+          container.scrollTop = clamped;
+          const afterTop = container.scrollTop;
+          return {
+            target: hitDescription(container),
+            moved: Math.abs(afterTop - beforeTop) > 1,
+            scrollTop: Math.round(afterTop),
+            maxScrollTop: Math.round(maxTop),
+            atTop: afterTop <= 1,
+            atBottom: afterTop >= maxTop - 1,
+          };
+        };
+
+        let containerReceipt:
+          | {
+              target: string;
+              moved: boolean;
+              scrollTop: number;
+              maxScrollTop: number;
+              atTop: boolean;
+              atBottom: boolean;
+            }
+          | undefined;
         if (command.index !== undefined) {
           const element = this.resolve(command.index, command.revision);
           const operationSignal = this.operationSignal(signal);
           if (operationSignal.aborted) throw abortError(operationSignal);
-          if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
-            element.scrollIntoView({ block: "center", inline: "center" });
-            await this.waitForScrollTargetStable(element, operationSignal);
-          }
-          this.showOperationPointer(element, "滚动");
-        } else {
-          const view = this.document.defaultView;
-          const docEl = this.document.documentElement;
-          const docScrollable =
-            view !== null && view !== undefined && docEl.scrollHeight > (view.innerHeight || 0) + 4;
-          const findInnerScrollable = (): HTMLElement | undefined => {
-            if (!view) return undefined;
-            let best: HTMLElement | undefined;
-            let bestArea = 0;
-            const candidates = this.document.querySelectorAll("*");
-            for (const candidate of candidates) {
-              if (!(candidate instanceof HTMLElement)) continue;
-              if (candidate === docEl || candidate === this.document.body) continue;
-              if (isExtensionMutationTarget(candidate)) continue;
-              if (candidate.scrollHeight <= candidate.clientHeight + 8) continue;
-              const style = view.getComputedStyle(candidate);
-              if (
-                style.display === "none" ||
-                style.visibility === "hidden" ||
-                !["auto", "scroll", "overlay"].includes(style.overflowY)
-              ) {
-                continue;
-              }
-              const rect = candidate.getBoundingClientRect();
-              const area = rect.width * rect.height;
-              if (area > bestArea) {
-                bestArea = area;
-                best = candidate;
-              }
-            }
-            return best;
-          };
-          const scrollTarget = docScrollable ? undefined : findInnerScrollable();
-          const pointerForScroll = this.getOperationPointer();
-          const scrollBehavior: ScrollBehavior = pointerForScroll?.reducedMotion
-            ? "auto"
-            : "smooth";
           const explicitStepY =
             command.y !== undefined && Number.isFinite(command.y) && Math.abs(command.y) > 0
               ? Math.abs(command.y)
               : undefined;
-          if (scrollTarget) {
-            if (command.direction === "top") {
-              if (typeof scrollTarget.scrollTo === "function") {
-                scrollTarget.scrollTo({ top: 0, behavior: scrollBehavior });
-              } else {
-                scrollTarget.scrollTop = 0;
-              }
-            } else if (command.direction === "bottom") {
-              if (typeof scrollTarget.scrollTo === "function") {
-                scrollTarget.scrollTo({ top: scrollTarget.scrollHeight, behavior: scrollBehavior });
-              } else {
-                scrollTarget.scrollTop = scrollTarget.scrollHeight;
-              }
-            } else if (command.direction) {
-              const amount =
-                explicitStepY ??
-                Math.round((scrollTarget.clientHeight || view?.innerHeight || 400) * 0.8);
-              const delta = command.direction === "up" ? -amount : amount;
-              if (typeof scrollTarget.scrollBy === "function") {
-                scrollTarget.scrollBy({ top: delta, behavior: scrollBehavior });
-              } else {
-                scrollTarget.scrollTop += delta;
-              }
-            } else {
-              scrollTarget.scrollLeft += command.x ?? 0;
-              scrollTarget.scrollTop += command.y ?? 0;
-            }
-          } else if (command.direction === "top") {
-            view?.scrollTo({ top: 0, behavior: scrollBehavior });
-          } else if (command.direction === "bottom") {
-            view?.scrollTo({
-              top: docEl.scrollHeight,
-              behavior: scrollBehavior,
-            });
-          } else if (command.direction) {
-            const amount = explicitStepY ?? Math.round((view?.innerHeight ?? 0) * 0.8);
-            view?.scrollBy({
-              top: command.direction === "up" ? -amount : amount,
-              behavior: scrollBehavior,
-            });
+          const innerTarget =
+            command.direction !== undefined ? findScrollableForElement(element) : undefined;
+          if (innerTarget) {
+            containerReceipt = scrollContainerSync(innerTarget, command.direction, explicitStepY);
+            this.showOperationPointer(innerTarget, "滚动");
           } else {
-            view?.scrollBy({ left: command.x, top: command.y, behavior: scrollBehavior });
+            if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
+              element.scrollIntoView({ block: "center", inline: "center" });
+              await this.waitForScrollTargetStable(element, operationSignal);
+            }
+            this.showOperationPointer(element, "滚动");
+          }
+        } else {
+          const pointTarget =
+            command.direction !== undefined &&
+            command.x !== undefined &&
+            command.y !== undefined &&
+            command.x > 0 &&
+            command.y > 0
+              ? findScrollableAtPoint(command.x, command.y)
+              : undefined;
+          if (pointTarget) {
+            containerReceipt = scrollContainerSync(pointTarget, command.direction, undefined);
+            this.showOperationPointer(pointTarget, "滚动");
+          } else {
+            const docScrollable =
+              view !== null &&
+              view !== undefined &&
+              docEl.scrollHeight > (view.innerHeight || 0) + 4;
+            const findInnerScrollable = (): HTMLElement | undefined => {
+              if (!view) return undefined;
+              let best: HTMLElement | undefined;
+              let bestArea = 0;
+              const candidates = this.document.querySelectorAll("*");
+              for (const candidate of candidates) {
+                if (!isScrollableElement(candidate)) continue;
+                const rect = candidate.getBoundingClientRect();
+                const area = rect.width * rect.height;
+                if (area > bestArea) {
+                  bestArea = area;
+                  best = candidate;
+                }
+              }
+              return best;
+            };
+            const scrollTarget = docScrollable ? undefined : findInnerScrollable();
+            const pointerForScroll = this.getOperationPointer();
+            const scrollBehavior: ScrollBehavior = pointerForScroll?.reducedMotion
+              ? "auto"
+              : "smooth";
+            const explicitStepY =
+              command.y !== undefined && Number.isFinite(command.y) && Math.abs(command.y) > 0
+                ? Math.abs(command.y)
+                : undefined;
+            if (scrollTarget) {
+              containerReceipt = scrollContainerSync(
+                scrollTarget,
+                command.direction,
+                explicitStepY,
+              );
+            } else if (command.direction === "top") {
+              view?.scrollTo({ top: 0, behavior: scrollBehavior });
+            } else if (command.direction === "bottom") {
+              view?.scrollTo({
+                top: docEl.scrollHeight,
+                behavior: scrollBehavior,
+              });
+            } else if (command.direction) {
+              const amount = explicitStepY ?? Math.round((view?.innerHeight ?? 0) * 0.8);
+              view?.scrollBy({
+                top: command.direction === "up" ? -amount : amount,
+                behavior: scrollBehavior,
+              });
+            } else {
+              view?.scrollBy({ left: command.x, top: command.y, behavior: scrollBehavior });
+            }
           }
         }
-        if (command.index === undefined) {
+        if (command.index === undefined && !containerReceipt) {
           const scrollEffect: PointerEffect =
             command.direction === "top"
               ? "scroll-top"
@@ -1937,7 +2017,6 @@ export class ContentPageExecutor {
                   ? "↑ 向上滚动"
                   : "↓ 向下滚动";
           const pointer = this.getOperationPointer();
-          const view = this.document.defaultView;
           if (pointer && view) {
             const goingUp = scrollEffect === "scroll-up" || scrollEffect === "scroll-top";
             this.scrollGlideStep = (this.scrollGlideStep + 1) % 2;
@@ -1959,6 +2038,7 @@ export class ContentPageExecutor {
         }
         return {
           scrolled: true,
+          ...(containerReceipt ?? {}),
           ...(this.document.visibilityState === "hidden" ? { backgroundTab: true } : {}),
         };
       }
@@ -2073,7 +2153,29 @@ export class ContentPageExecutor {
       }
       case "verifyElementHit": {
         const element = this.resolve(command.index, command.revision);
-        const hit = deepElementFromPoint(this.document, command.x, command.y);
+        let hit = deepElementFromPoint(this.document, command.x, command.y);
+        if (!isAcceptableElementHit(element, hit) && command.dismissActiveInput === true) {
+          const active = this.document.activeElement;
+          const isModalBlocker =
+            hit !== null &&
+            (hit.tagName === "IFRAME" ||
+              hit.closest(
+                "[aria-modal='true'], [role='alertdialog'], [role='dialog'], dialog[open]",
+              ) !== null);
+          if (
+            !isModalBlocker &&
+            active instanceof HTMLElement &&
+            active !== element &&
+            !active.contains(element) &&
+            !element.contains(active) &&
+            (active instanceof HTMLInputElement ||
+              active instanceof HTMLTextAreaElement ||
+              active.getAttribute("role") === "combobox")
+          ) {
+            active.blur();
+            hit = deepElementFromPoint(this.document, command.x, command.y);
+          }
+        }
         if (!isAcceptableElementHit(element, hit)) {
           if (hit && !isExtensionMutationTarget(hit)) {
             const blockerDesc = hitDescription(hit);
@@ -2826,6 +2928,20 @@ export class ContentPageExecutor {
       clientX = Math.min(Math.max(0, view.innerWidth - 0.5), command.x * view.innerWidth);
       clientY = Math.min(Math.max(0, view.innerHeight - 0.5), command.y * view.innerHeight);
     } else {
+      if (
+        command.space === "viewport" &&
+        view.innerWidth >= 100 &&
+        view.innerHeight >= 100 &&
+        command.x > 0 &&
+        command.x <= 1 &&
+        command.y > 0 &&
+        command.y <= 1
+      ) {
+        throw new PageControlError(
+          "NOT_FOUND",
+          `坐标 (${command.x}, ${command.y}) 落在 0..1 区间但 space="viewport"（像素坐标）；如为视口相对比例请改传 space="normalized"`,
+        );
+      }
       const documentX =
         command.space === "viewport"
           ? command.x + view.scrollX

@@ -4,6 +4,7 @@ import { fieldValue, isSensitiveField } from "./redaction";
 export const MAX_PAGE_SNAPSHOT_NODES = 250;
 export const MAX_PAGE_SNAPSHOT_BYTES = 64 * 1024;
 const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
+const MAX_PAGE_SNAPSHOT_SCAN_MS = 4_000;
 const MAX_PRIORITY_DIALOG_NODES = 60;
 const MAX_PRIORITY_FORM_CONTROL_NODES = 100;
 const MAX_OPEN_SHADOW_DEPTH = 64;
@@ -65,6 +66,8 @@ const ACTIONABLE_SELECTOR = [
   "[aria-selected]",
   "[data-selectable]",
   "[data-choice-selectable]",
+  "li[data-value]",
+  "[role='listbox'] > *",
   "[role='listbox'] [data-value]",
   "[role='menu'] [data-value]",
 ].join(",");
@@ -101,8 +104,10 @@ function implicitRole(element: Element): string {
     element.hasAttribute("data-selectable") ||
     element.hasAttribute("data-choice-selectable") ||
     element.hasAttribute("aria-selected") ||
+    (tag === "LI" && element.hasAttribute("data-value")) ||
     (element.hasAttribute("data-value") &&
-      element.closest("[role='listbox'], [role='menu']") !== null)
+      element.closest("[role='listbox'], [role='menu']") !== null) ||
+    element.parentElement?.getAttribute("role") === "listbox"
   ) {
     return "option";
   }
@@ -604,6 +609,14 @@ function collectBoundedElements(
   let totalCollected = 0;
   let scanned = 0;
   let scanTruncated = false;
+  const scanDeadline =
+    typeof performance !== "undefined" && typeof performance.now === "function"
+      ? performance.now() + MAX_PAGE_SNAPSHOT_SCAN_MS
+      : Date.now() + MAX_PAGE_SNAPSHOT_SCAN_MS;
+  const nowMs = () =>
+    typeof performance !== "undefined" && typeof performance.now === "function"
+      ? performance.now()
+      : Date.now();
   const ancestorHiddenCache = new WeakMap<Element, boolean>();
   const view = document.defaultView;
 
@@ -699,7 +712,10 @@ function collectBoundedElements(
     let current = walker.nextNode();
     while (current) {
       scanned += 1;
-      if (scanned > MAX_PAGE_SNAPSHOT_SCAN_NODES) {
+      if (
+        scanned > MAX_PAGE_SNAPSHOT_SCAN_NODES ||
+        ((scanned & 255) === 0 && nowMs() >= scanDeadline)
+      ) {
         scanTruncated = true;
         return;
       }
@@ -815,6 +831,32 @@ export function createDomSnapshot(
       associatedSelect && selectName && selectName !== "select"
         ? selectName
         : accessibleName(element);
+    const isElementOrMenuScrollable = (el: Element): boolean => {
+      const win = el.ownerDocument.defaultView;
+      if (!win) return false;
+      const check = (candidate: Element): boolean => {
+        if (!(candidate instanceof HTMLElement)) return false;
+        if (candidate.scrollHeight <= candidate.clientHeight + 8) return false;
+        const style = win.getComputedStyle(candidate);
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          ["auto", "scroll", "overlay"].includes(style.overflowY)
+        );
+      };
+      if (check(el)) return true;
+      if (
+        el.matches(
+          "[role='combobox'], [role='listbox'], [role='menu'], [aria-haspopup], [tabindex]",
+        )
+      ) {
+        for (const child of el.querySelectorAll("ul, ol, div, [role='listbox'], [role='menu']")) {
+          if (check(child)) return true;
+        }
+      }
+      return false;
+    };
+    const scrollable = isElementOrMenuScrollable(element);
     const node: SnapshotNode = {
       index,
       tag: element.tagName.toLowerCase(),
@@ -849,6 +891,7 @@ export function createDomSnapshot(
       ...(invalid ? { invalid: true } : {}),
       ...(error ? { error } : {}),
       ...(element instanceof HTMLIFrameElement ? { frameBoundary: true } : {}),
+      ...(scrollable ? { scrollable: true as const } : {}),
     };
     const nodeBytes = textEncoder.encode(JSON.stringify(node)).byteLength;
     const separatorBytes = nodes.length === 0 ? 0 : 1;

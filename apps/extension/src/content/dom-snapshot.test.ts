@@ -337,4 +337,33 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(elements.get(countryNode?.index ?? -1)?.className).toContain("selectize-input");
     expect(snapshot.nodes.some((n) => n.name.includes("Just a plain note"))).toBe(false);
   });
+
+  it("recalls li[data-value] custom dropdown options and flags scrollable containers", () => {
+    document.body.innerHTML = `
+      <div id="activity-type-dd" tabindex="0">
+        <div class="selection">Run</div>
+        <ul class="options open-menu" style="overflow-y:auto; height:120px">
+          <li data-value="Run"><a>Run</a></li>
+          <li data-value="Yoga"><a>Yoga</a></li>
+        </ul>
+      </div>
+      <div role="listbox" style="overflow-y:auto; height:100px">
+        <div class="row-item">Canada</div>
+      </div>
+    `;
+    const menu = document.querySelector("ul.options") as HTMLElement;
+    Object.defineProperty(menu, "scrollHeight", { configurable: true, value: 600 });
+    Object.defineProperty(menu, "clientHeight", { configurable: true, value: 120 });
+    const listbox = document.querySelector("[role='listbox']") as HTMLElement;
+    Object.defineProperty(listbox, "scrollHeight", { configurable: true, value: 500 });
+    Object.defineProperty(listbox, "clientHeight", { configurable: true, value: 100 });
+
+    const { snapshot } = createDomSnapshot(document, "doc_custom_menu_scroll", 1);
+    const yogaNode = snapshot.nodes.find((n) => n.name === "Yoga");
+    expect(yogaNode).toMatchObject({ tag: "li", role: "option", name: "Yoga" });
+    const canadaNode = snapshot.nodes.find((n) => n.name === "Canada");
+    expect(canadaNode).toMatchObject({ role: "option", name: "Canada" });
+    const ddNode = snapshot.nodes.find((n) => n.tag === "div" && n.name.includes("Run"));
+    expect(ddNode?.scrollable).toBe(true);
+  });
 });

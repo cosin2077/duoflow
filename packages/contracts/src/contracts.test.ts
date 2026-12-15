@@ -52,6 +52,7 @@ import {
   ToolOutputTrustSchema,
   ToolRuntimePolicySchema,
   ToolSurfaceSchema,
+  validateToolArguments,
 } from "./index";
 
 describe("shared contracts", () => {
@@ -1388,5 +1389,19 @@ describe("unbound runs and context references", () => {
         updatedAt: 11,
       }).success,
     ).toBe(false);
+  });
+
+  it("includes expected and actual types when tool argument validation fails", () => {
+    expect(() =>
+      validateToolArguments(
+        { idx: "11" },
+        {
+          type: "object",
+          properties: { idx: { type: "integer", minimum: 1 } },
+          required: ["idx"],
+          additionalProperties: false,
+        },
+      ),
+    ).toThrow(/类型不符合schema（期望 integer，实际为 string）/);
   });
 });

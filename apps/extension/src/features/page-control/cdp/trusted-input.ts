@@ -151,7 +151,7 @@ async function resolveVerifiedRect(
   signal?: AbortSignal,
   allowSensitive?: boolean,
 ): Promise<ElementRect> {
-  const attempt = async (): Promise<ElementRect> => {
+  const attempt = async (dismissActiveInput = false): Promise<ElementRect> => {
     const rect = await elementRect(target, index, revision, pointerAction);
     assertWritable(rect, kind, allowSensitive);
     const point = hitPointForRect(rect);
@@ -161,18 +161,20 @@ async function resolveVerifiedRect(
       x: point.x,
       y: point.y,
       ...(revision === undefined ? {} : { revision }),
+      ...(dismissActiveInput ? { dismissActiveInput: true } : {}),
     });
     return rect;
   };
   try {
-    return await attempt();
+    return await attempt(false);
   } catch (error) {
     if (!isStaleTargetError(error)) throw error;
     signal?.throwIfAborted();
-    // Single settle retry handles transient Chrome debugger infobar / post-scroll layout shifts.
+    // Single settle retry handles transient Chrome debugger infobar / post-scroll layout shifts
+    // and dismisses non-modal field autocomplete popups left open by a previous input.
     await new Promise((resolve) => setTimeout(resolve, 120));
     signal?.throwIfAborted();
-    return attempt();
+    return attempt(kind === "input");
   }
 }
 

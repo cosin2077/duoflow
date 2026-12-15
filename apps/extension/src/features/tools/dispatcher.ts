@@ -782,7 +782,9 @@ export class ToolDispatcher {
             "TOOL_TIMEOUT",
             toolReturned
               ? "工具已返回结果，但结果交付超时；请检查原结果，勿自动重放原操作"
-              : "The tool execution timed out",
+              : call.name === "page_snapshot"
+                ? "The tool execution timed out (page DOM may be heavy or busy; retry page_snapshot with viewportOnly=true or a narrower selector, or use take_screenshot)"
+                : "The tool execution timed out",
             true,
           ),
           ...(toolReturned
