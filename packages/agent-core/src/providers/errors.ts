@@ -271,16 +271,42 @@ export function providerStreamError(
     parsedPayload !== null && typeof parsedPayload === "object" && !Array.isArray(parsedPayload)
       ? (parsedPayload as Record<string, unknown>)
       : undefined;
-  const providerCode = record?.code;
-  const providerStatus = Number(record?.status);
-  const explicitRetryable = record?.retryable;
+  const nestedError =
+    record?.error !== null && typeof record?.error === "object" && !Array.isArray(record?.error)
+      ? (record.error as Record<string, unknown>)
+      : undefined;
+  const providerCode = record?.code ?? nestedError?.code;
+  const providerType =
+    typeof nestedError?.type === "string"
+      ? nestedError.type
+      : typeof record?.type === "string"
+        ? record.type
+        : undefined;
+  const rawStatus = record?.status ?? nestedError?.status;
+  const providerStatus = Number(rawStatus);
+  const numericCode = Number(providerCode);
+  const explicitRetryable =
+    typeof record?.retryable === "boolean"
+      ? record.retryable
+      : typeof nestedError?.retryable === "boolean"
+        ? nestedError.retryable
+        : undefined;
+  const isTransientStatus = (code: number) =>
+    code === 408 || code === 429 || (code >= 500 && code < 600);
+  const isTransientStreamType = (type: string | undefined) =>
+    type === "api_error" ||
+    type === "overloaded_error" ||
+    type === "rate_limit_error" ||
+    type === "server_error" ||
+    type === "internal_error" ||
+    type === "timeout_error";
   const retryable =
     typeof explicitRetryable === "boolean"
       ? explicitRetryable
       : providerCode === "gateway_stream_terminated" ||
-        providerStatus === 408 ||
-        providerStatus === 429 ||
-        (providerStatus >= 500 && providerStatus < 600);
+        isTransientStatus(providerStatus) ||
+        isTransientStatus(numericCode) ||
+        isTransientStreamType(providerType);
   const providerDetails = record
     ? Object.fromEntries(
         ["type", "origin", "model", "failovers", "details", "upstream_finish_received"]

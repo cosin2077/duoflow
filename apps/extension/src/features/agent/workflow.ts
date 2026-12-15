@@ -3012,7 +3012,17 @@ export class AgentWorkflow {
           if (parsedId !== undefined) closeTabIds.add(parsedId);
         }
       }
+      const ownBoundTabId = context.target?.tabId ?? run.target?.tabId;
       for (const tabId of closeTabIds) {
+        if (ownBoundTabId !== undefined && tabId === ownBoundTabId) {
+          return {
+            ok: false,
+            error: domainError(
+              "CONVERSATION_BUSY",
+              `不能关闭当前任务正在绑定的标签页 ${tabId}（关闭会导致当前任务中止）。如需关闭该标签页，请先调用 switch_tab 切换到其他存活标签页后再关闭。`,
+            ),
+          };
+        }
         const owner = this.tabWriteOwners.get(tabId);
         if (owner && !this.active.has(owner.runId)) {
           this.tabWriteOwners.delete(tabId);

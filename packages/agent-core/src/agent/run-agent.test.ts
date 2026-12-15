@@ -2803,6 +2803,132 @@ describe("runAgent", () => {
     expect(result.messages.at(-1)?.content).toBe("Recovered cleanly.");
   });
 
+  it("retries once on a transient provider 502/api_error when only hidden reasoning deltas arrived before failure", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        attempts += 1;
+        if (attempts === 1) {
+          yield { type: "reasoning", delta: "planning next filter step" };
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "Provider stream error: api_error The model provider failed (code: 502).",
+            true,
+          );
+        }
+        yield { type: "text", delta: "Recovered after 502." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { retryDelayMs: 0 },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+    expect(result.messages.at(-1)?.content).toBe("Recovered after 502.");
+  });
+
+  it("does not trigger reload_loop during hub-and-spoke browsing across distinct detail pages", async () => {
+    const navTool = ToolDefinitionSchema.parse({
+      ...snapshotTool,
+      name: "navigate",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string" } },
+        required: ["url"],
+      },
+    });
+    const urls = [
+      "https://example.com/list",
+      "https://example.com/item/1",
+      "https://example.com/list",
+      "https://example.com/item/2",
+      "https://example.com/list",
+      "https://example.com/item/3",
+      "https://example.com/list",
+      "https://example.com/item/4",
+      "https://example.com/list",
+      "https://example.com/item/5",
+      "https://example.com/list",
+      "https://example.com/item/6",
+    ];
+    const provider = new FixtureProvider([
+      ...urls.map((url, idx) => [
+        { type: "tool-call" as const, id: `call_hub_${idx}`, name: "navigate", arguments: { url } },
+        { type: "finish" as const, reason: "tool_calls" },
+      ]),
+      [
+        { type: "text" as const, delta: "Checked all 6 candidates." },
+        { type: "finish" as const, reason: "stop" },
+      ],
+    ]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("Check items from the list")],
+      tools: [navTool],
+      maxTurns: 20,
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          return { ok: true, observation: `已导航到 ${String(call.arguments.url)}` };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Checked all 6 candidates.");
+  });
+
+  it("still stops on a true 2-page bounce reload_loop when no new pages are visited", async () => {
+    const navTool = ToolDefinitionSchema.parse({
+      ...snapshotTool,
+      name: "navigate",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string" } },
+        required: ["url"],
+      },
+    });
+    const bounceTurns = Array.from({ length: 16 }, (_, idx) => {
+      const url = idx % 2 === 0 ? "https://example.com/list" : "https://example.com/challenge";
+      return [
+        { type: "tool-call" as const, id: `call_b_${idx}`, name: "navigate", arguments: { url } },
+        { type: "finish" as const, reason: "tool_calls" },
+      ];
+    });
+    const provider = new FixtureProvider(bounceTurns);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("Open list")],
+      tools: [navTool],
+      maxTurns: 20,
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          return { ok: true, observation: `已导航到 ${String(call.arguments.url)}` };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("incomplete-response");
+    expect(result.incompleteReason).toBe("no_progress");
+  });
+
   it("retries an OpenAI-compatible role-only EOF before output", async () => {
     const fetch = vi
       .fn()
