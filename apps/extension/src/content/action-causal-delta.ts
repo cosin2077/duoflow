@@ -152,7 +152,7 @@ function projectNetworkEntries(entries: readonly NetworkObservation[]): CausalDe
     const previewSource = entry.summary ?? entry.note;
     const errorPreview = isFailure ? cleanSnippet(previewSource, 180) : undefined;
     out.push({
-      method: entry.method ?? "GET",
+      method: entry.method ?? "HTTP",
       urlPath: compactUrlPath(entry.url),
       ...(entry.status !== undefined ? { status: entry.status } : {}),
       ...(entry.durationMs !== undefined ? { durationMs: Math.round(entry.durationMs) } : {}),

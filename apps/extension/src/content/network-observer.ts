@@ -811,11 +811,13 @@ export class NetworkObserver {
         `未在当前文档捕获到 networkId=${options.networkId}，请先调用 network_log 确认后再复用`,
       );
     }
-    const method = (observed.method ?? "GET").toUpperCase();
+    const method = observed.method?.toUpperCase();
     if (method !== "GET") {
       throw new NetworkReplayError(
         "PERMISSION_DENIED",
-        `仅允许只读复用 GET 请求，目标请求方法为 ${method}`,
+        method === undefined
+          ? "无法确认该请求的 HTTP 方法为只读 GET（含自定义 fetch init），拒绝自动复用"
+          : `仅允许只读复用 GET 请求，目标请求方法为 ${method}`,
       );
     }
     let baseUrl: URL;
@@ -1067,7 +1069,14 @@ export class NetworkObserver {
       if (entry.type !== "fetch" && entry.type !== "xhr") return false;
       if (entry.phase !== "response" && entry.phase !== "error") return false;
       if (urlNeedle && !entry.url.toLowerCase().includes(urlNeedle)) return false;
-      if (methodNeedle && (entry.method ?? "").toUpperCase() !== methodNeedle) return false;
+      if (methodNeedle) {
+        if (entry.method !== undefined) {
+          if (entry.method.toUpperCase() !== methodNeedle) return false;
+        } else if (!urlNeedle || methodNeedle === "GET") {
+          // Proxy-safe fetch(url, init) leaves method undefined while bare fetch(url) sets method="GET".
+          return false;
+        }
+      }
       if (options.statusMin !== undefined) {
         if (entry.status === undefined || entry.status < options.statusMin) return false;
       }

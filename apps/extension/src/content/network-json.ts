@@ -223,7 +223,7 @@ export function summarizeObservedJsonApi(
   if (primary && primary.length >= 2) {
     return {
       networkId: entry.networkId,
-      method: (entry.method ?? "GET").toUpperCase(),
+      method: entry.method ? entry.method.toUpperCase() : "HTTP",
       path: compactApiPath(entry.url),
       status: entry.status,
       arrayPath: primary.path,
@@ -234,7 +234,7 @@ export function summarizeObservedJsonApi(
   if (!Array.isArray(parsed) && Object.keys(parsed as Record<string, unknown>).length >= 3) {
     return {
       networkId: entry.networkId,
-      method: (entry.method ?? "GET").toUpperCase(),
+      method: entry.method ? entry.method.toUpperCase() : "HTTP",
       path: compactApiPath(entry.url),
       status: entry.status,
     };
