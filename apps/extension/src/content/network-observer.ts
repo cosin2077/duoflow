@@ -3,6 +3,26 @@ import type {
   NativeHttpSource,
 } from "../features/page-control/native-http-observer";
 import { isNetworkErrorName } from "../features/trajectory/network-metadata";
+import {
+  compactApiPath,
+  inspectJsonPayload,
+  type NetworkJsonInspection,
+  type ObservedJsonApiSummary,
+  projectFields,
+  resolveJsonPath,
+  summarizeObservedJsonApi,
+  tryParseJsonPayload,
+} from "./network-json";
+
+export class NetworkReplayError extends Error {
+  constructor(
+    readonly code: "NOT_FOUND" | "PERMISSION_DENIED",
+    message: string,
+  ) {
+    super(message);
+    this.name = "NetworkReplayError";
+  }
+}
 
 const SENSITIVE_PARAMETER =
   /(?:api[_-]?key|(?:access[_-]?)?token|auth(?:orization)?|cookie|credential|password|secret|session)/i;
@@ -77,6 +97,50 @@ export interface NetworkSnapshotOptions {
   type?: NetworkObservationType;
   limit?: number;
   clear?: boolean;
+  urlIncludes?: string;
+  method?: string;
+  statusRange?: "2xx" | "3xx" | "4xx" | "5xx" | "4xx-5xx";
+  sinceMs?: number;
+  hasJsonBody?: boolean;
+}
+
+export interface NetworkInspectResult {
+  found: boolean;
+  networkId: string;
+  method?: string;
+  url?: string;
+  status?: number;
+  contentType?: string;
+  bodyChars?: number;
+  truncated?: boolean;
+  inspection?: NetworkJsonInspection;
+  textPreview?: string;
+  fullData?: unknown;
+  error?: string;
+}
+
+export interface ReplayObservedGetVariantResult {
+  index: number;
+  query: Record<string, string | number | boolean>;
+  urlPath: string;
+  status?: number;
+  ok: boolean;
+  itemCount?: number;
+  sample?: unknown;
+  error?: string;
+}
+
+export interface ReplayObservedGetResult {
+  ok: boolean;
+  networkId: string;
+  basePath: string;
+  completedVariants: number;
+  totalVariants: number;
+  circuitBroken?: { status: number; atVariantIndex: number };
+  variants: ReplayObservedGetVariantResult[];
+  mergedCount?: number;
+  mergedSample?: unknown;
+  fullMerged?: unknown;
 }
 
 export interface NetworkSnapshot {
@@ -87,7 +151,7 @@ export interface NetworkSnapshot {
   shown: number;
 }
 
-function redactStructured(
+export function redactStructured(
   value: unknown,
   key = "",
   depth = 0,
@@ -584,10 +648,330 @@ export class NetworkObserver {
         return timestamp(left) - timestamp(right);
       },
     );
-    const filtered = options.type ? combined.filter(({ type }) => type === options.type) : combined;
+    const urlNeedle = options.urlIncludes?.trim().toLowerCase();
+    const methodNeedle = options.method?.trim().toUpperCase();
+    const sinceCutoff =
+      options.sinceMs !== undefined && options.sinceMs > 0
+        ? Date.now() - options.sinceMs
+        : undefined;
+    const matchesStatusRange = (status: number | undefined): boolean => {
+      if (!options.statusRange) return true;
+      if (status === undefined) return false;
+      if (options.statusRange === "2xx") return status >= 200 && status < 300;
+      if (options.statusRange === "3xx") return status >= 300 && status < 400;
+      if (options.statusRange === "4xx") return status >= 400 && status < 500;
+      if (options.statusRange === "5xx") return status >= 500 && status < 600;
+      return status >= 400 && status < 600;
+    };
+    const filtered = combined.filter((entry) => {
+      if (options.type && entry.type !== options.type) return false;
+      if (urlNeedle) {
+        if (!("url" in entry) || !entry.url.toLowerCase().includes(urlNeedle)) return false;
+      }
+      if (methodNeedle) {
+        if (!("method" in entry) || (entry.method ?? "").toUpperCase() !== methodNeedle) {
+          return false;
+        }
+      }
+      if (options.statusRange) {
+        const status = "status" in entry ? entry.status : undefined;
+        if (!matchesStatusRange(status)) return false;
+      }
+      if (sinceCutoff !== undefined) {
+        const ts =
+          "timestamp" in entry
+            ? entry.timestamp
+            : this.performance.timeOrigin + entry.startTime + entry.duration;
+        if (ts < sinceCutoff) return false;
+      }
+      if (options.hasJsonBody) {
+        if (entry.type !== "fetch" && entry.type !== "xhr") return false;
+        if (tryParseJsonPayload(entry.summary) === undefined) return false;
+      }
+      return true;
+    });
     const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
     const entries = filtered.slice(-limit);
     return { entries, total: combined.length, shown: entries.length };
+  }
+
+  private findObservedHttpEntry(networkId: string): PageNetworkObservation | undefined {
+    let fallback: PageNetworkObservation | undefined;
+    for (let index = this.entries.length - 1; index >= 0; index -= 1) {
+      const row = this.entries[index];
+      if (!row) continue;
+      const entry = row.entry;
+      if (entry.type !== "fetch" && entry.type !== "xhr") continue;
+      const effectiveId = entry.networkId ?? `obs-${row.order}`;
+      if (effectiveId !== networkId) continue;
+      if (entry.phase === "response") return entry;
+      if (!fallback) fallback = entry;
+    }
+    return fallback;
+  }
+
+  async inspect(options: {
+    networkId: string;
+    jsonPath?: string | undefined;
+    fields?: readonly string[] | undefined;
+    sampleLimit?: number | undefined;
+    includeFullProjected?: boolean | undefined;
+  }): Promise<NetworkInspectResult> {
+    await this.requestBarrier("flush");
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    const entry = this.findObservedHttpEntry(options.networkId);
+    if (!entry) {
+      return {
+        found: false,
+        networkId: options.networkId,
+        error: "未在当前文档的网络日志中找到该 networkId",
+      };
+    }
+    const parsed = tryParseJsonPayload(entry.summary);
+    const truncated =
+      entry.bodyChars !== undefined &&
+      entry.summary !== undefined &&
+      entry.bodyChars > entry.summary.length;
+    if (parsed === undefined) {
+      return {
+        found: true,
+        networkId: options.networkId,
+        ...(entry.method ? { method: entry.method } : {}),
+        url: entry.url,
+        ...(entry.status !== undefined ? { status: entry.status } : {}),
+        ...(entry.contentType ? { contentType: entry.contentType } : {}),
+        ...(entry.bodyChars !== undefined ? { bodyChars: entry.bodyChars } : {}),
+        truncated,
+        ...(entry.summary ? { textPreview: entry.summary.slice(0, 1_500) } : {}),
+      };
+    }
+    const { inspection, projectedData } = inspectJsonPayload(parsed, {
+      jsonPath: options.jsonPath,
+      fields: options.fields,
+      sampleLimit: options.sampleLimit,
+    });
+    return {
+      found: true,
+      networkId: options.networkId,
+      ...(entry.method ? { method: entry.method } : {}),
+      url: entry.url,
+      ...(entry.status !== undefined ? { status: entry.status } : {}),
+      ...(entry.contentType ? { contentType: entry.contentType } : {}),
+      ...(entry.bodyChars !== undefined ? { bodyChars: entry.bodyChars } : {}),
+      truncated,
+      inspection,
+      ...(options.includeFullProjected ? { fullData: projectedData } : {}),
+    };
+  }
+
+  summarizeObservedJsonApis(limit = 5): ObservedJsonApiSummary[] {
+    const dedup = new Map<string, ObservedJsonApiSummary>();
+    for (let index = this.entries.length - 1; index >= 0; index -= 1) {
+      const row = this.entries[index];
+      if (!row) continue;
+      const entry = row.entry;
+      if (entry.type !== "fetch" && entry.type !== "xhr") continue;
+      const withId: PageNetworkObservation = entry.networkId
+        ? entry
+        : { ...entry, networkId: `obs-${row.order}` };
+      const summary = summarizeObservedJsonApi(withId);
+      if (!summary) continue;
+      let dedupKey = `${summary.method} ${summary.path}`;
+      try {
+        const parsed = new URL(entry.url);
+        dedupKey = `${summary.method} ${parsed.origin}${parsed.pathname}`;
+      } catch {
+        /* Keep compact path key */
+      }
+      if (!dedup.has(dedupKey)) {
+        dedup.set(dedupKey, summary);
+        if (dedup.size >= limit) break;
+      }
+    }
+    return [...dedup.values()];
+  }
+
+  async replayObservedGet(
+    options: {
+      networkId: string;
+      queryVariants: ReadonlyArray<Record<string, string | number | boolean>>;
+      jsonPath?: string | undefined;
+      fields?: readonly string[] | undefined;
+      maxConcurrency?: number | undefined;
+      includeFullMerged?: boolean | undefined;
+    },
+    signal?: AbortSignal,
+  ): Promise<ReplayObservedGetResult> {
+    await this.requestBarrier("flush");
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    const observed = this.findObservedHttpEntry(options.networkId);
+    if (!observed) {
+      throw new NetworkReplayError(
+        "NOT_FOUND",
+        `未在当前文档捕获到 networkId=${options.networkId}，请先调用 network_log 确认后再复用`,
+      );
+    }
+    const method = (observed.method ?? "GET").toUpperCase();
+    if (method !== "GET") {
+      throw new NetworkReplayError(
+        "PERMISSION_DENIED",
+        `仅允许只读复用 GET 请求，目标请求方法为 ${method}`,
+      );
+    }
+    let baseUrl: URL;
+    let currentOrigin: string;
+    try {
+      const currentHref = this.document.location?.href ?? this.target.location.href;
+      currentOrigin = new URL(currentHref).origin;
+      baseUrl = new URL(observed.url, currentHref);
+    } catch {
+      throw new NetworkReplayError("PERMISSION_DENIED", "目标接口 URL 无效，无法安全复用");
+    }
+    if (baseUrl.origin !== currentOrigin) {
+      throw new NetworkReplayError(
+        "PERMISSION_DENIED",
+        `拒绝跨域复用（目标 ${baseUrl.origin} 与当前页 ${currentOrigin} 不同源）`,
+      );
+    }
+    for (const [k, v] of baseUrl.searchParams.entries()) {
+      if (v === "[redacted]") {
+        throw new NetworkReplayError(
+          "PERMISSION_DENIED",
+          `已捕获 URL 的敏感查询参数 ${k} 已脱敏，为保护凭据安全不支持直接复用`,
+        );
+      }
+    }
+
+    const totalVariants = Math.min(options.queryVariants.length, 10);
+    const concurrency = Math.min(Math.max(options.maxConcurrency ?? 2, 1), 3);
+    const variantResults: ReplayObservedGetVariantResult[] = [];
+    const mergedItems: unknown[] = [];
+    let hasArrayPayload = false;
+    let circuitBroken: { status: number; atVariantIndex: number } | undefined;
+
+    const runVariant = async (variantIndex: number): Promise<void> => {
+      if (circuitBroken || signal?.aborted) return;
+      const query = options.queryVariants[variantIndex] ?? {};
+      const nextUrl = new URL(baseUrl.toString());
+      for (const [key, val] of Object.entries(query)) {
+        nextUrl.searchParams.set(key, String(val));
+      }
+      // Re-verify locked origin + pathname invariant
+      if (nextUrl.origin !== baseUrl.origin || nextUrl.pathname !== baseUrl.pathname) {
+        throw new NetworkReplayError("PERMISSION_DENIED", "查询参数变更不得改变接口 host 或 path");
+      }
+      const urlPath = compactApiPath(nextUrl.toString());
+      try {
+        const response = await this.target.fetch(nextUrl.toString(), {
+          method: "GET",
+          credentials: "include",
+          ...(signal ? { signal } : {}),
+        });
+        const status = response.status;
+        if (status === 401 || status === 403 || status === 429) {
+          circuitBroken = { status, atVariantIndex: variantIndex };
+          variantResults.push({
+            index: variantIndex,
+            query,
+            urlPath,
+            status,
+            ok: false,
+            error: `触发保护熔断（HTTP ${status}），已停止后续分页请求`,
+          });
+          return;
+        }
+        const rawText = await response.text();
+        if (rawText.length > 1_000_000) {
+          variantResults.push({
+            index: variantIndex,
+            query,
+            urlPath,
+            status,
+            ok: false,
+            error: "单页响应体超过 1MB 安全上限",
+          });
+          return;
+        }
+        const parsed = tryParseJsonPayload(rawText);
+        if (parsed === undefined) {
+          variantResults.push({
+            index: variantIndex,
+            query,
+            urlPath,
+            status,
+            ok: response.ok,
+            error: "响应体不是有效 JSON",
+          });
+          return;
+        }
+        const redacted = redactStructured(parsed, "", 0, { remaining: 20_000 });
+        const extracted = resolveJsonPath(redacted, options.jsonPath);
+        const projected = projectFields(extracted, options.fields);
+        if (Array.isArray(projected)) {
+          hasArrayPayload = true;
+          mergedItems.push(...projected);
+          variantResults.push({
+            index: variantIndex,
+            query,
+            urlPath,
+            status,
+            ok: response.ok,
+            itemCount: projected.length,
+            sample: projected.slice(0, 2),
+          });
+        } else {
+          mergedItems.push(projected);
+          variantResults.push({
+            index: variantIndex,
+            query,
+            urlPath,
+            status,
+            ok: response.ok,
+            sample: projected,
+          });
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        variantResults.push({
+          index: variantIndex,
+          query,
+          urlPath,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+
+    for (let offset = 0; offset < totalVariants; offset += concurrency) {
+      if (circuitBroken || signal?.aborted) break;
+      const batchIndices: number[] = [];
+      for (let i = offset; i < Math.min(offset + concurrency, totalVariants); i += 1) {
+        batchIndices.push(i);
+      }
+      await Promise.all(batchIndices.map((idx) => runVariant(idx)));
+      if (!circuitBroken && offset + concurrency < totalVariants && !signal?.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+    }
+
+    variantResults.sort((a, b) => a.index - b.index);
+    const completedVariants = variantResults.filter((v) => v.ok).length;
+    return {
+      ok: !circuitBroken && completedVariants > 0,
+      networkId: options.networkId,
+      basePath: `${baseUrl.pathname}`,
+      completedVariants,
+      totalVariants,
+      ...(circuitBroken ? { circuitBroken } : {}),
+      variants: variantResults,
+      ...(hasArrayPayload
+        ? {
+            mergedCount: mergedItems.length,
+            mergedSample: mergedItems.slice(0, 5),
+          }
+        : {}),
+      ...(options.includeFullMerged ? { fullMerged: mergedItems } : {}),
+    };
   }
 
   dispose(): void {

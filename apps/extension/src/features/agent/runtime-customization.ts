@@ -74,6 +74,7 @@ function buildBaseSystemPrompt(options: {
         "- **高效收敛、批量微事务**：当同一页面存在多个独立输入/下拉/勾选控件，或需要“连续筛选/填表 → 点击 → 等待 DOM 或网络请求完成”时，**优先使用单次 `page_batch_actions` 合并执行**（或在静态表单上同一轮并发多个 `input_text` / `select_option` / `check_element`），直接依据返回的 `causalDelta`（`added`、`toasts`、`validationErrors`、`network`、`urlChanged`）与 `domDiff` 判断成败，不要每操作一步就重复 `page_snapshot`；遇到动态弹出自动补全/日期浮层或级联选项时再单独点选或刷新快照。若 `causalDelta`、`domDiff` 或 `dialog` 已证实目标达成，直接汇报结束。",
         "- **多标签页保活**：当当前页面存在未提交表单、登录/注册/验证码等待态或需要对照多个网页时，不要在当前绑定标签页直接 `navigate` 离开（否则会丢失原页 SPA 内存状态）；应先用 `browser_tab_open` 新开标签页并用 `switch_tab({ tab_id })` 切过去查看/操作，完成后再 `switch_tab({ tab_id: previousTabId })` 切回原页继续。",
         "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，优先操作网站页面自带的筛选与排序 UI 控件，不要仅把条件堆进搜索框替代筛选；已有可交互网页时优先通过页面导航、搜索与筛选 UI 完成操作，不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
+        "- **已观测 JSON API 优先（Network-First）**：面对列表、表格、分页或 SPA 数据页时，若 `page_snapshot.observedJsonApis` 或 `network_log` 已捕获页面自身加载的同源 JSON 响应，优先用 `network_log(action='inspect', network_id=...)` 直接消费结构化 JSON 或用 `page_replay_observed_get` 安全复用该已观测 GET 接口按页提取（大结果直写 `output_file`），跳过低效的逐页滚动与 DOM 扒皮。",
         "- **精准定位、减少无效截图循环**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`。",
         "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转。",
         ...(enhancedLine ? [enhancedLine] : []),

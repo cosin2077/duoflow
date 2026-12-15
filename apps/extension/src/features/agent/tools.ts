@@ -240,8 +240,9 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "navigate",
   "go_back",
   "take_screenshot",
-  // Layer 2: Diagnostics, web search & browser tab control (11)
+  // Layer 2: Diagnostics, web search & browser tab control (12)
   "network_log",
+  "page_replay_observed_get",
   "web_search",
   "web_search_batch",
   "web_extract",
@@ -502,6 +503,7 @@ export function createBrowserToolRegistry(
     cdp: dependencies.cdp,
     artifacts: dependencies.artifacts,
     runSubAgent: dependencies.runSubAgent,
+    ...(dependencies.fileSystem === undefined ? {} : { fileSystem: dependencies.fileSystem }),
     ...(dependencies.interpretScreenshot === undefined
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
