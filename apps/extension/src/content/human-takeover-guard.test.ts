@@ -108,6 +108,43 @@ describe("HumanTakeoverGuard", () => {
       guard.dispose();
     }
   });
+
+  it("ignores agent-suppressed trusted pointer events while keeping double-Escape emergency stop live", () => {
+    vi.useFakeTimers();
+    const onStop = vi.fn();
+    const guard = createHumanTakeoverGuard({
+      document,
+      window,
+      onEmergencyStop: onStop,
+      allowUntrustedEventsForTest: true,
+      moveThresholdPx: 30,
+    });
+    try {
+      guard.setActive(true);
+      guard.suppressFor(2_000);
+
+      // Simulated CDP pointerdown + mousemove must NOT pause the guard
+      window.dispatchEvent(new MouseEvent("pointerdown", { clientX: 50, clientY: 50 }));
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50, clientY: 50 }));
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 250, clientY: 250 }));
+      expect(guard.isPaused()).toBe(false);
+
+      // Once CDP input ends and trailing grace elapses, real human input pauses normally
+      guard.endSuppression(200);
+      vi.advanceTimersByTime(250);
+      window.dispatchEvent(new MouseEvent("pointerdown", { clientX: 300, clientY: 300 }));
+      expect(guard.isPaused()).toBe(true);
+
+      // Double-Escape emergency stop still works even when suppressed
+      guard.suppressFor(2_000);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(onStop).toHaveBeenCalledOnce();
+    } finally {
+      guard.dispose();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("CoachOverlay via ContentPageExecutor guideOverlay command", () => {

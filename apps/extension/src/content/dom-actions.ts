@@ -325,12 +325,22 @@ export function pressElementKey(element: Element, key: string, modifiers: Modifi
   }
 }
 
-export function selectElementOptions(element: Element, values: string[]): void {
+export interface SelectOptionsOutcome {
+  selected: string[];
+  selectedLabels: string[];
+  multiple: boolean;
+}
+
+export function selectElementOptions(element: Element, values: string[]): SelectOptionsOutcome {
   if (!(element instanceof HTMLSelectElement)) {
     throw new PageControlError(
       "NOT_FOUND",
       "The target is not a select element (for custom dropdowns or comboboxes, use click_element to open the menu and click or scroll to an option)",
     );
+  }
+  const normalizedValues = values.filter((value) => typeof value === "string");
+  if (normalizedValues.length === 0) {
+    throw new PageControlError("NOT_FOUND", "At least one option value must be provided");
   }
   const options = [...element.options];
   const findMatchingOption = (requestedValue: string): HTMLOptionElement | undefined => {
@@ -368,7 +378,7 @@ export function selectElementOptions(element: Element, values: string[]): void {
       .join(", ");
 
   const requested = new Set(
-    values.map((requestedValue) => {
+    normalizedValues.map((requestedValue) => {
       const match = findMatchingOption(requestedValue);
       if (!match) {
         const available = formatAvailableOptions();
@@ -382,12 +392,21 @@ export function selectElementOptions(element: Element, values: string[]): void {
       return match.value;
     }),
   );
-  if (requested.size !== values.length) {
-    throw new PageControlError("NOT_FOUND", "A requested option does not exist");
+  if (!element.multiple && requested.size > 1) {
+    throw new PageControlError(
+      "PERMISSION_DENIED",
+      "The target select element does not allow multiple selections",
+    );
   }
   for (const option of element.options) option.selected = requested.has(option.value);
   element.dispatchEvent(new Event("input", { bubbles: true }));
   element.dispatchEvent(new Event("change", { bubbles: true }));
+  const selectedOptions = [...element.selectedOptions];
+  return {
+    selected: selectedOptions.map((option) => option.value),
+    selectedLabels: selectedOptions.map((option) => (option.text || option.value).trim()),
+    multiple: element.multiple,
+  };
 }
 
 export function hoverElement(element: Element): void {

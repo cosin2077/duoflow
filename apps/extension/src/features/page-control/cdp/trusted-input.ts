@@ -608,6 +608,18 @@ export function createTrustedPageCommandSender(
         let pressed = false;
         try {
           signal?.throwIfAborted();
+          await sendPointerCue(
+            target,
+            {
+              type: "pointerCue",
+              x: first.x,
+              y: first.y,
+              action: "拖拽",
+              pulse: false,
+              dwell: false,
+            },
+            signal,
+          );
           await lease.send("Input.dispatchMouseEvent", {
             type: "mouseMoved",
             x: first.x,

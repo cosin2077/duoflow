@@ -560,6 +560,7 @@ describe("complete browser Agent tools", () => {
     await execute(registry, "input_text", { idx: 3, text: "Web Assist" });
     await execute(registry, "press_key", { key: "Enter", modifiers: ["ctrl"] });
     await execute(registry, "select_option", { idx: 4, value: "China" });
+    await execute(registry, "select_option", { idx: 4, values: ["General", "Wholesale"] });
     await execute(registry, "drag_element", {
       from_idx: 5,
       to_idx: 6,
@@ -599,6 +600,7 @@ describe("complete browser Agent tools", () => {
       { type: "input", index: 3, value: "Web Assist", allowSensitive: true },
       { type: "pressKey", commitApproved: false, key: "Enter", modifiers: ["ctrl"] },
       { type: "selectOption", index: 4, values: ["China"] },
+      { type: "selectOption", index: 4, values: ["General", "Wholesale"] },
       {
         type: "drag",
         sourceIndex: 5,

@@ -18,6 +18,10 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_OBSERVATION_CHARS = 200_000;
 const TOOL_RESULT_EXTERNALIZE_BYTES = 12 * 1024;
 const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_200;
+// page_snapshot is already strictly self-bounded (80/20 head/tail outline); keep it inline up to
+// 18 KiB / 4,200 tokens so bottom Save/Submit/Pagination controls are never chopped off by spill preview.
+const PAGE_SNAPSHOT_INLINE_BYTES = 18 * 1024;
+const PAGE_SNAPSHOT_INLINE_TOKENS = 4_200;
 // 预览预算控制在适度范围内，兼顾中等落盘结果直接可用与长任务上下文瘦身。
 const TOOL_RESULT_PREVIEW_BYTES = 8 * 1024;
 const TOOL_RESULT_PREVIEW_TOKENS = 1_800;
@@ -367,11 +371,11 @@ async function externalizeOrdinaryToolResult(
   const payload =
     parsedJson && typeof parsed !== "string" ? JSON.stringify(parsed) : result.observation;
   const byteLength = new TextEncoder().encode(payload).byteLength;
-  if (
-    byteLength <= TOOL_RESULT_EXTERNALIZE_BYTES &&
-    estimateTextTokens(payload) <= TOOL_RESULT_EXTERNALIZE_TOKENS
-  )
-    return result;
+  const maxInlineBytes =
+    toolName === "page_snapshot" ? PAGE_SNAPSHOT_INLINE_BYTES : TOOL_RESULT_EXTERNALIZE_BYTES;
+  const maxInlineTokens =
+    toolName === "page_snapshot" ? PAGE_SNAPSHOT_INLINE_TOKENS : TOOL_RESULT_EXTERNALIZE_TOKENS;
+  if (byteLength <= maxInlineBytes && estimateTextTokens(payload) <= maxInlineTokens) return result;
 
   const callId = String(context.toolCallId ?? "").trim();
   const conversationId = String(context.conversationId ?? "").trim();
