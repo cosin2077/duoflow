@@ -230,6 +230,7 @@ import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-reg
 import { DynamicWebSearch } from "../src/features/search/web-search";
 import {
   createHostVisionFrameSource,
+  createTabImageCapturerWithCdpFallback,
   createVisionPluginRegistry,
   openDiveVisionPlugin,
 } from "../src/features/vision-stream";
@@ -3180,23 +3181,15 @@ export default defineBackground(() => {
                   masks: record.masks,
                 };
               },
-              captureTabImage: async (tabId, jpegQuality) => {
-                const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-                if (!tab || tab.windowId === undefined) return null;
-                try {
-                  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+              captureTabImage: createTabImageCapturerWithCdpFallback({
+                getTab: (tabId) => chrome.tabs.get(tabId),
+                captureVisibleTab: (windowId, jpegQuality) =>
+                  chrome.tabs.captureVisibleTab(windowId, {
                     format: "jpeg",
                     quality: jpegQuality,
-                  });
-                  return {
-                    dataUrl,
-                    ...(tab.width ? { viewportWidth: tab.width } : {}),
-                    ...(tab.height ? { viewportHeight: tab.height } : {}),
-                  };
-                } catch {
-                  return null;
-                }
-              },
+                  }),
+                cdp,
+              }),
               cdp,
               getTabMediaStreamId: async (tabId) => {
                 if (typeof chrome.tabCapture?.getMediaStreamId !== "function") return undefined;

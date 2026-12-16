@@ -1,3 +1,5 @@
+import { createStream, type DiveStream, type Frame } from "@opendive/stream";
+
 import {
   type OffscreenVisionMessage,
   type OffscreenVisionProcessedFrame,
@@ -16,20 +18,17 @@ interface MaskRect {
   height: number;
 }
 
-interface DiffSummary {
+export interface DiffSummary {
   changedAreaRatio: number;
   changedRect?: MaskRect;
   salient: boolean;
 }
 
-interface StreamDiffState {
+interface ManagedOpenDiveStream {
+  stream: DiveStream;
   frameId: number;
-  width: number;
-  height: number;
-  gridCols: number;
-  gridRows: number;
-  /** RGB samples on the strided 256x144 grid (3 bytes per cell). */
-  prevGrid: Uint8Array | null;
+  lastCaptureTs: number;
+  nextRead?: Promise<IteratorResult<Frame>> | undefined;
 }
 
 interface ActiveTabStream {
@@ -46,113 +45,82 @@ interface ActiveTabStream {
   busy: boolean;
 }
 
-const GRID_COLS = 256;
-const GRID_ROWS = 144;
-const CHANNEL_THRESHOLD = 12;
-const MIN_CHANGED_CELLS = 6;
-const SALIENCE_AREA_RATIO = 0.05;
+function createManagedOpenDiveStream(streamId: string): ManagedOpenDiveStream {
+  const stream = createStream({
+    sourceId: streamId,
+    // Allow immediate delivery on every on-demand capture; pacing is controlled by caller.
+    maxFps: 1000,
+    diff: { mode: "grid" },
+    copyOnPush: false,
+  });
 
-function createDiffState(): StreamDiffState {
   return {
+    stream,
     frameId: 0,
-    width: 0,
-    height: 0,
-    gridCols: GRID_COLS,
-    gridRows: GRID_ROWS,
-    prevGrid: null,
+    lastCaptureTs: 0,
+    nextRead: stream.frames.next(),
   };
 }
 
 /**
- * Pure 256x144 strided chromatic grid differ (compatible with OpenDive's grid diff metrics).
- * Exported for unit testing.
+ * Evaluates a single RGBA frame through OpenDive's real `createStream` grid differ
+ * (including blinking-caret rejection and white-on-white modal dual-channel salience:
+ * `areaRatio >= 0.05 || (boxRatio >= 0.08 && areaRatio >= 0.015)`).
  */
-export function computeChromaticGridDiff(
+export async function evaluateOpenDiveFrameDiff(
+  managed: ManagedOpenDiveStream,
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  state: StreamDiffState,
-): DiffSummary {
-  const cols = Math.min(state.gridCols, Math.max(1, width));
-  const rows = Math.min(state.gridRows, Math.max(1, height));
-  const totalCells = cols * rows;
-  const current = new Uint8Array(totalCells * 3);
-
-  for (let r = 0; r < rows; r += 1) {
-    const py = Math.min(height - 1, Math.floor(((r + 0.5) * height) / rows));
-    const rowOff = py * width * 4;
-    for (let c = 0; c < cols; c += 1) {
-      const px = Math.min(width - 1, Math.floor(((c + 0.5) * width) / cols));
-      const pOff = rowOff + px * 4;
-      const gOff = (r * cols + c) * 3;
-      current[gOff] = rgba[pOff] ?? 0;
-      current[gOff + 1] = rgba[pOff + 1] ?? 0;
-      current[gOff + 2] = rgba[pOff + 2] ?? 0;
-    }
+): Promise<DiffSummary> {
+  if (!managed.nextRead) {
+    managed.nextRead = managed.stream.frames.next();
   }
+  const unchangedBefore = managed.stream.stats.unchanged;
+  const now = Math.max(managed.lastCaptureTs + 1, performance.now());
+  managed.lastCaptureTs = now;
 
-  const resized = state.width !== width || state.height !== height || state.prevGrid === null;
-  const prev = state.prevGrid;
-  state.width = width;
-  state.height = height;
-  state.prevGrid = current;
+  managed.stream.push({ width, height, rgba }, now);
 
-  if (resized || !prev || prev.length !== current.length) {
-    return {
-      changedAreaRatio: 1,
-      changedRect: { x: 0, y: 0, width, height },
-      salient: true,
-    };
-  }
-
-  let changedCells = 0;
-  let minC = cols;
-  let maxC = -1;
-  let minR = rows;
-  let maxR = -1;
-
-  for (let r = 0; r < rows; r += 1) {
-    for (let c = 0; c < cols; c += 1) {
-      const gOff = (r * cols + c) * 3;
-      const dr = Math.abs((current[gOff] ?? 0) - (prev[gOff] ?? 0));
-      const dg = Math.abs((current[gOff + 1] ?? 0) - (prev[gOff + 1] ?? 0));
-      const db = Math.abs((current[gOff + 2] ?? 0) - (prev[gOff + 2] ?? 0));
-      if (Math.max(dr, dg, db) >= CHANNEL_THRESHOLD) {
-        changedCells += 1;
-        if (c < minC) minC = c;
-        if (c > maxC) maxC = c;
-        if (r < minR) minR = r;
-        if (r > maxR) maxR = r;
-      }
-    }
-  }
-
-  if (changedCells < MIN_CHANGED_CELLS) {
+  if (managed.stream.stats.unchanged > unchangedBefore) {
     return { changedAreaRatio: 0, salient: false };
   }
-
-  // Reject single-column blinking caret spikes (1 cell wide, <= 6 cells tall).
-  const spanC = maxC - minC + 1;
-  const spanR = maxR - minR + 1;
-  if (spanC <= 1 && spanR <= 6) {
+  const pendingRead = managed.nextRead;
+  managed.nextRead = undefined;
+  const result = await pendingRead;
+  if (result.done || !result.value) {
     return { changedAreaRatio: 0, salient: false };
   }
-
-  const changedAreaRatio = Number((changedCells / totalCells).toFixed(6));
-  const x = Math.floor((minC / cols) * width);
-  const y = Math.floor((minR / rows) * height);
-  const x2 = Math.ceil(((maxC + 1) / cols) * width);
-  const y2 = Math.ceil(((maxR + 1) / rows) * height);
+  const frame = result.value;
+  managed.nextRead = managed.stream.frames.next();
   return {
-    changedAreaRatio,
-    changedRect: { x, y, width: Math.max(1, x2 - x), height: Math.max(1, y2 - y) },
-    salient: changedAreaRatio >= SALIENCE_AREA_RATIO,
+    changedAreaRatio: Number(frame.changedAreaRatio.toFixed(6)),
+    changedRect: {
+      x: frame.changed.x,
+      y: frame.changed.y,
+      width: frame.changed.width,
+      height: frame.changed.height,
+    },
+    salient: frame.salient,
+  };
+}
+
+/** Exported factory for unit testing real OpenDive stream diff & white-dialog salience. */
+export function createOpenDiveDiffEvaluator(streamId = "test-diff") {
+  const managed = createManagedOpenDiveStream(streamId);
+  return {
+    push(rgba: Uint8ClampedArray, width: number, height: number): Promise<DiffSummary> {
+      return evaluateOpenDiveFrameDiff(managed, rgba, width, height);
+    },
+    close() {
+      managed.stream.close();
+    },
   };
 }
 
 /**
  * Conservatively paints opaque black rectangles over sensitive areas in RGBA pixel buffer
- * before any diffing or JPEG encoding happens.
+ * before any diffing or JPEG encoding happens (fail-closed host redaction).
  */
 export function applyPixelMasks(
   rgba: Uint8ClampedArray,
@@ -204,19 +172,26 @@ function encodeCanvasJpeg(
 }
 
 export function createOffscreenVisionHandler() {
-  const diffStates = new Map<string, StreamDiffState>();
+  const streams = new Map<string, ManagedOpenDiveStream>();
   const activeTabStreams = new Map<string, ActiveTabStream>();
 
-  function getOrCreateDiffState(streamId: string): StreamDiffState {
-    let state = diffStates.get(streamId);
-    if (!state) {
-      state = createDiffState();
-      diffStates.set(streamId, state);
+  function getOrCreateStream(streamId: string): ManagedOpenDiveStream {
+    let managed = streams.get(streamId);
+    if (!managed) {
+      managed = createManagedOpenDiveStream(streamId);
+      streams.set(streamId, managed);
     }
-    return state;
+    return managed;
   }
 
-  function processDrawable(
+  function closeStream(streamId: string): void {
+    const managed = streams.get(streamId);
+    if (!managed) return;
+    streams.delete(streamId);
+    managed.stream.close();
+  }
+
+  async function processDrawable(
     streamId: string,
     source: CanvasImageSource,
     sourceWidth: number,
@@ -226,7 +201,7 @@ export function createOffscreenVisionHandler() {
     masks: readonly MaskRect[],
     jpegQuality: number,
     maxWidth: number,
-  ): OffscreenVisionProcessedFrame {
+  ): Promise<OffscreenVisionProcessedFrame> {
     const scale = sourceWidth > maxWidth ? maxWidth / sourceWidth : 1;
     const width = Math.max(1, Math.round(sourceWidth * scale));
     const height = Math.max(1, Math.round(sourceHeight * scale));
@@ -238,20 +213,20 @@ export function createOffscreenVisionHandler() {
 
     ctx.drawImage(source, 0, 0, width, height);
     const imageData = ctx.getImageData(0, 0, width, height);
-    // Host-enforced fail-closed pixel redaction BEFORE chromatic diff or JPEG encode.
+    // Host-enforced fail-closed pixel redaction BEFORE OpenDive grid diff or JPEG encode.
     applyPixelMasks(imageData.data, width, height, viewportWidth, viewportHeight, masks);
     if (masks.length > 0) {
       ctx.putImageData(imageData, 0, 0);
     }
 
-    const state = getOrCreateDiffState(streamId);
-    const diff = computeChromaticGridDiff(imageData.data, width, height, state);
-    state.frameId += 1;
+    const managed = getOrCreateStream(streamId);
+    const diff = await evaluateOpenDiveFrameDiff(managed, imageData.data, width, height);
+    managed.frameId += 1;
     const { jpegBase64, bytes } = encodeCanvasJpeg(canvas, jpegQuality);
 
     return {
       ok: true,
-      frameId: state.frameId,
+      frameId: managed.frameId,
       capturedAt: Date.now(),
       width,
       height,
@@ -277,7 +252,7 @@ export function createOffscreenVisionHandler() {
         // Ignore already-ended tracks.
       }
     }
-    diffStates.delete(streamId);
+    closeStream(streamId);
   }
 
   return async function handleOffscreenVisionMessage(
@@ -302,7 +277,7 @@ export function createOffscreenVisionHandler() {
       case "duoflow.offscreen.vision.resetStream": {
         const parsed = OffscreenVisionResetStreamMessageSchema.parse(message);
         stopTabStream(parsed.streamId);
-        diffStates.delete(parsed.streamId);
+        closeStream(parsed.streamId);
         return { ok: true };
       }
       case "duoflow.offscreen.vision.startTabStream": {
@@ -337,26 +312,26 @@ export function createOffscreenVisionHandler() {
           timer: setInterval(() => {
             if (entry.busy || video.readyState < 2 || video.videoWidth <= 0) return;
             entry.busy = true;
-            try {
-              const packet = processDrawable(
-                entry.streamId,
-                video,
-                video.videoWidth,
-                video.videoHeight,
-                entry.viewportWidth || video.videoWidth,
-                entry.viewportHeight || video.videoHeight,
-                entry.masks,
-                entry.jpegQuality,
-                entry.maxWidth,
-              );
-              if (packet.changedAreaRatio > 0 || entry.latestFrame === null) {
-                entry.latestFrame = packet;
-              }
-            } catch {
-              // Ignore transient frame decode failure; next tick will retry.
-            } finally {
-              entry.busy = false;
-            }
+            void processDrawable(
+              entry.streamId,
+              video,
+              video.videoWidth,
+              video.videoHeight,
+              entry.viewportWidth || video.videoWidth,
+              entry.viewportHeight || video.videoHeight,
+              entry.masks,
+              entry.jpegQuality,
+              entry.maxWidth,
+            )
+              .then((packet) => {
+                if (packet.changedAreaRatio > 0 || entry.latestFrame === null) {
+                  entry.latestFrame = packet;
+                }
+              })
+              .catch(() => undefined)
+              .finally(() => {
+                entry.busy = false;
+              });
           }, intervalMs),
         };
         activeTabStreams.set(parsed.streamId, entry);

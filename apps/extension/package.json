@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/extension",
-  "version": "0.99.5",
+  "version": "0.99.6",
   "private": true,
   "type": "module",
   "description": "DuoFlow Chrome Manifest V3 extension",
@@ -22,6 +22,7 @@
     "@duoflow/brand": "workspace:*",
     "@duoflow/contracts": "workspace:*",
     "@duoflow/i18n": "workspace:*",
+    "@opendive/stream": "workspace:*",
     "@wxt-dev/module-react": "1.2.2",
     "acorn": "8.18.0",
     "dexie": "4.4.5",

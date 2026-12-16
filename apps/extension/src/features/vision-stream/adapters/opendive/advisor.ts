@@ -7,68 +7,25 @@ import type {
   VisionToolObservation,
 } from "@duoflow/agent-core";
 import type { VisionStreamSettings } from "@duoflow/contracts";
+import {
+  decideObservation,
+  type ObservationDecision,
+  type ObservationInput,
+} from "@opendive/stream/hybrid";
 
-export type OpenDiveObservationMode = "dom-only" | "dom+full" | "visual-priority";
-
-export interface OpenDiveObservationDecision {
-  mode: OpenDiveObservationMode;
-  reason: string;
-}
-
-const CANVAS_INTERIOR_RE =
-  /\b(draw\s+(?:a|an|the)|sketch|paint|drag\s+(?:from|on|across)|pan\s+(?:the\s+)?map|zoom\s+(?:in|out|into|map)|river|bridge|landmark|on\s+the\s+(?:canvas|map)|inside\s+the\s+canvas|center\s+(?:area\s+)?of\s+the\s+canvas|curve|trend|legend)\b|(?:画一个|绘制|拖拽|在画布上|在地图上|点击地图上的|曲线|趋势图)/i;
-
-const VISUAL_INTENT_RE =
-  /\b(red|green|blue|yellow|orange|purple|pink|black|white|gray|grey|color|colour|icon|image|photo|picture|graph|plot|ellipse|circle|rectangle|square|triangle|arrow|badge|dot|logo|avatar|left of|right of|above|below|next to|top[- ]?right|top[- ]?left|bottom[- ]?right|bottom[- ]?left|visual|screenshot|highlight|highlighted|look at|looks like)\b|(?:红色?|绿色?|蓝色?|黄色?|橙色?|紫色?|颜色|图标|图片|图表|地图|画布|椭圆|圆形?|矩形|方块|告警|徽章|红点|左边|右边|左侧|右侧|上方|下方|左上|右上|左下|右下|旁边|视觉|截图)/i;
-
-const HEX_COLOR_RE = /#[0-9a-f]{3,6}\b/i;
+export type OpenDiveObservationDecision = ObservationDecision;
 
 /**
- * OpenDive v2 cross-modal visual-necessity router (`decideObservation` semantics,
- * with `allowCrop: false` enforced so DuoFlow `click_at(space="normalized")` stays 1:1 aligned).
+ * Thin wrapper around `@opendive/stream/hybrid`'s `decideObservation`, enforcing
+ * `allowCrop: false` so DuoFlow's `click_at(space="normalized")` stays 1:1 aligned.
  */
-export function decideOpenDiveObservation(input: {
-  instruction: string;
-  domCoverage?: number;
-  hasCanvas?: boolean;
-  pixelDiffRatio?: number;
-  domChanged?: boolean;
-  stalled?: boolean;
-}): OpenDiveObservationDecision {
-  const {
-    instruction,
-    domCoverage = 1.0,
-    hasCanvas = false,
-    pixelDiffRatio = 0,
-    domChanged = true,
-    stalled = false,
-  } = input;
-
-  if (stalled) {
-    return { mode: "dom+full", reason: "stall-escalation" };
-  }
-  if (domCoverage < 0.5) {
-    return { mode: "visual-priority", reason: hasCanvas ? "canvas-surface" : "low-dom-coverage" };
-  }
-  if (hasCanvas) {
-    if (input.domCoverage === undefined || domCoverage < 0.85 || CANVAS_INTERIOR_RE.test(instruction)) {
-      return { mode: "visual-priority", reason: "canvas-interior" };
-    }
-  }
-  if (pixelDiffRatio >= 0.0005 && domChanged === false) {
-    return { mode: "dom+full", reason: "cross-modal-diff" };
-  }
-  if (CANVAS_INTERIOR_RE.test(instruction)) {
-    return { mode: "visual-priority", reason: "canvas-interior-intent" };
-  }
-  if (VISUAL_INTENT_RE.test(instruction)) {
-    const hexControlsOnly =
-      domCoverage >= 0.92 && HEX_COLOR_RE.test(instruction) && !CANVAS_INTERIOR_RE.test(instruction);
-    if (!hexControlsOnly) {
-      return { mode: "dom+full", reason: "visual-intent" };
-    }
-  }
-  return { mode: "dom-only", reason: "structured-dom-sufficient" };
+export function decideOpenDiveObservation(
+  input: Omit<ObservationInput, "allowCrop">,
+): OpenDiveObservationDecision {
+  return decideObservation({
+    ...input,
+    allowCrop: false,
+  });
 }
 
 export const HYBRID_VISION_PROMPT_SECTION = [
@@ -98,7 +55,6 @@ function appendEphemeralFrame(
     { type: "image" as const, mediaType: frame.mediaType, data: frame.dataBase64 },
   ];
 
-  // Attach cleanly as a transient trailing user observation without mutating persisted canonical history.
   return [
     ...messages,
     {
@@ -187,7 +143,7 @@ export function createOpenDiveObservationAdvisor(deps: {
         stalled,
       });
 
-      // Zero-cost fast path: pure structured DOM tasks with changing DOM trigger 0 frame captures.
+      // Zero-cost fast path: structured DOM tasks with changing DOM trigger 0 frame captures.
       if (preDecision.mode === "dom-only" && domChanged) {
         lastDecision = preDecision;
         return messages;
