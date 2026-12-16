@@ -120,10 +120,17 @@ describe("GitHubConfigSyncService", () => {
         id: string;
         public: boolean;
         description: string;
-        content: string;
-        history: Array<{ version: string; committed_at: string; content: string }>;
+        files: Record<string, string>;
+        history: Array<{ version: string; committed_at: string; files: Record<string, string> }>;
       }
     >();
+    const serializeGistFiles = (files: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(files).map(([name, content]) => [
+          name,
+          { filename: name, content, size: content.length },
+        ]),
+      );
     let pollCount = 0;
 
     const fakeFetch: typeof fetch = vi.fn(async (input, init) => {
@@ -157,12 +164,7 @@ describe("GitHubConfigSyncService", () => {
             id: g.id,
             public: g.public,
             description: g.description,
-            files: {
-              [GITHUB_SYNC_GIST_FILENAME]: {
-                filename: GITHUB_SYNC_GIST_FILENAME,
-                size: g.content.length,
-              },
-            },
+            files: serializeGistFiles(g.files),
           })),
         );
       }
@@ -170,24 +172,27 @@ describe("GitHubConfigSyncService", () => {
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           public: boolean;
           description: string;
-          files: Record<string, { content: string }>;
+          files: Record<string, { content: string } | null>;
         };
-        const content = body.files[GITHUB_SYNC_GIST_FILENAME]?.content ?? "";
+        const files: Record<string, string> = {};
+        for (const [name, entry] of Object.entries(body.files)) {
+          if (entry && typeof entry.content === "string") files[name] = entry.content;
+        }
         const id = "gist_vault_001";
         const version = "a1b2c3d4e5f60001";
         gists.set(id, {
           id,
           public: body.public,
           description: body.description,
-          content,
-          history: [{ version, committed_at: "2026-12-16T06:00:00Z", content }],
+          files,
+          history: [{ version, committed_at: "2026-12-16T06:00:00Z", files: { ...files } }],
         });
         return jsonResponse(
           {
             id,
             public: body.public,
             description: body.description,
-            files: { [GITHUB_SYNC_GIST_FILENAME]: { content, size: content.length } },
+            files: serializeGistFiles(files),
             history: [{ version, committed_at: "2026-12-16T06:00:00Z" }],
           },
           201,
@@ -200,30 +205,39 @@ describe("GitHubConfigSyncService", () => {
         const g = gists.get(id);
         if (!g) return jsonResponse({ message: "Not Found" }, 404);
         if (method === "GET") {
-          const content = rev
-            ? (g.history.find((h) => h.version === rev)?.content ?? g.content)
-            : g.content;
+          const files = rev
+            ? (g.history.find((h) => h.version === rev)?.files ?? g.files)
+            : g.files;
           return jsonResponse({
             id: g.id,
             public: g.public,
             description: g.description,
-            files: { [GITHUB_SYNC_GIST_FILENAME]: { content, size: content.length } },
+            files: serializeGistFiles(files),
             history: g.history.map(({ version, committed_at }) => ({ version, committed_at })),
           });
         }
         if (method === "PATCH") {
           const body = JSON.parse(String(init?.body ?? "{}")) as {
-            files: Record<string, { content: string }>;
+            files: Record<string, { content: string } | null>;
           };
-          const content = body.files[GITHUB_SYNC_GIST_FILENAME]?.content ?? g.content;
-          g.content = content;
+          for (const [name, entry] of Object.entries(body.files)) {
+            if (entry === null) {
+              delete g.files[name];
+            } else if (typeof entry.content === "string") {
+              g.files[name] = entry.content;
+            }
+          }
           const version = `a1b2c3d4e5f6000${g.history.length + 1}`;
-          g.history.unshift({ version, committed_at: "2026-12-16T06:05:00Z", content });
+          g.history.unshift({
+            version,
+            committed_at: "2026-12-16T06:05:00Z",
+            files: { ...g.files },
+          });
           return jsonResponse({
             id: g.id,
             public: g.public,
             description: g.description,
-            files: { [GITHUB_SYNC_GIST_FILENAME]: { content, size: content.length } },
+            files: serializeGistFiles(g.files),
             history: g.history.map(({ version: v, committed_at }) => ({
               version: v,
               committed_at,
@@ -300,8 +314,29 @@ describe("GitHubConfigSyncService", () => {
     // Ensure the stored Gist is private and NEVER contains plaintext API key!
     const storedGist = gists.get("gist_vault_001");
     expect(storedGist?.public).toBe(false);
-    expect(storedGist?.content).not.toContain("sk-super-secret-device-a");
-    expect(storedGist?.content).toContain('"cipher":"AES-256-GCM"');
+    expect(storedGist?.files[GITHUB_SYNC_GIST_FILENAME]).not.toContain("sk-super-secret-device-a");
+    expect(storedGist?.files[GITHUB_SYNC_GIST_FILENAME]).toContain('"cipher":"AES-256-GCM"');
+
+    // Push a second snapshot on Device A with a different API key so we can test per-snapshot management
+    const primaryProfile = deviceASettings.providers.profiles[0];
+    if (!primaryProfile) throw new Error("Expected primary profile");
+    deviceASettings = SettingsSnapshotSchema.parse({
+      ...deviceASettings,
+      providers: {
+        ...deviceASettings.providers,
+        profiles: [
+          {
+            ...primaryProfile,
+            apiKey: "sk-second-snapshot-key",
+          },
+        ],
+      },
+    });
+    const pushed2 = await serviceA.push({ passphrase: "my-strong-sync-passphrase" });
+    expect(pushed2.historyCount).toBe(2);
+    expect(pushed2.id).toBeTruthy();
+    expect(pushed.id).toBeTruthy();
+    expect(pushed2.id).not.toBe(pushed.id);
 
     // --- Device B: connect with PAT + pull with wrong passphrase fails + right passphrase restores ---
     let deviceBSettings = makeEmptySettings();
@@ -341,7 +376,28 @@ describe("GitHubConfigSyncService", () => {
       mode: "replace",
     });
     expect(pulled.found).toBe(true);
+    expect(deviceBSettings.providers.profiles[0]?.apiKey).toBe("sk-second-snapshot-key");
+
+    // Pull the OLDER snapshot specifically by its multi-file snapshot ID
+    const pulledOlder = await serviceB.pull({
+      passphrase: "my-strong-sync-passphrase",
+      mode: "replace",
+      version: pushed.id,
+    });
+    expect(pulledOlder.found).toBe(true);
     expect(deviceBSettings.providers.profiles[0]?.apiKey).toBe("sk-super-secret-device-a");
+
+    // Delete ONLY the latest snapshot -> primary file automatically rolls back to the first snapshot!
+    const deletedLatest = await serviceB.deleteBackup({ version: pushed2.id });
+    expect(deletedLatest).toEqual({ ok: true, deleted: true, deletedCount: 1 });
+    const statusAfterSingleDelete = await serviceB.status();
+    expect(statusAfterSingleDelete.sync?.found).toBe(true);
+    expect(statusAfterSingleDelete.sync?.found && statusAfterSingleDelete.sync.history.length).toBe(
+      1,
+    );
+    expect(statusAfterSingleDelete.sync?.found && statusAfterSingleDelete.sync.history[0]?.id).toBe(
+      pushed.id,
+    );
 
     // Subsequent status on Device B reports passphrase remembered
     const statusAfterPull = await serviceB.status();
@@ -349,7 +405,7 @@ describe("GitHubConfigSyncService", () => {
       statusAfterPull.auth.state === "connected" && statusAfterPull.auth.hasSavedPassphrase,
     ).toBe(true);
 
-    // Delete cloud backup works cleanly
+    // Delete all remaining cloud backups works cleanly
     const deleted = await serviceB.deleteBackup();
     expect(deleted).toEqual({ ok: true, deleted: true });
     expect(gists.size).toBe(0);

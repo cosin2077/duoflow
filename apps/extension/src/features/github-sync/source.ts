@@ -36,7 +36,10 @@ export interface GitHubSyncSource {
     mode?: ConfigSyncPullMode;
     version?: string;
   }): Promise<GitHubSyncPullResult>;
-  deleteBackup(): Promise<GitHubSyncDeleteResult>;
+  deleteBackup(options?: {
+    version?: string;
+    versions?: string[];
+  }): Promise<GitHubSyncDeleteResult>;
 }
 
 export const chromeGitHubSyncSource: GitHubSyncSource = {
@@ -83,9 +86,9 @@ export const chromeGitHubSyncSource: GitHubSyncSource = {
       await createChromeRpcClient().call("github-sync.pull", options),
     );
   },
-  async deleteBackup() {
+  async deleteBackup(options = {}) {
     return GitHubSyncDeleteResultSchema.parse(
-      await createChromeRpcClient().call("github-sync.delete", {}),
+      await createChromeRpcClient().call("github-sync.delete", options),
     );
   },
 };

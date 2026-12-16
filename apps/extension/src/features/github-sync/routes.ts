@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RpcRouter } from "../../platform/messaging/router";
 import { ConfigSyncPullModeSchema } from "../server/config-sync";
-import { GitHubSyncRevisionSchema } from "./contracts";
+import { GitHubSyncRevisionSchema, GitHubSyncSnapshotIdSchema } from "./contracts";
 import type { GitHubConfigSyncService } from "./service";
 
 const EmptySchema = z.object({}).strict();
@@ -46,5 +46,14 @@ export function registerGitHubSyncRoutes<T extends RpcRouter>(
         .strict(),
       (options) => service.pull(options),
     )
-    .register("github-sync.delete", EmptySchema, () => service.deleteBackup());
+    .register(
+      "github-sync.delete",
+      z
+        .object({
+          version: GitHubSyncSnapshotIdSchema.optional(),
+          versions: z.array(GitHubSyncSnapshotIdSchema).min(1).max(30).optional(),
+        })
+        .strict(),
+      (options) => service.deleteBackup(options),
+    );
 }

@@ -71,7 +71,7 @@ describe("GitHubSyncView", () => {
         },
         sync: {
           found: true as const,
-          id: "abcdef1234567890",
+          id: "1765871400000-abcdef12",
           updatedAt: Date.now() - 60_000,
           sizeBytes: 4096,
           summary: {
@@ -83,13 +83,25 @@ describe("GitHubSyncView", () => {
           },
           history: [
             {
-              id: "abcdef1234567890",
+              id: "1765871400000-abcdef12",
               updatedAt: Date.now() - 60_000,
               sizeBytes: 4096,
               summary: {
                 providerCount: 2,
                 memoryCount: 5,
                 skillGuideCount: 3,
+                hookCount: 1,
+                automationCount: 0,
+              },
+            },
+            {
+              id: "1765860000000-98765432",
+              updatedAt: Date.now() - 3_600_000,
+              sizeBytes: 3900,
+              summary: {
+                providerCount: 1,
+                memoryCount: 4,
+                skillGuideCount: 2,
                 hookCount: 1,
                 automationCount: 0,
               },
@@ -158,7 +170,10 @@ describe("GitHubSyncView", () => {
     expect(screen.getByText(/已记住本机同步口令/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: /历史版本/ }));
-    expect(screen.getByText("GitHub 私有 Gist 修订历史")).toBeVisible();
-    expect(screen.getByRole("button", { name: "还原此版" })).toBeVisible();
+    expect(screen.getByText("GitHub 云端快照管理")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "还原此版" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "合并此版" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "清理旧备份" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "删除快照 #98765432" })).toBeVisible();
   });
 });

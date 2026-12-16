@@ -14,7 +14,14 @@ import {
 export const GITHUB_SYNC_CLIENT_ID = "Ov23liM0Mspc6MkTaKyp";
 export const GITHUB_SYNC_SCOPE = "gist";
 export const GITHUB_SYNC_GIST_FILENAME = "duoflow-config-sync.v1.json";
+export const GITHUB_SYNC_INDEX_FILENAME = "duoflow-snapshots-index.v1.json";
+export const GITHUB_SYNC_SNAPSHOT_PREFIX = "duoflow-snapshot-";
+export const GITHUB_SYNC_SNAPSHOT_SUFFIX = ".v1.json";
 export const GITHUB_SYNC_GIST_DESCRIPTION = "DuoFlow Encrypted Config Sync (AES-256-GCM)";
+
+export function githubSnapshotFilename(versionId: string): string {
+  return `${GITHUB_SYNC_SNAPSHOT_PREFIX}${versionId}${GITHUB_SYNC_SNAPSHOT_SUFFIX}`;
+}
 
 export const GitHubSyncAuthStateSchema = z.discriminatedUnion("state", [
   z
@@ -81,11 +88,26 @@ export const GitHubSyncDeleteResultSchema = z
   .object({
     ok: z.literal(true),
     deleted: z.boolean(),
+    deletedCount: z.number().int().nonnegative().optional(),
   })
   .strict();
 
 export type GitHubSyncDeleteResult = z.infer<typeof GitHubSyncDeleteResultSchema>;
 
-export const GitHubSyncRevisionSchema = z.string().regex(/^[a-f0-9]{7,64}$/i);
+export const GitHubSyncSnapshotIdSchema = z.string().regex(/^\d{1,16}-[a-f0-9]{8}$/i);
+export const GitHubSyncLegacyShaSchema = z.string().regex(/^[a-f0-9]{7,64}$/i);
+export const GitHubSyncRevisionSchema = z.union([
+  GitHubSyncSnapshotIdSchema,
+  GitHubSyncLegacyShaSchema,
+]);
+
+export const GitHubSyncSnapshotIndexSchema = z
+  .object({
+    version: z.literal(1),
+    snapshots: z.array(ConfigSyncHistoryItemSchema),
+  })
+  .strict();
+
+export type GitHubSyncSnapshotIndex = z.infer<typeof GitHubSyncSnapshotIndexSchema>;
 
 export { ConfigSyncHistoryItemSchema, ConfigSyncPullModeSchema };

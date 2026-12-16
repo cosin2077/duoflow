@@ -22,7 +22,11 @@ import { memo, useEffect, useId, useRef, useState } from "react";
 import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
-import type { GitHubDeviceFlowStartResult, GitHubSyncStatusResult } from "../github-sync/contracts";
+import {
+  type GitHubDeviceFlowStartResult,
+  GitHubSyncSnapshotIdSchema,
+  type GitHubSyncStatusResult,
+} from "../github-sync/contracts";
 import { chromeGitHubSyncSource, type GitHubSyncSource } from "../github-sync/source";
 import type { ConfigSyncPullMode, ConfigSyncSummary } from "../server/config-sync";
 import { SecretInput } from "./SecretInput";
@@ -54,6 +58,18 @@ function buildSummaryBadges(summary: ConfigSyncSummary, isZh: boolean): string[]
 
 function formatSummaryCounts(summary: ConfigSyncSummary, isZh: boolean): string {
   return buildSummaryBadges(summary, isZh).join(" · ");
+}
+
+function isManagedSnapshotId(id: string | undefined): id is string {
+  return typeof id === "string" && GitHubSyncSnapshotIdSchema.safeParse(id).success;
+}
+
+function shortVersionTag(version: string): string {
+  const dash = version.lastIndexOf("-");
+  if (dash > 0 && version.length - dash - 1 >= 6) {
+    return `#${version.slice(dash + 1, dash + 9)}`;
+  }
+  return `#${version.slice(0, 7)}`;
 }
 
 function formatTimestamp(ms: number): string {
@@ -407,13 +423,13 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     })();
   };
 
-  const handleDeleteBackup = () => {
+  const handleDeleteAllBackups = () => {
     void (async () => {
       if (
         !(await confirmDialog(
           isZh
-            ? "将永久删除 GitHub 上的 DuoFlow 私有同步 Gist（本机配置不受影响）。确认删除？"
-            : "Permanently delete your DuoFlow sync Gist on GitHub? Local settings stay intact.",
+            ? "将永久删除 GitHub 上的 DuoFlow 私有同步 Gist 及全部快照（本机配置不受影响）。确认删除？"
+            : "Permanently delete your DuoFlow sync Gist and all snapshots on GitHub? Local settings stay intact.",
         ))
       ) {
         return;
@@ -425,11 +441,70 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         await source.deleteBackup();
         if (!mountedRef.current) return;
         setHistoryOpen(false);
-        setNotice(isZh ? "已删除 GitHub 云端同步备份" : "Deleted GitHub cloud backup");
+        setNotice(isZh ? "已删除全部 GitHub 云端同步备份" : "Deleted all GitHub cloud backups");
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
         setError(readableError(cause, isZh ? "删除云端备份失败" : "Failed to delete backup"));
+      } finally {
+        if (mountedRef.current) setBusy(undefined);
+      }
+    })();
+  };
+
+  const handleDeleteSnapshot = (version: string, isLatest: boolean) => {
+    void (async () => {
+      const confirmMsg = isLatest
+        ? isZh
+          ? "确认删除这份最新云端快照？若存在旧版本，将自动回退到上一份快照；本机配置不受影响。"
+          : "Delete the latest cloud snapshot? If an older snapshot exists, it becomes the latest."
+        : isZh
+          ? "确认删除这份历史云端快照？删除后不可恢复。"
+          : "Delete this historical cloud snapshot? This cannot be undone.";
+      if (!(await confirmDialog(confirmMsg))) return;
+      setBusy(`delete-${version}`);
+      setError(undefined);
+      setNotice(undefined);
+      try {
+        await source.deleteBackup({ version });
+        if (!mountedRef.current) return;
+        setNotice(isZh ? "已删除所选云端快照" : "Deleted selected cloud snapshot");
+        await refreshStatus(true);
+      } catch (cause) {
+        if (!mountedRef.current) return;
+        setError(readableError(cause, isZh ? "删除云端快照失败" : "Failed to delete snapshot"));
+      } finally {
+        if (mountedRef.current) setBusy(undefined);
+      }
+    })();
+  };
+
+  const handlePruneOldSnapshots = (olderIds: string[]) => {
+    if (olderIds.length === 0) return;
+    void (async () => {
+      if (
+        !(await confirmDialog(
+          isZh
+            ? `确认清理除最新外的 ${olderIds.length} 份历史云端快照？删除后不可恢复。`
+            : `Delete ${olderIds.length} older cloud snapshot(s) and keep only the latest?`,
+        ))
+      ) {
+        return;
+      }
+      setBusy("prune");
+      setError(undefined);
+      setNotice(undefined);
+      try {
+        const res = await source.deleteBackup({ versions: olderIds });
+        if (!mountedRef.current) return;
+        const count = res.deletedCount ?? olderIds.length;
+        setNotice(
+          isZh ? `已清理 ${count} 份历史快照，仅保留最新一份` : `Pruned ${count} older snapshot(s)`,
+        );
+        await refreshStatus(true);
+      } catch (cause) {
+        if (!mountedRef.current) return;
+        setError(readableError(cause, isZh ? "清理旧快照失败" : "Failed to prune snapshots"));
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -837,63 +912,143 @@ export const GitHubSyncView = memo(function GitHubSyncView({
             ) : null}
           </div>
 
-          {historyOpen && sync?.found ? (
-            <div className="wa-github-history-panel" data-github-sync-history>
-              <div className="wa-github-history-head">
-                <span className="wa-github-history-title">
-                  <History size={14} aria-hidden="true" />
-                  <span>{isZh ? "GitHub 私有 Gist 修订历史" : "Private Gist Revisions"}</span>
-                </span>
-                <div className="wa-github-history-head-actions">
-                  <button
-                    type="button"
-                    className="wa-github-ghost-btn is-danger"
-                    disabled={busy !== undefined}
-                    onClick={handleDeleteBackup}
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                    <span>{isZh ? "删除云端备份" : "Delete backup"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="wa-github-icon-btn"
-                    aria-label={isZh ? "关闭历史版本列表" : "Close history"}
-                    onClick={() => setHistoryOpen(false)}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-              <ul className="wa-github-history-list">
-                {sync.history.map((item, idx) => {
-                  const version = item.id ?? String(item.updatedAt);
-                  return (
-                    <li key={version} className="wa-github-history-item">
-                      <div className="wa-github-history-meta">
-                        <span className="wa-github-history-time">
-                          {formatTimestamp(item.updatedAt)}
+          {historyOpen && sync?.found
+            ? (() => {
+                const managedSnapshots = sync.history.filter((item) =>
+                  isManagedSnapshotId(item.id),
+                );
+                const pruneTargetIds = managedSnapshots
+                  .slice(1)
+                  .map((item) => item.id)
+                  .filter((id): id is string => Boolean(id));
+                const hasLegacyOnly = managedSnapshots.length === 0;
+                const totalBytes = sync.history.reduce((sum, item) => sum + item.sizeBytes, 0);
+                return (
+                  <div className="wa-github-history-panel" data-github-sync-history>
+                    <div className="wa-github-history-head">
+                      <span className="wa-github-history-title">
+                        <History size={14} aria-hidden="true" />
+                        <span>{isZh ? "GitHub 云端快照管理" : "GitHub Cloud Snapshots"}</span>
+                        <span className="wa-github-history-count">
+                          {isZh
+                            ? `${sync.history.length} 份${hasLegacyOnly ? "" : ` · 共 ${formatBytes(totalBytes)}`}`
+                            : `${sync.history.length} item(s)`}
                         </span>
-                        <code className="wa-github-history-hash">#{version.slice(0, 7)}</code>
-                        {idx === 0 ? (
-                          <span className="wa-github-history-latest">
-                            {isZh ? "最新" : "Latest"}
-                          </span>
+                      </span>
+                      <div className="wa-github-history-head-actions">
+                        {pruneTargetIds.length > 0 ? (
+                          <button
+                            type="button"
+                            className="wa-github-ghost-btn"
+                            disabled={busy !== undefined}
+                            onClick={() => handlePruneOldSnapshots(pruneTargetIds)}
+                          >
+                            <span>
+                              {busy === "prune"
+                                ? isZh
+                                  ? "清理中…"
+                                  : "Pruning…"
+                                : isZh
+                                  ? "清理旧备份"
+                                  : "Prune older"}
+                            </span>
+                          </button>
                         ) : null}
+                        <button
+                          type="button"
+                          className="wa-github-ghost-btn is-danger"
+                          disabled={busy !== undefined}
+                          onClick={handleDeleteAllBackups}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>{isZh ? "删除全部" : "Delete all"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="wa-github-icon-btn"
+                          aria-label={isZh ? "关闭历史版本列表" : "Close history"}
+                          onClick={() => setHistoryOpen(false)}
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="wa-settings-button wa-github-compact-btn"
-                        disabled={busy !== undefined}
-                        onClick={() => handlePull("replace", item.id)}
-                      >
-                        {isZh ? "还原此版" : "Restore"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
+                    </div>
+                    <ul className="wa-github-history-list">
+                      {sync.history.map((item, idx) => {
+                        const version = item.id ?? String(item.updatedAt);
+                        const deletableId = isManagedSnapshotId(item.id) ? item.id : undefined;
+                        return (
+                          <li key={version} className="wa-github-history-item">
+                            <div className="wa-github-history-info">
+                              <div className="wa-github-history-meta">
+                                <span className="wa-github-history-time">
+                                  {formatTimestamp(item.updatedAt)}
+                                </span>
+                                <code className="wa-github-history-hash">
+                                  {shortVersionTag(version)}
+                                </code>
+                                {idx === 0 ? (
+                                  <span className="wa-github-history-latest">
+                                    {isZh ? "最新" : "Latest"}
+                                  </span>
+                                ) : null}
+                                <span className="wa-github-history-size">
+                                  {formatBytes(item.sizeBytes)}
+                                </span>
+                              </div>
+                              <div className="wa-github-history-sub">
+                                {item.summary.deviceName ? `${item.summary.deviceName} · ` : ""}
+                                {formatSummaryCounts(item.summary, isZh)}
+                              </div>
+                            </div>
+                            <div className="wa-github-history-row-actions">
+                              <button
+                                type="button"
+                                className="wa-settings-button wa-github-compact-btn"
+                                disabled={busy !== undefined}
+                                onClick={() => handlePull("merge", item.id)}
+                              >
+                                {isZh ? "合并此版" : "Merge"}
+                              </button>
+                              <button
+                                type="button"
+                                className="wa-settings-button wa-github-compact-btn"
+                                disabled={busy !== undefined}
+                                onClick={() => handlePull("replace", item.id)}
+                              >
+                                {isZh ? "还原此版" : "Restore"}
+                              </button>
+                              {deletableId ? (
+                                <button
+                                  type="button"
+                                  className="wa-github-icon-btn is-danger"
+                                  aria-label={
+                                    isZh
+                                      ? `删除快照 ${shortVersionTag(version)}`
+                                      : `Delete snapshot ${shortVersionTag(version)}`
+                                  }
+                                  disabled={busy !== undefined}
+                                  onClick={() => handleDeleteSnapshot(deletableId, idx === 0)}
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {hasLegacyOnly ? (
+                      <p className="wa-github-history-foot">
+                        {isZh
+                          ? "当前为旧版单文件修订记录；下次点击「一键上传」后将自动升级为多文件快照，支持单条删除与清理旧备份。"
+                          : "Legacy single-file revisions: click Upload once to upgrade to multi-file snapshots with per-item deletion."}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })()
+            : null}
         </div>
       )}
 
