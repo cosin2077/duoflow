@@ -640,4 +640,152 @@ describe("PageOverlayApp", () => {
     await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeNull());
     expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
   });
+
+  it("keeps an in-flight explanation running in background when dismissed, saves its underline, and opens even when host containers stop click propagation", async () => {
+    const user = userEvent.setup();
+    const wrapper = document.createElement("div");
+    wrapper.addEventListener("click", (event) => {
+      event.stopPropagation();
+    });
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "女性趸交100万为例（数据最完整）";
+    wrapper.append(paragraph);
+    document.body.append(wrapper);
+
+    let capturedSignal: AbortSignal | undefined;
+    let resolveStream!: (value: {
+      kind: "explanation";
+      text: string;
+      explanation: string;
+      model: string;
+    }) => void;
+    let stored: ResearchAnchorRecord[] = [];
+    const createResearchAnchor = vi.fn(async (input) => {
+      const record: ResearchAnchorRecord = {
+        id: "ra_bg_1" as ResearchAnchorRecord["id"],
+        pageKey: "example.test/article",
+        kind: "explanation",
+        source: "selection",
+        anchor: input.anchor,
+        content: input.content,
+        explanation: input.explanation,
+        model: input.model,
+        sources: [],
+        createdAt: 100,
+        updatedAt: 100,
+      };
+      stored = [record];
+      return record;
+    });
+
+    const research = createResearchSource({
+      listResearchAnchors: vi.fn(async () => stored),
+      createResearchAnchor,
+      completeStreaming: vi.fn<NonNullable<ResearchSource["completeStreaming"]>>(
+        (_input, _onContent, signal) =>
+          new Promise((resolve) => {
+            capturedSignal = signal;
+            resolveStream = resolve;
+          }),
+      ),
+    });
+
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={research}
+        publicSettingsSource={createPublicSettingsSource()}
+        openSidePanel={vi.fn()}
+      />,
+    );
+
+    // Select "趸交" and trigger 解释
+    const textNode = paragraph.firstChild;
+    if (!textNode) throw new Error("Expected paragraph text node");
+    const range = document.createRange();
+    range.setStart(textNode, 2);
+    range.setEnd(textNode, 4);
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    fireEvent.pointerUp(paragraph);
+
+    await user.click(await screen.findByRole("button", { name: "解释" }));
+    expect(await screen.findByRole("dialog", { name: "解释" })).toBeVisible();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    // Dismissing the popup by clicking outside does NOT abort the background explanation.
+    fireEvent.pointerDown(document.body);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "解释" })).not.toBeInTheDocument(),
+    );
+    expect(capturedSignal?.aborted).toBe(false);
+
+    // When the background explanation finishes, it persists and renders the underlined mark.
+    await act(async () => {
+      resolveStream({
+        kind: "explanation",
+        text: "一次性缴清全部保费",
+        explanation: "一次性缴清全部保费",
+        model: "gpt-4o",
+      });
+    });
+
+    await waitFor(() => expect(createResearchAnchor).toHaveBeenCalledOnce());
+    await waitFor(() => expect(document.querySelector("mark[data-duoflow-research]")).toBeTruthy());
+
+    const mark = document.querySelector<HTMLElement>("mark[data-duoflow-research]");
+    if (!mark) throw new Error("Expected underlined explanation mark");
+    expect(mark.style.cursor).toBe("pointer");
+
+    // Clicking the underlined mark opens the saved explanation even though `wrapper` calls stopPropagation().
+    document.getSelection()?.removeAllRanges();
+    fireEvent.click(mark);
+    const dialog = await screen.findByRole("dialog", { name: "解释" });
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveTextContent("一次性缴清全部保费");
+  });
+
+  it("aborts an in-flight explanation when the user explicitly clicks the stop button", async () => {
+    const user = userEvent.setup();
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "女性趸交100万为例";
+    document.body.append(paragraph);
+
+    let capturedSignal: AbortSignal | undefined;
+    const research = createResearchSource({
+      completeStreaming: vi.fn<NonNullable<ResearchSource["completeStreaming"]>>(
+        (_input, _onContent, signal) =>
+          new Promise(() => {
+            capturedSignal = signal;
+          }),
+      ),
+    });
+
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={research}
+        publicSettingsSource={createPublicSettingsSource()}
+        openSidePanel={vi.fn()}
+      />,
+    );
+
+    const textNode = paragraph.firstChild;
+    if (!textNode) throw new Error("Expected paragraph text node");
+    const range = document.createRange();
+    range.setStart(textNode, 2);
+    range.setEnd(textNode, 4);
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    fireEvent.pointerUp(paragraph);
+
+    await user.click(await screen.findByRole("button", { name: "解释" }));
+    expect(await screen.findByRole("dialog", { name: "解释" })).toBeVisible();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "取消解释" }));
+    expect(capturedSignal?.aborted).toBe(true);
+  });
 });

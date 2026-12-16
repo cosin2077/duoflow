@@ -154,7 +154,9 @@ export function TranslationCard({
           (target) =>
             target instanceof Element &&
             (target.hasAttribute("data-wa-overlay-child") ||
-              target.classList.contains("wa-shot-lb")),
+              target.classList.contains("wa-shot-lb") ||
+              target.hasAttribute("data-duoflow-anchor-control") ||
+              target.hasAttribute("data-duoflow-research")),
         )
       ) {
         return;

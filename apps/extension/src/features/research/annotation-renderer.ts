@@ -207,6 +207,7 @@ export class ResearchAnchorRenderer {
         mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}`;
         mark.style.backgroundColor = "transparent";
         mark.style.color = "inherit";
+        mark.style.cursor = "pointer";
         mark.style.textDecoration = `${lineStyle} underline 1.5px ${lineColor}`;
         mark.style.textUnderlineOffset = "0.2em";
         mark.style.textDecorationSkipInk = "none";
