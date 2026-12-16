@@ -1,11 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChromeI18nProvider } from "../../platform/i18n/I18nContext";
 import { ConfirmDialogProvider } from "../../platform/ui/Dialog";
 import type { GitHubSyncSource } from "../github-sync/source";
 import { GitHubSyncView } from "./GitHubSyncView";
+
+afterEach(cleanup);
 
 function renderWithProviders(source: GitHubSyncSource, onRestore?: () => void) {
   return render(
@@ -169,11 +171,70 @@ describe("GitHubSyncView", () => {
     await user.click(screen.getByRole("button", { name: "取消修改" }));
     expect(screen.getByText(/已记住本机同步口令/)).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: /历史版本/ }));
-    expect(screen.getByText("GitHub 云端快照管理")).toBeVisible();
-    expect(screen.getAllByRole("button", { name: "还原此版" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "合并此版" })).toHaveLength(2);
+    const statusCallsBeforeModal = vi.mocked(source.status).mock.calls.length;
+    await user.click(screen.getByRole("button", { name: /管理备份/ }));
+    await waitFor(() =>
+      expect(vi.mocked(source.status).mock.calls.length).toBeGreaterThan(statusCallsBeforeModal),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "管理云端备份" });
+    expect(dialog).toBeVisible();
+    expect(screen.getByText("GitHub 云端配置备份")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "还原" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "合并" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "清理旧备份" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "删除快照 #98765432" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "删除此备份" })).toHaveLength(2);
+  });
+
+  it("warns before overwriting a larger cloud backup with an empty local device", async () => {
+    const source: GitHubSyncSource = {
+      status: vi.fn(async () => ({
+        auth: {
+          state: "connected" as const,
+          login: "octocat",
+          authMethod: "device_flow" as const,
+          gistId: "gist_1",
+          hasSavedPassphrase: true,
+        },
+        sync: {
+          found: true as const,
+          id: "1765871400000-abcdef12",
+          updatedAt: Date.now() - 60_000,
+          sizeBytes: 4096,
+          summary: {
+            providerCount: 3,
+            memoryCount: 5,
+            skillGuideCount: 3,
+            hookCount: 1,
+            automationCount: 0,
+          },
+          history: [],
+          localSummary: {
+            providerCount: 0,
+            memoryCount: 0,
+            skillGuideCount: 0,
+            hookCount: 0,
+            automationCount: 0,
+          },
+        },
+      })),
+      startDeviceFlow: vi.fn(),
+      pollDeviceFlow: vi.fn(),
+      cancelDeviceFlow: vi.fn(),
+      connectWithToken: vi.fn(),
+      disconnect: vi.fn(),
+      clearSavedPassphrase: vi.fn(),
+      push: vi.fn(),
+      pull: vi.fn(),
+      deleteBackup: vi.fn(),
+    };
+    const user = userEvent.setup();
+    renderWithProviders(source);
+    expect(await screen.findByText("已连接 @octocat")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "一键上传" }));
+    const alertDialog = await screen.findByRole("alertdialog");
+    expect(alertDialog).toHaveTextContent(/本机尚未配置任何模型/);
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(source.push).not.toHaveBeenCalled();
   });
 });

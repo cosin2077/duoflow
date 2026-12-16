@@ -10,6 +10,7 @@ import {
   Loader2,
   RefreshCw,
   Unplug,
+  X,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { formatBytes } from "../../platform/format-bytes";
@@ -68,8 +69,21 @@ export function DriveView({
   const [error, setError] = useState<string>();
   const [archiveHistory, setArchiveHistory] = useState<ArchiveSummary[]>([]);
   const [selectedArchive, setSelectedArchive] = useState("");
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const connected = connection.state === "connected";
   const archiveSelectionKey = (archive: ArchiveSummary): string => archive.sourceId ?? archive.id;
+  useEffect(() => {
+    if (!archiveModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setArchiveModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [archiveModalOpen]);
   useEffect(() => {
     let active = true;
     void source
@@ -139,6 +153,7 @@ export function DriveView({
     source.archiveRestore !== undefined;
   const refreshArchiveHistory = () => {
     if (!source.archiveList) return;
+    setArchiveModalOpen(true);
     execute("archiveList", async () => {
       const rows = await source.archiveList?.();
       const parsed =
@@ -354,9 +369,7 @@ export function DriveView({
           </div>
           {archiveAvailable ? (
             <button
-              className={
-                archiveHistory.length > 0 ? "wa-settings-button is-active" : "wa-settings-button"
-              }
+              className={archiveModalOpen ? "wa-settings-button is-active" : "wa-settings-button"}
               type="button"
               aria-busy={busy === "archiveList"}
               disabled={!connected || busy !== undefined}
@@ -371,80 +384,138 @@ export function DriveView({
             </button>
           ) : null}
         </div>
-        {archiveAvailable && archiveHistory.length > 0 ? (
-          <div className="wa-drive-archive-history wa-github-history-panel">
-            <Select
-              className="wa-input-f"
-              aria-label="选择归档版本"
-              value={selectedArchive}
-              onChange={(value) => setSelectedArchive(value)}
-            >
-              {archiveHistory.map((archive) => (
-                <option key={archiveSelectionKey(archive)} value={archiveSelectionKey(archive)}>
-                  {new Date(archive.createdAt).toLocaleString()} · {archive.sites} 个站点 ·{" "}
-                  {archive.counts.conversations} 个会话
-                </option>
-              ))}
-            </Select>
-            {archiveHistory.find((archive) => archiveSelectionKey(archive) === selectedArchive) ? (
-              <section className="wa-drive-archive-preview" aria-label="归档预览">
-                {(() => {
-                  const archive = archiveHistory.find(
-                    (item) => archiveSelectionKey(item) === selectedArchive,
-                  );
-                  if (!archive) return null;
-                  return (
-                    <>
-                      <span>版本 {archive.version}</span>
-                      <span>{archive.sites} 个站点</span>
-                      <span>{archive.counts.conversations} 个会话</span>
-                      <span>{archive.counts.annotations} 个标注</span>
-                      <span>{archive.counts.attachments} 个附件</span>
-                      <span>{archive.counts.tasks} 个任务</span>
-                      {archive.coverage.missingOrigins.length > 0 ? (
-                        <span>待收集来源 {archive.coverage.missingOrigins.length}</span>
-                      ) : null}
-                    </>
-                  );
-                })()}
-              </section>
-            ) : null}
+        {archiveAvailable && archiveModalOpen ? (
+          <div className="wa-cloud-sync-modal-backdrop">
             <button
-              className="wa-settings-button wa-danger-command"
               type="button"
-              aria-busy={busy === "archiveRestore"}
-              disabled={!connected || !selectedArchive || busy !== undefined}
-              onClick={() => {
-                const archive = archiveHistory.find(
-                  (item) => archiveSelectionKey(item) === selectedArchive,
-                );
-                if (!archive) return;
-                void (async () => {
-                  if (
-                    !(await confirmDialog(
-                      `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
-                    ))
-                  )
-                    return;
-                  execute("archiveRestore", async () => {
-                    const restored = await source.archiveRestore?.(archive.id, archive.sourceId);
-                    await onRestore?.();
-                    setResult(
-                      restored?.skipped?.length
-                        ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
-                        : "已从归档恢复",
-                    );
-                  });
-                })();
-              }}
+              className="wa-cloud-sync-modal-scrim"
+              aria-label="关闭归档历史"
+              tabIndex={-1}
+              onClick={() => setArchiveModalOpen(false)}
+            />
+            <div
+              className="wa-cloud-sync-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Google Drive 归档历史"
             >
-              {busy === "archiveRestore" ? (
-                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              <div className="wa-cloud-sync-modal-header">
+                <h3 className="wa-cloud-sync-modal-title">Google Drive 归档历史</h3>
+                <div className="wa-cloud-sync-modal-header-actions">
+                  <button
+                    type="button"
+                    className="wa-cloud-sync-ghost-btn"
+                    aria-label="刷新归档历史"
+                    disabled={!connected || busy !== undefined}
+                    onClick={refreshArchiveHistory}
+                  >
+                    <RefreshCw
+                      size={13}
+                      className={busy === "archiveList" ? "wa-spin" : undefined}
+                      aria-hidden="true"
+                    />
+                    <span>{busy === "archiveList" ? "刷新中..." : "刷新"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-cloud-sync-ghost-icon"
+                    aria-label="关闭归档历史"
+                    onClick={() => setArchiveModalOpen(false)}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              {archiveHistory.length === 0 ? (
+                <div className="wa-cloud-sync-modal-empty" role="status">
+                  {busy === "archiveList" ? "正在读取云端归档历史…" : "云端暂无归档记录"}
+                </div>
               ) : (
-                <CloudDownload size={14} aria-hidden="true" />
+                <div className="wa-drive-archive-history wa-cloud-sync-modal-body">
+                  <Select
+                    className="wa-input-f"
+                    aria-label="选择归档版本"
+                    value={selectedArchive}
+                    onChange={(value) => setSelectedArchive(value)}
+                  >
+                    {archiveHistory.map((archive) => (
+                      <option
+                        key={archiveSelectionKey(archive)}
+                        value={archiveSelectionKey(archive)}
+                      >
+                        {new Date(archive.createdAt).toLocaleString()} · {archive.sites} 个站点 ·{" "}
+                        {archive.counts.conversations} 个会话
+                      </option>
+                    ))}
+                  </Select>
+                  {archiveHistory.find(
+                    (archive) => archiveSelectionKey(archive) === selectedArchive,
+                  ) ? (
+                    <section className="wa-drive-archive-preview" aria-label="归档预览">
+                      {(() => {
+                        const archive = archiveHistory.find(
+                          (item) => archiveSelectionKey(item) === selectedArchive,
+                        );
+                        if (!archive) return null;
+                        return (
+                          <>
+                            <span>版本 {archive.version}</span>
+                            <span>{archive.sites} 个站点</span>
+                            <span>{archive.counts.conversations} 个会话</span>
+                            <span>{archive.counts.annotations} 个标注</span>
+                            <span>{archive.counts.attachments} 个附件</span>
+                            <span>{archive.counts.tasks} 个任务</span>
+                            {archive.coverage.missingOrigins.length > 0 ? (
+                              <span>待收集来源 {archive.coverage.missingOrigins.length}</span>
+                            ) : null}
+                          </>
+                        );
+                      })()}
+                    </section>
+                  ) : null}
+                  <button
+                    className="wa-settings-button wa-danger-command"
+                    type="button"
+                    aria-busy={busy === "archiveRestore"}
+                    disabled={!connected || !selectedArchive || busy !== undefined}
+                    onClick={() => {
+                      const archive = archiveHistory.find(
+                        (item) => archiveSelectionKey(item) === selectedArchive,
+                      );
+                      if (!archive) return;
+                      void (async () => {
+                        if (
+                          !(await confirmDialog(
+                            `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
+                          ))
+                        )
+                          return;
+                        setArchiveModalOpen(false);
+                        execute("archiveRestore", async () => {
+                          const restored = await source.archiveRestore?.(
+                            archive.id,
+                            archive.sourceId,
+                          );
+                          await onRestore?.();
+                          setResult(
+                            restored?.skipped?.length
+                              ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
+                              : "已从归档恢复",
+                          );
+                        });
+                      })();
+                    }}
+                  >
+                    {busy === "archiveRestore" ? (
+                      <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                    ) : (
+                      <CloudDownload size={14} aria-hidden="true" />
+                    )}
+                    <span>{busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}</span>
+                  </button>
+                </div>
               )}
-              <span>{busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}</span>
-            </button>
+            </div>
           </div>
         ) : null}
         <div className="wa-shortcut-check-row wa-drive-auto-row">
