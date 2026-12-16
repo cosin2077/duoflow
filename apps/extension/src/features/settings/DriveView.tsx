@@ -1,5 +1,16 @@
 import type { ServiceSettings } from "@duoflow/contracts";
-import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
+import {
+  AlertCircle,
+  Archive,
+  CheckCircle2,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  History,
+  Loader2,
+  RefreshCw,
+  Unplug,
+} from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { formatBytes } from "../../platform/format-bytes";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
@@ -144,9 +155,9 @@ export function DriveView({
   };
   if (variant === "shared") {
     return (
-      <div className="wa-service-box">
-        <div className="wa-service-head">
-          <div>
+      <div className="wa-service-box wa-sync-service-box wa-drive-sync-box">
+        <div className="wa-service-head wa-github-sync-head">
+          <div className="wa-github-sync-head-main">
             <div className="wa-service-title-row">
               <div className="wa-service-title">Google Drive 备份</div>
               <span
@@ -164,6 +175,41 @@ export function DriveView({
             <div className="wa-service-meta">
               需填写自建 Google OAuth Client ID，授权后可将配置与完整会话加密备份到个人网盘。
             </div>
+          </div>
+          <div className="wa-github-header-actions">
+            <button
+              className="wa-github-ghost-btn"
+              type="button"
+              aria-busy={busy === "test"}
+              disabled={!connected || busy !== undefined}
+              onClick={() =>
+                execute("test", async () => {
+                  setConnection(await source.test());
+                  setResult("连接正常");
+                })
+              }
+            >
+              <RefreshCw
+                size={13}
+                className={busy === "test" ? "wa-spin" : undefined}
+                aria-hidden="true"
+              />
+              <span>{busy === "test" ? "测试中" : "测试"}</span>
+            </button>
+            <button
+              className="wa-github-ghost-btn is-danger"
+              type="button"
+              aria-busy={busy === "disconnect"}
+              disabled={!connected || busy !== undefined}
+              onClick={disconnect}
+            >
+              {busy === "disconnect" ? (
+                <Loader2 size={13} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <Unplug size={13} aria-hidden="true" />
+              )}
+              <span>{busy === "disconnect" ? "断开中" : "断开"}</span>
+            </button>
           </div>
         </div>
         <SettingsField
@@ -210,58 +256,81 @@ export function DriveView({
               }}
             />
             <button
-              className="wa-settings-button wa-primary-command"
+              className="wa-settings-button is-primary"
               type="button"
+              aria-busy={busy === "manualComplete"}
               disabled={busy !== undefined}
               onClick={submitManualCode}
             >
-              {busy === "manualComplete" ? "提交中" : "提交"}
+              {busy === "manualComplete" ? (
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              ) : null}
+              <span>{busy === "manualComplete" ? "提交中" : "提交"}</span>
             </button>
           </div>
         ) : null}
-        <div className="wa-drive-actions">
-          <button
-            className="wa-settings-button wa-primary-command"
-            type="button"
-            disabled={connected || busy !== undefined}
-            onClick={() =>
-              execute("manualStart", async () => {
-                flush();
-                await source.startManual(drive.clientId);
-                setResult("已打开 Google 授权页，授权后请粘贴回调 URL 中的 code 参数");
-              })
-            }
-          >
-            {busy === "manualStart" ? "连接中" : "连接"}
-          </button>
-          <button
-            className="wa-settings-button"
-            type="button"
-            disabled={!connected || busy !== undefined}
-            onClick={() =>
-              execute("test", async () => {
-                setConnection(await source.test());
-                setResult("连接正常");
-              })
-            }
-          >
-            {busy === "test" ? "测试中" : "测试"}
-          </button>
-          <button
-            className="wa-settings-button wa-danger-command"
-            type="button"
-            disabled={!connected || busy !== undefined}
-            onClick={disconnect}
-          >
-            {busy === "disconnect" ? "断开中" : "断开"}
-          </button>
-        </div>
-        <div className="wa-drive-actions wa-drive-backup-actions">
-          {archiveAvailable ? (
-            <>
+        <div className="wa-github-actions-bar wa-sync-actions-bar">
+          <div className="wa-github-actions-primary">
+            {!connected ? (
               <button
-                className="wa-settings-button wa-primary-command"
+                className="wa-settings-button is-primary"
                 type="button"
+                aria-busy={busy === "manualStart"}
+                disabled={busy !== undefined}
+                onClick={() =>
+                  execute("manualStart", async () => {
+                    flush();
+                    await source.startManual(drive.clientId);
+                    setResult("已打开 Google 授权页，授权后请粘贴回调 URL 中的 code 参数");
+                  })
+                }
+              >
+                {busy === "manualStart" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : (
+                  <Cloud size={14} aria-hidden="true" />
+                )}
+                <span>{busy === "manualStart" ? "连接中" : "连接"}</span>
+              </button>
+            ) : null}
+            <button
+              className={connected ? "wa-settings-button is-primary" : "wa-settings-button"}
+              type="button"
+              aria-busy={busy === "backup"}
+              disabled={!connected || passphrase.length < 8 || busy !== undefined}
+              onClick={() =>
+                execute("backup", async () => {
+                  const backedUp = await source.backup(passphrase);
+                  setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+                })
+              }
+            >
+              {busy === "backup" ? (
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <CloudUpload size={14} aria-hidden="true" />
+              )}
+              <span>{busy === "backup" ? "备份中" : "立即备份"}</span>
+            </button>
+            <button
+              className="wa-settings-button"
+              type="button"
+              aria-busy={busy === "restore"}
+              disabled={!connected || passphrase.length < 8 || busy !== undefined}
+              onClick={restore}
+            >
+              {busy === "restore" ? (
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <CloudDownload size={14} aria-hidden="true" />
+              )}
+              <span>{busy === "restore" ? "恢复中" : "从云端恢复"}</span>
+            </button>
+            {archiveAvailable ? (
+              <button
+                className="wa-settings-button"
+                type="button"
+                aria-busy={busy === "archiveBackup"}
                 disabled={!connected || busy !== undefined}
                 onClick={() =>
                   execute("archiveBackup", async () => {
@@ -274,42 +343,36 @@ export function DriveView({
                   })
                 }
               >
-                {busy === "archiveBackup" ? "归档中" : "立即归档"}
+                {busy === "archiveBackup" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : (
+                  <Archive size={14} aria-hidden="true" />
+                )}
+                <span>{busy === "archiveBackup" ? "归档中" : "立即归档"}</span>
               </button>
-              <button
-                className="wa-settings-button"
-                type="button"
-                disabled={!connected || busy !== undefined}
-                onClick={refreshArchiveHistory}
-              >
-                {busy === "archiveList" ? "读取中" : "归档历史"}
-              </button>
-            </>
+            ) : null}
+          </div>
+          {archiveAvailable ? (
+            <button
+              className={
+                archiveHistory.length > 0 ? "wa-settings-button is-active" : "wa-settings-button"
+              }
+              type="button"
+              aria-busy={busy === "archiveList"}
+              disabled={!connected || busy !== undefined}
+              onClick={refreshArchiveHistory}
+            >
+              {busy === "archiveList" ? (
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <History size={14} aria-hidden="true" />
+              )}
+              <span>{busy === "archiveList" ? "读取中" : "归档历史"}</span>
+            </button>
           ) : null}
-          <button
-            className="wa-settings-button wa-primary-command"
-            type="button"
-            disabled={!connected || passphrase.length < 8 || busy !== undefined}
-            onClick={() =>
-              execute("backup", async () => {
-                const backedUp = await source.backup(passphrase);
-                setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
-              })
-            }
-          >
-            {busy === "backup" ? "备份中" : "立即备份"}
-          </button>
-          <button
-            className="wa-settings-button"
-            type="button"
-            disabled={!connected || passphrase.length < 8 || busy !== undefined}
-            onClick={restore}
-          >
-            {busy === "restore" ? "恢复中" : "从云端恢复"}
-          </button>
         </div>
         {archiveAvailable && archiveHistory.length > 0 ? (
-          <div className="wa-drive-archive-history">
+          <div className="wa-drive-archive-history wa-github-history-panel">
             <Select
               className="wa-input-f"
               aria-label="选择归档版本"
@@ -349,6 +412,7 @@ export function DriveView({
             <button
               className="wa-settings-button wa-danger-command"
               type="button"
+              aria-busy={busy === "archiveRestore"}
               disabled={!connected || !selectedArchive || busy !== undefined}
               onClick={() => {
                 const archive = archiveHistory.find(
@@ -374,7 +438,12 @@ export function DriveView({
                 })();
               }}
             >
-              {busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}
+              {busy === "archiveRestore" ? (
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <CloudDownload size={14} aria-hidden="true" />
+              )}
+              <span>{busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}</span>
             </button>
           </div>
         ) : null}
@@ -387,8 +456,18 @@ export function DriveView({
           />
           <label htmlFor="wa-drive-auto">会话变更后自动备份到 Google Drive</label>
         </div>
-        {result ? <p role="status">{result}</p> : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {result ? (
+          <p className="wa-sync-feedback wa-github-feedback" role="status">
+            <CheckCircle2 size={14} aria-hidden="true" />
+            {result}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="wa-sync-error wa-agent-error" role="alert">
+            <AlertCircle size={14} aria-hidden="true" />
+            {error}
+          </p>
+        ) : null}
       </div>
     );
   }

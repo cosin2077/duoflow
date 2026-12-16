@@ -331,4 +331,55 @@ describe("ServerView probe failure", () => {
       await within(dialog).findByText("云端同步服务返回异常，请确认 Server 已更新并重试"),
     ).toBeInTheDocument();
   });
+
+  it("requires confirmation before disconnecting Server and clears credentials only when confirmed", async () => {
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const onSave = vi.fn(async () => undefined);
+    const onRemoteControlChange = vi.fn();
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.26.0", capabilities: [] })),
+    };
+
+    try {
+      render(
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "secret-token",
+            username: "",
+            password: "",
+          }}
+          remoteControlEnabled
+          onRemoteControlChange={onRemoteControlChange}
+          source={source}
+          onSave={onSave}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(onRemoteControlChange).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(onSave).toHaveBeenCalledWith({
+          url: "",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }),
+      );
+      expect(onRemoteControlChange).toHaveBeenCalledWith(false);
+      expect(screen.getByText("已断开 DuoFlow Server 连接")).toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 });

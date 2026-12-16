@@ -1784,7 +1784,7 @@
   gap: var(--wa-xs);
   flex: none;
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button {
+.wa-settings-options .wa-sync-service-box .wa-settings-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1806,48 +1806,63 @@
     background-color 140ms ease,
     border-color 140ms ease,
     color 140ms ease,
-    opacity 140ms ease;
+    opacity 140ms ease,
+    transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button svg,
-.wa-settings-options .wa-github-sync-box .wa-github-ghost-btn svg {
+.wa-settings-options .wa-sync-service-box .wa-settings-button svg,
+.wa-settings-options .wa-sync-service-box .wa-github-ghost-btn svg {
   flex: none;
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button:hover:not(:disabled) {
+.wa-settings-options .wa-sync-service-box .wa-settings-button:hover:not(:disabled) {
   border-color: var(--wa-line-strong);
   background: var(--wa-surface-2);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.is-active {
+.wa-settings-options .wa-sync-service-box .wa-settings-button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.wa-settings-options .wa-sync-service-box .wa-settings-button.is-active {
   border-color: var(--wa-accent-line);
   background: var(--wa-accent-soft);
   color: var(--wa-accent-ink);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button:disabled {
+.wa-settings-options .wa-sync-service-box .wa-settings-button:disabled {
   opacity: 0.56;
   cursor: not-allowed;
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.is-primary {
+.wa-settings-options .wa-sync-service-box .wa-settings-button.is-primary {
   border-color: var(--wa-accent);
   background: var(--wa-accent);
   color: var(--wa-on-accent);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.is-primary:hover:not(:disabled) {
+.wa-settings-options .wa-sync-service-box .wa-settings-button.is-primary:hover:not(:disabled) {
   border-color: var(--wa-accent-strong);
   background: var(--wa-accent-strong);
   color: var(--wa-on-accent);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.is-primary[aria-busy="true"] {
+.wa-settings-options .wa-sync-service-box .wa-settings-button.is-primary[aria-busy="true"] {
   border-color: var(--wa-accent);
   background: var(--wa-accent);
   color: var(--wa-on-accent);
   opacity: 0.84;
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.wa-github-compact-btn {
+.wa-settings-options .wa-sync-service-box .wa-settings-button.wa-danger-command {
+  border-color: color-mix(in srgb, var(--wa-settings-danger) 35%, var(--wa-line));
+  color: var(--wa-settings-danger);
+  background: transparent;
+}
+.wa-settings-options
+  .wa-sync-service-box
+  .wa-settings-button.wa-danger-command:hover:not(:disabled) {
+  border-color: var(--wa-settings-danger);
+  background: color-mix(in srgb, var(--wa-settings-danger) 10%, transparent);
+}
+.wa-settings-options .wa-sync-service-box .wa-settings-button.wa-github-compact-btn {
   min-height: 28px;
   padding: 0 10px;
   border-radius: var(--wa-radius-sm);
   font-size: var(--wa-font-xs);
 }
-.wa-settings-options .wa-github-sync-box .wa-settings-button.wa-github-generate-btn {
+.wa-settings-options .wa-sync-service-box .wa-settings-button.wa-github-generate-btn {
   min-height: 36px;
   padding: 0 12px;
 }
@@ -2204,10 +2219,22 @@
   font-weight: 600;
   line-height: 16px;
 }
-.wa-settings-options .wa-github-feedback {
+@keyframes wa-sync-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.wa-settings-options .wa-github-feedback,
+.wa-settings-options .wa-sync-feedback {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin: 0;
   padding: 7px 12px;
   border: 1px solid color-mix(in srgb, var(--wa-settings-success) 28%, var(--wa-line-subtle));
   border-radius: var(--wa-radius-md);
@@ -2215,13 +2242,72 @@
   color: var(--wa-ink);
   font-size: var(--wa-font-xs);
   line-height: 18px;
+  animation: wa-sync-reveal 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.wa-settings-options .wa-github-feedback svg {
+.wa-settings-options .wa-github-feedback svg,
+.wa-settings-options .wa-sync-feedback svg {
   flex: none;
   color: var(--wa-settings-success);
 }
+.wa-settings-options .wa-sync-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--wa-settings-danger) 30%, var(--wa-line-subtle));
+  border-radius: var(--wa-radius-md);
+  background: color-mix(in srgb, var(--wa-settings-danger) 8%, var(--wa-surface));
+  color: var(--wa-settings-danger);
+  font-size: var(--wa-font-xs);
+  line-height: 18px;
+  animation: wa-sync-reveal 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wa-settings-options .wa-sync-error svg {
+  flex: none;
+  color: var(--wa-settings-danger);
+}
+.wa-settings-options .wa-sync-actions-bar {
+  margin-top: var(--wa-sm);
+}
+.wa-settings-options .wa-drive-sync-box {
+  display: grid;
+  gap: var(--wa-sm);
+}
+.wa-settings-options .wa-github-device-card,
+.wa-settings-options .wa-github-history-panel,
+.wa-settings-options .wa-drive-archive-history {
+  animation: wa-sync-reveal 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wa-settings-options .wa-service-disclosure > summary {
+  border-radius: var(--wa-radius-md);
+  transition: background-color 140ms ease;
+}
+.wa-settings-options .wa-service-disclosure > summary:hover {
+  background: color-mix(in srgb, var(--wa-surface-2) 70%, transparent);
+}
 .wa-settings-options .wa-service-stack .wa-service-disclosure > .wa-service-body {
   padding-top: var(--wa-md);
+}
+.wa-settings-options .wa-service-disclosure[open] > .wa-service-body {
+  animation: wa-sync-reveal 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-settings-options .wa-sync-service-box .wa-settings-button,
+  .wa-settings-options .wa-github-ghost-btn,
+  .wa-settings-options .wa-github-icon-btn,
+  .wa-settings-options .wa-service-disclosure > summary {
+    transition: none;
+  }
+  .wa-settings-options .wa-github-feedback,
+  .wa-settings-options .wa-sync-feedback,
+  .wa-settings-options .wa-sync-error,
+  .wa-settings-options .wa-github-device-card,
+  .wa-settings-options .wa-github-history-panel,
+  .wa-settings-options .wa-drive-archive-history,
+  .wa-settings-options .wa-service-disclosure[open] > .wa-service-body {
+    animation: none;
+  }
 }
 
 @media (min-width: 1200px) {
