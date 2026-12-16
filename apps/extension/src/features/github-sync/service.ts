@@ -20,6 +20,7 @@ import {
   GITHUB_SYNC_CLIENT_ID,
   GITHUB_SYNC_GIST_DESCRIPTION,
   GITHUB_SYNC_GIST_FILENAME,
+  GITHUB_SYNC_INDEX_FILENAME,
   GITHUB_SYNC_SCOPE,
   type GitHubDeviceFlowPollResult,
   type GitHubDeviceFlowStartResult,
@@ -27,7 +28,10 @@ import {
   type GitHubSyncDeleteResult,
   type GitHubSyncPullResult,
   type GitHubSyncPushResult,
+  GitHubSyncSnapshotIdSchema,
+  GitHubSyncSnapshotIndexSchema,
   type GitHubSyncStatusResult,
+  githubSnapshotFilename,
 } from "./contracts";
 
 export const GITHUB_SYNC_AUTH_STORAGE_KEY = "duoflow.github-sync.auth.v1";
@@ -39,6 +43,14 @@ const GITHUB_API_BASE = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const GITHUB_REQUEST_TIMEOUT_MS = 20_000;
 const MIN_PASSPHRASE_LENGTH = 8;
+const GITHUB_SYNC_MAX_SNAPSHOTS = 20;
+
+function createSnapshotId(timestampMs: number): string {
+  const bytes = new Uint8Array(4);
+  globalThis.crypto.getRandomValues(bytes);
+  const suffix = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${Math.max(1, Math.trunc(timestampMs))}-${suffix}`;
+}
 
 const StoredAuthSchema = z
   .object({
@@ -338,13 +350,14 @@ export class GitHubConfigSyncService {
     return parsedFull.success ? parsedFull.data : undefined;
   }
 
-  private async readEnvelopeFromGist(gist: GitHubGist): Promise<{
-    envelope: ConfigSyncEnvelope;
-    sizeBytes: number;
-  }> {
-    const file = gist.files[GITHUB_SYNC_GIST_FILENAME];
+  private async readGistFileText(
+    gist: GitHubGist,
+    filename: string,
+    notFoundMessage: string,
+  ): Promise<{ content: string; sizeBytes: number }> {
+    const file = gist.files[filename];
     if (!file) {
-      throw domainError("NOT_FOUND", "云端 Gist 中缺少 DuoFlow 配置文件");
+      throw domainError("NOT_FOUND", notFoundMessage);
     }
     let content = file.content;
     if ((file.truncated || content === undefined) && file.raw_url) {
@@ -373,6 +386,24 @@ export class GitHubConfigSyncService {
     if (!content) {
       throw domainError("INVALID_MESSAGE", "云端 Gist 配置文件为空");
     }
+    return { content, sizeBytes: file.size ?? byteLength(content) };
+  }
+
+  private async readEnvelopeFromGist(
+    gist: GitHubGist,
+    filename = GITHUB_SYNC_GIST_FILENAME,
+  ): Promise<{
+    envelope: ConfigSyncEnvelope;
+    sizeBytes: number;
+    rawContent: string;
+  }> {
+    const { content, sizeBytes } = await this.readGistFileText(
+      gist,
+      filename,
+      filename === GITHUB_SYNC_GIST_FILENAME
+        ? "云端 Gist 中缺少 DuoFlow 配置文件"
+        : "未找到指定的云端快照文件（可能已被删除）",
+    );
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(content);
@@ -385,8 +416,44 @@ export class GitHubConfigSyncService {
     }
     return {
       envelope: envelope.data,
-      sizeBytes: file.size ?? byteLength(content),
+      sizeBytes,
+      rawContent: content,
     };
+  }
+
+  private async readManagedSnapshotsFromGist(
+    gist: GitHubGist,
+  ): Promise<ConfigSyncHistoryItem[] | undefined> {
+    if (!gist.files[GITHUB_SYNC_INDEX_FILENAME]) return undefined;
+    try {
+      const { content } = await this.readGistFileText(
+        gist,
+        GITHUB_SYNC_INDEX_FILENAME,
+        "云端快照索引缺失",
+      );
+      const parsed = GitHubSyncSnapshotIndexSchema.safeParse(JSON.parse(content));
+      if (!parsed.success) return undefined;
+      return parsed.data.snapshots
+        .filter((item) => {
+          if (!item.id || !GitHubSyncSnapshotIdSchema.safeParse(item.id).success) return false;
+          return Boolean(gist.files[githubSnapshotFilename(item.id)]);
+        })
+        .sort((left, right) => right.updatedAt - left.updatedAt);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async buildHistoryForGist(
+    gist: GitHubGist,
+    latestSummary: ConfigSyncEnvelope["summary"],
+    latestSizeBytes: number,
+  ): Promise<ConfigSyncHistoryItem[]> {
+    const managed = await this.readManagedSnapshotsFromGist(gist);
+    if (managed && managed.length > 0) {
+      return managed;
+    }
+    return this.mapGistHistory(gist, latestSummary, latestSizeBytes);
   }
 
   private mapGistHistory(
@@ -623,7 +690,7 @@ export class GitHubConfigSyncService {
         await this.saveAuth({ ...auth, gistId: gist.id });
       }
       const { envelope, sizeBytes } = await this.readEnvelopeFromGist(gist);
-      const history = this.mapGistHistory(gist, envelope.summary, sizeBytes);
+      const history = await this.buildHistoryForGist(gist, envelope.summary, sizeBytes);
       const sync: ConfigSyncStatusResult = {
         found: true,
         id: history[0]?.id ?? gist.id,
@@ -665,14 +732,23 @@ export class GitHubConfigSyncService {
     });
 
     const existingGist = await this.findVaultGist(auth.accessToken, auth.gistId);
-    if (existingGist && options.expectedUpdatedAt !== undefined) {
+    let legacyEnvelopeToMigrate:
+      | { envelope: ConfigSyncEnvelope; sizeBytes: number; rawContent: string }
+      | undefined;
+    if (existingGist) {
       try {
-        const { envelope: remoteEnvelope } = await this.readEnvelopeFromGist(existingGist);
-        if (remoteEnvelope.updatedAt > options.expectedUpdatedAt) {
+        const currentRemote = await this.readEnvelopeFromGist(existingGist);
+        if (
+          options.expectedUpdatedAt !== undefined &&
+          currentRemote.envelope.updatedAt > options.expectedUpdatedAt
+        ) {
           throw domainError(
             "REVISION_CONFLICT",
             "GitHub 云端配置已被其他设备更新，请先刷新状态或拉取后再上传",
           );
+        }
+        if (!existingGist.files[GITHUB_SYNC_INDEX_FILENAME]) {
+          legacyEnvelopeToMigrate = currentRemote;
         }
       } catch (error) {
         if (
@@ -696,6 +772,49 @@ export class GitHubConfigSyncService {
       { iterations: this.iterations, updatedAt: now },
     );
     const serialized = JSON.stringify(envelope);
+    const serializedSize = byteLength(serialized);
+    const versionId = createSnapshotId(envelope.updatedAt);
+
+    const existingManaged = existingGist
+      ? ((await this.readManagedSnapshotsFromGist(existingGist)) ?? [])
+      : [];
+    const files: Record<string, { content: string } | null> = {
+      [GITHUB_SYNC_GIST_FILENAME]: { content: serialized },
+      [githubSnapshotFilename(versionId)]: { content: serialized },
+    };
+
+    const nextSnapshots: ConfigSyncHistoryItem[] = [
+      {
+        id: versionId,
+        updatedAt: envelope.updatedAt,
+        sizeBytes: serializedSize,
+        summary: envelope.summary,
+      },
+      ...existingManaged,
+    ];
+
+    if (existingManaged.length === 0 && legacyEnvelopeToMigrate) {
+      const legacyId = createSnapshotId(legacyEnvelopeToMigrate.envelope.updatedAt);
+      files[githubSnapshotFilename(legacyId)] = { content: legacyEnvelopeToMigrate.rawContent };
+      nextSnapshots.push({
+        id: legacyId,
+        updatedAt: legacyEnvelopeToMigrate.envelope.updatedAt,
+        sizeBytes: legacyEnvelopeToMigrate.sizeBytes,
+        summary: legacyEnvelopeToMigrate.envelope.summary,
+      });
+    }
+
+    const sortedSnapshots = nextSnapshots.sort((left, right) => right.updatedAt - left.updatedAt);
+    const keptSnapshots = sortedSnapshots.slice(0, GITHUB_SYNC_MAX_SNAPSHOTS);
+    const overflowSnapshots = sortedSnapshots.slice(GITHUB_SYNC_MAX_SNAPSHOTS);
+    for (const dropped of overflowSnapshots) {
+      if (dropped.id) {
+        files[githubSnapshotFilename(dropped.id)] = null;
+      }
+    }
+    files[GITHUB_SYNC_INDEX_FILENAME] = {
+      content: JSON.stringify({ version: 1, snapshots: keptSnapshots }),
+    };
 
     const requestUrl = existingGist
       ? `${GITHUB_API_BASE}/gists/${encodeURIComponent(existingGist.id)}`
@@ -704,16 +823,12 @@ export class GitHubConfigSyncService {
     const body = existingGist
       ? {
           description: GITHUB_SYNC_GIST_DESCRIPTION,
-          files: {
-            [GITHUB_SYNC_GIST_FILENAME]: { content: serialized },
-          },
+          files,
         }
       : {
           description: GITHUB_SYNC_GIST_DESCRIPTION,
           public: false,
-          files: {
-            [GITHUB_SYNC_GIST_FILENAME]: { content: serialized },
-          },
+          files,
         };
 
     const { status, data } = await this.fetchJson(
@@ -740,15 +855,14 @@ export class GitHubConfigSyncService {
           : {}),
     });
 
-    const latestVersion = savedGist.history?.[0]?.version;
     return {
       ok: true,
-      ...(latestVersion ? { id: latestVersion } : {}),
+      id: versionId,
       gistId: savedGist.id,
       updatedAt: envelope.updatedAt,
-      sizeBytes: byteLength(serialized),
+      sizeBytes: serializedSize,
       summary: envelope.summary,
-      historyCount: Math.min(savedGist.history?.length ?? 1, 10),
+      historyCount: keptSnapshots.length,
     };
   }
 
@@ -772,19 +886,24 @@ export class GitHubConfigSyncService {
     if (!baseGist) return { found: false };
 
     let targetGist = baseGist;
+    let targetFilename = GITHUB_SYNC_GIST_FILENAME;
     if (options.version) {
-      const revResp = await this.fetchJson(
-        `${GITHUB_API_BASE}/gists/${encodeURIComponent(baseGist.id)}/${encodeURIComponent(options.version)}`,
-        { method: "GET", headers: this.githubApiHeaders(auth.accessToken) },
-        "读取 GitHub 历史配置版本",
-      );
-      if (revResp.status < 200 || revResp.status >= 300) {
-        this.throwForGitHubApiStatus(revResp.status, revResp.data, "读取 GitHub 历史配置版本");
+      if (GitHubSyncSnapshotIdSchema.safeParse(options.version).success) {
+        targetFilename = githubSnapshotFilename(options.version);
+      } else {
+        const revResp = await this.fetchJson(
+          `${GITHUB_API_BASE}/gists/${encodeURIComponent(baseGist.id)}/${encodeURIComponent(options.version)}`,
+          { method: "GET", headers: this.githubApiHeaders(auth.accessToken) },
+          "读取 GitHub 历史配置版本",
+        );
+        if (revResp.status < 200 || revResp.status >= 300) {
+          this.throwForGitHubApiStatus(revResp.status, revResp.data, "读取 GitHub 历史配置版本");
+        }
+        targetGist = GitHubGistSchema.parse(revResp.data);
       }
-      targetGist = GitHubGistSchema.parse(revResp.data);
     }
 
-    const { envelope, sizeBytes } = await this.readEnvelopeFromGist(targetGist);
+    const { envelope, sizeBytes } = await this.readEnvelopeFromGist(targetGist, targetFilename);
     const payload = await decryptConfigSyncEnvelopeWithSecret(
       envelope,
       passphrase,
@@ -809,7 +928,7 @@ export class GitHubConfigSyncService {
           : {}),
     });
 
-    const history = this.mapGistHistory(baseGist, envelope.summary, sizeBytes);
+    const history = await this.buildHistoryForGist(baseGist, envelope.summary, sizeBytes);
     return {
       found: true,
       id: options.version ?? history[0]?.id ?? baseGist.id,
@@ -821,25 +940,105 @@ export class GitHubConfigSyncService {
     };
   }
 
-  async deleteBackup(): Promise<GitHubSyncDeleteResult> {
+  async deleteBackup(
+    options: { version?: string | undefined; versions?: string[] | undefined } = {},
+  ): Promise<GitHubSyncDeleteResult> {
     const auth = await this.loadAuth();
     if (!auth) {
       throw domainError("PERMISSION_DENIED", "请先连接 GitHub 账号");
     }
     const gist = await this.findVaultGist(auth.accessToken, auth.gistId);
     if (!gist) {
-      return { ok: true, deleted: false };
+      return { ok: true, deleted: false, deletedCount: 0 };
     }
+
+    const targetIds = new Set<string>();
+    if (options.version) targetIds.add(options.version);
+    for (const id of options.versions ?? []) {
+      if (id) targetIds.add(id);
+    }
+
+    // Full Gist deletion when no specific snapshot version(s) are specified
+    if (targetIds.size === 0) {
+      const { status, data } = await this.fetchJson(
+        `${GITHUB_API_BASE}/gists/${encodeURIComponent(gist.id)}`,
+        { method: "DELETE", headers: this.githubApiHeaders(auth.accessToken) },
+        "删除 GitHub 云端配置备份",
+      );
+      if (status !== 204 && (status < 200 || status >= 300) && status !== 404) {
+        this.throwForGitHubApiStatus(status, data, "删除 GitHub 云端配置备份");
+      }
+      const { gistId: _removed, ...rest } = auth;
+      await this.saveAuth(rest);
+      return { ok: true, deleted: status !== 404 };
+    }
+
+    const managed = await this.readManagedSnapshotsFromGist(gist);
+    if (!managed || managed.length === 0) {
+      throw domainError(
+        "INVALID_MESSAGE",
+        "该旧版云端备份尚未升级为多文件快照，请先执行一次「一键上传」或使用「删除全部」",
+      );
+    }
+
+    const matchedIds = new Set<string>();
+    for (const id of targetIds) {
+      if (managed.some((item) => item.id === id) || gist.files[githubSnapshotFilename(id)]) {
+        matchedIds.add(id);
+      }
+    }
+    if (matchedIds.size === 0) {
+      return { ok: true, deleted: false, deletedCount: 0 };
+    }
+
+    const remaining = managed.filter((item) => !item.id || !matchedIds.has(item.id));
+    if (remaining.length === 0) {
+      const { status, data } = await this.fetchJson(
+        `${GITHUB_API_BASE}/gists/${encodeURIComponent(gist.id)}`,
+        { method: "DELETE", headers: this.githubApiHeaders(auth.accessToken) },
+        "删除 GitHub 云端配置备份",
+      );
+      if (status !== 204 && (status < 200 || status >= 300) && status !== 404) {
+        this.throwForGitHubApiStatus(status, data, "删除 GitHub 云端配置备份");
+      }
+      const { gistId: _removed, ...rest } = auth;
+      await this.saveAuth(rest);
+      return { ok: true, deleted: true, deletedCount: matchedIds.size };
+    }
+
+    const files: Record<string, { content: string } | null> = {};
+    for (const id of matchedIds) {
+      files[githubSnapshotFilename(id)] = null;
+    }
+    files[GITHUB_SYNC_INDEX_FILENAME] = {
+      content: JSON.stringify({ version: 1, snapshots: remaining }),
+    };
+
+    const latestId = managed[0]?.id;
+    const nextLatestId = remaining[0]?.id;
+    if (latestId && matchedIds.has(latestId) && nextLatestId) {
+      const { rawContent } = await this.readEnvelopeFromGist(
+        gist,
+        githubSnapshotFilename(nextLatestId),
+      );
+      files[GITHUB_SYNC_GIST_FILENAME] = { content: rawContent };
+    }
+
     const { status, data } = await this.fetchJson(
       `${GITHUB_API_BASE}/gists/${encodeURIComponent(gist.id)}`,
-      { method: "DELETE", headers: this.githubApiHeaders(auth.accessToken) },
-      "删除 GitHub 云端配置备份",
+      {
+        method: "PATCH",
+        headers: this.githubApiHeaders(auth.accessToken, true),
+        body: JSON.stringify({
+          description: GITHUB_SYNC_GIST_DESCRIPTION,
+          files,
+        }),
+      },
+      "删除指定的 GitHub 云端快照",
     );
-    if (status !== 204 && (status < 200 || status >= 300) && status !== 404) {
-      this.throwForGitHubApiStatus(status, data, "删除 GitHub 云端配置备份");
+    if (status < 200 || status >= 300) {
+      this.throwForGitHubApiStatus(status, data, "删除指定的 GitHub 云端快照");
     }
-    const { gistId: _removed, ...rest } = auth;
-    await this.saveAuth(rest);
-    return { ok: true, deleted: status !== 404 };
+    return { ok: true, deleted: true, deletedCount: matchedIds.size };
   }
 }

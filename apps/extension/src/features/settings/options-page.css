@@ -1897,10 +1897,12 @@
   background: var(--wa-surface-2);
   color: var(--wa-ink);
 }
-.wa-settings-options .wa-github-ghost-btn.is-danger {
+.wa-settings-options .wa-github-ghost-btn.is-danger,
+.wa-settings-options .wa-github-icon-btn.is-danger {
   color: var(--wa-settings-danger);
 }
-.wa-settings-options .wa-github-ghost-btn.is-danger:hover:not(:disabled) {
+.wa-settings-options .wa-github-ghost-btn.is-danger:hover:not(:disabled),
+.wa-settings-options .wa-github-icon-btn.is-danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--wa-settings-danger) 10%, transparent);
   color: var(--wa-settings-danger);
 }
@@ -2160,11 +2162,17 @@
 }
 .wa-settings-options .wa-github-history-title {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--wa-ink);
   font-size: var(--wa-font-xs);
   font-weight: 600;
+}
+.wa-settings-options .wa-github-history-count {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  font-weight: 400;
 }
 .wa-settings-options .wa-github-history-head-actions {
   display: inline-flex;
@@ -2183,16 +2191,45 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--wa-sm);
-  padding: 8px 4px;
+  padding: 9px 4px;
 }
 .wa-settings-options .wa-github-history-item + .wa-github-history-item {
   border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-settings-options .wa-github-history-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
 }
 .wa-settings-options .wa-github-history-meta {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.wa-settings-options .wa-github-history-size {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+}
+.wa-settings-options .wa-github-history-sub {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  line-height: 16px;
+}
+.wa-settings-options .wa-github-history-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.wa-settings-options .wa-github-history-foot {
+  margin: 0;
+  padding-top: var(--wa-xs);
+  border-top: 1px solid var(--wa-line-subtle);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  line-height: 16px;
 }
 .wa-settings-options .wa-github-history-time {
   color: var(--wa-ink);
