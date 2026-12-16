@@ -295,6 +295,78 @@ function isHiddenFileUploadInput(
   return parent !== null && !isAncestorHidden(parent, ancestorCache);
 }
 
+/**
+ * Custom-styled checkboxes and radios (e.g., React TodoMVC `.toggle`) commonly set
+ * `opacity: 0` on the native `<input>` while keeping a real interactive hit-box
+ * (`pointer-events !== "none"` and bounding box `>= 6x6`) layered over custom visuals.
+ */
+function isOpacityZeroInteractiveToggle(
+  element: Element,
+  ancestorCache?: WeakMap<Element, boolean>,
+): boolean {
+  if (
+    !(element instanceof HTMLInputElement) ||
+    (element.type !== "checkbox" && element.type !== "radio")
+  ) {
+    return false;
+  }
+  if (
+    element.hasAttribute("data-duoflow-root") ||
+    element.hasAttribute("data-duoflow-owned") ||
+    element.hasAttribute("hidden") ||
+    element.getAttribute("aria-hidden") === "true" ||
+    element.hasAttribute("inert")
+  ) {
+    return false;
+  }
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  if (
+    !style ||
+    style.opacity !== "0" ||
+    style.display === "none" ||
+    style.visibility === "hidden" ||
+    style.visibility === "collapse" ||
+    style.pointerEvents === "none"
+  ) {
+    return false;
+  }
+  const root = element.getRootNode();
+  const parent = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  if (!parent || isAncestorHidden(parent, ancestorCache)) return false;
+  const bounds = element.getBoundingClientRect();
+  return bounds.width >= 6 && bounds.height >= 6;
+}
+
+function findSiblingToggleLabelText(input: HTMLInputElement): string {
+  if (input.type !== "checkbox" && input.type !== "radio") return "";
+  const isUsableSiblingLabel = (el: Element | null): el is HTMLLabelElement => {
+    if (!(el instanceof HTMLLabelElement)) return false;
+    if (el.htmlFor && el.htmlFor !== input.id) return false;
+    if (el.control && el.control !== input) return false;
+    if (isHidden(el)) return false;
+    return true;
+  };
+  let label: HTMLLabelElement | null = null;
+  if (isUsableSiblingLabel(input.nextElementSibling)) {
+    label = input.nextElementSibling;
+  } else if (isUsableSiblingLabel(input.previousElementSibling)) {
+    label = input.previousElementSibling;
+  } else if (input.parentElement) {
+    const togglesInParent = input.parentElement.querySelectorAll(
+      'input[type="checkbox"], input[type="radio"]',
+    );
+    if (togglesInParent.length === 1) {
+      for (const child of input.parentElement.children) {
+        if (isUsableSiblingLabel(child)) {
+          label = child;
+          break;
+        }
+      }
+    }
+  }
+  return label ? normalizedElementText(label) : "";
+}
+
 function isNativeModalDialog(element: Element): boolean {
   if (element.tagName !== "DIALOG" || !element.hasAttribute("open")) return false;
   try {
@@ -381,7 +453,7 @@ function accessibleName(element: Element): string {
     : "innerText" in element
       ? String(element.innerText ?? "")
       : (element.textContent ?? "");
-  return (
+  const baseName = (
     labelledBy ||
     element.getAttribute("aria-label") ||
     element.getAttribute("alt") ||
@@ -397,11 +469,22 @@ function accessibleName(element: Element): string {
           ? element.name
           : placeholder) ||
     textContent ||
-    element.tagName.toLowerCase()
+    ""
   )
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_SNAPSHOT_NAME_CHARS);
+    .trim();
+  if (input && (input.type === "checkbox" || input.type === "radio") && !labels) {
+    const siblingText = findSiblingToggleLabelText(input);
+    if (siblingText) {
+      if (!baseName) {
+        return siblingText.slice(0, MAX_SNAPSHOT_NAME_CHARS);
+      }
+      if (!baseName.toLowerCase().includes(siblingText.toLowerCase())) {
+        return `${baseName} ${siblingText}`.slice(0, MAX_SNAPSHOT_NAME_CHARS);
+      }
+    }
+  }
+  return (baseName || element.tagName.toLowerCase()).slice(0, MAX_SNAPSHOT_NAME_CHARS);
 }
 
 function elementErrorMessage(
@@ -574,6 +657,9 @@ function isActionableCandidate(
 ): boolean {
   if (!element.matches(ACTIONABLE_SELECTOR)) return false;
   if (isHidden(element, ancestorHiddenCache)) {
+    if (isOpacityZeroInteractiveToggle(element, ancestorHiddenCache)) {
+      return !options.viewportOnly || isInViewport(element, view);
+    }
     if (!isHiddenFileUploadInput(element, ancestorHiddenCache)) return false;
     if (!options.viewportOnly) return true;
     const input = element as HTMLInputElement;
@@ -806,7 +892,8 @@ export function createDomSnapshot(
       element instanceof HTMLLabelElement &&
       element.control instanceof HTMLInputElement &&
       ["checkbox", "radio"].includes(element.control.type) &&
-      isHidden(element.control, ancestorHiddenCache)
+      isHidden(element.control, ancestorHiddenCache) &&
+      !isOpacityZeroInteractiveToggle(element.control, ancestorHiddenCache)
         ? element.control
         : undefined;
     const value = fieldValue(element);

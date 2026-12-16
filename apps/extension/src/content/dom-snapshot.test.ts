@@ -449,7 +449,86 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(outline).toContain("(multiple)");
     expect(outline).toContain('selected="General, Wholesale"');
     expect(outline).toContain("options: NOT LOGGED IN | General | Wholesale | Retailer");
-    expect(outline).toContain('label "★ (1 star)" (unchecked)');
-    expect(outline).toContain('label "★ (4 stars)" (checked)');
+    expect(outline).toContain('radio "★ (1 star)" (unchecked)');
+    expect(outline).toContain('radio "★ (4 stars)" (checked)');
+  });
+
+  it("retains opacity-0 clickable checkboxes/radios (>= 6x6) and merges sibling label text (React TodoMVC)", () => {
+    document.body.innerHTML = `
+      <ul class="todo-list">
+        <li>
+          <div class="view">
+            <input id="todo-1" class="toggle" type="checkbox" aria-label="Toggle Todo" style="opacity:0; pointer-events:auto" />
+            <label>Buy milk</label>
+            <button class="destroy" aria-label="Delete"></button>
+          </div>
+        </li>
+        <li>
+          <div class="view">
+            <input id="todo-2" class="toggle" type="checkbox" checked style="opacity:0" />
+            <label>Walk dog</label>
+          </div>
+        </li>
+        <li>
+          <div class="view">
+            <input id="non-clickable" type="checkbox" aria-label="Disabled hit" style="opacity:0; pointer-events:none" />
+            <label>Should skip pointer-events none</label>
+          </div>
+        </li>
+        <li>
+          <div class="view">
+            <input id="tiny-sr" type="checkbox" aria-label="Tiny sr-only" style="opacity:0" />
+            <label>Should skip tiny box</label>
+          </div>
+        </li>
+        <li style="display:none">
+          <div class="view">
+            <input id="hidden-ancestor" type="checkbox" aria-label="Hidden modal" style="opacity:0" />
+            <label>Inside hidden ancestor</label>
+          </div>
+        </li>
+      </ul>
+    `;
+    const mockRect = (id: string, width: number, height: number) => {
+      const el = document.getElementById(id) as HTMLElement;
+      el.getBoundingClientRect = () =>
+        ({
+          x: 10,
+          y: 10,
+          top: 10,
+          left: 10,
+          right: 10 + width,
+          bottom: 10 + height,
+          width,
+          height,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    };
+    mockRect("todo-1", 40, 40);
+    mockRect("todo-2", 40, 40);
+    mockRect("non-clickable", 40, 40);
+    mockRect("tiny-sr", 1, 1);
+    mockRect("hidden-ancestor", 40, 40);
+
+    const { snapshot, elements } = createDomSnapshot(document, "doc_todomvc_opacity0", 1);
+    const checkboxes = snapshot.nodes.filter((n) => n.role === "checkbox");
+    expect(checkboxes).toEqual([
+      expect.objectContaining({
+        tag: "input",
+        role: "checkbox",
+        name: "Toggle Todo Buy milk",
+        checked: false,
+      }),
+      expect.objectContaining({
+        tag: "input",
+        role: "checkbox",
+        name: "Walk dog",
+        checked: true,
+      }),
+    ]);
+    expect(elements.get(checkboxes[0]?.index ?? -1)?.id).toBe("todo-1");
+    expect(elements.get(checkboxes[1]?.index ?? -1)?.id).toBe("todo-2");
+    expect(snapshot.outline).toContain('checkbox "Toggle Todo Buy milk" = "on" (unchecked)');
+    expect(snapshot.outline).toContain('checkbox "Walk dog" = "on" (checked)');
   });
 });
