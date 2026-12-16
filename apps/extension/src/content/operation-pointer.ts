@@ -53,6 +53,8 @@ export interface OperationPointerOptions {
 
 const POINTER_STYLE_ID = "webassist-agent-pointer-style";
 const POINTER_ROOT_ID = "webassist-agent-pointer";
+const POINTER_HIDDEN_TOAST_ID = "webassist-agent-pointer-toast";
+const POINTER_HIDDEN_TOAST_DURATION_MS = 3_600;
 const POINTER_POSITION_KEY = "wa_agent_operation_pointer_position_v1";
 const TERMINAL_HIDE_DELAY_MS = 3_000;
 const POINTER_EDGE = 8;
@@ -390,6 +392,101 @@ function installStyle(document: Document, parent: ShadowRoot): HTMLStyleElement 
   style.textContent = styleText();
   parent.append(style);
   return style;
+}
+
+const pointerToastTimers = new WeakMap<
+  Document,
+  {
+    dismiss?: ReturnType<typeof setTimeout>;
+    remove?: ReturnType<typeof setTimeout>;
+  }
+>();
+
+function dismissPointerHiddenToast(document: Document): void {
+  const timers = pointerToastTimers.get(document);
+  if (timers) {
+    if (timers.dismiss !== undefined) clearTimeout(timers.dismiss);
+    if (timers.remove !== undefined) clearTimeout(timers.remove);
+    pointerToastTimers.delete(document);
+  }
+  document.getElementById(POINTER_HIDDEN_TOAST_ID)?.remove();
+}
+
+function showPointerHiddenToast(document: Document, reducedMotion: boolean): void {
+  dismissPointerHiddenToast(document);
+  const host = document.createElement("div");
+  host.id = POINTER_HIDDEN_TOAST_ID;
+  host.dataset.duoflowOwned = "duoflow";
+  host.dataset.duoflowSurface = "operation-pointer-toast";
+  host.setAttribute("aria-live", "polite");
+  for (const [key, value] of Object.entries({
+    all: "initial",
+    position: "fixed",
+    left: "50%",
+    top: "18px",
+    "z-index": "2147483644",
+    "pointer-events": "none",
+  })) {
+    host.style.setProperty(key, value, "important");
+  }
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = `
+:host{position:fixed!important;left:50%!important;top:18px!important;z-index:2147483644!important;pointer-events:none!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+.toast{display:inline-flex!important;align-items:center!important;gap:8px!important;max-width:calc(100vw - 32px)!important;padding:8px 14px!important;border:1px solid rgba(129,140,248,.34)!important;border-radius:999px!important;background:rgba(15,23,42,.94)!important;color:#f8fafc!important;box-shadow:0 10px 28px rgba(15,23,42,.28),0 2px 6px rgba(15,23,42,.18)!important;font-size:12.5px!important;line-height:1.35!important;white-space:nowrap!important;opacity:0;transform:translate3d(-50%,-6px,0);transition:opacity 180ms cubic-bezier(.16,1,.3,1),transform 180ms cubic-bezier(.16,1,.3,1)!important}
+.toast.is-shown{opacity:1;transform:translate3d(-50%,0,0)}
+.dot{width:7px!important;height:7px!important;border-radius:50%!important;background:#818cf8!important;box-shadow:0 0 0 3px rgba(99,102,241,.24)!important;flex:none!important}
+.title{font-weight:600!important;color:#f8fafc!important}
+.sep{color:rgba(148,163,184,.55)!important}
+.hint{color:#cbd5e1!important;font-weight:400!important}
+@media(prefers-reduced-motion:reduce){.toast{transition:none!important;transform:translate3d(-50%,0,0)!important}}
+  `.trim();
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  if (reducedMotion) {
+    toast.style.setProperty("transition", "none", "important");
+    toast.style.setProperty("transform", "translate3d(-50%,0,0)", "important");
+  }
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  const title = document.createElement("span");
+  title.className = "title";
+  title.textContent = "已隐藏 Agent 操作指针";
+  const sep = document.createElement("span");
+  sep.className = "sep";
+  sep.setAttribute("aria-hidden", "true");
+  sep.textContent = "·";
+  const hint = document.createElement("span");
+  hint.className = "hint";
+  hint.textContent = "可在设置中重新开启";
+  toast.append(dot, title, sep, hint);
+  shadow.append(style, toast);
+  (document.documentElement ?? document.body)?.append(host);
+
+  if (reducedMotion) {
+    toast.classList.add("is-shown");
+  } else {
+    void toast.getBoundingClientRect();
+    toast.classList.add("is-shown");
+  }
+
+  const timers: {
+    dismiss?: ReturnType<typeof setTimeout>;
+    remove?: ReturnType<typeof setTimeout>;
+  } = {};
+  timers.dismiss = setTimeout(() => {
+    toast.classList.remove("is-shown");
+    if (reducedMotion) {
+      dismissPointerHiddenToast(document);
+      return;
+    }
+    timers.remove = setTimeout(() => {
+      dismissPointerHiddenToast(document);
+    }, 200);
+  }, POINTER_HIDDEN_TOAST_DURATION_MS);
+  pointerToastTimers.set(document, timers);
 }
 
 function createPointerRoot(document: Document): {
@@ -1199,6 +1296,7 @@ export function createAgentOperationPointer(
     } catch {
       // Restore the latest activity if the preference could not be saved.
     }
+    if (saved) showPointerHiddenToast(document, reducedMotion);
     if (disposed || generation !== closeGeneration) return;
     hiding = false;
     if (saved) enabled = false;
@@ -1498,8 +1596,9 @@ export function createAgentOperationPointer(
         ++closeGeneration;
         hiding = false;
         hideNow();
-      } else if (!wasEnabled) {
-        initialize();
+      } else {
+        dismissPointerHiddenToast(document);
+        if (!wasEnabled) initialize();
       }
     },
     setPace(value) {

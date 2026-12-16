@@ -807,4 +807,96 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       pointer.dispose();
     }
   });
+
+  it("shows a lightweight re-enable hint toast after hover-closing the pointer and auto-dismisses it", async () => {
+    vi.useFakeTimers();
+    const mouse = vi.spyOn(window, "addEventListener");
+    const buttons = vi.spyOn(HTMLButtonElement.prototype, "addEventListener");
+    const persist = vi.fn(async () => true);
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+      onHideCommit: persist,
+    });
+    try {
+      pointer.setAgentActivity({ phase: "streaming", active: true });
+      const shadow = pointer.root.shadowRoot!;
+      const glyph = shadow.querySelector("path.wa-agent-operation-pointer__glyph");
+      const button = shadow.querySelector("button");
+      const move = mouse.mock.calls.find(([name]) => name === "pointermove")?.[1];
+      const click = buttons.mock.calls.find(([name]) => name === "click")?.[1];
+      if (!button || !glyph || typeof move !== "function" || typeof click !== "function")
+        throw Error("missing pointer controls");
+      vi.stubGlobal(
+        "DOMPoint",
+        class {
+          matrixTransform() {
+            return this;
+          }
+        },
+      );
+      Object.assign(glyph, {
+        getScreenCTM: () => ({ inverse: () => ({}) }),
+        isPointInFill: () => true,
+      });
+
+      pointer.moveTo(300, 300, { activate: true });
+      move.call(window, {
+        isTrusted: true,
+        pointerType: "mouse",
+        clientX: 309,
+        clientY: 312,
+      } as PointerEvent);
+      vi.advanceTimersByTime(120);
+      expect(button.classList.contains("is-shown")).toBe(true);
+
+      const event = { isTrusted: true, stopPropagation: vi.fn() } as unknown as MouseEvent;
+      click.call(button, event);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const toastHost = document.getElementById("webassist-agent-pointer-toast");
+      expect(toastHost).not.toBeNull();
+      expect(toastHost?.dataset.duoflowOwned).toBe("duoflow");
+      const toastEl = toastHost?.shadowRoot?.querySelector(".toast");
+      expect(toastEl?.getAttribute("role")).toBe("status");
+      expect(toastEl?.textContent).toContain("已隐藏 Agent 操作指针");
+      expect(toastEl?.textContent).toContain("设置");
+      expect(toastEl?.classList.contains("is-shown")).toBe(true);
+
+      // Re-enabling immediately clears the toast
+      pointer.setEnabled(true);
+      expect(document.getElementById("webassist-agent-pointer-toast")).toBeNull();
+
+      // Hover-close again and verify auto-dismiss after timeout + fade-out
+      pointer.moveTo(300, 300, { activate: true });
+      move.call(window, {
+        isTrusted: true,
+        pointerType: "mouse",
+        clientX: 309,
+        clientY: 312,
+      } as PointerEvent);
+      vi.advanceTimersByTime(120);
+      click.call(button, event);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.getElementById("webassist-agent-pointer-toast")).not.toBeNull();
+
+      vi.advanceTimersByTime(3600);
+      expect(
+        document
+          .getElementById("webassist-agent-pointer-toast")
+          ?.shadowRoot?.querySelector(".toast")
+          ?.classList.contains("is-shown"),
+      ).toBe(false);
+      vi.advanceTimersByTime(200);
+      expect(document.getElementById("webassist-agent-pointer-toast")).toBeNull();
+    } finally {
+      document.getElementById("webassist-agent-pointer-toast")?.remove();
+      mouse.mockRestore();
+      buttons.mockRestore();
+      pointer.dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });
